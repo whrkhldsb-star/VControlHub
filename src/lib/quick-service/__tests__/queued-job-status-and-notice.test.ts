@@ -114,6 +114,27 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     await expect(readQuickServiceJobStates([], { userId: "u_1", seesEveryError: true, scope: {} })).resolves.toEqual([]);
   });
 
+  it("keeps the 21st tracked job visible and masks its error under the same viewer scope", async () => {
+    const { readQuickServiceJobStates } = await import("../job-status-query");
+    const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
+    const scope = { OR: [{ createdBy: "requester" }, { teamId: "team_a" }] };
+    db.job.findMany.mockImplementation(({ where }) => where.AND[0].id.in.map((id: string) => ({
+      id, status: id === "job_21" ? "FAILED" : "RUNNING",
+      payload: { action: "install", slug: "demo" }, createdBy: "teammate", errorMessage: "private details",
+    })));
+
+    const states = await readQuickServiceJobStates([...ids, "job_1", "bad id"], {
+      userId: "requester", seesEveryError: false, scope,
+    });
+
+    expect(states.map(state => state.id)).toEqual(ids);
+    expect(states[20]).toEqual({ id: "job_21", status: "failed", action: "install", slug: "demo", error: null });
+    expect(db.job.findMany.mock.calls.map(([query]) => query.where)).toEqual([
+      { AND: [{ id: { in: ids.slice(0, 20) }, type: "quick_service.lifecycle" }, scope] },
+      { AND: [{ id: { in: ["job_21"] }, type: "quick_service.lifecycle" }, scope] },
+    ]);
+  });
+
   it("points the failure notice at the node, the app and its job", async () => {
     const { quickServiceInstallFailureUrl } = await import("@/lib/quick-service/service-lifecycle-install");
     expect(quickServiceInstallFailureUrl("alist", { kind: "remote", serverId: "srv_1", endpoint: {} } as never, "job_9"))

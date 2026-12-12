@@ -4,16 +4,9 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  failJobTerminal,
-  heartbeatJob,
-  pruneTerminalJobsByType,
-} from "@/lib/job/service";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { defineJob, type JobContext } from "@/lib/job/runner";
+import { enqueueJob, pruneTerminalJobsByType } from "@/lib/job/service";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
@@ -22,7 +15,6 @@ import { downloadWriteCapacity } from "./write-capacity";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import type { StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
 import { BusinessError } from "@/lib/errors";
 
@@ -69,34 +61,6 @@ type DownloadExecutionJobPayload = {
 
 let samplingDirect = false;
 let nextDirectSample = 0;
-const downloadExecutionWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubDownloadExecutionWorker",
-  resolveIntervalMs: () => config.worker.downloadExecutionIntervalMs,
-  tick: (_state, reason) => {
-    if (!samplingDirect && Date.now() >= nextDirectSample) {
-      samplingDirect = true;
-      nextDirectSample = Date.now() + 10_000;
-      void reconcileStaleRunningDownloadTasks({ directProgressOnly: true, limit: 4 })
-        .catch(error => logger.warn("Direct download progress probe failed", { error }))
-        .finally(() => { samplingDirect = false; });
-    }
-    void runDownloadExecutionJobWorkerOnce().catch((error) => {
-      logger.error(
-        reason === "startup" ? "Download execution worker startup tick failed" : "Download execution worker interval tick failed",
-        {
-          error: error instanceof Error ? error.message : String(error),
-        },
-      );
-    });
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("download execution durable job worker started", {
-      intervalMs,
-      workerId: DOWNLOAD_EXECUTION_WORKER_ID,
-      leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
-    });
-  },
-});
 
 function parseMode(value: unknown): DownloadExecutionMode {
   if (value === "aria2_relay" || value === "direct") return value;
@@ -228,117 +192,44 @@ async function failTaskBeforeStart(taskId: string, errorMessage: string) {
   }).catch((error: unknown) => logger.warn("Could not fail a download task that cannot start", { taskId, error: String(error) }));
 }
 
-async function handleClaimedJob(
-  job: NonNullable<Awaited<ReturnType<typeof claimNextJob>>>,
-) {
+async function handleClaimedJob({ job, claim, signal, reportProgress }: JobContext) {
   let payload: DownloadExecutionJobPayload;
   try {
     payload = parseDownloadExecutionJobPayload(job.payload);
   } catch (parseError) {
-    const message =
-      parseError instanceof Error ? parseError.message : "download.execute task payload parsing failed";
-    await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, message.slice(0, 2000), { attempts: job.attempts });
+    const message = parseError instanceof Error ? parseError.message : "download.execute task payload parsing failed";
     logger.error("Download execution job payload invalid", { jobId: job.id, error: message });
-    return true;
+    return { terminalError: message.slice(0, 2000) };
   }
 
+  const { taskId, mode } = payload;
+  const transfer = mode === "aria2_relay" ? "aria2 relay" : "direct";
   try {
-    const initialLease = await heartbeatJob(job.id, DOWNLOAD_EXECUTION_WORKER_ID, {
-      attempts: job.attempts,
-      leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
-      progress:
-        payload.mode === "aria2_relay"
-          ? `Preparing aria2 relay download ${payload.taskId}`
-          : `Preparing direct download ${payload.taskId}`,
-    });
-
-    if (!initialLease.count) throw new LeaseLostError(job.id);
+    await reportProgress(`Preparing ${transfer} download ${taskId}`);
     const task = await loadTaskRow(payload.taskId);
-    if (!task) {
-      await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, `Download task ${payload.taskId} does not exist`, { attempts: job.attempts });
-      return true;
-    }
-    // The task itself fails with the reason: only the job did before,
-    // and the task sat in "queued" for ever since reconciliation only looks at
-    // RUNNING rows.
+    signal.throwIfAborted();
+    if (!task) return { terminalError: `Download task ${payload.taskId} does not exist` };
+    // Reconciliation only visits running tasks. Fail a task that cannot start here.
     if (!task.server) {
       await failTaskBeforeStart(payload.taskId, t("backend.downloads.taskServerMissing"));
-      await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, `Download task ${payload.taskId} is missing a VPS node`, { attempts: job.attempts });
-      return true;
+      return { terminalError: `Download task ${payload.taskId} is missing a VPS node` };
     }
     if (!task.server.storageNode) {
       await failTaskBeforeStart(payload.taskId, t("backend.downloads.taskStorageMissing"));
-      await failJobTerminal(
-        job.id,
-        DOWNLOAD_EXECUTION_WORKER_ID,
-        `The VPS for download task ${payload.taskId} is not bound to a storage node`,
-        { attempts: job.attempts },
-      );
-      return true;
+      return { terminalError: `The VPS for download task ${payload.taskId} is not bound to a storage node` };
     }
 
-    // New-C (2026-06-15): idempotency guard. The execute* helpers mark the
-    // downloadTask FAILED / CANCELLED on their own catch chains and
-    // return normally (no throw). With
-    // `enqueueDownloadExecutionJob.maxAttempts` raised from 1 to 3, the durable
-    // job layer now retries transient dispatch errors, so a worker
-    // tick can come back and find the business row in a terminal state
-    // even though the durable job itself is still "RUNNING" (this is
-    // exactly the symptom another AI reviewer flagged as "operation
-    // job 成功、业务下载失败"). Cross-check here and pick the right
-    // outcome so the user-visible state stays consistent:
-    //
-    //   - COMPLETED  → business already done, just complete the job
-    //                   without re-running the dispatch side effects.
-    //   - FAILED     → business already failed, fail the job without
-    //                   a retry that would re-trigger execute*.
-    //   - CANCELLED  → user cancelled, fail the job and don't retry.
-    //   - PENDING /
-    //     RUNNING    → still in-flight (e.g. aria2 relay long-poll).
-    //                   complete the job because the worker has
-    //                   kicked off the dispatch; the execute* helpers
-    //                   will mark COMPLETED / FAILED in their own
-    //                   catch chains as the aria2 RPC progresses.
+    // A retry can find that the executor already persisted a terminal outcome.
     if (task.status === "COMPLETED") {
-      await completeJob(job.id, DOWNLOAD_EXECUTION_WORKER_ID, {
-        taskId: payload.taskId,
-        mode: payload.mode,
-        status: "already_completed",
-      }, job.attempts);
-      logger.info(
-        "Download execution job found the task already COMPLETED; completing job without re-dispatching",
-        { jobId: job.id, taskId: payload.taskId, mode: payload.mode },
-      );
-      return true;
+      logger.info("Download execution job found the task already COMPLETED; completing job without re-dispatching",
+        { jobId: job.id, taskId, mode });
+      return { result: { taskId, mode, status: "already_completed" } };
     }
-    if (task.status === "FAILED") {
-      // The execute* helper already recorded the failure on the
-      // downloadTask row. Fail terminally with the row's last error so the
-      // job's `lastError` matches the user-visible message.
-      await failJobTerminal(
-        job.id,
-        DOWNLOAD_EXECUTION_WORKER_ID,
-        (task.errorMessage ?? "Download task failed").slice(0, 2000),
-        { attempts: job.attempts },
-      );
-      logger.info(
-        "Download execution job found the task already FAILED; failing job without retrying",
-        { jobId: job.id, taskId: payload.taskId, errorMessage: task.errorMessage },
-      );
-      return true;
-    }
-    if (task.status === "CANCELLED") {
-      await failJobTerminal(
-        job.id,
-        DOWNLOAD_EXECUTION_WORKER_ID,
-        (task.errorMessage ?? "Download task cancelled").slice(0, 2000),
-        { attempts: job.attempts },
-      );
-      logger.info(
-        "Download execution job found the task CANCELLED; failing job without retrying",
-        { jobId: job.id, taskId: payload.taskId, errorMessage: task.errorMessage },
-      );
-      return true;
+    if (task.status === "FAILED" || task.status === "CANCELLED") {
+      logger.info(`Download execution job found the task already ${task.status}; failing job without retrying`,
+        { jobId: job.id, taskId, errorMessage: task.errorMessage });
+      const fallback = task.status === "FAILED" ? "Download task failed" : "Download task cancelled";
+      return { terminalError: (task.errorMessage ?? fallback).slice(0, 2000) };
     }
 
     // Queued work runs with the rights its creator has now: a disabled
@@ -368,8 +259,7 @@ async function handleClaimedJob(
         where: { id: task.id, status: { in: ["PENDING", "RUNNING"] } },
         data: { status: "FAILED", errorMessage: refusal.slice(0, 2000) },
       });
-      await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, refusal.slice(0, 2000), { attempts: job.attempts });
-      return true;
+      return { terminalError: refusal.slice(0, 2000) };
     }
 
     // A remote download's size is only known as it runs: carry the creator's
@@ -382,8 +272,7 @@ async function handleClaimedJob(
     if (task.agentStorageNodeId && (!task.agentRootIdentity || task.server.managementMode !== "AGENT" || payload.mode !== "aria2_relay" || task.server.storageNode.driver !== "AGENT")) {
       const message = t("backend.downloads.taskStorageMissing");
       await failTaskBeforeStart(task.id, message);
-      await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, message, { attempts: job.attempts });
-      return true;
+      return { terminalError: message };
     }
     // A detached curl publishes on its own. Stage quota-bound HTTP with the pinned
     // downloader so the measured file goes through the same admission as a torrent.
@@ -399,211 +288,127 @@ async function handleClaimedJob(
     } catch (error) {
       const message = error instanceof BusinessError ? error.message : t("backend.downloads.taskStorageMissing");
       await failTaskBeforeStart(task.id, message);
-      await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, message, { attempts: job.attempts });
-      return true;
+      return { terminalError: message };
     }
     if (task.agentStorageNodeId) {
       serverForExec.agentStorageNodeId = task.agentStorageNodeId;
       serverForExec.agentRootIdentity = task.agentRootIdentity!;
     }
 
-    // Continuous lease heartbeat for the transfer body. Aria2 relays can run
-    // for up to ~2h; a single opening heartbeat left the lease exposed for the
-    // entire remaining window (DEFAULT preset is 150m for this job type).
-    const transferProgress =
-      payload.mode === "aria2_relay"
-        ? `Running aria2 relay download ${payload.taskId}`
-        : `Running direct download ${payload.taskId}`;
-    await runWithLeaseHeartbeat({
-      jobId: job.id,
-      leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
-      attempts: job.attempts,
-      heartbeat: (attempts) =>
-        heartbeatJob(job.id, DOWNLOAD_EXECUTION_WORKER_ID, {
-          attempts,
-          leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
-          progress: transferProgress,
-        }),
-      run: async (signal) => {
-        if (payload.mode === "aria2_relay" || stagedHttp) {
-          await executeAria2RelayDownload(
-            payload.taskId,
-            serverForExec,
-            [task.url],
-            task.targetPath,
-            task.fileName,
-            task.maxSpeedKb,
-            payload.userId ?? task.createdBy ?? undefined,
-            signal,
-            limits,
-            stagedHttp, { id: job.id, workerId: DOWNLOAD_EXECUTION_WORKER_ID, attempts: job.attempts },
-          );
-        } else {
-          await executeDirectDownload(
-            payload.taskId,
-            serverForExec,
-            task.url,
-            task.targetPath,
-            task.fileName,
-            payload.userId ?? task.createdBy ?? undefined,
-            payload.sourceResolution,
-            limits,
-            task.maxSpeedKb,
-            signal,
-          );
-        }
-      },
-    });
+    await reportProgress(`Running ${transfer} download ${taskId}`);
+    if (payload.mode === "aria2_relay" || stagedHttp) {
+      await executeAria2RelayDownload(
+        payload.taskId,
+        serverForExec,
+        [task.url],
+        task.targetPath,
+        task.fileName,
+        task.maxSpeedKb,
+        payload.userId ?? task.createdBy ?? undefined,
+        signal,
+        limits,
+        stagedHttp, claim,
+      );
+    } else {
+      await executeDirectDownload(
+        payload.taskId,
+        serverForExec,
+        task.url,
+        task.targetPath,
+        task.fileName,
+        payload.userId ?? task.createdBy ?? undefined,
+        payload.sourceResolution,
+        limits,
+        task.maxSpeedKb,
+        signal,
+      );
+    }
 
-    // Executors persist business failures and may resolve normally. The durable
-    // dispatch result must reflect that outcome instead of unconditionally succeeding.
+    // Executors persist business failures and may resolve normally.
+    signal.throwIfAborted();
     const outcome = await loadTaskRow(payload.taskId);
     if (!outcome || outcome.status === "FAILED" || outcome.status === "CANCELLED") {
-      await failJobTerminal(
-        job.id,
-        DOWNLOAD_EXECUTION_WORKER_ID,
-        (outcome?.errorMessage ?? `Download task ${outcome?.status ?? "no longer exists"}`).slice(0, 2000),
-        { attempts: job.attempts },
-      );
-      return true;
+      return { terminalError: (outcome?.errorMessage ?? `Download task ${outcome?.status ?? "no longer exists"}`).slice(0, 2000) };
     }
     if (outcome.status === "RUNNING" && !outcome.relayMode && !outcome.pid && !directLaunchReceipt(outcome.transferManifest)?.dispatched) {
       throw new Error("Remote download launch has not been acknowledged");
     }
-    await completeJob(job.id, DOWNLOAD_EXECUTION_WORKER_ID, {
-      taskId: payload.taskId,
-      mode: payload.mode,
-      status: outcome.status === "COMPLETED" ? "completed" : "dispatched",
-    }, job.attempts);
-    return true;
+    return { result: { taskId, mode, status: outcome.status === "COMPLETED" ? "completed" : "dispatched" } };
   } catch (error) {
-    if (error instanceof LeaseLostError) {
-      logger.warn("Download execution lost its lease mid-transfer; not retrying from this worker", {
-        jobId: job.id,
-        taskId: payload.taskId,
-        mode: payload.mode,
-      });
-      return true;
-    }
+    if (error instanceof LeaseLostError || signal.aborted) throw new LeaseLostError(job.id);
     const message = error instanceof Error ? error.message : String(error);
-    // New-C (2026-06-15): if our own dispatch path threw (i.e. the
-    // execute* helper itself crashed, not the underlying download), the
-    // business row may or may not already be FAILED. Re-fetch and only
-    // fail the durable job if the business row is still in-flight; if
-    // the business side already recorded FAILED, do not retry (avoids
-    // double-launching the side effects the next worker tick would
-    // otherwise pull in via the raised maxAttempts).
-    const postTask = await loadTaskRow(payload.taskId);
+    // A dispatch exception can arrive after the executor recorded a final business outcome.
+    const postTask = await loadTaskRow(taskId);
     if (postTask && (postTask.status === "FAILED" || postTask.status === "CANCELLED" || postTask.status === "COMPLETED")) {
-      if (postTask.status === "COMPLETED") {
-        await completeJob(job.id, DOWNLOAD_EXECUTION_WORKER_ID, {
-          taskId: payload.taskId,
-          mode: payload.mode,
-          status: "already_completed_after_error",
-        }, job.attempts);
-      } else {
-        await failJobTerminal(
-          job.id,
-          DOWNLOAD_EXECUTION_WORKER_ID,
-          (postTask.errorMessage ?? message).slice(0, 2000),
-          { attempts: job.attempts },
-        );
-      }
-      logger.info(
-        "Download execution job threw but the business row already reached a terminal state; not retrying",
-        {
-          jobId: job.id,
-          taskId: payload.taskId,
-          mode: payload.mode,
-          businessStatus: postTask.status,
-        },
-      );
-      return true;
+      logger.info("Download execution job threw but the business row already reached a terminal state; not retrying",
+        { jobId: job.id, taskId, mode, businessStatus: postTask.status });
+      if (postTask.status === "COMPLETED") return { result: { taskId, mode, status: "already_completed_after_error" } };
+      return { terminalError: (postTask.errorMessage ?? message).slice(0, 2000) };
     }
-    const failed = await failJob(job.id, DOWNLOAD_EXECUTION_WORKER_ID, message.slice(0, 2000), { attempts: job.attempts });
-    if (postTask && (postTask.relayMode || payload.mode === "aria2_relay") && failed.count && job.attempts >= job.maxAttempts) {
-      const reason = t("backend.downloads.error.executionFailed");
-      const changed = await failRelayTask(postTask, reason, true);
-      const userId = postTask.createdBy ?? payload.userId;
-      if (changed && userId) {
-        await notifyDownloadResult(userId, downloadNotificationSource(postTask.url), "failed", reason, postTask.teamId)
-          .catch(err => logger.warn("Download failure notification failed", { taskId: postTask.id, error: String(err) }));
-      }
-    }
-    logger.error("Download execution job failed", {
-      jobId: job.id,
-      taskId: payload.taskId,
-      mode: payload.mode,
-      error: message,
-    });
-    return true;
+    return {
+      retryError: message.slice(0, 2000),
+      async afterFailure() {
+        logger.error("Download execution job failed", { jobId: job.id, taskId, mode, error: message });
+        if (!postTask || (!postTask.relayMode && mode !== "aria2_relay") || job.attempts < job.maxAttempts) return;
+        const reason = t("backend.downloads.error.executionFailed");
+        const changed = await failRelayTask(postTask, reason, true);
+        const userId = postTask.createdBy ?? payload.userId;
+        if (changed && userId) {
+          await notifyDownloadResult(userId, downloadNotificationSource(postTask.url), "failed", reason, postTask.teamId)
+            .catch(err => logger.warn("Download failure notification failed", { taskId: postTask.id, error: String(err) }));
+        }
+      },
+    };
   }
 }
 
-/**
- * Downloads handled at once. One place meant a magnet link with no seeders (up to two hours) queued every
- * other download behind it, for every customer, though a direct download needs only a few seconds.
- */
-const MAX_CONCURRENT_DOWNLOAD_JOBS = 3;
-let activeDownloadJobs = 0;
-
-export async function runDownloadExecutionJobWorkerOnce() {
-  const state = downloadExecutionWorker.getState();
-  // `running` guards the claim only (two ticks must not claim at the same moment); the job itself then runs
-  // beside the others.
-  if (state.running) {
-    logger.warn("Skipping download execution tick because a previous tick is still running");
-    return false;
-  }
-  if (activeDownloadJobs >= MAX_CONCURRENT_DOWNLOAD_JOBS) return false;
-
-  state.running = true;
-  let counted = false;
-  try {
-    const job = await claimNextJob({
-      workerId: DOWNLOAD_EXECUTION_WORKER_ID,
-      types: [DOWNLOAD_EXECUTION_JOB_TYPE],
-      leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
-    });
-    if (!job) return false;
-    activeDownloadJobs += 1;
-    counted = true;
-    state.running = false;
-    const handled = await handleClaimedJob(job);
-    // Runs on both the success and the failure path (handleClaimedJob always
-    // resolves the job to a terminal state); best-effort so a prune hiccup
-    // never turns a finished download into a worker error. FAILED/CANCELLED
-    // rows keep their full 30d window via the job-maintenance terminal sweep
-    // (pruneTerminalJobs) — failure history must not vanish after 25 jobs.
+const worker = defineJob({
+  type: DOWNLOAD_EXECUTION_JOB_TYPE,
+  workerId: DOWNLOAD_EXECUTION_WORKER_ID,
+  globalKey: "__vcontrolhubDownloadExecutionWorker",
+  get intervalMs() { return config.worker.downloadExecutionIntervalMs; },
+  leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
+  // One slow torrent must leave slots for other customers' downloads.
+  concurrency: 3,
+  run: handleClaimedJob,
+  async onTick() {
+    if (samplingDirect || Date.now() < nextDirectSample) return;
+    samplingDirect = true;
+    nextDirectSample = Date.now() + 10_000;
     try {
-      await pruneTerminalJobsByType({
-        type: DOWNLOAD_EXECUTION_JOB_TYPE,
-        statuses: [JobStatus.COMPLETED],
-        keepLatest: DOWNLOAD_EXECUTION_KEEP_LATEST,
-      });
-    } catch (pruneError) {
-      logger.warn("Failed to prune download.execute terminal jobs", {
-        error: pruneError instanceof Error ? pruneError.message : String(pruneError),
-      });
+      await reconcileStaleRunningDownloadTasks({ directProgressOnly: true, limit: 4 });
+    } catch (error) {
+      logger.warn("Direct download progress probe failed", { error });
+    } finally {
+      samplingDirect = false;
     }
-    return handled;
-  } catch (error) {
-    logger.error("Download execution worker tick failed", {
-      error: error instanceof Error ? error.message : String(error),
+  },
+  // Keep failed and cancelled downloads for the full maintenance retention window.
+  afterSettled: () => pruneTerminalJobsByType({
+    type: DOWNLOAD_EXECUTION_JOB_TYPE,
+    statuses: [JobStatus.COMPLETED],
+    keepLatest: DOWNLOAD_EXECUTION_KEEP_LATEST,
+  }),
+  onBusy() {
+    logger.warn("Skipping download execution tick because a previous tick is still running");
+  },
+  onStarted(intervalMs) {
+    logger.info("download execution durable job worker started", {
+      intervalMs, workerId: DOWNLOAD_EXECUTION_WORKER_ID, leaseMs: DOWNLOAD_EXECUTION_LEASE_MS,
     });
+  },
+});
+
+export function runDownloadExecutionJobWorkerOnce() {
+  return worker.runNext().catch(error => {
+    logger.error("Download execution worker tick failed", error);
     return false;
-  } finally {
-    if (counted) activeDownloadJobs -= 1;
-    else state.running = false; // A dispatched job already released its claim guard.
-  }
+  });
 }
 
 export async function startDownloadJobWorker(options: { intervalMs?: number } = {}) {
-  return (await downloadExecutionWorker.start(options)).state;
+  return (await worker.startWorker(options)).state;
 }
 
-export function stopDownloadJobWorkerForTests() {
-  activeDownloadJobs = 0;
-  downloadExecutionWorker.stopForTests();
-}
+export const stopDownloadJobWorkerForTests = worker.stop;
 

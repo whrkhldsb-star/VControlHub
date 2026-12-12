@@ -28,10 +28,6 @@ vi.mock("@/lib/job/service", () => ({
   heartbeatJob: mocks.heartbeatJob,
   pruneCompletedJobsByType: mocks.pruneCompletedJobsByType,
 }));
-vi.mock("@/lib/job/heartbeat-runner", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/job/heartbeat-runner")>(),
-  runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: (signal: AbortSignal) => Promise<unknown> }) => run(new AbortController().signal)),
-}));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
 vi.mock("../trigger-service", () => ({
   initializeUnscheduledCronPlaybooks: mocks.initializeUnscheduledCronPlaybooks,
@@ -53,12 +49,12 @@ describe("Playbook Cron trigger worker", () => {
     mocks.tryAcquireAdvisoryLock.mockResolvedValue(mocks.releaseLock);
     mocks.jobFindFirst.mockResolvedValue(null);
     mocks.enqueueJob.mockResolvedValue({ id: "enqueue-1" });
-    mocks.claimNextJob.mockResolvedValue({ id: "tick-1" });
+    mocks.claimNextJob.mockResolvedValue({ id: "tick-1", attempts: 2 });
     mocks.heartbeatJob.mockResolvedValue({ count: 1 });
     mocks.initializeUnscheduledCronPlaybooks.mockResolvedValue(2);
     mocks.dispatchDueCronPlaybooks.mockResolvedValue({ dispatched: 1, advanced: 1 });
-    mocks.completeJob.mockResolvedValue(undefined);
-    mocks.failJob.mockResolvedValue(undefined);
+    mocks.completeJob.mockResolvedValue({ count: 1 });
+    mocks.failJob.mockResolvedValue({ count: 1 });
     mocks.pruneCompletedJobsByType.mockResolvedValue({ count: 0 });
   });
 
@@ -78,6 +74,7 @@ describe("Playbook Cron trigger worker", () => {
       "tick-1",
       expect.stringContaining(":playbook-trigger:"),
       { initialized: 2, dispatched: 1, advanced: 1 },
+      2,
     );
   });
 
@@ -106,7 +103,7 @@ describe("Playbook Cron trigger worker", () => {
       "tick-1",
       expect.stringContaining(":playbook-trigger:"),
       "database unavailable",
-      { retryAfterMs: 60_000 },
+      { attempts: 2, retryAfterMs: 60_000 },
     );
   });
 });

@@ -17,23 +17,11 @@
  */
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
-import { JobStatus } from "@prisma/client";
-
 import { config } from "@/lib/config/env";
-import { prisma } from "@/lib/db";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { computeLeaseMs } from "@/lib/job/lease";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  heartbeatJob,
-  pruneCompletedJobsByType,
-} from "@/lib/job/service";
+import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
-import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { readLocalNetworkDeviceStats } from "@/lib/monitoring/local-network";
 import { withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import {
@@ -57,27 +45,6 @@ const TRAFFIC_SAMPLE_JOB_KEEP_LATEST = 50;
 const logger = createLogger("traffic-sampling-worker");
 
 const previousLocalSamples = new Map<string, TrafficCounterSample>();
-
-const trafficSamplingWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubTrafficSamplingWorker",
-  resolveIntervalMs: () => TRAFFIC_SAMPLE_INTERVAL_MS,
-  tick: (_state, reason) => {
-    void runTrafficSamplingWorkerOnce(reason).catch((error) => {
-      logger.error(
-        reason === "startup" ? "Traffic sampling worker startup tick failed" : "Traffic sampling worker interval tick failed",
-        {
-          error: error instanceof Error ? error.message : String(error),
-        },
-      );
-    });
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("traffic sampling durable job worker started", {
-      intervalMs,
-      workerId: TRAFFIC_SAMPLE_WORKER_ID,
-    });
-  },
-});
 
 async function sampleLocalPrimary(claim: SamplingClaim): Promise<{
   sampled: boolean;
@@ -120,129 +87,55 @@ async function pruneOldTrafficSnapshots(claim: SamplingClaim) {
   }));
 }
 
-async function hasActiveTrafficSampleJob() {
-  const existing = await prisma.job.findFirst({
-    where: {
-      type: TRAFFIC_SAMPLING_JOB_TYPE,
-      status: { in: [JobStatus.PENDING, JobStatus.RUNNING] },
-    },
-    select: { id: true },
-  });
-  return Boolean(existing);
+export function enqueueTrafficSampleIfIdle(reason: string) {
+  return enqueueTickIfIdle({
+    type: TRAFFIC_SAMPLING_JOB_TYPE,
+    lockNamespace: "traffic-sample-enqueue",
+    waitForLock: true,
+    title: "Background traffic sampling",
+    priority: -8,
+    maxAttempts: 2,
+  }, reason);
 }
 
-export async function enqueueTrafficSampleIfIdle(reason: string) {
-  const release = await acquireAdvisoryLock("traffic-sample-enqueue", "global");
-  try {
-    if (await hasActiveTrafficSampleJob()) return false;
-    await enqueueJob({
-      type: TRAFFIC_SAMPLING_JOB_TYPE,
-      title: "Background traffic sampling",
-      payload: { reason, requestedAt: new Date().toISOString() },
-      priority: -8,
-      maxAttempts: 2,
-    });
-    return true;
-  } finally {
-    await release();
-  }
-}
+const worker = defineJob({
+  type: TRAFFIC_SAMPLING_JOB_TYPE,
+  workerId: TRAFFIC_SAMPLE_WORKER_ID,
+  globalKey: "__vcontrolhubTrafficSamplingWorker",
+  intervalMs: TRAFFIC_SAMPLE_INTERVAL_MS,
+  leaseMs: TRAFFIC_SAMPLE_LEASE_MS,
+  retryAfterMs: 60_000,
+  keepLatest: TRAFFIC_SAMPLE_JOB_KEEP_LATEST,
+  progress: "Sampling local and remote traffic counters",
+  beforePoll: enqueueTrafficSampleIfIdle,
+  async run({ claim, signal }) {
+    const sample = { jobId: claim.id, workerId: claim.workerId, attempts: claim.attempts, signal };
+    const local = await sampleLocalPrimary(sample);
+    signal.throwIfAborted();
+    const pruned = await pruneOldTrafficSnapshots(sample);
+    // Remote counters are persisted by the health collector.
+    return { result: { localSampled: local.sampled, localIface: local.iface, prunedSnapshots: pruned.count } };
+  },
+  afterFailure(job, error, reason) {
+    logger.error("Traffic sample failed", { reason, jobId: job.id, error });
+  },
+  onBusy(reason) {
+    logger.warn("Skipping traffic sample tick because a previous tick is still running", { reason });
+  },
+  onStarted(intervalMs) {
+    logger.info("traffic sampling durable job worker started", { workerId: TRAFFIC_SAMPLE_WORKER_ID, intervalMs });
+  },
+});
 
-async function processSample(claim: SamplingClaim) {
-  const { jobId, attempts, signal } = claim;
-  signal.throwIfAborted();
-  const renewed = await heartbeatJob(jobId, TRAFFIC_SAMPLE_WORKER_ID, {
-    attempts, leaseMs: TRAFFIC_SAMPLE_LEASE_MS,
-    progress: "Sampling local and remote traffic counters",
-  });
-  if (renewed.count !== 1) throw new LeaseLostError(jobId);
-  signal.throwIfAborted();
-
-  const local = await sampleLocalPrimary(claim);
-  const pruned = await pruneOldTrafficSnapshots(claim);
-
-  // No remote counters here on purpose: remote NICs are persisted by the health
-  // collector from its own metrics payload (see the module header). The three
-  // `remote*: 0` fields this used to report were hardcoded zeros that never
-  // moved, so a reader of the job result could only read them as "every remote
-  // sample failed". Omitting them says the truth: this job samples local only.
-  return {
-    localSampled: local.sampled,
-    localIface: local.iface,
-    prunedSnapshots: pruned.count,
-  };
-}
-
-export async function runTrafficSamplingWorkerOnce(reason = "manual") {
-  const state = trafficSamplingWorker.getState();
-  if (state.running) {
-    logger.warn(
-      "Skipping traffic sample tick because a previous tick is still running",
-      { reason },
-    );
-    return false;
-  }
-
-  state.running = true;
-  try {
-    await enqueueTrafficSampleIfIdle(reason);
-    const job = await claimNextJob({
-      workerId: TRAFFIC_SAMPLE_WORKER_ID,
-      types: [TRAFFIC_SAMPLING_JOB_TYPE],
-      leaseMs: TRAFFIC_SAMPLE_LEASE_MS,
-    });
-    if (!job) return false;
-
-    try {
-      const result = await runWithLeaseHeartbeat({
-        jobId: job.id,
-        leaseMs: TRAFFIC_SAMPLE_LEASE_MS,
-        heartbeat: () =>
-          heartbeatJob(job.id, TRAFFIC_SAMPLE_WORKER_ID, {
-            attempts: job.attempts,
-            leaseMs: TRAFFIC_SAMPLE_LEASE_MS,
-            progress: "Sampling traffic counters",
-          }),
-        run: (signal) => processSample({ jobId: job.id, workerId: TRAFFIC_SAMPLE_WORKER_ID, attempts: job.attempts, signal }),
-      });
-      await completeJob(job.id, TRAFFIC_SAMPLE_WORKER_ID, result, job.attempts);
-      try {
-        await pruneCompletedJobsByType({
-          type: TRAFFIC_SAMPLING_JOB_TYPE,
-          keepLatest: TRAFFIC_SAMPLE_JOB_KEEP_LATEST,
-        });
-      } catch (pruneError) {
-        logger.warn("Failed to prune traffic.sample jobs", {
-          error:
-            pruneError instanceof Error
-              ? pruneError.message
-              : String(pruneError),
-        });
-      }
-      return true;
-    } catch (error) {
-      if (error instanceof LeaseLostError) return true;
-      const message = error instanceof Error ? error.message : String(error);
-      await failJob(job.id, TRAFFIC_SAMPLE_WORKER_ID, message.slice(0, 2000), {
-        attempts: job.attempts, retryAfterMs: 60_000,
-      });
-      logger.error("Traffic sample failed", {
-        reason,
-        jobId: job.id,
-        error: message,
-      });
-      return true;
-    }
-  } finally {
-    state.running = false;
-  }
+export function runTrafficSamplingWorkerOnce(reason = "manual") {
+  return worker.runNext(reason);
 }
 
 export async function startTrafficSamplingWorker() {
-  return (await trafficSamplingWorker.start()).state;
+  return (await worker.startWorker()).state;
 }
 
 export function stopTrafficSamplingWorkerForTests() {
-  trafficSamplingWorker.stopForTests();
+  worker.stop();
   previousLocalSamples.clear();
 }

@@ -11,13 +11,14 @@ import { toJsonValue } from "@/lib/db/json";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { hasActiveJob } from "@/lib/job/active-job";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { claimNextJob, completeJob, enqueueJob, failJob, failJobTerminal, heartbeatJob } from "@/lib/job/service";
+import { defineJob, executeClaimedJob } from "@/lib/job/runner";
+import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
 import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
 import { createRecursiveIndexBudget, emptyRecursiveIndexResult, indexStorageTree, mergeRecursiveIndexResults } from "@/lib/storage/recursive-index";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { emptyMediaScanResult, MEDIA_SCAN_INDEX_LIMITS, scanMediaPage, type MediaScanCursor, type MediaScanIndexing, type MediaScanResult } from "./service";
 import { MEDIA_SCAN_JOB_TYPE as TYPE } from "./job-type";
 
@@ -112,14 +113,14 @@ export async function admitLegacyMediaScan() {
   const release = await tryAcquireAdvisoryLock(TYPE, LEGACY_FENCE);
   if (!release) throw conflict();
   try {
-    if (await prisma.job.findFirst({ where: { type: TYPE, status: { in: ACTIVE } }, select: { id: true } })) throw conflict();
+    if (await hasActiveJob(TYPE)) throw conflict();
     return release;
   } catch (error) { await release(); throw error; }
 }
 
 /** Reclaim resumes the first uncommitted node or media page. Media writes and their checkpoint
  * share a transaction, fenced by worker, claim generation and lease; a stale attempt rolls back. */
-export async function executeMediaScan(job: Job, workerId: string, shutdown?: AbortSignal) {
+async function scan(job: Readonly<Job>, workerId: string, signal: AbortSignal) {
   const scope = scopeSchema.safeParse(job.payload);
   if (!scope.success || scope.data.teamId !== job.teamId || scope.data.userId !== job.createdBy || scope.data.nodeId !== job.targetStorageNodeId) throw denied();
   const { userId, teamId, nodeId, nodeTeamId } = scope.data;
@@ -140,84 +141,94 @@ export async function executeMediaScan(job: Job, workerId: string, shutdown?: Ab
     if (stageChange) await tx.jobEvent.create({ data: { jobId: job.id, workerId, type: "progress", message: cp.stage } });
   };
 
-  await runWithLeaseHeartbeat({ jobId: job.id, attempts: job.attempts, leaseMs: LEASE_MS,
-    heartbeat: attempts => heartbeatJob(job.id, workerId, { attempts, leaseMs: LEASE_MS }),
-    run: async lease => {
-      const signal = shutdown ? AbortSignal.any([shutdown, lease]) : lease;
-      signal.throwIfAborted();
-      if (cp.stage === "indexing") {
-        const { actor, readable } = await actorForStage();
-        const total = cp.result.indexing;
-        const start = Date.now(), previousMs = cp.indexMs;
-        const budget = createRecursiveIndexBudget({ ...MEDIA_SCAN_INDEX_LIMITS,
-          maxDirectories: MEDIA_SCAN_INDEX_LIMITS.maxDirectories - total.directories, maxDurationMs: MEDIA_SCAN_INDEX_LIMITS.maxDurationMs - previousMs });
-        await prisma.$transaction(tx => save(tx, !job.result));
-        inventory: for (;;) {
-          const nodes = await prisma.storageNode.findMany({ where: { ...activeCustomerTeamWhere(actor),
-            ...(nodeId && { id: nodeId, teamId: nodeTeamId }), ...(cp.afterNode && { AND: [{ id: { gt: cp.afterNode } }] }) },
-            orderBy: { id: "asc" }, take: 500, select: { id: true, driver: true } });
-          for (const node of nodes) {
-            signal.throwIfAborted();
-            if (readableStoragePath(readable, node.id, "", true)) {
-              if (budget.directoriesLeft <= 0 || Date.now() >= budget.deadline) {
-                const reason = budget.directoriesLeft <= 0 ? "directoryLimit" : "timeLimit";
-                total.partial = true;
-                if (!total.reasons.includes(reason)) total.reasons.push(reason);
-                break inventory;
-              }
-              const indexed = await indexStorageTree({ node, session: actor, readable, budget, signal });
-              signal.throwIfAborted();
-              total.nodes++;
-              // Only coverage and counters leave the worker, never remote paths or transport errors.
-              mergeRecursiveIndexResults(total, { ...indexed, errors: [] });
-            }
-            cp.afterNode = node.id;
-            cp.indexMs = previousMs + Date.now() - start;
-            await prisma.$transaction(tx => save(tx));
-          }
-          if (nodes.length < 500) break;
-        }
-        cp.stage = "scanning";
-        await prisma.$transaction(tx => save(tx, true));
-      }
-      for (;;) {
+  signal.throwIfAborted();
+  if (cp.stage === "indexing") {
+    const { actor, readable } = await actorForStage();
+    const total = cp.result.indexing;
+    const start = Date.now(), previousMs = cp.indexMs;
+    const budget = createRecursiveIndexBudget({ ...MEDIA_SCAN_INDEX_LIMITS,
+      maxDirectories: MEDIA_SCAN_INDEX_LIMITS.maxDirectories - total.directories, maxDurationMs: MEDIA_SCAN_INDEX_LIMITS.maxDurationMs - previousMs });
+    await prisma.$transaction(tx => save(tx, !job.result));
+    inventory: for (;;) {
+      const nodes = await prisma.storageNode.findMany({ where: { ...activeCustomerTeamWhere(actor),
+        ...(nodeId && { id: nodeId, teamId: nodeTeamId }), ...(cp.afterNode && { AND: [{ id: { gt: cp.afterNode } }] }) },
+        orderBy: { id: "asc" }, take: 500, select: { id: true, driver: true } });
+      for (const node of nodes) {
         signal.throwIfAborted();
-        if (cp.cursor.phase === "done") break; // A reclaimed final page has already been authorized and audited.
-        const { actor, readable } = await actorForStage();
-        await prisma.$transaction(async tx => {
-          cp.cursor = await scanMediaPage({ tx, userId, session: actor, readable, target: nodeId ? { id: nodeId, teamId: nodeTeamId } : null,
-            cursor: cp.cursor, result: cp.result });
+        if (readableStoragePath(readable, node.id, "", true)) {
+          if (budget.directoriesLeft <= 0 || Date.now() >= budget.deadline) {
+            const reason = budget.directoriesLeft <= 0 ? "directoryLimit" : "timeLimit";
+            total.partial = true;
+            if (!total.reasons.includes(reason)) total.reasons.push(reason);
+            break inventory;
+          }
+          const indexed = await indexStorageTree({ node, session: actor, readable, budget, signal });
           signal.throwIfAborted();
-          await save(tx);
-          if (cp.cursor.phase === "done") await writeAuditLog({ actorType: "USER", actorId: userId, teamId, action: TYPE,
-            detail: { jobId: job.id, ...cp.result } }, tx);
-        }, { timeout: 30_000 });
+          total.nodes++;
+          // Only coverage and counters leave the worker, never remote paths or transport errors.
+          mergeRecursiveIndexResults(total, { ...indexed, errors: [] });
+        }
+        cp.afterNode = node.id;
+        cp.indexMs = previousMs + Date.now() - start;
+        await prisma.$transaction(tx => save(tx));
       }
+      if (nodes.length < 500) break;
+    }
+    cp.stage = "scanning";
+    await prisma.$transaction(tx => save(tx, true));
+  }
+  for (;;) {
+    signal.throwIfAborted();
+    if (cp.cursor.phase === "done") break; // A reclaimed final page has already been authorized and audited.
+    const { actor, readable } = await actorForStage();
+    await prisma.$transaction(async tx => {
+      cp.cursor = await scanMediaPage({ tx, userId, session: actor, readable, target: nodeId ? { id: nodeId, teamId: nodeTeamId } : null,
+        cursor: cp.cursor, result: cp.result });
       signal.throwIfAborted();
-      if (!(await completeJob(job.id, workerId, toJsonValue(cp.result), job.attempts)).count) throw new LeaseLostError(job.id);
-    } });
+      await save(tx);
+      if (cp.cursor.phase === "done") await writeAuditLog({ actorType: "USER", actorId: userId, teamId, action: TYPE,
+        detail: { jobId: job.id, ...cp.result } }, tx);
+    }, { timeout: 30_000 });
+  }
+  signal.throwIfAborted();
+  return toJsonValue(cp.result);
 }
 
-let current: AbortController | null = null;
-const worker = createSingletonIntervalWorker({ globalKey: "__vcontrolhubMediaScanWorker", resolveIntervalMs: () => 5_000,
-  tick: () => { void runMediaScanWorkerOnce().catch(error => logger.error("Media scan worker tick failed", error)); } });
+/** An explicit handoff leaves recovery to the caller when a scan is interrupted. */
+export async function executeMediaScan(job: Job, workerId: string, shutdown?: AbortSignal) {
+  await executeClaimedJob(job, workerId, LEASE_MS, signal =>
+    scan(job, workerId, shutdown ? AbortSignal.any([shutdown, signal]) : signal));
+}
+
+let shutdown = new AbortController();
+const worker = defineJob({
+  type: TYPE,
+  workerId: WORKER_ID,
+  globalKey: "__vcontrolhubMediaScanWorker",
+  intervalMs: 5_000,
+  leaseMs: LEASE_MS,
+  async beforePoll() {
+    if (shutdown.signal.aborted) shutdown = new AbortController();
+  },
+  async run({ job, claim, signal }) {
+    const active = AbortSignal.any([shutdown.signal, signal]);
+    try {
+      return { result: await scan(job, claim.workerId, active) };
+    } catch (error) {
+      if (active.aborted || error instanceof LeaseLostError) throw new LeaseLostError(job.id);
+      logger.error("Media scan failed", error, { jobId: job.id });
+      if (error instanceof ForbiddenError || error instanceof NotFoundError) return { terminalError: error.message };
+      return { retryError: apiCopy("apiCopy.operation.failed.4e1af7c7") };
+    }
+  },
+});
 
 export async function runMediaScanWorkerOnce() {
-  if (current) return;
-  const controller = new AbortController();
-  current = controller;
-  try {
-    const job = await claimNextJob({ types: [TYPE], workerId: WORKER_ID, leaseMs: LEASE_MS });
-    if (!job) return;
-    try { await executeMediaScan(job, WORKER_ID, controller.signal); }
-    catch (error) {
-      if (controller.signal.aborted || error instanceof LeaseLostError) return;
-      logger.error("Media scan failed", error, { jobId: job.id });
-      if (error instanceof ForbiddenError || error instanceof NotFoundError) await failJobTerminal(job.id, WORKER_ID, error.message, { attempts: job.attempts });
-      else await failJob(job.id, WORKER_ID, apiCopy("apiCopy.operation.failed.4e1af7c7"), { attempts: job.attempts });
-    }
-  } finally { current = null; }
+  await worker.runOnce();
 }
 
-export const startMediaScanWorker = worker.start;
-export function stopMediaScanWorker() { current?.abort(); worker.stopForTests(); }
+export const startMediaScanWorker = worker.startWorker;
+export function stopMediaScanWorker() {
+  shutdown.abort();
+  worker.stop();
+}

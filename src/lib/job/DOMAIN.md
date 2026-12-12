@@ -11,7 +11,8 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 | `service.ts`, `service-queue.ts` | Public queue API; enqueue, concurrency budgets, ordering and claim |
 | `claim-context.ts`, `service-lifecycle.ts` | Attempt binding, renewal, completion, retry, terminal failure and cancellation |
 | `lease.ts`, `heartbeat-runner.ts` | Worker lease presets and aborting work on lease loss |
-| `runner.ts`, `drain.ts` | Queue consumers, locked sweeps, ownership checks and in-flight work during shutdown |
+| `active-job.ts` | Pending and running job checks, advisory-locked admission of retryable ticks |
+| `runner.ts`, `poll.ts`, `drain.ts` | Queue consumers, locked sweeps, ownership checks and in-flight work during shutdown |
 | `service-maintenance.ts`, `orphan-pending.ts` | Stale running jobs, terminal history and orphan cancellation |
 | `events.ts`, `service-internals.ts`, `metrics.ts` | Journal, transaction-aware event writes and queue metrics |
 
@@ -31,10 +32,13 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 
 ## Runner contract
 
-- Use `defineJob` for a queue consumer. One poll calls `claimNextJob` for its type. The work callback receives the row, a captured `{ id, workerId, attempts }` claim and the lease abort signal. Pass the signal to long-running operations and the claim to fenced domain writes.
-- Return `{ result, afterComplete? }` for success or `{ terminalError }` for a permanent business failure. A thrown work error goes through `failJob` with the original attempt budget. Only a confirmed failure transition can run `afterFailure`. An ambiguous settlement error propagates without a second write.
+- Use `defineJob` for a queue consumer. A poll can prepare work in `beforePoll` and run maintenance in `onIdle` when the first claim finds nothing. The work callback receives the row, a captured `{ id, workerId, attempts }` claim, the poll reason, a lease abort signal and `reportProgress`. Pass the signal to long-running operations and the claim to fenced domain writes.
+- For retryable scheduled ticks, `enqueueTickIfIdle` holds the enqueue lock through insertion and releases it before claiming. Both pending retries and running attempts block duplicate admission. Use `hasActiveJob(type, tx)` inside transaction-scoped locks.
+- Return `{ result, afterComplete? }` for success, `{ terminalError }` for a permanent business failure or `{ retryError, afterFailure? }` for a retryable failure. Thrown work errors also use `failJob` with the original attempt budget. Only confirmed transitions permit cleanup. An ambiguous settlement error propagates without a second write. A `deferUntil` outcome returns a prematurely queued job to pending with a fresh attempt budget under its live claim.
+- `withLock` holds a domain lock through dispatch and successful settlement. For an existing claim handed to a caller that owns recovery, `executeClaimedJob` renews and completes it, propagating interruptions to that caller.
 - Use `defineSweep` for a scheduled operation with no queue consumer. The runner holds the session advisory lock across the live-row check, expired-row cleanup, transient single-attempt claim, dispatch, settlement and history prune. The callback returns its JSON result. A thrown error ends that tick.
-- Both runners serialize polls and expose `start`, `stop` and `runOnce`. Startup polls immediately unless `delayFirstTick` is set. Both VPS workers wait one interval. Only a confirmed completion returns a result and permits cleanup. A cleanup failure is logged independently.
+- Both runners expose `start`, `stop` and `runOnce`. Startup polls immediately unless `delayFirstTick` is set. Both VPS workers wait one interval. Only a confirmed completion returns a result. Queue consumers can use `runNext` to report whether they claimed anything, including an attempt that later lost its lease.
+- Polls are serial by default. With `concurrency`, claims stay serial while admitted jobs may overlap up to the configured limit. With `drainOnTick`, a timer poll prepares once and processes due jobs sequentially until the queue is empty or intake closes.
 - The first renewal must succeed within the original lease. Wait for any outstanding renewal before settling. A zero-row renewal or settlement, a renewal error, lease expiry or an expired shutdown deadline ends ownership. Report the lost attempt and skip further transitions and cleanup.
 - Composition closes intake before stopping timers. Command handoff, heartbeat-managed work and whole runner polls drain together for up to eight seconds, including claims in progress and confirmed cleanup. Lease renewals continue during that window. At the deadline abort outstanding work and leave unsettled rows to lease recovery. Stop runtime heartbeats before the standalone process closes SSH and Prisma.
 - The maintenance worker supplies `staleJobHandlers` from composition. Playbook reconciliation and terminal credential scrubbing share the exhausted-job transaction. Relay reconciliation runs after commit and isolates each failure for the later terminal sweep.

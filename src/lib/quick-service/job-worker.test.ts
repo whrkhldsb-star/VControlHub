@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 
 const { mocks } = vi.hoisted(() => ({
 	mocks: {
@@ -167,11 +168,32 @@ describe("QuickService lifecycle job worker observability", () => {
 		expect(JSON.stringify(result)).not.toContain("startup fixture credential");
 	});
 
+	it("holds the server lock through settlement and never fails an ambiguous completion", async () => {
+		const release = vi.fn(async () => undefined);
+		vi.mocked(acquireAdvisoryLock).mockResolvedValueOnce(release);
+		mocks.claimNextJob.mockResolvedValueOnce({
+			id: "job_remote", attempts: 2, payload: { action: "start", slug: "alist", instanceKey: "srv_1" },
+		});
+		const completion = Promise.withResolvers<void>();
+		mocks.completeJob.mockReturnValueOnce(completion.promise);
+		const tick = runQuickServiceJobWorkerOnce();
+		await vi.waitFor(() => expect(mocks.completeJob).toHaveBeenCalledOnce());
+		expect(release).not.toHaveBeenCalled();
+		completion.reject(new Error("connection lost during commit"));
+		await expect(tick).resolves.toBe(false);
+		expect(acquireAdvisoryLock).toHaveBeenCalledWith("server-delete", "srv_1");
+		expect(mocks.completeJob).toHaveBeenCalledExactlyOnceWith("job_remote", expect.any(String), expect.objectContaining({ status: "running" }), 2);
+		expect(release).toHaveBeenCalledOnce();
+		expect(mocks.failJob).not.toHaveBeenCalled();
+	});
+
 	it("does not uninstall when the final pre-dispatch heartbeat no longer owns the attempt", async () => {
 		mocks.claimNextJob.mockResolvedValueOnce({ id: "job_uninstall", attempts: 2, payload: { action: "uninstall", slug: "alist", deleteVolumes: true } });
-		mocks.heartbeatJob.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+		mocks.heartbeatJob.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
 		await runQuickServiceJobWorkerOnce(undefined, "test");
-		expect(mocks.heartbeatJob).toHaveBeenLastCalledWith("job_uninstall", expect.any(String), expect.objectContaining({ attempts: 2 }));
+		expect(mocks.heartbeatJob).toHaveBeenLastCalledWith("job_uninstall", expect.any(String), expect.objectContaining({
+			attempts: 2, progress: expect.stringContaining("Uninstalling alist"),
+		}));
 		expect(quickService.uninstallService).not.toHaveBeenCalled();
 		expect(mocks.completeJob).not.toHaveBeenCalled();
 		expect(mocks.failJob).not.toHaveBeenCalled();
@@ -182,6 +204,21 @@ describe("QuickService stuck install sweep", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.findMany.mockResolvedValue([]);
+	});
+
+	it("runs the idle sweep at most once in each five-minute window", async () => {
+		const { resetStuckInstallSweepForTests } = await import("./job-worker");
+		vi.useFakeTimers();
+		resetStuckInstallSweepForTests();
+		mocks.claimNextJob.mockResolvedValue(null);
+		mocks.quickServiceFindMany.mockResolvedValue([]);
+		await expect(runQuickServiceJobWorkerOnce()).resolves.toBe(false);
+		await vi.advanceTimersByTimeAsync(299_999);
+		await runQuickServiceJobWorkerOnce();
+		expect(mocks.quickServiceFindMany).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1);
+		await runQuickServiceJobWorkerOnce();
+		expect(mocks.quickServiceFindMany).toHaveBeenCalledTimes(2);
 	});
 
 	it("re-reads installs left unfinished with no job running for them", async () => {

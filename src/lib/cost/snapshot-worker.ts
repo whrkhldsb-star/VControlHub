@@ -5,12 +5,6 @@
  * day. Idempotent: re-running the same day upserts the same row. The
  * snapshot is consumed by the /cost-summary trend chart and any future
  * BI / report surfaces.
- *
- * Pattern: same shape as `src/lib/operation-task/retention-worker.ts`
- *   - durable job type `cost.snapshot`
- *   - claimNextJob / heartbeatJob / completeJob / failJob
- *   - minute polling, durable daily targets and outage catch-up
- *   - globalThis state mirror for re-entrancy
  */
 import { APP_TIME_ZONE, appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { DIRTY_DAY_PREFIX } from "./service-snapshots";
@@ -23,17 +17,11 @@ import { type Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  heartbeatJob,
-} from "@/lib/job/service";
+import { defineJob } from "@/lib/job/runner";
+import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 import { COST_CATEGORY_VALUES, type CostCategory } from "./types";
 import {
@@ -50,25 +38,6 @@ export const COST_SNAPSHOT_JOB_TYPE = "cost.snapshot";
 const COST_SNAPSHOT_INTERVAL_MS = 60_000;
 const COST_SNAPSHOT_LEASE_MS = computeLeaseMs("cost-snapshot");
 const COST_SNAPSHOT_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:cost-snapshot:${process.pid}`;
-
-const costSnapshotWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubCostSnapshotWorker",
-  resolveIntervalMs: () => COST_SNAPSHOT_INTERVAL_MS,
-  tick: (_state, reason) => {
-    void runCostSnapshotWorkerOnce(reason, true).catch((error) => {
-      logger.error("Cost snapshot worker tick failed", {
-        reason,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("Cost snapshot durable job worker started", {
-      workerId: COST_SNAPSHOT_WORKER_ID,
-      intervalMs,
-    });
-  },
-});
 
 const FAILED_DAY_RETRY_BACKOFF_MS = 30 * 60 * 1000;
 
@@ -240,144 +209,78 @@ const snapshotProgress = z.object({
   budgetAlerts: z.object({ checked: z.number(), triggered: z.number(), notificationsSent: z.number() }).optional(),
 });
 
-export async function runCostSnapshotWorkerOnce(
-  reason = "manual",
-  drain = false,
-): Promise<boolean> {
-  const state = costSnapshotWorker.getState();
-  if (state.running) {
-    logger.warn(
-      "Skipping cost snapshot tick because a previous tick is still running",
-      {
-        reason,
-      },
-    );
-    return false;
-  }
-
-  state.running = true;
-  try {
+const worker = defineJob({
+  type: COST_SNAPSHOT_JOB_TYPE,
+  workerId: COST_SNAPSHOT_WORKER_ID,
+  globalKey: "__vcontrolhubCostSnapshotWorker",
+  intervalMs: COST_SNAPSHOT_INTERVAL_MS,
+  leaseMs: COST_SNAPSHOT_LEASE_MS,
+  retryAfterMs: 60 * 60_000,
+  progress: "Syncing VPS monthly fees and aggregating daily cost",
+  drainOnTick: true,
+  async beforePoll(reason) {
     await enqueueCostSnapshotJob(reason);
     await refreshChangedDays();
-    let processed = false;
-    do {
-      if (!await processNextSnapshotJob(reason)) break;
-      processed = true;
-    } while (drain);
-    return processed;
-  } finally {
-    state.running = false;
-  }
-}
+  },
+  async run({ job, claim, signal, reason }) {
+    const day = jobTargetDay(job.payload, job.createdAt);
+    if (day >= appTimeZoneDateKey()) {
+      // An older scheduler can already have queued an open day. Wait for midnight.
+      return { deferUntil: shiftAppTimeZoneDay(zonedDateTimeToDate(day + "T12:00"), 1) };
+    }
+    const prior = snapshotProgress.safeParse(job.result);
+    const saved = prior.success && prior.data.day === day ? prior.data : undefined;
+    const monthlySync = saved?.monthlySync ?? await syncServerMonthlyCosts(day.slice(0, 7));
+    signal.throwIfAborted();
+    // Checkpoint the successful sibling so a budget-only retry is independent.
+    const [snapshot, alerts] = await Promise.allSettled([
+      finalizeDay(day),
+      saved?.budgetAlerts ?? checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`)),
+    ]);
+    signal.throwIfAborted();
+    if (snapshot.status === "rejected" || alerts.status === "rejected") {
+      const progress = snapshotProgress.parse({
+        day, monthlySync,
+        snapshot: snapshot.status === "fulfilled" ? snapshot.value : undefined,
+        budgetAlerts: alerts.status === "fulfilled" ? alerts.value : undefined,
+      });
+      const updated = await prisma.job.updateMany({
+        where: { ...activeJobClaim(claim.id, claim.workerId, claim.attempts), leaseExpiresAt: { gt: new Date() } },
+        data: { result: progress },
+      });
+      if (!updated.count) throw new LeaseLostError(job.id);
+    }
+    if (snapshot.status === "rejected") throw snapshot.reason;
+    if (alerts.status === "rejected") throw alerts.reason;
+    const { id, snapshotDate, totalAmount, entryCount } = snapshot.value;
+    const summary = { snapshotId: id, snapshotDate, totalAmount, entryCount };
+    const { month, synced, skipped } = monthlySync;
+    const { checked, triggered, notificationsSent } = alerts.value;
+    return {
+      result: {
+        ...summary, monthlySync: { month, synced, skipped },
+        budgetAlerts: { checked, triggered, notificationsSent }, reason,
+      },
+      afterComplete: () => logger.info("Cost daily snapshot written", summary),
+    };
+  },
+  afterFailure(job, error, reason) {
+    logger.error("Cost snapshot failed", { reason, jobId: job.id, error });
+  },
+  onStarted(intervalMs) {
+    logger.info("Cost snapshot durable job worker started", { workerId: COST_SNAPSHOT_WORKER_ID, intervalMs });
+  },
+  onBusy(reason) {
+    logger.warn("Skipping cost snapshot tick because a previous tick is still running", { reason });
+  },
+});
 
-async function processNextSnapshotJob(reason: string) {
-  const job = await claimNextJob({
-    workerId: COST_SNAPSHOT_WORKER_ID,
-    types: [COST_SNAPSHOT_JOB_TYPE],
-    leaseMs: COST_SNAPSHOT_LEASE_MS,
-  });
-  if (!job) return false;
-  const day = jobTargetDay(job.payload, job.createdAt);
-  if (day >= appTimeZoneDateKey()) {
-    // An older worker may already have enqueued the open day. Return it to the queue until midnight.
-    await prisma.job.updateMany({ where: activeJobClaim(job.id, COST_SNAPSHOT_WORKER_ID, job.attempts), data: {
-      status: "PENDING", availableAt: shiftAppTimeZoneDay(zonedDateTimeToDate(day + "T12:00"), 1), attempts: 0,
-      workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, startedAt: null,
-    } });
-    return true;
-  }
-
-  try {
-    const lease = await heartbeatJob(job.id, COST_SNAPSHOT_WORKER_ID, {
-      ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-      leaseMs: COST_SNAPSHOT_LEASE_MS,
-      progress: "Syncing VPS monthly fees and aggregating daily cost",
-    });
-    if (lease && lease.count === 0) return true;
-    const { monthlySync, snapshot, budgetAlerts } = await runWithLeaseHeartbeat({
-      jobId: job.id,
-      leaseMs: COST_SNAPSHOT_LEASE_MS,
-      ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-      heartbeat: () => heartbeatJob(job.id, COST_SNAPSHOT_WORKER_ID, {
-        ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-        leaseMs: COST_SNAPSHOT_LEASE_MS,
-        progress: "Syncing VPS monthly fees and aggregating daily cost",
-      }),
-      run: async (signal) => {
-        signal?.throwIfAborted();
-        const prior = snapshotProgress.safeParse(job.result);
-        const saved = prior.success && prior.data.day === day ? prior.data : undefined;
-        const monthlySync = saved?.monthlySync ?? await syncServerMonthlyCosts(day.slice(0, 7));
-        signal?.throwIfAborted();
-        // Completed effects are idempotent after a crash. On an ordinary failure,
-        // checkpoint the successful sibling so a budget-only retry is independent.
-        const [snapshot, alerts] = await Promise.allSettled([
-          finalizeDay(day),
-          saved?.budgetAlerts ?? checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`)),
-        ]);
-        if (snapshot.status === "rejected" || alerts.status === "rejected") {
-          const progress = snapshotProgress.parse({
-            day, monthlySync,
-            snapshot: snapshot.status === "fulfilled" ? snapshot.value : undefined,
-            budgetAlerts: alerts.status === "fulfilled" ? alerts.value : undefined,
-          });
-          await prisma.job.updateMany({
-            where: activeJobClaim(job.id, COST_SNAPSHOT_WORKER_ID, job.attempts),
-            data: { result: progress },
-          });
-        }
-        if (snapshot.status === "rejected") throw snapshot.reason;
-        if (alerts.status === "rejected") throw alerts.reason;
-        return { monthlySync, snapshot: snapshot.value, budgetAlerts: alerts.value };
-      },
-    });
-    await completeJob(job.id, COST_SNAPSHOT_WORKER_ID, {
-      snapshotId: snapshot.id,
-      snapshotDate: snapshot.snapshotDate,
-      totalAmount: snapshot.totalAmount,
-      entryCount: snapshot.entryCount,
-      monthlySync: {
-        month: monthlySync.month,
-        synced: monthlySync.synced,
-        skipped: monthlySync.skipped,
-      },
-      budgetAlerts: {
-        checked: budgetAlerts.checked,
-        triggered: budgetAlerts.triggered,
-        notificationsSent: budgetAlerts.notificationsSent,
-      },
-      reason,
-    }, ...(job.attempts !== undefined ? [job.attempts] : []));
-    logger.info("Cost daily snapshot written", {
-      snapshotId: snapshot.id,
-      snapshotDate: snapshot.snapshotDate,
-      totalAmount: snapshot.totalAmount,
-      entryCount: snapshot.entryCount,
-    });
-    return true;
-  } catch (error) {
-    if (error instanceof LeaseLostError) return true;
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Cost daily snapshot aggregation failed";
-    await failJob(job.id, COST_SNAPSHOT_WORKER_ID, message.slice(0, 2000), {
-      ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-      retryAfterMs: 60 * 60 * 1000, // 1h retry
-    });
-    logger.error("Cost snapshot failed", {
-      reason,
-      jobId: job.id,
-      error: message,
-    });
-    return true;
-  }
+export function runCostSnapshotWorkerOnce(reason = "manual", drain = false) {
+  return worker.runNext(reason, drain);
 }
 
 export async function startCostSnapshotWorker() {
-  return (await costSnapshotWorker.start()).state;
+  return (await worker.startWorker()).state;
 }
 
-export function stopCostSnapshotWorkerForTests() {
-  costSnapshotWorker.stopForTests();
-}
+export const stopCostSnapshotWorkerForTests = worker.stop;

@@ -84,6 +84,8 @@ describe("traffic sampling worker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.heartbeatJob.mockResolvedValue({ count: 1 });
+    mocks.completeJob.mockResolvedValue({ count: 1 });
+    mocks.failJob.mockResolvedValue({ count: 1 });
     mocks.settingFindUnique.mockResolvedValue(null);
     stopTrafficSamplingWorkerForTests();
     mocks.jobFindFirst.mockResolvedValue(null);

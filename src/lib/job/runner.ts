@@ -2,10 +2,10 @@ import type { Job } from "@prisma/client";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import type { Claim } from "./claim-context";
 import { beginJobWork, jobClaimsAllowed } from "./drain";
 import { LeaseLostError, runWithLeaseHeartbeat } from "./heartbeat-runner";
+import { poll, type PollOptions } from "./poll";
 import {
   claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, pruneCompletedJobsByType,
 } from "./service";
@@ -13,133 +13,193 @@ import type { JobResult } from "./service-internals";
 
 const logger = createLogger("job-runner");
 
-type PollOptions = {
-  type: string;
-  workerId: string;
-  intervalMs: number;
-  delayFirstTick?: boolean;
+export type JobContext = {
+  job: Readonly<Job>;
+  claim: Claim;
+  signal: AbortSignal;
+  reason: string;
+  reportProgress: (message: string) => Promise<void>;
+};
+
+type Outcome<T> =
+  | { result: T; afterComplete?: () => void | Promise<unknown> }
+  | { terminalError: string }
+  | { retryError: string; afterFailure?: () => Promise<unknown> }
+  | { deferUntil: Date };
+
+type AttemptOptions = Pick<PollOptions, "type" | "workerId"> & {
   leaseMs: number;
   progress?: string;
+  keepLatest?: number;
 };
 
-type JobContext = { job: Readonly<Job>; claim: Claim; signal: AbortSignal };
-type Outcome<T> = { result: T; afterComplete?: () => Promise<unknown> } | { terminalError: string };
-type JobDefinition<T> = PollOptions & {
+type Attempt<T> = AttemptOptions & {
+  withLock?: (job: Readonly<Job>, work: () => Promise<T | undefined>) => Promise<T | undefined>;
+  retryAfterMs?: number;
   run(context: JobContext): Promise<Outcome<T>>;
-  afterFailure?: (job: Readonly<Job>, message: string) => Promise<unknown>;
+  afterFailure?: (job: Readonly<Job>, message: string, reason: string) => void | Promise<unknown>;
+  afterSettled?: () => Promise<unknown>;
 };
-
-function poll<T>(options: PollOptions, tick: (deadline: AbortSignal) => Promise<T | undefined>) {
-  const worker = createSingletonIntervalWorker({
-    globalKey: `__vcontrolhubJob:${options.workerId}:${options.type}`,
-    resolveIntervalMs: () => options.intervalMs,
-    delayFirstTick: options.delayFirstTick,
-    tick() {
-      void runOnce().catch(error => logger.error("Job poll failed", error, { type: options.type }));
-    },
-  });
-
-  async function runOnce() {
-    const state = worker.getState();
-    if (state.running || !jobClaimsAllowed()) return;
-    state.running = true;
-    // Include claims in progress, settlement, cleanup and advisory lock release in the drain.
-    const work = beginJobWork();
-    try {
-      return await tick(work.deadline);
-    } finally {
-      if (!work.deadline.aborted) state.running = false;
-      work.finish();
-    }
-  }
-
-  return {
-    runOnce,
-    start() {
-      // A numeric interval installs the timer synchronously, including on repeat starts.
-      void worker.start();
-      return worker.getState().timer!;
-    },
-    stop: worker.stopForTests,
-  };
-}
 
 async function runAttempt<T extends JobResult>(
-  definition: JobDefinition<T>, job: Job, deadline: AbortSignal, retryOnThrow: boolean,
+  definition: Attempt<T>, job: Job, deadline: AbortSignal, reason: string, mode: "queue" | "sweep" | "direct",
 ): Promise<T | undefined> {
-  const { workerId, leaseMs, progress } = definition;
+  const { workerId, leaseMs, keepLatest, retryAfterMs } = definition;
   const { id, attempts } = job;
   const claim = { id, workerId, attempts };
   const confirm = (update: { count: number }) => {
     if (update.count !== 1 || deadline.aborted) throw new LeaseLostError(id);
   };
+  let progress = definition.progress;
+  const renew = async () => {
+    confirm(await heartbeatJob(id, workerId, { attempts, leaseMs, progress }));
+  };
 
-  try {
+  async function retry(message: string) {
+    confirm(await failJob(id, workerId, message, { attempts, retryAfterMs }));
+    await definition.afterFailure?.(job, message, reason);
+  }
+
+  let settling = false;
+  async function execute() {
     if (deadline.aborted) throw new LeaseLostError(id);
-    let outcome: Outcome<T>;
-    try {
-      outcome = await runWithLeaseHeartbeat({
-        jobId: id, attempts, leaseMs, leaseExpiresAt: job.leaseExpiresAt, renewOnStart: true,
-        heartbeat: async () => {
-          confirm(await heartbeatJob(id, workerId, { attempts, leaseMs, progress }));
+    const outcome = await runWithLeaseHeartbeat({
+      jobId: id, attempts, leaseMs, leaseExpiresAt: job.leaseExpiresAt, renewOnStart: true,
+      heartbeat: renew,
+      run: signal => definition.run({
+        job, claim, signal, reason,
+        async reportProgress(message) {
+          signal.throwIfAborted();
+          progress = message;
+          try { await renew(); }
+          catch { throw new LeaseLostError(id); }
+          signal.throwIfAborted();
         },
-        run: signal => definition.run({ job, claim, signal }),
-      });
-    } catch (error) {
-      if (error instanceof LeaseLostError || deadline.aborted) throw new LeaseLostError(id);
-      const message = error instanceof Error ? error.message : String(error);
-      const fail = retryOnThrow ? failJob : failJobTerminal;
-      confirm(await fail(id, workerId, message, { attempts }));
-      await definition.afterFailure?.(job, message);
+      }),
+    });
+
+    // An ambiguous settlement or lock release must never trigger a competing write.
+    settling = true;
+    if (deadline.aborted) throw new LeaseLostError(id);
+    if ("deferUntil" in outcome) {
+      confirm(await prisma.job.updateMany({
+        where: { ...claim, status: "RUNNING", leaseExpiresAt: { gt: new Date() } },
+        data: {
+          status: "PENDING", availableAt: outcome.deferUntil, attempts: 0,
+          workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, startedAt: null,
+        },
+      }));
       return;
     }
-
-    // A failed or ambiguous settlement must never trigger a second, competing write.
-    if (deadline.aborted) throw new LeaseLostError(id);
     if ("terminalError" in outcome) {
       confirm(await failJobTerminal(id, workerId, outcome.terminalError, { attempts }));
       return;
     }
+    if ("retryError" in outcome) {
+      await retry(outcome.retryError);
+      await outcome.afterFailure?.();
+      return;
+    }
+
     confirm(await completeJob(id, workerId, outcome.result, attempts));
     try {
       await outcome.afterComplete?.();
+      if (keepLatest !== undefined) await pruneCompletedJobsByType({ type: definition.type, keepLatest });
     } catch (error) {
       logger.warn("Post-completion cleanup failed", error, claim);
     }
     return outcome.result;
+  }
+
+  try {
+    let result: T | undefined;
+    try {
+      if (deadline.aborted) throw new LeaseLostError(id);
+      result = await (definition.withLock ? definition.withLock(job, execute) : execute());
+    } catch (error) {
+      if (mode === "direct" || settling || error instanceof LeaseLostError) throw error;
+      if (deadline.aborted) throw new LeaseLostError(id);
+      const message = error instanceof Error ? error.message : String(error);
+      if (mode === "queue") await retry(message);
+      else confirm(await failJobTerminal(id, workerId, message, { attempts }));
+    }
+    if (!deadline.aborted && definition.afterSettled) {
+      try { await definition.afterSettled(); }
+      catch (error) { logger.warn("Post-settlement cleanup failed", error, claim); }
+    }
+    return result;
   } catch (error) {
-    if (!(error instanceof LeaseLostError)) throw error;
+    if (mode === "direct" || !(error instanceof LeaseLostError)) throw error;
     logger.warn("Job attempt lost ownership", claim);
     return;
   }
 }
 
+/** For a claim handed to a caller that owns recovery. Leave interrupted work unsettled. */
+export async function executeClaimedJob<T extends JobResult>(
+  job: Job, workerId: string, leaseMs: number, run: (signal: AbortSignal) => Promise<T>,
+) {
+  const work = beginJobWork();
+  try {
+    return await runAttempt({
+      type: job.type, workerId, leaseMs,
+      run: async ({ signal }) => ({ result: await run(signal) }),
+    }, job, work.deadline, "manual", "direct");
+  } finally {
+    work.finish();
+  }
+}
+
 /** A queued job retries unexpected failures within its persisted attempt budget. */
-export function defineJob<T extends JobResult>(definition: JobDefinition<T>) {
-  return poll(definition, async deadline => {
+export function defineJob<T extends JobResult>(definition: PollOptions & Attempt<T> & {
+  beforePoll?: (reason: string) => Promise<unknown>;
+  onIdle?: () => Promise<void>;
+}) {
+  const worker = poll(definition, async ({ reason, deadline, drain, claimed }) => {
     const { workerId, type, leaseMs } = definition;
-    const job = await claimNextJob({ workerId, types: [type], leaseMs });
-    if (job) return runAttempt(definition, job, deadline, true);
+    if (definition.beforePoll) await definition.beforePoll(reason);
+    let last: { result: T | undefined } | undefined;
+    while (jobClaimsAllowed() && !deadline.aborted) {
+      const job = await claimNextJob({ workerId, types: [type], leaseMs });
+      if (!job) {
+        if (!last && jobClaimsAllowed() && !deadline.aborted) await definition.onIdle?.();
+        break;
+      }
+      claimed();
+      last = { result: await runAttempt(definition, job, deadline, reason, "queue") };
+      if (!drain) break;
+    }
+    return last;
   });
+
+  return {
+    ...worker,
+    async runOnce() {
+      return (await worker.runOnce())?.result;
+    },
+    /** Whether we claimed work, including failed attempts and lost leases. */
+    async runNext(reason = "manual", drain = false) {
+      return Boolean(await worker.runOnce(reason, drain));
+    },
+  };
 }
 
 /** A scheduled sweep owns a single transient attempt under a cross-process lock. */
-export function defineSweep<T extends JobResult>(definition: PollOptions & {
+export function defineSweep<T extends JobResult>(definition: PollOptions & AttemptOptions & {
   title: string;
   lockNamespace: string;
   expiredMessage: () => string;
   keepLatest: number;
   run(context: JobContext): Promise<T>;
 }) {
-  const { type, workerId, title, leaseMs, keepLatest } = definition;
-  const attempt: JobDefinition<T> = {
+  const { type, workerId, title, leaseMs } = definition;
+  const attempt: Attempt<T> = {
     ...definition,
     run: async context => ({
       result: await definition.run(context),
-      afterComplete: () => pruneCompletedJobsByType({ type, keepLatest }),
     }),
   };
-  return poll(definition, async deadline => {
+  return poll(definition, async ({ deadline, reason }) => {
     const release = await acquireAdvisoryLock(definition.lockNamespace, "global-tick");
     try {
       if (!jobClaimsAllowed() || deadline.aborted) return;
@@ -165,7 +225,7 @@ export function defineSweep<T extends JobResult>(definition: PollOptions & {
           startedAt, workerHeartbeatAt: startedAt, leaseExpiresAt: new Date(startedAt.getTime() + leaseMs),
         },
       });
-      return await runAttempt(attempt, job, deadline, false);
+      return await runAttempt(attempt, job, deadline, reason, "sweep");
     } finally {
       await release();
     }

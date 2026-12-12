@@ -160,15 +160,16 @@ describe("cost-snapshot-worker", () => {
       }
       return [];
     });
+    jobMocks.updateMany.mockResolvedValue({ count: 1 });
     jobMocks.update.mockResolvedValue({ id: "requeued" });
     jobMocks.enqueueJob.mockImplementation(async (req) => ({
       id: `j-${jobIds.next++}`,
       ...req,
     }));
-    jobMocks.claimNextJob.mockResolvedValue({ id: "j-1", createdAt: new Date(Date.now() - 86400000) });
-    jobMocks.heartbeatJob.mockResolvedValue(undefined);
-    jobMocks.completeJob.mockResolvedValue(undefined);
-    jobMocks.failJob.mockResolvedValue(undefined);
+    jobMocks.claimNextJob.mockResolvedValue({ id: "j-1", attempts: 1, createdAt: new Date(Date.now() - 86400000) });
+    jobMocks.heartbeatJob.mockResolvedValue({ count: 1 });
+    jobMocks.completeJob.mockResolvedValue({ count: 1 });
+    jobMocks.failJob.mockResolvedValue({ count: 1 });
     groupByMock.mockResolvedValue(TODAY_GROUPS);
     findManyMock.mockResolvedValue([]);
     upsertDailySnapshotMock.mockImplementation(async (input) => ({
@@ -224,6 +225,7 @@ describe("cost-snapshot-worker", () => {
       "j-1",
       expect.stringContaining("cost-snapshot"),
       expect.objectContaining({ snapshotId: "snap-1", entryCount: 5 }),
+      1,
     );
     expect(errorMock).not.toHaveBeenCalled();
   });
@@ -238,6 +240,22 @@ describe("cost-snapshot-worker", () => {
     await worker.runCostSnapshotWorkerOnce("interval", true);
     expect(jobMocks.enqueueJob.mock.calls.map(([job]) => job.payload.targetDay)).toEqual(["2026-07-06"]);
     expect(jobMocks.completeJob.mock.calls.map(([id]) => id)).toEqual(["retry", "next"]);
+  });
+
+  it("returns an open day to the queue under its live claim without settling it", async () => {
+    vi.setSystemTime(new Date("2026-07-06T17:00:00Z"));
+    jobMocks.claimNextJob.mockResolvedValueOnce({ id: "early", attempts: 2, payload: { targetDay: "2026-07-07" } });
+    await expect(worker.runCostSnapshotWorkerOnce()).resolves.toBe(true);
+    expect(jobMocks.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: "early", workerId: expect.stringContaining(":cost-snapshot:"), attempts: 2,
+        status: "RUNNING", leaseExpiresAt: { gt: expect.any(Date) },
+      },
+      data: expect.objectContaining({ status: "PENDING", attempts: 0, availableAt: new Date("2026-07-07T16:00:00Z") }),
+    });
+    expect(jobMocks.completeJob).not.toHaveBeenCalled();
+    expect(jobMocks.failJob).not.toHaveBeenCalled();
+    expect(syncServerMonthlyCosts).not.toHaveBeenCalled();
   });
 
   it("takes the daily lock on the same transaction that inserts the job", async () => {

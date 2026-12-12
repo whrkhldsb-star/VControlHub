@@ -22,7 +22,7 @@ describe("ITSM outbound worker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     stopItsmOutboundWorkerForTests();
-    jobMocks.claimNextJob.mockResolvedValue({ id: "job-1", payload: validPayload });
+    jobMocks.claimNextJob.mockResolvedValue({ id: "job-1", attempts: 2, payload: validPayload });
     jobMocks.heartbeatJob.mockResolvedValue({ count: 1 });
     jobMocks.completeJob.mockResolvedValue({ count: 1 });
     jobMocks.failJob.mockResolvedValue({ count: 1 });
@@ -37,6 +37,7 @@ describe("ITSM outbound worker", () => {
       "job-1",
       expect.stringContaining(":itsm-outbound:"),
       { sent: 2, failed: 0 },
+      2,
     );
     expect(jobMocks.failJob).not.toHaveBeenCalled();
   });
@@ -50,13 +51,13 @@ describe("ITSM outbound worker", () => {
       "job-1",
       expect.stringContaining(":itsm-outbound:"),
       "1 ITSM connection(s) failed; 1 delivered",
-      { retryAfterMs: 30_000 },
+      { attempts: 2, retryAfterMs: 30_000 },
     );
     expect(jobMocks.completeJob).not.toHaveBeenCalled();
   });
 
   it("records malformed payloads as failed attempts", async () => {
-    jobMocks.claimNextJob.mockResolvedValue({ id: "job-2", payload: { ticketId: "ticket-1" } });
+    jobMocks.claimNextJob.mockResolvedValue({ id: "job-2", attempts: 2, payload: { ticketId: "ticket-1" } });
 
     await expect(runItsmOutboundWorkerOnce()).resolves.toBe(true);
 
@@ -65,7 +66,7 @@ describe("ITSM outbound worker", () => {
       "job-2",
       expect.stringContaining(":itsm-outbound:"),
       expect.stringContaining("Invalid ITSM outbound payload field"),
-      { retryAfterMs: 30_000 },
+      { attempts: 2, retryAfterMs: 30_000 },
     );
   });
 

@@ -1,5 +1,3 @@
-import { JobStatus } from "@prisma/client";
-
 import { prisma } from "@/lib/db";
 import { createCommandRequest } from "@/lib/command/service";
 import { commandRequestTitle } from "@/lib/command/schema";
@@ -9,21 +7,11 @@ import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { isPrismaInitializationError, prismaErrorCode } from "@/lib/errors/adapters";
 import { AppError, BusinessError } from "@/lib/errors";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { enqueueTickIfIdle } from "@/lib/job/active-job";
 import { computeLeaseMs } from "@/lib/job/lease";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  heartbeatJob,
-  pruneCompletedJobsByType,
-} from "@/lib/job/service";
+import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
-
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 import { lockScheduledTaskForDispatch, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
@@ -32,67 +20,11 @@ import { findInFlightScheduledRun, supersedePendingScheduledRequests } from "./s
 
 const logger = createLogger("scheduled-task-worker");
 
-// Scheduled-task worker migrated to the durable jobs table so
-// the actual dispatch work survives process restarts and can be observed via
-// the same JobStatus / heartbeat / failJob paths as the other durable workers
-// (alert-worker, quick-service-job-worker, backup-job-worker, sftp-sync-job).
 export const SCHEDULED_TASK_TICK_JOB_TYPE = "scheduled-task.tick";
-
 const SCHEDULED_TASK_INTERVAL_MS = 60_000;
 /** How long a claimed occurrence stays invisible before another worker may re-claim it. */
 const SCHEDULED_TASK_CLAIM_LEASE_MS = 10 * 60_000;
-// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= SCHEDULED_TASK_LEASE_MS 等同原值)。
-const SCHEDULED_TASK_LEASE_MS = computeLeaseMs("scheduled-task");
-const SCHEDULED_TASK_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:scheduled-task:${process.pid}`;
-// Keep only a small diagnostic window; successful minute ticks are not business records.
-const SCHEDULED_TASK_TICK_KEEP_LATEST = 50;
-
-const scheduledTaskWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubScheduledTaskWorker",
-  resolveIntervalMs: () => SCHEDULED_TASK_INTERVAL_MS,
-  tick: (_state, reason) => {
-    void runScheduledTaskTickJobWorkerOnce(reason).catch((error) => {
-      logger.error("Scheduled task worker tick failed", {
-        reason,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("scheduled-task durable job worker started", { intervalMs, workerId: SCHEDULED_TASK_WORKER_ID });
-  },
-});
-
-async function hasActiveScheduledTaskTickJob() {
-  const existing = await prisma.job.findFirst({
-    where: {
-      type: SCHEDULED_TASK_TICK_JOB_TYPE,
-      status: { in: [JobStatus.PENDING, JobStatus.RUNNING] },
-    },
-    select: { id: true },
-  });
-  return Boolean(existing);
-}
-
-async function enqueueScheduledTaskTickJob(reason: string) {
-  // A regular transaction does not serialize two concurrent "no rows"
-  // reads under READ COMMITTED. A non-blocking PostgreSQL advisory lock
-  // makes the check-and-enqueue sequence genuinely single-flight.
-  const release = await tryAcquireAdvisoryLock("scheduled-task-enqueue", "global");
-  if (!release) return null;
-  try {
-    if (await hasActiveScheduledTaskTickJob()) return null;
-    return await enqueueJob({
-        type: SCHEDULED_TASK_TICK_JOB_TYPE,
-        title: "Scheduled task dispatch tick",
-        payload: { reason, requestedAt: new Date().toISOString() },
-        priority: -5,
-        maxAttempts: 3,
-      });
-  } finally {
-    await release();
-  }
-}
+const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:scheduled-task:${process.pid}`;
 
 async function dispatchDueTask(task: {
   id: string;
@@ -426,70 +358,48 @@ export async function dispatchDueScheduledTasks(reason: string, signal?: AbortSi
   return { dispatched: dispatchedCount };
 }
 
-export async function runScheduledTaskTickJobWorkerOnce(reason = "manual") {
-  const state = scheduledTaskWorker.getState();
-  if (state.running) {
+const worker = defineJob({
+  type: SCHEDULED_TASK_TICK_JOB_TYPE,
+  workerId: WORKER_ID,
+  globalKey: "__vcontrolhubScheduledTaskWorker",
+  intervalMs: SCHEDULED_TASK_INTERVAL_MS,
+  leaseMs: computeLeaseMs("scheduled-task"),
+  retryAfterMs: SCHEDULED_TASK_INTERVAL_MS,
+  keepLatest: 50,
+  progress: "Dispatching due scheduled tasks",
+  beforePoll: reason => enqueueTickIfIdle({
+    type: SCHEDULED_TASK_TICK_JOB_TYPE,
+    lockNamespace: "scheduled-task-enqueue",
+    title: "Scheduled task dispatch tick",
+    priority: -5,
+    maxAttempts: 3,
+  }, reason),
+  async run({ reason, signal }) {
+    const { reconciled } = await reconcileScheduledTaskRuns(undefined, signal);
+    signal.throwIfAborted();
+    const dispatch = await dispatchDueScheduledTasks(reason, signal);
+    return { result: { ...dispatch, reconciled } };
+  },
+  afterFailure(job, error, reason) {
+    logger.error("Scheduled task tick job failed", { reason, jobId: job.id, error });
+  },
+  onBusy(reason) {
     logger.warn("Skipping scheduled task tick because a previous tick is still running", { reason });
-    return false;
-  }
+  },
+  onStarted(intervalMs) {
+    logger.info("scheduled-task durable job worker started", { intervalMs, workerId: WORKER_ID });
+  },
+});
 
-  state.running = true;
-  try {
-    await enqueueScheduledTaskTickJob(reason);
-    const job = await claimNextJob({
-      workerId: SCHEDULED_TASK_WORKER_ID,
-      types: [SCHEDULED_TASK_TICK_JOB_TYPE],
-      leaseMs: SCHEDULED_TASK_LEASE_MS,
-    });
-    if (!job) return false;
-
-    try {
-      const renew = () => heartbeatJob(job.id, SCHEDULED_TASK_WORKER_ID, {
-        attempts: job.attempts, leaseMs: SCHEDULED_TASK_LEASE_MS, progress: "Dispatching due scheduled tasks",
-      });
-      if (!(await renew()).count) return true;
-      const result = await runWithLeaseHeartbeat({
-        jobId: job.id, leaseMs: SCHEDULED_TASK_LEASE_MS, heartbeat: renew,
-        run: async signal => {
-          const reconciliation = await reconcileScheduledTaskRuns(undefined, signal);
-          return { ...(await dispatchDueScheduledTasks(reason, signal)), reconciled: reconciliation.reconciled };
-        },
-      });
-      const completed = await completeJob(job.id, SCHEDULED_TASK_WORKER_ID, result, job.attempts);
-      if (!completed.count) return true;
-      try {
-        await pruneCompletedJobsByType({
-          type: SCHEDULED_TASK_TICK_JOB_TYPE,
-          keepLatest: SCHEDULED_TASK_TICK_KEEP_LATEST,
-        });
-      } catch (pruneError) {
-        logger.warn("Failed to prune scheduled-task.tick jobs", {
-          error: pruneError instanceof Error ? pruneError.message : String(pruneError),
-        });
-      }
-      return true;
-    } catch (error) {
-      if (error instanceof LeaseLostError) return true;
-      const message = error instanceof Error ? error.message : String(error);
-      await failJob(job.id, SCHEDULED_TASK_WORKER_ID, message.slice(0, 2000), { attempts: job.attempts, retryAfterMs: 60_000 });
-      logger.error("Scheduled task tick job failed", { reason, jobId: job.id, error: message });
-      return true;
-    }
-  } catch (error) {
-    logger.error("Scheduled task tick failed", {
-      reason,
-      error: error instanceof Error ? error.message : String(error),
-    });
+export function runScheduledTaskTickJobWorkerOnce(reason = "manual") {
+  return worker.runNext(reason).catch(error => {
+    logger.error("Scheduled task tick failed", error, { reason });
     return false;
-  } finally {
-    state.running = false;
-  }
+  });
 }
 
 export async function startScheduledTaskWorker() {
-  return (await scheduledTaskWorker.start()).state;
+  return (await worker.startWorker()).state;
 }
 
-export function stopScheduledTaskWorkerForTests() {
-  scheduledTaskWorker.stopForTests();
-}
+export const stopScheduledTaskWorkerForTests = worker.stop;

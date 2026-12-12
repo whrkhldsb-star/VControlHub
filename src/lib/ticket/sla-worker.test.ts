@@ -38,7 +38,7 @@ describe("ticket SLA durable worker", () => {
     stopTicketSlaWorkerForTests();
     jobMocks.findFirst.mockResolvedValue(null);
     jobMocks.enqueueJob.mockResolvedValue({ id: "queued" });
-    jobMocks.claimNextJob.mockResolvedValue({ id: "job-1", type: "ticket.sla-escalate", status: "RUNNING", payload: {} });
+    jobMocks.claimNextJob.mockResolvedValue({ id: "job-1", attempts: 2, type: "ticket.sla-escalate", status: "RUNNING", payload: {} });
     jobMocks.heartbeatJob.mockResolvedValue({ count: 1 });
     jobMocks.completeJob.mockResolvedValue({ count: 1 });
     jobMocks.failJob.mockResolvedValue({ count: 1 });
@@ -58,7 +58,7 @@ describe("ticket SLA durable worker", () => {
     expect(jobMocks.claimNextJob).toHaveBeenCalledWith(expect.objectContaining({ types: ["ticket.sla-escalate"], leaseMs: expect.any(Number) }));
     expect(jobMocks.heartbeatJob).toHaveBeenCalledWith("job-1", expect.stringContaining(":ticket-sla:"), expect.objectContaining({ leaseMs: expect.any(Number) }));
     expect(escalateMock).toHaveBeenCalledTimes(1);
-    expect(jobMocks.completeJob).toHaveBeenCalledWith("job-1", expect.stringContaining(":ticket-sla:"), { escalated: 3 });
+    expect(jobMocks.completeJob).toHaveBeenCalledWith("job-1", expect.stringContaining(":ticket-sla:"), { escalated: 3 }, 2);
   });
 
   it("starts idempotently and schedules a sweep every minute", async () => {
@@ -76,6 +76,6 @@ describe("ticket SLA durable worker", () => {
 
     await runTicketSlaJobWorkerOnce("test");
 
-    expect(jobMocks.failJob).toHaveBeenCalledWith("job-1", expect.stringContaining(":ticket-sla:"), "database unavailable", { retryAfterMs: 60_000 });
+    expect(jobMocks.failJob).toHaveBeenCalledWith("job-1", expect.stringContaining(":ticket-sla:"), "database unavailable", { attempts: 2, retryAfterMs: 60_000 });
   });
 });

@@ -97,6 +97,7 @@ vi.mock("@/lib/job/service", () => ({
   completeJob: completeJobMock,
   failJob: failJobMock,
   heartbeatJob: heartbeatJobMock,
+  pruneCompletedJobsByType: vi.fn(async () => ({ count: 0 })),
 }));
 
 vi.mock("@/lib/logging", () => ({
@@ -216,12 +217,10 @@ describe("scheduled-task durable job worker", () => {
 
     await startScheduledTaskWorker();
     await startScheduledTaskWorker();
-    // Allow the startup tick to flush
     await vi.runOnlyPendingTimersAsync();
     await Promise.resolve();
 
     expect(infoMock).toHaveBeenCalledTimes(1);
-    // The fake-timer runOnlyPendingTimersAsync also fires the first 60_000ms interval tick.
     expect(claimNextJobMock).toHaveBeenCalledTimes(2);
 
     // One more interval tick

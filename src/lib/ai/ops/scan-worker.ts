@@ -26,6 +26,7 @@ import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
+import { hasActiveJob } from "@/lib/job/active-job";
 import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import {
@@ -66,17 +67,6 @@ type AiOpsScanWorkerState = SingletonIntervalWorkerState & { dailyDueAt?: number
 // Same singleton state as the interval workers, but driven by a setTimeout chain toward the next daily slot (scheduleNextAiOpsScan).
 const AI_OPS_SCAN_STATE_KEY = "__vcontrolhubAiOpsScanWorker";
 
-async function hasActiveScanJob(tx: Prisma.TransactionClient): Promise<boolean> {
-  const row = await tx.job.findFirst({
-    where: {
-      type: AI_OPS_SCAN_JOB_TYPE,
-      status: { in: ["PENDING", "RUNNING"] },
-    },
-    select: { id: true },
-  });
-  return row !== null;
-}
-
 /** Queue a scan for the worker; null when one is already pending or running. */
 export async function requestAiOpsScan(reason: string, notes?: string | null, triggeredById?: string, mode?: AiOpsMode) {
   return enqueueScanJob(reason, notes, triggeredById, mode);
@@ -90,7 +80,7 @@ async function enqueueScanJob(reason: string, notes?: string | null, triggeredBy
       const previous = await tx.setting.findUnique({ where: { key }, select: { value: true } });
       if (previous && previous.value >= scheduledDay) return null;
       await tx.setting.upsert({ where: { key }, create: { key, value: scheduledDay }, update: { value: scheduledDay } });
-    } else if (await hasActiveScanJob(tx)) return null;
+    } else if (await hasActiveJob(AI_OPS_SCAN_JOB_TYPE, tx)) return null;
     return await enqueueJob({
       type: AI_OPS_SCAN_JOB_TYPE,
       title: "AI ops daily scan",

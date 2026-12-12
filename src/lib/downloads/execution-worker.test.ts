@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { rm } from "node:fs/promises";
 import { prisma } from "@/lib/db";
+import { pruneTerminalJobsByType } from "@/lib/job/service";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { downloadWriteCapacity } from "./write-capacity";
@@ -54,6 +55,7 @@ vi.mock("@/lib/job/service", () => ({
   failJob: failJobMock,
   failJobTerminal: failJobTerminalMock,
   heartbeatJob: heartbeatJobMock,
+  pruneTerminalJobsByType: vi.fn(async () => ({ count: 0 })),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -89,14 +91,6 @@ vi.mock("@/lib/logging", () => ({
   }),
 }));
 
-vi.mock("@/lib/job/heartbeat-runner", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/job/heartbeat-runner")>();
-  return {
-    ...actual,
-    runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: (signal: AbortSignal) => Promise<unknown> }) => run(new AbortController().signal)),
-  };
-});
-
 import {
   DOWNLOAD_EXECUTION_JOB_TYPE,
   enqueueDownloadExecutionJob,
@@ -105,7 +99,6 @@ import {
   startDownloadJobWorker,
   stopDownloadJobWorkerForTests,
 } from "./execution-worker";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 
 function makeJob(overrides: Partial<Record<string, unknown>> = {}) {
   return {
@@ -318,14 +311,9 @@ describe("download execution durable job worker", () => {
         1,
       );
       expect(failJobMock).not.toHaveBeenCalled();
-      expect(runWithLeaseHeartbeat).toHaveBeenCalledWith(
-        expect.objectContaining({
-          jobId: "job-dl-1",
-          leaseMs: expect.any(Number),
-          heartbeat: expect.any(Function),
-          run: expect.any(Function),
-        }),
-      );
+      expect(pruneTerminalJobsByType).toHaveBeenCalledWith({
+        type: DOWNLOAD_EXECUTION_JOB_TYPE, statuses: ["COMPLETED"], keepLatest: 25,
+      });
     });
 
     it.each([{ host: "files.example" }, { port: 2022 }, { username: "files" }])("rejects a bound drive endpoint override before dispatch (%o)", async override => {
@@ -526,43 +514,45 @@ describe("download execution durable job worker", () => {
     });
 
     it("stops quietly when the continuous heartbeat loses the lease mid-transfer", async () => {
+      vi.useFakeTimers();
       claimNextJobMock.mockResolvedValueOnce(makeJob());
-      vi.mocked(runWithLeaseHeartbeat).mockImplementationOnce(async () => {
-        throw new LeaseLostError("job-dl-1");
+      const started = Promise.withResolvers<AbortSignal>();
+      executeDirectDownloadMock.mockImplementationOnce(async (...args) => {
+        const signal = args.at(-1) as AbortSignal;
+        started.resolve(signal);
+        await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
       });
-
-      const result = await runDownloadExecutionJobWorkerOnce();
-
-      expect(result).toBe(true);
+      const tick = runDownloadExecutionJobWorkerOnce();
+      const signal = await started.promise;
+      heartbeatJobMock.mockResolvedValueOnce({ count: 0 });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(signal.aborted).toBe(true);
+      await expect(tick).resolves.toBe(true);
+      expect(pruneTerminalJobsByType).not.toHaveBeenCalled();
       expect(failJobMock).not.toHaveBeenCalled();
       expect(failJobTerminalMock).not.toHaveBeenCalled();
       expect(completeJobMock).not.toHaveBeenCalled();
       expect(warnMock).toHaveBeenCalledWith(
-        "Download execution lost its lease mid-transfer; not retrying from this worker",
-        expect.objectContaining({ jobId: "job-dl-1", taskId: "task-1" }),
+        "Job attempt lost ownership",
+        expect.objectContaining({ id: "job-dl-1", attempts: 1, workerId: expect.stringContaining(":download-execution:") }),
       );
     });
 
-    it("handles a second download while a slow one is still running, up to three at a time", async () => {
-      // A magnet link without seeders used to hold the only place for up to two hours, and every other
-      // customer's downloads waited behind it.
-      let finishSlow!: () => void;
-      claimNextJobMock
-        .mockResolvedValueOnce(makeJob({ id: "slow" }))
-        .mockResolvedValueOnce(makeJob({ id: "fast" }))
-        .mockResolvedValue(null);
-      executeDirectDownloadMock
-        .mockImplementationOnce(() => new Promise<void>((resolve) => { finishSlow = resolve; }))
-        .mockResolvedValueOnce(undefined);
-
-      const slow = runDownloadExecutionJobWorkerOnce();
-      await vi.waitFor(() => expect(executeDirectDownloadMock).toHaveBeenCalledTimes(1));
-      const fast = await runDownloadExecutionJobWorkerOnce();
-      expect(fast).toBe(true);
-      expect(executeDirectDownloadMock).toHaveBeenCalledTimes(2);
-
-      finishSlow();
-      await slow;
+    it("admits three transfers and leaves the next job queued until a slot is free", async () => {
+      const transfers = Promise.withResolvers<void>();
+      executeDirectDownloadMock.mockReturnValue(transfers.promise);
+      const running = [];
+      for (const id of ["first", "second", "third"]) {
+        claimNextJobMock.mockResolvedValueOnce(makeJob({ id }));
+        running.push(runDownloadExecutionJobWorkerOnce());
+        await vi.waitFor(() => expect(executeDirectDownloadMock).toHaveBeenCalledTimes(running.length));
+      }
+      expect(await runDownloadExecutionJobWorkerOnce()).toBe(false);
+      expect(claimNextJobMock).toHaveBeenCalledTimes(3);
+      transfers.resolve();
+      await expect(Promise.all(running)).resolves.toEqual([true, true, true]);
+      claimNextJobMock.mockResolvedValueOnce(makeJob({ id: "fourth" }));
+      expect(await runDownloadExecutionJobWorkerOnce()).toBe(true);
     });
 
     it("does not overlap concurrent ticks", async () => {

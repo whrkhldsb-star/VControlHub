@@ -1,19 +1,18 @@
 import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { JobStatus, Prisma } from "@prisma/client";
+import { JobStatus, type Prisma } from "@prisma/client";
 
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-import { enqueueJob, claimNextJob, completeJob, failJob, heartbeatJob } from "@/lib/job/service";
+import { defineJob, type JobContext } from "@/lib/job/runner";
+import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
 import { ConflictError } from "@/lib/errors";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { type QuickServiceCredential } from "@/lib/quick-service/install-notice";
-import { scrubQuickServiceJobPayloadSecrets } from "./payload-scrub";
+import { QUICK_SERVICE_JOB_TYPE } from "./job-status-query";
 import type { ServiceTemplate } from "@/lib/quick-service/types";
 import { ReviewChangedError } from "./template-revision";
 import {
@@ -34,7 +33,9 @@ import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("quick-service-job-worker");
 
-export const QUICK_SERVICE_JOB_TYPE = "quick_service.lifecycle";
+export { QUICK_SERVICE_JOB_TYPE };
+// compat(remove by 2027-03-31): the Quick Services action still imports the reader here.
+export { readQuickServiceJobStates, type QuickServiceJobState, QUICK_SERVICE_JOB_STATE_LIMIT } from "./job-status-query";
 const QUICK_SERVICE_WORKER_INTERVAL_MS = 5_000;
 // 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= QUICK_SERVICE_WORKER_LEASE_MS 等同原值)。
 const QUICK_SERVICE_WORKER_LEASE_MS = computeLeaseMs("quick-service");
@@ -62,17 +63,6 @@ type QuickServiceExistingJobPayload = {
 };
 
 export type QuickServiceJobPayload = (QuickServiceInstallJobPayload | QuickServiceExistingJobPayload) & { endpointFingerprint?: string };
-
-const quickServiceWorker = createSingletonIntervalWorker({
-	globalKey: "__vcontrolhubQuickServiceWorker",
-	resolveIntervalMs: () => QUICK_SERVICE_WORKER_INTERVAL_MS,
-	tick: (state, reason) => {
-		void runQuickServiceJobWorkerOnce(state, reason);
-	},
-	onStarted: (_state, intervalMs) => {
-		logger.info("QuickService job worker started", { intervalMs, workerId: QUICK_SERVICE_WORKER_ID });
-	},
-});
 
 function parseString(value: unknown, label: string) {
 	if (typeof value !== "string" || !value.trim()) throw new Error(`QuickService task missing ${label}`);
@@ -227,75 +217,12 @@ export async function enqueueQuickServiceJob(input: {
 	}
 }
 
-/** Where one queued lifecycle job stands, as the Quick Services page polls it. */
-export type QuickServiceJobState = {
-	id: string;
-	status: "pending" | "running" | "completed" | "failed" | "cancelled";
-	action: string | null;
-	slug: string | null;
-	/** Why it failed: only for the job's own requester or a platform administrator, never for anyone else. */
-	error: string | null;
-};
-
-const QUICK_SERVICE_JOB_STATUS: Record<JobStatus, QuickServiceJobState["status"]> = {
-	PENDING: "pending",
-	RUNNING: "running",
-	COMPLETED: "completed",
-	FAILED: "failed",
-	CANCELLED: "cancelled",
-};
-/** A page asks about the few jobs it queued itself; more is not a page. */
-export const QUICK_SERVICE_JOB_STATE_LIMIT = 20;
-const QUICK_SERVICE_JOB_ERROR_CHARS = 1_000;
-
-/**
- * The lifecycle jobs among `jobIds` the viewer may see (`scope`), with their status. The page queued them and
- * polls until each one finishes: a card that went back to "available" three refreshes after "install queued"
- * looked as if nothing had happened while the job still waited for the worker, and a failed install left no
- * reason anywhere on the page. An id that is not a visible quick-service job is left out.
- */
-export async function readQuickServiceJobStates(
-	jobIds: readonly string[],
-	viewer: { userId: string; seesEveryError: boolean; scope: Prisma.JobWhereInput },
-): Promise<QuickServiceJobState[]> {
-	const ids = [...new Set(jobIds.filter((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)))].slice(0, QUICK_SERVICE_JOB_STATE_LIMIT);
-	if (ids.length === 0) return [];
-	const rows = await prisma.job.findMany({
-		where: { AND: [{ id: { in: ids }, type: QUICK_SERVICE_JOB_TYPE }, viewer.scope] },
-		select: { id: true, status: true, payload: true, errorMessage: true, createdBy: true },
-		take: ids.length,
-	});
-	return rows.map((row) => {
-		const payload = isRecord(row.payload) ? row.payload : {};
-		const failed = row.status === JobStatus.FAILED || row.status === JobStatus.CANCELLED;
-		const mayReadError = viewer.seesEveryError || row.createdBy === viewer.userId;
-		return {
-			id: row.id,
-			status: QUICK_SERVICE_JOB_STATUS[row.status],
-			action: typeof payload.action === "string" ? payload.action : null,
-			slug: typeof payload.slug === "string" ? payload.slug : null,
-			error: failed && mayReadError && row.errorMessage ? row.errorMessage.slice(0, QUICK_SERVICE_JOB_ERROR_CHARS) : null,
-		};
-	});
-}
-
 function quickServiceLogPreview(lines: Array<string | null | undefined>) {
 	return lines.filter((line): line is string => typeof line === "string" && line.trim().length > 0).join("\n");
 }
 
-async function executeQuickServiceJob(job: { id: string; attempts?: number; payload: Prisma.JsonValue; createdBy?: string | null; teamId?: string | null }, signal: AbortSignal) {
+async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProgress: progress }: JobContext): Promise<Prisma.InputJsonValue> {
 	const payload = parseQuickServiceJobPayload(job.payload);
-	const execute = () => executeAuthorizedQuickServiceJob(job, payload, signal);
-	return payload.serverId ? withServerLifecycleLock(payload.serverId, execute) : execute();
-}
-
-async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: number; createdBy?: string | null; teamId?: string | null }, payload: QuickServiceJobPayload, signal: AbortSignal) {
-	const progress = async (message: string) => {
-		signal.throwIfAborted();
-		const claim = await heartbeatJob(job.id, QUICK_SERVICE_WORKER_ID, { attempts: job.attempts, leaseMs: QUICK_SERVICE_WORKER_LEASE_MS, progress: message });
-		if (claim.count !== 1) throw new LeaseLostError(job.id);
-		signal.throwIfAborted();
-	};
 	signal.throwIfAborted();
 	const target = await assertQuickServiceExecutionAuthorized(job, payload);
 	await progress(`Preparing to execute QuickService ${payload.action}: ${payload.slug}`);
@@ -303,7 +230,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 	// that stops, removes or replaces a container and write the service's state and
 	// audit entries under it: once lost, the job can fail and a new operation start
 	// on the same service elsewhere.
-	const lease: QuickServiceLease = { jobId: job.id, workerId: QUICK_SERVICE_WORKER_ID, attempts: job.attempts, signal };
+	const lease: QuickServiceLease = { jobId: claim.id, workerId: claim.workerId, attempts: claim.attempts, signal };
 
 	if (payload.action === "install") {
 		const instanceKey = payload.instanceKey ?? HUB_HOST_INSTANCE_KEY;
@@ -319,7 +246,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 			installNoticeNotes: payload.installNoticeNotes,
 			lease,
 		});
-		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+		return {
 			action: payload.action,
 			slug: payload.slug,
 			serviceId: service.id,
@@ -330,52 +257,47 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 				`Host port: ${service.port ?? payload.customPort ?? payload.template.defaultPort}`,
 				service.containerId ? `Container: ${service.containerId}` : null,
 			]),
-		}, job.attempts);
-		await scrubQuickServiceJobPayloadSecrets(job.id);
-		return;
+		};
 	}
 
 	const requester = { ...job, expectedEndpoint: target.kind === "remote" ? target.endpoint : undefined, lease };
 	if (payload.action === "start") {
 		await progress(`Starting ${payload.slug}: starting or recreating container`);
 		await startService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
-		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+		return {
 			action: payload.action,
 			slug: payload.slug,
 			status: "running",
 			logPreview: quickServiceLogPreview([`Start complete: ${payload.slug}`, "Status: running"]),
-		}, job.attempts);
-		return;
+		};
 	}
 
 	if (payload.action === "stop") {
 		await progress(`Stopping ${payload.slug}: stopping Docker container`);
 		await stopService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
-		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+		return {
 			action: payload.action,
 			slug: payload.slug,
 			status: "stopped",
 			logPreview: quickServiceLogPreview([`Stop complete: ${payload.slug}`, "Status: stopped"]),
-		}, job.attempts);
-		return;
+		};
 	}
 
 	if (payload.action === "sync") {
 		await progress(`Refreshing ${payload.slug}: reading Docker container status`);
 		const status = await syncServiceStatus(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
-		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+		return {
 			action: payload.action,
 			slug: payload.slug,
 			status,
 			logPreview: quickServiceLogPreview([`Status refresh complete: ${payload.slug}`, `Status: ${status}`]),
-		}, job.attempts);
-		return;
+		};
 	}
 
 	if (payload.action === "update") {
 		await progress(`Updating ${payload.slug}: pulling image and recreating container`);
 		const result = await updateService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
-		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+		return {
 			action: payload.action,
 			slug: payload.slug,
 			// Container startup logs can include unlabeled one-time credentials.
@@ -386,21 +308,19 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 				`Update complete: ${payload.slug}`,
 				result.health ? `Health status: ${result.health}` : null,
 			]),
-		}, job.attempts);
-		return;
+		};
 	}
 
 	if (payload.action === "reset_credentials") {
 		await progress(`Resetting credentials of ${payload.slug}: recreating container with fresh secrets`);
 		const result = await resetServiceCredentials(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
-		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+		return {
 			action: payload.action,
 			slug: payload.slug,
 			status: result.status,
 			// The new sign-in details go to the requester's reveal link only, never into the durable job result.
 			logPreview: quickServiceLogPreview([`Credential reset complete: ${payload.slug}`, "New sign-in details: open the notification"]),
-		}, job.attempts);
-		return;
+		};
 	}
 
 	const options: UninstallServiceOptions = { deleteVolumes: payload.deleteVolumes === true };
@@ -409,7 +329,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 	// Report what was actually deleted: uninstallService refuses a deletion it cannot
 	// carry out, and a directory the Docker host never had was not "cleaned".
 	const removed = outcome?.removedVolumes ?? [];
-	await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+	return {
 		action: payload.action,
 		slug: payload.slug,
 		deleteVolumes: options.deleteVolumes === true,
@@ -420,7 +340,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 				: removed.length > 0 ? `Removed data directories: ${removed.join(", ")}`
 				: "No data directory to remove on the Docker host",
 		]),
-	}, job.attempts);
+	};
 }
 
 /** An install not finished after this long, with no job running for it, is stuck. */
@@ -472,64 +392,49 @@ export function resetStuckInstallSweepForTests() {
 	lastStuckInstallSweep = 0;
 }
 
-export async function runQuickServiceJobWorkerOnce(state = quickServiceWorker.getState(), reason = "manual") {
-	if (state.running) {
+const quickServiceWorker = defineJob<Prisma.InputJsonValue>({
+	type: QUICK_SERVICE_JOB_TYPE,
+	workerId: QUICK_SERVICE_WORKER_ID,
+	globalKey: "__vcontrolhubQuickServiceWorker",
+	intervalMs: QUICK_SERVICE_WORKER_INTERVAL_MS,
+	leaseMs: QUICK_SERVICE_WORKER_LEASE_MS,
+	retryAfterMs: 60_000,
+	withLock(job, work) {
+		const { serverId } = parseQuickServiceJobPayload(job.payload);
+		return serverId ? withServerLifecycleLock(serverId, work) : work();
+	},
+	async run(context) {
+		// The terminal transition scrubs install credentials in the same transaction.
+		return { result: await executeAuthorizedQuickServiceJob(context) };
+	},
+	async onIdle() {
+		if (Date.now() - lastStuckInstallSweep < STUCK_INSTALL_SWEEP_MS) return;
+		lastStuckInstallSweep = Date.now();
+		await reconcileStuckQuickServiceInstalls().catch((error: unknown) => {
+			logger.warn("Stuck quick-service install sweep failed", { error: error instanceof Error ? error.message : String(error) });
+		});
+	},
+	afterFailure(job, error, reason) {
+		logger.error("QuickService job failed", { reason, jobId: job.id, error });
+	},
+	onBusy(reason) {
 		logger.warn("Skipping QuickService job tick because a previous tick is still running", { reason });
-		return false;
-	}
+	},
+	onStarted(intervalMs) {
+		logger.info("QuickService job worker started", { intervalMs, workerId: QUICK_SERVICE_WORKER_ID });
+	},
+});
 
-	state.running = true;
-	try {
-		const job = await claimNextJob({
-			workerId: QUICK_SERVICE_WORKER_ID,
-			types: [QUICK_SERVICE_JOB_TYPE],
-			leaseMs: QUICK_SERVICE_WORKER_LEASE_MS,
-		});
-		if (!job) {
-			// Idle tick: now and then, re-read installs that never finished.
-			if (Date.now() - lastStuckInstallSweep >= STUCK_INSTALL_SWEEP_MS) {
-				lastStuckInstallSweep = Date.now();
-				await reconcileStuckQuickServiceInstalls().catch((error: unknown) => {
-					logger.warn("Stuck quick-service install sweep failed", { error: error instanceof Error ? error.message : String(error) });
-				});
-			}
-			return false;
-		}
-
-		try {
-			await runWithLeaseHeartbeat({
-				jobId: job.id,
-				leaseMs: QUICK_SERVICE_WORKER_LEASE_MS,
-				heartbeat: () => heartbeatJob(job.id, QUICK_SERVICE_WORKER_ID, { attempts: job.attempts, leaseMs: QUICK_SERVICE_WORKER_LEASE_MS }),
-				run: (signal) => executeQuickServiceJob(job, signal),
-			});
-		} catch (error) {
-			if (error instanceof LeaseLostError) {
-				logger.warn("QuickService job lost lease; leaving row for replacement worker", { reason, jobId: job.id });
-				return true;
-			}
-			const message = error instanceof Error ? error.message : String(error);
-			logger.error("QuickService job failed", { reason, jobId: job.id, error: message });
-			// failJob atomically scrubs payload secrets when the job transitions to terminal FAILED
-			// while preserving credentials if the job is requeued to PENDING for retry.
-			await failJob(job.id, QUICK_SERVICE_WORKER_ID, message.slice(0, 2000), { attempts: job.attempts, retryAfterMs: 60_000 });
-		}
-		return true;
-	} catch (error) {
-		logger.error("QuickService job tick failed", {
-			reason,
-			error: error instanceof Error ? error.message : String(error),
-		});
+export async function runQuickServiceJobWorkerOnce(state?: { running: boolean }, reason = "manual") {
+	if (state?.running) return false;
+	return quickServiceWorker.runNext(reason).catch(error => {
+		logger.error("QuickService job tick failed", error, { reason });
 		return false;
-	} finally {
-		state.running = false;
-	}
+	});
 }
 
 export async function startQuickServiceJobWorker() {
-	return (await quickServiceWorker.start()).state;
+	return (await quickServiceWorker.startWorker()).state;
 }
 
-export function stopQuickServiceJobWorkerForTests() {
-	quickServiceWorker.stopForTests();
-}
+export const stopQuickServiceJobWorkerForTests = quickServiceWorker.stop;

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { enqueueQuickServiceJob, QUICK_SERVICE_JOB_TYPE } from "../job-worker";
+import { readQuickServiceJobStates } from "../job-status-query";
 
 /**
  * One app, many hosts. The active-job check read the app's first 20 jobs
@@ -33,6 +34,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick servi
 		await prisma.job.deleteMany({ where: { type: QUICK_SERVICE_JOB_TYPE, payload: { path: ["slug"], equals: slug } } });
 		await closeAdvisoryLockPoolForTests();
 		await prisma.$disconnect();
+	});
+
+	it("can poll all 21 queued starts together and omit an inaccessible job in the last batch", async () => {
+		const rows = await prisma.job.findMany({
+			where: { type: QUICK_SERVICE_JOB_TYPE, payload: { path: ["slug"], equals: slug } },
+			orderBy: { createdAt: "asc" }, select: { id: true },
+		});
+		const ids = rows.map(row => row.id);
+		const viewer = { userId: "admin", seesEveryError: true, scope: {} };
+		const states = await readQuickServiceJobStates(ids, viewer);
+		expect(states).toHaveLength(21);
+		expect(states).toContainEqual({ id: ids[20], status: "pending", action: "start", slug, error: null });
+		const scoped = await readQuickServiceJobStates(ids, { ...viewer, scope: { id: { not: ids[20] } } });
+		expect(scoped).toHaveLength(20);
+		expect(scoped.some(state => state.id === ids[20])).toBe(false);
 	});
 
 	it("reuses host 21's queued start", async () => {
