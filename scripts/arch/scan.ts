@@ -17,9 +17,8 @@ const MODEL_NAMES = "astra|fable|opus|gemini|sonnet|haiku|gpt|codex|claude|xhigh
 const AUDIT_WORDS = "audit(?:ed)? (?:round|pass|fix(?:es)?|findings?)|review(?:ed)?|round|wave|shard|remediation|closeout|findings?";
 
 /**
- * Audit references in comments: finding IDs (`TR-012`, `S3-P1-01`, `P2-8`, `A4-24`,
- * `S3-5`, `D6-01`, `INV-A1`, `OPEN-1`), audit rounds and task IDs (`R31`, `T17b`),
- * and model names next to an audit word. A bare model name is not enough: the AI
+ * Match finding IDs, review rounds and model names next to an audit word.
+ * A bare model name is not enough: the AI
  * domain documents provider behaviour ("Gemini sends no index", "GPT-5 refuses
  * max_tokens") and `.opus` is an audio codec. Standard names such as `SHA-256`,
  * `UTF-8`, `ISO-8601`, `TEST-NET-1`, curve `P-256` and Cloudflare `R2/` do not match.
@@ -29,7 +28,7 @@ export const AUDIT_COMMENT_PATTERNS: readonly RegExp[] = [
   /\b(?:[A-Z][A-Z0-9]{0,4}-P\d-\d{1,3}|FEAT-P\d)\b/,
   /\bP[0-3]-\d{1,3}\b/,
   /\b[ADS]\d{1,2}-\d{1,3}\b/,
-  /\b(?:INV-[A-Z]\d+|OPEN-\d+|FE-\d+|D-\d{2}|P-0\d\d|OPT-\d+)\b/,
+  /\b(?:INV-[A-Z]\d+|OPEN-\d+|FE-\d+|[AD]-\d{2}|P-0\d\d|OPT-\d+)\b/,
   /\bR\d{1,2}[a-z]?\b(?!\s*\/)/,
   /\bT\d{2}[a-z]\b/,
   /\b(?:wave|shard)[ -]?\d+[a-z]?\b/i,
@@ -48,6 +47,7 @@ export type FileFacts = {
   reexportsPrisma: boolean;
   /** Trimmed comment lines that cite an audit finding, round or model. */
   auditCommentLines: string[];
+  undatedReexportShim: boolean;
   /** One entry (the TRACKED_HELPERS group) per non-canonical definition. */
   helperDefinitions: string[];
   hasActiveJobHelpers: number;
@@ -239,6 +239,34 @@ export function auditCommentLines(comments: readonly string[]): string[] {
     .filter((line) => AUDIT_COMMENT_PATTERNS.some((pattern) => pattern.test(line)));
 }
 
+export function toolAuditComments(path: string, text: string): string[] {
+  if (!path.endsWith(".sh")) {
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
+    return auditCommentLines(extractComments(text, source));
+  }
+  // Quoted arguments, escaped hashes and parameter expansions are shell data.
+  const comments: string[] = [];
+  for (const line of text.split("\n")) {
+    const tokens = /'(?:[^']*)'|"(?:\\.|[^"\\])*"|\\.|(?:^|[\s;|&()])#(.*)/g;
+    for (const token of line.matchAll(tokens)) if (token[1]) comments.push(token[1]);
+  }
+  return auditCommentLines(comments);
+}
+
+function undatedReexportShim(path: string, source: ts.SourceFile, comments: readonly string[]): boolean {
+  // Next entry modules and domain public APIs intentionally expose stable paths.
+  if (/\/index\.[cm]?[jt]sx?$/.test(path) || /^src\/lib\/.*\/service\.ts$/.test(path)) return false;
+  if (/^src\/app\/(?:.*\/)?(?:loading|page|layout|route|error|not-found|template)\.[jt]sx?$/.test(path)) return false;
+  if (comments.some(comment => /\bcompat\(remove by \d{4}-\d{2}-\d{2}\)/.test(comment))) return false;
+  const targets = new Set<string>();
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) return false;
+    targets.add(statement.moduleSpecifier.text);
+  }
+  // Aggregating several modules is a barrel. A shim forwards one module.
+  return targets.size === 1;
+}
+
 /** Inline type specifiers erase the entire edge only when there is no value or default binding. */
 function declarationKind(node: ts.ImportDeclaration | ts.ExportDeclaration): ImportKind {
   const clause = ts.isImportDeclaration(node) ? node.importClause : node;
@@ -252,12 +280,14 @@ function declarationKind(node: ts.ImportDeclaration | ts.ExportDeclaration): Imp
 
 export function scanSourceFile(path: string, text: string): FileFacts {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
+  const comments = extractComments(text, source);
   const facts: FileFacts = {
     imports: [],
     importsByKind: { static: [], dynamic: [], typeOnly: [] },
     exportStars: [],
     reexportsPrisma: reexportsPrisma(source),
-    auditCommentLines: auditCommentLines(extractComments(text, source)),
+    auditCommentLines: auditCommentLines(comments),
+    undatedReexportShim: undatedReexportShim(path, source, comments),
     helperDefinitions: [],
     hasActiveJobHelpers: 0,
     driverBranches: 0,

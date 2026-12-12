@@ -44,8 +44,8 @@ function main(): number {
   const root = process.cwd();
   const baselinePath = resolve(root, option("--baseline") ?? join("scripts", "arch-check-baseline.json"));
   const started = Date.now();
-  const { files, allPaths } = scanRepository(root);
-  const metrics = measure(files, allPaths);
+  const { files, allPaths, toolComments } = scanRepository(root);
+  const metrics = measure(files, allPaths, toolComments);
 
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(toBaseline(metrics).metrics, null, 2));

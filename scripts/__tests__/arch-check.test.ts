@@ -213,6 +213,26 @@ describe("arch measure", () => {
     });
     expect(metrics["cycles.cyclicDomains"]?.value).toBe(3);
     expect(metrics["cycles.staticRuntimeFileCycles"]).toMatchObject({ value: 0, items: {} });
+    expect(metrics["cycles.dynamicRuntimeFileCycles"]).toMatchObject({
+      gate: "set", value: 1, items: { "src/lib/a.ts | src/lib/c.ts": 2 },
+    });
+  });
+
+  it("flags undated forwarding modules and recognises dated shims and public entry points", () => {
+    const alias = 'export type { T } from "./new";';
+    const metrics = measured({
+      "src/lib/old.ts": alias,
+      "src/components/old.tsx": `${alias}\nexport { View } from "./new";`,
+      "src/lib/dated.ts": `// compat(remove by 2027-03-31): callers still use the old path\n${alias}`,
+      "src/lib/mixed.ts": `${alias} export const x = 1;`,
+      "src/lib/user/index.ts": alias,
+      "src/lib/user/service.ts": alias,
+      "src/app/account/loading.tsx": 'export { default } from "../spinner";',
+      "src/lib/api.ts": `${alias} export { x } from "./other";`,
+    });
+    expect(metrics["hygiene.undatedReexportShims"]).toMatchObject({
+      gate: "set", value: 2, items: { "src/lib/old.ts": 1, "src/components/old.tsx": 1 },
+    });
   });
 
   it("counts each component importing app code once, including relative, lazy and type imports", () => {

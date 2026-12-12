@@ -9,7 +9,7 @@ import { join, relative, sep } from "node:path";
 import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
 import { TRACKED_HELPERS } from "./helpers.mjs";
 import type { Metric } from "./ratchet";
-import { countLines, scanSourceFile, type FileFacts } from "./scan";
+import { countLines, scanSourceFile, toolAuditComments, type FileFacts } from "./scan";
 
 /** Lowest layer: these domains may import only each other and the utilities below. */
 export const FOUNDATION_DOMAINS = ["db", "errors", "http", "i18n", "crypto", "concurrency", "rate-limit", "security"];
@@ -26,11 +26,7 @@ export const STORAGE_DRIVER_HOME = "src/lib/storage/drivers/";
 /** `csrfFetch` is defined (and calls itself) here; every other reference is a call site to migrate. */
 export const CSRF_FETCH_HOME = "src/lib/auth/csrf-client.ts";
 
-/**
- * Test files named after an audit model, round, wave or shard instead of the behaviour they cover.
- * Superset of `/(astra|fable|opus|gemini|xhigh|-r\d+-|wave\d|shard\d|closeout)/i` that also catches
- * round prefixes (`r19-...`), audit-ID names (`tr-037-...`) and `*-audit-*-fixes` / `audit-remediation` batches.
- */
+/** Test names must describe the behaviour they cover. */
 export const AUDIT_TEST_NAME =
   /(astra|fable|opus|gemini|sonnet|xhigh|closeout|(?:^|[-_/])r\d+[a-z]?-|wave[-_]?\d|shard[-_]?\d|\dshard|(?:^|[-_/])tr-\d{3}|audit-(?:[a-z0-9]+-)*(?:fixes|remediation))/i;
 
@@ -74,13 +70,19 @@ export function listRepositoryFiles(root: string): string[] {
   }
 }
 
-export function scanRepository(root: string): { files: ScannedFile[]; allPaths: string[] } {
+export function scanRepository(root: string) {
   const allPaths = listRepositoryFiles(root);
   const files = allPaths.filter(isProductionSource).map((path) => {
     const text = readFileSync(join(root, path), "utf8");
     return { path, loc: countLines(text), ...scanSourceFile(path, text) };
   });
-  return { files, allPaths };
+  const toolComments: Record<string, number> = {};
+  for (const path of allPaths) {
+    if (!/^(?:scripts|deploy)\/.*\.(?:m?[jt]s|sh)$/.test(path)) continue;
+    const comments = toolAuditComments(path, readFileSync(join(root, path), "utf8"));
+    if (comments.length) toolComments[path] = comments.length;
+  }
+  return { files, allPaths, toolComments };
 }
 
 /** `file path -> n` for every file where `n > 0`. */
@@ -104,7 +106,7 @@ function cycleDiagnostics(kind: string, groups: Record<string, number>): string[
   ];
 }
 
-export function measure(files: readonly ScannedFile[], allPaths: readonly string[]): Metric[] {
+export function measure(files: readonly ScannedFile[], allPaths: readonly string[], toolComments: Record<string, number> = {}): Metric[] {
   const known = new Set(allPaths);
   const exists = (path: string) => known.has(path);
   const importers = (scope: readonly ScannedFile[], matches: (target: string) => boolean) =>
@@ -149,7 +151,8 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     return Number(file.reexportsPrisma || exportsDb);
   });
   const auditTests = asSet(allPaths.filter((path) => isTestFile(path) && AUDIT_TEST_NAME.test(path)));
-  const auditComments = perFile(files, (file) => file.auditCommentLines.length);
+  const auditComments = { ...perFile(files, file => file.auditCommentLines.length), ...toolComments };
+  const shims = perFile(files, file => Number(file.undatedReexportShim));
   const exportStars = perFile(lib, (file) => file.exportStars.length);
   const objectAssign = perFile(files, (file) => file.objectAssignCode);
   const nameChecks = perFile(files, (file) => file.errorNameChecks);
@@ -168,8 +171,9 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     {
       id: "cycles.staticRuntimeFileCycles", title: "src/lib files in static runtime import cycles", gate: "set",
       value: sum(staticRuntime), items: staticRuntime,
-      diagnostics: [...cycleDiagnostics("Dynamic-import", dynamic), ...cycleDiagnostics("Type-only", typeOnly)],
+      diagnostics: cycleDiagnostics("Type-only", typeOnly),
     },
+    { id: "cycles.dynamicRuntimeFileCycles", title: "src/lib cycles closed by dynamic imports", gate: "set", value: size(dynamic), items: dynamic },
     { id: "layers.foundationBackEdges", title: "foundation -> higher-layer domain edges (files per edge)", gate: "capped", value: size(backEdges), items: backEdges },
     { id: "layers.platformBackEdges", title: "platform -> domain or composition edges (files per edge)", gate: "capped", value: size(platformBackEdges), items: platformBackEdges },
     { id: "layers.appImportsDb", title: "src/app + src/components files importing @/lib/db or @/lib/db/*", gate: "set", value: size(uiImportsDb), items: uiImportsDb },
@@ -178,7 +182,8 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "layers.libImportsUi", title: "src/lib files importing src/app or src/components", gate: "set", value: size(libImportsUi), items: libImportsUi },
     { id: "layers.componentsImportsApp", title: "src/components files importing src/app", gate: "set", value: size(componentsImportsApp), items: componentsImportsApp },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
-    { id: "hygiene.auditComments", title: "comment lines citing audit IDs, rounds or models in production src/", gate: "capped", value: sum(auditComments), items: auditComments },
+    { id: "hygiene.auditComments", title: "audit references in production src/, scripts/ and deploy/ comments", gate: "capped", value: sum(auditComments), items: auditComments },
+    { id: "hygiene.undatedReexportShims", title: "pure re-export shims without a removal date", gate: "set", value: size(shims), items: shims },
     { id: "hygiene.exportStarBarrels", title: "export * re-exports in src/lib/", gate: "capped", value: sum(exportStars), items: exportStars },
     { id: "errors.objectAssignCode", title: "Object.assign(new Error(...), ...) calls", gate: "total", value: sum(objectAssign), items: objectAssign },
     { id: "errors.errorNameChecks", title: "name comparisons with literal error names", gate: "total", value: sum(nameChecks), items: nameChecks },

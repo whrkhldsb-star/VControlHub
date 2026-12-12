@@ -89,7 +89,7 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
     expect(check.stdout).toMatch(/arch:check ok/);
   });
 
-  it("reports cycles closed by dynamic or type edges and gates only production static cycles", () => {
+  it("ratchets dynamic runtime cycles and keeps type-only cycles informational", () => {
     expect(run("--write-baseline").status).toBe(0);
     write("src/lib/servers/lazy.ts", 'import "./loader";');
     write("src/lib/servers/loader.ts", 'void import("./lazy");');
@@ -98,16 +98,34 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
     write("src/lib/servers/model.test.ts", 'import "./model";');
     write("src/components/__tests__/view.tsx", 'import "@/app/servers/page";');
     const info = run("--verbose");
-    expect(info.status, info.stdout + info.stderr).toBe(0);
-    expect(info.stdout).toContain("Dynamic-import file cycles (informational): SCCs=1, files=2");
+    expect(info.status, info.stdout + info.stderr).toBe(1);
+    expect(info.stderr).toContain("cycles.dynamicRuntimeFileCycles: new: src/lib/servers/lazy.ts | src/lib/servers/loader.ts");
     expect(info.stdout).toContain("src/lib/servers/lazy.ts | src/lib/servers/loader.ts");
     expect(info.stdout).toContain("Type-only file cycles (informational): SCCs=1, files=2");
     expect(info.stdout).toContain("src/lib/servers/dto.ts | src/lib/servers/model.ts");
 
+    write("src/lib/servers/loader.ts", "");
+    expect(run().status).toBe(0);
     write("src/lib/servers/dto.ts", 'import { Model } from "./model";');
     const check = run();
     expect(check.status).toBe(1);
     expect(check.stderr).toContain("cycles.staticRuntimeFileCycles: new: src/lib/servers/dto.ts | src/lib/servers/model.ts");
+  });
+
+  it("checks tool comments without adding their imports, strings or line counts to production budgets", () => {
+    expect(run("--write-baseline").status).toBe(0);
+    const finding = ["TR", "123"].join("-");
+    write("scripts/entry.mts", `const example = "// ${finding}";\n`.repeat(510));
+    write("deploy/task.sh", `echo "# ${finding}"\n`);
+    expect(run().status).toBe(0);
+    for (const extension of ["ts", "mts", "mjs", "js"]) write(`scripts/example.${extension}`, `// ${finding}`);
+    write("deploy/task.sh", `echo ok # ${finding}\n`);
+    const check = run();
+    expect(check.status).toBe(1);
+    expect(check.stderr).toContain("hygiene.auditComments: new: deploy/task.sh");
+    for (const extension of ["ts", "mts", "mjs", "js"]) {
+      expect(check.stderr).toContain(`hygiene.auditComments: new: scripts/example.${extension}`);
+    }
   });
 
   it("rejects a new static component even when exactly the same files were cyclic before", () => {

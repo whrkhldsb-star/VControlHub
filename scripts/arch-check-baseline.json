@@ -25,6 +25,15 @@
       "value": 0,
       "items": {}
     },
+    "cycles.dynamicRuntimeFileCycles": {
+      "title": "src/lib cycles closed by dynamic imports",
+      "gate": "set",
+      "value": 2,
+      "items": {
+        "src/lib/storage/archive-access.ts | src/lib/storage/recycled-backing.ts": 2,
+        "src/lib/ticket/query.ts | src/lib/ticket/service.ts | src/lib/ticket/sla.ts": 3
+      }
+    },
     "layers.foundationBackEdges": {
       "title": "foundation -> higher-layer domain edges (files per edge)",
       "gate": "capped",
@@ -74,10 +83,25 @@
       "items": {}
     },
     "hygiene.auditComments": {
-      "title": "comment lines citing audit IDs, rounds or models in production src/",
+      "title": "audit references in production src/, scripts/ and deploy/ comments",
       "gate": "capped",
       "value": 0,
       "items": {}
+    },
+    "hygiene.undatedReexportShims": {
+      "title": "pure re-export shims without a removal date",
+      "gate": "set",
+      "value": 8,
+      "items": {
+        "src/lib/auth/turnstile-preflight.ts": 1,
+        "src/lib/preferences/auto-probe.ts": 1,
+        "src/lib/quick-service/payload-scrub.ts": 1,
+        "src/lib/server/availability.ts": 1,
+        "src/lib/server/lifecycle-lock.ts": 1,
+        "src/lib/server/resource-access.ts": 1,
+        "src/lib/ws/notification-bus.ts": 1,
+        "src/lib/ws/operation-task-events.ts": 1
+      }
     },
     "hygiene.exportStarBarrels": {
       "title": "export * re-exports in src/lib/",
@@ -108,12 +132,11 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 62,
+      "value": 58,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 525,
         "src/app/alert-rules/create-rule-form.tsx": 514,
         "src/app/api/docs/openapi/route.ts": 544,
-        "src/app/api/share/[token]/route.ts": 688,
         "src/app/downloads/downloads-client.tsx": 517,
         "src/app/files/file-list-client.tsx": 715,
         "src/app/files/files-browser-spa.tsx": 605,
@@ -138,7 +161,6 @@
         "src/lib/ai/ops/service.ts": 595,
         "src/lib/ai/service-runtime.ts": 550,
         "src/lib/alert/service.ts": 682,
-        "src/lib/auth/session.ts": 766,
         "src/lib/backup/service-runtime.ts": 588,
         "src/lib/backup/vps-backup-service.ts": 873,
         "src/lib/command/approval-policy-overrides-service.ts": 608,
@@ -148,7 +170,7 @@
         "src/lib/cost/cloud-billing/adapters.ts": 502,
         "src/lib/cost/cloud-billing/service.ts": 587,
         "src/lib/files/content-search.ts": 584,
-        "src/lib/files/copy-operation.ts": 700,
+        "src/lib/files/copy-operation.ts": 658,
         "src/lib/itsm/adapters.ts": 540,
         "src/lib/playbook/executor.ts": 728,
         "src/lib/playbook/trigger-service.ts": 588,
@@ -161,11 +183,9 @@
         "src/lib/server/service-direct-gateway.ts": 618,
         "src/lib/server/service-internals.ts": 567,
         "src/lib/ssh/sftp-service.ts": 523,
-        "src/lib/storage/access-control.ts": 555,
         "src/lib/storage/file-versions.ts": 615,
         "src/lib/storage/offsite/s3-client.ts": 567,
         "src/lib/storage/service-entries.ts": 622,
-        "src/lib/storage/service-nodes.ts": 717,
         "src/lib/storage/sftp-sync.ts": 550,
         "src/lib/system/config-schema.ts": 559,
         "src/lib/system/export-collectors.ts": 764,
