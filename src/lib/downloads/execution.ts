@@ -6,11 +6,9 @@ import { directEndpointIdentity, directLaunchReceipt } from "./direct-identity";
 import { prepareTrackerEgress } from "./tracker-egress";
 import { relayContentStatus } from "./relay-status";
 import { publishAgentDownloadFile, receiveAgentHttpDownload } from "./agent-relay";
-import { isMagnetLink } from "./helpers";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * Download execution strategies — aria2 relay and direct download.
- * Extracted from route.ts for maintainability.
  */
 
 import type { Prisma } from "@prisma/client";
@@ -44,7 +42,7 @@ import {
 } from "@/lib/downloads/remote-command";
 import {
  normalizeDownloadFileName,
- downloadNotificationSource, deriveDownloadFileNameFromUrl,
+ downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink,
  relativePathFromDownloadTarget,
  indexDownloadedFileEntry,
  getPublicDownloadError,
@@ -58,6 +56,7 @@ import { assertRemotePathContained, resolveRemoteContainment } from "@/lib/stora
 import { resolveStorageSshCredentials, STORAGE_SSH_SERVER_SELECT, type StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
 import { resolveDownloadTargetPath } from "./target-path";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
@@ -516,7 +515,7 @@ export function resolveBoundDownloadEndpoint(node: StorageSshCredentialNode) {
 async function verifyRelayDestination(db: Pick<Prisma.TransactionClient, "storageNode">, server: DownloadServer,
  node: { id: string; basePath: string | null }) {
  const current = await db.storageNode.findFirst({
-  where: { id: node.id, driver: "SFTP", serverId: server.id, teamId: server.teamId,
+  where: { id: node.id, driver: { in: sshBoundDrivers }, serverId: server.id, teamId: server.teamId,
    server: { enabled: true, teamId: server.teamId } },
   select: { basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
    server: { select: STORAGE_SSH_SERVER_SELECT } },

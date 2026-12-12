@@ -23,14 +23,14 @@ import {
   normalizeRemoteTargetPath,
   toClientStorageError,
 } from "@/lib/storage/remote-path";
-import { ValidationError } from "@/lib/errors";
+import { AppError, ValidationError } from "@/lib/errors";
+import { findStorageDriverCapabilities } from "./drivers/capabilities";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import {
   resolveStorageSshCredentials,
   type StorageSshCredentialNode,
 } from "@/lib/storage/ssh-credentials";
 import { apiError } from "@/lib/http/api-error";
-import { getErrorMessage } from "@/lib/http/error-message";
 
 const logger = createLogger("storage:thumbnail");
 
@@ -212,6 +212,16 @@ function runSingleFlight<T>(
   return promise;
 }
 
+class ThumbnailSourceTooLargeError extends AppError {
+  constructor() {
+    super({
+      code: "REQUEST_ENTITY_TOO_LARGE",
+      message: apiCopy("apiCopy.original.image.is.too.large.cannot.generate.thumbnail.3728da55"),
+      status: 413,
+    });
+  }
+}
+
 function readRemoteIntoBuffer(
   client: Client,
   remotePath: string,
@@ -225,7 +235,7 @@ function readRemoteIntoBuffer(
         if (!stats.isFile())
           return reject(new Error("Target is not a readable file"));
         if (stats.size > maxBytes) {
-          return reject(new Error("THUMBNAIL_SOURCE_TOO_LARGE"));
+          return reject(new ThumbnailSourceTooLargeError());
         }
         // Cap while streaming too — stat can be stale/wrong if the remote
         // grows between stat and read (or lies about size).
@@ -235,7 +245,7 @@ function readRemoteIntoBuffer(
         stream.on("data", (chunk: Buffer) => {
           total += chunk.length;
           if (total > maxBytes) {
-            stream.destroy(new Error("THUMBNAIL_SOURCE_TOO_LARGE"));
+            stream.destroy(new ThumbnailSourceTooLargeError());
             return;
           }
           chunks.push(chunk);
@@ -298,8 +308,9 @@ export async function respondWithStorageThumbnail(input: {
     });
   }
 
-  const { node } = input;
-  const id = input.id;
+  const { node, id } = input;
+  const capabilities = findStorageDriverCapabilities(node.driver);
+  const sshBound = capabilities?.serverBinding === "ssh";
   // Thumbnail input is always small enough to buffer; cap source reads at 32MB
   // to avoid pulling 4GB videos into memory if the client somehow asks for a
   // /thumbnail of a non-image (defense-in-depth — we already guarded by mime).
@@ -314,7 +325,7 @@ export async function respondWithStorageThumbnail(input: {
     // node for the whole cooldown.
     let sftpConnected = false;
     try {
-      if (node.driver === "LOCAL") {
+      if (capabilities?.transport === "filesystem") {
         const handle = await openManagedLocalFile(
           node.basePath,
           input.relativePath,
@@ -322,7 +333,7 @@ export async function respondWithStorageThumbnail(input: {
         try {
           const stats = await handle.stat();
           if (!stats.isFile()) throw new Error("Target is not a readable file");
-          if (stats.size > MAX_SOURCE_BYTES) throw new Error("THUMBNAIL_SOURCE_TOO_LARGE");
+          if (stats.size > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
           const chunks: Buffer[] = [];
           let total = 0;
           const stream = handle.createReadStream({ autoClose: false });
@@ -330,7 +341,7 @@ export async function respondWithStorageThumbnail(input: {
             for await (const chunk of stream) {
               const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
               total += buf.length;
-              if (total > MAX_SOURCE_BYTES) throw new Error("THUMBNAIL_SOURCE_TOO_LARGE");
+              if (total > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
               chunks.push(buf);
             }
           } finally {
@@ -340,7 +351,7 @@ export async function respondWithStorageThumbnail(input: {
         } finally {
           await handle.close();
         }
-      } else if (node.driver === "SFTP") {
+      } else if (sshBound) {
         if (isBreakerOpen(node.id)) {
           return unavailable("offline");
         }
@@ -416,17 +427,10 @@ export async function respondWithStorageThumbnail(input: {
         return unavailable("unsupported");
       }
     } catch (error) {
-      const message = getErrorMessage(error, "Unknown error");
-      if (message === "THUMBNAIL_SOURCE_TOO_LARGE") {
-        return apiError({
-          code: "REQUEST_ENTITY_TOO_LARGE",
-          message: apiCopy("apiCopy.original.image.is.too.large.cannot.generate.thumbnail.3728da55"),
-          status: 413,
-        });
-      }
+      if (error instanceof ThumbnailSourceTooLargeError) return apiError(error);
       // Only an unreachable node trips the circuit breaker — the next
       // gallery render won't try it again until the cooldown elapses.
-      if (node.driver === "SFTP" && !sftpConnected) {
+      if (sshBound && !sftpConnected) {
         noteBreakerFailure(node.id);
       }
       logger.error("thumbnail read source failed", error, {
@@ -441,17 +445,15 @@ export async function respondWithStorageThumbnail(input: {
 
     let thumbnail: Buffer;
     try {
-      if (await exceedsDecodeBudget(sourceBuffer)) {
-        return apiError({
-          code: "REQUEST_ENTITY_TOO_LARGE",
-          message: apiCopy("apiCopy.original.image.is.too.large.cannot.generate.thumbnail.3728da55"),
-          status: 413,
-        });
-      }
+      if (await exceedsDecodeBudget(sourceBuffer)) return apiError(new ThumbnailSourceTooLargeError());
       thumbnail = await generateThumbnailFromBuffer(sourceBuffer);
     } catch (error) {
       logger.error("thumbnail generate failed", error, { id });
-      throw new Error("THUMBNAIL_GENERATION_FAILED");
+      return apiError({
+        code: "INTERNAL_ERROR",
+        message: apiCopy("apiCopy.failed.to.generate.thumbnail.06deb9b6"),
+        status: 500,
+      });
     }
 
     // Write aside, then rename into place: a partial write (disk full)
@@ -473,34 +475,16 @@ export async function respondWithStorageThumbnail(input: {
   };
 
   // Known unreachable: answer now instead of waiting for a turn to find out.
-  if (node.driver === "SFTP" && isBreakerOpen(node.id)) {
-    return unavailable("offline");
-  }
+  if (sshBound && isBreakerOpen(node.id)) return unavailable("offline");
 
-  let thumbnail: Buffer;
-  try {
-    const result = await runSingleFlight(
-      thumbnailGenerationInFlight,
-      cacheFile,
-      () => withGenerationSlot(generate),
-    );
-    // Concurrent requests for one file share this result. A response body can
-    // be read once: handing the same placeholder to every caller left all
-    // but the first with "Body has already been read". Each gets a copy.
-    if (result instanceof NextResponse) return new NextResponse(result.clone().body, { status: result.status, headers: result.headers });
-    thumbnail = result;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message === "THUMBNAIL_GENERATION_FAILED"
-    ) {
-      return apiError({
-        code: "INTERNAL_ERROR",
-        message: apiCopy("apiCopy.failed.to.generate.thumbnail.06deb9b6"),
-        status: 500,
-      });
-    }
-    throw error;
+  const thumbnail = await runSingleFlight(
+    thumbnailGenerationInFlight,
+    cacheFile,
+    () => withGenerationSlot(generate),
+  );
+  // Each concurrent caller needs its own readable response body.
+  if (thumbnail instanceof NextResponse) {
+    return new NextResponse(thumbnail.clone().body, { status: thumbnail.status, headers: thumbnail.headers });
   }
 
   return new NextResponse(new Uint8Array(thumbnail), {

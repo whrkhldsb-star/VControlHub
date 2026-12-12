@@ -1,4 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/audit/service";
@@ -199,14 +200,15 @@ export async function executeDeleteFile(
       isDirectory: entry.entryType === "DIRECTORY",
       caseInsensitive,
     });
-    const local = entry.storageNode.driver === "LOCAL";
+    const { rootIdentity } = storageDriverCapabilities[entry.storageNode.driver];
+    const local = rootIdentity === "device-inode";
     const deletedAgentRoot = local ? await localRootIdentity(entry.storageNode.basePath) : entry.storageNode.agentFileShare?.rootIdentity ?? null;
     const versions = new Map<string, string>();
     if (local) {
       for (const member of [entry, ...descendants]) {
         versions.set(member.id, await localPathVersion(entry.storageNode.basePath, member.relativePath) ?? "absent");
       }
-    } else if (entry.storageNode.driver === "AGENT") {
+    } else if (rootIdentity === "paired-root") {
       if (!deletedAgentRoot?.startsWith("v2:")) throw new Error(apiCopy("apiCopy.files.op.changed"));
       const agent = createAgentFileClient(entry.storageNodeId, undefined, deletedAgentRoot);
       for (const member of [entry, ...descendants]) {

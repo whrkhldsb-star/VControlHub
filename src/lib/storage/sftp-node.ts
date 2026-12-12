@@ -3,6 +3,7 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { findStorageDriverCapabilities } from "./drivers/capabilities";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 
@@ -61,7 +62,7 @@ export async function getSftpNodeConnection(
 		select: SFTP_NODE_SELECT,
 	});
 	if (!node) throw new NotFoundError(t("backend.storage.nodeNotFoundShort"));
-	if (node.driver !== "SFTP") throw new ValidationError(t("backend.storage.notSftpNode"));
+	if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") throw new ValidationError(t("backend.storage.notSftpNode"));
 	try {
 		return { node, credentials: resolveStorageSshCredentials(node) };
 	} catch (error) {

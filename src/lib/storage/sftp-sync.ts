@@ -1,4 +1,5 @@
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { isCaseInsensitiveStorageNode, MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
+import { storageDirectoryListing } from "./drivers/capabilities";
 import { assertNotRecycled } from "./archive-access";
 import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";
 import { isStorageStagingPath } from "./staging-paths";
@@ -12,7 +13,6 @@ import { guessMimeType } from "@/lib/image-bed/constants";
 import { listRemoteDirectory, type SftpListEntry } from "@/lib/ssh/client";
 import { normalizeRemotePath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import { MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
 import { readDirectoryIndex } from "@/lib/storage/directory-index";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 import { comparableLinkedSftpVersion, isSftpChildName, legacyLinkedSftpVersion, probeLinkedSftpVersions } from "./linked-sftp-version";
@@ -316,7 +316,7 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
  * (see keptIndexOfEmptyRoot).
  */
 async function pruneStaleEntries(
-  nodeId: string,
+  node: Pick<SftpSyncNode, "id" | "driver">,
   basePath: string,
   dirPath: string,
   remoteRelativePaths: Set<string>,
@@ -333,7 +333,7 @@ async function pruneStaleEntries(
   const prefix = relativeDir ? `${relativeDir}/` : "";
   const normalizedPrefix = keyOf(prefix);
   const stale: ReconcileRow[] = [];
-  const pages = readDirectoryIndex(nodeId, relativeDir, prisma, caseInsensitive);
+  const pages = readDirectoryIndex(node.id, relativeDir, prisma, caseInsensitive);
   for (;;) {
     checkDeadline();
     const { value: page, done } = await read(pages.next());
@@ -351,11 +351,11 @@ async function pruneStaleEntries(
 
   // With nothing listed, `stale` is every live entry the root had before the listing started: the rows (and
   // everything indexed below them) this prune would remove. One uploaded meanwhile is not among them.
-  const kept = keptIndexOfEmptyRoot({ storageNodeId: nodeId, driver: "SFTP", directory: relativeDir, listed: normalizedRemote.size, liveIndexed: stale.length });
+  const kept = keptIndexOfEmptyRoot({ storageNodeId: node.id, driver: node.driver, directory: relativeDir, listed: normalizedRemote.size, liveIndexed: stale.length });
   if (kept) return { deleted: 0, kept };
 
   checkDeadline();
-  const { deleted } = await removeMissingIndexRows({ storageNodeId: nodeId, stale, listedAt: listingStartedAt, caseInsensitive, checkDeadline });
+  const { deleted } = await removeMissingIndexRows({ storageNodeId: node.id, stale, listedAt: listingStartedAt, caseInsensitive, checkDeadline });
   return { deleted, kept: null };
 }
 
@@ -367,9 +367,7 @@ export async function syncSftpDirectoryEntries(input: {
   directoryTimeoutMs?: number;
 }): Promise<SftpSyncResult> {
   const { node, remotePath, recursive = false, maxDepth = 1 } = input;
-  if (node.driver !== "SFTP") {
-    throw new Error(t("backend.storage.notSftpNode"));
-  }
+  if (storageDirectoryListing(node.driver) !== "sftp") throw new Error(t("backend.storage.notSftpNode"));
 
   let credentials: ReturnType<typeof resolveStorageSshCredentials>;
   try {
@@ -481,7 +479,7 @@ export async function syncSftpDirectoryEntries(input: {
       checkDeadline();
 
       const pruned = await pruneStaleEntries(
-        node.id,
+        node,
         basePath,
         dirPath,
         remoteRelativePaths,

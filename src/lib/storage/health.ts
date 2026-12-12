@@ -27,6 +27,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
 import { checkStorageNodeHealth } from "./service-nodes";
+import { storageDriverNames } from "./drivers/capabilities";
 import { createLimiter } from "@/lib/concurrency/limiter";
 
 const log = createLogger("storage:health");
@@ -73,7 +74,7 @@ export async function probeAllStaleStorageNodes(): Promise<{
 				// Deleted customers retain data but no longer have live storage.
 				liveCustomerRowsWhere(),
 				// Every driver has a probe now (WebDAV: a PROPFIND of the root).
-				{ driver: { in: ["LOCAL", "SFTP", "WEBDAV", "AGENT"] } },
+				{ driver: { in: storageDriverNames } },
 				{ OR: [{ lastHealthCheckAt: null }, { lastHealthCheckAt: { lt: cutoff } }] },
 			],
 		},

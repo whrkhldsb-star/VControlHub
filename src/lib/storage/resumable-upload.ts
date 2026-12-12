@@ -1,9 +1,9 @@
 import { pathEquals } from "./path-filter";
-import { isCaseInsensitiveStorageNode } from "./path-utils";
+import { isCaseInsensitiveStorageNode, normalizeStorageRelativePath } from "./path-utils";
 import { captureUploadTarget } from "./upload-target";
 import { assertCanonicalWritePath, assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { lstat, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 
 import { prisma } from "@/lib/db";
@@ -15,8 +15,8 @@ import {
   getStorageFileNode,
   writeStorageFileFromLocalPath,
 } from "@/lib/storage/file-content";
-import { normalizeStorageRelativePath, resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
-import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
+import { isStorageDriverName, storageDriverCapabilities } from "./drivers/capabilities";
+import { statBackingObject } from "./fs-backend";
 import {
   MediaUploadError,
   assembleMediaUploadToFile,
@@ -115,21 +115,6 @@ function isRefusedLocalWrite(error: unknown): boolean {
   return typeof code === "string" && REFUSED_LOCAL_WRITE_CODES.has(code);
 }
 
-async function assertUploadTargetIsNotFolder(
-  node: { driver: string; basePath?: string | null } & Parameters<typeof createRemoteStorageClient>[0],
-  relativePath: string,
-  indexedAsFolder: boolean,
-): Promise<void> {
-  const conflict = () => new ConflictError(t("backend.storage.targetIsDirectory"));
-  if (indexedAsFolder) throw conflict();
-  if (node.driver === "LOCAL" && node.basePath) {
-    const resolved = resolveStoragePathWithinBase(node.basePath, relativePath);
-    if (resolved.ok && (await lstat(resolved.path).catch(() => null))?.isDirectory()) throw conflict();
-  } else if (node.driver === "WEBDAV" || node.driver === "AGENT") {
-    if ((await createRemoteStorageClient(node).stat(relativePath, true))?.isDirectory) throw conflict();
-  }
-}
-
 export async function completeStorageFileUpload(params: {
   sessionId: string;
   session: SessionPayload;
@@ -209,7 +194,7 @@ export async function completeStorageFileUpload(params: {
   let agentStaging = false;
   try {
   let storageNode = await getStorageFileNode(existing.storageNodeId, session);
-  if (!storageNode || !["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(storageNode.driver)) {
+  if (!storageNode || !isStorageDriverName(storageNode.driver)) {
     throw new ValidationError(t("backend.storage.uploadNotSupported"));
   }
 
@@ -251,7 +236,9 @@ export async function completeStorageFileUpload(params: {
   const guard = access;
   // The root edit holds the exclusive ancestor lock. Re-read the node after acquisition.
   storageNode = await getStorageFileNode(existing.storageNodeId, session);
-  if (!storageNode) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+  if (!storageNode || !isStorageDriverName(storageNode.driver)) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+  const capabilities = storageDriverCapabilities[storageNode.driver];
+  const targetNode = { ...storageNode, expectedRoot: storageNode.agentFileShare?.rootIdentity ?? undefined };
   const journal = existing.recoveryMetadata;
   const binding = isRecord(journal) && journal.storageTarget;
   const refuseExisting = isRecord(journal) && journal.refuseExisting === true;
@@ -282,7 +269,11 @@ export async function completeStorageFileUpload(params: {
   await assertCanonicalWritePath(existing.storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
   // The upload would replace a folder, and for WebDAV (MOVE with Overwrite) that deletes everything in it.
   // Refused before anything is written, so the session stays a plain failure the user can fix and retry.
-  await assertUploadTargetIsNotFolder(storageNode, normalizedRelativePath, existingEntry?.entryType === "DIRECTORY");
+  // The weak-stat version probe already checks the kind on the canonical remote path.
+  if (existingEntry?.entryType === "DIRECTORY" || (capabilities.versionStrength !== "weak-stat" &&
+      (await statBackingObject({ storageNode: targetNode, relativePath: normalizedRelativePath }))?.isDirectory)) {
+    throw new ConflictError(t("backend.storage.targetIsDirectory"));
+  }
   if (existingEntry?.isDeleted) throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${normalizedRelativePath}` }));
   if (existingEntry && existingEntry.updatedAt >= existing.createdAt) {
     throw new ConflictError(t("backend.storage.pathAlreadyExists", { path: normalizedRelativePath }));
@@ -316,19 +307,19 @@ export async function completeStorageFileUpload(params: {
   };
   guard.assertHeld();
   try {
-    await writeStorageFileFromLocalPath({ ...storageNode, expectedRoot: storageNode.agentFileShare?.rootIdentity ?? undefined }, normalizedRelativePath, assembled.path, {
+    await writeStorageFileFromLocalPath(targetNode, normalizedRelativePath, assembled.path, {
       guard,
       onPublished: () => { published = true; },
       expectedVersion: current.version,
       checksum: assembled.checksum, beforePublish, onVersion: version => { storageVersion = version; },
     });
   } catch (error) {
-    agentStaging = storageNode.driver === "AGENT";
+    agentStaging = capabilities.recovery === "resume-chunks";
     // Only a synchronous publication gate can throw the lock's exact reason.
     // A transport error after handoff may conceal a successful remote write.
     const refusedByGuard = guard.signal.aborted && error === guard.signal.reason;
     const localConflict = error instanceof ConflictError && !(isRecord(error.details) && error.details.recoveryRequired);
-    const refusedLocally = storageNode.driver === "LOCAL" && (isRefusedLocalWrite(error) || localConflict);
+    const refusedLocally = capabilities.transport === "filesystem" && (isRefusedLocalWrite(error) || localConflict);
     if (!published && (refusedByGuard || refusedLocally)) activeLease.writeRefused();
     throw error;
   }

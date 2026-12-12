@@ -30,6 +30,7 @@ import { validateStorageFileIndex } from "./schema";
 import { assertNotRecycled } from "./archive-access";
 import { openManagedLocalFile } from "./open-local-file";
 import { normalizeStorageRelativePath } from "./path-utils";
+import { storageDriverCapabilities } from "./drivers/capabilities";
 
 async function resolveLocalEditableFileEntry(input: {
   fileEntryId: string;
@@ -56,7 +57,7 @@ async function resolveLocalEditableFileEntry(input: {
     throw new NotFoundError(t("backend.storage.editableEntryNotFound"));
   }
 
-  if (entry.storageNode.driver !== "LOCAL") {
+  if (storageDriverCapabilities[entry.storageNode.driver].transport !== "filesystem") {
     throw new BusinessError(t("backend.storage.editableLocalOnly"));
   }
 

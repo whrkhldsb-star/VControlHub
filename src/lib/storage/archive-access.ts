@@ -7,7 +7,8 @@ import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { hasCaseInsensitiveLocalPaths, isWindowsStorageBasePath } from "./path-utils";
+import { hasCaseInsensitiveLocalPaths, isCaseInsensitiveStorageNode } from "./path-utils";
+import { findStorageDriverCapabilities, sshBoundDrivers, storageDriverNames } from "./drivers/capabilities";
 
 /** A relative path in the form the file index stores: no leading, trailing or doubled slashes, no "." segments. */
 export function normalizeIndexedPath(relativePath: string): string {
@@ -55,9 +56,10 @@ export async function recycledAround(storageNodeId: string, rawRelativePath: str
  * %, _, empty segments and sibling names are literal. The outer file/effective media path is aliased e. */
 export function noRecycledAncestorForNodes(nodeIds?: string[]) {
   const nodes = nodeIds?.length ? Prisma.sql`AND bin."storageNodeId" IN (${Prisma.join(nodeIds)})` : Prisma.empty;
+  const localDrivers = storageDriverNames.filter(hasCaseInsensitiveLocalPaths);
   const folded = Prisma.sql`e."storageNodeId" IN (SELECT n.id FROM "StorageNode" n LEFT JOIN servers s ON s.id = n."serverId" WHERE
-    ${process.platform === "win32" ? Prisma.sql`n.driver = 'LOCAL' OR` : Prisma.empty}
-    (n.driver = 'SFTP' AND (s."operatingSystem" = 'WINDOWS' OR n."basePath" ~ ${String.raw`^/?[A-Za-z]:(/|\\|$)`})))`;
+    ${localDrivers.length ? Prisma.sql`n.driver::text IN (${Prisma.join(localDrivers)}) OR` : Prisma.empty}
+    (n.driver::text IN (${Prisma.join(sshBoundDrivers)}) AND (s."operatingSystem" = 'WINDOWS' OR n."basePath" ~ ${String.raw`^/?[A-Za-z]:(/|\\|$)`})))`;
   // IS TRUE keeps IN as a hashable uncorrelated subplan. Pulling it up as a semi-join instead
   // can rescan a node's entire recycle bin for each file in a multi-node folder count.
   return Prisma.sql`NOT (CASE WHEN ${folded} THEN EXISTS (
@@ -96,7 +98,7 @@ async function resolveCaseInsensitiveRecycle(
   if (windowsOpenSsh !== undefined) {
     if (windowsOpenSsh) return true;
     if (driver !== undefined) return hasCaseInsensitiveLocalPaths(driver);
-  } else if (driver !== undefined && driver !== "SFTP") {
+  } else if (driver !== undefined && findStorageDriverCapabilities(driver)?.serverBinding !== "ssh") {
     return hasCaseInsensitiveLocalPaths(driver);
   }
   const storageNodeModel = prisma.storageNode as
@@ -131,12 +133,8 @@ async function resolveCaseInsensitiveRecycle(
     return true;
   }
   const effectiveDriver = driver ?? node.driver;
-  const sftpWindows =
-    effectiveDriver === "SFTP" &&
-    (windowsOpenSsh ??
-      (node.server?.operatingSystem === "WINDOWS" ||
-        (typeof node.basePath === "string" && isWindowsStorageBasePath(node.basePath))));
-  return hasCaseInsensitiveLocalPaths(effectiveDriver) || sftpWindows;
+  if (windowsOpenSsh === false) return hasCaseInsensitiveLocalPaths(effectiveDriver);
+  return isCaseInsensitiveStorageNode({ ...node, driver: effectiveDriver });
 }
 
 /**

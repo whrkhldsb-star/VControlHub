@@ -2,12 +2,13 @@ import { copyVersion, rollbackPublishedCopy } from "@/lib/storage/copy-rollback"
 import { randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
+import { getStorageDriverCapabilities } from "@/lib/storage/drivers";
 import { copyStorageFile, type StorageFileNode } from "@/lib/storage/file-content";
 import { deleteBackingObject, moveBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
 
 /** A copy owns its staging file and its rollback copy until the index commits. */
 export function copyWorkspace(node: StorageFileNode, target: string) {
-  if (node.driver === "AGENT") {
+  if (getStorageDriverCapabilities(node.driver).publication === "agent-publish") {
     const client = createAgentFileClient(node.id);
     const id = randomBytes(32).toString("hex");
     const step = (action: string, source?: string) => client.copyStep(target, id, action, source);

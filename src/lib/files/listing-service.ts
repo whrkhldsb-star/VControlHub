@@ -16,18 +16,9 @@ import {
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
 } from "@/lib/storage/access-control";
-import {
-  getLocalSyncNode,
-  syncLocalDirectoryEntries,
-} from "@/lib/storage/local-sync";
-import {
-  getSftpSyncNode,
-  syncSftpDirectoryEntries,
-} from "@/lib/storage/sftp-sync";
-import {
-  getWebDavSyncNode,
-  syncWebDavDirectoryEntries,
-} from "@/lib/storage/webdav-sync";
+import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { directorySyncFor } from "@/lib/storage/recursive-index";
+import { summarizeStorageNodes } from "@/lib/storage/service-overview";
 import {
   getStorageNodeGroupKey,
   normalizeFilePath,
@@ -46,43 +37,9 @@ async function synchronizeDirectory(
   path: string,
   session: SessionPayload,
 ) {
-  if (node.driver === "LOCAL") {
-    const syncNode = await getLocalSyncNode(node.id, session);
-    if (syncNode)
-      return (
-        (
-          await syncLocalDirectoryEntries({
-            node: syncNode,
-            relativePath: path,
-          })
-        ).errors[0] ?? null
-      );
-  } else if (node.driver === "SFTP") {
-    const syncNode = await getSftpSyncNode(node.id, session);
-    if (syncNode)
-      return (
-        (
-          await syncSftpDirectoryEntries({
-            node: syncNode,
-            remotePath: path,
-            recursive: false,
-            maxDepth: 1,
-          })
-        ).errors[0] ?? null
-      );
-  } else if (node.driver === "WEBDAV" || node.driver === "AGENT") {
-    const syncNode = await getWebDavSyncNode(node.id, session);
-    if (syncNode)
-      return (
-        (
-          await syncWebDavDirectoryEntries({
-            node: syncNode,
-            relativePath: path,
-          })
-        ).errors[0] ?? null
-      );
-  }
-  return null;
+  const directory = await directorySyncFor(node, session);
+  if (!directory) return null;
+  return (await directory.sync(path)).errors[0] ?? null;
 }
 
 /** SSR and the refresh API must share normalization, synchronization and serialization. */
@@ -317,11 +274,7 @@ export async function getFilesListing(
       tree: { name: "All files", path: "", children: branch },
       stats: {
         ...indexStats,
-        totalNodes: nodes.length,
-        defaultNodeName:
-          nodes.find((node) => node.isDefault)?.name ?? "Not configured",
-        localNodeCount: nodes.filter((node) => node.driver === "LOCAL").length,
-        sftpNodeCount: nodes.filter((node) => node.driver === "SFTP").length,
+        ...summarizeStorageNodes(nodes),
         totalItems: total,
       },
       pagination: {
@@ -347,7 +300,7 @@ export async function getFilesListing(
         name: node.name,
         driver: node.driver,
         // A server path: only for whoever manages nodes (nothing in the browser reads it otherwise).
-        basePath: node.driver === "LOCAL" && canManageNodes ? node.basePath : undefined,
+        basePath: canManageNodes && storageDriverCapabilities[node.driver].transport === "filesystem" ? node.basePath : undefined,
         isDefault: node.isDefault,
         healthStatus: node.healthStatus,
         teamName: node.teamName ?? null,

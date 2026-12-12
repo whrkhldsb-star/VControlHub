@@ -7,6 +7,7 @@ import { guessMimeType } from "@/lib/image-bed/constants";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { createRemoteStorageClient } from "./agent-file-client";
+import { findStorageDriverCapabilities, storageDirectoryListing } from "./drivers/capabilities";
 import type { WebDavStorageNode } from "./webdav-credentials";
 import { normalizeStorageTargetDirectory } from "./path-utils";
 import { isStorageStagingPath } from "./staging-paths";
@@ -33,7 +34,7 @@ export async function getWebDavSyncNode(nodeId: string, session: Pick<SessionPay
 /** Depth-one inventory only. Never prune on an incomplete/failed remote response. */
 export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNode & { id: string; driver: string; expectedRoot?: string }; relativePath?: string }) {
   const result = { synced: 0, created: 0, updated: 0, deleted: 0, errors: [] as string[] };
-  if ((input.node.driver !== "WEBDAV" && input.node.driver !== "AGENT")) throw new Error("Storage node is not a WebDAV node");
+  if (storageDirectoryListing(input.node.driver) !== "remote-client") throw new Error("Storage node is not a WebDAV node");
   const dir = normalizeStorageTargetDirectory(input.relativePath);
   if (!dir.ok) { result.errors.push(dir.reason); return result; }
   let phase: "list" | "index" = "list";
@@ -131,8 +132,9 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
     }
   } catch {
     // Allowlisted context only: no exception, upstream body, URL, path or credentials.
-    logger.warn(input.node.driver === "AGENT" ? "Agent directory sync failed" : "WebDAV directory sync failed", { storageNodeId: input.node.id, phase });
-    result.errors.push(input.node.driver === "AGENT" ? t("backend.fileAgent.unavailable") : "WebDAV directory sync failed; showing the last indexed listing");
+    const agent = findStorageDriverCapabilities(input.node.driver)?.serverBinding === "file-share";
+    logger.warn(agent ? "Agent directory sync failed" : "WebDAV directory sync failed", { storageNodeId: input.node.id, phase });
+    result.errors.push(agent ? t("backend.fileAgent.unavailable") : "WebDAV directory sync failed; showing the last indexed listing");
   } finally { await release?.(); }
   return result;
 }

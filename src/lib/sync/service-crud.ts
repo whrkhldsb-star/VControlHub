@@ -17,6 +17,7 @@ import { serverTeamWhere, syncJobTeamWhere, teamCreateData } from "@/lib/auth/te
 import type { SessionPayload } from "@/lib/auth/session";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
 import { STORAGE_SSH_SERVER_SELECT, resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -101,10 +102,15 @@ type SyncReachEndpoint = {
 	server?: { host: string; port: number; username: string; hostKeySha256: string | null };
 };
 
-async function assertSyncTreeAvailable(storageNodeId: string, relativePath: string, write: boolean, caseInsensitive = false) {
-	await assertNotRecycled(storageNodeId, relativePath, write ? "write" : "read", "SFTP", caseInsensitive);
+async function assertSyncTreeAvailable(
+	node: { id: string; driver: string; basePath: string; server: { operatingSystem: string } | null },
+	relativePath: string,
+	write: boolean,
+) {
+	const caseInsensitive = isCaseInsensitiveStorageNode(node);
+	await assertNotRecycled(node.id, relativePath, write ? "write" : "read", node.driver, caseInsensitive);
 	const deleted = await prisma.fileEntry.findFirst({
-		where: { storageNodeId, isDeleted: true,
+		where: { storageNodeId: node.id, isDeleted: true,
 			...(relativePath ? { relativePath: { startsWith: escapeLikeLiteral(`${relativePath}/`), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) } } : {}) },
 		select: { id: true },
 	});
@@ -128,8 +134,8 @@ export async function assertSyncEndpointsWithinReach(
 	const confined = !permissions.includes("server:ssh");
 	if (options.authorizeOnly && !confined) return;
 	const nodes = await prisma.storageNode.findMany({
-		where: { driver: "SFTP", serverId: { in: Array.from(new Set(endpoints.map((endpoint) => endpoint.serverId))) }, ...storageNodeTeamWhere(session) },
-		select: { id: true, serverId: true, basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
+		where: { driver: { in: sshBoundDrivers }, serverId: { in: Array.from(new Set(endpoints.map((endpoint) => endpoint.serverId))) }, ...storageNodeTeamWhere(session) },
+		select: { id: true, driver: true, serverId: true, basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
 			server: { select: STORAGE_SSH_SERVER_SELECT } },
 	});
 	const paths: Awaited<ReturnType<typeof resolveStorageRemotePath>>[] = [];
@@ -154,12 +160,7 @@ export async function assertSyncEndpointsWithinReach(
 		if (options.authorizeOnly) continue;
 		// A shell-capable caller can name a parent of an indexed root, which includes its whole recycle bin.
 		if (inside || syncPathWithinRoot(root, endpoint.path)) {
-			await assertSyncTreeAvailable(
-				node.id,
-				relativePath,
-				operations.some(operation => operation !== "read"),
-				isCaseInsensitiveStorageNode({ driver: "SFTP", basePath: node.basePath, server: node.server }),
-			);
+			await assertSyncTreeAvailable(node, relativePath, operations.some(operation => operation !== "read"));
 		}
 		if (confined) {
 			const credentials = resolveStorageSshCredentials(node);

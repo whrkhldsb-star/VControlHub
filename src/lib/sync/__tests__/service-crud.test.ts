@@ -66,7 +66,7 @@ const jobRow = {
 };
 
 function storageNode(serverId: string, basePath = "/srv/storage") {
-	return { id: serverId + "-drive", serverId, teamId: "team_1", basePath, host: null, port: null, username: null, hostKeySha256: null,
+	return { id: serverId + "-drive", driver: "SFTP", serverId, teamId: "team_1", basePath, host: null, port: null, username: null, hostKeySha256: null,
 		server: { id: serverId, teamId: "team_1", host: serverId, port: 22, username: "fixture", password: "fixture",
 			connectionType: "PASSWORD", managementMode: "SSH", operatingSystem: "LINUX", sshKey: null, hostKeySha256: null } };
 }
@@ -228,8 +228,8 @@ describe("sync job CRUD scoping", () => {
 		it("lets a storage manager sync paths inside both servers' storage roots", async () => {
 			await createSyncJob({ ...baseInput, sourcePath: "/srv/storage/photos", targetPath: "/srv/storage/", session: storageManager });
 			expect(mocks.prisma.storageNode.findMany).toHaveBeenCalledWith({
-				where: { driver: "SFTP", serverId: { in: ["srv_a", "srv_b"] }, teamId: "team_1" },
-				select: expect.objectContaining({ server: expect.any(Object), host: true, port: true, basePath: true }),
+				where: { driver: { in: ["SFTP"] }, serverId: { in: ["srv_a", "srv_b"] }, teamId: "team_1" },
+				select: expect.objectContaining({ driver: true, server: expect.any(Object), host: true, port: true, basePath: true }),
 			});
 			expect(mocks.prisma.syncJob.create).toHaveBeenCalled();
 		});

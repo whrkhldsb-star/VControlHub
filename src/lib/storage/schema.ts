@@ -2,12 +2,14 @@ import { z } from "zod";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { ValidationError } from "@/lib/errors";
 import { normalizeStorageRelativePath } from "./path-utils";
+import { storageDriverCapabilities, storageDriverNames, type StorageDriverName } from "./drivers/capabilities";
 
 import { MAX_EDITABLE_FILE_SIZE_BYTES } from "@/lib/storage/mime-constants";
 import { t } from "@/lib/i18n/service-translations";
 import { safeNormalizePublicBaseUrl } from "./direct-access-url";
 
 export const storageAccessModeSchema = z.enum(["PROXY", "DIRECT", "AUTO"]);
+const storageDriverSchema = z.enum(storageDriverNames);
 
 const publicBaseUrlSchema = z
   .string()
@@ -47,15 +49,17 @@ export const completeWebdavConfigSchema = webdavConfigSchema.superRefine((value,
   }
 });
 
-function validateWebdavBoundary(value: { driver?: string; serverId?: string | null; directAccessMode?: string; publicBaseUrl?: string; webdavConfig?: unknown }, ctx: z.RefinementCtx) {
-  if (value.driver === "AGENT" && ((value.directAccessMode && value.directAccessMode !== "PROXY") || value.publicBaseUrl)) {
+function validateWebdavBoundary(value: { driver?: StorageDriverName; serverId?: string | null; directAccessMode?: string; publicBaseUrl?: string; webdavConfig?: unknown }, ctx: z.RefinementCtx) {
+  if (!value.driver) return;
+  const capabilities = storageDriverCapabilities[value.driver];
+  if (capabilities.serverBinding === "file-share" && ((value.directAccessMode && value.directAccessMode !== "PROXY") || value.publicBaseUrl)) {
     ctx.addIssue({ code: "custom", path: ["directAccessMode"], message: t("backend.fileAgent.proxy") });
   }
-  if (value.driver === "WEBDAV") {
+  if (capabilities.rootIdentity === "endpoint-config") {
     if (value.serverId) ctx.addIssue({ code: "custom", path: ["serverId"], message: "WebDAV cannot be bound to a VPS" });
     if (value.directAccessMode && value.directAccessMode !== "PROXY") ctx.addIssue({ code: "custom", path: ["directAccessMode"], message: "WebDAV only supports proxy access" });
     if (value.publicBaseUrl) ctx.addIssue({ code: "custom", path: ["publicBaseUrl"], message: "WebDAV cannot expose a public base URL" });
-  } else if (value.driver && value.webdavConfig) {
+  } else if (value.webdavConfig) {
     ctx.addIssue({ code: "custom", path: ["webdavConfig"], message: "WebDAV configuration requires the WEBDAV driver" });
   }
 }
@@ -63,7 +67,7 @@ function validateWebdavBoundary(value: { driver?: string; serverId?: string | nu
 export const createStorageNodeSchema = z.object({
   webdavConfig: completeWebdavConfigSchema.optional(),
   name: z.string().trim().min(2, "Storage node name must be at least 2 characters").max(64, "Storage node name must be at most 64 characters"),
-  driver: z.enum(["LOCAL", "SFTP", "WEBDAV", "AGENT"]),
+  driver: storageDriverSchema,
   basePath: z.string().trim().min(1, "Storage root path is required").max(255, "Storage root path is too long"),
   directAccessMode: storageAccessModeSchema.optional().default("PROXY"),
   publicBaseUrl: publicBaseUrlSchema,
@@ -76,15 +80,16 @@ export const createStorageNodeSchema = z.object({
   serverId: z.string().trim().optional(),
 }).superRefine((value, ctx) => {
   validateWebdavBoundary(value, ctx);
-  if (value.driver === "AGENT" && (!value.serverId || value.basePath !== "/")) {
+  const { serverBinding, rootIdentity } = storageDriverCapabilities[value.driver];
+  if (serverBinding === "file-share" && (!value.serverId || value.basePath !== "/")) {
     ctx.addIssue({ code: "custom", path: ["serverId"], message: t("backend.fileAgent.binding") });
   }
   // A storage node has no SSH credential of its own: the key or password comes from the bound server.
   // An SFTP node created from a remote host alone was accepted and could never connect.
-  if (value.driver === "SFTP" && !value.serverId) {
+  if (serverBinding === "ssh" && !value.serverId) {
     ctx.addIssue({ code: "custom", path: ["serverId"], message: t("backend.storage.sftpNeedsServer") });
   }
-  if (value.driver === "WEBDAV" && !value.webdavConfig) ctx.addIssue({ code: "custom", path: ["webdavConfig"], message: t("backend.webdav.configurationRequired") });
+  if (rootIdentity === "endpoint-config" && !value.webdavConfig) ctx.addIssue({ code: "custom", path: ["webdavConfig"], message: t("backend.webdav.configurationRequired") });
   if (value.directAccessMode !== "PROXY" && !value.publicBaseUrl) {
     ctx.addIssue({ code: "custom", path: ["publicBaseUrl"], message: t("backend.storage.urlRequired") });
   }
@@ -94,7 +99,7 @@ export const updateStorageNodeSchema = z.object({
   webdavConfig: webdavConfigSchema.optional(),
   storageNodeId: z.string().trim().min(1, "Storage node is required"),
   name: z.string().trim().min(2, "Storage node name must be at least 2 characters").max(64, "Storage node name must be at most 64 characters").optional(),
-  driver: z.enum(["LOCAL", "SFTP", "WEBDAV", "AGENT"]).optional(),
+  driver: storageDriverSchema.optional(),
   basePath: z.string().trim().min(1, "Storage root path is required").max(255, "Storage root path is too long").optional(),
   directAccessMode: storageAccessModeSchema.optional(),
   publicBaseUrl: publicBaseUrlSchema,

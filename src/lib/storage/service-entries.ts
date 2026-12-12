@@ -1,4 +1,5 @@
-import { isCaseInsensitiveStorageNode } from "./path-utils";
+import { isCaseInsensitiveStorageNode, resolveStoragePathWithinBase } from "./path-utils";
+import { storageDriverCapabilities } from "./drivers/capabilities";
 import { isMissingBackingObjectError } from "./fs-backend";
 import { localRootIdentity, localPathVersion } from "./local-identity";
 import { getReadableStorageScope, readableStorageScopeWhere, readableStorageScopeSql } from "./readable-scope";
@@ -20,7 +21,6 @@ import { t } from "@/lib/i18n/service-translations";
 import { statRemoteEntry } from "@/lib/ssh/client";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
 import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
-import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
 import {
   EDITABLE_TEXT_EXTENSIONS,
   EDITABLE_TEXT_MIME_PREFIXES,
@@ -320,12 +320,13 @@ async function measureDeletedEntry(entry: Pick<DeletedFileEntryWithNode, "storag
     if (!Number.isSafeInteger(size) || size < 0) throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
     return BigInt(size);
   }
-  const agent = entry.storageNode.driver === "AGENT";
-  if (entry.storageNode.driver !== "LOCAL" && (agent || entry.deletedAgentRoot) && (!agent || !entry.deletedAgentRoot || !entry.storageVersion ||
+  const { rootIdentity } = storageDriverCapabilities[entry.storageNode.driver];
+  const agent = rootIdentity === "paired-root";
+  if (rootIdentity !== "device-inode" && (agent || entry.deletedAgentRoot) && (!agent || !entry.deletedAgentRoot || !entry.storageVersion ||
       entry.storageNode.agentFileShare?.rootIdentity !== entry.deletedAgentRoot)) {
     throw new ConflictError(t("backend.storage.recycledAgentChanged"));
   }
-  if (entry.storageNode.driver === "WEBDAV" || agent) {
+  if (rootIdentity === "endpoint-config" || agent) {
     let remoteEntry;
     try {
       remoteEntry = await createRemoteStorageClient({ ...entry.storageNode, expectedRoot: entry.deletedAgentRoot ?? undefined }).stat(entry.relativePath, true, true);
@@ -342,11 +343,8 @@ async function measureDeletedEntry(entry: Pick<DeletedFileEntryWithNode, "storag
     }
     return remoteEntry.isDirectory ? null : { size: fileSize(remoteEntry.size), storageVersion: remoteEntry.etag ?? null, checksumSha256: null };
   }
-  if (entry.storageNode.driver === "LOCAL") {
-    const absolutePath = resolveLocalAbsolutePath(
-      entry.storageNode.basePath,
-      entry.relativePath,
-    );
+  if (rootIdentity === "device-inode") {
+    const absolutePath = resolveLocalAbsolutePath(entry.storageNode.basePath, entry.relativePath);
     let fileStat;
     try {
       fileStat = await stat(absolutePath);
@@ -455,12 +453,13 @@ export async function restoreFileEntry(
   try {
     const slash = current.relativePath.lastIndexOf("/");
     if (slash >= 0) await assertNotRecycled(current.storageNodeId, current.relativePath.slice(0, slash), "write", current.storageNode.driver, caseInsensitive, capacity.assertHeld);
+    const { rootIdentity } = storageDriverCapabilities[current.storageNode.driver];
     const restoreWhere = {
       storageNodeId: current.storageNodeId,
       storageNode: {
         teamId: current.storageNode.teamId ?? null,
-        ...(current.storageNode.driver === "LOCAL" && { driver: current.storageNode.driver, basePath: current.storageNode.basePath }),
-        ...(current.storageNode.driver === "AGENT" && current.deletedAgentRoot ? { agentFileShare: { is: { rootIdentity: current.deletedAgentRoot } } } : {}),
+        ...(rootIdentity === "device-inode" && { driver: current.storageNode.driver, basePath: current.storageNode.basePath }),
+        ...(rootIdentity === "paired-root" && current.deletedAgentRoot ? { agentFileShare: { is: { rootIdentity: current.deletedAgentRoot } } } : {}),
       },
       deleteBatchId: current.deleteBatchId,
       isDeleted: true,
@@ -553,6 +552,7 @@ export async function listFileEntries(
   });
 
   return entries.filter(entry => !isStorageStagingPath(entry.relativePath)).map((entry: FileEntryListRow) => {
+    const capabilities = storageDriverCapabilities[entry.storageNode.driver];
     const directAccess = buildDirectAccessStrategy({
       driver: entry.storageNode.driver,
       nodeId: entry.storageNode.id,
@@ -568,11 +568,8 @@ export async function listFileEntries(
       ...toEntrySummary<FileEntryListRow>(entry),
       sizeLabel: entry.size == null ? "-" : formatFileSize(Number(entry.size)),
       directAccess,
-      // LOCAL drafts use /api/files/editable; SFTP drafts use sftp-ops.
-      // The UI capability must include both or remote text editing stays hidden.
-      localEditable:
-        (entry.storageNode.driver === "LOCAL" ||
-          entry.storageNode.driver === "SFTP") &&
+      // Drafts use either the local editor or the SSH-bound editor.
+      localEditable: (capabilities.transport === "filesystem" || capabilities.serverBinding === "ssh") &&
         isEditableTextFile({
           entryType: entry.entryType,
           name: entry.name,

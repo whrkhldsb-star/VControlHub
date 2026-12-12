@@ -1,4 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "./path-utils";
+import { findStorageDriverCapabilities } from "./drivers/capabilities";
 import { createHash } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -21,7 +22,7 @@ export function moveMeasurement(node: StorageNodeWithCredentials & { id: string 
       return { bytes: entry.size, largest: entry.size, version: String(physical.lastModifiedMs) };
     }
     // These remote drivers expose no atomic subtree inventory or revision fence.
-    if (node.driver !== "LOCAL") throw incomplete();
+    if (findStorageDriverCapabilities(node.driver)?.transport !== "filesystem") throw incomplete();
     const caseInsensitive = isCaseInsensitiveStorageNode(node);
     const rows = await prisma.fileEntry.findMany({
       where: { storageNodeId: node.id, relativePath: { startsWith: escapeLikeLiteral(entry.relativePath + "/"), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) } },

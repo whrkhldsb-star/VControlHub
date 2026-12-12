@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const dav = vi.hoisted(() => ({ mkdir: vi.fn(), write: vi.fn(), read: vi.fn(), stat: vi.fn(), delete: vi.fn(), rename: vi.fn() }));
-vi.mock("../webdav-client", () => ({ createWebDavClient: vi.fn(() => dav) }));
+vi.mock("../webdav-client", async original => ({
+  ...await original<typeof import("../webdav-client")>(),
+  createWebDavClient: vi.fn(() => dav),
+}));
 vi.mock("../agent-file-queue", () => ({ callFileAgent: vi.fn(), getFileChannel: async () => ({}) }));
 import { callFileAgent } from "../agent-file-queue";
-import { createWebDavClient } from "../webdav-client";
+import { createWebDavClient, WebDavHttpError } from "../webdav-client";
 import { createManagedFolder, writeBackingObject, readBackingObject, statBackingObject, deleteBackingObject, renameBackingObject, moveBackingObject } from "../fs-backend";
 const storageNode = { driver: "WEBDAV", basePath: "/root", webdavConfigEncrypted: "encrypted-config", host: null, port: null, username: null, hostKeySha256: null, server: null };
 const input = { storageNode, relativePath: "folder/file.txt" };
@@ -31,9 +34,10 @@ describe("WebDAV filesystem dispatch", () => {
   });
   it("tolerates missing objects only when requested", async () => {
     vi.mocked(createWebDavClient).mockReturnValue(dav as unknown as ReturnType<typeof createWebDavClient>);
-    dav.delete.mockRejectedValue(new Error("WebDAV HTTP 404: not found"));
+    const missing = new WebDavHttpError(404);
+    dav.delete.mockRejectedValue(missing);
     await expect(deleteBackingObject({ ...input, isDirectory: false, tolerateMissing: true })).resolves.toBeUndefined();
-    await expect(deleteBackingObject({ ...input, isDirectory: false, tolerateMissing: false })).rejects.toThrow("404");
+    await expect(deleteBackingObject({ ...input, isDirectory: false, tolerateMissing: false })).rejects.toBe(missing);
     dav.stat.mockResolvedValue(null);
     expect(await statBackingObject(input)).toBeNull();
   });

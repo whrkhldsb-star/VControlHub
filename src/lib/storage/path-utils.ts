@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { config } from "@/lib/config/env";
 import { t } from "@/lib/i18n/service-translations";
+import { findStorageDriverCapabilities } from "./drivers/capabilities";
 
 function getAppSlugForPathExpansion() {
   return config.app.appSlug;
@@ -61,7 +62,7 @@ export function isWindowsStorageBasePath(basePath: string): boolean {
 
 /** LOCAL paths follow the filesystem of the control-plane host. */
 export function hasCaseInsensitiveLocalPaths(driver: string | undefined): boolean {
-  return driver === "LOCAL" && process.platform === "win32";
+  return process.platform === "win32" && findStorageDriverCapabilities(driver)?.transport === "filesystem";
 }
 
 /** True when a storage node stores paths on a case-insensitive Windows filesystem (LOCAL on win32 or Windows SFTP). */
@@ -72,7 +73,7 @@ export function isCaseInsensitiveStorageNode(node: {
 } | null | undefined): boolean {
   if (!node) return false;
   return hasCaseInsensitiveLocalPaths(node.driver ?? undefined)
-    || (node.driver === "SFTP" && (
+    || (findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh" && (
       node.server?.operatingSystem === "WINDOWS"
       || Boolean(node.basePath && isWindowsStorageBasePath(node.basePath))
     ));

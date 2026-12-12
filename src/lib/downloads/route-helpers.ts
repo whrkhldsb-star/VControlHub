@@ -14,6 +14,7 @@ import {
 } from "@/lib/downloads/helpers";
 import { parseTransferManifest } from "./transfer-manifest";
 import { buildDirectAccessStrategy } from "@/lib/storage/service";
+import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -67,7 +68,7 @@ export function taskDownloadAccess(task: {
     storageNode?: {
       id: string;
       basePath: string;
-      driver?: "LOCAL" | "SFTP" | "WEBDAV" | "AGENT" | null;
+      driver?: StorageDriverName | null;
       host?: string | null;
       port?: number | null;
       directAccessMode?: "PROXY" | "DIRECT" | "AUTO" | null;
@@ -82,8 +83,10 @@ export function taskDownloadAccess(task: {
   const relativePath = taskCompletedFileRelativePath(task);
   if (!storageNode || !relativePath) return null;
 
+  const driver = storageNode.driver ?? "LOCAL";
+  const capabilities = storageDriverCapabilities[driver];
   const strategy = buildDirectAccessStrategy({
-    driver: storageNode.driver ?? "LOCAL",
+    driver,
     nodeId: storageNode.id,
     host: storageNode.host,
     port: storageNode.port,
@@ -103,7 +106,7 @@ export function taskDownloadAccess(task: {
   const port = storageNode.port ?? 22;
   const statusLabel = isDirect ? t("apiDownloads.statusLabelDirect", locale) : t("apiDownloads.statusLabelRelay", locale);
   const description = task.viewConnection === false ? statusLabel
-    : storageNode.driver === "AGENT" ? strategy.description : storageNode.driver !== "SFTP"
+    : capabilities.serverBinding === "file-share" ? strategy.description : !capabilities.supportsDirectAccess
     ? t("downloadsPage.access.localDesc", locale)
     : isDirect
       ? t(storageNode.directAccessMode === "AUTO" ? "downloadsPage.access.directAutoDesc" : "downloadsPage.access.directModeDesc", locale, { host, port })

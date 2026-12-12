@@ -11,6 +11,7 @@ import {
 } from "@/lib/job/service";
 import { ForbiddenError } from "@/lib/errors";
 import { assertStorageAccess } from "./access-control";
+import { storageDirectoryListing } from "./drivers/capabilities";
 import { assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
 import { normalizeRemoteRelativePath } from "./remote-path";
 import { createLogger } from "@/lib/logging";
@@ -112,7 +113,7 @@ async function executeSftpSyncJob(job: SftpJob) {
   const t = await serviceT();
   if (!node) throw new ForbiddenError(t("backend.storage.sftpJobTargetChanged"));
   assertSftpJobTargets(scope.targetTeams, [node]);
-  if (node.driver !== "SFTP") throw new Error(t("backend.storage.notSftpNode"));
+  if (storageDirectoryListing(node.driver) !== "sftp") throw new Error(t("backend.storage.notSftpNode"));
 
   const remotePath = normalizeRemoteRelativePath(payload.remotePath);
   const access = await assertStorageAccess({ session: actor, storageNodeId: node.id, relativePath: remotePath, operation: "write" });

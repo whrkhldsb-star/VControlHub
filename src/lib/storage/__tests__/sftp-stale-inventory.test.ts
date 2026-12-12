@@ -260,7 +260,7 @@ describe("listSftpNodesForStaleInventory", () => {
       expect(prismaStorageNodeMock.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           // The system sweep skips a deleted customer's nodes.
-          where: { driver: "SFTP", OR: [{ teamId: null }, { team: { deletedAt: null } }] },
+          where: { driver: { in: ["SFTP"] }, OR: [{ teamId: null }, { team: { deletedAt: null } }] },
           orderBy: [{ name: "asc" }, { id: "asc" }],
         }),
       );
@@ -290,7 +290,7 @@ describe("listSftpNodesForStaleInventory", () => {
       expect(prismaStorageNodeMock.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            driver: "SFTP",
+            driver: { in: ["SFTP"] },
             teamId: "team_a",
           }),
         }),

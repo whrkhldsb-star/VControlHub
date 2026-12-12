@@ -87,6 +87,16 @@ describe("respondWithStorageThumbnail", () => {
 		expect(response.headers.get("X-Thumbnail-Placeholder")).toBe("offline");
 	});
 
+	it("gives concurrent callers independent error bodies for a failed decode", async () => {
+		await writeFile(path.join(tempRoot, "pics/invalid.png"), "invalid image");
+		const input = { id: "invalid", relativePath: "pics/invalid.png", node: { ...noSsh, id: "local", driver: "LOCAL", basePath: tempRoot } };
+		const responses = await Promise.all([respondWithStorageThumbnail(input), respondWithStorageThumbnail(input)]);
+		for (const response of responses) {
+			expect(response.status).toBe(500);
+			expect(await response.json()).toMatchObject({ code: "INTERNAL_ERROR" });
+		}
+	});
+
 	it("answers 503 instead when the caller draws its own fallback", async () => {
 		const missing = await respondWithStorageThumbnail({ id: "file_2", relativePath: "pics/missing.png", node: { ...noSsh, id: "node_1", driver: "LOCAL", basePath: tempRoot }, placeholder: false });
 		expect(missing.status).toBe(503);

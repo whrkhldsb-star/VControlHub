@@ -14,6 +14,7 @@ import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "./path-util
 import { STORAGE_SSH_SERVER_SELECT } from "./ssh-credentials";
 import { resolveStorageRemotePath } from "./remote-containment";
 import { createWebDavClient } from "./webdav-client";
+import { getStorageDriverCapabilities } from "./drivers";
 
 type RecycledMember = { relativePath: string; entryType: string; deletedAgentRoot: string | null; storageVersion: string | null };
 
@@ -48,7 +49,7 @@ export async function releaseStaleTombstones(input: {
     select: { id: true, relativePath: true, entryType: true, isDeleted: true, deletedAgentRoot: true, updatedAt: true },
   });
   if (held.length === 0) return 0;
-  if (input.storageNode.driver === "LOCAL") {
+  if (getStorageDriverCapabilities(input.storageNode.driver).transport === "filesystem") {
     // A storage root that is not there (a disk not mounted yet) makes every file look gone: release nothing.
     const root = await lstat(path.resolve(expandStorageBasePath(input.storageNode.basePath))).catch(() => null);
     if (!root?.isDirectory()) return 0;
@@ -108,15 +109,16 @@ export async function deleteRecycledBackingObjects(node: StorageNodeWithCredenti
   // A descendant's path is always longer than its ancestors' paths.
   const batch = [...children, root].sort((a, b) => b.relativePath.length - a.relativePath.length);
   const paths = new Map(batch.map(member => [member.relativePath, member.entryType]));
-  const agent = node.driver === "AGENT";
-  const local = node.driver === "LOCAL";
+  const capabilities = getStorageDriverCapabilities(node.driver);
+  const agent = capabilities.rootIdentity === "paired-root";
+  const local = capabilities.rootIdentity === "device-inode";
   const changed = () => new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
   const localRoot = local ? await localRootIdentity(node.basePath) : null;
   if (!local && ((agent && !node.id) || batch.some(member => (agent || member.deletedAgentRoot) && (!agent || !root.deletedAgentRoot ||
       member.deletedAgentRoot !== root.deletedAgentRoot || !member.storageVersion)))) {
     throw new ConflictError(t("backend.storage.recycledAgentChanged"));
   }
-  if (node.driver === "WEBDAV") {
+  if (!capabilities.emptyDirectoryDelete) {
     await createWebDavClient(node).deleteRecycledBatch(root.relativePath, batch);
     return;
   }
@@ -139,7 +141,7 @@ export async function deleteRecycledBackingObjects(node: StorageNodeWithCredenti
       let entries: { name: string; type: string }[];
       if (client) {
         entries = (await client.list(relativePath)).map(row => ({ name: row.name, type: row.isDirectory ? "DIRECTORY" : "FILE" }));
-      } else if (node.driver === "LOCAL") {
+      } else if (local) {
         const target = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath });
         entries = (await readdir(target.absolutePath, { withFileTypes: true })).map(row =>
           ({ name: row.name, type: row.isDirectory() ? "DIRECTORY" : row.isFile() ? "FILE" : "OTHER" }));

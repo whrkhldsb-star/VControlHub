@@ -1,6 +1,7 @@
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { readDirectoryIndex } from "./directory-index";
+import { storageDirectoryListing } from "./drivers/capabilities";
 import { getLocalSyncNode, syncLocalDirectoryEntries } from "./local-sync";
 import { isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "./path-utils";
 import { readableStoragePath, type ReadableStorageScope } from "./readable-scope";
@@ -81,8 +82,9 @@ export function mergeRecursiveIndexResults(into: RecursiveIndexResult, next: Rec
 type DirectorySync = (relativePath: string) => Promise<{ created: number; updated: number; deleted: number; errors: string[] }>;
 
 /** The one-folder sync of the node's driver, or null when the node cannot be indexed (or is not visible to the session). */
-async function directorySyncFor(node: IndexNode, session?: IndexSession | null): Promise<{ sync: DirectorySync; caseInsensitive: boolean } | null> {
-  if (node.driver === "LOCAL") {
+export async function directorySyncFor(node: IndexNode, session?: IndexSession | null): Promise<{ sync: DirectorySync; caseInsensitive: boolean } | null> {
+  const listing = storageDirectoryListing(node.driver);
+  if (listing === "filesystem") {
     const syncNode = await getLocalSyncNode(node.id, session);
     if (!syncNode) return null;
     return {
@@ -90,7 +92,7 @@ async function directorySyncFor(node: IndexNode, session?: IndexSession | null):
       sync: (relativePath) => syncLocalDirectoryEntries({ node: syncNode, relativePath }),
     };
   }
-  if (node.driver === "SFTP") {
+  if (listing === "sftp") {
     const syncNode = await getSftpSyncNode(node.id, session);
     if (!syncNode) return null;
     return {
@@ -99,7 +101,7 @@ async function directorySyncFor(node: IndexNode, session?: IndexSession | null):
       sync: (relativePath) => syncSftpDirectoryEntries({ node: syncNode, remotePath: relativePath, recursive: false, maxDepth: 1 }),
     };
   }
-  if (node.driver === "WEBDAV" || node.driver === "AGENT") {
+  if (listing === "remote-client") {
     const syncNode = session
       ? await getWebDavSyncNode(node.id, session)
       : await prisma.storageNode.findFirst({ where: { id: node.id }, select: { id: true, driver: true, basePath: true, webdavConfigEncrypted: true } });

@@ -1,4 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { Prisma } from "@prisma/client";
 import { moveMeasurement } from "@/lib/storage/move-capacity";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -309,16 +310,14 @@ async function moveOnce(
     } catch (error) {
       // A remote rename may have committed before its acknowledgement was lost.
       // Do not replay it against a path which might now contain another object.
-      if (entry.storageNode.driver !== "LOCAL") {
+      if (storageDriverCapabilities[entry.storageNode.driver].transport !== "filesystem") {
         throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.moveUnconfirmed", {
           v0: normalizedCurrentPath.path, v1: newRelativePath,
           v2: getErrorMessage(error, tr("filesPage.move.errorUnknown")),
         }));
       }
-      const driverLabel =
-        entry.storageNode.driver === "LOCAL" ? tr("filesPage.move.driverLocal") : tr("filesPage.move.driverRemote");
       return {
-        error: tr("filesPage.move.errorBackingMoveFailed", { driver: driverLabel, message: getErrorMessage(error, tr("filesPage.move.errorUnknown")) }),
+        error: tr("filesPage.move.errorBackingMoveFailed", { driver: tr("filesPage.move.driverLocal"), message: getErrorMessage(error, tr("filesPage.move.errorUnknown")) }),
       } satisfies MoveFileActionState;
     }
 

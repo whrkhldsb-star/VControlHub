@@ -99,3 +99,21 @@ export const sftpAgentCapabilities = {
 export function isStorageDriverName(value: string): value is StorageDriverName {
   return Object.hasOwn(storageDriverCapabilities, value);
 }
+
+/** Optional metadata for partial node projections and untrusted driver names. */
+export function findStorageDriverCapabilities(driver: string | null | undefined) {
+  return driver != null && isStorageDriverName(driver) ? storageDriverCapabilities[driver] : undefined;
+}
+
+/** Command Agents list SFTP paths, while paired shares and WebDAV expose versioned directory entries. */
+export function storageDirectoryListing(driver: string) {
+  const capabilities = findStorageDriverCapabilities(driver);
+  if (capabilities?.transport === "filesystem") return "filesystem";
+  if (capabilities?.serverBinding === "ssh") return "sftp";
+  if (capabilities?.transport === "webdav" || capabilities?.transport === "file-agent") return "remote-client";
+}
+
+/** Keep database predicates on the same configured bindings as the corresponding operations. */
+export const storageDriverNames = Object.values(storageDriverCapabilities).map(capabilities => capabilities.driver);
+export const sshBoundDrivers = storageDriverNames.filter(driver => storageDriverCapabilities[driver].serverBinding === "ssh");
+export const fileShareDrivers = storageDriverNames.filter(driver => storageDriverCapabilities[driver].serverBinding === "file-share");

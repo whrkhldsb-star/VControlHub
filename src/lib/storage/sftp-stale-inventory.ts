@@ -1,4 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { sshBoundDrivers, storageDirectoryListing } from "./drivers/capabilities";
 /**
  * SFTP 远端索引定期校验 (stale inventory).
  *
@@ -144,7 +145,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
     dryRun,
   };
 
-  if (node.driver !== "SFTP") {
+  if (storageDirectoryListing(node.driver) !== "sftp") {
     result.errors.push(`Node ${node.name} is not SFTP type; skipped`);
     return { ...result, durationMs: Date.now() - startedAt };
   }
@@ -311,7 +312,7 @@ export async function listSftpNodesForStaleInventory(
   // ever saw, and a node past them was never scanned.
   const PAGE = 500;
   const where = {
-    driver: "SFTP" as const,
+    driver: { in: sshBoundDrivers },
     ...(nodeIds ? { id: { in: nodeIds } } : {}),
     ...liveCustomerRowsWhere(),
     ...(session ? teamWhere(session) : {}),
@@ -342,7 +343,7 @@ export async function findSftpNodeForStaleInventory(
   return prisma.storageNode.findFirst({
     where: {
       id: nodeId,
-      driver: "SFTP",
+      driver: { in: sshBoundDrivers },
       ...liveCustomerRowsWhere(),
       ...(session ? teamWhere(session) : {}),
     },

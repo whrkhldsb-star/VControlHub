@@ -117,7 +117,7 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 
 		const backupWorker = await readFile(path.resolve("src/lib/backup/vps-backup-schedule-worker.ts"), "utf8");
 		expect(backupWorker).toContain("defineSweep({");
-		expect(backupWorker).toContain("dispatched: await dispatchDueVpsBackupSchedules()");
+		expect(backupWorker).toContain("dispatched: await dispatchDueVpsBackupSchedules(signal)");
 		const runner = await readFile(path.resolve("src/lib/job/runner.ts"), "utf8");
 		expect(runner).toContain("attempts: 1, maxAttempts: 1");
 		expect(runner).toContain("startedAt, workerHeartbeatAt: startedAt");

@@ -5,9 +5,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, UploadOutcomeUnknownError } from "@/lib/errors";
+import { FileSystemError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
 import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
+import { fileShareDrivers } from "./drivers/capabilities";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const unavailable = () => new BusinessError(t("backend.fileAgent.unavailable"));
@@ -43,7 +45,7 @@ export async function pairFileShare(nodeId: string, session: SessionPayload) {
     const share = await tx.agentFileShare.findFirst({
       where: {
         id: binding.id, serverId: binding.serverId, storageNodeId: nodeId,
-        node: { is: { driver: "AGENT", ...teamWhere(session) } },
+        node: { is: { driver: { in: fileShareDrivers }, ...teamWhere(session) } },
         server: { is: { enabled: true, managementMode: "AGENT", ...serverTeamWhere(session, "connect") } },
       },
       select: {
@@ -99,7 +101,7 @@ async function liveChannel(tx: Tx, by: { nodeId?: string; hash?: string; serverI
       ${by.hash ? Prisma.sql`FOR NO KEY UPDATE OF s` : Prisma.sql`FOR SHARE OF s`}
     ), locked_node AS MATERIALIZED (
       SELECT s.* FROM locked_server s JOIN "StorageNode" n ON n.id = s."storageNodeId"
-      WHERE n.driver = 'AGENT' AND n."teamId" IS NOT DISTINCT FROM s."teamId"
+      WHERE n.driver::text IN (${Prisma.join(fileShareDrivers)}) AND n."teamId" IS NOT DISTINCT FROM s."teamId"
         AND NOT EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL)
       FOR SHARE OF n
     )
@@ -154,8 +156,7 @@ export async function callFileAgent(nodeId: string, channel: Channel, payload: P
         const current = await getFileChannel(nodeId);
         if (current.tokenHash !== channel.tokenHash) throw unavailable();
         const reply = row.result as Record<string, unknown>;
-        if (reply.error === "missing")
-          throw Object.assign(new Error(t("backend.fileAgent.missing")), { code: "ENOENT" });
+        if (reply.error === "missing") throw new FileSystemError("ENOENT", t("backend.fileAgent.missing"));
         if (payload.op === "rmdir") {
           if (reply.error === "exists") throw new ConflictError(t("backend.storage.recycledDirectoryConflict"));
           if (reply.error === "changed") throw new ConflictError(t("backend.storage.recycleBatchChanged"));

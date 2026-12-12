@@ -32,7 +32,7 @@ const {
 }));
 
 vi.mock("@/lib/storage/agent-file-client", async original => ({ ...await original<typeof import("@/lib/storage/agent-file-client")>(),
-  createRemoteStorageClient: () => ({ stat: webdavStatMock }),
+  createAgentFileClient: () => ({ stat: webdavStatMock }),
 }));
 vi.mock("@/lib/storage/upload-target", () => ({ captureUploadTarget: async () => ({ root: "bound", version: null }) }));
 vi.mock("@/lib/storage/webdav-client", () => ({ createWebDavClient: () => ({ stat: webdavStatMock }) }));

@@ -11,6 +11,7 @@ import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import { purgeStorageNodeVersionBlobs } from "@/lib/storage/file-versions";
 import { resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
 import { getStorageDriver, isStorageDriverName, storageDriverCapabilities } from "./drivers";
+import { sshBoundDrivers } from "./drivers/capabilities";
 import { localBasePathBelongsToTenant } from "@/lib/storage/path-utils";
 import { sameStorageRoot, storageRootMatch, type StorageRoot } from "./node-root";
 import { decrypt, encrypt } from "@/lib/crypto/service";
@@ -638,10 +639,6 @@ function storageListWhere(session: TeamSession, operation: "read" | "write"): Pr
       ] }),
   };
 }
-
-const sshBoundDrivers = Object.values(storageDriverCapabilities)
-  .filter(capabilities => capabilities.serverBinding === "ssh")
-  .map(capabilities => capabilities.driver);
 
 type CompactPage = { compact: true; id?: string; after?: string; take?: number; driver?: "LOCAL" | "SFTP"; picker?: boolean };
 

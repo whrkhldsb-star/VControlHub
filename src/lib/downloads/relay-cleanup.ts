@@ -7,6 +7,7 @@ import { forgetDownload } from "@/lib/aria2/service";
 import { logError } from "@/lib/logging";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
+import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { execRemoteCommand } from "@/lib/ssh/client";
@@ -65,8 +66,9 @@ export async function reconcileTerminalRelay(id: string) {
     const node = task.server.storageNode;
     if (!node || !task.server.enabled || node.teamId !== task.teamId || task.server.teamId !== task.teamId) throw new Error("Relay binding changed");
     const agent = !!task.agentStorageNodeId;
-    if (agent && (!task.agentRootIdentity || manifest.agentRootIdentity !== task.agentRootIdentity || node.driver !== "AGENT")) throw new Error("Relay root changed");
-    if (!agent && node.driver !== "SFTP") throw new Error("Relay drive changed");
+    const { serverBinding } = storageDriverCapabilities[node.driver];
+    if (agent && (!task.agentRootIdentity || manifest.agentRootIdentity !== task.agentRootIdentity || serverBinding !== "file-share")) throw new Error("Relay root changed");
+    if (!agent && serverBinding !== "ssh") throw new Error("Relay drive changed");
     for (const file of manifest.files) {
       const base = agent ? "/" : resolveDownloadTargetPath(node.basePath, "");
       const target = path.join(task.targetPath, file.name);

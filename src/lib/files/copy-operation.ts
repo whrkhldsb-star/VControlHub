@@ -1,9 +1,9 @@
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { storageDirectoryListing, storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { copyWorkspace } from "./copy-workspace";
-import { readdir, lstat, rmdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
 import { teamWhere } from "@/lib/auth/team-scope";
@@ -30,6 +30,7 @@ import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import {
   expandStorageBasePath,
+  isCaseInsensitiveStorageNode,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
 } from "@/lib/storage/path-utils";
@@ -106,7 +107,8 @@ async function listChildren(
   node: StorageFileNode,
   relativePath: string,
 ): Promise<CopyItem[]> {
-  if (node.driver === "LOCAL") {
+  const listing = storageDirectoryListing(node.driver);
+  if (listing === "filesystem") {
     const resolved = await resolveManagedLocalEntryPath({
       basePath: node.basePath,
       relativePath,
@@ -129,12 +131,12 @@ async function listChildren(
       };
     });
   }
-  if (node.driver === "WEBDAV" || node.driver === "AGENT")
+  if (listing === "remote-client")
     return (await createRemoteStorageClient(node).list(relativePath)).map((entry) => ({
       path: entry.relativePath,
       directory: entry.isDirectory,
     }));
-  if (node.driver === "SFTP") {
+  if (listing === "sftp") {
     const { remotePath, credentials } = await resolveStorageRemotePath(node, relativePath);
     const entries = await listRemoteDirectory({
       ...credentials,
@@ -336,9 +338,8 @@ export async function copyFileEntry(input: {
     // per distinct parent directory replaces one stat per path; remote
     // drivers keep the per-path stat (each is a round-trip on a pooled
     // connection).
-    const localExistence = node.driver === "LOCAL"
-      ? new LocalExistenceIndex(node)
-      : null;
+    const local = storageDriverCapabilities[node.driver].transport === "filesystem";
+    const localExistence = local ? new LocalExistenceIndex(node) : null;
     const physicalExists = (relativePath: string): Promise<boolean> =>
       localExistence
         ? localExistence.exists(relativePath)
@@ -452,21 +453,16 @@ export async function copyFileEntry(input: {
         throw new Error(apiCopy("apiCopy.files.op.type", { v0: destination }));
       let physical = await physicalExists(destination);
       if (item.directory) {
-        let createdIdentity: { dev: number; ino: number } | undefined;
         let creationAttempted = false;
-        let created = false;
+        let folder: Awaited<ReturnType<typeof createManagedFolder>> | undefined;
         try {
           if (!physical) {
             creationAttempted = true;
-            await createManagedFolder({
+            folder = await createManagedFolder({
               storageNode: node,
               relativePath: destination,
             });
-            created = true;
-            if (node.driver === "LOCAL") {
-              const resolved = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: destination });
-              createdIdentity = await lstat(resolved.absolutePath);
-            }
+            if (local) await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: destination });
           } else if (!occupant || input.policy !== "overwrite")
             throw new Error(
               apiCopy("apiCopy.files.op.exists", { v0: destination }),
@@ -489,12 +485,12 @@ export async function copyFileEntry(input: {
             update: {},
           });
         } catch (error) {
-          if (creationAttempted && node.driver !== "LOCAL") {
+          if (creationAttempted && !local) {
             // Remote mkdir/DB responses may be lost after commit. Never use a
             // recursive delete to compensate a directory that could have changed.
             throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.directoryUnconfirmed", { v0: destination, v1: String(error) }));
           }
-          if (created) {
+          if (folder?.created) {
             try {
               const indexed = caseInsensitive
                 ? await prisma.fileEntry.findFirst({
@@ -505,13 +501,10 @@ export async function copyFileEntry(input: {
                     where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: destination } },
                     select: { id: true },
                   });
-              if (indexed) throw new Error(apiCopy("apiCopy.files.op.changed"));
-              const resolved = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: destination });
-              const current = await lstat(resolved.absolutePath);
-              if (!createdIdentity || current.dev !== createdIdentity.dev || current.ino !== createdIdentity.ino)
-                throw new Error(apiCopy("apiCopy.files.op.changed"));
-              // rmdir only removes an empty directory: preserve any new contents.
-              await rmdir(resolved.absolutePath);
+              if (indexed || !folder.removeIfEmpty) throw new Error(apiCopy("apiCopy.files.op.changed"));
+              // Recheck containment before the driver's identity-checked, nonrecursive removal.
+              await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: destination });
+              await folder.removeIfEmpty();
             } catch (recoveryError) {
               throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.directoryUnconfirmed", { v0: destination, v1: String(recoveryError) }));
             }
@@ -584,7 +577,7 @@ export async function copyFileEntry(input: {
             await workspace.backup();
             backedUp = true;
           }
-          remotePromotionAttempted = node.driver !== "LOCAL";
+          remotePromotionAttempted = !local;
           await workspace.promote();
           promoted = true;
           const sourceIndex = await prisma.fileEntry.findUnique({

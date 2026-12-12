@@ -124,7 +124,7 @@ describe("shared files listing",() => {
     await expect(getFilesListing(session,listFilesQuerySchema.parse({nodeId:node.id,path}))).rejects.toThrow("Invalid directory path");
     expect(mocks.sftpSync).not.toHaveBeenCalled();
   });
-  it.each(["LOCAL","WEBDAV"])("synchronizes %s with the same page contract",async (driver) => {
+  it.each(["LOCAL","WEBDAV","AGENT"])("synchronizes %s with the same page contract",async (driver) => {
     const selected = {...node,driver};
     mocks.nodes.mockResolvedValue([selected]);
     const getNode = driver === "LOCAL" ? mocks.localNode : mocks.webdavNode;
@@ -133,6 +133,16 @@ describe("shared files listing",() => {
     sync.mockResolvedValue({errors:[]});
     await getFilesListing(session,listFilesQuerySchema.parse({nodeId:node.id,path:"docs"}));
     expect(sync).toHaveBeenCalledWith({node:selected,relativePath:"docs"});
+  });
+  it("counts SSH-bound and local nodes separately and exposes only local roots to managers", async () => {
+    const nodes = ["LOCAL", "SFTP", "WEBDAV", "AGENT"].map(driver => ({
+      ...node, id: driver, driver, basePath: `/${driver}`, isDefault: false,
+    }));
+    mocks.nodes.mockResolvedValue(nodes);
+    mocks.permission.mockReturnValue(true);
+    const { listing } = await getFilesListing(session, listFilesQuerySchema.parse({}));
+    expect(listing.stats).toMatchObject({ totalNodes: 4, localNodeCount: 1, sftpNodeCount: 1 });
+    expect(listing.nodes.map(item => item.basePath)).toEqual(["/LOCAL", undefined, undefined, undefined]);
   });
   it("uses the database folder summary and returns only the current tree branch",async () => {
     mocks.query.mockResolvedValue({rows:[{storageNodeId:node.id,relativePath:"docs/nested",name:"nested",entryId:null,directory:true}],total:1,page:1});

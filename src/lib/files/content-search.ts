@@ -23,8 +23,10 @@ import type { RoleKey } from "@/lib/auth/rbac";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { assertStorageAccess } from "@/lib/storage/access-control";
+import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
 import type { SessionPayload } from "@/lib/auth/session";
 
+type SearchNode = { id: string; name: string; driver: StorageDriverName; basePath: string; teamId: string | null };
 type ContentSearchSession = {
 	userId: string;
 	roles: RoleKey[];
@@ -133,14 +135,13 @@ export function sanitizeSearchQuery(query: string): string {
  * Search LOCAL storage node by recursively reading files.
  */
 async function searchLocalNode(
-	nodeId: string,
-	nodeName: string,
-	basePath: string,
+	target: SearchNode,
 	query: string,
 	searchPath: string,
 	/** Paths among these that are in the recycle bin. */
 	deletedAmong: (relativePaths: string[]) => Promise<Set<string>> = async () => new Set(),
 ): Promise<NodeSearchOutcome> {
+	const { id: nodeId, name: nodeName, basePath } = target;
 	const results: ContentSearchResult[] = [];
 	// Set when the walk stopped early (result cap, depth cap): the caller
 	// must say the results are incomplete instead of presenting them as all.
@@ -259,7 +260,7 @@ async function searchLocalNode(
 							relativePath,
 							nodeId,
 							nodeName,
-							nodeDriver: "LOCAL",
+							nodeDriver: target.driver,
 							snippets,
 						});
 					}
@@ -279,7 +280,7 @@ async function searchLocalNode(
  * Search SFTP storage node by executing `grep -rlF` on the remote server.
  */
 async function searchSftpNode(
-	target: { id: string; name: string; basePath: string; teamId: string | null },
+	target: SearchNode,
 	query: string,
 	searchPath: string,
 	deletedAmong: (relativePaths: string[]) => Promise<Set<string>> = async () => new Set(),
@@ -295,7 +296,7 @@ async function searchSftpNode(
 	// search of it failed and returned nothing; overrides and Agent-managed
 	// servers were ignored too.
 	const node = await prisma.storageNode.findUnique({
-		where: { id: nodeId, teamId: target.teamId, driver: "SFTP", basePath },
+		where: { id: nodeId, teamId: target.teamId, driver: target.driver, basePath },
 		select: {
 			id: true,
 			name: true,
@@ -443,7 +444,7 @@ async function searchSftpNode(
 						relativePath: filePath.slice(rootPrefix.length),
 						nodeId,
 						nodeName,
-						nodeDriver: "SFTP",
+						nodeDriver: target.driver,
 						snippets,
 					});
 				}
@@ -496,7 +497,9 @@ export async function searchFileContents(params: {
 
 	for (const node of nodes) {
 		try {
-			const relativePath = node.driver === "SFTP" ? normalizeRemoteRelativePath(searchPath) : searchPath ?? "";
+			const capabilities = storageDriverCapabilities[node.driver];
+			const remoteShell = capabilities.serverBinding === "ssh";
+			const relativePath = remoteShell ? normalizeRemoteRelativePath(searchPath) : searchPath ?? "";
 			if (isStorageStagingPath(pathKey(node.id, relativePath).replace(/\\/g, "/"))) continue;
 			// Path-level ACL: teamWhere only scopes nodes; grants may restrict prefixes.
 			if (session) {
@@ -519,27 +522,11 @@ export async function searchFileContents(params: {
 				const hidden = new Set(rows.map(row => pathKey(node.id, row.relativePath)));
 				return new Set(relativePaths.filter(path => indexedAncestors(path).some(parent => hidden.has(pathKey(node.id, parent)))));
 			};
-			if (node.driver === "LOCAL") {
-				const local = await searchLocalNode(
-					node.id,
-					node.name,
-					node.basePath,
-					query,
-					relativePath,
-					deletedAmongForNode,
-				);
-				allResults.push(...local.results);
-				nodeTruncated ||= local.truncated;
-			} else if (node.driver === "SFTP") {
-				const sftp = await searchSftpNode(
-					node,
-					query,
-					relativePath,
-					deletedAmongForNode,
-				);
-				allResults.push(...sftp.results);
-				nodeTruncated ||= sftp.truncated;
-			}
+			if (capabilities.transport !== "filesystem" && !remoteShell) continue;
+			const search = remoteShell ? searchSftpNode : searchLocalNode;
+			const matches = await search(node, query, relativePath, deletedAmongForNode);
+			allResults.push(...matches.results);
+			nodeTruncated ||= matches.truncated;
 		} catch (err) {
 			logger.error(`Content search failed for node ${node.name}`, err, {
 				nodeId: node.id,

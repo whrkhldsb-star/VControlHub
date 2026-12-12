@@ -4,13 +4,14 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { listFileEntries, listDeletedFileEntries } from "./service-entries";
 import { listStorageNodes } from "./service-nodes";
 import { getFileIndexStatistics } from "./service-statistics";
+import { storageDriverCapabilities, type StorageDriverName } from "./drivers/capabilities";
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 
 type DirectorySummary = {
   storageNodeId: string;
   storageNodeName: string;
-  storageNodeDriver: "LOCAL" | "SFTP" | "WEBDAV" | "AGENT";
+  storageNodeDriver: StorageDriverName;
   path: string;
   name: string;
   itemCount: number;
@@ -24,7 +25,7 @@ function buildDirectorySummaries(
   const registerDirectory = (input: {
     storageNodeId: string;
     storageNodeName: string;
-    storageNodeDriver: "LOCAL" | "SFTP" | "WEBDAV" | "AGENT";
+    storageNodeDriver: StorageDriverName;
     path: string;
   }) => {
     const normalizedPath = input.path.replace(/^\/+|\/+$/g, "");
@@ -62,7 +63,7 @@ function buildDirectorySummaries(
       registerDirectory({
         storageNodeId: entry.storageNode.id,
         storageNodeName: entry.storageNode.name,
-        storageNodeDriver: entry.storageNode.driver as "LOCAL" | "SFTP" | "WEBDAV" | "AGENT",
+        storageNodeDriver: entry.storageNode.driver,
         path: segments.slice(0, index + 1).join("/"),
       });
     }
@@ -74,6 +75,15 @@ function buildDirectorySummaries(
 }
 
 export type { DirectorySummary };
+
+export function summarizeStorageNodes(nodes: readonly { driver: StorageDriverName; isDefault: boolean; name: string }[]) {
+  return {
+    totalNodes: nodes.length,
+    defaultNodeName: nodes.find(node => node.isDefault)?.name ?? "Not configured",
+    localNodeCount: nodes.filter(node => storageDriverCapabilities[node.driver].transport === "filesystem").length,
+    sftpNodeCount: nodes.filter(node => storageDriverCapabilities[node.driver].serverBinding === "ssh").length,
+  };
+}
 
 export async function getStorageOverview(session: TeamSession, options: {includeEntries?: boolean} = {}) {
   const [nodes, entries, deletedEntries, readable] = await Promise.all([
@@ -95,35 +105,7 @@ export async function getStorageOverview(session: TeamSession, options: {include
     remoteDirectories,
     stats: {
       ...indexStats,
-      totalNodes: nodes.length,
-      defaultNodeName:
-        nodes.find(
-          (
-            node: ReturnType<typeof listStorageNodes> extends Promise<
-              Array<infer Row>
-            >
-              ? Row
-              : never,
-          ) => node.isDefault,
-        )?.name ?? "Not configured",
-      localNodeCount: nodes.filter(
-        (
-          node: ReturnType<typeof listStorageNodes> extends Promise<
-            Array<infer Row>
-          >
-            ? Row
-            : never,
-        ) => node.driver === "LOCAL",
-      ).length,
-      sftpNodeCount: nodes.filter(
-        (
-          node: ReturnType<typeof listStorageNodes> extends Promise<
-            Array<infer Row>
-          >
-            ? Row
-            : never,
-        ) => node.driver === "SFTP",
-      ).length,
+      ...summarizeStorageNodes(nodes),
     },
   };
 }

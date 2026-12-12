@@ -19,10 +19,8 @@ export function isMissingBackingObjectError(error: unknown) {
     // WebDavHttpError inherits the application's generic business-error code.
     return httpStatus != null && (code === "BUSINESS_RULE_FAILED" || code === "NOT_FOUND");
   }
-  if (httpStatus != null) return true;
-  return error instanceof Error && /no such file|not found|does not exist|不存在|no_such_file/i.test(
-    error.message,
-  );
+  // A path can itself contain "not found". Only an explicit absence permits cleanup.
+  return httpStatus != null;
 }
 
 type BackingObject = { storageNode: StorageNodeWithCredentials; relativePath: string };

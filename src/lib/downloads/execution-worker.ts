@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
 import type { StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";
 
 import {
@@ -161,7 +162,9 @@ function buildServerForExec(
   node: Omit<StorageSshCredentialNode, "server"> & { id: string; basePath: string; driver: string },
   agentDrive: boolean,
 ): DownloadServer {
-  if (!agentDrive && node.driver !== "SFTP") throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+  if (!agentDrive && findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") {
+    throw new BusinessError(t("backend.downloads.taskStorageMissing"));
+  }
   const credentials = agentDrive ? null : resolveBoundDownloadEndpoint({ ...node, server });
   return {
     id: server.id,
@@ -269,7 +272,8 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       ? await downloadWriteCapacity({ session: actor, storageNodeId: task.server.storageNode.id, relativePath: targetRelativePath }, task.fileName || httpName)
       : undefined;
 
-    if (task.agentStorageNodeId && (!task.agentRootIdentity || task.server.managementMode !== "AGENT" || payload.mode !== "aria2_relay" || task.server.storageNode.driver !== "AGENT")) {
+    if (task.agentStorageNodeId && (!task.agentRootIdentity || task.server.managementMode !== "AGENT" || payload.mode !== "aria2_relay" ||
+        findStorageDriverCapabilities(task.server.storageNode.driver)?.serverBinding !== "file-share")) {
       const message = t("backend.downloads.taskStorageMissing");
       await failTaskBeforeStart(task.id, message);
       return { terminalError: message };

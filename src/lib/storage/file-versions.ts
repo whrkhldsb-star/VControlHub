@@ -10,7 +10,7 @@ import { readPersistedRuntimeSettingNumber } from "@/lib/settings/runtime";
  * - Snapshots are taken BEFORE overwrite (upload replace / text edit / restore).
  * - Blob bytes live under FILE_VERSION_DIR (default /var/lib/vcontrolhub/file-versions).
  * - Metadata in FileVersion; retention keeps latest N versions per file.
- * - LOCAL + SFTP source files supported for snapshot/restore via storage adapters.
+ * - The storage driver resolves the source root for snapshots and restores.
  * - Size cap: only snapshot bodies <= FILE_VERSION_MAX_BYTES (default 50 MiB).
  */
 import * as crypto from "node:crypto";
@@ -39,7 +39,7 @@ import {
   writeStorageFileBuffer,
   type StorageFileNode,
 } from "@/lib/storage/file-content";
-import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { defaultDataRoot } from "@/lib/runtime/platform-paths";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
@@ -327,10 +327,6 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
   if (!entry || (entry.isDeleted && !input.includeDeleted) || entry.entryType !== "FILE") return null;
 
   const node = entry.storageNode as StorageFileNode;
-  // expand LOCAL basePath placeholders
-  if (node.driver === "LOCAL") {
-    node.basePath = expandStorageBasePath(node.basePath);
-  }
 
   // Size pre-check BEFORE buffering: reading a multi-GB overwrite source into
   // memory only to discard it over the cap would OOM the control plane. The
@@ -540,9 +536,6 @@ export async function restoreFileVersion(input: {
       throw new ConflictError(t("apiCopy.files.op.changed"));
     }
     const node = entry.storageNode as StorageFileNode;
-    if (node.driver === "LOCAL") {
-      node.basePath = expandStorageBasePath(node.basePath);
-    }
 
     // Snapshot current body as RESTORE_POINT before overwriting.
     quota.assertHeld();

@@ -1,4 +1,5 @@
 import type { Prisma, Server, StorageNode } from "@prisma/client";
+import { sshBoundDrivers } from "./drivers/capabilities";
 
 /** The backend namespace in which a public link's relative path was authorized. */
 export const storageRootSelect = {
@@ -35,7 +36,7 @@ export async function revokeInheritedSftpShares(
   if (server.operatingSystem !== "WINDOWS" && server.port !== next.port) inherited.push({ port: null });
   if (server.username !== next.username) inherited.push({ username: null });
   if (inherited.length) await tx.shareLink.updateMany({
-    where: { revokedAt: null, storageNode: { serverId: server.id, driver: "SFTP", OR: inherited } },
+    where: { revokedAt: null, storageNode: { serverId: server.id, driver: { in: sshBoundDrivers }, OR: inherited } },
     data: { revokedAt: new Date() },
   });
 }

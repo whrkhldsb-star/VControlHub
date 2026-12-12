@@ -1,4 +1,5 @@
 import { assertNotRecycled } from "./archive-access";
+import { storageDirectoryListing } from "./drivers/capabilities";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { localObjectVersion } from "./local-identity";
 import { isStorageStagingPath } from "./staging-paths";
@@ -121,7 +122,7 @@ export async function syncLocalDirectoryEntries(input: {
     errors: [],
   };
 
-  if (input.node.driver !== "LOCAL") {
+  if (storageDirectoryListing(input.node.driver) !== "filesystem") {
     throw new Error("Storage node is not a LOCAL node");
   }
 
@@ -133,12 +134,12 @@ export async function syncLocalDirectoryEntries(input: {
 
   const release = await lockStorageFileOverwrite(input.node.id, normalizedDir.path);
   try {
-    if (normalizedDir.path) await assertNotRecycled(input.node.id, normalizedDir.path, "read", "LOCAL");
+    if (normalizedDir.path) await assertNotRecycled(input.node.id, normalizedDir.path, "read", input.node.driver);
     return await inventory(input.node, normalizedDir.path, result);
   } finally { await release(); }
 }
 
-async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory: string, result: LocalSyncResult) {
+async function inventory(node: Pick<LocalSyncNode, "id" | "driver" | "basePath">, directory: string, result: LocalSyncResult) {
   const directoryPath = directory
     ? resolveStoragePathWithinBase(node.basePath, directory)
     : { ok: true as const, path: path.resolve(expandStorageBasePath(node.basePath)) };
@@ -149,7 +150,7 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
 
   // Capture prune candidates before scanning disk: uploads created during the
   // scan must never be deleted by an older directory inventory.
-  const caseInsensitive = hasCaseInsensitiveLocalPaths("LOCAL");
+  const caseInsensitive = hasCaseInsensitiveLocalPaths(node.driver);
   const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
   const listedAt = new Date();
   const indexed = new Map<string, DirectoryIndexEntry>();
@@ -267,7 +268,7 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
     // Nor from a root that shows nothing while the index has files in it: that is what a disk that is not
     // mounted looks like, and pruning from it wiped the node's whole index.
     const kept = keptIndexOfEmptyRoot({
-      storageNodeId: node.id, driver: "LOCAL", directory,
+      storageNodeId: node.id, driver: node.driver, directory,
       listed: diskRelativePaths.size,
       liveIndexed: indexedEntries.filter((entry) => !entry.isDeleted).length,
     });

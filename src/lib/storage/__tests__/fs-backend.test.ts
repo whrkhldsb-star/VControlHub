@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FileSystemError } from "@/lib/errors/adapters";
 
 /** LOCAL driver paths resolve through node:path — build expectations natively. */
 const localPath = (...segments: string[]) => path.resolve("/srv/storage", ...segments);
@@ -186,15 +187,12 @@ describe("isMissingBackingObjectError", () => {
     expect(isMissingBackingObjectError({ status: 404, code: 4 })).toBe(false);
   });
 
-  it("matches common 'not found' error messages", () => {
-    expect(
-      isMissingBackingObjectError(new Error("No such file or directory")),
-    ).toBe(true);
-    expect(
-      isMissingBackingObjectError(new Error("file does not exist")),
-    ).toBe(true);
-    expect(isMissingBackingObjectError(new Error("文件不存在"))).toBe(true);
-    expect(isMissingBackingObjectError(new Error("no_such_file"))).toBe(true);
+  it("requires a missing-object code even when an untyped failure mentions a missing path", async () => {
+    expect(isMissingBackingObjectError(new FileSystemError("ENOENT", "文件不存在"))).toBe(true);
+    const error = new Error("Transport failed reading /data/no such file or directory");
+    unlinkMock.mockRejectedValueOnce(error);
+    await expect(deleteBackingObject({ storageNode: localNode, relativePath: "file", isDirectory: false, tolerateMissing: true }))
+      .rejects.toBe(error);
   });
 
   it("rejects unrelated errors and non-Error throwables", () => {

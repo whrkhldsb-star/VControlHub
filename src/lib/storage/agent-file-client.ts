@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { z } from "zod";
 import { BusinessError, ConflictError } from "@/lib/errors";
+import { FileSystemError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
 import { callFileAgent, getFileChannel, recordVerifiedFileRead } from "./agent-file-queue";
 import { createWebDavClient, type WebDavEntry } from "./webdav-client";
 import type { WebDavStorageNode } from "./webdav-credentials";
 import { normalizeStorageTargetDirectory } from "./path-utils";
+import { findStorageDriverCapabilities } from "./drivers/capabilities";
 
 const CHUNK = 1_048_576;
 const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
@@ -215,7 +217,7 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
     },
     async delete(path: string, isDirectory?: boolean, version?: string, emptyOnly = false) {
       const entry = await stat(path);
-      if (!entry) throw Object.assign(new Error(t("backend.fileAgent.missing")), { code: "ENOENT" });
+      if (!entry) throw new FileSystemError("ENOENT", t("backend.fileAgent.missing"));
       if (!entry.etag || (isDirectory !== undefined && entry.isDirectory !== isDirectory) ||
           (version && entry.etag !== version)) throw bad();
       // Older Agents only know recursive directory deletion. They reject rmdir safely.
@@ -225,9 +227,11 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
 }
 
 export function createRemoteStorageClient(node: WebDavStorageNode & { id?: string; driver: string; expectedRoot?: string }) {
-  if (node.driver === "AGENT") {
+  const capabilities = findStorageDriverCapabilities(node.driver);
+  if (capabilities?.serverBinding === "file-share") {
     if (!node.id) throw bad();
     return createAgentFileClient(node.id, undefined, node.expectedRoot);
   }
-  return createWebDavClient(node);
+  if (capabilities?.rootIdentity === "endpoint-config") return createWebDavClient(node);
+  throw new BusinessError(t("backend.storage.unsupportedNodeType"));
 }
