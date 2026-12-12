@@ -10,6 +10,7 @@ import { encryptServerPasswordIfPlain } from "@/lib/ssh/ssh-key-crypto";
 import { importKeyMaterial } from "./import-ssh-keys";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { usesFileShareBinding, usesLocalStorageRoot } from "@/lib/storage/drivers/capabilities";
 import { localBasePathBelongsToTenant, normalizeStorageEntryName, normalizeStorageTargetDirectory, tenantStorageBasePath } from "@/lib/storage/path-utils";
 import { portableCustomerPath } from "./customer-storage-root";
 import { resetAgentForModeChange } from "@/lib/server/agent-service";
@@ -223,7 +224,7 @@ export async function importServers(
 /** A source installation may have a different STORAGE_ROOT. Only carry the
  * suffix of its teams/<customer> namespace into the local customer root. */
 export function alignStorageNodeCustomer(node: ExportFile["tables"]["storageNodes"][number], teamId: typeof node.teamId) {
-  if (node.driver !== "LOCAL" || !node.teamId || !teamId) return { ...node, teamId };
+  if (!usesLocalStorageRoot(node.driver) || !node.teamId || !teamId) return { ...node, teamId };
   const invalidRoot = () => new ValidationError(t("backend.system.importLocalRootConflict", { id: node.id }));
   if (!normalizeStorageEntryName(node.teamId).ok || !normalizeStorageEntryName(teamId).ok) throw invalidRoot();
   // Older packages have no source STORAGE_ROOT. Recognise the local configuration
@@ -302,16 +303,19 @@ export async function importStorageNodes(
     name: r.name,
     driver: r.driver as never,
     isDefault: r.isDefault,
-    basePath: r.driver === "AGENT" ? "/" : r.basePath,
-    directAccessMode: (r.driver === "AGENT" ? "PROXY" : r.directAccessMode) as never,
-    publicBaseUrl: r.driver === "AGENT" ? null : r.publicBaseUrl,
+    ...(usesFileShareBinding(r.driver) ? {
+      basePath: "/", directAccessMode: "PROXY" as const, publicBaseUrl: null,
+      healthStatus: "UNKNOWN" as const, lastHealthyAt: null, lastHealthyTransport: null,
+      lastHealthCheckAt: null, lastHealthError: null, lastHealthLatencyMs: null,
+    } : {
+      basePath: r.basePath, directAccessMode: r.directAccessMode as never,
+      publicBaseUrl: r.publicBaseUrl, healthStatus: r.healthStatus,
+    }),
     directAccessExpiresSeconds: r.directAccessExpiresSeconds,
     host: r.host,
     port: r.port,
     username: r.username,
     ...(binding(r) === undefined ? {} : { serverId: binding(r) }),
-    healthStatus: r.driver === "AGENT" ? "UNKNOWN" as const : r.healthStatus,
-    ...(r.driver === "AGENT" ? { lastHealthyAt: null, lastHealthyTransport: null, lastHealthCheckAt: null, lastHealthError: null, lastHealthLatencyMs: null } : {}),
     // Multi-tenant: preserve export teamId (null stays legacy-shared)
     teamId: r.teamId ?? null,
     hostKeySha256: r.hostKeySha256,
@@ -321,11 +325,11 @@ export async function importStorageNodes(
   await upsertById(plan.map(({ row }) => row), options, counts, {
     listExistingIds: async () => new Set(existing.keys()),
     createManySkipDuplicates: async (rows) => {
-      const direct = rows.filter((row) => row.driver !== "AGENT");
+      const direct = rows.filter((row) => !usesFileShareBinding(row.driver));
       let created = direct.length ? (await tx.storageNode.createMany({
         data: direct.map((r) => ({ id: r.id, ...toData(r) })), skipDuplicates: true,
       })).count : 0;
-      for (const r of rows.filter((row) => row.driver === "AGENT")) {
+      for (const r of rows.filter((row) => usesFileShareBinding(row.driver))) {
         const result = await tx.storageNode.createMany({ data: { id: r.id, ...toData(r) }, skipDuplicates: true });
         if (result.count) {
           await restoreFileShare(r);
@@ -336,15 +340,19 @@ export async function importStorageNodes(
     },
     updateById: async (r) => {
       const current = await tx.storageNode.findUniqueOrThrow({ where: { id: r.id } });
+      const fileShare = usesFileShareBinding(r.driver);
       const sameEndpoint = current.teamId === (r.teamId ?? null) && current.driver === r.driver &&
         current.basePath === r.basePath && current.host === r.host && current.port === r.port &&
         current.username === r.username && current.serverId === (r.serverId ?? null);
       await tx.storageNode.update({ where: { id: r.id, teamId: r.teamId ?? null, updatedAt: current.updatedAt }, data: {
         ...toData(r), ...(!sameEndpoint && !r.webdavConfigEncrypted ? { webdavConfigEncrypted: null } : {}),
       } });
-      if (!sameEndpoint || r.driver === "AGENT" || r.webdavConfigEncrypted || mode === "full" && r.webdavConfigEncrypted !== undefined && current.webdavConfigEncrypted !== r.webdavConfigEncrypted) await tx.shareLink.updateMany({ where: { storageNodeId: r.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      if (!sameEndpoint || fileShare || r.webdavConfigEncrypted ||
+          mode === "full" && r.webdavConfigEncrypted !== undefined && current.webdavConfigEncrypted !== r.webdavConfigEncrypted) {
+        await tx.shareLink.updateMany({ where: { storageNodeId: r.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      }
       await tx.agentFileShare.deleteMany({ where: { storageNodeId: r.id } });
-      if (r.driver === "AGENT") await restoreFileShare(r);
+      if (fileShare) await restoreFileShare(r);
     },
   });
 

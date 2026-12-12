@@ -1,4 +1,5 @@
 import { ValidationError } from "@/lib/errors";
+import { supportsStorageServerMode, usesFileShareBinding } from "@/lib/storage/drivers/capabilities";
 import { byId, loadImportReferences } from "./import-reference-scope";
 import { planUniqueImport } from "./import-unique-rows";
 import type { ExportFile, ImportIssue } from "./config-schema";
@@ -22,7 +23,7 @@ export async function loadStorageServers(db: Pick<Tx, "server">, nodes: NodeRow[
 
 export function canBindStorageServer(node: NodeRow, server: ServerProfile | undefined): boolean {
   return server !== undefined && server.teamId === (node.teamId ?? null)
-    && (node.driver !== "AGENT" || server.managementMode === "AGENT");
+    && supportsStorageServerMode(node.driver, server.managementMode);
 }
 
 /** Plan the nullable unique binding using the same fallback as the node write. */
@@ -35,7 +36,7 @@ export async function planStorageNodes(db: Pick<Tx, "storageNode">, nodes: NodeR
     select: { id: true, teamId: true, isDefault: true, serverId: true, server: { select: { teamId: true } } },
   })));
   function binding(row: NodeRow) {
-    if (row.driver === "AGENT" || !row.serverId) return null;
+    if (usesFileShareBinding(row.driver) || !row.serverId) return null;
     if (canBindStorageServer(row, servers.get(row.serverId))) return row.serverId;
     const old = existing.get(row.id);
     return old?.server && old.server.teamId === (row.teamId ?? null) ? undefined : null;

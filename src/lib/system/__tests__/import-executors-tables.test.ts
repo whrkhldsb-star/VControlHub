@@ -427,11 +427,18 @@ describe("references to rows that are neither in the package nor here", () => {
         createMany: vi.fn().mockResolvedValue({ count: 1 }), update },
       agentFileShare: { create, deleteMany },
     } as unknown as Tx;
-    const agent = (id: string, serverId: string) => ({ ...node(id, serverId), driver: "AGENT", teamId: "team" });
+    const agent = (id: string, serverId: string) => ({
+      ...node(id, serverId), driver: "AGENT", teamId: "team",
+      directAccessMode: "DIRECT", publicBaseUrl: "https://old.example", healthStatus: "HEALTHY",
+    });
     await importStorageNodes(tx, tables({ storageNodes: [agent("new", "other"), agent("old", "same"), agent("wrong-mode", "direct")] }), OVERWRITE, counts());
     expect(deleteMany).toHaveBeenCalledWith({ where: { storageNodeId: "old" } });
     expect(create.mock.calls).toEqual([[{ data: { storageNodeId: "old", serverId: "same", teamId: "team" } }]]);
-    expect(update.mock.calls[0]![0].data).toMatchObject({ serverId: null, directAccessMode: "PROXY", lastHealthyAt: null });
+    expect(update.mock.calls[0]![0].data).toMatchObject({
+      serverId: null, basePath: "/", directAccessMode: "PROXY", publicBaseUrl: null,
+      healthStatus: "UNKNOWN", lastHealthyAt: null, lastHealthyTransport: null,
+      lastHealthCheckAt: null, lastHealthError: null, lastHealthLatencyMs: null,
+    });
   });
 
   it("creates a storage node without a server it cannot link and keeps an existing node's server", async () => {

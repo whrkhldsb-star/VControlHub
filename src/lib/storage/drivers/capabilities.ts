@@ -105,6 +105,19 @@ export function findStorageDriverCapabilities(driver: string | null | undefined)
   return driver != null && isStorageDriverName(driver) ? storageDriverCapabilities[driver] : undefined;
 }
 
+export function usesLocalStorageRoot(driver: string): boolean {
+  return findStorageDriverCapabilities(driver)?.transport === "filesystem";
+}
+
+export function usesFileShareBinding(driver: string): boolean {
+  return findStorageDriverCapabilities(driver)?.serverBinding === "file-share";
+}
+
+/** Only paired file shares require Agent management. SSH paths can also use direct credentials. */
+export function supportsStorageServerMode(driver: string, managementMode: string): boolean {
+  return !usesFileShareBinding(driver) || managementMode === "AGENT";
+}
+
 /** Command Agents list SFTP paths, while paired shares and WebDAV expose versioned directory entries. */
 export function storageDirectoryListing(driver: string) {
   const capabilities = findStorageDriverCapabilities(driver);
@@ -116,7 +129,7 @@ export function storageDirectoryListing(driver: string) {
 /** Keep database predicates on the same configured bindings as the corresponding operations. */
 export const storageDriverNames = Object.values(storageDriverCapabilities).map(capabilities => capabilities.driver);
 export const sshBoundDrivers = storageDriverNames.filter(driver => storageDriverCapabilities[driver].serverBinding === "ssh");
-export const fileShareDrivers = storageDriverNames.filter(driver => storageDriverCapabilities[driver].serverBinding === "file-share");
+export const fileShareDrivers = storageDriverNames.filter(usesFileShareBinding);
 
 /** Linked copies require a local inode or an SSH-backed path with a verifiable generation. */
 export function supportsLinkedStorageCopy(driver: string | null | undefined): boolean {

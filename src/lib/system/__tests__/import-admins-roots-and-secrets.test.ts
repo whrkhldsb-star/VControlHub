@@ -131,15 +131,21 @@ describe("S1-P2-9: generated customer roots survive a move between installations
     const teamId = "customer", base = { teamId, name: "disk", driver: "LOCAL", isDefault: true, directAccessMode: "PROXY", publicBaseUrl: null,
       directAccessExpiresSeconds: 60, host: null, port: null, username: null, serverId: null, healthStatus: "UNKNOWN", createdAt: new Date() };
     vi.stubEnv("STORAGE_ROOT", "D:\\source-data");
-    const nodes = [{ ...base, id: "default", basePath: "D:/source-data/teams/customer" }, { ...base, id: "custom", basePath: "/manual/teams/customer" }];
+    const nodes = [
+      { ...base, id: "default", basePath: "D:/source-data/teams/customer" },
+      { ...base, id: "custom", basePath: "/manual/teams/customer" },
+      { ...base, id: "remote", driver: "SFTP", basePath: "D:/source-data/teams/customer" },
+    ];
     const exported = await exportStorageNodes("full", "global", null, { storageNode: { findMany: async () => nodes } } as never);
-    const [generated, custom] = snapshot({ storageNodes: exported }).tables.storageNodes;
+    const [generated, custom, remote] = snapshot({ storageNodes: exported }).tables.storageNodes;
     expect(generated?.generatedCustomerRoot).toBe(true); expect(custom).not.toHaveProperty("generatedCustomerRoot");
+    expect(remote).not.toHaveProperty("generatedCustomerRoot");
     vi.stubEnv("STORAGE_ROOT", "/destination");
     expect(alignStorageNodeCustomer(generated!, teamId).basePath).toBe("/destination/teams/customer");
     expect(alignStorageNodeCustomer({ ...generated!, generatedCustomerRoot: undefined, basePath: "storage/teams/customer" }, teamId).basePath).toBe("/destination/teams/customer");
     expect(alignStorageNodeCustomer(custom!, teamId).basePath).toBe(nodes[1]!.basePath);
     expect(() => alignStorageNodeCustomer(custom!, "different")).toThrow();
+    expect(alignStorageNodeCustomer(remote!, "different")).toMatchObject({ teamId: "different", basePath: nodes[2]!.basePath });
   });
 });
 

@@ -15,6 +15,7 @@ import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
+import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import {
   createManagedFolder,
 } from "@/lib/storage/fs-backend";
@@ -94,7 +95,7 @@ export function normalizeWebDavRelativePath(
 }
 
 export function supportsWebDavDriver(driver: string) {
-  return ["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(driver);
+  return isStorageDriverName(driver);
 }
 
 export async function loadNode(

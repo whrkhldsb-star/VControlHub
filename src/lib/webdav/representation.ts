@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
 import { assertUploadDiskReserve } from "@/lib/upload/service";
 import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { localObjectVersion } from "@/lib/storage/local-identity";
 import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { streamStorageFile, type StorageFileNode } from "@/lib/storage/file-content";
@@ -120,11 +121,12 @@ export async function openRepresentation(
   relativePath: string,
   options: OpenRepresentationOptions = {},
 ): Promise<Representation> {
-  if (node.driver === "LOCAL") {
+  const capabilities = findStorageDriverCapabilities(node.driver);
+  if (capabilities?.transport === "filesystem") {
     return openLocal(relativePath, undefined, node.basePath);
   }
   let remoteStatLastModifiedMs: number | undefined;
-  if (node.driver === "WEBDAV" || node.driver === "AGENT") {
+  if (capabilities?.versionStrength === "strong-etag-if-present" || capabilities?.versionStrength === "agent-version") {
     const client = createRemoteStorageClient(node);
     const entry = await client.stat(relativePath);
     if (!entry || entry.isDirectory) throw new NotFoundError(t("backend.webdav.fileNotFound"));
@@ -197,11 +199,12 @@ export async function openRepresentation(
     }), createWriteStream(tmp, { flags: "wx", mode: 0o600 }));
     if (received !== source.size) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
     const effectiveLastModifiedMs = ("lastModifiedMs" in source ? source.lastModifiedMs : undefined) ?? remoteStatLastModifiedMs;
-    const isStatDerived = effectiveLastModifiedMs !== undefined || node.driver === "SFTP";
+    const weakStatVersion = capabilities?.versionStrength === "weak-stat";
+    const isStatDerived = effectiveLastModifiedMs !== undefined || weakStatVersion;
     const consistentEtag = isStatDerived
       ? statTag(node.id, relativePath, source.size, effectiveLastModifiedMs)
       : '"' + hash.digest("hex") + '"';
-    const backingVersion = node.driver === "SFTP" ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined;
+    const backingVersion = weakStatVersion ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined;
     // Finish the remote handle before transferring ownership of the local snapshot to the caller.
     const finished = source;
     source = null;

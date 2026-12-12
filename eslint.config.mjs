@@ -8,9 +8,25 @@ import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./scripts/arch/helpers.mjs";
 const nonProduction = ["src/test/**", "**/__tests__/**", "**/*.{test,spec}.*", "**/*.d.ts"];
 const extensions = "{js,jsx,mjs,cjs,ts,tsx,mts,cts}";
 
-// A canonical file may define its own helper, but none of the others. Allow imports and aliases.
-function helperRules(allowed) {
-  const names = Object.values(TRACKED_HELPERS).flat().filter((name) => name !== allowed);
+const persistenceImport = {
+  regex: "^(?:@/lib/db|@prisma/client)(?:/|$)",
+  message: "src/app and src/components must use domain functions and DTOs for database access (AGENTS.md §1).",
+};
+const exportStar = {
+  selector: "ExportAllDeclaration",
+  message: "Name the public exports explicitly in src/lib (AGENTS.md §1).",
+};
+const assignError = {
+  // A TypeScript assertion can wrap the first argument in an expression node.
+  selector: "CallExpression[callee.object.name='Object'][callee.property.name='assign'][callee.computed=false][arguments.length>1]"
+    + ":matches([arguments.0.type='NewExpression'][arguments.0.callee.name='Error'], "
+    + "[arguments.0.expression.type='NewExpression'][arguments.0.expression.callee.name='Error'])",
+  message: "Use a typed AppError with a stable code (AGENTS.md §2).",
+};
+
+// Flat config replaces a rule's options. Keep every applicable selector together, including in canonical files.
+function syntaxRules({ allowedHelper, inLib = false } = {}) {
+  const names = Object.values(TRACKED_HELPERS).flat().filter((name) => name !== allowedHelper);
   const helper = `/^(${names.join("|")})$/`;
   const fn = "/^(ArrowFunctionExpression|FunctionExpression)$/";
   return {
@@ -22,7 +38,7 @@ function helperRules(allowed) {
         `:matches(Property, PropertyDefinition, MethodDefinition):matches([key.name=${helper}], [key.value=${helper}])[value.type=${fn}]`,
       ].join(", "),
       message: "Use the shared helper from AGENTS.md §2 instead of defining a local copy.",
-    }],
+    }, assignError, ...(inLib ? [exportStar] : [])],
   };
 }
 
@@ -32,24 +48,35 @@ const eslintConfig = defineConfig([
   {
     files: [`src/**/*.${extensions}`],
     ignores: nonProduction,
-    rules: helperRules(),
+    rules: syntaxRules(),
   },
-  ...Object.entries(CANONICAL_HELPERS).map(([name, path]) => ({ files: [path], rules: helperRules(name) })),
   {
     files: [`src/lib/**/*.${extensions}`],
     ignores: nonProduction,
     rules: {
+      ...syntaxRules({ inLib: true }),
       "no-restricted-imports": ["error", { patterns: [{
         regex: "^@/(?:app|components)(?:/|$)",
         message: "src/lib cannot import the UI. Move shared code into src/lib (AGENTS.md §1).",
       }] }],
     },
   },
+  ...Object.entries(CANONICAL_HELPERS).map(([name, path]) => ({
+    files: [path],
+    rules: syntaxRules({ allowedHelper: name, inLib: path.startsWith("src/lib/") }),
+  })),
+  {
+    files: [`src/app/**/*.${extensions}`],
+    ignores: nonProduction,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [persistenceImport] }],
+    },
+  },
   {
     files: [`src/components/**/*.${extensions}`],
     ignores: nonProduction,
     rules: {
-      "no-restricted-imports": ["error", { patterns: [{
+      "no-restricted-imports": ["error", { patterns: [persistenceImport, {
         regex: "^(?:@/|(?:\\./)*\\.\\./(?:\\.{1,2}/)*(?:src/)?)app(?:/|$)",
         message: "src/components cannot import src/app. Move shared code into src/lib or pass a callback from the page (AGENTS.md §1).",
       }] }],

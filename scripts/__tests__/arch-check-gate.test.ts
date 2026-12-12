@@ -23,11 +23,27 @@ it("locks zero-debt rules in the production ESLint config without blocking canon
   };
   const ui = 'import "@/app/page"; export * from "@/components/ui";';
   const helper = "export function isRecord() { return true; }";
-  expect(await errors("src/lib/jobs/service.ts", `${ui} ${helper}`)).toEqual(["no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"]);
+  expect(await errors("src/lib/jobs/service.ts", `${ui} ${helper}`)).toEqual([
+    "no-restricted-imports",
+    "no-restricted-syntax",
+    "no-restricted-imports",
+    "no-restricted-syntax",
+  ]);
   expect(await errors("src/lib/jobs/__tests__/service.test.ts", ui)).toEqual([]);
   expect(await errors("src/lib/type-guards.ts", helper)).toEqual([]);
   expect(await errors("src/lib/type-guards.ts", "export const formatTime = () => ''; ")).toEqual(["no-restricted-syntax"]);
   expect(await errors("src/app/view.tsx", "export const formatSize = formatImageSize;")).toEqual([]);
+  expect(await errors("src/app/api/x/route.ts", 'import { prisma } from "@/lib/db"; import { Prisma } from "@prisma/client"; export { prisma, Prisma };')).toEqual([
+    "no-restricted-imports",
+    "no-restricted-imports",
+  ]);
+  expect(await errors("src/components/x.tsx", 'import "@/app/page"; import { prisma } from "@/lib/db"; export { prisma };')).toEqual([
+    "no-restricted-imports",
+    "no-restricted-imports",
+  ]);
+  expect(await errors("src/lib/jobs/err.ts", 'export const err = Object.assign(new Error("boom"), { code: "E" });')).toEqual([
+    "no-restricted-syntax",
+  ]);
 });
 
 describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
