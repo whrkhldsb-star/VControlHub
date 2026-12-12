@@ -12,6 +12,24 @@ import (
 	"time"
 )
 
+var uncertain = errors.New("filesystem mutation has unknown outcome")
+
+// Keep the hub's write fence even when the underlying error is cancellation,
+// an identity change, or another error that normally has a definitive result.
+func afterMutation(err error) error {
+	if err == nil || errors.Is(err, uncertain) {
+		return err
+	}
+	return errors.Join(uncertain, err)
+}
+
+func (s share) syncDirectory(dir *os.File) error {
+	if s.syncDir != nil {
+		return s.syncDir(dir)
+	}
+	return syncDirectory(dir)
+}
+
 func readOperation(op string) bool {
 	return op == "stat" || op == "list" || op == "read" || op == "checksum"
 }
@@ -60,7 +78,12 @@ func (s share) dispatch(ctx context.Context, job work) (result, error) {
 	if err := s.replaceRecord(marker, receipt{ID: job.ID, Result: answer}); err != nil {
 		// The write may already be visible. Only a durable terminal record
 		// authorizes clearing the hub's write fence.
-		return result{Error: "unknown"}, nil
+		answer = result{Error: errorCode(uncertain)}
+		if errors.Is(err, uncertain) {
+			// The rename succeeded but its sync failed. Best effort also
+			// fence a redelivery that can already see the replacement.
+			s.replaceRecord(marker, receipt{ID: job.ID, Result: answer})
+		}
 	}
 	return answer, nil
 }
@@ -102,7 +125,7 @@ func (s share) pendingReceipt() *receipt {
 func (s share) expireJob(name string, modified, now time.Time) {
 	if now.Sub(modified) > 48*time.Hour {
 		var record receipt
-		if s.readIntent(path.Join(s.stageDir(), name), &record) && record.ID != "" {
+		if s.readIntent(path.Join(s.stageDir(), name), &record) && record.ID != "" && record.Result.Error != "unknown" {
 			s.removeMarker(name)
 		}
 	}
@@ -112,7 +135,7 @@ func (s share) quarantine() error {
 	if err := s.stage.Mkdir("quarantine", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	if err := syncRoot(s.stage); err != nil {
+	if err := s.syncRoot(s.stage); err != nil {
 		return err
 	}
 	// The directory itself is the durable revocation marker. Keep the
@@ -132,5 +155,5 @@ func (s share) quarantine() error {
 		return err
 	}
 	defer q.Close()
-	return errors.Join(syncRoot(q), syncRoot(s.stage))
+	return errors.Join(s.syncRoot(q), s.syncRoot(s.stage))
 }

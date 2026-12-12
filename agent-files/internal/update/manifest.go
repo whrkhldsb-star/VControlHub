@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"regexp"
 	"runtime"
 	"strings"
@@ -32,20 +33,22 @@ type Rotation struct {
 }
 
 type Manifest struct {
-	Format    int        `json:"format"`
-	Product   string     `json:"product"`
-	Channel   string     `json:"channel"`
-	KeyID     string     `json:"keyId"`
-	Version   string     `json:"version"`
-	Sequence  uint64     `json:"sequence"`
-	ExpiresAt time.Time  `json:"expiresAt"`
-	Rotations []Rotation `json:"rotations,omitempty"`
-	Artifacts []Artifact `json:"artifacts"`
+	Format        int        `json:"format"`
+	Product       string     `json:"product"`
+	Channel       string     `json:"channel"`
+	KeyID         string     `json:"keyId"`
+	Version       string     `json:"version"`
+	Sequence      uint64     `json:"sequence"`
+	ExpiresAt     time.Time  `json:"expiresAt"`
+	Rotations     []Rotation `json:"rotations,omitempty"`
+	RevokedKeyIDs []string   `json:"revokedKeyIds,omitempty"`
+	Artifacts     []Artifact `json:"artifacts"`
 }
 
 type trust struct {
-	Sequence uint64                       `json:"sequence"`
-	Keys     map[string]ed25519.PublicKey `json:"keys"`
+	Sequence    uint64                       `json:"sequence"`
+	Keys        map[string]ed25519.PublicKey `json:"keys"`
+	RevokedKeys map[string]ed25519.PublicKey `json:"revokedKeys,omitempty"`
 }
 
 var (
@@ -55,9 +58,55 @@ var (
 	errRollback  = errors.New("release sequence already installed")
 )
 
-// A rotation is covered by the detached signature over the entire document.
-// Only a previously trusted signer can authorize a new key, and a key ID
-// cannot silently change meaning. New keys take effect after activation.
+// Retire both the ID and its key material, including aliases in installer pins.
+func (t trust) revoked(id string, key ed25519.PublicKey) bool {
+	if _, ok := t.RevokedKeys[id]; ok {
+		return true
+	}
+	for _, retired := range t.RevokedKeys {
+		if bytes.Equal(key, retired) {
+			return true
+		}
+	}
+	return false
+}
+
+// Only the previously trusted signer can authorize changes. They take effect
+// with the sequence after activation, including when the signer retires itself.
+func (prior trust) rotate(m Manifest) (trust, error) {
+	next := trust{Sequence: m.Sequence, Keys: make(map[string]ed25519.PublicKey), RevokedKeys: make(map[string]ed25519.PublicKey)}
+	maps.Copy(next.RevokedKeys, prior.RevokedKeys)
+	for _, id := range m.RevokedKeyIDs {
+		if _, retired := next.RevokedKeys[id]; retired {
+			continue
+		}
+		key := prior.Keys[id]
+		if !identifier.MatchString(id) || len(key) != ed25519.PublicKeySize {
+			return prior, errManifest
+		}
+		next.RevokedKeys[id] = key
+	}
+	for id, key := range prior.Keys {
+		if !next.revoked(id, key) {
+			next.Keys[id] = key
+		}
+	}
+	for _, rotation := range m.Rotations {
+		id, key := rotation.KeyID, rotation.PublicKey
+		if !identifier.MatchString(id) || len(key) != ed25519.PublicKeySize {
+			return prior, errManifest
+		}
+		if k, exists := next.Keys[id]; next.revoked(id, key) || (exists && !bytes.Equal(k, key)) {
+			return prior, errSignature
+		}
+		next.Keys[id] = key
+	}
+	if len(next.Keys) == 0 {
+		return prior, errManifest
+	}
+	return next, nil
+}
+
 func verify(raw, signature []byte, channel string, prior trust, now time.Time) (Artifact, trust, error) {
 	var m Manifest
 	if len(raw) > 1<<20 || !utf8.Valid(raw) {
@@ -69,7 +118,7 @@ func verify(raw, signature []byte, channel string, prior trust, now time.Time) (
 		return Artifact{}, prior, errManifest
 	}
 	key := prior.Keys[m.KeyID]
-	if !identifier.MatchString(m.KeyID) || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, raw, signature) {
+	if !identifier.MatchString(m.KeyID) || len(key) != ed25519.PublicKeySize || prior.revoked(m.KeyID, key) || !ed25519.Verify(key, raw, signature) {
 		return Artifact{}, prior, errSignature
 	}
 	if m.Format != 1 || m.Product != Product || m.Channel != channel || !m.ExpiresAt.After(now) || m.Version == "" || len(m.Version) > 64 {
@@ -78,18 +127,9 @@ func verify(raw, signature []byte, channel string, prior trust, now time.Time) (
 	if m.Sequence <= prior.Sequence {
 		return Artifact{}, prior, errRollback
 	}
-	next := trust{Sequence: m.Sequence, Keys: make(map[string]ed25519.PublicKey)}
-	for id, k := range prior.Keys {
-		next.Keys[id] = k
-	}
-	for _, rotation := range m.Rotations {
-		if !identifier.MatchString(rotation.KeyID) || len(rotation.PublicKey) != ed25519.PublicKeySize {
-			return Artifact{}, prior, errManifest
-		}
-		if k, exists := next.Keys[rotation.KeyID]; exists && !bytes.Equal(k, rotation.PublicKey) {
-			return Artifact{}, prior, errSignature
-		}
-		next.Keys[rotation.KeyID] = rotation.PublicKey
+	next, err := prior.rotate(m)
+	if err != nil {
+		return Artifact{}, prior, err
 	}
 	platforms := make(map[string]bool)
 	names := make(map[string]bool)

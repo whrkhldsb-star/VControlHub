@@ -102,18 +102,18 @@ func (s share) expireUpload(marker, key string) {
 
 // Reconstruct the phase from the recorded inode and names. A competing
 // writer keeps its name; retain the displaced original when rollback conflicts.
-func (s share) recoverUpload(marker, key string) {
+func (s share) recoverUpload(marker, key string) error {
 	var rec publishIntent
 	if !s.readIntent(marker, &rec) || !validPath(rec.Path) || rec.Path == "." || !validDigest(rec.Digest) ||
 		digest([]byte(s.namespace+"\x00"+rec.Job)) != key || s.check(path.Dir(rec.Path), false) != nil {
-		return
+		return changed
 	}
 	parent, err := s.openParent(rec.Path)
 	if err != nil {
-		return
+		return err
 	}
 	defer parent.Close()
-	pinned := share{root: parent}
+	pinned := share{root: parent, syncDir: s.syncDir}
 	name := path.Base(rec.Path)
 	upload := digest([]byte(s.namespace + "\x00" + rec.Path + "\x00" + rec.Digest))
 	tmp := ".vch-upload-" + upload
@@ -121,40 +121,66 @@ func (s share) recoverUpload(marker, key string) {
 	public, err := parent.Lstat(name)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
-		return
+		return err
 	}
 	if !missing && public.Mode().IsRegular() {
 		f, err := parent.OpenFile(name, os.O_RDONLY|safeOpenFlags, 0)
 		if err != nil {
-			return
+			return err
 		}
 		id, err := directoryID(f)
 		f.Close()
-		if err == nil && id == rec.StageID {
+		if err != nil {
+			return err
+		}
+		if id == rec.StageID {
 			stage, err := parent.Lstat(tmp)
 			if err == nil && os.SameFile(stage, public) {
 				err = parent.Remove(tmp)
 			}
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return
+				return err
 			}
 			if err := parent.Remove(backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return
+				return err
 			}
-			if syncRoot(parent) != nil {
-				return
+			if err := s.syncRoot(parent); err != nil {
+				return err
 			}
-			s.removeMarker("upload-" + upload)
-			s.removeMarker(marker)
-			return
+			if err := s.removeMarker("upload-" + upload); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			return s.removeMarker(marker)
 		}
 	}
 	if _, err := parent.Lstat(backup); err == nil {
-		if !missing || pinned.renamePinned(backup, name, false) != nil {
-			return
+		if !missing {
+			return changed
+		}
+		if err := pinned.renamePinned(backup, name, false); err != nil {
+			return err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return
+		return err
 	}
-	s.removeMarker(marker)
+	return s.removeMarker(marker)
+}
+
+// NTFS settles ChangeTime when the last writer closes. Take the receipt from
+// the public name, but only if it still names the inode that was published.
+func (s share) publishedEntry(name string, published fs.FileInfo) (*entry, error) {
+	f, err := s.openRegular(name, os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(published, info) {
+		return nil, changed
+	}
+	e, err := s.metadata(name, info, f)
+	return &e, err
 }

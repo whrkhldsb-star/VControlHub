@@ -21,6 +21,9 @@ func start(command string, stdout, stderr *os.File) (*process, error) {
 	}
 	p := &process{job: job}
 	if err := p.launch(command, stdout, stderr); err != nil {
+		if p.child != 0 {
+			windows.CloseHandle(p.child)
+		}
 		p.close()
 		return nil, err
 	}
@@ -82,15 +85,32 @@ func (p *process) launch(command string, stdout, stderr *os.File) error {
 		_, err = windows.ResumeThread(pi.Thread)
 	}
 	if err != nil {
-		windows.TerminateProcess(p.child, 126)
-		windows.WaitForSingleObject(p.child, windows.INFINITE)
+		stopErr := windows.TerminateProcess(p.child, 126)
+		event, waitErr := windows.WaitForSingleObject(p.child, uint32(reapGrace/time.Millisecond))
+		if waitErr != nil || event != windows.WAIT_OBJECT_0 {
+			return errors.Join(ErrTerminationUnresolved, err, stopErr, waitErr)
+		}
 	}
 	return err
 }
 
-func (p *process) wait() exit {
-	if _, err := windows.WaitForSingleObject(p.child, windows.INFINITE); err != nil {
-		return exit{err: err}
+// The waiter owns the process handle. Closing the kill-on-close job can
+// therefore never invalidate a handle still inside WaitForSingleObject.
+func (p *process) wait(stop <-chan struct{}) exit {
+	defer windows.CloseHandle(p.child)
+	for {
+		event, err := windows.WaitForSingleObject(p.child, 100)
+		if err != nil {
+			return exit{err: errors.Join(ErrTerminationUnresolved, err)}
+		}
+		if event == windows.WAIT_OBJECT_0 {
+			break
+		}
+		select {
+		case <-stop:
+			return exit{err: ErrTerminationUnresolved}
+		default:
+		}
 	}
 	var code uint32
 	err := windows.GetExitCodeProcess(p.child, &code)
@@ -122,8 +142,5 @@ func (p *process) terminate() error {
 }
 
 func (p *process) close() {
-	if p.child != 0 {
-		windows.CloseHandle(p.child)
-	}
 	windows.CloseHandle(p.job)
 }

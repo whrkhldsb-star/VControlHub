@@ -186,6 +186,12 @@ func within(root, name string) bool {
 func (cfg *Config) checkRoots(configPath string) error {
 	tokens := make(map[string]bool)
 	var roots []os.FileInfo
+	stat := os.Stat
+	if len(cfg.Files) > 1 {
+		// EvalSymlinks can leave a Windows junction unresolved. Its lexical
+		// path cannot establish isolation from another pairing.
+		stat = os.Lstat
+	}
 	for i := range cfg.Files {
 		f := &cfg.Files[i]
 		if !validToken(f.Token, "vcf_") {
@@ -202,13 +208,17 @@ func (cfg *Config) checkRoots(configPath string) error {
 		if err != nil || filepath.Dir(root) == root {
 			return errors.New("choose an existing shared subdirectory")
 		}
-		info, err := os.Stat(root)
+		info, err := stat(root)
 		if err != nil || !info.IsDir() {
 			return errors.New("invalid shared directory")
 		}
-		for _, prior := range roots {
+		for j, prior := range roots {
 			if os.SameFile(prior, info) {
 				return errors.New("duplicate shared directory")
+			}
+			other := cfg.Files[j]
+			if (f.Writable || other.Writable) && (within(root, other.Root) || within(other.Root, root)) {
+				return errors.New("writable shares must not overlap other shared directories")
 			}
 		}
 		if within(root, configPath) || within(root, cfg.StateDir) {

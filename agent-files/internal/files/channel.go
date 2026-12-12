@@ -33,6 +33,8 @@ type response struct {
 
 func errorCode(err error) string {
 	switch {
+	case errors.Is(err, uncertain):
+		return "unknown"
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return "changed" // the lease authorizing this operation is no longer current
 	case errors.Is(err, fs.ErrNotExist):
@@ -115,7 +117,7 @@ func (cfg Pairing) Run(ctx context.Context) error {
 			return err
 		}
 		defer s.stage.Close()
-		if err := syncRoot(s.root); err != nil {
+		if err := s.syncRoot(s.root); err != nil {
 			return err
 		}
 		lock, err := s.openRegular(path.Join(s.stageDir(), "executor.lock"), os.O_RDWR|os.O_CREATE)
@@ -164,7 +166,7 @@ func (cfg Pairing) Run(ctx context.Context) error {
 			}
 			if pending != nil && cfg.Writable {
 				if err := s.removeMarker("pending-receipt"); err == nil {
-					if err := syncRoot(s.stage); err != nil {
+					if err := s.syncRoot(s.stage); err != nil {
 						return err
 					}
 				} else if !errors.Is(err, os.ErrNotExist) {

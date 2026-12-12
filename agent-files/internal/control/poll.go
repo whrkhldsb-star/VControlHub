@@ -53,10 +53,10 @@ func encode(p request) ([]byte, error) {
 		if err != nil || len(body) <= transport.ControlLimit {
 			return body, err
 		}
-		// Scale by the actual encoded size, leaving room for fixed fields.
+		// Even fully escaped stderr fits by itself. Keep its final stop
+		// notice intact while scaling stdout to the encoded envelope.
 		scale := float64(transport.ControlLimit-512*1024) / float64(len(body))
 		r.Stdout = exec.Prefix(r.Stdout, int(float64(len(r.Stdout))*scale))
-		r.Stderr = exec.Prefix(r.Stderr, int(float64(len(r.Stderr))*scale))
 	}
 }
 

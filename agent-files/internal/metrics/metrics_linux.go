@@ -29,11 +29,7 @@ func sample(ctx context.Context) (report, error) {
 	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 	for _, line := range strings.Split(readText(proc, "self/mounts"), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		switch fields[2] {
-		case "tmpfs", "devtmpfs", "squashfs", "proc", "sysfs", "cgroup", "cgroup2", "devpts", "autofs":
+		if len(fields) < 3 || skipMount(fields[2]) {
 			continue
 		}
 		if ctx.Err() != nil {

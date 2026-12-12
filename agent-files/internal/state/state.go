@@ -52,8 +52,9 @@ func Remove(name string) error {
 }
 
 type Store struct {
-	Dir  string
-	lock *os.File
+	Dir          string
+	lock         *os.File
+	acknowledged []tombstone
 }
 
 var ErrQuarantined = errors.New("credential quarantined")
@@ -67,7 +68,7 @@ func Open(base, hub, channel, token string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir, lock}
+	s := &Store{Dir: dir, lock: lock}
 	if _, err := os.Lstat(filepath.Join(dir, "quarantine")); !errors.Is(err, os.ErrNotExist) {
 		lock.Close()
 		if err != nil {

@@ -5,6 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	historyLifetime = 48 * time.Hour
+	historyLimit    = 512
 )
 
 type Result struct {
@@ -19,6 +27,12 @@ type Result struct {
 type record struct {
 	ID     string  `json:"id"`
 	Result *Result `json:"result,omitempty"`
+}
+
+type tombstone struct {
+	JobID          string    `json:"jobId"`
+	ExitCode       int       `json:"exitCode"`
+	AcknowledgedAt time.Time `json:"acknowledgedAt"`
 }
 
 var ErrUnknown = errors.New("interrupted command has unknown outcome")
@@ -42,6 +56,9 @@ func readRecord(name string) (*record, error) {
 }
 
 func (s *Store) Recover() (*Result, error) {
+	if err := s.PruneHistory(time.Now()); err != nil {
+		return nil, err
+	}
 	r, err := readRecord(s.pending())
 	if err != nil || r == nil {
 		return nil, err
@@ -55,7 +72,7 @@ func (s *Store) Recover() (*Result, error) {
 	return nil, ErrUnknown
 }
 
-// Begin either requeues the exact recorded result or durably claims a new ID.
+// Begin requeues only the exit code for an already acknowledged command.
 // An interrupted job never generates a synthetic terminal acknowledgement.
 func (s *Store) Begin(id string) (*Result, error) {
 	if _, err := os.Lstat(s.pending()); !errors.Is(err, os.ErrNotExist) {
@@ -64,15 +81,19 @@ func (s *Store) Begin(id string) (*Result, error) {
 		}
 		return nil, errors.New("another job is pending")
 	}
-	prior, err := readRecord(s.history(id))
-	if err != nil {
+	if err := s.PruneHistory(time.Now()); err != nil {
 		return nil, err
 	}
-	if prior != nil {
-		if prior.ID != id || prior.Result == nil {
-			return nil, ErrUnknown
+	for _, prior := range s.acknowledged {
+		if prior.JobID == id {
+			result := &Result{JobID: id, ExitCode: prior.ExitCode}
+			return result, WriteJSON(s.pending(), record{ID: id, Result: result})
 		}
-		return prior.Result, WriteJSON(s.pending(), prior)
+	}
+	if _, err := os.Lstat(s.history(id)); err == nil {
+		return nil, ErrUnknown
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	return nil, WriteJSON(s.pending(), record{ID: id})
 }
@@ -96,5 +117,89 @@ func (s *Store) Ack(id string) error {
 	if r == nil || r.Result == nil || id != r.ID {
 		return errors.New("missing matching terminal receipt")
 	}
-	return Replace(s.pending(), s.history(id))
+	// Commit duplicate suppression before removing the only replayable copy.
+	ack := tombstone{JobID: id, ExitCode: r.Result.ExitCode, AcknowledgedAt: time.Now().UTC()}
+	if err := WriteJSON(s.history(id), ack); err != nil {
+		return err
+	}
+	if err := Remove(s.pending()); err != nil {
+		return err
+	}
+	if s.acknowledged != nil {
+		s.acknowledged = slices.DeleteFunc(s.acknowledged, func(t tombstone) bool { return t.JobID == id })
+		s.acknowledged = append(s.acknowledged, ack)
+		slices.SortStableFunc(s.acknowledged, byAcknowledgement)
+	}
+	return s.PruneHistory(ack.AcknowledgedAt)
+}
+
+func byAcknowledgement(a, b tombstone) int {
+	return a.AcknowledgedAt.Compare(b.AcknowledgedAt)
+}
+
+// The executor lock gives this store exclusive ownership of the journal.
+// Index only positively identified acknowledgements, once per process.
+func (s *Store) loadHistory() error {
+	files, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return err
+	}
+	acks := make([]tombstone, 0)
+	for _, file := range files {
+		if !file.Type().IsRegular() || !strings.HasPrefix(file.Name(), "job-") || !strings.HasSuffix(file.Name(), ".json") {
+			continue
+		}
+		name := filepath.Join(s.Dir, file.Name())
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		var saved struct {
+			tombstone
+			record
+		}
+		if json.Unmarshal(data, &saved) != nil {
+			continue
+		}
+		if saved.ID != "" {
+			// Older agents moved acknowledged receipts here verbatim. An
+			// intent has no result and must remain available for reconciliation.
+			if saved.Result == nil || saved.Result.JobID != saved.ID || s.history(saved.ID) != name {
+				continue
+			}
+			info, err := file.Info()
+			if err != nil {
+				return err
+			}
+			saved.tombstone = tombstone{saved.ID, saved.Result.ExitCode, info.ModTime().UTC()}
+			if err := WriteJSON(name, saved.tombstone); err != nil {
+				return err
+			}
+		}
+		if saved.JobID != "" && !saved.AcknowledgedAt.IsZero() && s.history(saved.JobID) == name {
+			acks = append(acks, saved.tombstone)
+		}
+	}
+	slices.SortStableFunc(acks, byAcknowledgement)
+	s.acknowledged = acks
+	return nil
+}
+
+func (s *Store) PruneHistory(now time.Time) error {
+	if s.acknowledged == nil {
+		if err := s.loadHistory(); err != nil {
+			return err
+		}
+	}
+	for len(s.acknowledged) > 0 {
+		oldest := s.acknowledged[0]
+		if len(s.acknowledged) <= historyLimit && now.Sub(oldest.AcknowledgedAt) < historyLifetime {
+			break
+		}
+		if err := Remove(s.history(oldest.JobID)); err != nil {
+			return err
+		}
+		s.acknowledged = s.acknowledged[1:]
+	}
+	return nil
 }

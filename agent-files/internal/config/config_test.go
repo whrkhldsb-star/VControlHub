@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -106,4 +107,58 @@ func TestConfigPermissionsAndStateOutsideShare(t *testing.T) {
 	if _, err := load(inside, "", true, false, allow); err == nil {
 		t.Fatal("config inside root")
 	}
+}
+
+func TestPairingRootOverlap(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(base, "share")
+	child := filepath.Join(parent, "nested")
+	sibling := filepath.Join(base, "share-other")
+	for _, dir := range []string{child, sibling} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(a, b string, writableA, writableB bool) error {
+		cfg := Config{Version: 2, Files: []File{
+			{Token: "vcf_first", Root: a, Writable: writableA},
+			{Token: "vcf_second", Root: b, Writable: writableB},
+		}}
+		return cfg.checkRoots(filepath.Join(base, "config.json"))
+	}
+	for _, roots := range [][2]string{{parent, child}, {child, parent}} {
+		for _, writable := range [][2]bool{{true, false}, {false, true}, {true, true}} {
+			if err := check(roots[0], roots[1], writable[0], writable[1]); err == nil {
+				t.Fatalf("accepted overlapping pairings %v, writable %v", roots, writable)
+			}
+		}
+	}
+	if err := check(parent, child, false, false); err != nil {
+		t.Fatal("read-only pairings", err)
+	}
+	if err := check(parent, sibling, true, true); err != nil {
+		t.Fatal("disjoint pairings", err)
+	}
+	t.Run("symlink", func(t *testing.T) {
+		alias := filepath.Join(base, "alias")
+		if runtime.GOOS == "windows" {
+			// Directory junctions work without SeCreateSymbolicLinkPrivilege.
+			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "alias", child)
+			cmd.Dir = base
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("create junction: %s: %v", output, err)
+			}
+		} else if err := os.Symlink(child, alias); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(alias); err != nil {
+			t.Fatal("resolve aliased root", err)
+		}
+		if err := check(alias, parent, false, true); err == nil {
+			t.Fatal("accepted a nested share through a symlink")
+		}
+	})
 }

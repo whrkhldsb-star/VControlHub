@@ -62,8 +62,12 @@ func TestLostAckInvalidAckAndDuplicateDelivery(t *testing.T) {
 			}
 			return 200, offer
 		}
-		if p.Result == nil || p.Result.JobID != "job" || p.Result.Stdout != "once" {
-			t.Error("missing original result")
+		if p.Result == nil || p.Result.JobID != "job" || p.Result.ExitCode != 17 {
+			t.Error("missing result")
+		} else if n < 5 && (p.Result.Stdout != "once" || p.Result.Stderr != "secret") {
+			t.Error("discarded output before acknowledgement")
+		} else if n == 5 && (p.Result.Stdout != "" || p.Result.Stderr != "") {
+			t.Error("retained output after acknowledgement")
 		}
 		switch n {
 		case 2:
@@ -78,7 +82,7 @@ func TestLostAckInvalidAckAndDuplicateDelivery(t *testing.T) {
 	})
 	a.run = func(context.Context, string, time.Duration) (exec.Output, error) {
 		runs.Add(1)
-		return exec.Output{Stdout: "once"}, nil
+		return exec.Output{Stdout: "once", Stderr: "secret", ExitCode: 17}, nil
 	}
 	if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) || runs.Load() != 1 || polls.Load() != 5 {
 		t.Fatal(err, runs.Load(), polls.Load())
@@ -200,6 +204,34 @@ func TestGracefulShutdownFlush(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedTerminationKeepsIntent(t *testing.T) {
+	var polls atomic.Int32
+	a, ctx, _ := fixture(t, func(p request) (int, string) {
+		if polls.Add(1) == 1 {
+			return 200, offer
+		}
+		if p.Heartbeat != "job" || p.Result != nil {
+			t.Error("sent a terminal acknowledgement without a confirmed exit")
+			return 401, ""
+		}
+		return 200, `{"pollAfterMs":0,"cancelled":true,"job":null}`
+	})
+	a.heartbeat = 10 * time.Millisecond
+	a.run = func(ctx context.Context, _ string, _ time.Duration) (exec.Output, error) {
+		<-ctx.Done()
+		return exec.Output{ExitCode: 130}, exec.ErrTerminationUnresolved
+	}
+	if err := a.Run(ctx); !errors.Is(err, exec.ErrTerminationUnresolved) || polls.Load() != 2 {
+		t.Fatal("unresolved termination", err, polls.Load())
+	}
+	if r, err := a.store.Recover(); !errors.Is(err, state.ErrUnknown) || r != nil {
+		t.Fatal("lost intent", r, err)
+	}
+	if r, err := a.store.Begin("job"); !errors.Is(err, state.ErrUnknown) || r != nil {
+		t.Fatal("allowed duplicate execution", r, err)
+	}
+}
+
 func TestEncodedRequestCeiling(t *testing.T) {
 	p := request{Version: strings.Repeat("x", 100), Metrics: strings.Repeat("m", 65000), Error: strings.Repeat("e", 2000), Result: &state.Result{
 		JobID: "job", Stdout: strings.Repeat("😀\n<", 1300000), Stderr: strings.Repeat("\n", exec.StderrLimit)}}
@@ -208,7 +240,7 @@ func TestEncodedRequestCeiling(t *testing.T) {
 		t.Fatal("size", len(body), err)
 	}
 	var out request
-	if err := json.Unmarshal(body, &out); err != nil || out.Result == nil || out.Result.Stdout == "" || out.Result.Stderr == "" || len(out.Version) > 64 || len(out.Error) > 1000 || len(out.Metrics) > 64000 {
+	if err := json.Unmarshal(body, &out); err != nil || out.Result == nil || out.Result.Stdout == "" || out.Result.Stderr != p.Result.Stderr || len(out.Version) > 64 || len(out.Error) > 1000 || len(out.Metrics) > 64000 {
 		t.Fatal("invalid encoded receipt", err)
 	}
 }

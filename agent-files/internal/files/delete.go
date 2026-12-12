@@ -25,7 +25,7 @@ func (s share) deletionDirectory(parent string) (*os.Root, error) {
 		return nil, err
 	}
 	defer trusted.Close()
-	if err := syncRoot(base); err != nil {
+	if err := s.syncRoot(base); err != nil {
 		return nil, err
 	}
 	private, err := base.OpenRoot(name)
@@ -64,7 +64,7 @@ func (s share) removeChecked(op operation) error {
 	return s.quarantineAndRemove(parent, op, st)
 }
 
-func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.FileInfo) error {
+func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.FileInfo) (err error) {
 	name := path.Base(op.Path)
 	private, err := s.deletionDirectory(path.Dir(op.Path))
 	if err != nil {
@@ -82,10 +82,18 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 	}
 	keepIntent := false
 	defer func() {
-		if !keepIntent {
-			if syncRoot(private) == nil {
-				private.Remove(marker)
-			}
+		if keepIntent {
+			// A displaced entry still needs recovery. A confirmed tree may
+			// have already lost any number of descendants.
+			err = afterMutation(err)
+			return
+		}
+		cleanup := s.syncRoot(private)
+		if cleanup == nil {
+			cleanup = private.Remove(marker)
+		}
+		if err == nil {
+			err = afterMutation(cleanup)
 		}
 	}()
 	src, err := parent.Open(".")
@@ -105,7 +113,7 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 		return err
 	}
 	keepIntent = true
-	if err := errors.Join(syncDirectory(dst), syncDirectory(src)); err != nil {
+	if err := errors.Join(s.syncDirectory(dst), s.syncDirectory(src)); err != nil {
 		return err
 	}
 	captured, err := private.Lstat(entry)
@@ -117,7 +125,7 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 			// second check on each pinned descent protects removal and recovery
 			// against mounts introduced after this inspection.
 			if err = walkDeletionTree(op, private, entry, false); err != nil {
-				if restore := durableRename(dst, entry, src, name, false); restore != nil {
+				if restore := s.durableRename(dst, entry, src, name, false); restore != nil {
 					return errors.Join(err, restore)
 				}
 				keepIntent = false
@@ -126,7 +134,7 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 			// Only a verified recursive delete may be resumed destructively. Once
 			// committed, never restore a tree that may already be partially removed.
 			confirmed := key + ".confirmed"
-			if err := durableRename(dst, marker, dst, confirmed, false); err != nil {
+			if err := s.durableRename(dst, marker, dst, confirmed, false); err != nil {
 				return err
 			}
 			marker = confirmed
@@ -139,7 +147,7 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 	}
 	if err != nil {
 		// A concurrent creator keeps its name. The journal locates the displaced entry.
-		if restore := durableRename(dst, entry, src, name, false); restore != nil {
+		if restore := s.durableRename(dst, entry, src, name, false); restore != nil {
 			keepIntent = true
 			return errors.Join(err, restore)
 		}
@@ -269,11 +277,11 @@ func (s share) recoverDeletion(private *os.Root, src *os.File, marker string) {
 			return
 		}
 		defer dst.Close()
-		err = durableRename(src, entry, dst, path.Base(target), false)
+		err = s.durableRename(src, entry, dst, path.Base(target), false)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
-	if err == nil && syncDirectory(src) == nil {
+	if err == nil && s.syncDirectory(src) == nil {
 		private.Remove(marker)
 	}
 }

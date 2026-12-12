@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-func (s share) handle(op operation) (result, error) {
-	var out result
+func (s share) handle(op operation) (out result, returnErr error) {
 	if op.Path == "" {
 		op.Path = "."
 	}
@@ -153,7 +152,7 @@ func (s share) handle(op operation) (result, error) {
 		if err := parent.Mkdir(path.Base(op.Path), 0750); err != nil {
 			return out, err
 		}
-		return out, syncRoot(parent)
+		return out, afterMutation(s.syncRoot(parent))
 	case "delete", "rmdir":
 		if op.Op == "rmdir" && !op.Directory {
 			return out, changed
@@ -218,12 +217,23 @@ func (s share) handle(op operation) (result, error) {
 			return out, err
 		}
 		defer func() {
-			if parent.Remove(path.Base(temporary)) == nil && syncRoot(parent) == nil {
-				s.removeMarker(marker)
+			cleanup := parent.Remove(path.Base(temporary))
+			if cleanup == nil {
+				cleanup = s.syncRoot(parent)
+			}
+			if cleanup == nil {
+				cleanup = s.removeMarker(marker)
+			}
+			if returnErr == nil {
+				returnErr = afterMutation(cleanup)
 			}
 		}()
 		_, err = io.Copy(dest, operationReader{op, src})
-		defer dest.Close()
+		defer func() {
+			if closeErr := dest.Close(); returnErr == nil {
+				returnErr = afterMutation(closeErr)
+			}
+		}()
 		if err != nil {
 			return out, err
 		}
@@ -246,6 +256,12 @@ func (s share) handle(op operation) (result, error) {
 		key := digest([]byte(s.namespace + "\x00" + op.Path + "\x00" + op.Digest))
 		tmp := path.Join(path.Dir(op.Path), ".vch-upload-"+key)
 		if op.Op == "begin" {
+			created := false
+			defer func() {
+				if created {
+					returnErr = afterMutation(returnErr)
+				}
+			}()
 			if err := s.ensureStageDir(); err != nil {
 				return out, err
 			}
@@ -266,7 +282,8 @@ func (s share) handle(op operation) (result, error) {
 				}
 				mkdirErr := cur.Mkdir(part, 0750)
 				if mkdirErr == nil {
-					mkdirErr = syncRoot(cur)
+					created = true
+					mkdirErr = s.syncRoot(cur)
 				}
 				if mkdirErr != nil && !errors.Is(mkdirErr, fs.ErrExist) {
 					cur.Close()
@@ -338,16 +355,16 @@ func (s share) handle(op operation) (result, error) {
 			}
 			for i := 0; i < len(op.Data); {
 				if err = op.beforeWrite(); err != nil {
-					return out, errors.Join(err, f.Truncate(op.Offset))
+					return out, errors.Join(err, afterMutation(f.Truncate(op.Offset)))
 				}
 				end := min(i+64*1024, len(op.Data))
 				if _, err = f.WriteAt(op.Data[i:end], op.Offset+int64(i)); err != nil {
-					return out, errors.Join(err, f.Truncate(op.Offset))
+					return out, errors.Join(err, afterMutation(f.Truncate(op.Offset)))
 				}
 				i = end
 			}
 			if err = f.Sync(); err != nil {
-				return out, err
+				return out, afterMutation(err)
 			}
 			out.Offset = op.Offset + int64(len(op.Data))
 			return out, nil
@@ -362,27 +379,8 @@ func (s share) handle(op operation) (result, error) {
 		if err != nil {
 			return out, err
 		}
-		// NTFS settles ChangeTime when the last writer closes. Take the receipt
-		// from the public name now, but only if it still names the file we hashed.
-		name := path.Base(op.Path)
-		f, err := pinned.openRegular(name, os.O_RDONLY)
-		if err != nil {
-			return out, err
-		}
-		defer f.Close()
-		info, err = f.Stat()
-		if err != nil {
-			return out, err
-		}
-		if !os.SameFile(published, info) {
-			return out, changed
-		}
-		e, err := pinned.metadata(name, info, f)
-		if err != nil {
-			return out, err
-		}
-		out.Entry = &e
-		return out, nil
+		out.Entry, err = pinned.publishedEntry(path.Base(op.Path), published)
+		return out, afterMutation(err)
 	default:
 		return out, invalid
 	}

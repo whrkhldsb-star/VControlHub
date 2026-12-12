@@ -217,5 +217,5 @@ func publishOpenFile(parent *os.Root, file *os.File, _, to string) error {
 	if err := unix.Linkat(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", file.Fd()), int(dir.Fd()), to, unix.AT_SYMLINK_FOLLOW); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return afterMutation(syncDirectory(dir))
 }

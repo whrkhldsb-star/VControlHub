@@ -101,7 +101,7 @@ func (s share) renamePinned(from, to string, overwrite bool) error {
 	}
 	defer src.Close()
 	if path.Dir(from) == path.Dir(to) {
-		return durableRename(src, path.Base(from), src, path.Base(to), overwrite)
+		return s.durableRename(src, path.Base(from), src, path.Base(to), overwrite)
 	}
 	dstParent, err := s.openParent(to)
 	if err != nil {
@@ -113,26 +113,27 @@ func (s share) renamePinned(from, to string, overwrite bool) error {
 		return err
 	}
 	defer dst.Close()
-	return durableRename(src, path.Base(from), dst, path.Base(to), overwrite)
+	return s.durableRename(src, path.Base(from), dst, path.Base(to), overwrite)
 }
 
-func durableRename(src *os.File, from string, dst *os.File, to string, overwrite bool) error {
+func (s share) durableRename(src *os.File, from string, dst *os.File, to string, overwrite bool) error {
 	if err := renameAt(src, from, dst, to, overwrite); err != nil {
 		return err
 	}
-	if src == dst {
-		return syncDirectory(src)
+	err := s.syncDirectory(dst)
+	if src != dst {
+		err = errors.Join(err, s.syncDirectory(src))
 	}
-	return errors.Join(syncDirectory(dst), syncDirectory(src))
+	return afterMutation(err)
 }
 
-func syncRoot(root *os.Root) error {
+func (s share) syncRoot(root *os.Root) error {
 	d, err := root.Open(".")
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	return syncDirectory(d)
+	return s.syncDirectory(d)
 }
 
 func (s share) syncParent(name string) error {
@@ -141,7 +142,7 @@ func (s share) syncParent(name string) error {
 		return err
 	}
 	defer d.Close()
-	return syncRoot(d)
+	return s.syncRoot(d)
 }
 
 func (s share) openStageDirectory() (*os.Root, error) {
@@ -176,7 +177,7 @@ func (s share) ensureStageDir() error {
 		return err
 	}
 	defer d.Close()
-	return syncRoot(s.root)
+	return s.syncRoot(s.root)
 }
 
 func (s share) removeMarker(name string) error {
@@ -228,6 +229,7 @@ type share struct {
 	stage     *os.Root
 	writable  bool
 	namespace string
+	syncDir   func(*os.File) error
 }
 
 var denied = errors.New("denied")

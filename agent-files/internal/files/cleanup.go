@@ -68,7 +68,13 @@ func (s share) publishVerifiedUpload(op operation, parent *os.Root, tmp string) 
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	published := false
+	defer func() {
+		err = errors.Join(err, f.Close())
+		if published {
+			err = afterMutation(err)
+		}
+	}()
 	hash := sha256.New()
 	n, err := io.Copy(hash, operationReader{op, f})
 	if err != nil {
@@ -80,13 +86,14 @@ func (s share) publishVerifiedUpload(op operation, parent *os.Root, tmp string) 
 	if err := s.publishChecked(op, parent, f, tmp); err != nil {
 		return nil, err
 	}
+	published = true
 	return f.Stat()
 }
 
 // Capture the checked regular file under a private name and recheck it. A writer
 // arriving during verification wins the no-replace link. Keep any displaced
 // inode whose restoration conflicts so it can be recovered by operation ID.
-func (s share) publishChecked(op operation, parent *os.Root, stage *os.File, tmp string) error {
+func (s share) publishChecked(op operation, parent *os.Root, stage *os.File, tmp string) (err error) {
 	if err := op.beforeWrite(); err != nil {
 		return err
 	}
@@ -99,7 +106,7 @@ func (s share) publishChecked(op operation, parent *os.Root, stage *os.File, tmp
 	}
 	marker := path.Join(s.stageDir(), "publish-"+key)
 	backup := ".vch-publish-" + key
-	pinned := share{root: parent}
+	pinned := share{root: parent, syncDir: s.syncDir}
 	name := path.Base(op.Path)
 	stageID, err := directoryID(stage)
 	if err != nil {
@@ -109,7 +116,12 @@ func (s share) publishChecked(op operation, parent *os.Root, stage *os.File, tmp
 	if err := s.saveIntent(marker, record); err != nil {
 		return err
 	}
-	defer s.recoverUpload(marker, key)
+	displaced := false
+	defer func() {
+		if cleanup := s.recoverUpload(marker, key); cleanup != nil && (displaced || err == nil) {
+			err = afterMutation(errors.Join(err, cleanup))
+		}
+	}()
 	if op.Version != "absent" {
 		before, err := pinned.openRegular(name, os.O_RDONLY)
 		if err != nil {
@@ -134,6 +146,7 @@ func (s share) publishChecked(op operation, parent *os.Root, stage *os.File, tmp
 		if err := pinned.renamePinned(name, backup, false); err != nil {
 			return err
 		}
+		displaced = true
 		after, err := pinned.openRegular(backup, os.O_RDONLY)
 		if err != nil {
 			return changed

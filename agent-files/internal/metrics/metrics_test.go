@@ -60,9 +60,22 @@ func TestProcMonitorSample(t *testing.T) {
 	}
 	raw := r.format()
 	check(t, raw)
-	for _, value := range []string{"1.00 2.00 3.00\n5 11", "8 6 2\n===SWAP===\n4 1", "20.0G 12.0G 60", "up 1 days, 1:01", "eth0 987 321", "cpu=test processor", "procs=1\ntcp=3\nudp=0"} {
+	for _, value := range []string{"1.00 2.00 3.00\n5 11", "8 6 2\n===SWAP===\n4 1", "20.0G 12.0G 60", "===LOAD===\nup 1 day, 1:01, 0 users\n===NET===", "eth0 987 321", "cpu=test processor", "procs=1\ntcp=3\nudp=0"} {
 		if !strings.Contains(raw, value) {
 			t.Error("missing", value)
+		}
+	}
+}
+
+func TestSkipRemoteAndUserspaceMounts(t *testing.T) {
+	for _, kind := range []string{"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse", "fuse.sshfs", "fuse.rclone", "fuseblk", "autofs", "sshfs", "glusterfs", "ceph", "lustre", "9p", "davfs", "tmpfs"} {
+		if !skipMount(kind) {
+			t.Errorf("would call statfs on %s", kind)
+		}
+	}
+	for _, kind := range []string{"ext4", "xfs", "btrfs", "overlay"} {
+		if skipMount(kind) {
+			t.Errorf("excluded local filesystem %s", kind)
 		}
 	}
 }

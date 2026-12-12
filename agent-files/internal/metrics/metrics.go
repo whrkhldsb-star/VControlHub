@@ -51,6 +51,18 @@ func clean(v string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// Avoid statfs on remote and userspace mounts. A blocked syscall can outlive
+// the collection deadline and prevent subsequent metrics samples.
+func skipMount(kind string) bool {
+	switch kind {
+	case "tmpfs", "devtmpfs", "squashfs", "proc", "sysfs", "cgroup", "cgroup2", "devpts",
+		"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse", "fuseblk", "fusectl", "autofs",
+		"sshfs", "glusterfs", "ceph", "lustre", "9p", "davfs":
+		return true
+	}
+	return strings.HasPrefix(kind, "fuse.")
+}
+
 func (r *report) disk(name string, total, free uint64) {
 	if total == 0 || free > total || len(r.disks) >= 256 {
 		return
@@ -86,7 +98,12 @@ func (r report) format() string {
 		fmt.Fprintln(&b, row)
 	}
 	hours := int64(r.uptime / time.Hour)
-	fmt.Fprintf(&b, "===LOAD===\nup %d days, %d:%02d\n===NET===\n", hours/24, hours%24, r.uptime/time.Minute%60)
+	unit := "days"
+	if hours/24 == 1 {
+		unit = "day"
+	}
+	// The hub extracts the duration between "up" and the user-count delimiter.
+	fmt.Fprintf(&b, "===LOAD===\nup %d %s, %d:%02d, 0 users\n===NET===\n", hours/24, unit, hours%24, r.uptime/time.Minute%60)
 	for _, row := range r.network {
 		fmt.Fprintln(&b, row)
 	}

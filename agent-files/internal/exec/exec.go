@@ -17,9 +17,11 @@ const (
 	StdoutLimit = 8 << 20
 	StderrLimit = 1 << 20
 	pipeGrace   = time.Second
+	reapGrace   = 2 * time.Second
 )
 
 var ErrStopping = errors.New("service stopping")
+var ErrTerminationUnresolved = errors.New("could not confirm command termination")
 
 type Output struct {
 	Stdout, Stderr string
@@ -79,14 +81,33 @@ type exit struct {
 	err  error
 }
 
-func interrupted(cause error) Output {
+func interrupted(cause error, diagnostics string) Output {
+	var result Output
 	switch {
 	case errors.Is(cause, context.DeadlineExceeded):
-		return Output{ExitCode: 124, Stderr: "Agent command timed out"}
+		result = Output{ExitCode: 124, Stderr: "Agent command timed out"}
 	case errors.Is(cause, ErrStopping):
-		return Output{ExitCode: 143, Stderr: "Agent stopped (service stop or restart) while the command ran"}
+		result = Output{ExitCode: 143, Stderr: "Agent stopped (service stop or restart) while the command ran"}
 	default:
-		return Output{ExitCode: 130, Stderr: "Agent command cancelled"}
+		result = Output{ExitCode: 130, Stderr: "Agent command cancelled"}
+	}
+	if diagnostics != "" {
+		prefix := Prefix(diagnostics, StderrLimit-len(result.Stderr)-1)
+		result.Stderr = strings.TrimSuffix(prefix, "\n") + "\n" + result.Stderr
+	}
+	return result
+}
+
+func stopAndReap(terminate func() error, done <-chan exit, grace time.Duration) exit {
+	stopErr := terminate()
+	select {
+	case status := <-done:
+		if err := errors.Join(stopErr, status.err); err != nil {
+			return exit{err: errors.Join(ErrTerminationUnresolved, err)}
+		}
+		return status
+	case <-time.After(grace):
+		return exit{err: errors.Join(ErrTerminationUnresolved, stopErr)}
 	}
 }
 
@@ -96,7 +117,7 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	if ctx.Err() != nil {
-		return interrupted(context.Cause(ctx)), nil
+		return interrupted(context.Cause(ctx), ""), nil
 	}
 	outR, outW, err := os.Pipe()
 	if err != nil {
@@ -108,12 +129,15 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 		outW.Close()
 		return Output{}, err
 	}
+	defer outR.Close()
+	defer errR.Close()
 	child, err := start(command, outW, errW)
 	outW.Close()
 	errW.Close()
 	if err != nil {
-		outR.Close()
-		errR.Close()
+		if errors.Is(err, ErrTerminationUnresolved) {
+			return Output{}, err
+		}
 		return Output{ExitCode: 126, Stderr: "Agent could not start the command"}, nil
 	}
 	defer child.close()
@@ -124,15 +148,19 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 	drained := make(chan struct{})
 	go func() { pumps.Wait(); close(drained) }()
 	done := make(chan exit, 1)
-	go func() { done <- child.wait() }()
+	stopWait := make(chan struct{})
+	defer close(stopWait)
+	go func() { done <- child.wait(stopWait) }()
 	var status exit
-	var cause, stopErr error
+	var cause error
 	select {
 	case status = <-done:
 	case <-ctx.Done():
 		cause = context.Cause(ctx)
-		stopErr = child.terminate()
-		status = <-done
+		status = stopAndReap(child.terminate, done, reapGrace)
+	}
+	if status.err != nil {
+		return Output{}, status.err
 	}
 	// A descendant may own a pipe after the shell exits. Cancellation
 	// during that grace period must still reach the rest of the group.
@@ -144,18 +172,17 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 	case <-drained:
 	case <-cancelled:
 		cause = context.Cause(ctx)
-		stopErr = child.terminate()
+		if err := child.terminate(); err != nil {
+			return Output{}, errors.Join(ErrTerminationUnresolved, err)
+		}
 	case <-time.After(pipeGrace):
 	}
 	outR.Close()
 	errR.Close()
 	<-drained
-	if err := errors.Join(status.err, stopErr); err != nil {
-		return Output{}, err
-	}
 	result := Output{Stderr: diagnostics.text(), ExitCode: max(-1, min(255, status.code))}
 	if cause != nil {
-		result = interrupted(cause)
+		result = interrupted(cause, result.Stderr)
 	}
 	result.Stdout = out.text()
 	return result, nil

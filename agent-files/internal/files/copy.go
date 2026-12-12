@@ -101,7 +101,7 @@ func (s share) copyStep(op operation) (result, error) {
 		return out, err
 	}
 	defer parent.Close()
-	pinned := share{root: parent}
+	pinned := share{root: parent, syncDir: s.syncDir}
 	name := path.Base(op.Path)
 	stage := ".vch-copy-" + key
 	backup := ".vch-backup-" + key
@@ -128,7 +128,7 @@ func (s share) copyStep(op operation) (result, error) {
 		if err == nil {
 			err = dest.Sync()
 		}
-		err = errors.Join(err, dest.Close(), syncRoot(parent), op.beforeWrite())
+		err = errors.Join(err, dest.Close(), s.syncRoot(parent), op.beforeWrite())
 		if err != nil {
 			err = errors.Join(err, parent.Remove(stage))
 		}
@@ -165,24 +165,19 @@ func (s share) copyStep(op operation) (result, error) {
 		}
 		alias, err := parent.Lstat(from)
 		if err != nil || !os.SameFile(alias, info) {
-			return out, changed
+			return out, afterMutation(changed)
 		}
 		if err := parent.Remove(from); err != nil {
-			return out, err
+			return out, afterMutation(err)
 		}
-		if err := syncRoot(parent); err != nil {
-			return out, err
+		if err := s.syncRoot(parent); err != nil {
+			return out, afterMutation(err)
 		}
-		published, err := parent.Lstat(name)
-		if err != nil || !os.SameFile(info, published) {
-			return out, changed
-		}
-		entry, err := pinned.metadata(name, published, f)
-		out.Entry = &entry
-		return out, err
+		out.Entry, err = pinned.publishedEntry(name, info)
+		return out, afterMutation(err)
 	case "rollback":
 		err := s.removeChecked(op)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, uncertain) {
 			err = nil
 		}
 		return out, err
@@ -209,7 +204,10 @@ func (s share) copyStep(op operation) (result, error) {
 		}
 		err := parent.Remove(from)
 		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
+			return out, nil
+		}
+		if err == nil {
+			err = afterMutation(s.syncRoot(parent))
 		}
 		return out, err
 	default:

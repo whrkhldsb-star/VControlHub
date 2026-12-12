@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -29,6 +30,7 @@ func TestChildProcess(t *testing.T) {
 		signal.Ignore(syscall.SIGTERM)
 		marker := os.Getenv("AGENT_TEST_MARKER")
 		lock, err := state.Lock(filepath.Dir(marker))
+		fmt.Fprintln(os.Stderr, "child diagnostic")
 		if err != nil || os.WriteFile(marker, []byte("ready"), 0600) != nil {
 			os.Exit(24)
 		}
@@ -66,11 +68,14 @@ func TestBoundedPipesAndUTF8(t *testing.T) {
 
 func TestTreeTermination(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		code  int
-		cause error
+		name   string
+		code   int
+		cause  error
+		notice string
 	}{
-		{"timeout", 124, nil}, {"cancel", 130, context.Canceled}, {"stop", 143, ErrStopping},
+		{"timeout", 124, nil, "Agent command timed out"},
+		{"cancel", 130, context.Canceled, "Agent command cancelled"},
+		{"stop", 143, ErrStopping, "Agent stopped (service stop or restart) while the command ran"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "marker")
@@ -95,7 +100,7 @@ func TestTreeTermination(t *testing.T) {
 				cmd += "; exit $?"
 			}
 			result, err := Run(ctx, cmd, timeout)
-			if err != nil || result.ExitCode != test.code {
+			if err != nil || result.ExitCode != test.code || result.Stderr != "child diagnostic\n"+test.notice {
 				t.Fatal(result, err)
 			}
 			data, err := os.ReadFile(marker)
@@ -110,6 +115,31 @@ func TestTreeTermination(t *testing.T) {
 			}
 			lock.Close()
 		})
+	}
+}
+
+func TestInterruptionReservesSpaceForNotice(t *testing.T) {
+	result := interrupted(context.Canceled, strings.Repeat("界", StderrLimit/3))
+	if len(result.Stderr) > StderrLimit || !utf8.ValidString(result.Stderr) ||
+		!strings.HasPrefix(result.Stderr, "界") || !strings.HasSuffix(result.Stderr, "\nAgent command cancelled") {
+		t.Fatalf("invalid cancellation diagnostics (%d bytes)", len(result.Stderr))
+	}
+}
+
+func TestTerminationRequiresBoundedReap(t *testing.T) {
+	failure := errors.New("termination failed")
+	done := make(chan exit, 1)
+	for _, err := range []error{nil, failure} {
+		start := time.Now()
+		status := stopAndReap(func() error { return err }, done, 20*time.Millisecond)
+		if !errors.Is(status.err, ErrTerminationUnresolved) || time.Since(start) > time.Second {
+			t.Fatal("unconfirmed exit", status.err)
+		}
+	}
+	done <- exit{code: 1}
+	status := stopAndReap(func() error { return failure }, done, time.Second)
+	if !errors.Is(status.err, ErrTerminationUnresolved) || !errors.Is(status.err, failure) {
+		t.Fatal("shell exited but tree termination failed", status.err)
 	}
 }
 

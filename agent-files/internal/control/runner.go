@@ -91,6 +91,9 @@ func (a *Runner) loop(ctx context.Context) error {
 	recovering := pending != nil
 	var retry transport.Backoff
 	for ctx.Err() == nil {
+		if err := a.store.PruneHistory(time.Now()); err != nil {
+			return err
+		}
 		response, err := a.poll(ctx, request{Result: pending, Stopping: recovering, Error: problem})
 		if errors.Is(err, transport.ErrRevoked) {
 			return err
@@ -163,12 +166,14 @@ func (a *Runner) execute(ctx context.Context, j job, claimed time.Time) (*state.
 	done := make(chan completion, 1)
 	go func() {
 		output, err := a.run(child, j.Command, time.Duration(min(j.TimeoutMs, 3600000))*time.Millisecond)
-		terminal := &state.Result{JobID: j.ID, Stdout: output.Stdout, Stderr: output.Stderr, ExitCode: output.ExitCode}
-		if err == nil {
-			// Persist immediately after reap, even while a heartbeat is in flight.
-			err = a.store.Finish(*terminal)
+		if err != nil {
+			// An unconfirmed termination must leave only the durable intent.
+			done <- completion{err: err}
+			return
 		}
-		done <- completion{terminal, err}
+		terminal := &state.Result{JobID: j.ID, Stdout: output.Stdout, Stderr: output.Stderr, ExitCode: output.ExitCode}
+		// Persist immediately after reap, even while a heartbeat is in flight.
+		done <- completion{terminal, a.store.Finish(*terminal)}
 	}()
 	result, monitorErr := a.supervise(ctx, j.ID, claimed, cancel, done)
 	return result.result, errors.Join(monitorErr, result.err)

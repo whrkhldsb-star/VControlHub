@@ -65,6 +65,8 @@ func TestManifestTrustTargetAndExpiry(t *testing.T) {
 		{"duplicate", func(m *Manifest) { m.Artifacts = append(m.Artifacts, m.Artifacts[0]) }},
 		{"traversal", func(m *Manifest) { m.Artifacts[0].Name = "../replacement" }},
 		{"key substitution", func(m *Manifest) { m.Rotations = []Rotation{{"root", other}} }},
+		{"retire last key", func(m *Manifest) { m.RevokedKeyIDs = []string{"root"} }},
+		{"unknown retirement", func(m *Manifest) { m.RevokedKeyIDs = []string{"unknown"} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m := release("image")
@@ -89,6 +91,56 @@ func TestManifestTrustTargetAndExpiry(t *testing.T) {
 	raw, sig = sign(t, m, unknown)
 	if _, _, err := verify(raw, sig, "stable", policy, time.Now()); !errors.Is(err, errSignature) {
 		t.Fatal("self-authorized key", err)
+	}
+}
+
+func TestRetiredSigningKeyStaysRevokedAfterRestart(t *testing.T) {
+	i, old, base := installation(t)
+	pub, current := key(t)
+	m := release("next")
+	m.Rotations = []Rotation{{"next", pub}}
+	m.RevokedKeyIDs = []string{"root"}
+	raw, sig := sign(t, m, old)
+	service := i.Service.(*supervisor)
+	service.fail = "next"
+	if err := i.Install(context.Background(), raw, sig, base); err == nil {
+		t.Fatal("accepted failed activation")
+	}
+	service.fail = ""
+	if err := i.Install(context.Background(), raw, sig, base); err != nil {
+		t.Fatal("retry after failed activation", err)
+	}
+	restarted := Installer{Dir: i.Dir, Binary: i.Binary, Channel: i.Channel, Service: service, transport: i.transport,
+		Pinned: map[string]ed25519.PublicKey{"root": i.Pinned["root"], "alias": i.Pinned["root"]}}
+	policy, err := restarted.current()
+	if err != nil || len(policy.Keys) != 1 || !pub.Equal(policy.Keys["next"]) || !i.Pinned["root"].Equal(policy.RevokedKeys["root"]) {
+		t.Fatal("lost retirement on restart", err)
+	}
+	m.Sequence, m.Rotations, m.RevokedKeyIDs = 3, nil, nil
+	for _, id := range []string{"root", "alias"} {
+		m.KeyID = id
+		raw, sig = sign(t, m, old)
+		if err := restarted.Install(context.Background(), raw, sig, base); !errors.Is(err, errSignature) {
+			t.Fatal("accepted retired signer", id, err)
+		}
+	}
+	m.KeyID = "next"
+	for _, rotation := range []Rotation{{"root", pub}, {"reintroduced", i.Pinned["root"]}} {
+		m.Rotations = []Rotation{rotation}
+		raw, sig = sign(t, m, current)
+		if err := restarted.Install(context.Background(), raw, sig, base); !errors.Is(err, errSignature) {
+			t.Fatal("reintroduced retired key", rotation.KeyID, err)
+		}
+	}
+	m.Rotations = nil
+	raw, sig = sign(t, m, current)
+	if err := restarted.Install(context.Background(), raw, sig, base); err != nil {
+		t.Fatal("replacement key", err)
+	}
+	m.KeyID, m.Sequence = "root", 4
+	raw, sig = sign(t, m, old)
+	if err := i.Install(context.Background(), raw, sig, base); !errors.Is(err, errSignature) {
+		t.Fatal("later activation lost retirement", err)
 	}
 }
 

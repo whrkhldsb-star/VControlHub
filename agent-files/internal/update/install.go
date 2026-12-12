@@ -67,8 +67,21 @@ func (i Installer) current() (trust, error) {
 	if t.Keys == nil {
 		t.Keys = make(map[string]ed25519.PublicKey)
 	}
+	for id, key := range t.RevokedKeys {
+		if !identifier.MatchString(id) || len(key) != ed25519.PublicKeySize {
+			return trust{}, errSignature
+		}
+	}
+	for id, key := range t.Keys {
+		if t.revoked(id, key) {
+			delete(t.Keys, id)
+		}
+	}
 	for id, key := range i.Pinned {
-		if len(key) != ed25519.PublicKeySize {
+		if t.revoked(id, key) {
+			continue
+		}
+		if !identifier.MatchString(id) || len(key) != ed25519.PublicKeySize {
 			return t, errSignature
 		}
 		if k, ok := t.Keys[id]; ok && !bytes.Equal(k, key) {

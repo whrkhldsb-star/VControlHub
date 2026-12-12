@@ -51,10 +51,12 @@ func start(command string, stdout, stderr *os.File) (*process, error) {
 	return &process{child}, nil
 }
 
-func (p *process) wait() exit {
+// Keep the reaper alive after the supervisor's deadline so a late exit
+// cannot leave a zombie. Its result channel is buffered.
+func (p *process) wait(_ <-chan struct{}) exit {
 	state, err := p.child.Wait()
 	if err != nil {
-		return exit{err: err}
+		return exit{err: errors.Join(ErrTerminationUnresolved, err)}
 	}
 	if status := state.Sys().(syscall.WaitStatus); status.Signaled() {
 		return exit{code: 128 + int(status.Signal())}
