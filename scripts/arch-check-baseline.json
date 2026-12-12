@@ -293,11 +293,8 @@
     "layers.componentsImportsApp": {
       "title": "src/components files importing src/app",
       "gate": "set",
-      "value": 2,
-      "items": {
-        "src/components/change-password-modal.tsx": 1,
-        "src/components/notification-bell.tsx": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "hygiene.auditNamedTests": {
       "title": "test files named after an audit model/round/wave/shard",
@@ -344,16 +341,15 @@
     "errors.errorMessageExact": {
       "title": "exact message comparisons with string literals",
       "gate": "total",
-      "value": 5,
+      "value": 1,
       "items": {
-        "src/app/operation-tasks/job-events-dialog.tsx": 4,
         "src/lib/storage/thumbnail-response.ts": 1
       }
     },
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 116,
+      "value": 112,
       "items": {
         "src/app/ai/ai-client.tsx": 907,
         "src/app/ai/ai-hosted-action-utils.ts": 525,
@@ -378,7 +374,7 @@
         "src/app/quick-services/use-quick-service-actions.ts": 573,
         "src/app/requests/page.tsx": 606,
         "src/app/scheduled-tasks/scheduled-task-list-client.tsx": 738,
-        "src/app/servers/actions.ts": 849,
+        "src/app/servers/actions.ts": 837,
         "src/app/servers/vps-backup-section.tsx": 707,
         "src/app/settings/approval-overrides-section.tsx": 865,
         "src/app/settings/settings-client.tsx": 575,
@@ -403,7 +399,7 @@
         "src/lib/ai/hosted-service.ts": 1910,
         "src/lib/ai/hosted-tools.ts": 524,
         "src/lib/ai/knowledge.ts": 646,
-        "src/lib/ai/ops/scan-worker.ts": 961,
+        "src/lib/ai/ops/scan-worker.ts": 951,
         "src/lib/ai/ops/service.ts": 595,
         "src/lib/ai/service-crud.ts": 972,
         "src/lib/ai/service-runtime.ts": 550,
@@ -426,18 +422,16 @@
         "src/lib/cost/cloud-billing/service.ts": 587,
         "src/lib/deployment/service.ts": 1056,
         "src/lib/docker/compose-projects.ts": 758,
-        "src/lib/downloads/execution-worker.ts": 609,
         "src/lib/downloads/execution.ts": 833,
         "src/lib/files/content-search.ts": 597,
         "src/lib/files/copy-operation.ts": 707,
         "src/lib/itsm/adapters.ts": 540,
-        "src/lib/operation-task/service.ts": 989,
+        "src/lib/operation-task/service.ts": 675,
         "src/lib/playbook/executor.ts": 728,
         "src/lib/playbook/service.ts": 786,
         "src/lib/playbook/trigger-service.ts": 589,
         "src/lib/playbook/worker.ts": 512,
         "src/lib/public-status/projection.ts": 514,
-        "src/lib/quick-service/job-worker.ts": 535,
         "src/lib/quick-service/service-internals.ts": 651,
         "src/lib/quick-service/service-lifecycle-install.ts": 629,
         "src/lib/quick-service/service-lifecycle.ts": 695,
@@ -453,12 +447,10 @@
         "src/lib/ssh/client.ts": 1205,
         "src/lib/ssh/sftp-service.ts": 523,
         "src/lib/storage/access-control.ts": 555,
-        "src/lib/storage/file-content.ts": 706,
         "src/lib/storage/file-versions.ts": 623,
-        "src/lib/storage/fs-backend.ts": 501,
         "src/lib/storage/offsite/s3-client.ts": 591,
         "src/lib/storage/service-entries.ts": 628,
-        "src/lib/storage/service-nodes.ts": 730,
+        "src/lib/storage/service-nodes.ts": 720,
         "src/lib/storage/sftp-sync.ts": 552,
         "src/lib/storage/thumbnail-response.ts": 514,
         "src/lib/sync/service-commands.ts": 648,
@@ -468,7 +460,7 @@
         "src/lib/system/import-preview-tables.ts": 505,
         "src/lib/ticket/timeline.ts": 528,
         "src/lib/upload/service.ts": 672,
-        "src/lib/webdav/handler.ts": 1249,
+        "src/lib/webdav/handler.ts": 1244,
         "src/lib/ws/notification-ws.ts": 603,
         "src/ssh-ws-proxy.ts": 1513
       }
@@ -490,21 +482,17 @@
     "dup.hasActiveJobHelpers": {
       "title": "hasActive*Job helper definitions in src/lib/",
       "gate": "total",
-      "value": 7,
+      "value": 3,
       "items": {
-        "src/lib/ai/ops/scan-worker.ts": 1,
         "src/lib/backup/schedule-worker.ts": 1,
-        "src/lib/health/alert-worker.ts": 1,
-        "src/lib/monitoring/traffic-sampling-worker.ts": 1,
-        "src/lib/operation-task/retention-worker.ts": 1,
-        "src/lib/scheduled-task/worker.ts": 1,
-        "src/lib/ticket/sla-worker.ts": 1
+        "src/lib/job/active-job.ts": 1,
+        "src/lib/operation-task/retention-worker.ts": 1
       }
     },
     "legacy.storageDriverBranches": {
       "title": "storage driver comparisons outside src/lib/storage/drivers/",
       "gate": "total",
-      "value": 355,
+      "value": 255,
       "items": {
         "src/app/api/downloads/route-post.ts": 5,
         "src/app/api/files/archive-list/route.ts": 1,
@@ -566,9 +554,7 @@
         "src/lib/storage/agent-file-client.ts": 1,
         "src/lib/storage/archive-access.ts": 2,
         "src/lib/storage/copy-rollback.ts": 6,
-        "src/lib/storage/file-content.ts": 28,
         "src/lib/storage/file-versions.ts": 2,
-        "src/lib/storage/fs-backend.ts": 26,
         "src/lib/storage/local-sync.ts": 1,
         "src/lib/storage/move-capacity.ts": 1,
         "src/lib/storage/path-utils.ts": 2,
@@ -579,7 +565,6 @@
         "src/lib/storage/service-direct-access.ts": 7,
         "src/lib/storage/service-editable.ts": 1,
         "src/lib/storage/service-entries.ts": 8,
-        "src/lib/storage/service-nodes.ts": 35,
         "src/lib/storage/service-overview.ts": 2,
         "src/lib/storage/sftp-node.ts": 1,
         "src/lib/storage/sftp-stale-inventory.ts": 1,
@@ -593,14 +578,13 @@
         "src/lib/system/import-executors-infrastructure.ts": 10,
         "src/lib/system/import-storage-servers.ts": 2,
         "src/lib/webdav/handler-internals.ts": 1,
-        "src/lib/webdav/handler.ts": 11,
         "src/lib/webdav/representation.ts": 5
       }
     },
     "legacy.csrfFetchUses": {
       "title": "csrfFetch references in production src/ (migrate to api.*)",
       "gate": "total",
-      "value": 351,
+      "value": 336,
       "items": {
         "src/app/account/security/sign-out-all-devices.tsx": 1,
         "src/app/ai-ops/ai-ops-page-client.tsx": 6,
@@ -649,7 +633,7 @@
         "src/app/docker/use-docker-page.ts": 5,
         "src/app/downloads/downloads-client.tsx": 8,
         "src/app/files/file-actions.tsx": 6,
-        "src/app/files/file-operation-controls.tsx": 4,
+        "src/app/files/file-operation-controls.tsx": 2,
         "src/app/files/file-preferences-client.tsx": 4,
         "src/app/files/file-version-history-panel.tsx": 3,
         "src/app/files/files-browser-spa.tsx": 1,
@@ -671,11 +655,9 @@
         "src/app/login/verify-2fa/verify-2fa-form.tsx": 1,
         "src/app/media/media-image-upload-panel.tsx": 2,
         "src/app/media/media-item-card.tsx": 2,
-        "src/app/media/media-scan-button.tsx": 3,
         "src/app/monitoring/monitoring-page-client.tsx": 1,
         "src/app/notifications/notification-list-client.tsx": 6,
         "src/app/operation-tasks/command-detail-dialog.tsx": 2,
-        "src/app/operation-tasks/job-events-dialog.tsx": 1,
         "src/app/operation-tasks/operation-task-list-client.tsx": 3,
         "src/app/playbooks/playbook-form.tsx": 1,
         "src/app/playbooks/playbook-list-client.tsx": 7,
@@ -717,13 +699,11 @@
         "src/components/app-topbar.tsx": 1,
         "src/components/audit-chain-drawer.tsx": 1,
         "src/components/customer-switcher.tsx": 2,
-        "src/components/media/chunked-uploader.tsx": 4,
         "src/components/notification-bell.tsx": 3,
         "src/components/remote-desktop-panel.tsx": 1,
         "src/components/sign-out-button.tsx": 1,
         "src/components/ssh-file-manager.tsx": 4,
         "src/components/ssh-terminal-panel.tsx": 1,
-        "src/components/storage/storage-chunked-upload.ts": 5,
         "src/components/storage/storage-upload-queue.ts": 1,
         "src/components/two-factor-settings.tsx": 4,
         "src/components/use-notification-link.ts": 1
@@ -734,14 +714,14 @@
       "gate": "total",
       "value": 2,
       "items": {
-        "src/lib/storage/file-content.ts": 1,
+        "src/lib/storage/drivers/sftp-publication.ts": 1,
         "src/lib/storage/fs-backend.ts": 1
       }
     },
     "legacy.useServerModules": {
       "title": "files with a 'use server' directive (migrate to route handlers)",
       "gate": "set",
-      "value": 11,
+      "value": 10,
       "items": {
         "src/app/account/password/actions.ts": 1,
         "src/app/backups/actions.ts": 1,
@@ -750,7 +730,6 @@
         "src/app/quick-services/actions.ts": 1,
         "src/app/requests/actions.ts": 1,
         "src/app/servers/actions.ts": 1,
-        "src/app/servers/inventory-actions.ts": 1,
         "src/app/storage/actions-directories.ts": 1,
         "src/app/storage/actions-file-entries.ts": 1,
         "src/app/storage/actions-nodes.ts": 1

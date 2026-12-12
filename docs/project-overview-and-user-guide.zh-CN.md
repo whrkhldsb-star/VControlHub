@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、209 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、210 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -2361,7 +2361,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/quick-services`](../src/app/api/quick-services/) | 3 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
-| [`/api/servers`](../src/app/api/servers/) | 19 | 采样、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移 |
+| [`/api/servers`](../src/app/api/servers/) | 20 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移 |
 | [`/api/settings`](../src/app/api/settings/) | 5 | 平台设置、通知渠道测试与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
@@ -2377,7 +2377,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 2 | 流量汇总与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **209** | **所有 API 路由文件** |
+| **合计** | **210** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用节点令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2433,7 +2433,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 实现对象 | 数量 | 文档位置 |
 | --- | ---: | --- |
 | 页面文件 | 59 | 第 24.1 节及对应功能章节 |
-| API 路由文件 | 209 | 第 24.3 节分组及第 24.7 节逐项索引 |
+| API 路由文件 | 210 | 第 24.3 节分组及第 24.7 节逐项索引 |
 | Server Action 运行时导出 | 25，分布在 9 个模块 | 第 24.8 节，包含表单选项／目标查询入口 |
 | 系统设置表单字段 | 77 | 第 18.5 节 |
 | 持久化个人偏好字段 | 9 | 第 3.3 节 |
@@ -2612,6 +2612,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/servers/[id]/vps-backup/schedules`](../src/app/api/servers/[id]/vps-backup/schedules/route.ts) | GET / POST | VPS 备份计划列表与创建 | [平台备份、VPS 备份、恢复与迁移](#backup) |
 | [`/api/servers/[id]/vps-backup/schedules/[scheduleId]`](../src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts) | PATCH / DELETE | 修改／启停及删除 VPS 备份计划 | [平台备份、VPS 备份、恢复与迁移](#backup) |
 | [`/api/servers/monitor`](../src/app/api/servers/monitor/route.ts) | GET | 批量获取授权服务器的监测数据 | [监控、健康检查、流量与告警](#observability) |
+| [`/api/servers/operation-targets`](../src/app/api/servers/operation-targets/route.ts) | GET | 查询当前浏览器会话下有权执行指定操作的服务器目标列表 | [服务器纳管与节点管理](#servers) |
 | [`/api/settings`](../src/app/api/settings/route.ts) | GET / PATCH | 读取及保存系统设置表单字段 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/settings/approval-overrides`](../src/app/api/settings/approval-overrides/route.ts) | GET / POST | 列出与创建按客户／策略标签分层的审批与 AI 上限覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/settings/approval-overrides/[id]`](../src/app/api/settings/approval-overrides/[id]/route.ts) | PATCH / DELETE | 基于版本号 CAS 修改或删除单条分层审批策略覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
