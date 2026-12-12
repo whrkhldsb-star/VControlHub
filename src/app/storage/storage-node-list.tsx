@@ -1,12 +1,15 @@
 "use client";
 
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
 import { useState, useTransition } from "react";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { thrownActionMessage } from "@/lib/http/error-message";
 
 import { FileAgentPairing } from "./file-agent-pairing";
-import { checkStorageNodeHealthAction } from "./actions";
+import { useSessionGate } from "@/lib/auth/session-context";
+import { api } from "@/lib/http/api-client";
+import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/page-shell";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { StorageNodeEditForm } from "./storage-node-edit-form";
@@ -93,6 +96,8 @@ function StorageNodeCard({
 	canManageNodes: boolean;
 }) {
 	const { t, locale } = useI18n();
+	const router = useRouter();
+	const { currentTeamId } = useSessionGate();
 	const [editing, setEditing] = useState(false);
 	const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 	const [isPending, startTransition] = useTransition();
@@ -108,15 +113,13 @@ function StorageNodeCard({
 		setMessage(null);
 		startTransition(async () => {
 			try {
-				const result = await checkStorageNodeHealthAction(node.id);
-				if (result.success) {
-					setMessage({ text: result.success, ok: result.health?.healthStatus === "HEALTHY" });
-				} else if (result.error) {
-					setMessage({ text: result.error, ok: false });
-				}
+				const result = await api.post<{ success: string; health: { healthStatus: string } }>(
+					`/api/storage/nodes/${encodeURIComponent(node.id)}/health`, {}, { expectedTeamId: currentTeamId },
+				);
+				setMessage({ text: result.success, ok: result.health.healthStatus === "HEALTHY" });
+				router.refresh();
 			} catch (error) {
-				// What an action throws inside a transition goes to the page's error screen: a permission taken
-				// away while the page was open, or no answer at all, replaced the whole file manager with it.
+				if (redirectForSession(error, router)) return;
 				const text = thrownActionMessage(error, t, t("storagePage.list.checkFailed"));
 				if (text) setMessage({ text, ok: false });
 			}

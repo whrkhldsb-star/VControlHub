@@ -18,13 +18,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * disable expression is mirrored here and asserted against both paths.
  */
 const mocks = vi.hoisted(() => ({
-	deleteFileEntryAction: vi.fn(),
-	moveFileAction: vi.fn(),
 	post: vi.fn(),
 }));
 
-vi.mock("../../storage/actions", () => ({ deleteFileEntryAction: mocks.deleteFileEntryAction }));
-vi.mock("../move-file-action", () => ({ moveFileAction: mocks.moveFileAction }));
 vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 
 import { useBatchCompress } from "../use-file-batch-operations";

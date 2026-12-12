@@ -2,12 +2,12 @@ import { useState } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { FolderBrowser } from "../folder-destination-picker";
 
 const fetchMock = vi.hoisted(() => vi.fn());
 const createFolderMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/http/api-client", () => ({ api: { get: fetchMock } }));
-vi.mock("../../storage/actions", () => ({ createFolderAction: createFolderMock }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: fetchMock, post: createFolderMock } }));
 const root = { folders: [{ path: "docs", relativePath: "docs", name: "Documents" }],
   pagination: { page: 1, pageSize: 50, totalItems: 51, totalPages: 2 } };
 
@@ -26,7 +26,7 @@ describe("FolderBrowser", () => {
 
   it("creates a folder where the items are going and opens it (S3-P2-8)", async () => {
     fetchMock.mockResolvedValue(root);
-    createFolderMock.mockResolvedValueOnce({ error: "文件夹已存在" }).mockResolvedValueOnce({ success: "ok" });
+    createFolderMock.mockRejectedValueOnce(new Error("文件夹已存在")).mockResolvedValueOnce({ success: "ok" });
     renderWithI18n(<Harness allowCreate />);
     fireEvent.click(await screen.findByRole("button", { name: "Documents" }));
     await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("docs"));
@@ -45,8 +45,9 @@ describe("FolderBrowser", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "创建" }));
     });
-    const form = createFolderMock.mock.calls[1]![1] as FormData;
-    expect([form.get("storageNodeId"), form.get("currentPath"), form.get("folderName")]).toEqual(["node-1", "docs", "2026 报表"]);
+    expect(createFolderMock).toHaveBeenLastCalledWith("/api/files/folders", {
+      storageNodeId: "node-1", currentPath: "docs", folderName: "2026 报表",
+    }, { expectedTeamId: null });
     // The new folder becomes the destination on screen.
     await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("docs/2026 报表"));
     expect(screen.queryByLabelText("文件夹名称")).not.toBeInTheDocument();

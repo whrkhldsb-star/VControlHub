@@ -1,18 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import {
-	deleteServerAction,
-	toggleServerAction,
-	updateServerAction,
-	type ServerActionState,
-} from "./actions";
+import { useServerForm } from "./use-server-form";
 import { ServerCardDirectGatewayForm, type ServerCardDirectGateway } from "./server-card-actions-direct-gateway";
 import { ServerCardTransferForm } from "./server-card-transfer-form";
 import { ServerCardDeleteForm } from "./server-card-delete-form";
@@ -27,12 +21,6 @@ import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 
 /** The hub's own host is reached without SSH: it has no host key to pin. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
-
-const initialState: ServerActionState = {
-	error: undefined,
-	success: undefined,
-	relatedStorageCount: undefined,
-};
 
 type ServerCardActionsProps = {
 	terminalSize?: ButtonSize;
@@ -116,10 +104,10 @@ export function ServerCardActions({
 	directGateway,
 }: ServerCardActionsProps) {
 	const { t } = useI18n();
-	const router = useRouter();
-	const [toggleState, toggleAction] = useActionState(toggleServerAction, initialState);
-	const [deleteState, deleteAction] = useActionState(deleteServerAction, initialState);
-	const [editState, editAction] = useActionState(updateServerAction, initialState);
+
+	const [toggleState, toggleAction] = useServerForm("toggle");
+	const [deleteState, deleteAction] = useServerForm("delete");
+	const [editState, editAction] = useServerForm("update");
 	const [showEdit, setShowEdit] = useState(false);
 	const [dirty, setDirty] = useState(false);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: () => { setDirty(false); setShowEdit(false); } });
@@ -130,20 +118,11 @@ export function ServerCardActions({
 	const canEditProfile = canManageServers && !profileLocked;
 
 	useEffect(() => {
-		if (toggleState.success) router.refresh();
-	}, [toggleState.success, router]);
-
-	useEffect(() => {
-		if (deleteState.success) router.refresh();
-	}, [deleteState.success, router]);
-
-	useEffect(() => {
 		if (editState.success) {
-			// eslint-disable-next-line react-hooks/set-state-in-effect -- clear dirty state once server action reports success
+			// eslint-disable-next-line react-hooks/set-state-in-effect -- clear dirty state once the profile is saved
 			setDirty(false);
-			router.refresh();
 		}
-	}, [editState, router]);
+	}, [editState]);
 
 	const handleOpenTerminal = (newSession = false) => {
 		onSshConnect?.();

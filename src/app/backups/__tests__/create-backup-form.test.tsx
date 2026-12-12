@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const action = vi.hoisted(() => ({ createBackupAction: vi.fn() }));
+const post = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
-vi.mock("../actions", () => action);
+vi.mock("@/lib/http/api-client", async (original) => ({
+	...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 import { CreateBackupForm } from "../create-backup-form";
@@ -19,14 +21,14 @@ async function submit() {
 
 describe("CreateBackupForm", () => {
 	beforeEach(() => {
-		action.createBackupAction.mockReset();
+		post.mockReset();
 		refresh.mockReset();
 	});
 
 	it("keeps the chosen type and the note when the backup could not start", async () => {
 		// React clears the fields of a form whose action has answered, a refusal included: the type went back
 		// to "database", and pressing the button again started a backup of another kind than the one chosen.
-		action.createBackupAction.mockImplementation(async () => ({ success: false, error: "已有备份正在执行，请稍后再试" }));
+		post.mockRejectedValue(new Error("已有备份正在执行，请稍后再试"));
 		renderWithI18n(<CreateBackupForm />);
 		fireEvent.change(screen.getByLabelText("备份类型"), { target: { value: "FULL" } });
 		fireEvent.change(screen.getByLabelText("备份备注"), { target: { value: "升级前" } });
@@ -37,13 +39,11 @@ describe("CreateBackupForm", () => {
 		expect(screen.getByLabelText("备份备注")).toHaveValue("升级前");
 
 		await submit();
-		const second = action.createBackupAction.mock.calls[1]?.[1] as FormData;
-		expect(second.get("type")).toBe("FULL");
-		expect(second.get("note")).toBe("升级前");
+		expect(post).toHaveBeenNthCalledWith(2, "/api/backups", { type: "FULL", note: "升级前" });
 	});
 
 	it("starts over after a backup was created", async () => {
-		action.createBackupAction.mockImplementation(async () => ({ success: true }));
+		post.mockImplementation(async () => ({ success: true }));
 		renderWithI18n(<CreateBackupForm />);
 		fireEvent.change(screen.getByLabelText("备份类型"), { target: { value: "FULL" } });
 		fireEvent.change(screen.getByLabelText("备份备注"), { target: { value: "升级前" } });
@@ -56,13 +56,13 @@ describe("CreateBackupForm", () => {
 
 describe("CreateBackupForm: a queued backup is said to be queued", () => {
 	beforeEach(() => {
-		action.createBackupAction.mockReset();
+		post.mockReset();
 		refresh.mockReset();
 	});
 
 	it("says the backup was queued and links to its task", async () => {
 		// The button reads "create and execute", but the action only queues: an emptied form was all the feedback.
-		action.createBackupAction.mockImplementation(async () => ({ success: true, taskId: "job:job_42" }));
+		post.mockImplementation(async () => ({ success: true, taskId: "job:job_42" }));
 		renderWithI18n(<CreateBackupForm />);
 		await submit();
 
@@ -74,7 +74,7 @@ describe("CreateBackupForm: a queued backup is said to be queued", () => {
 	});
 
 	it("leaves the task link out for an account that cannot open the task centre", async () => {
-		action.createBackupAction.mockImplementation(async () => ({ success: true, taskId: "job:job_42" }));
+		post.mockImplementation(async () => ({ success: true, taskId: "job:job_42" }));
 		renderWithI18n(<CreateBackupForm canReadTasks={false} />);
 		await submit();
 		expect(await screen.findByTestId("backup-queued-notice")).toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("CreateBackupForm: a queued backup is said to be queued", () => {
 	});
 
 	it("says nothing about a queue when the backup could not start", async () => {
-		action.createBackupAction.mockImplementation(async () => ({ success: false, error: "已有备份正在执行，请稍后再试" }));
+		post.mockRejectedValue(new Error("已有备份正在执行，请稍后再试"));
 		renderWithI18n(<CreateBackupForm />);
 		await submit();
 		expect(screen.queryByTestId("backup-queued-notice")).not.toBeInTheDocument();

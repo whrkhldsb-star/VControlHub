@@ -6,7 +6,12 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), restore: vi.fn(), purge: vi.fn(), empty: vi.fn(), toast: vi.fn() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: mocks.push }) }));
-vi.mock("../../storage/actions", () => ({ restoreFileEntryAction: mocks.restore, permanentDeleteFileEntryAction: mocks.purge, emptyRecycleBinAction: mocks.empty }));
+vi.mock("@/lib/http/api-client", () => ({
+	api: {
+		post: mocks.restore,
+		delete: (url: string, options: unknown) => url === "/api/files/recycle-bin" ? mocks.empty(url, options) : mocks.purge(url, options),
+	},
+}));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -79,10 +84,10 @@ describe("RecycleBinSectionClient", () => {
 		});
 
 		expect(mocks.empty).toHaveBeenCalledTimes(2);
-		const [first, second] = mocks.empty.mock.calls.map((call) => call[1] as FormData);
-		expect([first!.get("storageNodeId"), first!.get("cursor")]).toEqual(["node-2", null]);
+		const [first, second] = mocks.empty.mock.calls.map((call) => JSON.parse(call[1].body));
+		expect(first).toEqual({ storageNodeId: "node-2" });
 		// The second round continues where the first stopped, past what it could not delete.
-		expect([second!.get("storageNodeId"), second!.get("cursor")]).toEqual(["node-2", "2:entry-40"]);
+		expect(second).toEqual({ storageNodeId: "node-2", cursor: "2:entry-40" });
 		expect(mocks.toast).toHaveBeenCalledWith("warning", "已永久删除 52 项，另有 1 项未能删除");
 		expect(screen.getByText("held.txt: 该存储节点正在执行其他文件操作")).toBeInTheDocument();
 		expect(mocks.refresh).toHaveBeenCalled();
@@ -96,12 +101,12 @@ describe("RecycleBinSectionClient", () => {
 		await act(async () => {
 			fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "清空回收站" }));
 		});
-		expect((mocks.empty.mock.calls[0]![1] as FormData).get("storageNodeId")).toBeNull();
+		expect(mocks.empty).toHaveBeenCalledWith("/api/files/recycle-bin", { body: "{}", expectedTeamId: null });
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已清空回收站，永久删除 3 项");
 	});
 
 	it("stops on a refusal of the whole action instead of asking again and again", async () => {
-		mocks.empty.mockResolvedValue({ error: "没有删除权限", deleted: 0, failed: 0, failures: [], cursor: null });
+		mocks.empty.mockRejectedValue(new Error("没有删除权限"));
 		render(<RecycleBinSectionClient canDelete deletedEntries={entries} pagination={{ page: 1, pageSize: 50, totalItems: 3 }} />);
 		fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
 		await act(async () => {
@@ -128,8 +133,10 @@ describe("RecycleBinSectionClient", () => {
 	});
 
 	it("restores several entries and keeps the ones that failed selected", async () => {
-		mocks.restore.mockImplementation(async (_prev: unknown, form: FormData) =>
-			form.get("fileEntryId") === "entry-2" ? { error: "原位置已有同名项目" } : { success: "ok" });
+		mocks.restore.mockImplementation(async (url: string) => {
+			if (url.endsWith("/entry-2")) throw new Error("原位置已有同名项目");
+			return { success: "ok" };
+		});
 		render(<RecycleBinSectionClient canDelete deletedEntries={entries} />);
 		const table = screen.getByRole("table");
 		fireEvent.click(within(table).getByRole("checkbox", { name: "选择 obsolete.txt" }));
@@ -149,8 +156,10 @@ describe("RecycleBinSectionClient", () => {
 	it("keeps the failures and their selection when the refreshed list arrives", async () => {
 		// The page keyed the list on its entries, so the refresh after a partly
 		// failed batch remounted it and the failure details were gone.
-		mocks.restore.mockImplementation(async (_prev: unknown, form: FormData) =>
-			form.get("fileEntryId") === "entry-2" ? { error: "原始文件已不存在" } : { success: "ok" });
+		mocks.restore.mockImplementation(async (url: string) => {
+			if (url.endsWith("/entry-2")) throw new Error("原始文件已不存在");
+			return { success: "ok" };
+		});
 		const { rerender } = render(<RecycleBinSectionClient canDelete deletedEntries={entries} />);
 		const table = screen.getByRole("table");
 		fireEvent.click(within(table).getByRole("checkbox", { name: "选择 obsolete.txt" }));
@@ -177,7 +186,7 @@ describe("RecycleBinSectionClient", () => {
 			fireEvent.click(within(screen.getByRole("region", { name: "回收站批量操作" })).getByRole("button", { name: "恢复所选" }));
 		});
 		expect(mocks.restore).toHaveBeenCalledOnce();
-		expect(mocks.restore.mock.calls[0]![1].get("fileEntryId")).toBe("dir");
+		expect(mocks.restore.mock.calls[0]![0].split("/").at(-1)).toBe("dir");
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已恢复 1 项");
 	});
 
@@ -193,7 +202,7 @@ describe("RecycleBinSectionClient", () => {
 		await act(async () => {
 			fireEvent.click(within(screen.getByRole("region", { name: "回收站批量操作" })).getByRole("button", { name: "恢复所选" }));
 		});
-		expect(mocks.restore.mock.calls.map((call) => call[1].get("fileEntryId")).sort()).toEqual(["child", "dir"]);
+		expect(mocks.restore.mock.calls.map((call) => call[0].split("/").at(-1)).sort()).toEqual(["child", "dir"]);
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已恢复 2 项");
 	});
 
@@ -207,12 +216,14 @@ describe("RecycleBinSectionClient", () => {
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "永久删除" }));
 		});
-		expect(mocks.purge.mock.calls.map((call) => call[1].get("fileEntryId"))).toEqual(["child", "dir"]);
+		expect(mocks.purge.mock.calls.map((call) => call[0].split("/").at(-1))).toEqual(["child", "dir"]);
 	});
 
 	it("still handles a covered entry itself when its folder failed", async () => {
-		mocks.restore.mockImplementation(async (_prev: unknown, form: FormData) =>
-			form.get("fileEntryId") === "dir" ? { error: "原位置已有同名项目" } : { success: "ok" });
+		mocks.restore.mockImplementation(async (url: string) => {
+			if (url.endsWith("/dir")) throw new Error("原位置已有同名项目");
+			return { success: "ok" };
+		});
 		const folder: DeletedEntryProp = { id: "dir", name: "reports", entryType: "DIRECTORY", relativePath: "reports", size: null, storageNodeId: "node-1", deleteBatchId: "batch-1" };
 		const child: DeletedEntryProp = { id: "child", name: "q3.txt", entryType: "FILE", relativePath: "reports/q3.txt", size: 3, storageNodeId: "node-1", deleteBatchId: "batch-1" };
 		render(<RecycleBinSectionClient canDelete deletedEntries={[child, folder]} />);
@@ -220,7 +231,7 @@ describe("RecycleBinSectionClient", () => {
 		await act(async () => {
 			fireEvent.click(within(screen.getByRole("region", { name: "回收站批量操作" })).getByRole("button", { name: "恢复所选" }));
 		});
-		expect(mocks.restore.mock.calls.map((call) => call[1].get("fileEntryId"))).toEqual(["dir", "child"]);
+		expect(mocks.restore.mock.calls.map((call) => call[0].split("/").at(-1))).toEqual(["dir", "child"]);
 	});
 
 	it("says what failed for each entry when the action throws instead of answering", async () => {

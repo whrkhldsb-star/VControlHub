@@ -3,12 +3,9 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { checkStorageNodeHealthActionMock } = vi.hoisted(() => ({
-  checkStorageNodeHealthActionMock: vi.fn() }));
-
-vi.mock("../actions", () => ({
-  checkStorageNodeHealthAction: checkStorageNodeHealthActionMock,
-  deleteStorageNodeAction: vi.fn() }));
+const { post, refresh } = vi.hoisted(() => ({ post: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 vi.mock("./storage-node-edit-form", () => ({
   StorageNodeEditForm: () => React.createElement("div", null, "编辑表单") }));
@@ -20,11 +17,11 @@ import { StorageNodeList } from "../storage-node-list";
 
 describe("StorageNodeList health UI", () => {
   beforeEach(() => {
-    checkStorageNodeHealthActionMock.mockReset();
+    vi.resetAllMocks();
   });
 
   it("shows health status, last check time, latency, error summary and can trigger a manual check", async () => {
-    checkStorageNodeHealthActionMock.mockResolvedValueOnce({ success: "节点健康检查完成：健康" });
+    post.mockResolvedValueOnce({ success: "节点健康检查完成：健康", health: { healthStatus: "HEALTHY" } });
 
     render(
       <StorageNodeList
@@ -56,14 +53,15 @@ describe("StorageNodeList health UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "立即检测" }));
 
-    await waitFor(() => expect(checkStorageNodeHealthActionMock).toHaveBeenCalledWith("node-1"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/storage/nodes/node-1/health", {}, { expectedTeamId: null }));
     await waitFor(() => expect(screen.getByText("节点健康检查完成：健康")).toBeInTheDocument());
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("says why a check could not be made instead of taking the page down", async () => {
     // The action was awaited inside a transition with nothing to catch what it throws: a permission taken
     // away while the page was open, or no answer from the server, replaced the whole page with the error screen.
-    checkStorageNodeHealthActionMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     render(
       <StorageNodeList
         canManageNodes={true}
@@ -76,7 +74,7 @@ describe("StorageNodeList health UI", () => {
     // The message is set inside the transition; the button gets its name back when the transition ends.
     await waitFor(() => expect(screen.getByRole("button", { name: "立即检测" })).toBeEnabled());
 
-    checkStorageNodeHealthActionMock.mockRejectedValueOnce(Object.assign(new Error("Minified React error #441"), { digest: "FORBIDDEN" }));
+    post.mockRejectedValueOnce(Object.assign(new Error("Minified React error #441"), { digest: "FORBIDDEN" }));
     fireEvent.click(screen.getByRole("button", { name: "立即检测" }));
     expect(await screen.findByText("缺少权限")).toBeInTheDocument();
   });

@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const reindex = vi.hoisted(() => vi.fn());
-vi.mock("../reindex-folder-action", () => ({ reindexFolderAction: reindex }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: reindex } }));
 
 import { IndexCoverageNotice } from "../index-coverage-notice";
 
@@ -31,7 +32,7 @@ describe("IndexCoverageNotice", () => {
 
     await user.click(screen.getByRole("button", { name: "Index subfolders now" }));
 
-    expect(reindex).toHaveBeenCalledWith({ nodeId: "node_1", path: "docs" });
+    expect(reindex).toHaveBeenCalledWith("/api/files/reindex", { nodeId: "node_1", path: "docs" }, { expectedTeamId: null });
     expect(await screen.findByText("Index complete: 14 folders scanned, 230 new entries.")).toBeInTheDocument();
     expect(onIndexed).toHaveBeenCalledTimes(1);
   });
@@ -45,7 +46,7 @@ describe("IndexCoverageNotice", () => {
     expect(screen.getByText(/folders on your storage nodes/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Index subfolders now" }));
 
-    expect(reindex).toHaveBeenCalledWith({ nodeId: undefined, path: undefined });
+    expect(reindex).toHaveBeenCalledWith("/api/files/reindex", { nodeId: undefined, path: undefined }, { expectedTeamId: null });
     expect(await screen.findByText(/the time or folder limit was reached after 1000 folders/)).toHaveTextContent("Open a narrower folder");
     expect(screen.queryByText(/Index complete/)).not.toBeInTheDocument();
   });

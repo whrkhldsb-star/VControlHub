@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const action = vi.hoisted(() => ({ batchToggleServerAction: vi.fn() }));
-vi.mock("../actions", () => action);
+const post = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", async (original) => ({
+	...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { BatchServerActionPanel } from "../batch-server-action-panel";
 
@@ -24,7 +27,7 @@ async function disable(name: string) {
 
 describe("BatchServerActionPanel", () => {
 	beforeEach(() => {
-		action.batchToggleServerAction.mockReset();
+		post.mockReset();
 	});
 
 	it("asks before disabling, with the way back where the first press was", () => {
@@ -42,19 +45,19 @@ describe("BatchServerActionPanel", () => {
 		fireEvent.click(cancel);
 		expect(screen.getByRole("button", { name: "停用节点" })).toBeInTheDocument();
 		expect(screen.getByRole("checkbox", { name: /香港生产节点/ })).toBeChecked();
-		expect(action.batchToggleServerAction).not.toHaveBeenCalled();
+		expect(post).not.toHaveBeenCalled();
 	});
 
 	it("clears the selection after every batch, also when two batches end with the same sentence", async () => {
 		// A new object for each call, as an action's answer is.
-		action.batchToggleServerAction.mockImplementation(async () => ({ success: "已停用 1 台节点" }));
+		post.mockImplementation(async () => ({ success: "已停用 1 台节点" }));
 		renderWithI18n(<BatchServerActionPanel servers={servers} enabledCount={2} />);
 
 		await disable("香港生产节点");
 		expect(screen.getByRole("checkbox", { name: /香港生产节点/ })).not.toBeChecked();
 
 		await disable("东京生产节点");
-		expect(action.batchToggleServerAction).toHaveBeenCalledTimes(2);
+		expect(post).toHaveBeenCalledTimes(2);
 		expect(screen.getByRole("checkbox", { name: /东京生产节点/ })).not.toBeChecked();
 		expect(screen.getByRole("button", { name: "停用节点" })).toBeDisabled();
 	});

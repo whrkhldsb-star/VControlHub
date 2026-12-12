@@ -3,15 +3,18 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const action = vi.hoisted(() => ({ reviewCommandAction: vi.fn() }));
-vi.mock("../actions", () => action);
+const { post, refresh } = vi.hoisted(() => ({ post: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/lib/http/api-client", async (original) => ({
+	...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
 
 import { ReviewCommandForm } from "../review-command-form";
 
 describe("ReviewCommandForm", () => {
 	it("keeps the comment when the decision was not taken", async () => {
 		// React clears the fields of a form whose action has answered, a refusal included.
-		action.reviewCommandAction.mockImplementation(async () => ({ error: "不能审批自己提交的请求" }));
+		post.mockRejectedValueOnce(new Error("不能审批自己提交的请求"));
 		renderWithI18n(<ReviewCommandForm commandRequestId="cmd_1" />);
 		const comment = screen.getByLabelText("审批意见");
 		fireEvent.change(comment, { target: { value: "窗口期外，先不执行" } });

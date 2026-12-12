@@ -1,8 +1,7 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
-import { createServerAction, type ServerActionState } from "./actions";
+import { useServerForm } from "./use-server-form";
 import { ConnectionTypeFields } from "./server-connection-type-fields";
 import { ServerManagementModeFields } from "./server-management-mode-fields";
 import { ServerCostFields } from "./server-cost-fields";
@@ -18,11 +17,6 @@ import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { cn } from "@/lib/ui/cn";
 import { CreateTargetCustomerField, type CreateTargetCustomer } from "./create-target-customer";
-const initialState: ServerActionState = {
-  error: undefined,
-  success: undefined,
-  relatedStorageCount: undefined,
-};
 export function ServerCreateForm({
   sshKeys,
   targetCustomer,
@@ -39,7 +33,7 @@ export function ServerCreateForm({
   }>;
 }) {
   const { t } = useI18n();
-  const router = useRouter();
+
   const [operatingSystem, setOperatingSystem] = useState("LINUX");
   const windows = operatingSystem === "WINDOWS";
   // All-customers view of a platform administrator: the customer is picked in this form.
@@ -47,7 +41,7 @@ export function ServerCreateForm({
   const [targetTeamId, setTargetTeamId] = useState("");
   // A server can only use a key of its own customer (the action refuses any other).
   const offeredSshKeys = choosesCustomer ? sshKeys.filter((key) => key.teamId === targetTeamId) : sshKeys;
-  const [state, formAction] = useActionState(createServerAction, initialState);
+  const [state, formAction] = useServerForm("create");
   const [observedHostKeySha256, setObservedHostKeySha256] = useState(
     () => state.hostKeySha256 ?? "",
   );
@@ -72,9 +66,8 @@ export function ServerCreateForm({
     if (state.success) {
       setDirty(false);
       setEnableDirectGateway(false);
-      router.refresh();
     }
-  }, [state, router]);
+  }, [state]);
   return (
     <form
       ref={formRef}

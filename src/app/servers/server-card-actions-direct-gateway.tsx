@@ -1,22 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { toggleDirectGatewayAction, type ServerActionState } from "./actions";
+import { useServerForm } from "./use-server-form";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { directGatewayModeLabel } from "./server-labels";
-
-const initialState: ServerActionState = {
-  error: undefined,
-  success: undefined,
-  relatedStorageCount: undefined,
-};
 
 export type ServerCardDirectGateway = {
   enabled: boolean;
@@ -35,18 +28,11 @@ export function ServerCardDirectGatewayForm({
   operatingSystem?: string;
 }) {
   const { t } = useI18n();
-  const router = useRouter();
-  const [directState, directAction] = useActionState(
-    toggleDirectGatewayAction,
-    initialState,
-  );
+
+  const [directState, directAction] = useServerForm("direct-gateway");
   const [protocol, setProtocol] = useState<"http" | "https">("http");
   // React clears the fields of a form whose action has answered: a refused installation emptied the domain.
   const { formRef, captureBeforeSubmit } = usePreservedActionForm(directState, Boolean(directState.error));
-
-  useEffect(() => {
-    if (directState.success) router.refresh();
-  }, [directState.success, router]);
 
   return (
     <form

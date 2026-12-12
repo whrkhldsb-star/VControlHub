@@ -19,16 +19,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
 
-vi.mock("react", async () => {
-  const actual = await vi.importActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    useActionState: () => [actionStateMock.current, vi.fn()],
-  };
-});
-
-vi.mock("../actions", () => ({
-  createServerAction: vi.fn() }));
+vi.mock("../use-server-form", () => ({
+  useServerForm: () => [actionStateMock.current, vi.fn()],
+}));
 
 describe("ServerCreateForm", () => {
   it("switches the unified form to RDP without Linux fields", () => {

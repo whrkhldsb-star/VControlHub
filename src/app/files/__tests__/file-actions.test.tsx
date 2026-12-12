@@ -1,20 +1,18 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const mocks = vi.hoisted(() => ({
-	rename: vi.fn(),
 	remove: vi.fn(),
-	move: vi.fn(),
 	submit: vi.fn(),
 	get: vi.fn(), post: vi.fn(), patch: vi.fn(),
 	toast: vi.fn(),
 }));
-vi.mock("../../storage/actions", () => ({ renameFileEntryAction: mocks.rename, deleteFileEntryAction: mocks.remove }));
-vi.mock("../move-file-action", () => ({ moveFileAction: mocks.move }));
 vi.mock("../file-operation-controls", () => ({ submitFileOperation: mocks.submit }));
-vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: mocks.patch } }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: mocks.patch, delete: mocks.remove } }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -75,7 +73,7 @@ describe("FileActionsProvider", () => {
 	});
 
 	it("renames with the base name selected, accepts spaces and reports server errors inline", async () => {
-		mocks.rename.mockResolvedValueOnce({ error: "目标已存在" }).mockResolvedValueOnce({ success: "已重命名" });
+		mocks.patch.mockRejectedValueOnce(new Error("目标已存在")).mockResolvedValueOnce({ success: "已重命名" });
 		renderActions();
 		fireEvent.click(screen.getByRole("button", { name: "do-rename" }));
 		const dialog = screen.getByRole("dialog", { name: "重命名" });
@@ -91,7 +89,7 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(confirm);
 		});
-		expect(mocks.rename.mock.calls[0]![1].get("newName")).toBe("新的 截图.png");
+		expect(mocks.patch).toHaveBeenCalledWith("/api/files/f1", { operation: "rename", newName: "新的 截图.png" }, { expectedTeamId: null });
 		expect(within(dialog).getByRole("alert")).toHaveTextContent("目标已存在");
 		await act(async () => {
 			fireEvent.click(confirm);
@@ -101,8 +99,10 @@ describe("FileActionsProvider", () => {
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已重命名");
 	});
 
-	it("moves one entry through the server action into the folder on screen", async () => {
-		mocks.move.mockResolvedValue({ success: "ok" });
+	it("moves one entry through the file route into the folder on screen", async () => {
+		mocks.patch.mockRejectedValueOnce(new ApiError(409, {
+			code: "CONFLICT", error: "待核对", details: { needsReconcile: true },
+		})).mockResolvedValue({ success: "ok" });
 		renderActions();
 		fireEvent.click(screen.getByRole("button", { name: "do-move-one" }));
 		const dialog = screen.getByRole("dialog", { name: "移动到" });
@@ -117,9 +117,11 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(confirm);
 		});
-		const form = mocks.move.mock.calls[0]![1] as FormData;
-		expect([form.get("fileEntryId"), form.get("targetDir"), form.get("storageNodeId")]).toEqual(["f1", "docs", "n1"]);
 		expect(onChanged).toHaveBeenCalledOnce();
+		expect(within(dialog).getByText("待核对")).toBeVisible();
+		await act(async () => { fireEvent.click(confirm); });
+		expect(mocks.patch).toHaveBeenCalledWith("/api/files/f1", { operation: "move", targetDir: "docs", conflictPolicy: "rename" }, { expectedTeamId: null });
+		expect(onChanged).toHaveBeenCalledTimes(2);
 	});
 
 	it("queues several entries and never offers a moved folder as its own destination", async () => {
@@ -143,11 +145,11 @@ describe("FileActionsProvider", () => {
 		// A move says what happens to a name that is taken, as a copy does (S3-P2-8): keep both unless told otherwise.
 		expect(mocks.submit).toHaveBeenCalledWith({ action: "move", fileEntryIds: ["f1", "f2"], targetDir: "docs", policy: "rename" }, expect.any(String));
 		expect(onCleared).toHaveBeenCalledOnce();
-		expect(mocks.move).not.toHaveBeenCalled();
+		expect(mocks.patch).not.toHaveBeenCalled();
 	});
 
 	it("offers a conflict policy on move and sends the chosen one (S3-P2-8)", async () => {
-		mocks.move.mockResolvedValue({ success: "ok" });
+		mocks.patch.mockResolvedValue({ success: "ok" });
 		mocks.submit.mockResolvedValue({ id: "job" });
 		renderActions();
 		fireEvent.click(screen.getByRole("button", { name: "do-move-one" }));
@@ -164,7 +166,7 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(confirm);
 		});
-		expect((mocks.move.mock.calls[0]![1] as FormData).get("conflictPolicy")).toBe("overwrite");
+		expect(mocks.patch.mock.calls[0]![1].conflictPolicy).toBe("overwrite");
 
 		fireEvent.click(screen.getByRole("button", { name: "do-move-two" }));
 		dialog = screen.getByRole("dialog", { name: "移动到" });
@@ -201,7 +203,7 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
 		});
-		expect(mocks.remove.mock.calls[0]![1].get("fileEntryId")).toBe("f1");
+		expect(mocks.remove).toHaveBeenCalledWith("/api/files/f1", { expectedTeamId: null });
 		expect(onChanged).toHaveBeenCalledOnce();
 		fireEvent.click(screen.getByRole("button", { name: "do-delete-two" }));
 		expect(screen.getByText("确认删除选中的 2 个项目？它们会进入回收站。")).toBeVisible();
@@ -217,7 +219,7 @@ describe("FileActionsProvider", () => {
 		const redacted = (digest: string) =>
 			Object.assign(new Error("Minified React error #441; visit https://react.dev/errors/441 for the full message or use the non-minified dev environment for full errors and additional helpful warnings."), { digest });
 		// The second one is the refusal of a permission taken away while the page was open.
-		mocks.rename.mockRejectedValueOnce(redacted("2574922165")).mockRejectedValueOnce(redacted("FORBIDDEN"));
+		mocks.patch.mockRejectedValueOnce(redacted("2574922165")).mockRejectedValueOnce(redacted("FORBIDDEN"));
 		renderActions();
 		fireEvent.click(screen.getByRole("button", { name: "do-rename" }));
 		let dialog = screen.getByRole("dialog", { name: "重命名" });
@@ -244,7 +246,7 @@ describe("FileActionsProvider", () => {
 		expect(dialog).not.toHaveTextContent("Minified React error");
 		fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
 
-		mocks.move.mockRejectedValueOnce(redacted("FORBIDDEN")).mockRejectedValueOnce(redacted("2574922165"));
+		mocks.patch.mockRejectedValueOnce(redacted("FORBIDDEN")).mockRejectedValueOnce(redacted("2574922165"));
 		fireEvent.click(screen.getByRole("button", { name: "do-move-one" }));
 		dialog = screen.getByRole("dialog", { name: "移动到" });
 		fireEvent.click(within(dialog).getByRole("button", { name: /本机/ }));
@@ -264,7 +266,7 @@ describe("FileActionsProvider", () => {
 
 	it("shows nothing of the router's signal when the session ran out under a dialog", async () => {
 		// The action redirected to the sign-in page; the router is already going there.
-		mocks.rename.mockRejectedValueOnce(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/login?next=%2F;307;" }));
+		mocks.patch.mockRejectedValueOnce(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/login?next=%2F;307;" }));
 		renderActions();
 		fireEvent.click(screen.getByRole("button", { name: "do-rename" }));
 		const dialog = screen.getByRole("dialog", { name: "重命名" });

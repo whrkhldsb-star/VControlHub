@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import type { ServerActionState } from "./actions";
+import type { ServerActionState } from "./use-server-form";
 
 import { UI_INPUT } from "@/lib/ui/classes";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
@@ -52,7 +52,6 @@ type Props = {
   syncTargetAuth?: ServerSyncTargetAuth;
   windowsSftpPort?: number;
   windowsSftpUsername?: string;
-  // form action from useActionState
   editAction: (formData: FormData) => void | Promise<void>;
   editState: ServerActionState;
 };

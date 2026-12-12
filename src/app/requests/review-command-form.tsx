@@ -1,16 +1,14 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { reviewCommandAction, type ReviewActionState } from "./actions";
+import { useCommandReview } from "./use-command-review";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { Notice } from "@/components/ui-primitives";
-
-const initialState: ReviewActionState = {};
 
 export function ReviewCommandForm({
   commandRequestId,
@@ -23,13 +21,13 @@ export function ReviewCommandForm({
   riskAckKind?: "protected_config" | "denylisted" | "critical" | null;
 }) {
   const { t } = useI18n();
-  const [state, formAction] = useActionState(reviewCommandAction, initialState);
+  const { state, submit } = useCommandReview("single");
   const [acknowledged, setAcknowledged] = useState(false);
   // React clears the fields of a form whose action has answered: a refused decision took the comment with it.
   const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));
 
   return (
-    <form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} data-tile className="mt-4 p-4 text-sm text-[var(--text-secondary)]">
+    <form ref={formRef} action={submit} onSubmit={captureBeforeSubmit} data-tile className="mt-4 p-4 text-sm text-[var(--text-secondary)]">
       <input type="hidden" name="commandRequestId" value={commandRequestId} />
       <label className="grid gap-2">
         <span className="text-[var(--text-secondary)]">{t("requestsPage.review.commentLabel")}</span>

@@ -15,6 +15,8 @@ import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { deleteBackupRecord, openBackupArtifact } from "@/lib/backup/record-actions";
 
 import { ValidationError, BusinessError } from "@/lib/errors";
+import { serverT } from "@/lib/i18n/server-locale";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { auditUserAction } from "@/lib/audit/service";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
@@ -145,7 +147,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ backup: backupRecordDto(backup) }, { status: 201 });
     }
 
-    const { backup, jobId } = await enqueueBackupCreation(parsed.data, session.userId);
+    const tr = await serverT();
+    const title = tr("backupsPage.action.jobTitle", { type: tr(`backupsPage.action.typeLabel.${parsed.data.type}`) });
+    const { backup, jobId } = await enqueueBackupCreation(parsed.data, session.userId, title);
+    publishOperationTasksUpdated({ source: "backup", ownerUserId: session.userId, teamId: null });
+    publishOperationTasksUpdated({ source: "job", ownerUserId: session.userId, teamId: null });
     await auditUserAction(session.userId, "backup.create", {
       backupId: backup.id,
       jobId,

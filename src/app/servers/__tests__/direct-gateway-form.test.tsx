@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const action = vi.hoisted(() => ({ toggleDirectGatewayAction: vi.fn() }));
-vi.mock("../actions", () => action);
+const patch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", async (original) => ({
+	...await original<typeof import("@/lib/http/api-client")>(), api: { patch },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { ServerCardDirectGatewayForm } from "../server-card-actions-direct-gateway";
@@ -12,7 +14,7 @@ import { ServerCardDirectGatewayForm } from "../server-card-actions-direct-gatew
 describe("ServerCardDirectGatewayForm", () => {
 	it("keeps the protocol and the domain when the gateway could not be installed", async () => {
 		// The answer comes after a remote installation; a refusal emptied the domain that had been typed.
-		action.toggleDirectGatewayAction.mockImplementation(async () => ({ error: "域名尚未解析到该服务器" }));
+		patch.mockRejectedValueOnce(new Error("域名尚未解析到该服务器"));
 		renderWithI18n(<ServerCardDirectGatewayForm serverId="srv_1" directGateway={{ enabled: false, publicUrl: null, port: 0 }} />);
 		fireEvent.change(screen.getByLabelText("直连公网协议"), { target: { value: "https" } });
 		fireEvent.change(screen.getByLabelText("HTTPS 公网域名（可选）"), { target: { value: "direct.example.com" } });

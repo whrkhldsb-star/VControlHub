@@ -2,20 +2,25 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ChangePasswordModal, PasswordActionProvider } from "../change-password-modal";
+import { ChangePasswordModal } from "../change-password-modal";
 import { I18nProvider } from "@/lib/i18n/provider";
 
+const { post, refresh } = vi.hoisted(() => ({ post: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/lib/http/api-client", async (original) => ({
+  ...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
+
 function renderModal(locale: "zh" | "en") {
-  const action = vi.fn();
+  post.mockReset();
+  refresh.mockClear();
   const onClose = vi.fn();
   render(
     <I18nProvider initialLocale={locale}>
-      <PasswordActionProvider action={action}>
-        <ChangePasswordModal open onClose={onClose} />
-      </PasswordActionProvider>
+      <ChangePasswordModal open onClose={onClose} />
     </I18nProvider>,
   );
-  return { action, onClose };
+  return { onClose };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -92,10 +97,10 @@ describe("ChangePasswordModal", () => {
     expect(screen.getByRole("button", { name: "Save new password" })).toBeInTheDocument();
   });
 
-  it("submits the three fields to the provided action and closes only after the success flash", async () => {
+  it("submits the three fields to the password route and closes only after the success flash", async () => {
     vi.useFakeTimers();
-    const { action, onClose } = renderModal("en");
-    action.mockResolvedValueOnce({ error: "Try again" }).mockResolvedValueOnce({ success: "Saved" });
+    const { onClose } = renderModal("en");
+    post.mockRejectedValueOnce(new Error("Try again")).mockResolvedValueOnce({ success: "Saved" });
     const submit = async () => {
       const current = screen.getByLabelText("Current password") as HTMLInputElement;
       fireEvent.change(current, { target: { value: "before" } });
@@ -104,13 +109,14 @@ describe("ChangePasswordModal", () => {
       await act(async () => { fireEvent.submit(current.form!); });
     };
     await submit();
-    expect(Object.fromEntries(action.mock.calls[0]![1])).toMatchObject({
+    expect(post).toHaveBeenCalledWith("/api/account/password", {
       currentPassword: "before", newPassword: "after", confirmPassword: "after",
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Try again");
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(onClose).not.toHaveBeenCalled();
     await submit();
+    expect(refresh).toHaveBeenCalledOnce();
     expect(screen.getByRole("status")).toHaveTextContent("Saved");
     await act(async () => { await vi.advanceTimersByTimeAsync(1199); });
     expect(onClose).not.toHaveBeenCalled();

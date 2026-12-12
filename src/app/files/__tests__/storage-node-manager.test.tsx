@@ -3,12 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/app/storage/actions", () => ({
-  createStorageNodeAction: vi.fn(async () => ({})),
-  checkStorageNodeHealthAction: vi.fn(async () => ({})),
-  updateStorageNodeAction: vi.fn(async () => ({})),
-  deleteStorageNodeAction: vi.fn(async () => ({})),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { StorageNodeManager } from "../storage-node-manager";
 

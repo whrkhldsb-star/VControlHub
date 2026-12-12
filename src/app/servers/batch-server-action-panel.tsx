@@ -1,15 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { batchToggleServerAction, type ServerActionState } from "./actions";
+import { useServerForm } from "./use-server-form";
 import { ActionButton } from "@/components/action-button";
 import { ServerTargetPicker, type ServerTarget } from "./server-target-picker";
 import { Notice } from "@/components/ui-primitives";
-
-const initialState: ServerActionState = {};
 
 type BatchServerActionPanelProps = {
   servers: { id: string; name: string; enabled: boolean }[];
@@ -23,7 +21,7 @@ export function BatchServerActionPanel({
   remoteTargets = false,
 }: BatchServerActionPanelProps) {
   const { t } = useI18n();
-  const [state, formAction] = useActionState(batchToggleServerAction, initialState);
+  const [state, formAction] = useServerForm("batch-disable");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [remoteSelection, setRemoteSelection] = useState<ServerTarget[]>([]);
   const [remoteEnabledCount, setRemoteEnabledCount] = useState(0);

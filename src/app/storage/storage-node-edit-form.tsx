@@ -1,21 +1,19 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui-primitives";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { updateStorageNodeAction, type StorageActionState } from "./actions";
+import { useStorageNodeForm } from "./use-storage-node-form";
 import { StorageNodeFields, type StorageNodeFieldValues } from "./storage-node-fields";
-
-const initialState: StorageActionState = {};
 
 type StorageNodeEditValue = StorageNodeFieldValues & { id: string; driver: string };
 
 export function StorageNodeEditForm({ node, servers }: { node: StorageNodeEditValue; servers: Array<{ id: string; name: string; host: string }> }) {
   const { t } = useI18n();
-  const [state, formAction] = useActionState(updateStorageNodeAction, initialState);
+  const [state, formAction] = useStorageNodeForm("update");
   // React clears the fields of a form whose action has answered, a refusal included: the fields kept in state
   // (driver, WebDAV address) stayed and everything else that had been typed was gone.
   const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));

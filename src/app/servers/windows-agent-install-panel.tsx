@@ -1,15 +1,13 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { WINDOWS_AGENT_VERSION, isAgentOutdated } from "@/lib/server/agent-version";
-import {
-  getWindowsAgentInstallCommandAction,
-} from "./actions";
+import { useServerForm } from "./use-server-form";
 
 import { ActionButton } from "@/components/action-button";
 import { Copy } from "@/components/icons";
@@ -36,7 +34,7 @@ export function WindowsAgentInstallPanel({
   canManageServers: boolean;
 }) {
   const { t, locale } = useI18n();
-  const [state, formAction] = useActionState(getWindowsAgentInstallCommandAction, null);
+  const [state, formAction] = useServerForm("install-command");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   // Fetching the command re-issues the token and disconnects a running Agent:
   // an online node asks first instead of dropping on a stray click.

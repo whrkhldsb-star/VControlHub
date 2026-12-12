@@ -1,23 +1,8 @@
 "use client";
 
-/**
- * Batch approval toolbar for the /requests page.
- *
- * Wraps the pending command-request list with checkboxes + an action bar.
- * Strategy: render children inside an unstyled <ul> and inject a per-row
- * checkbox via React.Children.map (children must be <li> with `data-id`).
- *
- * Keeping the wrapper presentation-only lets the existing server-rendered
- * card markup stay unchanged — we only add (a) selection state, (b) a
- * fixed-bottom action bar when ≥1 item is selected, (c) calls to the
- * batchReviewCommandAction server action.
- */
-
 import {
 	createContext,
-	startTransition,
 	type ReactNode,
-	useActionState,
 	useContext,
 	useEffect,
 	useId,
@@ -30,10 +15,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
-import {
-	batchReviewCommandAction,
-	type BatchReviewActionState,
-} from "./actions";
+import { useCommandReview } from "./use-command-review";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -69,8 +51,6 @@ export function BatchSelectCheckbox({ id }: { id: string }) {
 	);
 }
 
-const initialState: BatchReviewActionState = {};
-
 export function BatchReviewToolbar({
 	pendingIds,
 	children,
@@ -100,10 +80,7 @@ export function BatchReviewToolbar({
 		return () => window.clearTimeout(timer);
 	}, [pendingIds]);
 
-	const [state, formAction, isPending] = useActionState(
-		batchReviewCommandAction,
-		initialState,
-	);
+	const { state, submit, isPending } = useCommandReview("batch");
 
 	// After each reviewed batch: on full success clear selection & comment; on partial failure
 	// keep only the failed IDs selected so the reviewer can inspect or retry them without re-selecting.
@@ -128,9 +105,7 @@ export function BatchReviewToolbar({
 		const formData = new FormData(formRef.current);
 		formData.set("decision", decision);
 		setPendingDecision(null);
-		startTransition(() => {
-			formAction(formData);
-		});
+		void submit(formData);
 	};
 
 	// Why the requests that were not reviewed were refused: the action answers per request, and only the
@@ -198,7 +173,7 @@ export function BatchReviewToolbar({
 			{someSelected && (
 				<form
 					ref={formRef}
-					action={formAction}
+					onSubmit={(event) => event.preventDefault()}
 					data-action-bar=""
 					className="sticky bottom-3 z-20 flex-col items-stretch sm:flex-row sm:items-center"
 					aria-label={t("requestsPage.batch.toolbarAria")}

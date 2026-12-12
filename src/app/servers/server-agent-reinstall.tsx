@@ -1,11 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
-
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { AGENT_VERSION, isAgentOutdated } from "@/lib/server/agent-version";
-import { reinstallServerAgentAction } from "./actions";
+import { useServerForm } from "./use-server-form";
 
 /**
  * Repair or upgrade a Linux Agent over SSH. An installed Agent keeps the
@@ -13,7 +11,7 @@ import { reinstallServerAgentAction } from "./actions";
  */
 export function ServerAgentReinstall({ serverId, version }: { serverId: string; version: string | null }) {
 	const { t } = useI18n();
-	const [state, formAction] = useActionState(reinstallServerAgentAction, null);
+	const [state, formAction] = useServerForm("reinstall");
 	const outdated = isAgentOutdated(version);
 
 	return (

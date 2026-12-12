@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
 import { useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
@@ -7,7 +9,25 @@ import { RefreshCw } from "@/components/icons";
 import { Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { reindexFolderAction, type ReindexFolderResult } from "./reindex-folder-action";
+import { api } from "@/lib/http/api-client";
+import { useSessionGate } from "@/lib/auth/session-context";
+import type { RecursiveIndexStopReason } from "@/lib/storage/recursive-index";
+
+export type ReindexFolderResult =
+	| {
+			ok: true;
+			directories: number;
+			created: number;
+			updated: number;
+			deleted: number;
+			/** Part of the tree was not listed: a limit was reached or a folder failed. The index may be incomplete. */
+			partial: boolean;
+			reasons: RecursiveIndexStopReason[];
+			errorCount: number;
+			/** The first failure, for the notice. */
+			firstError?: string;
+		}
+	| { ok: false; error: string };
 
 /**
  * "These results come from the file index, and the index may be partial".
@@ -31,6 +51,8 @@ export function IndexCoverageNotice({
 	className?: string;
 }) {
 	const { t } = useI18n();
+	const { currentTeamId } = useSessionGate();
+	const router = useRouter();
 	const [running, setRunning] = useState(false);
 	const [result, setResult] = useState<ReindexFolderResult | null>(null);
 	const runningRef = useRef(false);
@@ -41,10 +63,11 @@ export function IndexCoverageNotice({
 		setRunning(true);
 		setResult(null);
 		try {
-			const next = await reindexFolderAction({ nodeId, path });
+			const next = await api.post<ReindexFolderResult>("/api/files/reindex", { nodeId, path }, { expectedTeamId: currentTeamId });
 			setResult(next);
 			if (next.ok) onIndexed?.(next);
 		} catch (error) {
+			if (redirectForSession(error, router)) return;
 			setResult({ ok: false, error: error instanceof Error && error.message ? error.message : t("filesPage.indexCoverage.failed") });
 		} finally {
 			runningRef.current = false;

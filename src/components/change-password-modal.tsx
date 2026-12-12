@@ -1,23 +1,39 @@
 "use client";
-import { createContext, useActionState, useContext, useEffect, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, ApiError } from "@/lib/http/api-client";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { ChangePasswordFields, type PasswordChangeState } from "@/components/change-password-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { Dialog } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-type PasswordAction = (previous: PasswordChangeState, data: FormData) => Promise<PasswordChangeState>;
-const PasswordActionContext = createContext<PasswordAction | null>(null);
 const POST_SUCCESS_CLOSE_DELAY_MS = 1200;
 
-export function PasswordActionProvider({ action, children }: { action: PasswordAction; children: ReactNode }) {
-  return <PasswordActionContext.Provider value={action}>{children}</PasswordActionContext.Provider>;
-}
+export function usePasswordChange() {
+  const router = useRouter();
+  const { t } = useI18n();
+  const [state, setState] = useState<PasswordChangeState>({});
 
-function usePasswordAction() {
-  const action = useContext(PasswordActionContext);
-  if (!action) throw new Error("ChangePasswordModal requires PasswordActionProvider");
-  return action;
+  async function submit(data: FormData) {
+    try {
+      const result = await api.post<PasswordChangeState>("/api/account/password", {
+        currentPassword: data.get("currentPassword"),
+        newPassword: data.get("newPassword"),
+        confirmPassword: data.get("confirmPassword"),
+      });
+      startTransition(() => setState(result));
+      if (result.success) router.refresh();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.push("/login?next=%2Faccount%2Fpassword");
+        return;
+      }
+      startTransition(() => setState({ error: getErrorMessage(error, t("accountPasswordPage.action.errorFallback")) }));
+    }
+  }
+  return { state, submit };
 }
 
 export function ChangePasswordModal({
@@ -27,8 +43,7 @@ export function ChangePasswordModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const action = usePasswordAction();
-  const [state, formAction] = useActionState(action, {});
+  const { state, submit } = usePasswordChange();
   const { t } = useI18n();
   const [formKey, setFormKey] = useState(0);
 
@@ -50,7 +65,7 @@ export function ChangePasswordModal({
       description={t("common.changePasswordDescription")}
       closeLabel={t("common.closeChangePasswordModal")}
     >
-      <form key={formKey} action={formAction} className="grid gap-4">
+      <form key={formKey} action={submit} className="grid gap-4">
         <ChangePasswordFields state={state} />
         <div className="flex justify-end gap-2 pt-1">
           <ActionButton type="button" variant="secondary" onClick={onClose}>
@@ -64,4 +79,3 @@ export function ChangePasswordModal({
     </Dialog>
   );
 }
-

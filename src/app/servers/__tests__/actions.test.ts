@@ -1,5 +1,5 @@
+import { serverRequest, routes } from "./server-route-request";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ForbiddenError } from "@/lib/errors";
 
 const {
   createServerProfileMock,
@@ -37,6 +37,12 @@ vi.mock("next/cache", () => ({
   revalidatePath: revalidatePathMock,
 }));
 
+vi.mock("@/lib/auth/require-api-permission", () => ({
+  requireApiPermission: async (permission: string) => {
+    const session = await requirePermissionMock(permission);
+    return session instanceof Response ? session : { session };
+  },
+}));
 vi.mock("@/lib/auth/authorization", () => ({
   requirePermission: requirePermissionMock,
   sessionHasPermission: sessionHasPermissionMock,
@@ -73,7 +79,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-describe("server actions", () => {
+describe("server routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // A customer is active: in the all-customers view a create names its customer in the form (see create-customer-choice-and-batch-limits.test.ts).
@@ -84,18 +90,21 @@ describe("server actions", () => {
     getBlockingServerDeletionImpactMock.mockReturnValue([]);
   });
 
-  it.each(["createServerAction", "updateServerAction", "createSshKeyAction", "toggleServerAction", "reverifyServerHostKeyAction",
-    "toggleDirectGatewayAction", "batchToggleServerAction", "deleteServerAction", "reinstallServerAgentAction", "getWindowsAgentInstallCommandAction"] as const)(
-    "%s returns the localized permission denial inline before doing any work", async name => {
-      requirePermissionMock.mockRejectedValueOnce(new ForbiddenError("缺少权限：server:write"));
-      expect(await (await import("../actions"))[name](null, new FormData())).toEqual({ error: "缺少权限：server:write" });
-      for (const op of [createServerProfileMock, updateServerProfileMock, deleteServerProfileMock, prismaServerFindFirstMock, prismaServerUpdateManyMock, revalidatePathMock]) expect(op).not.toHaveBeenCalled();
-    });
-  it.each([Object.assign(new Error("redirect"), { digest: "NEXT_REDIRECT;replace;/login;307;" }), new Error("database unavailable")])(
-    "preserves redirects and unexpected permission-check failures", async error => {
-      requirePermissionMock.mockRejectedValueOnce(error);
-      await expect((await import("../actions")).createServerAction(null, new FormData())).rejects.toBe(error);
-    });
+  it.each(Object.keys(routes) as (keyof typeof routes)[])("%s checks server:write before doing any work", async operation => {
+    requirePermissionMock.mockResolvedValueOnce(Response.json({ error: "denied" }, { status: 403 }));
+    expect((await serverRequest(operation, new FormData())).status).toBe(403);
+    expect(requirePermissionMock).toHaveBeenCalledWith("server:write");
+    for (const op of [createServerProfileMock, updateServerProfileMock, deleteServerProfileMock, prismaServerFindFirstMock, prismaServerUpdateManyMock, revalidatePathMock]) {
+      expect(op).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not disclose unexpected authentication errors", async () => {
+    requirePermissionMock.mockRejectedValueOnce(new Error("database unavailable"));
+    const result = await serverRequest("create", new FormData());
+    expect(result.status).toBe(500);
+    expect(result.error).not.toContain("database unavailable");
+  });
 
   it("returns a success message with onboarding warnings when direct setup needs retry", async () => {
     createServerProfileMock.mockResolvedValueOnce({
@@ -103,7 +112,6 @@ describe("server actions", () => {
         "目标服务器直连自动配置失败：connect ETIMEDOUT。VPS 节点和存储节点已创建，可稍后在 VPS 管理面板重试启用直连。",
       ],
     });
-    const { createServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("name", "direct-node");
     formData.set("host", "203.0.113.10");
@@ -114,7 +122,7 @@ describe("server actions", () => {
     formData.set("enableDirectGateway", "on");
     formData.set("storagePath", "/data/vch-files");
 
-    const result = await createServerAction(null, formData);
+    const result = await serverRequest("create", formData);
 
     expect(result.error).toBeUndefined();
     expect(result.success).toContain("VPS 节点已纳管");
@@ -133,7 +141,6 @@ describe("server actions", () => {
 
   it("leaves a blank storage path to the server, which picks the login user's folder", async () => {
     createServerProfileMock.mockResolvedValueOnce({ onboardingWarnings: [] });
-    const { createServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("name", "ubuntu-node");
     formData.set("host", "203.0.113.20");
@@ -143,7 +150,7 @@ describe("server actions", () => {
     formData.set("sshKeyId", "key_1");
     formData.set("storagePath", "  ");
 
-    const result = await createServerAction(null, formData);
+    const result = await serverRequest("create", formData);
 
     expect(result.error).toBeUndefined();
     expect(createServerProfileMock).toHaveBeenCalledWith(
@@ -159,7 +166,6 @@ describe("server actions", () => {
       draftReason: "connect ECONNREFUSED 203.0.113.104:22",
       onboardingWarnings: [],
     });
-    const { createServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("name", "pending-node");
     formData.set("host", "203.0.113.104");
@@ -169,7 +175,7 @@ describe("server actions", () => {
     formData.set("password", "secret123");
     formData.set("saveAsDraftOnConnectionFailure", "on");
 
-    const result = await createServerAction(null, formData);
+    const result = await serverRequest("create", formData);
 
     expect(result.error).toBeUndefined();
     expect(result.success).toContain("节点配置已保存为停用状态");
@@ -181,12 +187,11 @@ describe("server actions", () => {
   });
 
   it("rejects batch enable so SSH trust checks cannot be bypassed", async () => {
-    const { batchToggleServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("enabled", "true");
     formData.append("serverIds", "srv_1");
 
-    const result = await batchToggleServerAction(null, formData);
+    const result = await serverRequest("batch-disable", formData);
 
     expect(result.success).toBeUndefined();
     expect(result.error).toContain("必须逐台完成首次启用");
@@ -198,7 +203,6 @@ describe("server actions", () => {
       id: "srv_1",
       name: "hk-node-01",
     });
-    const { updateServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("serverId", "srv_1");
     formData.set("name", "hk-node-01");
@@ -210,7 +214,7 @@ describe("server actions", () => {
     formData.set("description", "updated");
     formData.set("tags", "prod,cy");
 
-    const result = await updateServerAction(null, formData);
+    const result = await serverRequest("update", formData);
 
     expect(result.error).toBeUndefined();
     expect(result.success).toBe("VPS 节点已更新并通过连接校验。");
@@ -232,54 +236,51 @@ describe("server actions", () => {
   it("passes the sync login choice through on create and edit, and leaves it alone when the form has none", async () => {
     createServerProfileMock.mockResolvedValue({ onboardingWarnings: [] });
     updateServerProfileMock.mockResolvedValue({ id: "srv_1" });
-    const { createServerAction, updateServerAction } = await import("../actions");
     const form = (fields: Record<string, string>) => {
       const formData = new FormData();
       for (const [key, value] of Object.entries({ name: "node", host: "203.0.113.30", port: "22", username: "root", connectionType: "SSH_KEY", sshKeyId: "key_1", ...fields })) formData.set(key, value);
       return formData;
     };
 
-    await createServerAction(null, form({ syncTargetAuth: "one-time-key" }));
+    await serverRequest("create", form({ syncTargetAuth: "one-time-key" }));
     expect(createServerProfileMock).toHaveBeenLastCalledWith(expect.objectContaining({ syncTargetAuth: "one-time-key" }), expect.anything());
 
-    await updateServerAction(null, form({ serverId: "srv_1", syncTargetAuth: "credential" }));
+    await serverRequest("update", form({ serverId: "srv_1", syncTargetAuth: "credential" }));
     expect(updateServerProfileMock).toHaveBeenLastCalledWith("srv_1", expect.objectContaining({ syncTargetAuth: "credential" }), expect.anything());
 
     // A missing or unknown value never changes what the server has.
-    await updateServerAction(null, form({ serverId: "srv_1", syncTargetAuth: "always" }));
+    await serverRequest("update", form({ serverId: "srv_1", syncTargetAuth: "always" }));
     expect(updateServerProfileMock.mock.calls.at(-1)![1]).not.toHaveProperty("syncTargetAuth");
-    await createServerAction(null, form({}));
+    await serverRequest("create", form({}));
     expect(createServerProfileMock.mock.calls.at(-1)![0]).not.toHaveProperty("syncTargetAuth");
   });
 
   it("refuses to delete a VPS until the current node name is typed", async () => {
-    const { deleteServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("serverId", "srv_1");
     formData.set("confirmDelete", "true");
     formData.set("confirmName", "wrong-name");
 
-    const result = await deleteServerAction(null, formData);
+    const result = await serverRequest("delete", formData);
 
-    expect(result).toEqual({
-      relatedStorageCount: 0,
+    expect(result).toMatchObject({
+      details: { relatedStorageCount: 0 },
       error: "请输入 VPS 名称“prod”以确认删除。",
     });
     expect(deleteServerProfileMock).not.toHaveBeenCalled();
   });
 
   it("accepts the copied name with consecutive spaces and rejects a different single-space name", async () => {
-    const { deleteServerAction } = await import("../actions");
     prismaServerFindFirstMock.mockResolvedValue({ name: "prod  west" });
     deleteServerProfileMock.mockResolvedValueOnce({ deleted: true });
     const data = new FormData();
     data.set("serverId", "srv_1");
     data.set("confirmDelete", "true");
     data.set("confirmName", "prod west");
-    expect((await deleteServerAction(null, data)).error).toBeTruthy();
+    expect((await serverRequest("delete", data)).error).toBeTruthy();
     expect(deleteServerProfileMock).not.toHaveBeenCalled();
     data.set("confirmName", "prod  west");
-    expect((await deleteServerAction(null, data)).success).toBeTruthy();
+    expect((await serverRequest("delete", data)).success).toBeTruthy();
   });
 
   it("blocks the delete confirmation when managed resources still reference the VPS", async () => {
@@ -292,11 +293,10 @@ describe("server actions", () => {
       ["files", 4],
       ["scheduledTasks", 1],
     ]);
-    const { deleteServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("serverId", "srv_1");
 
-    const result = await deleteServerAction(null, formData);
+    const result = await serverRequest("delete", formData);
 
     // In words: the sentence listed the fields of the count ("files=4, scheduledTasks=1").
     expect(result.error).toBe("该 VPS 仍被业务数据引用，暂不能删除：文件 4 个、定时任务 1 个。请先迁移或移除这些内容。");
@@ -305,13 +305,12 @@ describe("server actions", () => {
 
   it("deletes a VPS only after typed-name confirmation matches the current node", async () => {
     deleteServerProfileMock.mockResolvedValueOnce({ deleted: true });
-    const { deleteServerAction } = await import("../actions");
     const formData = new FormData();
     formData.set("serverId", "srv_1");
     formData.set("confirmDelete", "true");
     formData.set("confirmName", "prod");
 
-    const result = await deleteServerAction(null, formData);
+    const result = await serverRequest("delete", formData);
 
     expect(result.error).toBeUndefined();
     expect(result.success).toBe("节点已删除。");

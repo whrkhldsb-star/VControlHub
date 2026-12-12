@@ -1,14 +1,12 @@
 "use client";
 
-import { startTransition, useActionState, useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { deleteStorageNodeAction, type StorageActionState } from "./actions";
+import { useStorageNodeForm } from "./use-storage-node-form";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Trash2 } from "@/components/icons";
-
-const initialState: StorageActionState = {};
 
 /**
  * Removing a node is an unmount: its index rows go, the files stay on
@@ -30,7 +28,8 @@ export function StorageNodeDeleteButton({
 	const [confirming, setConfirming] = useState(false);
 	// `pending` holds the dialog's buttons while the action runs; the dialog
 	// folds away once the node is gone.
-	const [state, formAction, pending] = useActionState(deleteStorageNodeAction, initialState);
+	const [state, formAction] = useStorageNodeForm("delete");
+	const [pending, startTransition] = useTransition();
 	const cancelRef = useRef<HTMLButtonElement>(null);
 
 	function confirm() {

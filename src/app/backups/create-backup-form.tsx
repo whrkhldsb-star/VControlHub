@@ -1,19 +1,21 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
+import { startTransition, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { createBackupAction, type BackupActionState } from "./actions";
+import { api, ApiError } from "@/lib/http/api-client";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { Notice } from "@/components/ui-primitives";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 
-const initialState: BackupActionState = { success: false };
+type BackupState = { success?: boolean; taskId?: string; error?: string };
 const backupTypeSelectId ="create-backup-type";
 const backupNoteInputId ="create-backup-note";
 
@@ -24,26 +26,30 @@ export function CreateBackupForm({ canReadTasks = true }: {
   const { t } = useI18n();
   const { addToast } = useToast();
   const router = useRouter();
-  const wasPendingRef = useRef(false);
-  const [state, formAction, pending] = useActionState(createBackupAction, initialState);
-  // React clears the fields of a form whose action has answered, a refusal included: the type went back to
-  // "database", and pressing the button again started a backup of another kind than the one chosen.
+  const [state, setState] = useState<BackupState>({});
+  const [pending, setPending] = useState(false);
   const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));
 
-  // Reset/refresh on the pending→settled edge so a second success (state.success stays true) still runs.
-  useEffect(() => {
-    if (wasPendingRef.current && !pending && state.success) {
-      formRef.current?.reset();
-      // "Create and execute" only queues the backup: say so, like retry and drill do, instead of an
-      // emptied form and nothing else.
+  async function submit(data: FormData) {
+    setPending(true);
+    try {
+      const { taskId } = await api.post<{ taskId: string }>("/api/backups", Object.fromEntries(data));
+      startTransition(() => setState({ success: true, taskId }));
       addToast("success", t("backupsPage.create.queuedToast"));
       router.refresh();
+    } catch (error) {
+      if (redirectForSession(error, router, "/backups")) return;
+      const message = error instanceof ApiError && error.status === 403
+        ? t("backupsPage.action.noPermission")
+        : getErrorMessage(error, t("backupsPage.action.enqueueFailed"));
+      startTransition(() => setState({ error: message }));
+    } finally {
+      setPending(false);
     }
-    wasPendingRef.current = pending;
-  }, [addToast, formRef, pending, router, state.success, t]);
+  }
 
   return (
-    <form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} className="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end">
+    <form ref={formRef} action={submit} onSubmit={captureBeforeSubmit} className="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end">
       <div className="grid gap-1.5">
         <label htmlFor={backupTypeSelectId} className="ui-label">{t("common.backupType")}</label>
         <select id={backupTypeSelectId} name="type" defaultValue="DATABASE" className={UI_INPUT}>

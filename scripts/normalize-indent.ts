@@ -107,7 +107,7 @@ export function normalise(text: string, fileName: string): { text: string; chang
   return { text: out.join("\n"), changed, style, width };
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//, ""))) {
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*[/\\]/, ""))) {
   const check = process.argv.includes("--check");
   const files = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
   let total = 0;

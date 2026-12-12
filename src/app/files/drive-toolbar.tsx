@@ -1,5 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
+
 /**
  * Header controls of the drive: breadcrumbs, the search bar, upload / new
  * folder, sort and view switches.
@@ -19,7 +22,8 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { createFolderAction } from "../storage/actions";
+import { useSessionGate } from "@/lib/auth/session-context";
+import { api } from "@/lib/http/api-client";
 import { validateEntryName } from "./file-actions";
 import { getPathGroupNode, splitPath, type FilesApiResponse } from "./files-browser-helpers";
 import type { FileListSortDir, FileListSortKey } from "./file-list-model";
@@ -176,6 +180,8 @@ export function NewFolderDialog({ onClose, nodes, nodeId, currentPath, onCreated
 }) {
 	const { t } = useI18n();
 	const { addToast } = useToast();
+	const { currentTeamId } = useSessionGate();
+	const router = useRouter();
 	const formId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const writable = nodes.filter((node) => isStorageDriverName(node.driver));
@@ -207,20 +213,15 @@ export function NewFolderDialog({ onClose, nodes, nodeId, currentPath, onCreated
 					if (busy || reason || !targetNode) return;
 					setBusy(true);
 					setError("");
-					const formData = new FormData();
-					formData.set("currentPath", nodeId ? currentPath : "");
-					formData.set("storageNodeId", targetNode);
-					formData.set("folderName", name.trim());
 					try {
-						const result = await createFolderAction(null, formData);
-						if (result?.error) {
-							setError(result.error);
-							return;
-						}
+						const result = await api.post<{ success?: string }>("/api/files/folders", {
+							currentPath: nodeId ? currentPath : "", storageNodeId: targetNode, folderName: name.trim(),
+						}, { expectedTeamId: currentTeamId });
 						addToast("success", result?.success ?? t("filesPage.drive.folderCreated", { name: name.trim() }));
 						onClose();
 						onCreated();
 					} catch (cause) {
+						if (redirectForSession(cause, router)) return;
 						setError(thrownActionMessage(cause, t, t("storagePage.action.folderCreateFailed")));
 					} finally {
 						setBusy(false);

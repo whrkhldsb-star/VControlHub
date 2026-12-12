@@ -1,4 +1,6 @@
 "use client";
+
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
 import { deletionGeneration } from "@/lib/files/deletion-generation";
 
 import { useState, useTransition } from "react";
@@ -14,7 +16,9 @@ import { RotateCcw, Trash2, X } from "@/components/icons";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
 import { thrownActionMessage } from "@/lib/http/error-message";
-import { emptyRecycleBinAction, permanentDeleteFileEntryAction, restoreFileEntryAction } from "../storage/actions";
+import { useSessionGate } from "@/lib/auth/session-context";
+import { api } from "@/lib/http/api-client";
+import { mutateRecycledEntry, type EmptyRecycleBinState } from "./recycle-bin-mutations";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { FileTypeIcon } from "./file-entry-icons";
@@ -56,6 +60,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
 }) {
   const { t, locale } = useI18n();
   const router = useRouter();
+  const { currentTeamId } = useSessionGate();
   const { addToast } = useToast();
   const [loading, startTransition] = useTransition();
   const [dismissedEntryIds, setDismissedEntryIds] = useState<Set<string>>(() => new Set());
@@ -117,14 +122,10 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     try {
       // Each round is bounded on the server; the limit only stops a reply that never advances.
       for (let round = 0; round < 10_000; round++) {
-        const formData = new FormData();
-        if (nodeId) formData.set("storageNodeId", nodeId);
-        if (cursor) formData.set("cursor", cursor);
-        const result = await emptyRecycleBinAction(null, formData);
-        if (result.error) {
-          failures.push(result.error);
-          break;
-        }
+        const result: EmptyRecycleBinState = await api.delete<EmptyRecycleBinState>("/api/files/recycle-bin", {
+          expectedTeamId: currentTeamId,
+          body: JSON.stringify({ storageNodeId: nodeId || undefined, cursor: cursor ?? undefined }),
+        });
         deleted += result.deleted;
         failed += result.failed;
         failures.push(...result.failures);
@@ -133,8 +134,11 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
         cursor = result.cursor;
       }
     } catch (error) {
+      if (redirectForSession(error, router)) {
+        setEmptying(null);
+        return;
+      }
       const why = thrownActionMessage(error, t, t("recycleBinSection.emptyBin.failed"));
-      // Nothing to say means the action sent the browser to the sign-in page.
       if (why) failures.push(why);
     }
     setEmptying(null);
@@ -187,14 +191,10 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
       if (entry.deletedAt) formData.set("deletedAt", new Date(entry.deletedAt).toISOString());
       formData.set("deleteBatchId", entry.deleteBatchId ?? "");
       try {
-        const result = action === "restore"
-          ? await restoreFileEntryAction(null, formData)
-          : await permanentDeleteFileEntryAction(null, formData);
-        if (result?.error) failures.push(`${entry.name}: ${result.error}`);
-        else finished.add(entry.id);
+        await mutateRecycledEntry(action === "restore" ? "restore" : "delete", formData, currentTeamId);
+        finished.add(entry.id);
       } catch (error) {
-        const why = thrownActionMessage(error, t, t(action === "restore" ? "storagePage.action.fileRestoreFailed" : "storagePage.action.filePermanentlyDeleteFailed"));
-        // Nothing to say means the action sent the browser to the sign-in page: every later entry would get the same.
+        const why = redirectForSession(error, router) ? "" : thrownActionMessage(error, t, t(action === "restore" ? "storagePage.action.fileRestoreFailed" : "storagePage.action.filePermanentlyDeleteFailed"));
         if (!why) {
           setBulk(null);
           return;

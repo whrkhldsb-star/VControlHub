@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
 import { useId, useState, useTransition } from "react";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
@@ -14,7 +16,8 @@ import {
 } from "@/lib/storage/file-agent-setup";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
-import { pairFileAgentAction } from "./actions-nodes";
+import { useSessionGate } from "@/lib/auth/session-context";
+import { api } from "@/lib/http/api-client";
 
 /**
  * Pair a file Agent and walk through its setup: the shared directory and
@@ -23,6 +26,8 @@ import { pairFileAgentAction } from "./actions-nodes";
  */
 export function FileAgentPairing({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
+  const { currentTeamId } = useSessionGate();
+  const router = useRouter();
   const fieldId = useId();
   const [open, setOpen] = useState(false);
   const [pairing, setPairing] = useState<{ hub: string; token: string } | null>(null);
@@ -134,9 +139,13 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
                 onClick={() =>
                   start(async () => {
                     try {
-                      const token = await pairFileAgentAction(nodeId);
+                      setError("");
+                      const { token } = await api.post<{ token: string }>(
+                        `/api/storage/nodes/${encodeURIComponent(nodeId)}/pair`, {}, { expectedTeamId: currentTeamId },
+                      );
                       setPairing({ hub: window.location.origin, token });
                     } catch (e) {
+                      if (redirectForSession(e, router)) return;
                       setError(thrownActionMessage(e, t, t("storagePage.list.checkFailed")) ?? "");
                     }
                   })

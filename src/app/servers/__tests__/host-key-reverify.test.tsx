@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const actions = vi.hoisted(() => ({ reverifyServerHostKeyAction: vi.fn(), createSshKeyAction: vi.fn() }));
-vi.mock("../actions", () => actions);
+const post = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", async (original) => ({
+	...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
@@ -23,14 +25,14 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("ServerHostKeyReverify", () => {
 	it("probes on the first click and shows the old and the new fingerprint side by side", async () => {
-		actions.reverifyServerHostKeyAction.mockResolvedValue({ hostKeySha256: NEW, previousHostKeySha256: OLD });
+		post.mockResolvedValue({ hostKeySha256: NEW, previousHostKeySha256: OLD });
 		renderWithI18n(<ServerHostKeyReverify serverId="srv_1" />, { locale: "en" });
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Re-verify host fingerprint" })); });
 		await settle();
 
-		const sent = actions.reverifyServerHostKeyAction.mock.calls[0]![1] as FormData;
-		expect(sent.get("serverId")).toBe("srv_1");
-		expect(sent.get("approvedHostKeySha256")).toBeNull();
+		expect(post).toHaveBeenCalledWith("/api/servers/srv_1/host-key", {
+			confirmHostKey: false, approvedHostKeySha256: undefined,
+		}, { expectedTeamId: null });
 
 		expect(await screen.findByText("SSH host fingerprint changed")).toBeInTheDocument();
 		const comparison = screen.getByTestId("host-key-comparison");
@@ -46,7 +48,7 @@ describe("ServerHostKeyReverify", () => {
 	});
 
 	it("sends the presented fingerprint with the ticked confirmation, then refreshes", async () => {
-		actions.reverifyServerHostKeyAction
+		post
 			.mockResolvedValueOnce({ hostKeySha256: NEW, previousHostKeySha256: OLD })
 			.mockResolvedValueOnce({ success: "New host fingerprint trusted; 1 bound storage node updated with it." });
 		renderWithI18n(<ServerHostKeyReverify serverId="srv_1" />, { locale: "en" });
@@ -56,23 +58,23 @@ describe("ServerHostKeyReverify", () => {
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm and trust new fingerprint" })); });
 		await settle();
 
-		const sent = actions.reverifyServerHostKeyAction.mock.calls[1]![1] as FormData;
-		expect(sent.get("approvedHostKeySha256")).toBe(NEW);
-		expect(sent.get("confirmHostKey")).toBe("on");
+		expect(post).toHaveBeenLastCalledWith("/api/servers/srv_1/host-key", {
+			confirmHostKey: true, approvedHostKeySha256: NEW,
+		}, { expectedTeamId: null });
 		expect(await screen.findByText(/New host fingerprint trusted/)).toBeInTheDocument();
 		expect(screen.queryByTestId("host-key-comparison")).not.toBeInTheDocument();
 		expect(refresh).toHaveBeenCalled();
 	});
 
 	it("can be backed out of without trusting anything", async () => {
-		actions.reverifyServerHostKeyAction.mockResolvedValue({ hostKeySha256: NEW, previousHostKeySha256: OLD });
+		post.mockResolvedValue({ hostKeySha256: NEW, previousHostKeySha256: OLD });
 		renderWithI18n(<ServerHostKeyReverify serverId="srv_1" />, { locale: "en" });
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Re-verify host fingerprint" })); });
 		await settle();
 		fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 		expect(screen.queryByTestId("host-key-comparison")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Re-verify host fingerprint" })).toBeInTheDocument();
-		expect(actions.reverifyServerHostKeyAction).toHaveBeenCalledTimes(1);
+		expect(post).toHaveBeenCalledTimes(1);
 	});
 
 	it("shows only the presented fingerprint on first contact", () => {

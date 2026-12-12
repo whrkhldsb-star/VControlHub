@@ -16,17 +16,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock }),
 }));
 
-vi.mock("react", async () => {
-  const actual = await vi.importActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    useActionState: (action: unknown, initialState: unknown) => [
-      actionStateOverrides.shift() ?? initialState,
-      action,
-      false,
-    ],
-  };
-});
+vi.mock("../use-server-form", () => ({
+  useServerForm: () => [actionStateOverrides.shift() ?? {}, vi.fn()],
+}));
 
 vi.mock("@/components/submit-button", () => ({
   SubmitButton: ({

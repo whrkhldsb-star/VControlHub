@@ -1,36 +1,34 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { ChangePasswordForm } from "../change-password-form";
 
-const { mockUseActionState, mockUseSearchParams } = vi.hoisted(() => ({
-  mockUseActionState: vi.fn(),
-  mockUseSearchParams: vi.fn(),
+const { post, mockUseSearchParams, router } = vi.hoisted(() => ({
+  post: vi.fn(), mockUseSearchParams: vi.fn(), router: { push: vi.fn(), refresh: vi.fn() },
 }));
-const routerPushMock = vi.fn();
-
-vi.mock("react", async () => {
-  const actual = await vi.importActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    useActionState: (...args: unknown[]) => mockUseActionState(...args),
-  };
-});
+vi.mock("@/lib/http/api-client", async (original) => ({
+  ...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: routerPushMock }),
+  useRouter: () => router,
   useSearchParams: () => mockUseSearchParams(),
 }));
 
-vi.mock("../actions", () => ({
-  changePasswordAction: vi.fn(),
-}));
+async function submit() {
+  const field = screen.getByLabelText("当前密码") as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "before" } });
+  fireEvent.change(screen.getByLabelText("新密码"), { target: { value: "after" } });
+  fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "after" } });
+  await act(async () => { fireEvent.submit(field.form!); });
+}
 
 beforeEach(() => {
   mockUseSearchParams.mockReturnValue(new URLSearchParams(""));
-  mockUseActionState.mockReturnValue([{}, vi.fn()]);
-  routerPushMock.mockClear();
+  post.mockReset().mockResolvedValue({ success: "密码已更新。" });
+  router.refresh.mockClear();
+  router.push.mockClear();
   vi.useRealTimers();
 });
 
@@ -68,83 +66,87 @@ describe("ChangePasswordForm", () => {
   });
 });
 
-// TR-052: 改密成功后自动跳到落地页 dashboard.
-describe("ChangePasswordForm TR-052 redirect", () => {
+describe("ChangePasswordForm redirect", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
 
   it("改密成功后 1.5s 自动跳到 / (落地页 dashboard)", async () => {
-    mockUseActionState.mockReturnValue([{ success: "密码已更新。" }, vi.fn()]);
     mockUseSearchParams.mockReturnValue(new URLSearchParams(""));
 
     render(<ChangePasswordForm />);
+    await submit();
 
-    expect(routerPushMock).not.toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(router.push).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent("密码已更新。");
     expect(screen.getByRole("status")).toHaveTextContent("1.5s 后自动跳到仪表盘");
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1500);
     });
-    expect(routerPushMock).toHaveBeenCalledWith("/");
+    expect(router.push).toHaveBeenCalledWith("/");
   });
 
   it("改密成功后尊重 ?next= query 跳到指定路径 (1.5s 后)", async () => {
-    mockUseActionState.mockReturnValue([{ success: "密码已更新。" }, vi.fn()]);
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=/servers"));
 
     render(<ChangePasswordForm />);
+    await submit();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1500);
     });
-    expect(routerPushMock).toHaveBeenCalledWith("/servers");
+    expect(router.push).toHaveBeenCalledWith("/servers");
   });
 
   it("names the page it goes back to when another page sent the person here", async () => {
     // The security page links here with ?next=/account/security; the countdown still said "dashboard".
-    mockUseActionState.mockReturnValue([{ success: "密码已更新。" }, vi.fn()]);
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=%2Faccount%2Fsecurity"));
 
     render(<ChangePasswordForm />);
+    await submit();
 
     expect(screen.getByRole("status")).toHaveTextContent("1.5s 后自动跳到账户安全");
     expect(screen.getByRole("button", { name: "立即跳到账户安全" })).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1500);
     });
-    expect(routerPushMock).toHaveBeenCalledWith("/account/security");
+    expect(router.push).toHaveBeenCalledWith("/account/security");
   });
 
-  it("names a page of the navigation it goes on to, and says only that it moves on when the page has no name", () => {
-    mockUseActionState.mockReturnValue([{ success: "密码已更新。" }, vi.fn()]);
+  it("names a page of the navigation it goes on to, and says only that it moves on when the page has no name", async () => {
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=/servers"));
     const view = render(<ChangePasswordForm />);
+    await submit();
     expect(screen.getByRole("button", { name: "立即跳到VPS 管理" })).toBeInTheDocument();
     view.unmount();
 
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=/no-such-page"));
     render(<ChangePasswordForm />);
+    await submit();
     expect(screen.getByRole("status")).toHaveTextContent("1.5s 后自动跳转");
     expect(screen.getByRole("button", { name: "立即跳转" })).toBeInTheDocument();
   });
 
   it("?next= 以 // 开头 (协议相对 URL) 时回退到 /", async () => {
-    mockUseActionState.mockReturnValue([{ success: "密码已更新。" }, vi.fn()]);
     mockUseSearchParams.mockReturnValue(new URLSearchParams("next=//evil.example.com"));
 
     render(<ChangePasswordForm />);
+    await submit();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1500);
     });
-    expect(routerPushMock).toHaveBeenCalledWith("/");
+    expect(router.push).toHaveBeenCalledWith("/");
   });
 
-  it("未成功时 countdown / 跳转按钮都不显示", () => {
-    mockUseActionState.mockReturnValue([{ error: "当前密码错误" }, vi.fn()]);
+  it("未成功时 countdown / 跳转按钮都不显示", async () => {
+    post.mockRejectedValueOnce(new Error("当前密码错误"));
     render(<ChangePasswordForm />);
+    await submit();
+    expect(screen.getByLabelText("当前密码")).toHaveValue("before");
+    expect(router.refresh).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "立即跳到仪表盘" })).not.toBeInTheDocument();
   });

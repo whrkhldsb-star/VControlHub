@@ -2,15 +2,23 @@ import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHookWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import type { QuickServiceJobState } from "@/lib/quick-service/job-status-query";
-import { readJobStates } from "../quick-services-client";
+import { readJobStates } from "../job-states";
 import { useQuickServiceActions } from "../use-quick-service-actions";
 
 const { authorize, findMany, submit, addToast } = vi.hoisted(() => ({
   authorize: vi.fn(), findMany: vi.fn(), submit: vi.fn(), addToast: vi.fn(),
 }));
-vi.mock("@/lib/auth/authorization", () => ({ requirePermission: authorize }));
+vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authorize }));
 vi.mock("@/lib/db", () => ({ prisma: { job: { findMany } } }));
-vi.mock("@/lib/http/api-client", () => ({ api: { patch: submit } }));
+import { POST } from "@/app/api/quick-services/job-states/route";
+vi.mock("@/lib/http/api-client", () => ({ api: {
+  patch: submit,
+  post: async (path: string, body: unknown, { signal }: { signal: AbortSignal }) => {
+    const response = await POST(new Request(`http://local${path}`, { method: "POST", body: JSON.stringify(body), signal }));
+    expect(response.status).toBe(200);
+    return response.json();
+  },
+} }));
 vi.mock("@/components/toast-provider", () => ({
   useToast: () => ({ addToast }),
   ToastProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -31,7 +39,7 @@ describe("queued lifecycle job polling", () => {
   afterEach(() => vi.useRealTimers());
 
   it("follows all 21 jobs through the scoped reader, masks teammates' errors and retires terminal jobs", async () => {
-    authorize.mockResolvedValue({ userId: "viewer", roles: [], currentTeamId: "team" });
+    authorize.mockResolvedValue({ session: { userId: "viewer", roles: [], currentTeamId: "team" } });
     const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
     const rows = new Map(ids.map(id => [id, {
       id, status: "RUNNING", payload: { action: "start", slug: id },

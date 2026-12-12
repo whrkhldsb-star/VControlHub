@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-const actions = vi.hoisted(() => ({ createSshKeyAction: vi.fn() }));
-vi.mock("../actions", () => actions);
+const post = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", async (original) => ({
+  ...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+import { ApiError } from "@/lib/http/api-client";
 import { SshKeyCreateForm } from "../ssh-key-create-form";
 
 describe("SshKeyCreateForm", () => {
@@ -28,7 +32,7 @@ describe("SshKeyCreateForm", () => {
   it("keeps what was typed when the key is refused", async () => {
     // React clears the fields of a form whose action has answered, a refusal included: a name that was taken
     // cost the pasted private key and its passphrase.
-    actions.createSshKeyAction.mockImplementation(async () => ({ error: "SSH 密钥名称已存在" }));
+    post.mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "SSH 密钥名称已存在", details: { scopeConflict: false } }));
     render(<SshKeyCreateForm />);
     const name = screen.getByLabelText("common.name");
     const privateKey = screen.getByLabelText("serversPage.sshKeyCreate.privateKeyLabel");
@@ -48,7 +52,7 @@ describe("SshKeyCreateForm", () => {
   });
 
   it("starts empty again once the key is saved", async () => {
-    actions.createSshKeyAction.mockImplementation(async () => ({ success: "SSH 密钥已保存" }));
+    post.mockImplementation(async () => ({ success: "SSH 密钥已保存" }));
     render(<SshKeyCreateForm />);
     const name = screen.getByLabelText("common.name");
     fireEvent.change(name, { target: { value: "prod" } });

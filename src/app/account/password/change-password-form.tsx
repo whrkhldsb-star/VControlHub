@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ActionButton } from "@/components/action-button";
@@ -11,12 +11,8 @@ import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { safeRelativeRedirectPath } from "@/lib/http/redirect-path";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import {
-	changePasswordAction,
-	type AccountPasswordActionState,
-} from "./actions";
+import { usePasswordChange } from "@/components/change-password-modal";
 
-const initialState: AccountPasswordActionState = {};
 const POST_SUCCESS_REDIRECT_DELAY_MS = 1500;
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -37,7 +33,7 @@ function destinationLabel(path: string, t: Translate): string | null {
 
 export function ChangePasswordForm() {
 	const { t } = useI18n();
-	const [state, formAction] = useActionState(changePasswordAction, initialState);
+	const { state, submit } = usePasswordChange();
 	// A refused change keeps what was typed: React empties the fields after every answer of the action.
 	const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));
 	const router = useRouter();
@@ -67,7 +63,7 @@ export function ChangePasswordForm() {
 
 	return (
 		<div className="grid gap-3">
-		<form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} data-card className="grid gap-4 p-6">
+		<form ref={formRef} action={submit} onSubmit={captureBeforeSubmit} data-card className="grid gap-4 p-6">
 			<div>
 				<h2 className="ui-title-section">{t("common.editPassword")}</h2>
 				<p className="mt-2 text-sm text-[var(--text-secondary)]">

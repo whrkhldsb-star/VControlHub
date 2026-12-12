@@ -1,8 +1,8 @@
+import { serverRequest } from "./server-route-request";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serverProfileTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
 import { updateServerProfile } from "@/lib/server/service";
-import { createServerAction, updateServerAction } from "../actions";
 
 // Exercise the real form, validation, platform selection and write. Separate
 // clients make a write outside the storage transaction observable.
@@ -22,6 +22,12 @@ const { db, tx, audit, revalidatePath, requirePermission } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db }));
+vi.mock("@/lib/auth/require-api-permission", () => ({
+  requireApiPermission: async (permission: string) => {
+    const session = await requirePermission(permission);
+    return session instanceof Response ? session : { session };
+  },
+}));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission, sessionHasPermission: () => false }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit }));
 vi.mock("next/cache", () => ({ revalidatePath }));
@@ -102,7 +108,7 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
       ...profile, ...credentials, ...billing, ...(withSftp && sftp),
       approvedHostKeySha256: "SHA256:fixture",
     });
-    const result = await createServerAction(null, data);
+    const result = await serverRequest("create", data);
     expect(result.error).toBeUndefined();
     expect(result.success).toBeTruthy();
     const transactional = !windows || withSftp;
@@ -123,7 +129,7 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
   });
 
   it("writes normalized billing in the guarded rename and audits the stored columns", async () => {
-    const result = await updateServerAction(null, form({ ...profile, ...billing }));
+    const result = await serverRequest("update", form({ ...profile, ...billing }));
     expect(result.error).toBeUndefined();
     expect(result.success).toBeTruthy();
     expect(writer.update).toHaveBeenCalledExactlyOnceWith({
@@ -142,7 +148,7 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
   });
 
   it("preserves existing billing when the form omits the controls", async () => {
-    expect((await updateServerAction(null, form(profile))).error).toBeUndefined();
+    expect((await serverRequest("update", form(profile))).error).toBeUndefined();
     expect(writer.update).toHaveBeenCalledOnce();
     expectNoBillingWrite(writer.update.mock.calls[0]![0].data);
     const { fields } = audit.mock.calls[0]![2];
@@ -150,7 +156,7 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
   });
 
   it("clears only explicitly emptied fields and reports only those billing changes", async () => {
-    const result = await updateServerAction(null, form({ ...profile, trafficQuotaGb: "", expiresOn: "" }));
+    const result = await serverRequest("update", form({ ...profile, trafficQuotaGb: "", expiresOn: "" }));
     expect(result.error).toBeUndefined();
     const { data } = writer.update.mock.calls[0]![0];
     expect(data).toMatchObject({ name: profile.name, expiresAt: null, trafficQuotaBytes: null });
@@ -165,8 +171,8 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
     { expiresOn: "2026-02-03", trafficQuotaGb: "-7", errorKey: "backend.server.billing.quotaInvalid" },
   ])("rejects $errorKey before creating or updating a row", async ({ expiresOn, trafficQuotaGb, errorKey }) => {
     const data = form({ ...profile, ...credentials, ...billing, expiresOn, trafficQuotaGb });
-    for (const action of [createServerAction, updateServerAction]) {
-      expect(await action(null, data)).toMatchObject({ error: t(errorKey) });
+    for (const operation of ["create", "update"] as const) {
+      expect(await serverRequest(operation, data)).toMatchObject({ error: t(errorKey) });
     }
     expect(db.server.findFirst).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { redirectForSession } from "@/app/account/password/redirect-for-session";
 import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, FolderPlus, Home } from "@/components/icons";
@@ -9,7 +11,7 @@ import { api } from "@/lib/http/api-client";
 import { getErrorMessage, thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { createFolderAction } from "../storage/actions";
+import { useSessionGate } from "@/lib/auth/session-context";
 import type { FilesApiResponse } from "./files-browser-helpers";
 
 type FolderPage = Pick<FilesApiResponse, "folders" | "pagination" | "syncWarning">;
@@ -35,6 +37,8 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 }) {
 	const { t } = useI18n();
 	const createId = useId();
+	const { currentTeamId } = useSessionGate();
+	const router = useRouter();
 	const [creating, setCreating] = useState(false);
 	const [folderName, setFolderName] = useState("");
 	const [createBusy, setCreateBusy] = useState(false);
@@ -81,19 +85,14 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 		if (!name || createBusy) return;
 		setCreateBusy(true);
 		setCreateError("");
-		const formData = new FormData();
-		formData.set("storageNodeId", nodeId);
-		formData.set("currentPath", path);
-		formData.set("folderName", name);
 		try {
-			const result = await createFolderAction(null, formData);
-			if (result?.error) {
-				setCreateError(result.error);
-				return;
-			}
+			await api.post("/api/files/folders", {
+				storageNodeId: nodeId, currentPath: path, folderName: name,
+			}, { expectedTeamId: currentTeamId });
 			// The new folder is where the items are most likely headed.
 			navigate(path ? `${path}/${name}` : name);
 		} catch (cause) {
+			if (redirectForSession(cause, router)) return;
 			setCreateError(thrownActionMessage(cause, t, t("storagePage.action.folderCreateFailed")));
 		} finally {
 			setCreateBusy(false);

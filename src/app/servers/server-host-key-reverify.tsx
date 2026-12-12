@@ -1,16 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { reverifyServerHostKeyAction, type ServerActionState } from "./actions";
-
-const initialState: ServerActionState = {};
+import { useServerForm, type ServerActionState } from "./use-server-form";
 
 /**
  * Saved and presented SSH host fingerprint side by side, so a changed key is
@@ -50,15 +47,11 @@ export function HostKeyComparison({ previous, current }: { previous?: string | n
  */
 export function ServerHostKeyReverify({ serverId }: { serverId: string }) {
 	const { t } = useI18n();
-	const router = useRouter();
-	const [state, action] = useActionState(reverifyServerHostKeyAction, initialState);
+
+	const [state, action] = useServerForm("host-key");
 	// The answer the operator backed out of; a newer answer shows the prompt again.
 	const [dismissed, setDismissed] = useState<ServerActionState | null>(null);
 	const pending = state !== dismissed && state.hostKeySha256 ? state : null;
-
-	useEffect(() => {
-		if (state.success) router.refresh();
-	}, [state, router]);
 
 	return (
 		<form action={action} className="space-y-2" aria-label={t("serversPage.hostKey.reverify")}>

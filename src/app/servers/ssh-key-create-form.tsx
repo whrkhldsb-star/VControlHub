@@ -1,7 +1,7 @@
 "use client";
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
-import { createSshKeyAction, type ServerActionState } from "./actions";
+import { useServerForm } from "./use-server-form";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -10,11 +10,9 @@ import { Notice } from "@/components/ui-primitives";
 import { cn } from "@/lib/ui/cn";
 import { CreateTargetCustomerField, type CreateTargetCustomer } from "./create-target-customer";
 
-const initialState: ServerActionState = {};
-
 export function SshKeyCreateForm({ targetCustomer }: { targetCustomer?: CreateTargetCustomer } = {}) {
   const { t } = useI18n();
-  const [state, formAction] = useActionState(createSshKeyAction, initialState);
+  const [state, formAction] = useServerForm("ssh-key");
   const [hasFile, setHasFile] = useState(false);
   // React clears the fields of a form whose action has answered, a refusal included: a name that was taken
   // cost the pasted key and its passphrase. A chosen file cannot be put back, and has to be picked again.

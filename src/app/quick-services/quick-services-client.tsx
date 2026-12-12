@@ -3,7 +3,7 @@
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { X } from "@/components/icons";
 
-import { useCallback, useState, useMemo, useEffect, useRef } from "react";
+import { useCallback, useState, useMemo, useEffect } from "react";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { buildQuickServiceAccessDescriptor } from "@/lib/quick-service/access-url";
 import { EmptyState, Toolbar } from "@/components/page-shell";
@@ -12,31 +12,18 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 import {
 	useQuickServiceActions,
-	type ConfigPreview,
 	type UseQuickServiceActionsInput,
 } from "./use-quick-service-actions";
-import { getQuickServiceJobStatesAction } from "./actions";
-import {
-	PendingUninstallDialogLazy,
-	ConfigPreviewDialogLazy,
-} from "./quick-services-dialogs-lazy";
+import { useSessionGate } from "@/lib/auth/session-context";
+import { readJobStates } from "./job-states";
+import { useQuickServiceDialogs } from "./use-quick-service-dialogs";
 import { ServiceCard } from "./quick-service-card";
-import { InstallDialog } from "./install-dialog";
 import { SourcesPanel, useSourceDraft } from "./quick-services-sources-panel";
-import { CATEGORY_ORDER, buildCategoryLabels, buildQuickServiceViewModel, getEnvCount, getPrimaryContainerPort, getVolumeMounts, type AppSource, type CatalogItem, type Tab } from "./quick-services-shared";
+import { CATEGORY_ORDER, buildCategoryLabels, buildQuickServiceViewModel, type CatalogItem, type Tab } from "./quick-services-shared";
 import { useQuickServiceCatalog } from "./use-quick-service-catalog";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { IconBadgeCheck, IconBlocks, IconGlobe, IconShield } from "@/components/nav-icons";
-
-export async function readJobStates(jobIds: string[], signal: AbortSignal) {
-	// Server actions take serializable arguments. Keep cancellation on the client.
-	signal.throwIfAborted();
-	const result = await getQuickServiceJobStatesAction(jobIds);
-	signal.throwIfAborted();
-	return "jobs" in result ? result.jobs : result;
-}
 
 /** A failed install a notification pointed at (`?failed=<slug>&task=job:<id>`). */
 export type FailedInstallLink = { slug: string; taskId: string | null };
@@ -48,7 +35,7 @@ export function QuickServicesClient({
 	canReadServers: propsCanReadServers = true,
 	canReadTasks = true,
 	failedInstall = null,
-	jobStateReader = readJobStates,
+	jobStateReader: providedReader,
 }: {
 	requestedServer?: string;
 	canManage: boolean;
@@ -58,7 +45,7 @@ export function QuickServicesClient({
 	canReadTasks?: boolean;
 	/** The failed install the failure notification leads to: its reason is shown at the top of the page. */
 	failedInstall?: FailedInstallLink | null;
-	/** Reads where queued jobs stand; the page's server action unless a test hands in its own. */
+	/** Reads where queued jobs stand; the default reader uses the active customer. */
 	jobStateReader?: UseQuickServiceActionsInput["fetchJobStates"];
 }) {
 	const { t } = useI18n();
@@ -85,15 +72,13 @@ export function QuickServicesClient({
 	const dockerHref = selectedServerId
 		? (canReadServers ? `/docker?server=${encodeURIComponent(selectedServerId)}` : undefined)
 		: "/docker";
-	const [installedOn, setInstalledOn] = useState<string | null>(null);
+	const { currentTeamId } = useSessionGate();
+	const readCurrentJobs = useCallback((ids: string[], signal: AbortSignal) =>
+		readJobStates(ids, signal, currentTeamId), [currentTeamId]);
+	const jobStateReader = providedReader ?? readCurrentJobs;
 	const { state: filters, setField, patch } = useUrlQueryState({ tab: "store", q: "", category: "all" });
 	const tab: Tab = filters.tab === "community" || filters.tab === "installed" || (canManageHubHost && filters.tab === "sources") ? filters.tab : "store";
 	useEffect(() => { if (filters.tab !== tab) setField("tab", tab); }, [filters.tab, tab, setField]);
-	// Install dialog state (the dialog body ships in <InstallDialog />)
-	const [installDialog, setInstallDialog] = useState<CatalogItem | null>(null);
-	const [configPreview, setConfigPreview] = useState<ConfigPreview<CatalogItem> | null>(null);
-	const [pendingUninstall, setPendingUninstall] = useState<{ slug: string; name: string; deleteVolumes: boolean } | null>(null);
-	const [pendingSourceDelete, setPendingSourceDelete] = useState<{ id: string; displayName: string } | null>(null);
 	const search = filters.q;
 	const setSearch = (value: string) => setField("q", value);
 	const categoryFilter = filters.category;
@@ -126,105 +111,16 @@ export function QuickServicesClient({
 		onSuccess: showFailure,
 		onError: () => showFailure(null),
 	});
-	const targetEpoch = useRef(0);
-	useEffect(() => {
-		++targetEpoch.current;
-		setInstalledOn(null);
-		setInstallDialog(null);
-		setConfigPreview(null);
-		setPendingUninstall(null);
-	}, [selectedServerId]);
-	const selectedTargetLabel = selectedServerId
-		? (servers.find((server) => server.id === selectedServerId)?.name ?? t("qsPage.targetNodeRemote"))
-		: t("qsPage.targetHubHost");
+	const {
+		dialogs, installedOn, setInstalledOn, selectedTargetLabel, openInstallDialog,
+		requestUpdate, requestUninstall, requestDeleteSource, manageInstalled,
+	} = useQuickServiceDialogs({ selectedServerId, servers, fetchCatalog, dockerStatus, actions, patch });
 	const selectedServerHost = selectedServerId
 		? (servers.find((server) => server.id === selectedServerId)?.host ?? "")
 		: "";
 	const quickServiceAccessHost = selectedServerHost || quickServicePublicHost;
 	const quickServiceAccessProtocol = selectedServerHost ? "http:" : undefined;
 
-	const openInstallDialog = (item: CatalogItem) => {
-		if (dockerStatus && !dockerStatus.available) {
-			actions.showMessage({
-				type:"err",
-				text: dockerStatus.installHint
-					? t("qsPage.dockerMessage", { message: dockerStatus.message ?? "", hint: dockerStatus.installHint })
-					: (dockerStatus.message ?? t("qsPage.dockerUnavailable")),
-			});
-			return;
-		}
-		setInstallDialog(item);
-	};
-
-	const closeInstallDialog = () => {
-		setInstallDialog(null);
-	};
-
-	const advanceInstall = (port: number) => {
-		if (installDialog) setConfigPreview({ action:"install", item: installDialog, port, targetLabel: selectedTargetLabel });
-	};
-
-	const requestUpdate = (item: CatalogItem) => {
-		setConfigPreview({ action:"update", item, port: item.port ?? item.defaultPort, targetLabel: selectedTargetLabel });
-	};
-
-	const confirmConfigPreview = () => {
-		if (!configPreview) return;
-		if (configPreview.action ==="install") {
-			// Mirror the original doInstall side effects: clear the dialog
-			// and the preview state, then run the network call through
-			// the hook so actionSlug / message state stay coherent.
-			const preview = configPreview;
-			setConfigPreview(null);
-			closeInstallDialog();
-			const epoch = targetEpoch.current;
-			void actions.doInstall(preview).then(async ok => {
-				if (!ok || epoch !== targetEpoch.current) return;
-				if (ok === "reviewChanged") {
-					const refreshed = await fetchCatalog();
-					if (epoch !== targetEpoch.current) return;
-					const item = refreshed?.find(candidate => candidate.slug === preview.item.slug);
-					if (item) setConfigPreview({ ...preview, item, reviewChanged: true });
-					else if (refreshed) actions.showMessage({ type: "err", text: t("qsPage.installConfigMissing") });
-					return;
-				}
-				setInstalledOn(selectedServerId);
-				// The queued install is followed on the Installed tab, where its card waits for the worker.
-				patch({ tab: "installed", category: "all", q: "" });
-			});
-			return;
-		}
-		const target = configPreview.item;
-		setConfigPreview(null);
-		actions.doAction(target.slug, "update", target.name);
-	};
-
-	const requestUninstall = (item: CatalogItem) => {
-		setPendingUninstall({ slug: item.slug, name: item.name, deleteVolumes: false });
-	};
-
-	/** An installed app shown in the recommended rail: open it where it is managed. */
-	const manageInstalled = (item: CatalogItem) => {
-		patch({ tab: "installed", category: "all", q: item.name });
-	};
-
-	const doUninstall = async () => {
-		if (!pendingUninstall) return;
-		const target = pendingUninstall;
-		setPendingUninstall(null);
-		await actions.doUninstall(target);
-	};
-
-	const requestDeleteSource = (source: AppSource) => {
-		setPendingSourceDelete({ id: source.id, displayName: source.displayName });
-	};
-
-	const doDeleteSource = async () => {
-		if (!pendingSourceDelete) return;
-		const id = pendingSourceDelete.id;
-		setPendingSourceDelete(null);
-		await actions.doDeleteSource(id);
-	};
 	// An install still waiting for the worker has no service row yet: it is shown as queued (on the Installed tab,
 	// where the page goes after queueing it) instead of as an app nobody has asked for.
 	const pendingJobs = actions.pendingJobs;
@@ -337,7 +233,6 @@ export function QuickServicesClient({
 					{dockerStatus.installHint ? <p data-code-surface="true" className="ui-mono mt-2 rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]">{dockerStatus.installHint}</p> : null}
 				</Notice>
 			) : null}
-
 
 			<div data-card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 				<div>
@@ -477,8 +372,6 @@ export function QuickServicesClient({
 				</section>
 			)}
 
-
-
 			{/* Sources management tab */}
 			{canManageHubHost && tab === "sources" && (
 				<SourcesPanel
@@ -523,49 +416,7 @@ export function QuickServicesClient({
 				</EmptyState>
 			)}
 
-			{/* Install Dialog (port picker) — extracted to <InstallDialog /> */}
-			<InstallDialog
-				open={installDialog}
-				targetLabel={selectedTargetLabel}
-				serverId={selectedServerId || undefined}
-				onClose={closeInstallDialog}
-				onAdvance={advanceInstall}
-				getEnvCount={getEnvCount}
-				getVolumeMounts={getVolumeMounts}
-				getPrimaryContainerPort={getPrimaryContainerPort}
-			/>
-
-			{/* Install / update config preview — lazy chunk via ConfigPreviewDialogLazy */}
-			<ConfigPreviewDialogLazy
-				configPreview={configPreview}
-				getEnvCount={getEnvCount}
-				getVolumeMounts={getVolumeMounts}
-				getPrimaryContainerPort={getPrimaryContainerPort}
-				onCancel={() => setConfigPreview(null)}
-				onConfirm={confirmConfigPreview}
-			/>
-
-			<PendingUninstallDialogLazy
-				pending={pendingUninstall}
-				supportsDataDeletion={!selectedServerId}
-				onCancel={() => setPendingUninstall(null)}
-				onConfirm={doUninstall}
-				onToggleDeleteVolumes={(next) =>
-					setPendingUninstall((current) => (current ? { ...current, deleteVolumes: next } : current))
-				}
-			/>
-
-			{/* Source-delete confirmation — shared ConfirmDialog (was a hand-rolled clone) */}
-			<ConfirmDialog
-				open={pendingSourceDelete !== null}
-				title={t("qsPage.deleteSourceTitle")}
-				description={pendingSourceDelete ? t("qsPage.deleteSourceBody", { name: pendingSourceDelete.displayName }) : undefined}
-				cancelLabel={t("qsPage.cancel")}
-				confirmLabel={t("qsPage.confirmDelete")}
-				onCancel={() => setPendingSourceDelete(null)}
-				onConfirm={doDeleteSource}
-				ariaLabel={t("qsPage.deleteSourceAria")}
-			/>
+			{dialogs}
 		</div>
 	);
 }

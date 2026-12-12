@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { ServerActionState } from "./actions";
+import type { ServerActionState } from "./use-server-form";
 import { ActionButton } from "@/components/action-button";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";

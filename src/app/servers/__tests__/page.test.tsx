@@ -79,16 +79,6 @@ vi.mock("../actions-form-options", () => ({
   }),
 }));
 
-vi.mock("../actions", () => ({
-  createSshKeyAction: vi.fn(),
-  toggleServerAction: vi.fn(),
-  toggleDirectGatewayAction: vi.fn(),
-  updateServerAction: vi.fn(),
-  reverifyServerHostKeyAction: vi.fn(),
-  batchToggleServerAction: vi.fn(),
-  deleteServerAction: vi.fn(),
-}));
-
 vi.mock("../server-create-form", () => ({
   ServerCreateForm: ({
     sshKeys,

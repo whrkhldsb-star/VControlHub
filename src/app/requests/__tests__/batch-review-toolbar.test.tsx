@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const action = vi.hoisted(() => ({ batchReviewCommandAction: vi.fn() }));
-vi.mock("../actions", () => action);
+const { post, refresh } = vi.hoisted(() => ({ post: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/lib/http/api-client", async (original) => ({
+	...await original<typeof import("@/lib/http/api-client")>(), api: { post },
+}));
 
 import { BatchReviewToolbar, BatchSelectCheckbox } from "../batch-review-toolbar";
 
@@ -29,17 +32,21 @@ async function approveAll(comment: string) {
 
 describe("BatchReviewToolbar", () => {
 	beforeEach(() => {
-		action.batchReviewCommandAction.mockReset();
+		post.mockReset();
 	});
 
 	it("says why the requests that were not reviewed were refused", async () => {
 		// The action answers with a reason for each request; only "1 succeeded, 1 failed" was shown.
-		action.batchReviewCommandAction.mockResolvedValue({
+		post.mockResolvedValue({
 			success: "已批准 1 条，1 条失败",
 			results: { c1: "ok", c2: "该申请已被其他审批人处理" },
 		});
 		renderToolbar();
 		await approveAll("窗口期内");
+		expect(post).toHaveBeenCalledWith("/api/commands/review", expect.objectContaining({
+			commandRequestIds: ["c1", "c2"], decision: "approve",
+		}), { expectedTeamId: null });
+		expect(refresh).toHaveBeenCalled();
 		expect(await screen.findByText("已批准 1 条，1 条失败")).toBeInTheDocument();
 		expect(screen.getByText("该申请已被其他审批人处理")).toBeInTheDocument();
 		// On partial failure, keep only the failed request selected so the reviewer does not lose track of it.
@@ -49,7 +56,7 @@ describe("BatchReviewToolbar", () => {
 
 	it("clears the comment after every reviewed batch, also when two batches end with the same sentence", async () => {
 		// A new object for each call, as an action's answer is: it is read from the response every time.
-		action.batchReviewCommandAction.mockImplementation(async () => ({ success: "已批准 2 条", results: { c1: "ok", c2: "ok" } }));
+		post.mockImplementation(async () => ({ success: "已批准 2 条", results: { c1: "ok", c2: "ok" } }));
 		renderToolbar();
 		await approveAll("第一批");
 		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
