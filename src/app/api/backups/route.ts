@@ -4,20 +4,15 @@ import { z } from "zod";
 
 import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import {
-  createBackupRecord,
-  listBackupRecords,
-  runBackupRecord,
-} from "@/lib/backup/service";
-import { BACKUP_CREATE_JOB_TYPE } from "@/lib/backup/job-worker";
+import { listBackupRecords, runBackupRecord } from "@/lib/backup/service";
+import { enqueueBackupCreation } from "@/lib/backup/manual-jobs";
+import { backupRecordDto } from "@/lib/backup/record-dto";
 import { createBackupSchema } from "@/lib/backup/schema";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createReadStream } from "node:fs";
 import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { deleteBackupRecord, openBackupArtifact } from "@/lib/backup/record-actions";
-import { prisma } from "@/lib/db";
-import { enqueueJob } from "@/lib/job/service";
 
 import { ValidationError, BusinessError } from "@/lib/errors";
 import { auditUserAction } from "@/lib/audit/service";
@@ -147,29 +142,18 @@ export async function POST(request: Request) {
       if ((request.headers.get("accept") || "").includes("text/html")) {
         return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
       }
-      return NextResponse.json({ backup }, { status: 201 });
+      return NextResponse.json({ backup: backupRecordDto(backup) }, { status: 201 });
     }
 
-    const { backup, job } = await prisma.$transaction(async (tx) => {
-      const backup = await createBackupRecord({ type: parsed.data.type, createdBy: session.userId, note: parsed.data.note, teamId: null }, tx);
-      const job = await enqueueJob({
-        type: BACKUP_CREATE_JOB_TYPE,
-        title: `Create ${backup.type} backup`,
-        payload: { backupId: backup.id, teamId: backup.teamId },
-        createdBy: session.userId,
-        teamId: backup.teamId,
-        maxAttempts: 1,
-      }, tx);
-      return { backup, job };
-    });
+    const { backup, jobId } = await enqueueBackupCreation(parsed.data, session.userId);
     await auditUserAction(session.userId, "backup.create", {
       backupId: backup.id,
-      jobId: job.id,
+      jobId,
       async: true,
     }, undefined, null);
     if ((request.headers.get("accept") || "").includes("text/html")) {
       return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
     }
-    return NextResponse.json({ backup, jobId: job.id, taskId: `job:${job.id}` }, { status: 202 });
+    return NextResponse.json({ backup, jobId, taskId: `job:${jobId}` }, { status: 202 });
   });
 }

@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { getAppSlug } from "@/lib/branding";
 import { prisma } from "@/lib/db";
-import { BusinessError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { dateToISO } from "@/lib/system/export-serialization";
+import { dateToISO, stringifyExportJson } from "@/lib/system/export-serialization";
+import { buildZip } from "./zip";
 
 const DANGEROUS_ENV_FLAGS = [
 	"ENABLE_DEMO_FALLBACK",
@@ -13,8 +16,6 @@ const DANGEROUS_ENV_FLAGS = [
 	"COMMAND_DEMO_FALLBACK",
 	"SEED_DEMO_DATA",
 ];
-
-import { getAppSlug } from "@/lib/branding";
 
 const APP_IDENTIFIER = /^[a-z][a-z0-9-]{1,40}$/;
 
@@ -206,5 +207,62 @@ export function buildPortableDeploymentPackage(options: { domain?: string; appNa
 
 export async function createDeploymentExport(input: { userId?: string; domain?: string; appName?: string }) {
 	const pkg = buildPortableDeploymentPackage({ domain: input.domain, appName: input.appName });
-	return prisma.deploymentExport.create({ data: { name: `${pkg.manifest.appName}-portable`, manifest: pkg.manifest, files: pkg.files, createdBy: input.userId ?? null } });
+	const metadata = await prisma.deploymentExport.create({
+		data: { name: `${pkg.manifest.appName}-portable`, manifest: pkg.manifest, files: pkg.files, createdBy: input.userId ?? null },
+		select: { id: true, name: true, kind: true, createdBy: true, createdAt: true },
+	});
+	return { ...metadata, ...pkg };
+}
+
+type ExportFilesRecord = Record<string, string>;
+
+function asStringRecord(value: unknown): ExportFilesRecord {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+	const result: ExportFilesRecord = {};
+	for (const [name, content] of Object.entries(value as Record<string, unknown>)) {
+		if (typeof content === "string") {
+			result[name] = content;
+		} else if (content instanceof Uint8Array) {
+			result[name] = Buffer.from(content).toString("utf-8");
+		} else if (content && typeof content === "object") {
+			// Prisma JSON columns are returned as plain objects; allow nested shapes by
+			// stringifying them so the archive still contains the latest snapshot.
+			try {
+				result[name] = stringifyExportJson(content, 2);
+			} catch {
+				// ignore non-serialisable entries
+			}
+		}
+	}
+	return result;
+}
+
+function exportNameFor(record: { name: string; manifest: unknown }): string {
+	const slug =
+		(record.manifest && typeof record.manifest === "object" && "appName" in record.manifest
+			? String(record.manifest.appName ?? "")
+			: "") || record.name || "deployment-export";
+	return `${slug}-portable.zip`;
+}
+
+export async function getDeploymentExportArchive(id: string, viewer: { userId: string; canManageTeams: boolean }) {
+	const record = await prisma.deploymentExport.findUnique({ where: { id } });
+	// Hide other users' packages, including ownerless exports, from non-managers.
+	const isOwner = record?.createdBy != null && record.createdBy === viewer.userId;
+	if (!record || (!isOwner && !viewer.canManageTeams)) {
+		throw new NotFoundError(apiCopy("apiCopy.deployment.export.package.not.found.0c0028e2"));
+	}
+	const files = asStringRecord(record.files);
+	const entries = Object.entries(files).map(([name, content]) => ({
+		name,
+		content,
+		// deploy.sh is the package's entry point; shipping it non-executable
+		// means the first thing the operator has to do is chmod it.
+		...(name.endsWith(".sh") ? { mode: 0o755 } : {}),
+	}));
+	if (entries.length === 0) {
+		throw new NotFoundError(apiCopy("apiCopy.deployment.export.package.has.no.downloadable.files.e58f041f"));
+	}
+	const zip = buildZip(entries, { mtime: record.createdAt });
+	return { exportId: record.id, fileCount: entries.length, zip, fileName: exportNameFor(record) };
 }

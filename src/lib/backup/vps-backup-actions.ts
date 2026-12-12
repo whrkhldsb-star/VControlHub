@@ -1,0 +1,144 @@
+import type { SessionPayload } from "@/lib/auth/session";
+import { prisma } from "@/lib/db";
+import { AppError, ConflictError, isAppError, NotFoundError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
+import { t, type Locale } from "@/lib/i18n/service-translations";
+import { enqueueJob } from "@/lib/job/service";
+import { invalidCustomBackupPaths } from "./vps-backup-presets";
+import {
+	createVpsBackupSchedule, deleteVpsBackupSchedule, listVpsBackupSchedules, updateVpsBackupSchedule,
+} from "./vps-backup-schedule-service";
+import { createVpsBackupRecord, deleteVpsBackupRecord, VPS_BACKUP_CREATE_JOB_TYPE } from "./vps-backup-service";
+
+type BackupIntent = { backupType: string; paths?: string[]; scheduleId?: string | null };
+
+async function requireBackupServer(serverId: string, locale: Locale, operation: "trigger" | "retry") {
+	const server = await prisma.server.findUnique({
+		where: { id: serverId },
+		select: { id: true, name: true, enabled: true, teamId: true, operatingSystem: true },
+	});
+	if (!server) {
+		throw new NotFoundError(operation === "retry"
+			? t("vpsBackupApi.errorServerNotFound", locale)
+			: apiCopy("apiCopy.server.not.found.d7783f94"));
+	}
+	if (!server.enabled) throw new ValidationError(t("vpsBackupApi.errorServerDisabled", locale));
+	// The presets run POSIX shell commands.
+	if (server.operatingSystem === "WINDOWS") throw new ValidationError(t("backend.server.linuxOnly", locale));
+	return server;
+}
+
+async function enqueueServerBackup(
+	server: Awaited<ReturnType<typeof requireBackupServer>>,
+	intent: BackupIntent,
+	session: SessionPayload,
+	title: string,
+	locale: Locale,
+) {
+	const serverId = server.id;
+	const teamId = session.currentTeamId ?? server.teamId ?? null;
+	const paths = intent.paths?.length ? { paths: intent.paths } : {};
+	try {
+		return await prisma.$transaction(async (tx) => {
+			const created = await createVpsBackupRecord({
+				serverId, backupType: intent.backupType, createdBy: session.userId, ...paths,
+				// Retried scheduled backups still follow their schedule's retention.
+				...(intent.scheduleId && { scheduleId: intent.scheduleId }),
+			}, tx);
+			await enqueueJob({
+				type: VPS_BACKUP_CREATE_JOB_TYPE,
+				title,
+				payload: { recordId: created.id, serverId, teamId, ...paths },
+				createdBy: session.userId, teamId, maxAttempts: 1,
+			}, tx);
+			return created.id;
+		});
+	} catch (cause) {
+		if (cause instanceof AppError) throw cause;
+		throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorTriggerFailed", locale), status: 500, cause });
+	}
+}
+
+export async function triggerVpsBackup(serverId: string, input: { backupType: string; paths?: string[] }, session: SessionPayload) {
+	const locale = await getServerLocale();
+	const server = await requireBackupServer(serverId, locale, "trigger");
+	if (input.backupType === "custom") {
+		if (!input.paths?.length) throw new ValidationError(t("vpsBackupApi.errorCustomPathsRequired", locale));
+		const invalid = invalidCustomBackupPaths(input.paths);
+		if (invalid.length) throw new ValidationError(t("vpsBackupApi.errorCustomPathsInvalid", locale, { paths: invalid.join(", ") }));
+	}
+	return enqueueServerBackup(server, input, session, `VPS backup: ${input.backupType} (${server.name})`, locale);
+}
+
+export async function retryVpsBackup(serverId: string, recordId: string, session: SessionPayload) {
+	const locale = await getServerLocale();
+	const server = await requireBackupServer(serverId, locale, "retry");
+	const original = await prisma.vpsBackupRecord.findFirst({
+		where: { id: recordId, serverId },
+		select: { id: true, status: true, backupType: true, paths: true, scheduleId: true },
+	});
+	if (!original) throw new NotFoundError(t("vpsBackupApi.errorRecordNotFound", locale));
+	if (original.status !== "FAILED") throw new ConflictError(t("vpsBackupApi.errorRetryNotFailed", locale));
+	const title = `VPS backup retry: ${original.backupType} (${server.name})`;
+	const newRecordId = await enqueueServerBackup(server, original, session, title, locale);
+	return { recordId: newRecordId, backupType: original.backupType };
+}
+
+export async function removeServerBackup(serverId: string, recordId: string) {
+	const existing = await prisma.vpsBackupRecord.findFirst({
+		where: { id: recordId, serverId },
+		select: { id: true },
+	});
+	if (!existing) throw new NotFoundError(apiCopy("apiCopy.record.not.found.60de363f"));
+	const locale = await getServerLocale();
+	try {
+		await deleteVpsBackupRecord(recordId);
+	} catch (cause) {
+		if (cause instanceof AppError) throw cause;
+		throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorDeleteRecordFailed", locale), status: 500, cause });
+	}
+}
+
+export async function listServerBackupSchedules(serverId: string) {
+	const server = await prisma.server.findUnique({ where: { id: serverId }, select: { id: true } });
+	if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
+	return listVpsBackupSchedules(serverId);
+}
+
+async function scheduleMutation<T>(message: string, work: () => Promise<T>) {
+	try {
+		return await work();
+	} catch (cause) {
+		if (isAppError(cause)) throw cause;
+		throw new AppError({ code: "INTERNAL_ERROR", message, status: 500, cause });
+	}
+}
+
+export async function addServerBackupSchedule(input: Parameters<typeof createVpsBackupSchedule>[0]) {
+	const server = await prisma.server.findUnique({
+		where: { id: input.serverId },
+		select: { operatingSystem: true },
+	});
+	if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
+	const locale = await getServerLocale();
+	if (server.operatingSystem === "WINDOWS") throw new ValidationError(t("backend.server.linuxOnly", locale));
+	return scheduleMutation(t("vpsBackupApi.errorCreateFailed", locale), () => createVpsBackupSchedule(input));
+}
+
+export async function changeServerBackupSchedule(
+	serverId: string, scheduleId: string, input: Parameters<typeof updateVpsBackupSchedule>[2], actorId: string,
+) {
+	const locale = await getServerLocale();
+	return scheduleMutation(t("vpsBackupApi.errorUpdateFailed", locale), () => updateVpsBackupSchedule(scheduleId, serverId, input, actorId));
+}
+
+export async function removeServerBackupSchedule(serverId: string, scheduleId: string) {
+	const existing = await prisma.vpsBackupSchedule.findFirst({
+		where: { id: scheduleId, serverId },
+		select: { id: true },
+	});
+	if (!existing) throw new NotFoundError(apiCopy("apiCopy.schedule.not.found.54f9551a"));
+	const locale = await getServerLocale();
+	return scheduleMutation(t("vpsBackupApi.errorDeleteFailed", locale), () => deleteVpsBackupSchedule(scheduleId, serverId));
+}

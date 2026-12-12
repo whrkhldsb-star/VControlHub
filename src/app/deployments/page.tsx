@@ -1,13 +1,11 @@
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { firstSearchParams } from "@/lib/http/first-search-param";
-import { deploymentRunTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
 import { PageGuide } from "@/components/page-guide";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import Link from "next/link";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { canRollbackSourceCommand, canSelfApproveDeployments, listDeploymentRuns, listDeploymentTemplatePage } from "@/lib/deployment/service";
+import { canRollbackSourceCommand, canSelfApproveDeployments, getVisibleDeploymentRun, listDeploymentRuns, listDeploymentTemplatePage } from "@/lib/deployment/service";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
@@ -85,28 +83,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 	const rawRequestedId = typeof params?.deploymentId === "string" ? params.deploymentId.trim() : "";
 	const requestedId = rawRequestedId && rawRequestedId.length <= 64 ? rawRequestedId : undefined;
 	const onPage = visibleRuns.find(run => run.id === requestedId);
-	const rawRequested = requestedId && !onPage ? await prisma.deploymentRun.findFirst({
-		where: { id: requestedId, ...deploymentRunTeamWhere(session) }, include: { template: true, snapshot: true, commandRequest: { select: { status: true } } },
-	}) : null;
-	let requested = rawRequested;
-	if (rawRequested) {
-		const rawIds = [...new Set([...rawRequested.serverIds, ...(rawRequested.snapshot?.serverIds ?? [])])];
-		let readable = new Set<string>();
-		if (canReadServers && rawIds.length > 0) {
-			const visible = await prisma.server.findMany({
-				where: { id: { in: rawIds }, teamId: rawRequested.teamId, ...serverTeamWhere(session) },
-				select: { id: true },
-			});
-			readable = new Set(visible.map((s) => s.id));
-		}
-		requested = {
-			...rawRequested,
-			serverIds: rawRequested.serverIds.filter((id) => readable.has(id)),
-			...(rawRequested.snapshot
-				? { snapshot: { ...rawRequested.snapshot, serverIds: rawRequested.snapshot.serverIds.filter((id) => readable.has(id)) } }
-				: {}),
-		};
-	}
+	const requested = requestedId && !onPage ? await getVisibleDeploymentRun(requestedId, session) : null;
 	const hasActiveRuns = visibleRuns.some((run) => ACTIVE_DEPLOYMENT_STATUSES.has(run.status)
 		|| (run.rollbackAttempts ?? []).some((attempt) => ACTIVE_DEPLOYMENT_STATUSES.has(attempt.status)));
 	const latestRun = requestedId ? onPage ?? (requested && { ...requested, showBody: canReadBodies(requested.createdBy) }) : page === 1 ? visibleRuns[0] : undefined;

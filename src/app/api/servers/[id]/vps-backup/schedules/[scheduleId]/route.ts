@@ -1,5 +1,4 @@
 import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
-import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * PATCH  /api/servers/[id]/vps-backup/schedules/[scheduleId] — update schedule
  * DELETE /api/servers/[id]/vps-backup/schedules/[scheduleId] — delete schedule
@@ -10,17 +9,11 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { NotFoundError, AppError, isAppError } from "@/lib/errors";
-import {
-	updateVpsBackupSchedule,
-	deleteVpsBackupSchedule,
-} from "@/lib/backup/vps-backup-schedule-service";
+import { changeServerBackupSchedule, removeServerBackupSchedule } from "@/lib/backup/vps-backup-actions";
 import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { getServerLocale, t } from "@/lib/i18n/translations";
 
 export const dynamic = "force-dynamic";
 
@@ -47,17 +40,7 @@ export async function PATCH(
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			// Service AppErrors (invalid cron → ValidationError) keep their own
-			// 4xx status; anything else is rethrown as a typed error so the
-			// guard serves the localized 500 copy.
-			const locale = await getServerLocale();
-			let updated: Awaited<ReturnType<typeof updateVpsBackupSchedule>>;
-			try {
-				updated = await updateVpsBackupSchedule(scheduleId, serverId, body, session.userId);
-			} catch (error) {
-				if (isAppError(error)) throw error;
-				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorUpdateFailed", locale), status: 500, cause: error });
-			}
+			const updated = await changeServerBackupSchedule(serverId, scheduleId, body, session.userId);
 			await auditUserAction(session.userId, "vps-backup.schedule.update", { serverId, scheduleId }, undefined, session.currentTeamId);
 			return Response.json({ schedule: updated });
 		}),
@@ -76,21 +59,7 @@ export async function DELETE(
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const existing = await prisma.vpsBackupSchedule.findFirst({
-				where: { id: scheduleId, serverId },
-				select: { id: true },
-			});
-			if (!existing) {
-				throw new NotFoundError(apiCopy("apiCopy.schedule.not.found.54f9551a"));
-			}
-
-			const locale = await getServerLocale();
-			try {
-				await deleteVpsBackupSchedule(scheduleId, serverId);
-			} catch (error) {
-				if (isAppError(error)) throw error;
-				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorDeleteFailed", locale), status: 500, cause: error });
-			}
+			await removeServerBackupSchedule(serverId, scheduleId);
 			await auditUserAction(session.userId, "vps-backup.schedule.delete", { serverId, scheduleId }, undefined, session.currentTeamId);
 			return Response.json({ success: true });
 		}),

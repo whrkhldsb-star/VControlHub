@@ -1,5 +1,4 @@
 import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
-import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/servers/[id]/vps-backup/schedules — list VPS backup schedules
  * POST /api/servers/[id]/vps-backup/schedules — create a VPS backup schedule
@@ -10,17 +9,11 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
-import {
-	listVpsBackupSchedules,
-	createVpsBackupSchedule,
-} from "@/lib/backup/vps-backup-schedule-service";
-import { NotFoundError, AppError, isAppError, ValidationError } from "@/lib/errors";
+import { listServerBackupSchedules, addServerBackupSchedule } from "@/lib/backup/vps-backup-actions";
 import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { getServerLocale, t } from "@/lib/i18n/translations";
 
 export const dynamic = "force-dynamic";
 
@@ -45,15 +38,7 @@ export async function GET(
 			const teamAccess = await assertServerTeamAccess(session, serverId, "read");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const server = await prisma.server.findUnique({
-				where: { id: serverId },
-				select: { id: true },
-			});
-			if (!server) {
-				throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
-			}
-
-			const schedules = await listVpsBackupSchedules(serverId);
+			const schedules = await listServerBackupSchedules(serverId);
 			return Response.json({ schedules });
 		},
 	);
@@ -75,34 +60,7 @@ export async function POST(
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const server = await prisma.server.findUnique({
-				where: { id: serverId },
-				select: { id: true, name: true, operatingSystem: true },
-			});
-			if (!server) {
-				throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
-			}
-			// The backup presets are POSIX shell: on Windows every run would fail.
-			if (server.operatingSystem === "WINDOWS") {
-				throw new ValidationError(t("backend.server.linuxOnly", await getServerLocale()));
-			}
-
-			// Service AppErrors (invalid cron / custom paths → ValidationError)
-			// keep their own 4xx status; anything else is rethrown as a typed
-			// error so the guard serves the localized 500 copy.
-			const locale = await getServerLocale();
-			let schedule: Awaited<ReturnType<typeof createVpsBackupSchedule>>;
-			try {
-				schedule = await createVpsBackupSchedule({
-					serverId,
-					...body,
-					createdById: session.userId,
-				});
-			} catch (error) {
-				if (isAppError(error)) throw error;
-				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorCreateFailed", locale), status: 500, cause: error });
-			}
-
+			const schedule = await addServerBackupSchedule({ ...body, serverId, createdById: session.userId });
 			await auditUserAction(
 				session.userId,
 				"vps-backup.schedule.create",

@@ -23,6 +23,7 @@ import { offsiteDestination } from "@/lib/storage/offsite/destination";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
+import { backupRecordDto } from "./record-dto";
 import { loadJobOwnerSession } from "@/lib/api-token/authorization";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
@@ -699,11 +700,8 @@ export async function createVpsBackupRecord(input: {
 }
 
 /** List VpsBackupRecords for a server */
-export async function listVpsBackupRecords(
-  serverId: string,
-  limit = 50,
-): Promise<unknown[]> {
-  return prisma.vpsBackupRecord.findMany({
+export async function listVpsBackupRecords(serverId: string, limit = 50) {
+  const records = await prisma.vpsBackupRecord.findMany({
     where: { serverId },
     orderBy: { createdAt: "desc" },
     take: limit,
@@ -723,6 +721,7 @@ export async function listVpsBackupRecords(
       offsiteUploadedAt: true,
     },
   });
+  return records.map(backupRecordDto);
 }
 
 /** Remove the record once both its local file and its offsite object are gone. */

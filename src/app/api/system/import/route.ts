@@ -9,10 +9,8 @@
 import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import { AuthError, ForbiddenError } from "@/lib/errors";
-import { prisma } from "@/lib/db";
-import { t } from "@/lib/i18n/service-translations";
+import { assertImportOverrideAccess } from "@/lib/system/import-actor";
 import { auditUserAction } from "@/lib/audit/service";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { CONFIG_IMPORT_MAX_BODY_BYTES, exportFileSchema, importOptionsSchema } from "@/lib/system/config-schema";
@@ -71,29 +69,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ preview });
       }
 
-      const incomingOverrides = options.importSettings ? (file.tables.approvalPolicyOverrides ?? []) : [];
-      if (incomingOverrides.length > 0 && !sessionHasPermission(session, "ai:ops:manage")) {
-        const setsAiCeiling = incomingOverrides.some(
-          (row) => row.aiMaxAutomationMode !== null || row.aiFullAutoAllowCritical === false,
-        );
-        if (setsAiCeiling) {
-          throw new ForbiddenError(t("backend.approvalOverride.aiOpsManageRequiredUpdate"));
-        }
-        if (options.overwriteExisting && typeof prisma.approvalPolicyOverride?.findFirst === "function") {
-          const ids = incomingOverrides.map((row) => row.id);
-          const keys = incomingOverrides.map((row) => row.scopeKey);
-          const existingAiRule = await prisma.approvalPolicyOverride.findFirst({
-            where: {
-              OR: [{ id: { in: ids } }, { scopeKey: { in: keys } }],
-              AND: [{ OR: [{ aiMaxAutomationMode: { not: null } }, { aiFullAutoAllowCritical: false }] }],
-            },
-            select: { id: true },
-          });
-          if (existingAiRule) {
-            throw new ForbiddenError(t("backend.approvalOverride.aiOpsManageRequiredUpdate"));
-          }
-        }
-      }
+      await assertImportOverrideAccess(session, file, options);
 
       // 实际导入. The verified session goes in with it: the executor proves the
       // administrator again inside every transaction attempt before any row is

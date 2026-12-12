@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 
 import { buildQuickServiceAccessUrl } from "./access-url";
+import { isSecretEnvKey } from "@/lib/job/terminal-payload";
 import { config } from "@/lib/config/env";
 import type { ServiceTemplate } from "./types";
 import { supportsCredentialReset } from "./credential-reset";
@@ -123,15 +124,7 @@ function secretLabelFromEnvKey(key: string) {
 	return key;
 }
 
-/**
- * Whether an environment variable holds a secret, by its name. Names ending in PASSWORD, TOKEN, SECRET or KEY
- * were the only ones: MYSQL_PASS, ADMIN_PASSWD, DB_PWD or SMTP_CREDENTIALS were kept in job payloads and left
- * out of the install notice. BYPASS (a proxy's exclusions) is not a password.
- */
-export function isSecretEnvKey(key: string): boolean {
-	if (/^(PUID|PGID|UMASK|DB_HOSTNAME|PGSSLMODE|DOCKER_ENABLE_SECURITY)$/i.test(key)) return false;
-	return /(PASSWORD|PASSWD|(?<!BY)PASS|PWD|TOKEN|SECRET|KEY|CREDENTIALS?)$/i.test(key);
-}
+export { isSecretEnvKey };
 
 function collectStaticEnvCredentials(envJson: Record<string, string>, alreadyReportedKeys: Set<string>) {
 	const credentials: QuickServiceCredential[] = [];

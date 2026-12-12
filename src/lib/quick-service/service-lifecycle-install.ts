@@ -10,6 +10,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * isolated and testable.
  */
 import { prisma } from "@/lib/db";
+import { persistedPortOwners } from "./port-inventory";
 import { ConflictError, BusinessError } from "@/lib/errors";
 import { createNotification } from "@/lib/notification/service";
 import { t } from "@/lib/i18n/service-translations";
@@ -179,25 +180,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 	const extraPortsStr = JSON.stringify(template.extraPorts ?? []);
 
 	const { hostPort, svc } = await withPortAllocationLock(portScope, async () => {
-		const existingRows = (await prisma.quickService?.findMany?.({
-			where: { instanceKey, ...(before ? { id: { not: before.id } } : {}) },
-			select: { port: true, extraPortsJson: true },
-		})) ?? [];
-		const persistedPorts = new Set<number>();
-		for (const row of existingRows) {
-			if (typeof row.port === "number" && row.port > 0) persistedPorts.add(row.port);
-			if (typeof row.extraPortsJson === "string" && row.extraPortsJson) {
-				try {
-					const parsed = JSON.parse(row.extraPortsJson);
-					if (Array.isArray(parsed)) {
-						for (const item of parsed) {
-							const hp = Number((item as { host?: unknown })?.host);
-							if (Number.isInteger(hp) && hp > 0) persistedPorts.add(hp);
-						}
-					}
-				} catch { /* ignore malformed historical JSON */ }
-			}
-		}
+		const persistedPorts = await persistedPortOwners(instanceKey, before?.id);
 
 		let chosenPort: number;
 		if (target.kind === "remote") {

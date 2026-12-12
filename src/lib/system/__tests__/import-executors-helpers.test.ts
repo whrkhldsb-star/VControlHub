@@ -22,6 +22,9 @@ describe("parseBigInt", () => {
 
   it("parses a plain byte count, including one beyond Number.MAX_SAFE_INTEGER", () => {
     expect(parseBigInt("0")).toBe(BigInt(0));
+    expect(parseBigInt(0)).toBe(BigInt(0));
+    expect(parseBigInt(Number.MAX_SAFE_INTEGER)).toBe(BigInt(Number.MAX_SAFE_INTEGER));
+    expect(() => parseBigInt(Number.MAX_SAFE_INTEGER + 1)).toThrow(/importInvalidByteCount/);
     expect(parseBigInt("1073741824")).toBe(BigInt("1073741824"));
     expect(parseBigInt("9007199254740993")).toBe(BigInt("9007199254740993"));
   });

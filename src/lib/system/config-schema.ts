@@ -41,8 +41,7 @@ export function isSensitiveSettingKey(key: string): boolean {
   return isSensitiveKey(key) || SENSITIVE_SETTING_PATTERN.test(key);
 }
 
-// ── 各表导出 schema ──────────────────────────────────────
-
+const byteCount = z.union([z.string(), z.int().nonnegative()]).nullable();
 const permissionSchema = z.object({
   id: z.string(),
   key: z.string(),
@@ -147,7 +146,7 @@ const serverExportSchema = z.object({
   costCurrency: z.string().optional(),
   costProvider: z.string().nullable().optional(),
   expiresAt: z.string().nullable().optional(),
-  trafficQuotaBytes: z.string().nullable().optional(),
+  trafficQuotaBytes: byteCount.optional(),
   trafficQuotaMode: z.string().optional(),
   syncTargetAuth: z.enum(["inherit", "credential", "one-time-key"]).optional(),
 });
@@ -223,8 +222,8 @@ const userStorageAccessSchema = z.object({
   canRead: z.boolean(),
   canWrite: z.boolean(),
   canDelete: z.boolean(),
-  quotaBytes: z.string().nullable(),
-  maxFileBytes: z.string().nullable(),
+  quotaBytes: byteCount,
+  maxFileBytes: byteCount,
   createdAt: z.string(),
 });
 

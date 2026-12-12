@@ -15,22 +15,18 @@ import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { commandRiskAckKind } from "@/lib/command/risk-ack";
 import { classifyCommandRiskForTargets } from "@/lib/command/risk-classifier";
 import { auditUserAction } from "@/lib/audit/service";
-import { commandTemplateScopeWhere, seedBuiltinTemplates } from "@/lib/command-template/service";
+import { commandTemplateScopeWhere } from "@/lib/command-template/service";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
-import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { deploymentRunTeamWhere, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 
-// Pure DTO types live in ./dto so client code can reach them
-// without pulling the whole server-only service module. We import them
-// for in-file use AND re-export them so every existing call site
-// 'from "@/lib/deployment/service"' keeps working.
 import { t } from "@/lib/i18n/service-translations";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
+export { getDeploymentTemplate, listDeploymentTemplatePage, listDeploymentTemplates } from "./template-picker";
 export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>;
 
 /**
@@ -41,28 +37,20 @@ export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTea
  * invisible to every tenant instead of being readable (and roll-back-able) by
  * all of them.
  */
-/**
- * Load a deployment run by id under optional team scope.
- * Mutate paths (rollback) use this so cross-team IDs resolve as not-found (no IDOR).
- */
-async function getDeploymentRunForSession(
-  id: string,
-  session: SessionScope,
-  include?: {
-    snapshot?: boolean;
-    template?: boolean;
-  },
-) {
+async function getDeploymentRunForSession(id: string, session: SessionScope) {
   return prisma.deploymentRun.findFirst({
     where: { id, ...deploymentRunTeamWhere(session) },
-    include: {
-      snapshot: include?.snapshot ?? false,
-      template: include?.template ?? false,
-      commandRequest: { select: { status: true } },
-    },
+    include: { snapshot: true, template: true, commandRequest: { select: { status: true } } },
   });
 }
 
+/** A deep-linked run follows the same target visibility policy as the history page. */
+export async function getVisibleDeploymentRun(id: string, session: SessionScope) {
+  const run = await getDeploymentRunForSession(id, session);
+  if (!run) return null;
+  const [visible] = await withVisibleDeploymentTargets([run], session);
+  return visible;
+}
 
 /**
  * Load the targets, refusing any that the caller cannot see.
@@ -279,34 +267,6 @@ function assertTemplateVariables(
   const missing = required.filter((name) => !Object.hasOwn(variables, name) || !variables[name]?.trim());
   if (missing.length > 0)
     throw new ValidationError(apiCopy("apiCopy.deployment.template.variables.not.fully.filled.in.a18cdd6c", { v0: String(missing.join(", ")) }));
-}
-
-const templateOrder = [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }] satisfies Prisma.CommandTemplateOrderByWithRelationInput[];
-const templatePageSize = 200;
-
-export async function listDeploymentTemplates(session: SessionScope) {
-  await seedBuiltinTemplates();
-  const where = commandTemplateScopeWhere(session);
-  return prisma.commandTemplate.findMany({ where, orderBy: templateOrder, take: templatePageSize });
-}
-
-/** The first and subsequent launch-picker pages use the same scope, body policy and localized labels. */
-export async function listDeploymentTemplatePage(session: SessionScope, translate: (key: string) => string, after?: string) {
-  await seedBuiltinTemplates();
-  const where = commandTemplateScopeWhere(session);
-  if (after && !await prisma.commandTemplate.findFirst({ where: { ...where, id: after }, select: { id: true } })) {
-    throw new ValidationError(apiCopy("apiCopy.alertIncident.invalidCursor"));
-  }
-  const rows = await prisma.commandTemplate.findMany({ where, orderBy: templateOrder, take: templatePageSize + 1,
-    ...(after && { cursor: { id: after }, skip: 1 }),
-    select: { id: true, name: true, description: true, isBuiltin: true, createdById: true, command: true, variables: true },
-  });
-  const canRead = sessionHasPermission(session, "command:read");
-  const templates = rows.slice(0, templatePageSize).map(row => {
-    const { id, name, description, variables } = localizeBuiltinTemplate(row, translate);
-    return { id, name, description, variables, command: row.isBuiltin || (canRead && canReadTemplateBody(row, session)) ? row.command : "" };
-  });
-  return { templates, nextCursor: rows.length > templatePageSize ? templates[templatePageSize - 1]!.id : null };
 }
 
 export async function createDeploymentRunFromTemplate(
@@ -945,10 +905,7 @@ export async function createDeploymentRollbackRun(
   input: { sourceRunId: string; requesterId: string; reason?: string; approval?: DeploymentApprovalOptions },
   session: SessionScope,
 ) {
-  const sourceRun = await getDeploymentRunForSession(input.sourceRunId, session, {
-    snapshot: true,
-    template: true,
-  });
+  const sourceRun = await getDeploymentRunForSession(input.sourceRunId, session);
   if (!sourceRun) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
   if (!canRollbackSourceCommand(sourceRun.commandRequest, sourceRun.status)) {
     throw new ValidationError(t("backend.deployment.rollbackRequiresExecutedRun"));

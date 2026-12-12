@@ -17,7 +17,7 @@ import { isSensitiveSettingKey } from "@/lib/system/config-schema";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 
-import { dateToISO, exportSecret, stringifyExportJson } from "./export-serialization";
+import { dateToISO, exportInteger, exportSecret, stringifyExportJson } from "./export-serialization";
 import { redactPlaybookWebhooks } from "./playbook-webhooks";
 import { isGeneratedCustomerRoot } from "./customer-storage-root";
 import type { ExportMode, ExportScope } from "./export-types";
@@ -318,7 +318,7 @@ export async function exportServers(
     costCurrency: r.costCurrency,
     costProvider: r.costProvider,
     expiresAt: dateToISO(r.expiresAt),
-    trafficQuotaBytes: r.trafficQuotaBytes?.toString() ?? null,
+    trafficQuotaBytes: exportInteger(r.trafficQuotaBytes),
     trafficQuotaMode: r.trafficQuotaMode,
     syncTargetAuth: parseServerSyncTargetAuth(r.syncTargetAuth),
   }));
@@ -450,8 +450,8 @@ export async function exportUserStorageAccess(
     canRead: r.canRead,
     canWrite: r.canWrite,
     canDelete: r.canDelete,
-    quotaBytes: r.quotaBytes?.toString() ?? null,
-    maxFileBytes: r.maxFileBytes?.toString() ?? null,
+    quotaBytes: exportInteger(r.quotaBytes),
+    maxFileBytes: exportInteger(r.maxFileBytes),
     createdAt: dateToISO(r.createdAt),
   }));
 }

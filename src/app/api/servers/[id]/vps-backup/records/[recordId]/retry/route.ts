@@ -10,16 +10,9 @@ import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
  */
 
 import { auditUserAction } from "@/lib/audit/service";
-import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { enqueueJob } from "@/lib/job/service";
-import { getServerLocale, t } from "@/lib/i18n/translations";
-import { ConflictError, NotFoundError, ValidationError, AppError } from "@/lib/errors";
-import {
-	createVpsBackupRecord,
-	VPS_BACKUP_CREATE_JOB_TYPE,
-} from "@/lib/backup/vps-backup-service";
+import { retryVpsBackup } from "@/lib/backup/vps-backup-actions";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 
 export const dynamic = "force-dynamic";
@@ -33,81 +26,14 @@ export async function POST(
 		request,
 		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
 		async ({ session }) => withServerLifecycleLock(serverId, async () => {
-			const locale = await getServerLocale();
-
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const server = await prisma.server.findUnique({
-				where: { id: serverId },
-				select: { id: true, name: true, enabled: true, teamId: true, operatingSystem: true },
-			});
-			if (!server) {
-				throw new NotFoundError(t("vpsBackupApi.errorServerNotFound", locale));
-			}
-			if (!server.enabled) {
-				throw new ValidationError(t("vpsBackupApi.errorServerDisabled", locale));
-			}
-			// Backup presets are POSIX shell; reject retries on Windows nodes just like trigger/schedule creation.
-			if (server.operatingSystem === "WINDOWS") {
-				throw new ValidationError(t("backend.server.linuxOnly", locale));
-			}
-
-			const original = await prisma.vpsBackupRecord.findFirst({
-				where: { id: recordId, serverId },
-				select: { id: true, status: true, backupType: true, paths: true, scheduleId: true },
-			});
-			if (!original) {
-				throw new NotFoundError(t("vpsBackupApi.errorRecordNotFound", locale));
-			}
-			// Only FAILED records may be retried. RUNNING/PENDING are in flight;
-			// COMPLETED has nothing to retry (trigger a new backup instead).
-			if (original.status !== "FAILED") {
-				throw new ConflictError(t("vpsBackupApi.errorRetryNotFailed", locale));
-			}
-
-			let newRecordId: string;
-			try {
-				newRecordId = await prisma.$transaction(async (tx) => {
-					const created = await createVpsBackupRecord(
-						{
-							serverId,
-							backupType: original.backupType,
-							createdBy: session.userId,
-							...(original.paths?.length ? { paths: original.paths } : {}),
-							// A retried scheduled run stays that schedule's: its retention
-							// prunes it, not the manual-backup rule.
-							...(original.scheduleId ? { scheduleId: original.scheduleId } : {}),
-						},
-						tx,
-					);
-					await enqueueJob(
-						{
-							type: VPS_BACKUP_CREATE_JOB_TYPE,
-							title: `VPS backup retry: ${original.backupType} (${server.name})`,
-							payload: {
-								recordId: created.id,
-								serverId,
-								teamId: session.currentTeamId ?? server.teamId ?? null,
-								...(original.paths?.length ? { paths: original.paths } : {}),
-							},
-							createdBy: session.userId,
-							teamId: session.currentTeamId ?? server.teamId ?? null,
-							maxAttempts: 1,
-						},
-						tx,
-					);
-					return created.id;
-				});
-			} catch (enqueueErr) {
-				if (enqueueErr instanceof AppError) throw enqueueErr;
-				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorTriggerFailed", locale), status: 500, cause: enqueueErr });
-			}
-
+			const { recordId: newRecordId, backupType } = await retryVpsBackup(serverId, recordId, session);
 			await auditUserAction(
 				session.userId,
 				"vps-backup.record.retry",
-				{ serverId, originalRecordId: recordId, newRecordId, backupType: original.backupType },
+				{ serverId, originalRecordId: recordId, newRecordId, backupType },
 				undefined,
 				session.currentTeamId,
 			);

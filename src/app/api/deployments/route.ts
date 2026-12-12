@@ -1,10 +1,6 @@
 import { containsNul } from "@/lib/text/strip-nul";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { canReadCommandBody } from "@/lib/command/visibility";
-import { commandTemplateScopeWhere } from "@/lib/command-template/service";
-import { canReadTemplateBody } from "@/lib/command-template/visibility";
-import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
-import { prisma } from "@/lib/db";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,6 +8,7 @@ import { z } from "zod";
 import { auditUserAction } from "@/lib/audit/service";
 import {
   createDeploymentRunFromTemplate,
+  getDeploymentTemplate,
   listDeploymentRuns,
   listDeploymentTemplatePage,
   listDeploymentTemplates,
@@ -60,15 +57,9 @@ export async function GET(request: Request) {
       const query = new URL(request.url).searchParams;
       if (query.get("view") === "template") {
         const { id } = parseSearchParams(request, templateLookup);
-        const row = await prisma.commandTemplate.findFirst({
-          where: { id, ...commandTemplateScopeWhere(session) },
-          select: { id: true, name: true, description: true, variables: true, isBuiltin: true, createdById: true, command: true },
-        });
-        if (!row) return NextResponse.json({ template: null });
         const locale = await requestLocale(request);
-        const { name, description, variables } = localizeBuiltinTemplate(row, key => translatePage(key, locale));
-        const showBody = row.isBuiltin || (sessionHasPermission(session, "command:read") && canReadTemplateBody(row, session));
-        return NextResponse.json({ template: { id: row.id, name, description, variables, command: showBody ? row.command : "" } });
+        const template = await getDeploymentTemplate(id, session, key => translatePage(key, locale));
+        return NextResponse.json({ template });
       }
       if (query.get("view") === "templates") {
         const after = query.get("after");

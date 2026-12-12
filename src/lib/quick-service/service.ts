@@ -1,20 +1,49 @@
-/**
- * Barrel module for the quick-service package.
- *
- * Public surface (re-exported from `./service-lifecycle` and
- * `./service-internals`):
- *   - lifecycle verbs: installService / uninstallService / startService /
- *     stopService / updateService / syncServiceStatus / checkPort
- *   - read-only helpers: listQuickServices / listQuickServiceHistory /
- *     getQuickService
- *   - port utilities: isPortAvailable / allocatePort / getUsedPorts
- *   - option types: InstallOptions / UninstallServiceOptions
- *   - re-exported ServiceTemplate type (kept here for back-compat with
- *     code that still imports it from `./service`)
- *
- * The split into `service-internals` (helpers / port allocation / safety
- * validators) and `service-lifecycle` (public verbs) keeps each file
- * under 500 lines and makes the helpers unit-testable in isolation.
- */
-export * from "./service-internals";
-export * from "./service-lifecycle";
+export {
+  __internals,
+  allocatePort,
+  assertExclusiveHostVolumes,
+  assertImage,
+  assertServiceNotBusy,
+  assertTcpPort,
+  assertTemplatePortsAvailable,
+  captureQuickServiceSnapshot,
+  findPortLine,
+  getRemovableHostVolumes,
+  getUsedPorts,
+  isPortAvailable,
+  parseCommandArgs,
+  parseListeningPorts,
+  planHubHostVolumeDeletion,
+  readListeningSockets,
+  readQuickServiceSnapshot,
+  redactSnapshotForAudit,
+  releasePortReservation,
+  releasePortReservations,
+  removeExclusiveHostVolumes,
+  reservePort,
+  resetQuickServiceProcessStateForTests,
+  safeContainerName,
+  templateReservedPorts,
+  validateTemplate,
+  withPortAllocationLock,
+  withServiceOperationLock,
+  writeQuickServiceAudit,
+  type HostVolumeDeletionPlan,
+  type QuickServiceDiff,
+  type QuickServiceSnapshot,
+} from "./service-internals";
+export {
+  checkPort,
+  installService,
+  listQuickServiceHistory,
+  listQuickServices,
+  resetServiceCredentials,
+  startService,
+  stopService,
+  syncServiceStatus,
+  templateFromStoredService,
+  uninstallService,
+  updateService,
+  type UninstallServiceOptions,
+  type UninstallServiceResult,
+} from "./service-lifecycle";

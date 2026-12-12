@@ -20,6 +20,7 @@ import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { canCreatePlatformBackup } from "./service-crud";
+import { backupRecordDto } from "./record-dto";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
 /** The offsite prune is platform-wide; keep it to one run per day across retention tasks. */
@@ -198,7 +199,7 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
     return { terminalError: message.slice(0, 2000) };
   }
   return {
-    result: { backupId: backup.id, status: backup.status, filePath: backup.filePath, fileSize: backup.fileSize ?? null },
+    result: backupRecordDto({ backupId: backup.id, status: backup.status, filePath: backup.filePath, fileSize: backup.fileSize ?? null }),
     async afterComplete() {
       // A schedule resolves its policy at cleanup time. Older manual jobs carry days.
       if (!payload.scheduleId && !payload.retentionDays) return;

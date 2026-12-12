@@ -1,5 +1,4 @@
 import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
-import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/servers/[id]/vps-backup/records — list VPS backup records
  * POST /api/servers/[id]/vps-backup/records — trigger a manual backup
@@ -11,18 +10,10 @@ import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
-import { enqueueJob } from "@/lib/job/service";
-import { getServerLocale, t } from "@/lib/i18n/translations";
-import { NotFoundError, ValidationError, AppError } from "@/lib/errors";
-import { invalidCustomBackupPaths } from "@/lib/backup/vps-backup-presets";
-import {
-	listVpsBackupRecords,
-	createVpsBackupRecord,
-	VPS_BACKUP_CREATE_JOB_TYPE,
-} from "@/lib/backup/vps-backup-service";
+import { triggerVpsBackup } from "@/lib/backup/vps-backup-actions";
+import { listVpsBackupRecords } from "@/lib/backup/vps-backup-service";
 import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
@@ -54,7 +45,7 @@ export async function GET(
 			// Why a run failed is often a sentence the worker stored; it is said in the reader's language.
 			return Response.json({
 				canDownload,
-				records: (records as Array<{ errorMessage?: string | null }>).map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
+				records: records.map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
 			});
 		},
 	);
@@ -69,69 +60,10 @@ export async function POST(
 		request,
 		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: triggerSchema },
 		async ({ session, body }) => withServerLifecycleLock(serverId, async () => {
-			const locale = await getServerLocale();
-
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const server = await prisma.server.findUnique({
-				where: { id: serverId },
-				select: { id: true, name: true, enabled: true, teamId: true, operatingSystem: true },
-			});
-			if (!server) {
-				throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
-			}
-			if (!server.enabled) {
-				throw new ValidationError(t("vpsBackupApi.errorServerDisabled", locale));
-			}
-			// The backup presets are POSIX shell: on Windows the run would fail.
-			if (server.operatingSystem === "WINDOWS") {
-				throw new ValidationError(t("backend.server.linuxOnly", locale));
-			}
-
-			if (body.backupType === "custom" && (!body.paths || body.paths.length === 0)) {
-				throw new ValidationError(t("vpsBackupApi.errorCustomPathsRequired", locale));
-			}
-			const invalidPaths = body.backupType === "custom" ? invalidCustomBackupPaths(body.paths ?? []) : [];
-			if (invalidPaths.length > 0) {
-				throw new ValidationError(t("vpsBackupApi.errorCustomPathsInvalid", locale, { paths: invalidPaths.join(", ") }));
-			}
-
-			let recordId: string;
-			try {
-				recordId = await prisma.$transaction(async (tx) => {
-					const created = await createVpsBackupRecord(
-						{
-							serverId,
-							backupType: body.backupType,
-							createdBy: session.userId,
-							...(body.paths?.length ? { paths: body.paths } : {}),
-						},
-						tx,
-					);
-					await enqueueJob(
-						{
-							type: VPS_BACKUP_CREATE_JOB_TYPE,
-							title: `VPS backup: ${body.backupType} (${server.name})`,
-							payload: {
-								recordId: created.id,
-								serverId,
-								teamId: session.currentTeamId ?? server.teamId ?? null,
-								...(body.paths?.length ? { paths: body.paths } : {}),
-							},
-							createdBy: session.userId,
-							teamId: session.currentTeamId ?? server.teamId ?? null,
-							maxAttempts: 1,
-						},
-						tx,
-					);
-					return created.id;
-				});
-			} catch (enqueueErr) {
-				if (enqueueErr instanceof AppError) throw enqueueErr;
-				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorTriggerFailed", locale), status: 500, cause: enqueueErr });
-			}
-
+			const recordId = await triggerVpsBackup(serverId, body, session);
 			await auditUserAction(
 				session.userId,
 				"vps-backup.record.trigger",

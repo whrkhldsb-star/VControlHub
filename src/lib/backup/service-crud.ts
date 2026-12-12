@@ -9,6 +9,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 import { Prisma } from "@prisma/client";
 import { getBackupPolicySummary } from "./policy-summary";
+import { backupRecordDto } from "./record-dto";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
 import { activeCustomerTeamWhere, isGlobalTeamManager } from "@/lib/auth/team-scope";
@@ -103,7 +104,7 @@ export async function listBackupRecords(session?: Pick<SessionPayload, "userId" 
 		include: { creator: { select: { username: true, displayName: true } } },
 	});
 	const [records, policySummary] = await Promise.all([rows, getBackupPolicySummary(session)]);
-	return Object.assign(records, { policySummary });
+	return Object.assign(records.map(backupRecordDto), { policySummary });
 }
 
 export async function getBackupRecord(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, client: Pick<typeof prisma, "backupRecord"> = prisma) {
@@ -179,7 +180,7 @@ export async function voidBackupRecord(input: { id: string; reason: string; sess
 		teamId: updated.teamId ?? null,
 		ownerUserId: updated.createdBy ?? null,
 	});
-	return updated;
+	return backupRecordDto(updated);
 }
 
 export async function prepareBackupRecordRetry(input: { id: string; session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> }, client: Pick<typeof prisma, "backupRecord"> = prisma) {

@@ -1,27 +1,12 @@
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { BusinessError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { isUniqueViolation, prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { type NormalizedApp } from "@/lib/quick-service/adapters";
-import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
-import {
-  getRemoteApps,
-  syncAllSources,
-  syncSource,
-} from "@/lib/quick-service/app-source-sync";
-import { listQuickServices } from "@/lib/quick-service/service";
-import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
-
-import { ConflictError, NotFoundError } from "@/lib/errors";
+import { createAppSource, deleteAppSource, listAppSources, setAppSourceEnabled, syncAppSources } from "@/lib/quick-service/app-sources";
 import { auditUserAction } from "@/lib/audit/service";
-import { t as serviceT } from "@/lib/i18n/service-translations";
 export const dynamic = "force-dynamic";
 
 /* ── GET /api/app-sources — list sources + remote apps ────────── */
@@ -42,71 +27,7 @@ export async function GET(request: Request) {
         }),
       );
 
-      const sources = await prisma.appSource.findMany({
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-        ...(cursor && { cursor: { id: cursor }, skip: 1 }),
-        take: 51,
-      });
-
-      const nextCursor = sources.length > 50 ? sources[49]!.id : null;
-      sources.splice(50);
-      let remoteApps: NormalizedApp[] = [];
-      if (includeApps) {
-        remoteApps = await getRemoteApps();
-      }
-
-      const installed = await listQuickServices();
-      const installedMap = new Map(
-        installed.map((service) => [service.slug, service]),
-      );
-
-      const localCatalog = SERVICE_CATALOG.map((template) => ({
-        slug: template.slug,
-        name: template.name,
-        category: template.category,
-        icon: template.icon,
-        description: template.description,
-        image: template.image,
-        defaultPort: template.defaultPort,
-        internalPort: template.internalPort ?? null,
-        path: template.path,
-        status: installedMap.has(template.slug)
-          ? installedMap.get(template.slug)!.status
-          : "available",
-        id: installedMap.get(template.slug)?.id ?? null,
-        containerId: installedMap.get(template.slug)?.containerId ?? null,
-        port: installedMap.get(template.slug)?.port ?? null,
-        error: installedMap.get(template.slug)?.error ?? null,
-        source: "local" as const,
-      }));
-
-      const remoteCatalog = remoteApps.map((app) => ({
-        slug: app.slug,
-        name: app.name,
-        category: app.category,
-        icon: app.icon,
-        description: app.description,
-        image: app.image,
-        defaultPort: app.defaultPort,
-        internalPort: app.internalPort ?? null,
-        path: app.path,
-        status: installedMap.has(app.slug)
-          ? installedMap.get(app.slug)!.status
-          : "available",
-        id: installedMap.get(app.slug)?.id ?? null,
-        containerId: installedMap.get(app.slug)?.containerId ?? null,
-        port: installedMap.get(app.slug)?.port ?? null,
-        error: installedMap.get(app.slug)?.error ?? null,
-        source: app.sourceName as string,
-        stars: app.stars,
-        monthlyPulls: app.monthlyPulls,
-      }));
-
-      return NextResponse.json({
-        sources, nextCursor,
-        localCatalog,
-        remoteCatalog,
-      });
+      return NextResponse.json(await listAppSources(includeApps, cursor));
     },
   );
 }
@@ -137,17 +58,7 @@ export async function POST(request: Request) {
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
     },
     async ({ body, session }) => {
-      const url = normalizePublicHttpUrl(body.url);
-      let source;
-      try {
-        source = await prisma.appSource.create({
-          data: { name: body.name, displayName: body.displayName, url, type: body.type },
-        });
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new ConflictError(apiCopy("apiCopy.source.name.already.exists.69c17e32"));
-        throw error;
-      }
-
+      const source = await createAppSource(body);
       await auditUserAction(session.userId, "app-source.create", { sourceId: source.id }, undefined, null);
       return NextResponse.json({ source }, { status: 201 });
     },
@@ -179,39 +90,8 @@ export async function PATCH(request: Request) {
       bodySchema: updateSchema,
     },
     async ({ session, body }) => {
-      if (body.action === "sync") {
-        if (body.sourceId) {
-          const result = await syncSource(body.sourceId);
-          await auditUserAction(session.userId, "app-source.sync", {
-            sourceId: body.sourceId,
-            mode: "single",
-          }, undefined, null);
-          return NextResponse.json({ result });
-        }
-        // Two overlapping syncs upserted the same rows against each other.
-        const release = await tryAcquireAdvisoryLock("app-source-sync", "all");
-        if (!release) throw new BusinessError(t("backend.appSource.syncInProgress"), undefined, 409);
-        try {
-          const results = await syncAllSources();
-          await auditUserAction(session.userId, "app-source.sync", {
-            mode: "all",
-            resultCount: Array.isArray(results) ? results.length : null,
-          }, undefined, null);
-          return NextResponse.json({ results });
-        } finally {
-          await release();
-        }
-      }
-
-      // A nonexistent sourceId yields Prisma P2025 on a bare `update`, which the
-      // guard maps to a generic 500. Use updateMany + count so the caller gets 404.
-      const toggled = await prisma.appSource.updateMany({
-        where: { id: body.sourceId },
-        data: { enabled: body.enabled },
-      });
-      if (toggled.count === 0) {
-        throw new NotFoundError(serviceT("backend.app-source.sourceNotFound"));
-      }
+      if (body.action === "sync") return NextResponse.json(await syncAppSources(session.userId, body.sourceId));
+      await setAppSourceEnabled(body.sourceId, body.enabled);
       await auditUserAction(session.userId, "app-source.toggle", {
         sourceId: body.sourceId,
         enabled: body.enabled,
@@ -245,11 +125,7 @@ export async function DELETE(request: Request) {
         }),
       );
       const sourceId = (parsed.id ?? parsed.sourceId)!.trim();
-      // deleteMany + count so an unknown id is a 404 rather than a Prisma P2025 500.
-      const deleted = await prisma.appSource.deleteMany({ where: { id: sourceId } });
-      if (deleted.count === 0) {
-        throw new NotFoundError(serviceT("backend.app-source.sourceNotFound"));
-      }
+      await deleteAppSource(sourceId);
       await auditUserAction(session.userId, "app-source.delete", { sourceId }, undefined, null);
       return NextResponse.json({ ok: true });
     },

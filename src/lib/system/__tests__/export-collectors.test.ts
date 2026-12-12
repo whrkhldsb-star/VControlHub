@@ -1,6 +1,7 @@
 /** @vitest-environment node */
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { exportFileSchema } from "../config-schema";
 
 /**
  * Collector-level behaviour the service-level export test cannot see: the
@@ -38,6 +39,7 @@ for (const name of models) {
 
 const {
   exportPermissions,
+  exportServers,
   exportUserStorageAccess,
   exportUserRoles,
   exportSnippets,
@@ -159,6 +161,23 @@ it("exports only same-customer file-share bindings and resets their live health"
   expect((await exportStorageNodes("full", "global", null))[0]?.webdavConfigEncrypted).toBe("encrypted");
 });
 
+it("round-trips safe, large, and unset traffic quotas through the import schema", async () => {
+  const server = {
+    name: "server", host: "example.test", port: 22, username: "root", sshKeyId: null, description: null,
+    tags: [], enabled: true, connectionType: "SSH_KEY", publicUrl: null, fileProxyPort: 0, osDialect: null,
+    osInfo: null, createdAt: new Date(),
+  };
+  model("server").findMany.mockResolvedValueOnce([
+    { ...server, id: "a", trafficQuotaBytes: BigInt(Number.MAX_SAFE_INTEGER) },
+    { ...server, id: "b", trafficQuotaBytes: BigInt("9007199254740993") },
+    { ...server, id: "c", trafficQuotaBytes: null },
+  ]);
+  const rows = await exportServers("standard", "global", null);
+  const schema = exportFileSchema.shape.tables.shape.servers;
+  expect(schema.parse(rows).map(row => row.trafficQuotaBytes)).toEqual([Number.MAX_SAFE_INTEGER, "9007199254740993", null]);
+  expect(schema.safeParse([{ ...rows[0], trafficQuotaBytes: Number.MAX_SAFE_INTEGER + 1 }]).success).toBe(false);
+});
+
 describe("exportUserStorageAccess tenant scoping", () => {
   it("filters a team export by member as well as by node", async () => {
     // Node-only filtering would export other teams' users' grants: a team's
@@ -186,7 +205,7 @@ describe("exportUserStorageAccess tenant scoping", () => {
     );
   });
 
-  it("serializes quotas as decimal strings so JSON keeps the exact value", async () => {
+  it("exports safe byte counts as numbers and preserves larger quotas as decimal strings", async () => {
     model("userStorageAccess").findMany.mockResolvedValueOnce([
       {
         id: "a1",
@@ -197,15 +216,18 @@ describe("exportUserStorageAccess tenant scoping", () => {
         canWrite: true,
         canDelete: false,
         quotaBytes: BigInt("10737418240"),
-        maxFileBytes: null,
+        maxFileBytes: BigInt("9007199254740993"),
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ]);
 
     const rows = await exportUserStorageAccess("global", [], []);
 
-    expect(rows[0]?.quotaBytes).toBe("10737418240");
-    expect(rows[0]?.maxFileBytes).toBeNull();
+    expect(rows[0]?.quotaBytes).toBe(10737418240);
+    expect(rows[0]?.maxFileBytes).toBe("9007199254740993");
+    const schema = exportFileSchema.shape.tables.shape.userStorageAccess;
+    expect(schema.safeParse(rows).success).toBe(true);
+    expect(schema.safeParse([{ ...rows[0], quotaBytes: "10737418240" }]).success).toBe(true);
     expect(rows[0]?.createdAt).toBe("2026-01-01T00:00:00.000Z");
   });
 });

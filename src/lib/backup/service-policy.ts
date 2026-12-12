@@ -11,6 +11,7 @@ import type {
 	BackupRecordForSummary,
 } from "./service-types";
 import { isBackupType } from "./service-types";
+import { exportInteger } from "@/lib/system/export-serialization";
 
 type BackupFailureCategory = BackupFailureSummaryItem["category"];
 
@@ -27,11 +28,10 @@ export const FAILURE_CATEGORIES: ReadonlyArray<[BackupFailureCategory, RegExp]> 
 	["script", /exit code|command failed|backup\.sh|restore-db\.sh|脚本|execution failed/],
 ];
 
-function parseBackupSizeBytes(value: string | number | bigint | null | undefined) {
-	if (value == null) return 0;
-	const numeric = typeof value === "bigint" ? Number(value) : typeof value === "number" ? value : Number(value);
-	if (!Number.isFinite(numeric) || numeric < 0) return 0;
-	return numeric;
+function parseBackupSizeBytes(value: BackupRecordForSummary["fileSize"]) {
+	// Match the database summary's treatment of missing and malformed legacy sizes.
+	if (value == null || !/^\d+$/.test(String(value).trim())) return BigInt(0);
+	return BigInt(value);
 }
 
 function classifyBackupFailure(message: string | null | undefined): BackupFailureCategory {
@@ -72,8 +72,8 @@ function summarizeBackupFailures(records: BackupRecordForSummary[]): BackupFailu
 /** "—" while a backup has no recorded size yet (still running or failed early). */
 export function formatBackupSize(value: string | number | bigint | null | undefined) {
 	if (value == null) return "—";
-	const size = parseBackupSizeBytes(value);
-	if (size <= 0) return "0 B";
+	const size = Number(value);
+	if (!Number.isFinite(size) || size <= 0) return "0 B";
 	if (size < 1024) return `${size} B`;
 	if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
 	if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
@@ -174,7 +174,7 @@ export function summarizeBackupPolicy(records: BackupRecordForSummary[] & { poli
 	let completedRecords = 0;
 	let failedRecords = 0;
 	let runningRecords = 0;
-	let totalCompletedSizeBytes = 0;
+	let totalCompletedSizeBytes = BigInt(0);
 	let latestCompletedAt: Date | null = null;
 	let oldestCompletedAt: Date | null = null;
 	let recordsOlderThan30Days = 0;
@@ -189,11 +189,12 @@ export function summarizeBackupPolicy(records: BackupRecordForSummary[] & { poli
 		const sizeBytes = parseBackupSizeBytes(record.fileSize);
 		totalCompletedSizeBytes += sizeBytes;
 		if (isBackupType(record.type)) {
-			byType[record.type].count += 1;
-			byType[record.type].sizeBytes += sizeBytes;
+			const group = byType[record.type];
+			group.count += 1;
+			group.sizeBytes = exportInteger(BigInt(group.sizeBytes) + sizeBytes);
 		}
-		if (!largestCompleted || sizeBytes > largestCompleted.sizeBytes) {
-			largestCompleted = { type: record.type, filePath: record.filePath ?? null, sizeBytes };
+		if (!largestCompleted || sizeBytes > BigInt(largestCompleted.sizeBytes)) {
+			largestCompleted = { type: record.type, filePath: record.filePath ?? null, sizeBytes: exportInteger(sizeBytes) };
 		}
 
 		const completedAt = record.completedAt ?? record.createdAt;
@@ -207,7 +208,7 @@ export function summarizeBackupPolicy(records: BackupRecordForSummary[] & { poli
 		completedRecords,
 		failedRecords,
 		runningRecords,
-		totalCompletedSizeBytes,
+		totalCompletedSizeBytes: exportInteger(totalCompletedSizeBytes),
 		latestCompletedAt,
 		oldestCompletedAt,
 		recordsOlderThan30Days,

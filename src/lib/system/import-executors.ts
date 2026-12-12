@@ -29,13 +29,27 @@
  */
 
 // ── Barrel re-exports ───────────────────────────────────
-export * from "./import-executors-helpers";
-export * from "./import-executors-rbac";
-export * from "./import-executors-infrastructure";
-export * from "./import-executors-automation";
-export * from "./import-executors-config";
-export * from "./import-executors-tenancy";
-export * from "./import-failure";
+export {
+  creatorResolver, idsPresent, parseBigInt, parseDate, upsertById, upsertByIdWithSecondaryUnique,
+  type Counts, type ImportResult, type Tx,
+} from "./import-executors-helpers";
+export {
+  assertImportHasActiveAdmin, importPermissions, importRolePermissions, importRoles, importUserRoles,
+  importUsers, isUsableAdministrator, projectImportedLogin, type ImportedLoginState,
+} from "./import-executors-rbac";
+export {
+  alignStorageNodeCustomer, importServers, importSshKeys, importStorageNodes, importUserStorageAccess,
+} from "./import-executors-infrastructure";
+export {
+  importAlertRules, importCommandTemplates, importPlaybooks, importQuickServices,
+  playbookStepReferences, scopedPlaybooks, writableCommandTemplates,
+} from "./import-executors-automation";
+export {
+  announcementDates, assertImportedTurnstileAccepted, importAiProviders, importAnnouncements,
+  importApprovalPolicyOverrides, importSettings, importSnippets, plannedTurnstileSettings, planSettings,
+} from "./import-executors-config";
+export { importIdentityTemplates, importTeamMembers, importTeams, importUserServerAccess } from "./import-executors-tenancy";
+export { safeImportFailureReason } from "./import-failure";
 
 // ── executeImport 编排函数 ───────────────────────────────
 

@@ -90,6 +90,22 @@ describe("/api/deploy-export/[id]/zip", () => {
     expect(inflated).toContain("set -euo pipefail");
   });
 
+  it("keeps exact byte counts in nested JSON archive members", async () => {
+    mocks.findUnique.mockResolvedValue({
+      id: "exp1", name: "test", createdBy: "u1", createdAt: new Date(),
+      files: { "metadata.json": { sizes: [BigInt(42), BigInt("9007199254740993")] } },
+    });
+    const res = await route.GET(
+      new Request("http://local/api/deploy-export/exp1/zip"),
+      { params: Promise.resolve({ id: "exp1" }) },
+    );
+    expect(res.status).toBe(200);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const start = 30 + buffer.readUInt16LE(26) + buffer.readUInt16LE(28);
+    const json = inflateRawSync(buffer.subarray(start, start + buffer.readUInt32LE(18))).toString("utf8");
+    expect(JSON.parse(json)).toEqual({ sizes: [42, "9007199254740993"] });
+  });
+
   it("returns 404 when the export id does not exist", async () => {
     mocks.findUnique.mockResolvedValue(null);
     const res = await route.GET(

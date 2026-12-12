@@ -5,6 +5,7 @@ import {
   VPS_BACKUP_CREATE_JOB_TYPE,
 } from "./vps-backup-service";
 import { prisma } from "@/lib/db";
+import { backupRecordDto } from "./record-dto";
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
@@ -66,7 +67,7 @@ const worker = defineJob({
     if (!result.success) return { terminalError: result.errorMessage || "Backup failed" };
     const { fileSize, checksumSha256, localPath } = result;
     return {
-      result: { fileSize, checksumSha256, localPath },
+      result: backupRecordDto({ fileSize, checksumSha256, localPath }),
       afterComplete: () => pruneAfterBackup(recordId),
     };
   },

@@ -58,7 +58,7 @@ export function parseDate(s: string, field = "date"): Date {
  * import. `null` and `""` still mean "no limit was set", which is a legitimate
  * value the export itself produces.
  */
-export function parseBigInt(s: string | null, field = "size"): bigint | null {
+export function parseBigInt(s: string | number | null, field = "size"): bigint | null {
   if (s === null || s === "") return null;
   let parsed: bigint;
   try {
@@ -68,7 +68,7 @@ export function parseBigInt(s: string | null, field = "size"): bigint | null {
       t("backend.system.importInvalidByteCount", { field, value: s }),
     );
   }
-  if (parsed < BigInt(0)) {
+  if (parsed < BigInt(0) || (typeof s === "number" && !Number.isSafeInteger(s))) {
     throw new ValidationError(
       t("backend.system.importInvalidByteCount", { field, value: s }),
     );

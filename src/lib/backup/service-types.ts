@@ -59,13 +59,13 @@ export type BackupPolicySummary = {
 	completedRecords: number;
 	failedRecords: number;
 	runningRecords: number;
-	totalCompletedSizeBytes: number;
+	totalCompletedSizeBytes: number | string;
 	latestCompletedAt: Date | null;
 	oldestCompletedAt: Date | null;
 	recordsOlderThan30Days: number;
-	byType: Record<BackupType, { count: number; sizeBytes: number }>;
+	byType: Record<BackupType, { count: number; sizeBytes: number | string }>;
 	failureSummary: BackupFailureSummaryItem[];
-	largestCompleted: { type: string; filePath?: string | null; sizeBytes: number } | null;
+	largestCompleted: { type: string; filePath?: string | null; sizeBytes: number | string } | null;
 };
 
 export function isBackupType(value: string): value is BackupType {

@@ -1,5 +1,4 @@
 import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
-import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * DELETE /api/servers/[id]/vps-backup/records/[recordId] — delete a VPS backup record + local file
  *
@@ -7,13 +6,10 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 
 import { auditUserAction } from "@/lib/audit/service";
-import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { NotFoundError, AppError } from "@/lib/errors";
-import { deleteVpsBackupRecord } from "@/lib/backup/vps-backup-service";
+import { removeServerBackup } from "@/lib/backup/vps-backup-actions";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { getServerLocale, t } from "@/lib/i18n/translations";
 
 export const dynamic = "force-dynamic";
 
@@ -26,24 +22,10 @@ export async function DELETE(
 		request,
 		{ permission: "server:write", rateLimit: GENERAL_WRITE_LIMIT },
 		async ({ session }) => withServerLifecycleLock(serverId, async () => {
-			const locale = await getServerLocale();
 			const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const existing = await prisma.vpsBackupRecord.findFirst({
-				where: { id: recordId, serverId },
-				select: { id: true },
-			});
-			if (!existing) {
-				throw new NotFoundError(apiCopy("apiCopy.record.not.found.60de363f"));
-			}
-
-			try {
-				await deleteVpsBackupRecord(recordId);
-			} catch (err) {
-				if (err instanceof AppError) throw err;
-				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorDeleteRecordFailed", locale), status: 500, cause: err });
-			}
+			await removeServerBackup(serverId, recordId);
 			await auditUserAction(session.userId, "vps-backup.record.delete", { serverId, recordId }, undefined, session.currentTeamId);
 			return Response.json({ success: true });
 		}),
