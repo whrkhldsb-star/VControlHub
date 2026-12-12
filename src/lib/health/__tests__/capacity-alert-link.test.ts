@@ -42,7 +42,7 @@ import {
   resetCapacityForecastCache,
 } from "../capacity-alert-link";
 import type { ServerCapacityForecast } from "../capacity-predict";
-import { sampledEndpoint } from "../sample-binding";
+import { sampledEndpoint } from "@/lib/monitoring";
 
 function serverForecast(partial: Partial<ServerCapacityForecast> & { serverId: string }): ServerCapacityForecast {
   return {

@@ -58,7 +58,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 }));
 vi.mock("@/lib/security/outbound-dns", () => ({ resolveOutboundAddresses: mocks.resolve, normalizedHostname: (h: string) => h }));
 vi.mock("@/lib/storage/agent-file-queue", () => ({
-  pendingFileWrites: mocks.pendingWrites,
+  countLostFileWrites: mocks.pendingWrites,
   fileWriteFence: (serverId: string, jobId = "") => `file-agent-write:${serverId}:${jobId}`,
 }));
 vi.mock("@/lib/notification/service", async (original) => ({
@@ -110,14 +110,15 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     ]);
     // Only well-formed ids, once each, of quick-service jobs inside the scope.
     expect(db.job.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { AND: [{ id: { in: ["job_mine", "job_theirs", "job_run"] }, type: "quick_service.lifecycle" }, { teamId: "team_a", team: { deletedAt: null } }] },
+      where: { AND: [{ id: { in: ["job_mine", "job_theirs", "job_run"] }, type: "quick_service.lifecycle" },
+        { AND: [{ teamId: "team_a", team: { deletedAt: null } }, { OR: expect.any(Array) }] }] },
     }));
     await expect(readQuickServiceJobStates([], { userId: "u_1", roles: ["admin"], currentTeamId: null })).resolves.toEqual([]);
   });
 
   it("keeps the 21st tracked job visible and masks its error under the same viewer scope", async () => {
     const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
-    const scope = { teamId: "team_a", team: { deletedAt: null } };
+    const scope = { AND: [{ teamId: "team_a", team: { deletedAt: null } }, { OR: expect.any(Array) }] };
     db.server.findMany.mockResolvedValue([{ id: "node" }]);
     db.job.findMany.mockImplementation(({ where }) => where.AND[0].id.in.map((id: string) => ({
       id, status: id === "job_21" ? "FAILED" : "RUNNING",

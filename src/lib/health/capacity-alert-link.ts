@@ -13,7 +13,7 @@ import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
  * resolve any open incident for that fingerprint).
  */
 import { parseAlertMatchState, persistMatchState } from "./alert-match-state";
-import { sampledEndpoint } from "./sample-binding";
+import { sampledEndpoint } from "@/lib/monitoring";
 import { prisma } from "@/lib/db";
 import {
   openOrRefreshAlertIncident,

@@ -27,6 +27,8 @@ const {
   createFileEntryMock: vi.fn(),
 }));
 
+import { auditUserAction } from "@/lib/audit/service";
+vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
@@ -60,6 +62,7 @@ async function setupLocalNode() {
   await writeFile(path.join(tempDir, "docs", "b.txt"), "beta");
   prismaMock.storageNode.findFirst.mockResolvedValue({
     id: "node_1",
+    teamId: "team",
     driver: "LOCAL",
     basePath: tempDir,
   });
@@ -153,6 +156,9 @@ describe("POST /api/files/compress", () => {
     }));
 
     const archivePath = path.join(tempDir, "docs", "selected.tar.gz");
+    expect(auditUserAction).toHaveBeenCalledWith("u_1", "storage.archive_compress", {
+      storageNodeId: "node_1", sourcePaths: ["docs/a.txt", "docs/b.txt"], sourceCount: 2, archivePath: "docs/selected.tar.gz",
+    }, "INFO", "team");
     await new Promise<void>((resolve, reject) => {
       execFile(resolveLocalTarBinary(), ["-tzf", archivePath], (error, stdout) => {
         if (error) return reject(error);

@@ -5,7 +5,7 @@ import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { saveAuditedPublication } from "../../mutations";
+import { saveAuditedPublication } from "@/lib/public-status/mutations";
 import { nodePublicationSchema } from "@/lib/public-status/nodes-admin";
 import { invalidatePublicStatusCache } from "@/lib/public-status/projection";
 import { clearPublicHistoryCache } from "@/lib/public-status/read";

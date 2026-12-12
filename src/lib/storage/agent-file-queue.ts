@@ -3,11 +3,15 @@ import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { Prisma } from "@prisma/client";
+import { writeAuditLog } from "@/lib/audit/service";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db";
-import { BusinessError, ConflictError, ForbiddenError, UploadOutcomeUnknownError } from "@/lib/errors";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { BusinessError, ConflictError, ForbiddenError, UploadOutcomeUnknownError, ValidationError } from "@/lib/errors";
 import { FileSystemError } from "@/lib/errors/adapters";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { fileShareDrivers } from "./drivers/capabilities";
 
@@ -25,21 +29,67 @@ export function fileWriteFence(serverId: string, jobId = "") {
   return `file-agent-write:${serverId}:${jobId}`;
 }
 
-// A delivery can outlive the caller and its polling lease. Only a terminal receipt clears the fence.
-export function pendingFileWrites(tx: Tx, binding: { serverId: string } | { id: string }) {
-  return tx.agentFileCall.count({ where: {
-    share: binding, claimed: true, result: { equals: Prisma.DbNull },
-    NOT: { OR: readOperations.map(op => ({ payload: { path: ["op"], equals: op } })) },
-  } });
+// Treat an unknown or missing operation as a write, just as the claim and sweep do.
+function unresolvedWrite(serverId: string) {
+  return Prisma.sql`sh."serverId" = ${serverId} AND c.claimed AND c.result IS NULL
+    AND COALESCE(c.payload->>'op', '') NOT IN (${Prisma.join(readOperations)})`;
 }
 
-export async function pairFileShare(nodeId: string, session: SessionPayload) {
+// A live claim and its logged fence describe the same write. A sweep or crash
+// can leave either representation, so count their union in one snapshot.
+export async function countLostFileWrites(tx: Tx, serverId: string) {
+  const prefix = fileWriteFence(serverId);
+  const [row] = await tx.$queryRaw<Array<{ count: number }>>`
+    SELECT count(*)::int AS count FROM (
+      SELECT ${prefix} || c.id FROM agent_file_calls c
+      JOIN agent_file_shares sh ON sh.id = c."shareId"
+      WHERE ${unresolvedWrite(serverId)}
+      UNION
+      SELECT key FROM settings WHERE starts_with(key, ${prefix})
+    ) AS unresolved`;
+  return row!.count;
+}
+
+export function clearFileWriteFences(tx: Tx, serverId: string) {
+  return tx.setting.deleteMany({ where: { key: { startsWith: escapeLikeLiteral(fileWriteFence(serverId)) } } });
+}
+
+export async function resolveLostFileWrites(
+  serverId: string, session: SessionPayload, options: { fileAgentStopped: true }, tx?: Tx,
+) {
+  if (options?.fileAgentStopped !== true) throw new ValidationError(t("backend.fileAgent.stopRequired"));
+  if (!isGlobalTeamManager(session) && !sessionHasPermission(session, "storage:manage-node")) {
+    throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
+  }
+  const resolve = async (db: Tx) => {
+    // Transfer and pairing already hold the server lock and checked access.
+    if (!tx) await db.$queryRaw`SELECT id FROM servers WHERE id = ${serverId} FOR UPDATE`;
+    const server = await db.server.findUnique({
+      where: { id: serverId, ...(!tx && serverTeamWhere(session, "connect")) },
+      select: { teamId: true },
+    });
+    if (!server) throw unavailable();
+    const clearedCalls = await db.$executeRaw`
+      DELETE FROM agent_file_calls c USING agent_file_shares sh
+      WHERE sh.id = c."shareId" AND ${unresolvedWrite(serverId)}`;
+    const fences = await clearFileWriteFences(db, serverId);
+    const detail = { serverId, clearedCalls, clearedFences: fences.count, actorUserId: session.userId };
+    await writeAuditLog({
+      actorType: "USER", actorId: session.userId, action: "storage.file_agent_fences_resolved",
+      severity: "CRITICAL", teamId: server.teamId, detail,
+    }, db);
+    return detail;
+  };
+  return tx ? resolve(tx) : prisma.$transaction(resolve);
+}
+
+export async function pairFileShare(nodeId: string, session: SessionPayload, options?: { resolveLostWrites?: boolean }) {
   return prisma.$transaction(async (tx) => {
     // Rotation updates the server first, then its shares. Keep that order and
     // pin the exact binding before reading the identity that signs the pair.
     const locked = await tx.$queryRaw<Array<{ id: string; serverId: string }>>`
       SELECT sh.id, sh."serverId" FROM servers s JOIN agent_file_shares sh ON sh."serverId" = s.id
-      WHERE sh."storageNodeId" = ${nodeId} FOR SHARE OF s`;
+      WHERE sh."storageNodeId" = ${nodeId} FOR NO KEY UPDATE OF s`;
     const binding = locked[0];
     if (!binding) throw unavailable();
     const share = await tx.agentFileShare.findFirst({
@@ -55,7 +105,13 @@ export async function pairFileShare(nodeId: string, session: SessionPayload) {
       },
     });
     if (!share?.server.agentTokenHash || share.server.teamId !== share.node.teamId) throw unavailable();
-    if (await pendingFileWrites(tx, { id: binding.id }) || await tx.setting.count({ where: { key: { startsWith: fileWriteFence(binding.serverId) } } })) throw unavailable();
+    const count = await countLostFileWrites(tx, binding.serverId);
+    if (count > 0) {
+      if (options?.resolveLostWrites !== true) {
+        throw new ConflictError(t("backend.fileAgent.lostWrites", { count }), { count }, "FILE_AGENT_LOST_WRITES");
+      }
+      await resolveLostFileWrites(binding.serverId, session, { fileAgentStopped: true }, tx);
+    }
     const token = `vcf_${share.id}_${randomBytes(32).toString("hex")}`;
     // Node deletion and reconfiguration claim the node before its file binding.
     await tx.storageNode.update({
@@ -152,10 +208,14 @@ export async function callFileAgent(nodeId: string, channel: Channel, payload: P
   try {
     for (let pause = 40; Date.now() < expiresAt.getTime(); pause = Math.min(600, pause * 1.4)) {
       const row = await prisma.agentFileCall.findUnique({ where: { id: call.id }, select: { result: true } });
-      if (!row) throw unavailable();
-      if (row.result !== null) {
-        const current = await getFileChannel(nodeId);
-        if (current.tokenHash !== channel.tokenHash) throw unavailable();
+      if (!row || row.result !== null) {
+        // Suspension stops new work, but an in-flight receipt still belongs to
+        // the original pairing. Rotation can also cascade away the call itself.
+        const current = await prisma.agentFileShare.findUnique({ where: { id: channel.id }, select: { tokenHash: true } });
+        if (current?.tokenHash !== channel.tokenHash && write) {
+          throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
+        }
+        if (!row || current?.tokenHash !== channel.tokenHash) throw unavailable();
         const reply = row.result as Record<string, unknown>;
         if (reply.error === "missing") throw new FileSystemError("ENOENT", t("backend.fileAgent.missing"));
         if (payload.op === "rmdir") {

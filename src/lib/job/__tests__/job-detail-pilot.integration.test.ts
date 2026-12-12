@@ -179,9 +179,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(resumed.jobId).toBeTruthy();
     expect(resumed.jobId).not.toBe(old.id);
     expect(await resume()).toMatchObject({ ok: true });
-    expect(await prisma.job.count({ where: owner })).toBe(2);
+    expect(await prisma.job.count({ where: { ...owner, targetServerId: id } })).toBe(2);
     expect(await prisma.jobEvent.count({ where: { jobId: old.id } })).toBe(1);
     expect(await findRunnableDownloadJob(prisma, resumed)).toEqual({ id: resumed.jobId });
+  });
+
+  it("restricts a download journal by its server even for a pre-migration executor", async () => {
+    const reader: SessionPayload = { ...session, roles: [], permissions: ["task:read", "storage:read"] };
+    const task = await prisma.downloadTask.create({ data: download });
+    const job = await enqueueDownloadExecutionJob({ taskId: task.id, teamId: id, userId: id, mode: "direct" });
+    expect(job.targetServerId).toBe(id);
+    await prisma.job.update({ where: { id: job.id }, data: { targetServerId: null, payload: { taskId: task.id } } });
+    await expect(requireJobForEvents(job.id, reader)).resolves.toMatchObject({ id: job.id });
+    const grant = { userId: id, serverId: id };
+    await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
+    try {
+      await expect(requireJobForEvents(job.id, reader)).rejects.toMatchObject({ status: 404 });
+      const page = await listOperationTaskResult({ limit: 3 }, reader);
+      expect(page.tasks).toEqual([]);
+      expect(page.counts.all).toBe(0);
+    } finally {
+      await prisma.userServerAccess.delete({ where: { userId_serverId: grant } });
+    }
   });
 
   it.each([backupExecutor, downloadExecutor])("adopts only the sole newer mixed-version retry of $type", async executor => {

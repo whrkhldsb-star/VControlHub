@@ -6,6 +6,7 @@ import { normalizeServerMetrics } from "@/lib/public-status/normalize";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { isUsableMonitorOutput, parseMonitorScriptOutput } from "../monitor";
 import { AGENT_CAPABILITIES, AGENT_HEARTBEAT_WRITE_INTERVAL_MS, AGENT_METRICS_INTERVAL_SECONDS } from "./constants";
+import { activateUnifiedAgent } from "./identity";
 
 const logger = createLogger("server-agent");
 
@@ -24,10 +25,14 @@ export async function updateServerAgentHeartbeat(input: {
   // columns included) on each poll bloated the table. Only a changed
   // fact, a metrics report, or a 30 s old heartbeat touches the row.
   const identity = { id: input.serverId, managementMode: "AGENT" as const, agentTokenHash: input.agentTokenHash };
-  const current = await prisma.server.findUnique({
+  const readCurrent = () => prisma.server.findUnique({
     where: identity,
     select: { agentLastSeenAt: true, agentVersion: true, agentCapabilities: true, agentLastError: true },
   });
+  let current = await readCurrent();
+  if (!current && version && await activateUnifiedAgent(input.serverId, input.agentTokenHash, version)) {
+    current = await readCurrent();
+  }
   if (!current) return false;
   // Preserve previously reported capabilities when a lightweight job heartbeat omits them
   // so Windows or feature-scoped agents are not overwritten with the Linux default set.

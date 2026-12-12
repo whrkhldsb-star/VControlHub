@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHookWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { jobVisibilityWhere } from "@/lib/job/visibility";
 import type { QuickServiceJobState } from "@/lib/quick-service/job-status-query";
 import { readJobStates } from "../job-states";
 import { useQuickServiceActions } from "../use-quick-service-actions";
@@ -40,7 +41,8 @@ describe("queued lifecycle job polling", () => {
   afterEach(() => vi.useRealTimers());
 
   it("follows all 21 jobs through the scoped reader, masks teammates' errors and retires terminal jobs", async () => {
-    authorize.mockResolvedValue({ session: { userId: "viewer", roles: [], currentTeamId: "team" } });
+    const session = { userId: "viewer", roles: [], currentTeamId: "team" };
+    authorize.mockResolvedValue({ session });
     const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
     const rows = new Map(ids.map(id => [id, {
       id, status: "RUNNING", payload: { action: "start", slug: id, serverId: "node" },
@@ -60,7 +62,7 @@ describe("queued lifecycle job polling", () => {
     });
     await advance(1_500);
     expect(authorize).toHaveBeenCalledWith("docker:manage");
-    const scope = { teamId: "team", team: { deletedAt: null } };
+    const scope = jobVisibilityWhere(session, "service");
     expect(findMany.mock.calls.map(([query]) => query.where)).toEqual([
       { AND: [{ id: { in: ids.slice(0, 20) }, type: "quick_service.lifecycle" }, scope] },
       { AND: [{ id: { in: ["job_21"] }, type: "quick_service.lifecycle" }, scope] },

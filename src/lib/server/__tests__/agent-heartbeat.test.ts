@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
-import { sampledEndpoint, type HealthEndpoint } from "@/lib/health/sample-binding";
+import { sampledEndpoint, type HealthEndpoint } from "@/lib/monitoring";
 import type { LatestMetricInput } from "@/lib/public-status/latest-writer";
 import { updateServerAgentHeartbeat } from "../agent/heartbeat";
 

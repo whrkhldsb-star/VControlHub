@@ -16,7 +16,7 @@ The managed `Server` and its endpoint, credentials, customer, lifecycle, Agent i
 | `agent-service.ts` | Public named exports for the host Agent and `withServerLifecycleLock` |
 | `agent/constants.ts`, `agent/host-scripts.ts` | Timing, limits, capabilities and shared shell fragments |
 | `agent/identity.ts`, `agent/heartbeat.ts` | Token rotation, pending activation, mode reset, liveness and metrics |
-| `agent/command.ts`, `agent/job-claim.ts`, `agent/job-results.ts` | Command reservations, authorized dispatch, job leases, cancellation and results |
+| `../command/agent-dispatch.ts`, `agent/job-claim.ts`, `agent/job-results.ts` | Command reservations, authorized dispatch, job leases, cancellation and results |
 | `agent/python.ts`, `agent/powershell.ts`, `agent/self-update.ts` | Versioned host scripts and idle Linux updates |
 | `agent/linux-install.ts`, `agent/windows-install.ts`, `agent/removal.ts` | SSH installation, Windows bootstrap and identity-bound cleanup |
 | `service-direct-gateway.ts`, `direct-gateway-key.ts` | Direct access configuration and gateway key versions |
@@ -29,6 +29,8 @@ Callers use `agent-service.ts`. Modules inside `agent/` import their dependencie
 Resolve customer and validate endpoint → preflight or pair an Agent → operate under the current identity → revalidate on changes → transfer or delete after checking dependencies. The Agent transport has its own lifecycle: `PENDING → CLAIMED → COMPLETED | FAILED`. `CANCELLED` without `completedAt` is a request to stop; the remote outcome is still unknown.
 
 ## Invariants
+
+The unified installer stages a 15-minute proof in the server's private install slot. The previous Agent remains active until a valid poll presents the candidate credential and a `vch-agent/` version. Under the server row lock, recheck the owner, endpoint and previous identity, consume the proof and switch credentials atomically. As for any control credential rotation, pair file channels against the new identity after activation.
 
 1. **Check both permission and resource access.** `assertServerTeamAccess` returns 401 without a session and 404 for missing, archived-customer or inaccessible servers. Choose `read`, `connect` or `manage` for the operation. An administrator with a selected customer is scoped to that customer. `serverProfileTeamWhere` additionally restricts customer profile changes to customer-added servers.
 2. **Validate the address that will be used.** For customer input reject local literals, internal suffixes, failed or empty DNS answers and any blocked address. Pin a vetted public address when dialing customer-added hosts. Duplicate endpoint detection uses host, port and OS; serialize the check and write with `server-host` on the lowercased host. Linux uses the SSH port, Windows the RDP port for this identity.

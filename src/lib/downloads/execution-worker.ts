@@ -110,6 +110,7 @@ export async function enqueueDownloadExecutionJob(input: {
   mode: DownloadExecutionMode;
   taskId: string;
   previousJobId?: string | null;
+  serverId?: string | null;
   userId?: string | null;
   teamId?: string | null;
   /**
@@ -125,12 +126,16 @@ export async function enqueueDownloadExecutionJob(input: {
   if (!taskId) throw new Error("download.execute job missing taskId");
   const mode = input.mode;
   const enqueue = async (tx: Prisma.TransactionClient) => {
+    const serverId = input.serverId ?? (await tx.downloadTask.findUniqueOrThrow({
+      where: { id: taskId, teamId: input.teamId ?? null }, select: { serverId: true },
+    })).serverId;
     const job = await enqueueJob({
       type: DOWNLOAD_EXECUTION_JOB_TYPE,
       title: mode === "aria2_relay" ? `Relay download ${taskId}` : `Direct download ${taskId}`,
       payload: {
         mode,
         taskId,
+        serverId,
         userId: input.userId ?? null,
         teamId: input.teamId ?? null,
         requestedAt: new Date().toISOString(),
@@ -141,6 +146,7 @@ export async function enqueueDownloadExecutionJob(input: {
       createdBy: input.userId ?? null,
       teamId: input.teamId ?? null,
       targetStorageNodeId: input.storageNodeId ?? null,
+      targetServerId: serverId,
       priority: 0,
       maxAttempts: 3,
     }, tx);

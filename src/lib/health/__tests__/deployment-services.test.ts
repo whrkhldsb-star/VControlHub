@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { deploymentServiceChecks } from "../deployment-services";
+import { deploymentServiceChecks } from "@/lib/system-health/deployment-services";
 
 it("checks the three Windows deployment tasks at the root of Task Scheduler", () => {
   const checks = deploymentServiceChecks({ platform: "win32", appSlug: "custom" });

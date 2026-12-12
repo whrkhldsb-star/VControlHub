@@ -1,6 +1,6 @@
 import { alertConditionChanged } from "@/lib/alert/service";
 import { PLATFORM_ONLY_CHANNELS, verifiedRuleChannels } from "@/lib/alert/channel-grants";
-import { canAlertRuleTargetTeam } from "@/lib/alert/rule-scope";
+import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 import { HUB_HOST_INSTANCE_KEY, isQuickServiceTargetConsistent } from "@/lib/quick-service/target-identity";
 import type { ExportFile, ImportOptions } from "./config-schema";
 import type { Tx } from "./import-executors-helpers";

@@ -83,7 +83,7 @@ vi.mock("@/lib/server/service-deletion-impact", async (original) => ({
   countActiveFileProxies: mocks.fileProxies,
 }));
 vi.mock("@/lib/storage/agent-file-queue", () => ({
-  pendingFileWrites: mocks.pendingWrites,
+  countLostFileWrites: mocks.pendingWrites,
   fileWriteFence: (serverId: string, jobId = "") => `file-agent-write:${serverId}:${jobId}`,
 }));
 vi.mock("@/lib/notification/service", async (original) => ({

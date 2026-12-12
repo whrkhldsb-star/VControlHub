@@ -1,0 +1,28 @@
+import { expect, expectTypeOf, it } from "vitest";
+import { jsonResponse, type JsonSafe } from "../json-response";
+
+it("preserves the JSON body and response options for safe DTOs", async () => {
+  type Row = { sizeBytes: string; count: number; note?: string };
+  const row: JsonSafe<Row> = { sizeBytes: "123", count: 42 };
+  const response = jsonResponse({ rows: [row] as const, next: null, omitted: undefined }, {
+    status: 201, headers: { "Cache-Control": "no-store" },
+  });
+  expect(response.status).toBe(201);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(await response.json()).toEqual({ rows: [row], next: null });
+});
+
+it("catches the bigint serialization failures at compile time", () => {
+  const aggregate: { total: bigint } = { total: BigInt(123) };
+  // @ts-expect-error Convert byte counts to decimal strings.
+  expect(() => jsonResponse({ sizeBytes: BigInt(123) })).toThrow(/BigInt/i);
+  // @ts-expect-error Prisma aggregates can contain nested bigint values.
+  expect(() => jsonResponse({ rows: [aggregate] })).toThrow(/BigInt/i);
+});
+
+it("requires explicit conversion of dates, symbols and functions in nested DTOs", () => {
+  type Unsafe = { createdAt: Date; rows: readonly [{ callback: () => number; key: symbol }] };
+  expectTypeOf<JsonSafe<Unsafe>>().toEqualTypeOf<{
+    createdAt: never; rows: readonly [{ callback: never; key: never }];
+  }>();
+});

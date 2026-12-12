@@ -175,7 +175,7 @@ export async function createDownloadTasks(
         });
         await enqueueDownloadExecutionJob({
           mode: relayMode ? "aria2_relay" : "direct", taskId: row.id, previousJobId: row.jobId, userId: session.userId,
-          teamId: downloadTeamId, storageNodeId: storageNode.id, sourceResolution: sourceResolutions.get(taskUrl),
+          teamId: downloadTeamId, serverId, storageNodeId: storageNode.id, sourceResolution: sourceResolutions.get(taskUrl),
         }, tx);
         return row;
       });

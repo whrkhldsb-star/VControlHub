@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 	audit: vi.fn(),
 }));
 vi.mock("@/lib/public-status/site", () => ({ loadPublicSite: mocks.loadPublicSite }));
-vi.mock("../mutations", () => ({ saveAuditedSite: mocks.savePublicSite, saveAuditedPublication: mocks.updateNodePublication }));
+vi.mock("@/lib/public-status/mutations", () => ({ saveAuditedSite: mocks.savePublicSite, saveAuditedPublication: mocks.updateNodePublication }));
 vi.mock("@/lib/public-status/nodes-admin", async (original) => ({
 	...await original<typeof import("@/lib/public-status/nodes-admin")>(),
 	listAdminNodes: mocks.listAdminNodes,

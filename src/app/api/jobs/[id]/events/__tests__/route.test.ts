@@ -27,13 +27,14 @@ describe("GET /api/jobs/[id]/events ownership scope", () => {
     expect(response.status).toBe(200);
     expect(mocks.jobFindFirst).toHaveBeenCalledWith({
       where: {
+        id: "job-1",
         AND: [
-          { id: "job-1" },
-          { teamId: "team-1" },
+          { teamId: "team-1", team: { deletedAt: null } },
           { createdBy: "user-1" },
+          { OR: expect.arrayContaining([expect.objectContaining({ targetServerId: null }), expect.objectContaining({ targetServer: expect.any(Object) })]) },
         ],
       },
-      select: { id: true, type: true },
+      select: { id: true, type: true, targetServerId: true, payload: true },
     });
     expect(mocks.listJobEvents).toHaveBeenCalledWith({ jobId: "job-1", limit: undefined, beforeId: undefined });
   });
@@ -42,7 +43,9 @@ describe("GET /api/jobs/[id]/events ownership scope", () => {
     mocks.requireApiPermission.mockResolvedValueOnce({ session: { userId: "admin-1", roles: ["admin"], currentTeamId: null } });
     const response = await route.GET(new Request("http://local/api/jobs/job-1/events"), { params: Promise.resolve({ id: "job-1" }) });
     expect(response.status).toBe(200);
-    expect(mocks.jobFindFirst).toHaveBeenCalledWith({ where: { id: "job-1" }, select: { id: true, type: true } });
+    expect(mocks.jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "job-1", team: { isNot: { deletedAt: { not: null } } } },
+    }));
   });
 
   it("passes a valid limit through and rejects a non-numeric one with 400", async () => {

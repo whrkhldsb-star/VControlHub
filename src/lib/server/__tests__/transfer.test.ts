@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
   downloadTaskCount: vi.fn(),
   fileProxyCount: vi.fn(),
   transaction: vi.fn(),
-  lockRows: vi.fn(async (sql: TemplateStringsArray) => sql.join("").includes("FROM cost_entries") ? [{ id: "month" }] : []),
+  lockRows: vi.fn(async (sql: TemplateStringsArray) => {
+    const query = sql.join("");
+    if (query.includes("AS unresolved")) return [{ count: 0 }];
+    return query.includes("FROM cost_entries") ? [{ id: "month" }] : [];
+  }),
   serverUpdate: vi.fn((args: unknown) => ({ op: "server.update", args })),
   storageNodeUpdateMany: vi.fn((args: unknown) => ({ op: "storageNode.updateMany", args })),
   costUpdateMany: vi.fn(),
@@ -92,8 +96,8 @@ describe("transferServerToCustomer", () => {
     expect(mocks.costUpdateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: { teamId: "team_b" } }));
     expect(mocks.revoke).toHaveBeenCalledWith({ where: { serverId: "srv_1", storageNodeId: { in: ["agent_disk"] } } });
     expect(mocks.revoke).toHaveBeenCalledBefore(mocks.rebind);
-    expect(mocks.lockRows).toHaveBeenCalledTimes(3);
-    expect(mocks.lockRows.mock.invocationCallOrder[1]).toBeLessThan(mocks.revoke.mock.invocationCallOrder[0]!);
+    expect(mocks.lockRows).toHaveBeenCalledTimes(4);
+    expect(mocks.lockRows.mock.invocationCallOrder[2]).toBeLessThan(mocks.revoke.mock.invocationCallOrder[0]!);
     expect(mocks.rebind).toHaveBeenCalledWith({ data: [{ serverId: "srv_1", storageNodeId: "agent_disk", teamId: "team_b" }] });
     // Backup ownership follows the transfer (A2-03): the old customer's creator can no longer run them.
     expect(mocks.vpsBackupScheduleUpdateMany).toHaveBeenCalledWith({ where: { serverId: "srv_1" }, data: { createdById: "u_admin" } });
@@ -155,6 +159,14 @@ describe("transferServerToCustomer", () => {
   it("blocks unfinished management Agent work even without a CommandTarget", async () => {
     mocks.impact.mockResolvedValue({ ...NO_IMPACT, unfinishedCommands: 0, unfinishedAgentJobs: 1 });
     await expect(transferServerToCustomer("srv_1", "team_b", ADMIN, confirmed)).rejects.toThrow("backend.server.transfer.blocker.unfinishedAgentJobs");
+    expect(mocks.serverUpdate).not.toHaveBeenCalled();
+  });
+
+  it("combines unresolved writes and management work in a single transfer blocker", async () => {
+    mocks.lockRows.mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: 2 }]);
+    mocks.impact.mockResolvedValue({ ...NO_IMPACT, unfinishedAgentJobs: 1 });
+    await expect(transferServerToCustomer("srv_1", "team_b", ADMIN, confirmed))
+      .rejects.toThrow("backend.server.transfer.blocker.unfinishedAgentJobs 3");
     expect(mocks.serverUpdate).not.toHaveBeenCalled();
   });
 

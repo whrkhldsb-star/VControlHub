@@ -35,6 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   afterEach(async () => {
     vi.useRealTimers();
     await calls.deleteMany({ where: { shareId: id } });
+    await prisma.setting.deleteMany({ where: { key: { startsWith: `file-agent-write:${id}:` } } });
   });
   afterAll(async () => {
     await prisma.storageNode.deleteMany({ where: { id } });
@@ -52,6 +53,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   }
   const enqueue = (expiresAt: Date, op = "copy", claimed = false) => calls.create({
     data: { shareId: id, tokenHash, payload: { ...copy, op }, expiresAt, claimed },
+  });
+
+  it("returns the completed write receipt when the server is disabled after dispatch", async () => {
+    const result = callFileAgent(id, await getFileChannel(id), copy);
+    const call = await vi.waitFor(() => calls.findFirstOrThrow({ where: { shareId: id } }));
+    expect(await poll(2)).toMatchObject({ id: call.id });
+    await prisma.server.update({ where: { id }, data: { enabled: false } });
+    try {
+      await expect(getFileChannel(id)).rejects.toMatchObject({ name: "BusinessError" });
+      expect(await poll(2, { id: call.id, result: { offset: 37 } })).toBeNull();
+      await expect(result).resolves.toEqual({ offset: 37 });
+    } finally {
+      await prisma.server.update({ where: { id }, data: { enabled: true } });
+    }
   });
 
   it("reconciles a late COPY receipt after the caller and original agent deadline expire", async () => {

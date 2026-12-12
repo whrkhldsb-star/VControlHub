@@ -3,6 +3,8 @@ import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { copyWorkspace } from "./copy-workspace";
+import { LocalExistenceIndex } from "./local-existence-index";
+import { auditUserAction } from "@/lib/audit/service";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
@@ -29,7 +31,6 @@ import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import {
-  expandStorageBasePath,
   isCaseInsensitiveStorageNode,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
@@ -40,58 +41,6 @@ import { FileOperationBusyError, FileOperationUncertainError } from "./operation
 
 export type ConflictPolicy = "skip" | "rename" | "overwrite";
 type CopyItem = { path: string; directory: boolean };
-
-/**
- * Per-directory name index for LOCAL nodes: one `readdir` per distinct parent
- * directory answers "does this path exist?" for every candidate/destination
- * inside it, replacing one lstat (or one remote stat round-trip) per path —
- * the destination-probe loop alone could stat the same directory hundreds of
- * times. Listings are loaded lazily and cached; a path is only ever probed
- * before the copy creates that exact name, and names within one copy are
- * unique, so cache staleness cannot flip an answer.
- */
-class LocalExistenceIndex {
-  private readonly dirs = new Map<string, Promise<Set<string>>>();
-  private readonly caseInsensitive: boolean;
-
-  constructor(private readonly node: StorageFileNode) {
-    this.caseInsensitive = isCaseInsensitiveStorageNode(node);
-  }
-
-  exists(relativePath: string): Promise<boolean> {
-    const dir = path.posix.dirname(relativePath);
-    const dirKey = this.caseInsensitive ? dir.toLowerCase() : dir;
-    let names = this.dirs.get(dirKey);
-    if (!names) {
-      names = this.loadDir(dir);
-      this.dirs.set(dirKey, names);
-    }
-    const base = path.posix.basename(relativePath);
-    const lookup = this.caseInsensitive ? base.toLowerCase() : base;
-    return names.then((set) => set.has(lookup));
-  }
-
-  private async loadDir(relativeDir: string): Promise<Set<string>> {
-    // The storage root is the parent of a top-level name ("." or ""), and it is not a "relative path" to the
-    // containment check: asking it to resolve "." failed every copy to the top level of a LOCAL node.
-    const isRoot = relativeDir === "." || relativeDir === "";
-    const resolved = isRoot
-      ? { absolutePath: path.resolve(expandStorageBasePath(this.node.basePath)) }
-      : await resolveManagedLocalEntryPath({
-          basePath: this.node.basePath,
-          relativePath: relativeDir,
-        });
-    try {
-      const entries = await readdir(resolved.absolutePath);
-      return new Set(this.caseInsensitive ? entries.map((e) => e.toLowerCase()) : entries);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return new Set();
-      }
-      throw error;
-    }
-  }
-}
 
 export function copyCandidateName(
   name: string,
@@ -682,6 +631,11 @@ export async function copyFileEntry(input: {
     await release();
   }
   };
+  const audit = (targetPath: string, status: string, copied?: number) =>
+    auditUserAction(input.session.userId, "storage.file_copy", {
+      sourceNodeId: node.id, sourcePath: source.path, targetNodeId: node.id, targetPath,
+      status, ...(copied !== undefined && { count: copied }),
+    }, status === "failed" || status === "uncertain" ? "WARNING" : "INFO", node.teamId);
   let lockedRoot = await probeRoot();
   for (let attempt = 0; attempt < 4; attempt++) {
     const release = await lockStorageOperation(entry.storageNodeId, lockedRoot, {
@@ -689,11 +643,15 @@ export async function copyFileEntry(input: {
       waitMs: input.lockWaitMs,
     });
     if (!release) throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
-    const outcome = await copyUnderLock(lockedRoot, release);
+    const outcome = await copyUnderLock(lockedRoot, release).catch(async (error: unknown) => {
+      await audit(lockedRoot, error instanceof FileOperationUncertainError ? "uncertain" : "failed");
+      throw error;
+    });
     if ("relock" in outcome && typeof outcome.relock === "string") {
       lockedRoot = outcome.relock;
       continue;
     }
+    await audit(outcome.path, outcome.skipped ? "skipped" : "completed", outcome.copied);
     return outcome;
   }
   throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));

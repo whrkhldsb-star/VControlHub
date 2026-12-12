@@ -37,7 +37,9 @@ describe("GET /api/jobs/[id]/events", () => {
 	it("a customer only sees events of jobs they created inside their tenant", async () => {
 		const res = await get("http://local/api/jobs/job_1/events?limit=10");
 		expect(res.status).toBe(200);
-		expect(mocks.jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [{ id: "job_1" }, expect.objectContaining({ teamId: "team_1" }), { createdBy: "u_cust" }] } }));
+		expect(mocks.jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+			where: { id: "job_1", AND: [expect.objectContaining({ teamId: "team_1" }), { createdBy: "u_cust" }, { OR: expect.any(Array) }] },
+		}));
 		expect(mocks.listJobEvents).toHaveBeenCalledWith({ jobId: "job_1", limit: 10, beforeId: undefined });
 		expect(await res.json()).toEqual({ jobId: "job_1", events: [expect.objectContaining({ id: "e1", createdAt: "2026-10-11T00:00:00.000Z" })] });
 	});

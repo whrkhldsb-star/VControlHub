@@ -6,10 +6,13 @@ export { authenticateServerAgent, issueServerAgentToken, resetAgentForModeChange
 export { updateServerAgentHeartbeat } from "./agent/heartbeat";
 export { completeServerAgentJob, heartbeatServerAgentJob } from "./agent/job-results";
 export { claimNextServerAgentJob, findLivePendingAgentJobId } from "./agent/job-claim";
-export { executeCommandWithAgent } from "./agent/command";
+export { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 export { buildAgentPython } from "./agent/python";
 export { buildAgentPowerShell } from "./agent/powershell";
 export { AGENT_TOKEN_PLACEHOLDER, agentSelfUpdateFor } from "./agent/self-update";
 export { buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "./agent/windows-install";
 export { installServerAgent, installServerAgentUnderLock } from "./agent/linux-install";
+export { prepareUnifiedAgentInstall } from "./agent/unified-install";
+export { buildUnifiedAgentConfig } from "./agent/unified-config";
+export { buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask } from "./agent/service-templates";
 export { removeAgentFromHost, removeDeletedServerAgent, uninstallServerAgent } from "./agent/removal";

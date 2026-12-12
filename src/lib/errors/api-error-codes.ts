@@ -22,6 +22,7 @@ const codes = [
   // 409 — state conflict
   "UPLOAD_FINALIZATION_BUSY",
   "UPLOAD_OUTCOME_UNKNOWN",
+  "FILE_AGENT_LOST_WRITES",
   "CONFLICT",
   "DUPLICATE",
   "VERSION_MISMATCH",

@@ -139,8 +139,7 @@ vi.mock("@/lib/db", () => ({
     serverFileProxy: { count: vi.fn(async () => 0) },
     serverAgentJob: { count: vi.fn(async () => 0) },
     downloadTask: { count: vi.fn(async () => 0) },
-    // createServerProfile wraps server+storage in $transaction;
-    // deleteServerProfile uses the array form for the storageNode+server pair.
+    setting: { deleteMany: vi.fn() },
     $transaction: vi.fn(async (arg: unknown) => {
       const { prisma: p } = await import("@/lib/db");
       if (Array.isArray(arg)) {

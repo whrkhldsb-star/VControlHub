@@ -158,7 +158,9 @@ describe("operation task service", () => {
 
     const teamScope = { teamId: "team-1", team: { deletedAt: null } };
     const server = serverTeamWhere({ userId: "user-1", roles: ["viewer"], currentTeamId: "team-1" });
-    expect(mockPrisma.job.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [teamScope, { createdBy: "user-1" }] } }));
+    expect(mockPrisma.job.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { AND: [teamScope, { createdBy: "user-1" }, { OR: expect.arrayContaining([expect.objectContaining({ targetServer: { is: server } })]) }] },
+    }));
     // A deployment's own command is listed once, as its deployment row, for a reader who sees deployments.
     expect(mockPrisma.commandRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [{ AND: [teamScope, { requesterId: "user-1" }] }, { deploymentRuns: { none: {} } }] } }));
     expect(mockPrisma.downloadTask.findMany.mock.calls[0]?.[0].where).toMatchObject({ AND: [teamScope, { createdBy: "user-1" }], server, job: { isNot: { type: "download.execute" } } });

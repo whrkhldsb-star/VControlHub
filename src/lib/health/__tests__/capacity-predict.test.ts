@@ -288,7 +288,7 @@ describe("getCapacityForecast service", () => {
     });
     expect(result.servers).toHaveLength(1);
     expect(result.servers[0]!.serverId).toBe("s1");
-    const binding = await import("../sample-binding");
+    const binding = await import("@/lib/monitoring");
     expect(findManyServers).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ teamId: true, agentTokenHash: true }) }));
     expect(result.servers[0]![binding.sampledEndpoint]).toMatchObject({ teamId: "original-owner", agentTokenHash: "fixture-agent-hash" });
     expect(JSON.stringify(result)).not.toMatch(/original-owner|fixture-agent-hash/);

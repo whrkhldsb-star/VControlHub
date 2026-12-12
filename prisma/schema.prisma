@@ -403,6 +403,7 @@ model Server {
   userAccess                   UserServerAccess[]
   agentFileShares              AgentFileShare[]
   agentJobs                    ServerAgentJob[]
+  targetedJobs                 Job[]
   publicStatusNode             PublicStatusNode?
   metricLatest                 ServerMetricLatest?
   origin                       ServerOrigin           @default(PLATFORM)
@@ -851,6 +852,7 @@ model Job {
   errorMessage        String?
   createdBy           String?
   targetStorageNodeId String?
+  targetServerId      String?
   availableAt         DateTime  @default(now())
   startedAt           DateTime?
   completedAt         DateTime?
@@ -861,8 +863,9 @@ model Job {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  creator User?      @relation("jobCreator", fields: [createdBy], references: [id], onDelete: SetNull)
-  events  JobEvent[]
+  creator      User?      @relation("jobCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  events       JobEvent[]
+  targetServer Server?    @relation(fields: [targetServerId], references: [id], onDelete: SetNull)
 
   downloadTask DownloadTask?
   backupRecord BackupRecord?
@@ -875,6 +878,7 @@ model Job {
   @@index([type, status])
   @@index([createdBy, createdAt])
   @@index([targetStorageNodeId, status])
+  @@index([targetServerId])
   @@index([teamId])
   @@index([teamId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("jobs")

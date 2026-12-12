@@ -1,5 +1,5 @@
 import { counterDto, trafficBytes, type CounterDto } from "@/lib/monitoring/counters";
-import { sampledEndpoint } from "./sample-binding";
+import { sampledEndpoint } from "@/lib/monitoring";
 import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";

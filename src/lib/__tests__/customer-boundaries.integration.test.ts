@@ -80,7 +80,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	});
 
 	it("S5A-P1-1 · both stale publication paths roll back all rows and audit", async () => {
-		const { saveAuditedPublication } = await import("@/app/api/admin/public-status/mutations");
+		const { saveAuditedPublication } = await import("@/lib/public-status/mutations");
 		const { applyNodeBatch } = await import("@/lib/public-status/nodes-admin");
 		const values = { expectedTeamId: team, displayName: "fixture", published: true, tags: [], groupName: null, region: null, note: null, sortOrder: 0, maintenance: false };
 		await expect(saveAuditedPublication(foreign, values, user)).rejects.toMatchObject({ status: 409 });

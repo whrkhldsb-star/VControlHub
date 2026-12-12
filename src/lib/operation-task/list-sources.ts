@@ -5,6 +5,7 @@ import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
 import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { prisma } from "@/lib/db";
+import { filterLegacyJobTargets, jobVisibilityWhere } from "@/lib/job/visibility";
 import { detailVisibility, jobDetailSelection, jobSearch, jobStatusOverrides } from "./detail-visibility";
 import {
   computeUnfilteredOperationTaskCounts,
@@ -65,6 +66,7 @@ export function normalizeTaskTypeFilter(taskType: string | undefined) {
 
 export async function readOperationTaskSources(options: OperationTaskListOptions, session: TeamSession, limit: number) {
   const teamScope = activeCustomerTeamWhere(session);
+  const jobsWhere = jobVisibilityWhere(session);
   const canReadTeamTasks = sessionHasPermission(session, "team:manage");
   const scopedWhere = (ownerField: string): Record<string, unknown> => {
     if (canReadTeamTasks) return teamScope;
@@ -88,7 +90,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     : options.sort === "attention" ? [null, ...attentionLevels] : [null];
   /** Run one source query per status pass and merge by id (newest first). */
   async function fetchSource<T extends { id: string; createdAt: Date }>(
-    ownerField: string,
+    owner: string | Prisma.JobWhereInput,
     statusWhere: (statuses: ReadonlySet<OperationTaskStatus>) => WhereClause | null,
     extraWhere: WhereClause | null,
     run: (where: WhereClause, statuses: ReadonlySet<OperationTaskStatus> | null) => Promise<T[]>,
@@ -98,7 +100,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     for (const statuses of statusPasses) {
       const status = statuses ? statusWhere(statuses) : {};
       if (status === null) continue;
-      const parts = [scopedWhere(ownerField), status, extraWhere].filter((part) => Object.keys(part).length > 0);
+      const scope = typeof owner === "string" ? scopedWhere(owner) : owner;
+      const parts = [scope, status, extraWhere].filter((part) => Object.keys(part).length > 0);
       for (const row of await run(parts.length <= 1 ? (parts[0] ?? {}) : { AND: parts }, statuses)) merged.set(row.id, row);
     }
     return [...merged.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -133,8 +136,9 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     do {
       const rows = await prisma.job.findMany({ where, ...paging(cursor),
         include: { ...links, creator: { select: { username: true, displayName: true } }, _count: { select: { events: true } } } });
-      const overrides = await jobStatusOverrides(rows, session);
-      for (const job of rows) {
+      const allowed = await filterLegacyJobTargets(rows, session);
+      const overrides = await jobStatusOverrides(allowed, session);
+      for (const job of allowed) {
         const row = { ...job, ...overrides.get(job.id) };
         if (row.type === "archive-extraction-intent") continue;
         if (statuses && !statuses.has(mapOperationStatus(row.status))) continue;
@@ -214,7 +218,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
   const readJobsWhere = awaitingApproval ? null : mergeWhere(typedWhere, jobSearchWhere);
   // A visible executor represents its detail across all status passes. A detail-only
   // title, path or type search can still match the standalone detail.
-  const details = detailVisibility(session, scopedWhere("createdBy"), readJobsWhere ?? { id: { in: [] } });
+  const details = detailVisibility(session, jobsWhere, readJobsWhere ?? { id: { in: [] } });
   const canReadStorage = sessionHasPermission(session, "storage:read");
   const readStorage = !awaitingApproval && canReadStorage ? untypedWhere : null;
   const readDownloadsWhere = mergeWhere(readStorage, downloadSearchWhere);
@@ -247,7 +251,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     : null;
 
   const [jobs, commandRows, downloads, syncJobs, backups, deployments, unfilteredCounts] = await Promise.all([
-    fetchSource("createdBy", jobStatusWhere, readJobsWhere, readJobs),
+    fetchSource(jobsWhere, jobStatusWhere, readJobsWhere, readJobs),
     fetchSource("requesterId", (statuses) => rawStatusWhere(statuses, Object.values(CommandRequestStatus), false), readCommands, (where) =>
       prisma.commandRequest.findMany({ where, take: limit, orderBy: { createdAt: "desc" }, include: commandTaskInclude(session) })),
     fetchSource("createdBy", statuses => rawStatusWhere(statuses, Object.values(DownloadTaskStatus), false), readDownloadsWhere, where =>

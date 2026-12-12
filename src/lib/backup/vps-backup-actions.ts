@@ -50,6 +50,7 @@ async function enqueueServerBackup(
 				type: VPS_BACKUP_CREATE_JOB_TYPE,
 				title,
 				payload: { recordId: created.id, serverId, teamId, ...paths },
+				targetServerId: serverId,
 				createdBy: session.userId, teamId, maxAttempts: 1,
 			}, tx);
 			return created.id;

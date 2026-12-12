@@ -29,6 +29,7 @@ import {
 } from "@/lib/http/request-body";
 
 export { requestLocale };
+export { jsonResponse as apiOk, type JsonSafe } from "@/lib/http/json-response";
 
 const apiLogger = createLogger("api");
 

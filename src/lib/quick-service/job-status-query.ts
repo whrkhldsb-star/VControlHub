@@ -1,9 +1,11 @@
 import { JobStatus } from "@prisma/client";
-import { activeCustomerTeamWhere, isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { QUICK_SERVICE_JOB_TYPE, quickServiceJobServerId } from "@/lib/job/quick-service-target";
+import { filterLegacyJobTargets, jobVisibilityWhere } from "@/lib/job/visibility";
 import { isRecord } from "@/lib/type-guards";
 
-export const QUICK_SERVICE_JOB_TYPE = "quick_service.lifecycle";
+export { QUICK_SERVICE_JOB_TYPE };
 
 /** Where one queued lifecycle job stands, as the Quick Services page polls it. */
 export type QuickServiceJobState = {
@@ -31,40 +33,20 @@ export async function readQuickServiceJobStates(
 	session: TeamSession,
 ): Promise<QuickServiceJobState[]> {
 	const admin = isGlobalTeamManager(session);
-	const customer = activeCustomerTeamWhere(session);
-	// A platform administrator can follow hub-host jobs while viewing a customer.
-	const scope = admin && session.currentTeamId ? { OR: [customer, { teamId: null }] } : customer;
+	const scope = jobVisibilityWhere(session, "service");
 	const ids = [...new Set(jobIds.filter(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)))];
 	const states: QuickServiceJobState[] = [];
 	for (let offset = 0; offset < ids.length; offset += QUICK_SERVICE_JOB_STATE_LIMIT) {
 		const batch = ids.slice(offset, offset + QUICK_SERVICE_JOB_STATE_LIMIT);
 		const rows = await prisma.job.findMany({
 			where: { AND: [{ id: { in: batch }, type: QUICK_SERVICE_JOB_TYPE }, scope] },
-			select: { id: true, status: true, payload: true, errorMessage: true, createdBy: true },
+			select: { id: true, type: true, status: true, targetServerId: true, payload: true, errorMessage: true, createdBy: true },
 			take: batch.length,
 		});
-		// Require live server visibility for every server-bound job for non-admin
-		// callers — including the original requester after per-server access is revoked.
-		const targetServerIds = rows.flatMap(row => {
-			if (admin || !isRecord(row.payload)) return [];
-			return typeof row.payload.serverId === "string" ? [row.payload.serverId] : [];
-		});
-		const visible = targetServerIds.length ? await prisma.server.findMany({
-			where: { id: { in: targetServerIds }, ...serverTeamWhere(session, "connect") },
-			select: { id: true },
-		}) : [];
-		const visibleIds = new Set(visible.map(server => server.id));
-		for (const row of rows) {
+		for (const row of await filterLegacyJobTargets(rows, session)) {
 			const payload = isRecord(row.payload) ? row.payload : {};
-			const serverId = typeof payload.serverId === "string" ? payload.serverId : null;
 			const mayReadError = admin || row.createdBy === session.userId;
-			if (!admin) {
-				if (serverId !== null) {
-					if (!visibleIds.has(serverId)) continue;
-				} else if (!mayReadError) {
-					continue;
-				}
-			}
+			if (!mayReadError && !row.targetServerId && !quickServiceJobServerId(payload)) continue;
 			const failed = row.status === JobStatus.FAILED || row.status === JobStatus.CANCELLED;
 			states.push({
 				id: row.id,

@@ -30,7 +30,11 @@ type AuditLogClientProps = {
 const SEARCH_DEBOUNCE_MS = 350;
 /** The actions the type filter lists; any other value in the URL gets an option of its own. */
 // Values are the action names the system writes: "auth.login" was never written, so that filter was always empty.
-const KNOWN_ACTION_OPTIONS = ["auth.login_password_ok", "auth.login_failed", "auth.password_change", "storage.file_delete", "server.create", "command.execute", "download.create"];
+const KNOWN_ACTION_OPTIONS = [
+  "auth.login_password_ok", "auth.login_failed", "auth.password_change", "storage.file_delete", "storage.file_copy",
+  "storage.archive_extract", "storage.archive_compress", "storage.file_agent_fences_resolved", "server.agent_handover_staged",
+  "server.create", "command.execute", "download.create",
+];
 
 function wallTime(date: Date): number {
   const { year, month, day, hour, minute, second } = wallClockInAppTimeZone(date, APP_TIME_ZONE);

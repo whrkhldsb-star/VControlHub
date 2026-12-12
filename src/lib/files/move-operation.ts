@@ -28,7 +28,7 @@ import { FileOperationUncertainError } from "./operation-schema";
 import { copyCandidateName } from "./copy-operation";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
-import { moveSharePaths } from "@/lib/share-link/follow-path";
+import { moveSharePaths } from "@/lib/storage/share-paths";
 
 export type MoveFileActionState = {
   error?: string;

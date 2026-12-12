@@ -53,6 +53,7 @@ export type EnqueueJobInput = {
   maxAttempts?: number;
   availableAt?: Date;
   targetStorageNodeId?: string | null;
+  targetServerId?: string | null;
 };
 
 export type ClaimJobOptions = {

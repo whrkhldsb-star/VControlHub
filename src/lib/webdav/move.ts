@@ -6,7 +6,7 @@ import { BusinessError, ConflictError, ForbiddenError, NotFoundError, Validation
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { moveSharePaths } from "@/lib/share-link/follow-path";
+import { moveSharePaths } from "@/lib/storage/share-paths";
 import {
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,

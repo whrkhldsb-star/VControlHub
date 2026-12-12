@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withApiRoute } from "@/lib/auth/api-guard";
+import { apiOk, withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
@@ -8,6 +8,7 @@ import { apiError } from "@/lib/http/api-error";
 import { revalidatePath } from "next/cache";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import { findManagedProfile } from "@/lib/server/profile-management";
+import { agentUpdateSource } from "@/lib/server/agent/unified-config";
 import { serverIdFrom, type ServerContext } from "../../mutation";
 
 export async function POST(request: Request, context: ServerContext) {
@@ -15,13 +16,22 @@ export async function POST(request: Request, context: ServerContext) {
     permission: "server:write",
     enforceExpectedTeam: true,
     rateLimit: GENERAL_WRITE_LIMIT,
-    bodySchema: z.object({ operation: z.enum(["reinstall", "install-command"]) }),
+    bodySchema: z.discriminatedUnion("operation", [
+      z.object({ operation: z.enum(["reinstall", "install-command"]) }),
+      z.object({ operation: z.literal("unified-config"), update: agentUpdateSource.optional() }),
+    ]),
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
   }, async ({ session, body }) => {
     const tr = await serverT();
     const serverId = await serverIdFrom(context);
     const current = await findManagedProfile(serverId, session);
     if (!current) return apiError(404, tr("serversPage.action.notFound"), "NOT_FOUND");
+
+    if (body.operation === "unified-config") {
+      const { prepareUnifiedAgentInstall } = await import("@/lib/server/agent-service");
+      const installation = await prepareUnifiedAgentInstall(serverId, session, body.update);
+      return apiOk(installation, { headers: { "Cache-Control": "private, no-store" } });
+    }
 
     if (body.operation === "install-command") {
       const { prepareWindowsAgentInstall } = await import("@/lib/server/agent-service");

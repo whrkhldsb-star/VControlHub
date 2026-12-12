@@ -1,3 +1,4 @@
+import { auditUserAction } from "@/lib/audit/service";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { localTarForceLocalArgs, resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
@@ -150,7 +151,7 @@ export async function compressFiles(
 
   const node = await prisma.storageNode.findFirst({
     where: { id: storageNodeId, ...teamWhere(session) },
-    select: { id: true, driver: true, basePath: true },
+    select: { id: true, driver: true, basePath: true, teamId: true },
   });
   if (!node) throw new NotFoundError(apiCopy("apiCopy.storage.node.not.found.3b3ec488"));
   if (findStorageDriverCapabilities(node.driver)?.transport !== "filesystem") {
@@ -301,6 +302,9 @@ export async function compressFiles(
     } finally {
       await releaseStorageQuotaGuard(admission);
     }
+    await auditUserAction(session.userId, "storage.archive_compress", {
+      storageNodeId: node.id, sourcePaths: relativePaths, sourceCount: relativePaths.length, archivePath: outputRelativePath,
+    }, "INFO", node.teamId);
     return storageResult({
       message: apiCopy("apiCopy.created.archive.0d5ec1fd", { v0: outputRelativePath }),
       relativePath: outputRelativePath, name: outputName, size,

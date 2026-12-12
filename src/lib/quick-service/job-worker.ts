@@ -7,6 +7,7 @@ import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { computeLeaseMs } from "@/lib/job/lease";
+import { quickServiceJobServerId } from "@/lib/job/quick-service-target";
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
@@ -92,9 +93,7 @@ export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickSer
 	const instanceKey = typeof payload.instanceKey === "string" && payload.instanceKey.trim()
 		? payload.instanceKey.trim()
 		: HUB_HOST_INSTANCE_KEY;
-	const serverId = payload.serverId === null ? null : typeof payload.serverId === "string" && payload.serverId.trim()
-		? payload.serverId.trim()
-		: instanceKey !== HUB_HOST_INSTANCE_KEY ? instanceKey : null;
+	const serverId = quickServiceJobServerId(payload);
 
 	if (action === "install") {
 		const customPort = typeof payload.customPort === "number" && Number.isInteger(payload.customPort) ? payload.customPort : undefined;
@@ -205,6 +204,7 @@ export async function enqueueQuickServiceJob(input: {
 			type: QUICK_SERVICE_JOB_TYPE,
 			title: input.title,
 			payload: toJsonValue(input.payload),
+			targetServerId: quickServiceJobServerId(input.payload),
 			createdBy: input.createdBy ?? null,
 			teamId: input.teamId ?? null,
 			priority: input.priority ?? 10,

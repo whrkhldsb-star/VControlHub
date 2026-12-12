@@ -39,6 +39,7 @@ export async function enqueueJob(
       maxAttempts: sanitizeAttempts(input.maxAttempts),
       availableAt: input.availableAt ?? new Date(),
       targetStorageNodeId: input.targetStorageNodeId ?? null,
+      targetServerId: input.targetServerId ?? null,
     },
   });
   // The event must be written with the SAME client that created the job row.

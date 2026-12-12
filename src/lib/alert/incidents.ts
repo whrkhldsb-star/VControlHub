@@ -20,7 +20,7 @@ import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { encodeDeliveryIntent, intentKey, readDeliveryIntent } from "./delivery-intent";
 import { deliveryState, dispatchEscalationNotice, initialDeliveryState, notifyMaxAttempts } from "./incident-delivery";
-import { canAlertRuleTargetTeam } from "./rule-scope";
+import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 
 export {
   acknowledgeAlertIncident,

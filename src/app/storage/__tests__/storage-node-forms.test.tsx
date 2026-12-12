@@ -2,9 +2,10 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { ApiError } from "@/lib/http/api-client-error";
 
 const mocks = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn(), refresh: vi.fn(), delete: vi.fn() }));
-vi.mock("@/lib/http/api-client", () => ({ api: mocks }));
+vi.mock("@/lib/http/api-client", async () => ({ api: mocks, ...await import("@/lib/http/api-client-error") }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/lib/auth/session-context", () => ({ useSessionGate: () => ({ currentTeamId: "customer" }) }));
 
@@ -102,6 +103,22 @@ describe("storage node forms", () => {
 		expect(mocks.delete).toHaveBeenCalledWith("/api/storage/nodes/node-1", { expectedTeamId: "customer" });
 		expect(mocks.refresh).toHaveBeenCalledOnce();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	it("requires confirmation of the unresolved write count before replacing the file Agent", async () => {
+		mocks.post.mockRejectedValueOnce(new ApiError(409, {
+			code: "FILE_AGENT_LOST_WRITES", message: "3 unresolved writes", details: { count: 3 },
+		})).mockResolvedValueOnce({ token: "replacement" });
+		renderWithI18n(<FileAgentPairing nodeId="node-1" />, { locale: "en" });
+		await press("Pair or replace file Agent");
+		await press("Generate pairing configuration");
+		const confirmation = screen.getByRole("checkbox", { name: /stopped and disabled.*3 unresolved write fences/ });
+		expect(confirmation).not.toBeChecked();
+		expect(screen.getByRole("button", { name: "Generate pairing configuration" })).toBeDisabled();
+		fireEvent.click(confirmation);
+		await press("Generate pairing configuration");
+		expect(mocks.post).toHaveBeenLastCalledWith("/api/storage/nodes/node-1/pair", { fileAgentStopped: true }, { expectedTeamId: "customer" });
+		expect(await screen.findByText(/The pairing credential is shown this once/)).toBeVisible();
 	});
 
 	it("pairs the selected node and discards the configuration when closed", async () => {

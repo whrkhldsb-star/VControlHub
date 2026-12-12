@@ -9,6 +9,7 @@ const { db, delay } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     agentFileShare: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
     },
     setting: {
       deleteMany: vi.fn(),
@@ -29,6 +30,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   db.$transaction.mockImplementation(work => work(db));
   db.$queryRaw.mockResolvedValue([{ ...channel, seenAt: new Date() }]);
+  db.agentFileShare.findUnique.mockResolvedValue(channel);
 });
 
 describe("caller timeout on the file Agent queue", () => {
@@ -48,6 +50,12 @@ describe("caller timeout on the file Agent queue", () => {
     await expect(callFileAgent("node", channel, { op: "publish" }, () => loss.signal.throwIfAborted()))
       .rejects.toThrow("mutation lock lost");
     expect(db.agentFileCall.create).not.toHaveBeenCalled();
+  });
+
+  it.each([null, { tokenHash: "replacement" }])("reports an unknown write outcome if the pairing changed to %j", async (current) => {
+    db.agentFileCall.findUnique.mockResolvedValueOnce({ result: { offset: 19 } });
+    db.agentFileShare.findUnique.mockResolvedValueOnce(current);
+    await expect(callFileAgent("node", channel, { op: "publish" })).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
   });
 
   it.each(["copy", "copy-step", "publish", "chunk", "begin", "mkdir", "rename-exclusive", "rmdir", "delete"])("retains a claimed %s while its receipt is outstanding", async op => {

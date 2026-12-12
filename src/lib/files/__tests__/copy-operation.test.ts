@@ -1,3 +1,4 @@
+import { auditUserAction } from "@/lib/audit/service";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mkdtemp,
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   lock: vi.fn(),
   snapshot: vi.fn(),
 }));
+vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     fileEntry: {
@@ -101,7 +103,7 @@ beforeEach(async () => {
   mocks.first.mockResolvedValue({
     ...source,
     storageNodeId: "node",
-    storageNode: { id: "node", driver: "LOCAL", basePath: root },
+    storageNode: { id: "node", driver: "LOCAL", basePath: root, teamId: "team" },
   });
   mocks.unique.mockImplementation(
     async ({ where }) =>
@@ -247,6 +249,9 @@ describe("copyFileEntry with real local files", () => {
   it("copies bytes and creates an independent indexed entry", async () => {
     const result = await copy();
     expect(result).toMatchObject({ path: "destination/source.txt", copied: 1 });
+    expect(auditUserAction).toHaveBeenCalledExactlyOnceWith("user", "storage.file_copy", {
+      sourceNodeId: "node", targetNodeId: "node", sourcePath: "source.txt", targetPath: result.path, status: "completed", count: 1,
+    }, "INFO", "team");
     expect(await readFile(path.join(root, result.path), "utf8")).toBe(
       "source bytes",
     );

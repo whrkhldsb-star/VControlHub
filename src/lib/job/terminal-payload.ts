@@ -2,6 +2,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { isRecord } from "@/lib/type-guards";
+import { QUICK_SERVICE_JOB_TYPE } from "./quick-service-target";
 
 /**
  * Whether an environment variable holds a secret, by its name. Names ending in PASSWORD, TOKEN, SECRET or KEY
@@ -67,7 +68,7 @@ export async function scrubQuickServiceJobPayloadSecrets(
 		where: { id: jobId },
 		select: { type: true, payload: true, status: true },
 	});
-	if (!job || job.type !== "quick_service.lifecycle" || !TERMINAL_JOB_STATUSES.includes(job.status)) {
+	if (!job || job.type !== QUICK_SERVICE_JOB_TYPE || !TERMINAL_JOB_STATUSES.includes(job.status)) {
 		return false;
 	}
 	const redacted = redactQuickServiceJobPayload(job.payload);

@@ -69,7 +69,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick servi
 		} });
 		try {
 			const read = (currentTeamId: string | null) => readQuickServiceJobStates([job.id], { ...session, currentTeamId });
-			expect(await read(a.id)).toMatchObject([{ error: "private failure" }]);
+			// The server already belongs to B. Even the creator in A lost visibility.
+			expect(await read(a.id)).toEqual([]);
 			expect(await read(b.id)).toEqual([]);
 			expect(await read(null)).toEqual([]);
 			await prisma.job.update({ where: { id: job.id }, data: { teamId: b.id, createdBy: null } });

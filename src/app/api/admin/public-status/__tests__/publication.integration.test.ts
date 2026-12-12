@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { saveAuditedPublication } from "../mutations";
+import { saveAuditedPublication } from "@/lib/public-status/mutations";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("publication audit on PostgreSQL", () => {
 	const id = "publication-" + randomUUID();

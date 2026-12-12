@@ -98,8 +98,8 @@ export class ValidationError extends AppError {
 
 /** 409 — request conflicts with current state (duplicate slug, version race, etc.). */
 export class ConflictError extends AppError {
-	constructor(message = "Conflict", details?: unknown) {
-		super({ code: "CONFLICT", message, status: 409, details });
+	constructor(message = "Conflict", details?: unknown, code: "CONFLICT" | "FILE_AGENT_LOST_WRITES" = "CONFLICT") {
+		super({ code, message, status: 409, details });
 		this.name = "ConflictError";
 	}
 }

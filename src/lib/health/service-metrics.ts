@@ -1,4 +1,4 @@
-import { sampledEndpoint, sampledServerScope } from "./sample-binding";
+import { sampledEndpoint, sampledServerScope } from "@/lib/monitoring";
 import { sampleId, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { Prisma } from "@prisma/client";
 import { rawServerScope, type TeamSession } from "@/lib/auth/team-scope";

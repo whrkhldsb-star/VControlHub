@@ -2,6 +2,7 @@ import { CommandRequestStatus, JobStatus, type Prisma } from "@prisma/client";
 
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { filterLegacyJobTargets, jobVisibilityWhere, legacyServerTarget } from "@/lib/job/visibility";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { detailVisibility, evaluateDownloadTargetsReadable, jobDetailSelection, jobStatusOverrides } from "./detail-visibility";
@@ -102,7 +103,8 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const jobOwnerWhere = scopedWhere("createdBy");
-  const details = detailVisibility(session, jobOwnerWhere);
+  const jobsWhere = jobVisibilityWhere(session);
+  const details = detailVisibility(session, jobsWhere);
   const commandOwnerWhere = scopedWhere("requesterId");
   const backupOwnerWhere = { ...jobOwnerWhere, ...details.backup };
   const downloadOwnerWhere = {
@@ -117,7 +119,7 @@ export async function computeUnfilteredOperationTaskCounts(
     // Most jobs can stay in the grouped query. Only differing linked statuses
     // need the same per-reader decision (including path grants) as the list.
     const links = jobDetailSelection(session, jobOwnerWhere);
-    const differences: Prisma.JobWhereInput[] = [];
+    const differences: Prisma.JobWhereInput[] = [legacyServerTarget];
     for (const status of Object.values(JobStatus)) {
       if (permissions.canReadStorage) differences.push({
         type: "download.execute", status, downloadTask: { is: { status: { not: status } } },
@@ -128,8 +130,7 @@ export async function computeUnfilteredOperationTaskCounts(
     }
     const groups = await prisma.job.groupBy({
       by: ["status", "type"],
-      where: { AND: [jobOwnerWhere, { type: { not: "archive-extraction-intent" } }],
-        ...(differences.length > 0 && { NOT: { OR: differences } }) },
+      where: { AND: [jobsWhere, { type: { not: "archive-extraction-intent" } }], NOT: { OR: differences } },
       _count: { _all: true },
     });
     const foldedTypes = new Set<string>();
@@ -145,15 +146,15 @@ export async function computeUnfilteredOperationTaskCounts(
       }
       addBucket(row.status, n);
     }
-    if (!differences.length) return;
     for (let after: string | undefined; ;) {
       const rows = await prisma.job.findMany({
-        where: { AND: [jobOwnerWhere, { OR: differences }], ...(after && { id: { gt: after } }) },
-        select: { id: true, type: true, status: true, ...links },
+        where: { AND: [jobsWhere, { type: { not: "archive-extraction-intent" } }, { OR: differences }], ...(after && { id: { gt: after } }) },
+        select: { id: true, type: true, status: true, targetServerId: true, payload: true, ...links },
         orderBy: { id: "asc" }, take: GROUP_PAGE_SIZE,
       });
-      const overrides = await jobStatusOverrides(rows, session);
-      for (const row of rows) addBucket(overrides.get(row.id)?.status ?? row.status, 1);
+      const visible = await filterLegacyJobTargets(rows, session);
+      const overrides = await jobStatusOverrides(visible, session);
+      for (const row of visible) addBucket(overrides.get(row.id)?.status ?? row.status, 1);
       if (rows.length < GROUP_PAGE_SIZE) break;
       after = rows.at(-1)!.id;
     }

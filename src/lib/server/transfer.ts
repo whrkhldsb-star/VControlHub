@@ -1,6 +1,6 @@
 import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { drainTerminalSessions } from "./terminal-handover";
-import { pendingFileWrites, fileWriteFence } from "@/lib/storage/agent-file-queue";
+import { countLostFileWrites, resolveLostFileWrites } from "@/lib/storage/agent-file-queue";
 /**
  * Moving a server to another customer (platform administrators only).
  *
@@ -28,14 +28,14 @@ import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-ga
 import { countActiveFileProxies, getServerDeletionImpact, listServerStorageNodes } from "./service-deletion-impact";
 
 /** Old-customer work that would cross customers if the server moved. */
-async function getServerTransferBlockers(serverId: string, bindings: Awaited<ReturnType<typeof listServerStorageNodes>>, tx: Prisma.TransactionClient) {
+async function getServerTransferBlockers(
+  serverId: string, bindings: Awaited<ReturnType<typeof listServerStorageNodes>>, tx: Prisma.TransactionClient, lostWrites = 0,
+) {
   const storageNodeIds = bindings.map(node => node.id);
-  const [impact, imageUploads, fileProxies, fileWrites, durableWrites] = await Promise.all([
+  const [impact, imageUploads, fileProxies] = await Promise.all([
     getServerDeletionImpact(serverId, tx, bindings),
     storageNodeIds.length ? tx.imageUpload.count({ where: { storageNodeId: { in: storageNodeIds } } }) : 0,
     countActiveFileProxies(serverId, tx),
-    pendingFileWrites(tx, { serverId }),
-    tx.setting.count({ where: { key: { startsWith: fileWriteFence(serverId) } } }),
   ]);
   const { unfinishedCommands, unfinishedDownloads } = impact;
   const blockers = {
@@ -46,7 +46,7 @@ async function getServerTransferBlockers(serverId: string, bindings: Awaited<Ret
     playbooks: impact.playbooks,
     syncJobs: impact.syncJobs,
     unfinishedCommands,
-    unfinishedAgentJobs: (impact.unfinishedAgentJobs ?? 0) + Math.max(fileWrites, durableWrites),
+    unfinishedAgentJobs: (impact.unfinishedAgentJobs ?? 0) + lostWrites,
     fileProxies,
     unfinishedDownloads,
   };
@@ -83,19 +83,15 @@ export async function previewServerTransfer(serverId: string, session: SessionPa
   });
   if (!server) throw new NotFoundError(t("backend.server.nodeNotFound"));
   const bindings = await listServerStorageNodes(serverId);
-  const [blockers, fileWrites, durableWrites] = await prisma.$transaction(async (tx) => Promise.all([
+  const [blockers, lostFileReceipts] = await prisma.$transaction(async (tx) => Promise.all([
     getServerTransferBlockers(serverId, bindings, tx),
-    pendingFileWrites(tx, { serverId }),
-    tx.setting.count({ where: { key: { startsWith: fileWriteFence(serverId) } } }),
+    countLostFileWrites(tx, serverId),
   ]));
-  const lostFileReceipts = Math.max(fileWrites, durableWrites);
   return {
     serverId,
     teamId: server.teamId,
     // A lost receipt is said on its own line (with the confirmation that resolves it), not as an Agent job.
-    blockers: blockers
-      .map(([kind, count]) => ({ kind, count: kind === "unfinishedAgentJobs" ? count - lostFileReceipts : count }))
-      .filter((blocker) => blocker.count > 0),
+    blockers: blockers.map(([kind, count]) => ({ kind, count })),
     sshKeyBound: Boolean(server.sshKeyId),
     gatewayActive: mayHaveManagedGateway(server) || bindings.some(hasPublishedGateway),
     lostFileReceipts,
@@ -143,11 +139,11 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
       // An administrator can resolve an orphaned receipt only after verifying that the old
       // file executor has been stopped and disabled on the host. The parent row lock
       // excludes a new delivery, and this transaction revokes the pairing before release.
-      if (confirmation?.fileAgentStopped) {
-        await tx.agentFileCall.deleteMany({ where: { share: { serverId }, claimed: true } });
-        await tx.setting.deleteMany({ where: { key: { startsWith: fileWriteFence(serverId) } } });
+      const lostWrites = await countLostFileWrites(tx, serverId);
+      if (lostWrites && confirmation?.fileAgentStopped === true) {
+        await resolveLostFileWrites(serverId, session, { fileAgentStopped: true }, tx);
       }
-      const blockers = await getServerTransferBlockers(serverId, bindings, tx);
+      const blockers = await getServerTransferBlockers(serverId, bindings, tx, confirmation?.fileAgentStopped === true ? 0 : lostWrites);
       if (blockers.length > 0) {
         throw new BusinessError(t("backend.server.transfer.blocked", {
           dependencies: blockers.map(([name, count]) => `${t(`backend.server.transfer.blocker.${name}`)} ${count}`).join(", "),

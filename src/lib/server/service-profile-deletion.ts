@@ -1,4 +1,5 @@
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { clearFileWriteFences } from "@/lib/storage/agent-file-queue";
 import type { SessionPayload } from "@/lib/auth/session";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -29,6 +30,7 @@ export async function deleteServerProfile(
     const releaseHost = await acquireAdvisoryLock("server-host", initial.host.toLowerCase());
     try {
       const current = await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM servers WHERE id = ${serverId} FOR UPDATE`;
         const server = await loadServerForDirectGateway(serverId, session, tx);
         if (!server || server.host !== initial.host) throw new NotFoundError(t("backend.server.nodeNotFound"));
         if (await countActiveFileProxies(serverId, tx)) throw new BusinessError(t("backend.server.deleteBlockedByDependencies", {
@@ -48,6 +50,8 @@ export async function deleteServerProfile(
         for (const node of bindings) {
           if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "file-share") await tx.storageNode.delete({ where: { id: node.id, serverId } });
         }
+        await clearFileWriteFences(tx, serverId);
+        await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
         await tx.server.delete({ where: { id: serverId } });
         return server;
       }, { isolationLevel: "Serializable" });

@@ -17,7 +17,8 @@ import {
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { useSessionGate } from "@/lib/auth/session-context";
-import { api } from "@/lib/http/api-client";
+import { api, ApiError } from "@/lib/http/api-client";
+import { isRecord } from "@/lib/type-guards";
 
 /**
  * Pair a file Agent and walk through its setup: the shared directory and
@@ -36,6 +37,8 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
   const [writable, setWritable] = useState(false);
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
+  const [lostWrites, setLostWrites] = useState(0);
+  const [stopped, setStopped] = useState(false);
   const [pending, start] = useTransition();
 
   const setup = pairing ? { ...pairing, root, writable, platform } : null;
@@ -55,6 +58,8 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
           setPairing(null);
           setCopied("");
           setError("");
+          setLostWrites(0);
+          setStopped(false);
           setOpen(!open);
         }}
       >
@@ -133,19 +138,35 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
           ) : (
             <>
               <p>{t("storagePage.agent.rotate")}</p>
+              {lostWrites > 0 && (
+                <Notice tone="warning" compact>
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" checked={stopped} disabled={pending} onChange={event => setStopped(event.currentTarget.checked)} />
+                    {t("storagePage.agent.confirmStopped", { count: lostWrites })}
+                  </label>
+                </Notice>
+              )}
               <ActionButton
                 size="sm"
                 loading={pending}
+                disabled={lostWrites > 0 && !stopped}
                 onClick={() =>
                   start(async () => {
                     try {
                       setError("");
                       const { token } = await api.post<{ token: string }>(
-                        `/api/storage/nodes/${encodeURIComponent(nodeId)}/pair`, {}, { expectedTeamId: currentTeamId },
+                        `/api/storage/nodes/${encodeURIComponent(nodeId)}/pair`,
+                        lostWrites > 0 && stopped ? { fileAgentStopped: true } : {},
+                        { expectedTeamId: currentTeamId },
                       );
                       setPairing({ hub: window.location.origin, token });
                     } catch (e) {
                       if (redirectForSession(e, router)) return;
+                      setStopped(false);
+                      if (e instanceof ApiError && e.code === "FILE_AGENT_LOST_WRITES" && isRecord(e.body.details)) {
+                        const { count } = e.body.details;
+                        if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) setLostWrites(count);
+                      }
                       setError(thrownActionMessage(e, t, t("storagePage.list.checkFailed")) ?? "");
                     }
                   })

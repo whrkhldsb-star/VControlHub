@@ -1,6 +1,2 @@
-/**
- * 异地备份 service — 高层封装 (load / save / dry-run / status)。
- *
- * 单独成模块, 让 API routes 只需 import `from "@/lib/storage/offsite/service"` 即可。
- */
+/** Public API for backup pages and routes. Keep the credential schema private to offsite storage. */
 export { loadOffsiteConfig, saveOffsiteConfig } from "./schema";

@@ -33,6 +33,8 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 
 ## Runner contract
 
+Enqueue single-server work with `targetServerId`. Event access, task pages, totals and Quick Services check the current server grants. A requester can lose access after enqueue. For rows from older writers or a deleted parent, check any remaining `payload.serverId`, remote Quick Service instance key or linked download server before returning results. Job status shared with service peers excludes private failure details.
+
 An optional detail link identifies the current executor. Retrying with a new job replaces the link and leaves prior events on their original jobs. Pruning a job clears the link. During rollout, resolve unlinked work by exact job type, customer (including null) and payload id. For a coordinated cancellation lock the job before changing the detail, then publish the invalidation after commit.
 
 During a rolling upgrade, an older writer may leave a terminal link on a retried detail. The worker locks the jobs before the detail and replaces that link only for the sole matching active attempt created at or after the detail and the linked job.

@@ -1,18 +1,16 @@
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { filterLegacyJobTargets, jobVisibilityWhere } from "./visibility";
 
 export async function requireJobForEvents(id: string, session: SessionPayload) {
-  const teamScope = teamWhere(session);
-  const where = sessionHasPermission(session, "team:manage")
-    ? { id, ...teamScope }
-    : { AND: [{ id }, teamScope, { createdBy: session.userId }] };
-  const job = await prisma.job.findFirst({ where, select: { id: true, type: true } });
-  if (!job) {
+  const job = await prisma.job.findFirst({
+    where: { id, ...jobVisibilityWhere(session) },
+    select: { id: true, type: true, targetServerId: true, payload: true },
+  });
+  if (!job || !(await filterLegacyJobTargets([job], session)).length) {
     throw new NotFoundError(apiCopy("apiCopy.task.not.found.b19fa293"));
   }
-  return job;
+  return { id: job.id, type: job.type };
 }

@@ -11,7 +11,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { invalidatePublicStatusCache } from "@/lib/public-status/projection";
 import { clearPublicHistoryCache } from "@/lib/public-status/read";
 import { loadPublicSite } from "@/lib/public-status/site";
-import { saveAuditedSite } from "../mutations";
+import { saveAuditedSite } from "@/lib/public-status/mutations";
 import { publicSiteUpdateSchema } from "@/lib/public-status/site-config";
 
 export const dynamic = "force-dynamic";

@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 
-export const HUB_HOST_INSTANCE_KEY = "hub-host";
+export { HUB_HOST_INSTANCE_KEY };
 
 export function isQuickServiceTargetConsistent(instanceKey: string, serverId: string | null): boolean {
   return instanceKey === HUB_HOST_INSTANCE_KEY ? serverId === null : Boolean(instanceKey) && serverId === instanceKey;

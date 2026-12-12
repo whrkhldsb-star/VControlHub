@@ -255,6 +255,7 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
 				signal?.throwIfAborted();
 				await enqueueJob({
 					type: VPS_BACKUP_CREATE_JOB_TYPE,
+					targetServerId: schedule.serverId,
 					title: `VPS backup: ${schedule.name}`,
 					payload: {
 						recordId,

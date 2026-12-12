@@ -46,6 +46,7 @@ const CODE_CATEGORY: Readonly<Record<ApiErrorCode, ApiErrorCategory>> = Object.f
   ROUTE_NOT_FOUND: "notfound",
   UPLOAD_FINALIZATION_BUSY: "conflict",
   UPLOAD_OUTCOME_UNKNOWN: "conflict",
+  FILE_AGENT_LOST_WRITES: "conflict",
   CONFLICT: "conflict",
   DUPLICATE: "conflict",
   VERSION_MISMATCH: "conflict",

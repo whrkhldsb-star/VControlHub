@@ -9,7 +9,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
-import { sampledEndpoint, type HealthEndpoint } from "./sample-binding";
+import { sampledEndpoint, type HealthEndpoint } from "@/lib/monitoring";
 import { getRuntimeSettingNumbers } from "@/lib/settings/runtime";
 import { liveCustomerRowsWhere, rawServerScope, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";

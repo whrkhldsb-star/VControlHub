@@ -1,3 +1,4 @@
+import { auditUserAction } from "@/lib/audit/service";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { streamArchiveHandle } from "@/lib/storage/tar-reader";
 import { openManagedLocalFile } from "@/lib/storage/open-local-file";
@@ -50,7 +51,7 @@ export async function extractFiles(
 
   const node = await prisma.storageNode.findFirst({
     where: { id: nodeId, ...teamWhere(session) },
-    select: { id: true, name: true, driver: true, basePath: true },
+    select: { id: true, name: true, driver: true, basePath: true, teamId: true },
   });
   if (!node) {
     throw new NotFoundError(apiCopy("apiCopy.storage.node.not.found.3b3ec488"));
@@ -105,6 +106,10 @@ export async function extractFiles(
   const formatName = path.basename(relativePath) || name;
   const lowerName = formatName.toLowerCase();
   const ext = path.extname(lowerName);
+  const auditExtraction = (destinationPath: string, entryCount: number) =>
+    auditUserAction(session.userId, "storage.archive_extract", {
+      storageNodeId: node.id, archivePath: relativePath, destinationPath, entryCount,
+    }, "INFO", node.teamId);
 
   try {
     if (ext === ".gz" && !lowerName.endsWith(".tar.gz")) {
@@ -154,6 +159,7 @@ export async function extractFiles(
           if (existingOutput && (existingOutput.entryType !== "FILE" || existingOutput.size !== BigInt(size))) throw new Error("Archive index mismatch at " + outputRelativePath);
           if (!existingOutput) await createFileEntry({ storageNodeId: node.id, name: outputName, entryType: "FILE", mimeType: "application/octet-stream", size, relativePath: outputRelativePath });
           await journal.clear(path.dirname(outputPath.path));
+          await auditExtraction(outputRelativePath, 1);
           return storageResult({ message: apiCopy("apiCopy.extracted.to.the.current.directory.please.refresh.the.file.list..1d9a38e3", { v0: name }) });
         }
         if (existingOutput) {
@@ -215,6 +221,7 @@ export async function extractFiles(
           throw error;
         }
         await journal.clear();
+        await auditExtraction(outputRelativePath, 1);
       } finally {
         await gzHandle.close().catch(() => undefined);
         await fs.rm(staged, { force: true }).catch(() => undefined);
@@ -312,6 +319,7 @@ export async function extractFiles(
           }, 500);
         }
         await journal.clear(parentDir);
+        await auditExtraction(folder, result.members.length);
         return storageResult({
           message: result.skipped
             ? apiCopy("apiCopy.archive.extractedSkipped", { v0: result.files, v1: result.folderName, v2: result.skipped })

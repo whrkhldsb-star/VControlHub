@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 import { guardedLinuxAgentRemoval, linuxAgentSelfRemoval, windowsAgentSelfRemoval } from "../agent-lifecycle-scripts";
-import { executeCommandWithAgent } from "./command";
+import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
 import { AGENT_SSH_CLEANUP_SCRIPT, asRoot } from "./host-scripts";
 

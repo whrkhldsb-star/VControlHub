@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { isNowInAlertSilenceWindow } from "./silence-window";
-import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "./sample-binding";
+import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/monitoring";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 
 export type AlertEvaluation = { version: string; sampledAt: Date; claim?: SamplingClaim; [sampledEndpoint]?: HealthEndpoint };

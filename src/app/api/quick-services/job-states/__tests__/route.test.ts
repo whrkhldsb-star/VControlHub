@@ -40,7 +40,13 @@ describe("quick service job states", () => {
     expect(await (await query(["job-from-a"], "customer-b")).json()).toEqual({ jobs: [] });
     expect(read.mock.calls[0]![0].where).toEqual({ AND: [
       { id: { in: ["job-from-a"] }, type: "quick_service.lifecycle" },
-      { teamId: "customer-b", team: { deletedAt: null } },
+      { AND: [
+        { teamId: "customer-b", team: { deletedAt: null } },
+        { OR: expect.arrayContaining([
+          expect.objectContaining({ targetServerId: null }),
+          { type: "quick_service.lifecycle", targetServer: { is: expect.any(Object) } },
+        ]) },
+      ] },
     ] });
   });
 
@@ -56,6 +62,8 @@ describe("quick service job states", () => {
   it("allows administrators to follow jobs on the hub host", async () => {
     authorize.mockResolvedValueOnce({ session: { userId: "admin", roles: ["admin"], currentTeamId: "team" } });
     await query(["job"]);
-    expect(read.mock.calls[0]![0].where.AND[1]).toEqual({ OR: [{ teamId: "team", team: { deletedAt: null } }, { teamId: null }] });
+    expect(read.mock.calls[0]![0].where.AND[1].AND).toContainEqual({
+      OR: [{ teamId: "team", team: { deletedAt: null } }, { teamId: null }],
+    });
   });
 });

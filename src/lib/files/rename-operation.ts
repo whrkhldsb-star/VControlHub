@@ -17,7 +17,7 @@ import { renameBackingObject, statBackingObject } from "@/lib/storage/fs-backend
 import { normalizeStorageEntryName } from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
-import { moveSharePaths } from "@/lib/share-link/follow-path";
+import { moveSharePaths } from "@/lib/storage/share-paths";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 

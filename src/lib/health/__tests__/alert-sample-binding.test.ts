@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { expect, it, vi } from "vitest";
 import { configurationDigest } from "@/lib/alert/channel-grants";
 import { currentDeliveryChannels } from "@/lib/alert/delivery-intent";
-import { sampledEndpoint } from "../sample-binding";
+import { sampledEndpoint } from "@/lib/monitoring";
 
 it("rejects a health sample after endpoint replacement even if the server ID still exists", async () => {
   const rule = {

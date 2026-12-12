@@ -153,7 +153,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         const previousJobId = attempt.detail.jobId === task.jobId ? task.jobId
           : (await tx.downloadTask.findUniqueOrThrow({ where: { id: taskId }, select: { jobId: true } })).jobId;
         await enqueueDownloadExecutionJob({ taskId, previousJobId, mode: "aria2_relay", teamId: task.teamId,
-          userId: task.createdBy, storageNodeId: task.server.storageNode?.id }, tx);
+          userId: task.createdBy, serverId: task.serverId, storageNodeId: task.server.storageNode?.id }, tx);
       }
       return true;
     });

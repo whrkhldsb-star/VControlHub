@@ -65,6 +65,7 @@ vi.mock("@/lib/db", () => ({
     fileEntry: { findFirst: vi.fn(async () => null) },
     downloadTask: {
       findUnique: prismaDownloadTaskFindUniqueMock,
+      findUniqueOrThrow: prismaDownloadTaskFindUniqueMock,
       update: vi.fn(),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
@@ -124,6 +125,7 @@ function makeJob(overrides: Partial<Record<string, unknown>> = {}) {
 function makeTaskRow() {
   return {
     id: "task-1",
+    serverId: "server-1",
     url: "https://example.com/file.iso",
     targetPath: "/srv/cloud/downloads",
     fileName: "file.iso",
@@ -180,6 +182,7 @@ describe("download execution durable job worker", () => {
         expect.objectContaining({
           type: DOWNLOAD_EXECUTION_JOB_TYPE,
           title: "Relay download task-42",
+          targetServerId: "server-1",
           payload: expect.objectContaining({
             mode: "aria2_relay",
             taskId: "task-42",
@@ -196,12 +199,14 @@ describe("download execution durable job worker", () => {
       await enqueueDownloadExecutionJob({
         mode: "direct",
         taskId: "task-7",
+        serverId: "server-7",
         userId: null,
       });
 
       expect(enqueueJobMock).toHaveBeenCalledWith(
         expect.objectContaining({
           title: "Direct download task-7",
+          targetServerId: "server-7",
           payload: expect.objectContaining({
             mode: "direct",
             taskId: "task-7",

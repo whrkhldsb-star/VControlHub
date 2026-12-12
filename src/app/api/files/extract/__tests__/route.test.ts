@@ -23,6 +23,8 @@ const {
   syncLocalDirectoryEntriesMock: vi.fn(async (_input: { relativePath?: string }) => ({ synced: 0, created: 0, updated: 0, deleted: 0, errors: [] as string[] })),
 }));
 
+import { auditUserAction } from "@/lib/audit/service";
+vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
@@ -106,7 +108,7 @@ describe("POST /api/files/extract", () => {
   }
 
   function localNode() {
-    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", name: "local", driver: "LOCAL", basePath: tempDir });
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", name: "local", driver: "LOCAL", basePath: tempDir, teamId: "team" });
   }
 
   it("closes the counted gzip handle when quota admission throws", async () => {
@@ -181,6 +183,9 @@ describe("POST /api/files/extract", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ folder: "backup", files: 1, directories: 1, skipped: 0 });
+    expect(auditUserAction).toHaveBeenCalledWith("u_1", "storage.archive_extract", {
+      storageNodeId: "node_1", archivePath: "backup.tar.gz", destinationPath: "backup", entryCount: 2,
+    }, "INFO", "team");
     expect(await readFile(path.join(tempDir, "backup", "hello.txt"), "utf8")).toBe("hello");
     expect(assertStorageAccessMock).toHaveBeenCalledWith({
       session: { userId: "u_1", username: "admin", roles: ["admin"] },
