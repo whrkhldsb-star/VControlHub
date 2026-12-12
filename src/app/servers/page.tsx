@@ -8,7 +8,7 @@ import { PageShell, PageHeader, StatCard } from "@/components/page-shell";
 import { logError } from "@/lib/logging";
 import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translations";
 
-import { getServerFormOptions } from "./actions";
+import { getServerFormOptions } from "./actions-form-options";
 import { ServerOperationPanel } from "./server-operation-panel";
 import { ServerCreateForm } from "./server-create-form";
 import { SshKeyCreateForm } from "./ssh-key-create-form";

@@ -835,15 +835,3 @@ async function getWindowsAgentInstallCommandActionImpl(
     } as ServerActionState;
   }
 }
-
-export async function getServerFormOptions() {
-  return withServerActionLocale(() => getServerFormOptionsImpl());
-}
-
-async function getServerFormOptionsImpl() {
-  const session = await requirePermission("server:write");
-  const sshKeys = await import("@/lib/server/service").then((mod) =>
-    mod.listSshKeys(session),
-  );
-  return { sshKeys };
-}

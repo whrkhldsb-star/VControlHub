@@ -66,7 +66,7 @@ vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: vi.fn().mockReturnValue(true),
 }));
 
-vi.mock("../actions", () => ({
+vi.mock("../actions-form-options", () => ({
   getServerFormOptions: vi.fn().mockResolvedValue({
     sshKeys: [
       {
@@ -77,6 +77,9 @@ vi.mock("../actions", () => ({
       },
     ],
   }),
+}));
+
+vi.mock("../actions", () => ({
   createSshKeyAction: vi.fn(),
   toggleServerAction: vi.fn(),
   toggleDirectGatewayAction: vi.fn(),

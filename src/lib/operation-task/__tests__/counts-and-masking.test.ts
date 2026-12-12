@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 
 const { mockPrisma, mockStorageCaps } = vi.hoisted(() => ({
   mockPrisma: {
@@ -38,6 +39,7 @@ vi.mock("@/lib/sync/service-crud", () => ({
 }));
 
 const { listOperationTaskResult } = await import("../service");
+const { evaluateDownloadTargetsReadable } = await import("../counts");
 
 const ADMIN_SESSION = {
   userId: "admin-1",
@@ -66,6 +68,31 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
     mockPrisma.deploymentRun.findMany.mockResolvedValue([]);
     mockPrisma.commandTarget.findMany.mockResolvedValue([]);
     mockPrisma.$queryRaw.mockResolvedValue([]);
+  });
+
+  it("deduplicates readable-path checks across batches and keeps denials in their original positions", async () => {
+    const storageNode = { id: "node-1", basePath: "/drive" };
+    const targets = Array.from({ length: 4_001 }, (_, i) => ({ storageNode, targetPath: `/drive/path-${i}` }));
+    mockStorageCaps
+      .mockResolvedValueOnce(new Map([["node-1:path-0", { canRead: true }], ["node-1:path-1", { canRead: false }]]))
+      .mockResolvedValueOnce(new Map([["node-1:path-4000", { canRead: true }]]));
+
+    const readable = await evaluateDownloadTargetsReadable([
+      ...targets,
+      targets[0]!,
+      { storageNode, targetPath: "/drive/../private" },
+      { storageNode: null, targetPath: "/drive/path-0" },
+      { storageNode, targetPath: null },
+    ], ADMIN_SESSION);
+
+    expect(mockStorageCaps).toHaveBeenCalledTimes(2);
+    expect(mockStorageCaps.mock.calls[0]![0].targets).toHaveLength(4_000);
+    expect(mockStorageCaps).toHaveBeenLastCalledWith({
+      session: expect.objectContaining(ADMIN_SESSION),
+      targets: [{ storageNodeId: "node-1", relativePath: "path-4000" }],
+    });
+    expect(readable).toHaveLength(4_005);
+    expect(readable.flatMap((allowed, index) => allowed ? [index] : [])).toEqual([0, 4_000, 4_001]);
   });
 
   it("computes stable unfiltered facet counts across all 6 sources even when filtered by status=failed", async () => {
@@ -140,6 +167,21 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
       awaitingApproval: 0 + 2 + 0 + 1 + 0 + 0, // 3
       failed: 1 + 1 + 1 + 1 + 0 + 1, // 5
     });
+  });
+
+  it("decodes structured job text before applying the 180-character preview limit", async () => {
+    const node = "a".repeat(200);
+    mockPrisma.job.findMany.mockResolvedValueOnce([{
+      id: "scan", type: "storage.scan", title: "Scan", status: "RUNNING",
+      createdAt: new Date(), updatedAt: new Date(),
+      progress: encodeStructuredMessage({ code: "backend.stored.progress.scanNode", params: { node } }),
+    }]);
+    mockPrisma.job.groupBy.mockResolvedValueOnce([{ type: "storage.scan", status: "RUNNING", _count: { _all: 1 } }]);
+    const result = await listOperationTaskResult({}, {
+      userId: "reader", currentTeamId: "team-1", roles: [], permissions: ["task:read"],
+    });
+    const progress = `正在扫描 ${node}`;
+    expect(result.tasks[0]).toMatchObject({ progress, logPreview: [`${progress.slice(0, 177)}...`] });
   });
 
   it("masks secrets in command logPreview even when raw target output contains unmasked credentials", async () => {

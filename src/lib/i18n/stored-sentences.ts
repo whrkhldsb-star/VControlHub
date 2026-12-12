@@ -11,6 +11,7 @@
 import { type Locale } from "./core";
 import { currentCopyLocale } from "./api-copy";
 import { serviceTranslations, t as serviceT } from "./service-translations";
+import { decodeStructuredMessage, localizeStructuredMessage } from "./structured-message";
 
 type Render = (match: RegExpMatchArray, locale: Locale, depth: number) => string;
 
@@ -139,11 +140,24 @@ const RENDERED_FORMS: Array<{ key: string; pattern: RegExp; names: string[] }> =
 		.map((template) => ({ key, ...renderedPattern(template) })),
 );
 
+const storedKeys = new Set<string>(STORED_KEYS);
+
+/** Return null for an unrecognized row so the caller can apply its legacy text handling. */
+export function localizeStructuredText(text: string, locale: Locale): string | null {
+	const message = decodeStructuredMessage(text);
+	if (!message) return null;
+	// Service-only sentences use their existing dictionary without shipping it to the browser.
+	if (storedKeys.has(message.code)) return serviceT(message.code, locale, message.params);
+	return localizeStructuredMessage(message, locale);
+}
+
 // A sentence inside a sentence ("Execution failed: <reason>") is said again too, a couple of levels deep.
 const MAX_DEPTH = 3;
 
 function localizeAt(text: string, locale: Locale, depth: number): string {
 	if (depth > MAX_DEPTH) return text;
+	const structured = localizeStructuredText(text, locale);
+	if (structured !== null) return structured;
 	for (const [pattern, render] of ENGLISH_FORMS) {
 		const match = text.match(pattern);
 		if (match) return render(match, locale, depth);

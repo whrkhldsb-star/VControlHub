@@ -8,17 +8,28 @@ import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { maskCommandOutput } from "@/lib/command/output-masker";
-import { downloadDriveSelect, resolveTaskDrive, selectedDownloadDrive } from "@/lib/downloads/destination";
-import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
+import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { actorName } from "@/lib/ticket/timeline";
 import { prisma } from "@/lib/db";
 import { getOperationTaskListLimit } from "@/lib/settings/runtime";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
-import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { localizeStoredSentence, localizeStoredText, localizeStructuredText } from "@/lib/i18n/stored-sentences";
 import { getJobTypeLabel } from "@/lib/i18n/domain-labels";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
+
+import {
+  computeUnfilteredOperationTaskCounts,
+  deploymentStatusWhere,
+  evaluateDownloadTargetsReadable,
+  FOLDABLE_COMPLETED_JOB_TYPES,
+  KNOWN_RAW_STATUSES,
+  mapOperationStatus,
+  NOT_A_DEPLOYMENT_COMMAND,
+  rawStatusWhere,
+  type WhereClause,
+} from "./counts";
 
 // Pure DTO types live in ./dto so client code can reach them
 // without pulling the whole server-only service module. We import them
@@ -37,6 +48,7 @@ import type {
   OperationTaskStatus,
 } from "./dto";
 
+export { mapOperationStatus };
 export type { OperationTaskCounts, OperationTaskListOptions, OperationTaskListResult, OperationTaskStatus };
 
 type JobTaskRow = Job & {
@@ -65,55 +77,8 @@ type SyncJobTaskRow = Prisma.SyncJobGetPayload<{ include: { creator: { select: {
 type BackupTaskRow = Prisma.BackupRecordGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
 type DeploymentTaskRow = Prisma.DeploymentRunGetPayload<{ include: { creator: { select: { username: true; displayName: true } }; template: { select: { name: true } }; commandRequest: { select: { status: true; workerId: true; workerHeartbeatAt: true; updatedAt: true } } } }>;
 
-/**
- * A deployment is one task, not two. Its command request is how it runs, and listing both showed every deployment
- * twice and counted it twice (two "running", two "awaiting approval"). For a reader who sees deployments the
- * command is left to its deployment row, which carries the request for output and cancellation. A reader without
- * deploy:read keeps the command row: it is the only one they have. A rollback's command stays listed too, since
- * rollback attempts have no row of their own here.
- */
-const NOT_A_DEPLOYMENT_COMMAND: Prisma.CommandRequestWhereInput = { deploymentRuns: { none: {} } };
-
 function toIso(value: Date | string | null | undefined) {
   return value ? new Date(value).toISOString() : new Date(0).toISOString();
-}
-
-const RAW_STATUS_GROUPS: Array<[OperationTaskStatus, readonly string[]]> = [
-  ["running", ["RUNNING", "PRUNING", "CANCELLING", "ACTIVE", "IN_PROGRESS", "APPROVED"]],
-  ["completed", ["COMPLETED", "IDLE"]],
-  // SyncJob ERROR is a failed run (it used to fall through to "pending").
-  ["failed", ["FAILED", "REJECTED", "EXPIRED", "ERROR"]],
-  ["cancelled", ["CANCELLED", "DISABLED"]],
-  ["paused", ["PAUSED"]],
-];
-/** Every raw status with an explicit mapping; anything else is "pending". */
-const KNOWN_RAW_STATUSES = RAW_STATUS_GROUPS.flatMap(([, raw]) => raw);
-
-export function mapOperationStatus(status: string): OperationTaskStatus {
-  for (const [mapped, raw] of RAW_STATUS_GROUPS) if (raw.includes(status)) return mapped;
-  return "pending";
-}
-
-type WhereClause = Record<string, unknown>;
-
-/**
- * The inverse of {@link mapOperationStatus} for one source's `status` column,
- * so the requested statuses are filtered in the database before `take`.
- * Enum columns list their values; free-text columns are open-ended, where
- * "pending" also means "any value without an explicit mapping". Returns null
- * when no row of this source can match.
- */
-function rawStatusWhere(
-  statuses: ReadonlySet<OperationTaskStatus>,
-  candidates: readonly string[],
-  openEnded: boolean,
-  field = "status",
-): WhereClause | null {
-  const included = candidates.filter((value) => statuses.has(mapOperationStatus(value)));
-  const clauses: WhereClause[] = included.length ? [{ [field]: { in: included } }] : [];
-  if (openEnded && statuses.has("pending")) clauses.push({ [field]: { notIn: KNOWN_RAW_STATUSES } });
-  if (clauses.length === 0) return null;
-  return clauses.length === 1 ? clauses[0]! : { OR: clauses };
 }
 
 /** syncJobOperationStatus, inverted: IDLE is "pending" until the first run. */
@@ -123,18 +88,6 @@ function syncStatusWhere(statuses: ReadonlySet<OperationTaskStatus>): WhereClaus
   if (nonIdle.length) clauses.push({ status: { in: nonIdle } });
   if (statuses.has("pending")) clauses.push({ status: "IDLE", lastSyncAt: null });
   if (statuses.has("completed")) clauses.push({ status: "IDLE", lastSyncAt: { not: null } });
-  return clauses.length ? { OR: clauses } : null;
-}
-
-/** resolveDeploymentOperationStatus, inverted: a linked command's status wins. */
-function deploymentStatusWhere(statuses: ReadonlySet<OperationTaskStatus>): WhereClause | null {
-  const commandStatuses = Object.values(CommandRequestStatus).filter((value) =>
-    value === "PENDING_APPROVAL" ? statuses.has("pending") : statuses.has(mapOperationStatus(value)),
-  );
-  const ownStatus = rawStatusWhere(statuses, KNOWN_RAW_STATUSES, true);
-  const clauses: WhereClause[] = [];
-  if (ownStatus) clauses.push({ commandRequestId: null, ...ownStatus });
-  if (commandStatuses.length) clauses.push({ commandRequest: { status: { in: commandStatuses } } });
   return clauses.length ? { OR: clauses } : null;
 }
 
@@ -183,16 +136,21 @@ function formatWorkerProgress(input: { workerId?: string | null; workerHeartbeat
     : t("backend.operationTask.worker.progressNoHeartbeat", { worker });
 }
 
-function compactLogPreview(parts: Array<string | null | undefined>) {
+function shortenLogLine(line: string) {
+  return line.length > 180 ? `${line.slice(0, 177)}...` : line;
+}
+
+function previewLines(parts: Array<string | null | undefined>) {
   return parts
     .flatMap((part) => String(part ?? "").split(/\r?\n/))
     .map((line) => line.trim())
     .filter(Boolean)
-    .slice(-3)
-    .map((line) => line.length > 180 ? `${line.slice(0, 177)}...` : line);
+    .slice(-3);
 }
 
-const FOLDABLE_COMPLETED_JOB_TYPES = new Set(["alert.evaluate"]);
+function compactLogPreview(parts: Array<string | null | undefined>) {
+  return previewLines(parts).map(shortenLogLine);
+}
 
 function normalizeStatusFilter(status: OperationTaskListFilters["status"]) {
   if (!status) return null;
@@ -304,283 +262,6 @@ export type OperationTaskSessionScope = {
   currentTeamId: string | null;
   permissions?: import("@/lib/auth/rbac").Permission[];
 };
-
-const STORAGE_CAPABILITY_BATCH_SIZE = 4_000;
-
-/**
- * Evaluate read accessibility for a batch of download tasks/tuples using a
- * single chunked `getStorageAccessCapabilities` call instead of per-row queries.
- * Invalid/null relative paths are rejected before batching.
- */
-async function evaluateDownloadTargetsReadable(
-  items: Array<{
-    targetPath: string | null;
-    storageNode: { id: string; basePath: string } | null;
-  }>,
-  session: OperationTaskSessionScope,
-): Promise<boolean[]> {
-  if (items.length === 0) return [];
-  const fullSession = { username: "", mustChangePassword: false, ...session };
-  const resolved: Array<{ key: string; storageNodeId: string; relativePath: string } | null> =
-    items.map((item) => {
-      if (!item.storageNode || !item.targetPath) return null;
-      const relativePath = taskTargetRelativePath({
-        targetPath: item.targetPath,
-        server: { storageNode: item.storageNode },
-      });
-      if (relativePath === null) return null;
-      const key = getStorageAccessCapabilityKey({
-        storageNodeId: item.storageNode.id,
-        relativePath,
-      });
-      if (!key) return null;
-      return { key, storageNodeId: item.storageNode.id, relativePath };
-    });
-
-  const uniqueTargets = new Map<string, { storageNodeId: string; relativePath: string }>();
-  for (const entry of resolved) {
-    if (entry) uniqueTargets.set(entry.key, { storageNodeId: entry.storageNodeId, relativePath: entry.relativePath });
-  }
-  if (uniqueTargets.size === 0) {
-    return items.map(() => false);
-  }
-
-  const caps = new Map<string, { canRead: boolean }>();
-  const targetList = [...uniqueTargets.values()];
-  for (let i = 0; i < targetList.length; i += STORAGE_CAPABILITY_BATCH_SIZE) {
-    const chunk = targetList.slice(i, i + STORAGE_CAPABILITY_BATCH_SIZE);
-    const chunkCaps = await getStorageAccessCapabilities({
-      session: fullSession,
-      targets: chunk,
-    });
-    for (const [k, v] of chunkCaps) caps.set(k, v);
-  }
-
-  return resolved.map((entry) => Boolean(entry && caps.get(entry.key)?.canRead));
-}
-
-async function computeUnfilteredOperationTaskCounts(
-  session: OperationTaskSessionScope,
-  scopedWhere: (ownerField: string) => Record<string, unknown>,
-  permissions: {
-    canReadCommands: boolean;
-    canReadStorage: boolean;
-    canReadBackups: boolean;
-    canReadDeployments: boolean;
-  },
-): Promise<OperationTaskCounts | null> {
-  // Unit tests with minimal Prisma mocks may omit `groupBy`/`count`; returning
-  // null lets the caller fall back gracefully to counting hydrated `tasks`.
-  if (
-    typeof prisma.job?.groupBy !== "function" ||
-    typeof prisma.commandRequest?.groupBy !== "function" ||
-    typeof prisma.deploymentRun?.count !== "function"
-  ) {
-    return null;
-  }
-
-  const counts: OperationTaskCounts = { all: 0, running: 0, awaitingApproval: 0, failed: 0 };
-  const addBucket = (rawStatus: string, count: number) => {
-    if (count <= 0) return;
-    counts.all += count;
-    const mapped = mapOperationStatus(rawStatus);
-    if (mapped === "running") counts.running += count;
-    else if (mapped === "failed") counts.failed += count;
-  };
-
-  const jobOwnerWhere = scopedWhere("createdBy");
-  const commandOwnerWhere = scopedWhere("requesterId");
-  const backupOwnerWhere = scopedWhere("createdBy");
-  const deployOwnerWhere = scopedWhere("createdBy");
-  const downloadOwnerWhere = {
-    AND: [scopedWhere("createdBy"), { server: serverTeamWhere(session) }],
-  };
-  const syncOwnerWhere = {
-    AND: [scopedWhere("createdBy"), syncVisibility(session)],
-  };
-
-  const countJobs = async () => {
-    const groups = await prisma.job.groupBy({
-      by: ["status", "type"],
-      where: { AND: [jobOwnerWhere, { type: { not: "archive-extraction-intent" } }] },
-      _count: { _all: true },
-    });
-    const foldedTypes = new Set<string>();
-    for (const row of groups) {
-      const n = row._count._all;
-      if (n <= 0) continue;
-      if (row.status === "COMPLETED" && FOLDABLE_COMPLETED_JOB_TYPES.has(row.type)) {
-        if (!foldedTypes.has(row.type)) {
-          foldedTypes.add(row.type);
-          counts.all += 1;
-        }
-        continue;
-      }
-      addBucket(row.status, n);
-    }
-  };
-
-  const countCommands = async () => {
-    if (!permissions.canReadCommands) return;
-    const groups = await prisma.commandRequest.groupBy({
-      by: ["status"],
-      // Counted once, as its deployment (see NOT_A_DEPLOYMENT_COMMAND).
-      where: permissions.canReadDeployments ? { AND: [commandOwnerWhere, NOT_A_DEPLOYMENT_COMMAND] } : commandOwnerWhere,
-      _count: { _all: true },
-    });
-    for (const row of groups) {
-      addBucket(row.status, row._count._all);
-      if (row.status === "PENDING_APPROVAL") {
-        counts.awaitingApproval += row._count._all;
-      }
-    }
-  };
-
-  const countBackups = async () => {
-    if (!permissions.canReadBackups || typeof prisma.backupRecord?.groupBy !== "function") return;
-    const groups = await prisma.backupRecord.groupBy({
-      by: ["status"],
-      where: backupOwnerWhere,
-      _count: { _all: true },
-    });
-    for (const row of groups) {
-      addBucket(row.status, row._count._all);
-    }
-  };
-
-  const countDeployments = async () => {
-    if (!permissions.canReadDeployments) return;
-    const runningWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["running"]));
-    const failedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["failed"]));
-    const [allCount, runningCount, failedCount, awaitingCount] = await Promise.all([
-      prisma.deploymentRun.count({ where: deployOwnerWhere }),
-      runningWhere ? prisma.deploymentRun.count({ where: { AND: [deployOwnerWhere, runningWhere] } }) : Promise.resolve(0),
-      failedWhere ? prisma.deploymentRun.count({ where: { AND: [deployOwnerWhere, failedWhere] } }) : Promise.resolve(0),
-      prisma.deploymentRun.count({
-        where: {
-          AND: [
-            deployOwnerWhere,
-            {
-              OR: [
-                { commandRequest: { status: "PENDING_APPROVAL" } },
-                { commandRequestId: null, status: "PENDING_APPROVAL" },
-              ],
-            },
-          ],
-        },
-      }),
-    ]);
-    counts.all += allCount;
-    counts.running += runningCount;
-    counts.failed += failedCount;
-    counts.awaitingApproval += awaitingCount;
-  };
-
-  const GROUP_PAGE_SIZE = 1_000;
-
-  const countDownloads = async () => {
-    if (!permissions.canReadStorage || typeof prisma.downloadTask?.groupBy !== "function") return;
-    let skip = 0;
-    const serverById = new Map<
-      string,
-      {
-        id: string;
-        storageNode: { id: string; basePath: string } | null;
-        agentFileShares: Array<{ node: { id: string; basePath: string } }>;
-      }
-    >();
-    while (true) {
-      const groups = await prisma.downloadTask.groupBy({
-        by: ["serverId", "agentStorageNodeId", "directStorageNodeId", "targetPath", "status"],
-        where: downloadOwnerWhere,
-        _count: { _all: true },
-        orderBy: [
-          { serverId: "asc" },
-          { agentStorageNodeId: "asc" },
-          { directStorageNodeId: "asc" },
-          { targetPath: "asc" },
-          { status: "asc" },
-        ],
-        skip,
-        take: GROUP_PAGE_SIZE,
-      });
-      if (groups.length === 0) break;
-      const missingServerIds = [...new Set(groups.map((g) => g.serverId).filter((id) => !serverById.has(id)))];
-      if (missingServerIds.length > 0) {
-        const servers = await prisma.server.findMany({
-          where: { id: { in: missingServerIds }, AND: serverTeamWhere(session) },
-          select: {
-            id: true,
-            storageNode: { select: { id: true, basePath: true } },
-            agentFileShares: { select: { node: { select: { id: true, basePath: true } } } },
-          },
-        });
-        for (const s of servers) serverById.set(s.id, s);
-      }
-      const resolvedItems = groups.map((group) => {
-        const server = serverById.get(group.serverId);
-        const drive = server
-          ? selectedDownloadDrive(server, group.agentStorageNodeId, group.directStorageNodeId)
-          : null;
-        return { targetPath: group.targetPath, storageNode: drive };
-      });
-      const readable = await evaluateDownloadTargetsReadable(resolvedItems, session);
-      for (let i = 0; i < groups.length; i++) {
-        if (!readable[i]) continue;
-        addBucket(groups[i]!.status, groups[i]!._count._all);
-      }
-      if (groups.length < GROUP_PAGE_SIZE) break;
-      skip += groups.length;
-    }
-  };
-
-  const countSyncs = async () => {
-    if (!permissions.canReadStorage || typeof prisma.syncJob?.groupBy !== "function") return;
-    let skip = 0;
-    while (true) {
-      const groups = await prisma.syncJob.groupBy({
-        by: ["sourceServerId", "targetServerId", "sourcePath", "targetPath", "status"],
-        where: syncOwnerWhere,
-        _count: { _all: true },
-        orderBy: [
-          { sourceServerId: "asc" },
-          { targetServerId: "asc" },
-          { sourcePath: "asc" },
-          { targetPath: "asc" },
-          { status: "asc" },
-        ],
-        skip,
-        take: GROUP_PAGE_SIZE,
-      });
-      if (groups.length === 0) break;
-      const isVisible = await visibleSyncPaths(groups, session);
-      for (const group of groups) {
-        if (!isVisible(group)) continue;
-        const n = group._count._all;
-        if (n <= 0) continue;
-        counts.all += n;
-        // IDLE is either pending or completed (never running/failed/awaitingApproval).
-        if (group.status === "IDLE") continue;
-        const mapped = mapOperationStatus(group.status);
-        if (mapped === "running") counts.running += n;
-        else if (mapped === "failed") counts.failed += n;
-      }
-      if (groups.length < GROUP_PAGE_SIZE) break;
-      skip += groups.length;
-    }
-  };
-
-  await Promise.all([
-    countJobs(),
-    countCommands(),
-    countBackups(),
-    countDeployments(),
-    countDownloads(),
-    countSyncs(),
-  ]);
-
-  return counts;
-}
 
 export async function listOperationTaskResult(options: OperationTaskListOptions, session: OperationTaskSessionScope): Promise<OperationTaskListResult> {
   const configuredLimit = await getOperationTaskListLimit();
@@ -849,7 +530,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       updatedAt: toIso(item.updatedAt),
       actor: actorName(item.creator),
       progress: item.progress ?? item.errorMessage,
-      logPreview: compactLogPreview([item.progress, item.errorMessage]),
+      logPreview: previewLines([item.progress, item.errorMessage]),
       workerId: item.workerId,
       workerHeartbeatAt: item.workerHeartbeatAt ? toIso(item.workerHeartbeatAt) : null,
       taskType: item.type,
@@ -976,11 +657,16 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     awaitingApproval: tasks.filter((task) => task.rawStatus === "PENDING_APPROVAL").length,
     failed: tasks.filter((task) => task.status === "failed").length,
   };
+  const jobLogLine = (line: string) => {
+    // Clipping the envelope first would break the JSON. Plain rows retain their original clipping order.
+    const structured = localizeStructuredText(line, locale);
+    return structured === null ? localizeStoredSentence(shortenLogLine(line), locale) : shortenLogLine(structured);
+  };
   return {
     // A job's progress and failure are sentences its worker stored: said in the reader's language. The
     // failure groups are read from the stored text, so they do not depend on the reader.
     tasks: filteredTasks.map((task) => task.source === "job"
-      ? { ...task, progress: localizeStoredText(task.progress, locale), logPreview: task.logPreview?.map((line) => localizeStoredSentence(line, locale)) }
+      ? { ...task, progress: localizeStoredText(task.progress, locale), logPreview: task.logPreview?.map(jobLogLine) }
       : task),
     counts,
     sourceSummary: summarizeOperationTaskSources(filteredTasks),

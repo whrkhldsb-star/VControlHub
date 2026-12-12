@@ -3,19 +3,14 @@
 import { revalidatePath } from "next/cache";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { requirePermission, sessionHasPermission } from "@/lib/auth/authorization";
-import { requireSession } from "@/lib/auth/require-session";
-import { ForbiddenError } from "@/lib/errors";
-import { apiCopy } from "@/lib/i18n/api-copy";
+import { requirePermission } from "@/lib/auth/authorization";
 import { serverT, withServerActionLocale } from "@/lib/i18n/server-locale";
 import {
   checkStorageNodeHealth,
   createStorageNode,
   deleteStorageNode,
-  listStorageNodes,
   updateStorageNode,
 } from "@/lib/storage/service";
-import { listServerProfiles } from "@/lib/server/service";
 
 import { storagePermissionDenied, type StorageActionState } from "./actions-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -30,41 +25,6 @@ function webdavConfigFromForm(formData: FormData) {
       username: String(formData.get("webdavUsername") ?? "").trim(),
       password: String(formData.get("webdavPassword") ?? ""),
     } : { token: String(formData.get("webdavToken") ?? "") }),
-  };
-}
-
-export async function getStorageFormOptions() {
-  return withServerActionLocale(() => getStorageFormOptionsImpl());
-}
-
-async function getStorageFormOptionsImpl() {
-  // Called from files page for users with storage:write OR storage:manage-node.
-  // Scope servers by session team; do not require manage-node here.
-  const session = await requireSession();
-  if (
-    !sessionHasPermission(session, "storage:write") &&
-    !sessionHasPermission(session, "storage:manage-node")
-  ) {
-    throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
-  }
-  const [servers, nodes] = await Promise.all([
-    sessionHasPermission(session, "server:read") ? listServerProfiles(session) : Promise.resolve([]),
-    listStorageNodes(session, "write"),
-  ]);
-  const nodeIds = new Set(nodes.map(node => node.id));
-  return {
-    servers: servers.map((server: (typeof servers)[number]) => ({
-      id: server.id,
-      name: server.name,
-      host: server.host,
-      canPairFileAgent: server.enabled && server.managementMode === "AGENT" && server.teamId === session.currentTeamId,
-      storageNodeId: server.storageNode && nodeIds.has(server.storageNode.id) ? server.storageNode.id : null,
-    })),
-    nodes: nodes.map((node: (typeof nodes)[number]) => ({
-      id: node.id,
-      name: node.name,
-      driver: node.driver,
-    })),
   };
 }
 

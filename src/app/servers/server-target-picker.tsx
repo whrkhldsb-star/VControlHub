@@ -7,10 +7,9 @@ import { InlineLoading } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
-import { loadServerOperationTargets } from "./inventory-actions";
+import { loadServerOperationTargets, type ServerOperationTargets } from "./inventory-actions";
 
-type Result = Awaited<ReturnType<typeof loadServerOperationTargets>>;
-export type ServerTarget = Result["rows"][number];
+export type ServerTarget = ServerOperationTargets["rows"][number];
 
 /** Keeps only the visible slice and explicitly selected rows in the browser. */
 export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }: {
@@ -24,7 +23,7 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
   const [draft, setDraft] = useState("");
   const [request, setRequest] = useState({ query: "", page: 1, attempt: 0 });
   const key = JSON.stringify([kind, request]);
-  const [state, setState] = useState<{ key: string; data?: Result; error?: boolean }>({ key: "" });
+  const [state, setState] = useState<{ key: string; data?: ServerOperationTargets; error?: boolean }>({ key: "" });
   useEffect(() => {
     let active = true;
     loadServerOperationTargets(kind, { query: request.query, page: request.page }).then((data) => {

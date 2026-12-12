@@ -3,7 +3,7 @@
 // The action handlers live in focused submodules (each carrying its own
 // "use server" directive so the functions are registered as server actions):
 //   - actions-helpers.ts      shared StorageActionState type
-//   - actions-nodes.ts        storage-node CRUD / health / form options
+//   - actions-nodes.ts        storage-node CRUD / health / pairing
 //   - actions-file-entries.ts file-entry delete / restore / permanent-delete
 //   - actions-directories.ts  folder creation / rename
 //

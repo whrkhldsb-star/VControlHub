@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
+import { localizeJobEventMessage } from "@/lib/i18n/structured-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -79,39 +80,6 @@ function summarizePayload(payload: unknown): string | null {
   }
 }
 
-function displayEventMessage(
-  event: JobEventRow,
-  t: (key: string, vars?: Record<string, string | number>) => string,
-) {
-  const payload = event.payload && typeof event.payload === "object"
-    ? event.payload as Record<string, unknown>
-    : null;
-  if (event.type === "enqueued") {
-    return t("jobEventsDialog.message.enqueued", {
-      type: String(payload?.type ?? "-"),
-      priority: String(payload?.priority ?? "-"),
-    });
-  }
-  if (event.type === "claimed") {
-    return t("jobEventsDialog.message.claimed", { worker: event.workerId ?? "-" });
-  }
-  // compat(remove by 2027-03-31): Until stored events have structured message keys,
-  // only translate these exact defaults. The same event types can carry custom text.
-  if (event.type === "completed" && event.message === "Task completed") {
-    return t("jobEventsDialog.message.completed");
-  }
-  if (event.type === "cancelled" && event.message === "Task cancelled") {
-    return t("jobEventsDialog.message.cancelled");
-  }
-  if (event.type === "recovered" && event.message === "Background executor heartbeat expired; re-enqueued") {
-    return t("jobEventsDialog.message.recovered");
-  }
-  if (event.type === "failed" && event.message === "Background executor heartbeat expired after exhausting attempts") {
-    return t("jobEventsDialog.message.heartbeatExhausted");
-  }
-  return event.message;
-}
-
 export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) {
   const { t, locale } = useI18n();
   const levelLabels = buildLevelLabels(t);
@@ -139,7 +107,7 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
         if (append && cursorRef.current) {
           params.set("beforeId", cursorRef.current);
         }
-        const data = await csrfFetch<{ events: JobEventRow[] }>(
+        const data = await api.get<{ events: JobEventRow[] }>(
           `/api/jobs/${encodeURIComponent(jobId)}/events?${params.toString()}`,
           { signal: request.signal },
         );
@@ -236,7 +204,7 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1 break-words text-[var(--text-secondary)]">{displayEventMessage(event, t)}</p>
+                    <p className="mt-1 break-words text-[var(--text-secondary)]">{localizeJobEventMessage(event, locale)}</p>
                     {summary ? (
                       <pre tabIndex={0} aria-label={typeLabel} data-inset className="mt-2 max-h-32 overflow-auto px-3 py-2 font-mono text-xs text-[var(--text-secondary)]">
                         {summary}
