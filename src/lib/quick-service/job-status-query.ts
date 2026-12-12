@@ -43,21 +43,28 @@ export async function readQuickServiceJobStates(
 			select: { id: true, status: true, payload: true, errorMessage: true, createdBy: true },
 			take: batch.length,
 		});
-		// A deduplicated job can belong to a teammate. Only follow it on a server
-		// the viewer can still access, and never widen the job's customer scope.
-		const sharedTargets = rows.flatMap(row => {
-			if (admin || row.createdBy === session.userId || !isRecord(row.payload)) return [];
+		// Require live server visibility for every server-bound job for non-admin
+		// callers — including the original requester after per-server access is revoked.
+		const targetServerIds = rows.flatMap(row => {
+			if (admin || !isRecord(row.payload)) return [];
 			return typeof row.payload.serverId === "string" ? [row.payload.serverId] : [];
 		});
-		const visible = sharedTargets.length ? await prisma.server.findMany({
-			where: { id: { in: sharedTargets }, ...serverTeamWhere(session, "connect") },
+		const visible = targetServerIds.length ? await prisma.server.findMany({
+			where: { id: { in: targetServerIds }, ...serverTeamWhere(session, "connect") },
 			select: { id: true },
 		}) : [];
 		const visibleIds = new Set(visible.map(server => server.id));
 		for (const row of rows) {
 			const payload = isRecord(row.payload) ? row.payload : {};
+			const serverId = typeof payload.serverId === "string" ? payload.serverId : null;
 			const mayReadError = admin || row.createdBy === session.userId;
-			if (!mayReadError && (typeof payload.serverId !== "string" || !visibleIds.has(payload.serverId))) continue;
+			if (!admin) {
+				if (serverId !== null) {
+					if (!visibleIds.has(serverId)) continue;
+				} else if (!mayReadError) {
+					continue;
+				}
+			}
 			const failed = row.status === JobStatus.FAILED || row.status === JobStatus.CANCELLED;
 			states.push({
 				id: row.id,

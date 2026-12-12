@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { POST } from "../route";
 
-const { authorize, read } = vi.hoisted(() => ({ authorize: vi.fn(), read: vi.fn() }));
+const { authorize, read, servers } = vi.hoisted(() => ({ authorize: vi.fn(), read: vi.fn(), servers: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authorize }));
-vi.mock("@/lib/db", () => ({ prisma: { job: { findMany: read } } }));
+vi.mock("@/lib/db", () => ({ prisma: { job: { findMany: read }, server: { findMany: servers } } }));
 
 function query(jobIds: unknown, team = "team") {
   return POST(new Request("http://local/api/quick-services/job-states", {
@@ -18,6 +18,7 @@ describe("quick service job states", () => {
     vi.clearAllMocks();
     authorize.mockResolvedValue({ session: { userId: "u", roles: [], currentTeamId: "team" } });
     read.mockResolvedValue([{ id: "job", status: "RUNNING", createdBy: "u", payload: {} }]);
+    servers.mockResolvedValue([]);
   });
 
   it.each([401, 403])("returns %i before reading jobs", async (status) => {
@@ -41,6 +42,15 @@ describe("quick service job states", () => {
       { id: { in: ["job-from-a"] }, type: "quick_service.lifecycle" },
       { teamId: "customer-b", team: { deletedAt: null } },
     ] });
+  });
+
+  it("hides a server-bound job and its error even from its creator after per-server access is revoked", async () => {
+    read.mockResolvedValueOnce([
+      { id: "job-revoked", status: "FAILED", createdBy: "u", errorMessage: "secret stderr", payload: { serverId: "srv-1", action: "install", slug: "alist" } },
+    ]);
+    servers.mockResolvedValueOnce([]);
+    expect(await (await query(["job-revoked"], "team")).json()).toEqual({ jobs: [] });
+    expect(servers).toHaveBeenCalledOnce();
   });
 
   it("allows administrators to follow jobs on the hub host", async () => {
