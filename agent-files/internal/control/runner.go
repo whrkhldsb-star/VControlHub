@@ -92,7 +92,9 @@ func (a *Runner) loop(ctx context.Context) error {
 	var retry transport.Backoff
 	for ctx.Err() == nil {
 		if err := a.store.PruneHistory(time.Now()); err != nil {
-			return err
+			// Pruning is housekeeping; a transient file lock (e.g. antivirus on Windows)
+			// must not stop the control loop. It will retry on the next poll cycle.
+			log.Printf("control history prune failed: %s", transport.Redact(err.Error()))
 		}
 		response, err := a.poll(ctx, request{Result: pending, Stopping: recovering, Error: problem})
 		if errors.Is(err, transport.ErrRevoked) {

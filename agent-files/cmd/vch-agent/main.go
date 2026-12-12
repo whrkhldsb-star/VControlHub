@@ -8,7 +8,9 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"vcontrolhub/agent-files/internal/config"
 	"vcontrolhub/agent-files/internal/control"
@@ -19,6 +21,15 @@ import (
 
 // Release builds supply the signed manifest's version with -ldflags -X.
 var version = "2.0.0-dev"
+
+// reportedVersion distinguishes the unified Go agent from legacy 1.x shell/script
+// agents even when a hub release tag starts with v1.x.
+func reportedVersion() string {
+	if strings.HasPrefix(version, "vch-agent/") {
+		return version
+	}
+	return "vch-agent/" + version
+}
 
 func main() {
 	file := flag.String("config", "", "path to local JSON configuration")
@@ -56,28 +67,46 @@ func supervise(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer instance.Close()
-	// A revoked or unavailable pairing stops only its own executor. All
-	// workers drain before releasing the instance lock on service stop.
+	// A revoked pairing stops only its own executor permanently; transient local
+	// errors restart with backoff so one channel cannot die silently while other
+	// channels keep the process alive. All workers drain before releasing the lock.
 	done := make(chan error, len(cfg.Files)+1)
 	count := 0
 	start := func(channel, token string, run func(*state.Store) error) {
 		count++
 		go func() {
-			store, err := state.Open(cfg.StateDir, cfg.Hub, channel, token)
-			if err == nil {
-				err = run(store)
-				store.Close()
+			var backoff transport.Backoff
+			for ctx.Err() == nil {
+				store, err := state.Open(cfg.StateDir, cfg.Hub, channel, token)
+				if err == nil {
+					err = run(store)
+					store.Close()
+				}
+				if err == nil || ctx.Err() != nil {
+					done <- err
+					return
+				}
+				if errors.Is(err, transport.ErrRevoked) || errors.Is(err, state.ErrQuarantined) {
+					log.Printf("%s channel stopped: %s", channel, transport.Redact(err.Error()))
+					done <- err
+					return
+				}
+				delay := backoff.Next(err)
+				log.Printf("%s channel failed, retrying in %s: %s", channel, delay, transport.Redact(err.Error()))
+				select {
+				case <-ctx.Done():
+					done <- nil
+					return
+				case <-time.After(delay):
+				}
 			}
-			if err != nil {
-				log.Printf("%s channel stopped: %s", channel, transport.Redact(err.Error()))
-			}
-			done <- err
+			done <- nil
 		}()
 	}
 	if cfg.Control != nil {
 		token := cfg.Control.Token
 		start("control", token, func(s *state.Store) error {
-			return control.New(cfg.Hub, token, version, s).Run(ctx)
+			return control.New(cfg.Hub, token, reportedVersion(), s).Run(ctx)
 		})
 	}
 	for _, f := range cfg.Files {

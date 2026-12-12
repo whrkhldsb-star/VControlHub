@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,8 +57,13 @@ func readRecord(name string) (*record, error) {
 }
 
 func (s *Store) Recover() (*Result, error) {
+	if s.acknowledged == nil {
+		if err := s.loadHistory(); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.PruneHistory(time.Now()); err != nil {
-		return nil, err
+		log.Printf("state history prune deferred: %v", err)
 	}
 	r, err := readRecord(s.pending())
 	if err != nil || r == nil {
@@ -81,8 +87,13 @@ func (s *Store) Begin(id string) (*Result, error) {
 		}
 		return nil, errors.New("another job is pending")
 	}
+	if s.acknowledged == nil {
+		if err := s.loadHistory(); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.PruneHistory(time.Now()); err != nil {
-		return nil, err
+		log.Printf("state history prune deferred: %v", err)
 	}
 	for _, prior := range s.acknowledged {
 		if prior.JobID == id {
@@ -130,7 +141,10 @@ func (s *Store) Ack(id string) error {
 		s.acknowledged = append(s.acknowledged, ack)
 		slices.SortStableFunc(s.acknowledged, byAcknowledgement)
 	}
-	return s.PruneHistory(ack.AcknowledgedAt)
+	if err := s.PruneHistory(ack.AcknowledgedAt); err != nil {
+		log.Printf("state history prune deferred: %v", err)
+	}
+	return nil
 }
 
 func byAcknowledgement(a, b tombstone) int {
@@ -191,15 +205,22 @@ func (s *Store) PruneHistory(now time.Time) error {
 			return err
 		}
 	}
-	for len(s.acknowledged) > 0 {
-		oldest := s.acknowledged[0]
-		if len(s.acknowledged) <= historyLimit && now.Sub(oldest.AcknowledgedAt) < historyLifetime {
+	var firstErr error
+	kept := s.acknowledged[:0]
+	for i, entry := range s.acknowledged {
+		remaining := len(kept) + (len(s.acknowledged) - i)
+		if remaining <= historyLimit && now.Sub(entry.AcknowledgedAt) < historyLifetime {
+			kept = append(kept, s.acknowledged[i:]...)
 			break
 		}
-		if err := Remove(s.history(oldest.JobID)); err != nil {
-			return err
+		if err := Remove(s.history(entry.JobID)); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			kept = append(kept, entry)
+			continue
 		}
-		s.acknowledged = s.acknowledged[1:]
 	}
-	return nil
+	s.acknowledged = kept
+	return firstErr
 }
