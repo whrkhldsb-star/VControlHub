@@ -9,6 +9,8 @@ import { ActionButton } from "@/components/action-button";
 import { IconButton, Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type {
   FileOperationInput,
@@ -45,6 +47,11 @@ type Job = {
 
 const ACTIVE = ["PENDING", "RUNNING"];
 
+async function fetchOperations(signal: AbortSignal) {
+  const { jobs } = await api.get<{ jobs?: Job[] }>("/api/files/operations", { signal });
+  return jobs ?? [];
+}
+
 /**
  * Background copy / move / delete jobs. Polls while a job runs (or the list
  * is open), refreshes the listing when one finishes and says how it went in a
@@ -57,39 +64,51 @@ export function FileOperationTasks({ trigger }: {
   const { t } = useI18n();
   const { addToast } = useToast();
   const [open, setOpen] = useState(false);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
   const [watching, setWatching] = useState(false);
   const known = useRef(new Set<string>());
   const seenActive = useRef(new Set<string>());
+  const restored = useRef(false);
   const retries = useRef(new Map<string, string>());
-  const active = jobs.filter((job) => ACTIVE.includes(job.status)).length;
-  const latest = useRef({ addToast, t });
-  useEffect(() => {
-    latest.current = { addToast, t };
-  }, [addToast, t]);
+  const enabled = open || watching;
 
-  // A reload forgot what was being watched: a copy or move still running lost its badge, its
-  // completion notice and the refresh of the listing. Ask once which jobs are running and watch those as
-  // if they had been submitted here; what already finished is history, neither announced nor refreshed.
-  useEffect(() => {
-    const controller = new AbortController();
-    csrfFetch<{ jobs?: Job[] }>("/api/files/operations", { signal: controller.signal }).then((result) => {
-      if (controller.signal.aborted) return;
-      const listed = result?.jobs ?? [];
+  const { data, error: loadError, refresh } = useResourcePolling({
+    fetcher: fetchOperations,
+    enabled,
+    // Recover running jobs after reload. Already finished jobs are history, unless submitted here.
+    initialFetchWhenDisabled: true,
+    intervalSeconds: 2.5,
+    maxBackoffSeconds: 30,
+    pauseWhenHidden: false,
+    getErrorMessage: (cause) => cause instanceof Error ? cause.message : t("filePreferences.failed"),
+    onSuccess(listed) {
       for (const job of listed) {
-        if (ACTIVE.includes(job.status)) seenActive.current.add(job.id);
-        // A job submitted while this answer was on its way is reported when it finishes, not taken for history.
-        else if (!seenActive.current.has(job.id)) known.current.add(job.id);
+        if (ACTIVE.includes(job.status)) {
+          seenActive.current.add(job.id);
+          continue;
+        }
+        if (known.current.has(job.id)) continue;
+        known.current.add(job.id);
+        const watched = seenActive.current.has(job.id);
+        if (!restored.current && !watched) continue;
+        window.dispatchEvent(new Event("file-operation-completed"));
+        if (!watched) continue;
+        const action = job.action ? t(`fileOperations.${job.action}`) : job.title;
+        const failed = job.status !== "COMPLETED" && job.status !== "SUCCEEDED"
+          || (job.result?.items ?? []).some((item) => item.state === "error");
+        addToast(failed ? "warning" : "success", t(failed ? "filesPage.drive.taskIncomplete" : "filesPage.drive.taskDone", {
+          action, count: job.count ?? 0,
+        }));
       }
-      if (!listed.some((job) => ACTIVE.includes(job.status))) return;
-      setJobs(listed);
-      setWatching(true);
-    }, () => undefined);
-    return () => controller.abort();
-  }, []);
+      restored.current = true;
+      setWatching(listed.some((job) => ACTIVE.includes(job.status)));
+      setActionError(null);
+    },
+  });
+  const jobs = data ?? [];
+  const active = jobs.filter((job) => ACTIVE.includes(job.status)).length;
+  const error = actionError ?? loadError;
 
   useEffect(() => {
     const changed = (event: Event) => {
@@ -97,62 +116,18 @@ export function FileOperationTasks({ trigger }: {
       const id = (event as CustomEvent<{ id?: string } | undefined>).detail?.id;
       if (id) seenActive.current.add(id);
       setWatching(true);
-      setReload((value) => value + 1);
+      if (enabled) void refresh();
     };
     window.addEventListener("file-operations-changed", changed);
     return () => window.removeEventListener("file-operations-changed", changed);
-  }, []);
-
-  useEffect(() => {
-    // Poll while the list is open or a job submitted here is still running.
-    if (!open && !watching) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const result = await csrfFetch<{ jobs: Job[] }>("/api/files/operations", { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        for (const job of result.jobs) {
-          if (ACTIVE.includes(job.status)) {
-            seenActive.current.add(job.id);
-            continue;
-          }
-          if (known.current.has(job.id)) continue;
-          known.current.add(job.id);
-          window.dispatchEvent(new Event("file-operation-completed"));
-          // Only jobs submitted or seen running here get a toast, not older history.
-          if (!seenActive.current.has(job.id)) continue;
-          const { addToast: toast, t: tr } = latest.current;
-          const action = job.action ? tr(`fileOperations.${job.action}`) : job.title;
-          const failed = job.status !== "COMPLETED" && job.status !== "SUCCEEDED"
-            || (job.result?.items ?? []).some((item) => item.state === "error");
-          toast(failed ? "warning" : "success", tr(failed ? "filesPage.drive.taskIncomplete" : "filesPage.drive.taskDone", {
-            action,
-            count: job.count ?? 0,
-          }));
-        }
-        setJobs(result.jobs);
-        setError("");
-        if (!result.jobs.some((job) => ACTIVE.includes(job.status))) setWatching(false);
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : latest.current.t("filePreferences.failed"));
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => { void poll(); }, 2500);
-      }
-    };
-    void poll();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [open, watching, reload]);
+  }, [enabled, refresh]);
 
   return (
     <>
       {trigger({ active, open: () => setOpen(true) })}
       <Dialog size="xl" open={open} onClose={() => setOpen(false)} title={t("fileOperations.tasks")}>
         {error ? (
-          <Notice tone="danger" action={{ label: t("storageUpload.retry"), onClick: () => setReload((value) => value + 1) }}>
+          <Notice tone="danger" action={{ label: t("storageUpload.retry"), onClick: () => void refresh() }}>
             {error}
           </Notice>
         ) : null}
@@ -179,7 +154,7 @@ export function FileOperationTasks({ trigger }: {
                         try {
                           await csrfFetch("/api/files/operations", { method: "PATCH", body: JSON.stringify({ id: job.id }) });
                         } catch (cause) {
-                          setError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
+                          setActionError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
                         } finally {
                           setBusy(null);
                         }
@@ -202,9 +177,8 @@ export function FileOperationTasks({ trigger }: {
                       retries.current.set(job.id, requestId);
                       try {
                         await submitFileOperation(job.retry!, requestId);
-                        setReload((value) => value + 1);
                       } catch (cause) {
-                        setError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
+                        setActionError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
                       } finally {
                         setBusy(null);
                       }

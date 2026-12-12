@@ -16,7 +16,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/lib/ui/cn";
 import { localizeNotification } from "@/lib/notification/message";
 import { useNotificationLink } from "@/components/use-notification-link";
-import { formatNotificationTimeAgo } from "./time-ago";
+import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
 
 type NotificationItem = {
 	id: string;

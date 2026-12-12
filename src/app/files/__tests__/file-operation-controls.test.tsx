@@ -5,6 +5,10 @@ import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), toast: vi.fn() }));
 vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+vi.mock("@/lib/http/api-client", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/http/api-client")>();
+	return { ...actual, api: { ...actual.api, get: mocks.fetch } };
+});
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -106,5 +110,26 @@ describe("FileOperationTasks", () => {
 		});
 		expect(screen.getByRole("dialog", { name: "文件任务" })).toBeVisible();
 		expect(mocks.toast).not.toHaveBeenCalled();
+	});
+
+	it("supersedes a slow initial read on submission and stops after reporting the terminal result", async () => {
+		let restore!: (result: unknown) => void;
+		mocks.fetch.mockImplementationOnce(() => new Promise((resolve) => { restore = resolve; }))
+			.mockResolvedValueOnce({ id: "job_1" })
+			.mockResolvedValueOnce({ jobs: [job("COMPLETED")] });
+		renderTasks();
+		expect(mocks.fetch).toHaveBeenCalledOnce();
+		const signal = mocks.fetch.mock.calls[0]![1].signal;
+		await act(async () => {
+			await submitFileOperation({ action: "move", fileEntryIds: ["a", "b"], targetDir: "docs", policy: "skip" });
+		});
+		expect(signal.aborted).toBe(true);
+		await act(async () => {
+			restore({ jobs: [job("RUNNING")] });
+			await vi.advanceTimersByTimeAsync(10_000);
+		});
+		expect(mocks.fetch).toHaveBeenCalledTimes(3);
+		expect(mocks.toast).toHaveBeenCalledOnce();
+		expect(screen.getByRole("button", { name: "tasks 0" })).toBeInTheDocument();
 	});
 });

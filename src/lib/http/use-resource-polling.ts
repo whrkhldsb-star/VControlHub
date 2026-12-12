@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -20,23 +20,21 @@ export type ResourcePollingState<T> = {
 };
 
 export type UseResourcePollingOptions<T> = {
-	/** Async function that fetches and returns the resource. Throw to signal an error. */
-	fetcher: () => Promise<T>;
-	/**
-	 * Polling interval in seconds. 0 (or negative) disables the interval —
-	 * the resource is fetched once and only refreshed manually.
-	 */
+	/** Keep this stable. Changing it aborts and supersedes the previous request. */
+	fetcher: (signal: AbortSignal) => Promise<T>;
+	/** Seconds after a request settles. Zero means initial load and manual refresh only. */
 	intervalSeconds: number;
-	/** When false, polling is paused (the initial fetch still runs). Defaults to true. */
+	/** Disabled resources are idle, but can still be refreshed manually. */
 	enabled?: boolean;
-	/**
-	 * When true (default), polling pauses while the tab is hidden
-	 * (`document.visibilityState === "hidden"`) and fires an immediate
-	 * catch-up fetch when the tab becomes visible again. Saves request
-	 * volume for background tabs.
-	 */
+	/** Read once on mount or a new fetcher even when polling is initially disabled. */
+	initialFetchWhenDisabled?: boolean;
+	/** Pause timers in hidden tabs and refresh on return. Defaults to true. */
 	pauseWhenHidden?: boolean;
-	/** Map a thrown value to a user-facing message. Defaults to Error.message / String(). */
+	/** Double the delay on consecutive failures up to this limit. Defaults to a fixed interval. */
+	maxBackoffSeconds?: number;
+	/** Only results belonging to the current generation reach these callbacks. */
+	onSuccess?: (data: T) => void;
+	onError?: (error: unknown) => void;
 	getErrorMessage?: (error: unknown) => string;
 };
 
@@ -46,161 +44,107 @@ function defaultErrorMessage(error: unknown, fallback: string): string {
 	return fallback;
 }
 
-/**
- * Unifies the loading / error / data + visibility-aware polling boilerplate
- * that was hand-written across docker / traffic / monitoring / downloads /
- * users / audit / quick-services / preferences.
- *
- * Behavior:
- *   - Runs the fetcher once on mount (and whenever `fetcher` identity changes).
- *   - While `enabled` and `intervalSeconds > 0`, polls on that interval.
- *   - When `pauseWhenHidden`, stops the interval for hidden tabs and does an
- *     immediate catch-up fetch on re-show.
- *   - De-dupes overlapping fetches: concurrent ticks coalesce into one
- *     follow-up after the in-flight request finishes (uses latest fetcher).
- *   - Distinguishes first-load `loading` from subsequent `refreshing`.
- *   - Ignores in-flight responses after unmount (no setState-after-unmount).
- *
- * Keep the `fetcher` stable with `useCallback` — its identity drives the
- * effect that (re)starts polling.
- */
+type Poller = {
+	refresh: () => Promise<void>;
+	schedule: () => void;
+};
+
 export function useResourcePolling<T>(options: UseResourcePollingOptions<T>): ResourcePollingState<T> {
-	const { fetcher, intervalSeconds, enabled = true, pauseWhenHidden = true } = options;
-	// Localized fallback for fetch errors whose thrown value carries no
-	// message — the hook is client-side and always renders under the
-	// I18nProvider, so t() is available here.
+	const {
+		fetcher, enabled = true, initialFetchWhenDisabled = false,
+		intervalSeconds, pauseWhenHidden = true, maxBackoffSeconds,
+	} = options;
 	const { t } = useI18n();
-	const fallbackMessage = t("common.requestFailed");
-	const getErrorMessage = useMemo(
-		() => options.getErrorMessage ?? ((error: unknown) => defaultErrorMessage(error, fallbackMessage)),
-		// fallbackMessage is the only reactive input; options.getErrorMessage is
-		// a stable prop from the caller. Keep both in deps honest.
-		[options.getErrorMessage, fallbackMessage],
-	);
-
 	const [data, setData] = useState<T | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [refreshing, setRefreshing] = useState(false);
+	const [fetching, setFetching] = useState(enabled || initialFetchWhenDisabled);
 	const [error, setError] = useState<string | null>(null);
-
-	const mountedRef = useRef(true);
-	const inFlightRef = useRef(false);
-	const hasDataRef = useRef(false);
-	// When a refresh is requested while a fetch is in flight (filter/page
-	// change, manual refresh, poll tick), queue one follow-up so the latest
-	// fetcher identity is not silently dropped.
-	const pendingRefreshRef = useRef(false);
-	const fetcherRef = useRef(fetcher);
-	const fetcherVersionRef = useRef(0);
-	const getErrorMessageRef = useRef(getErrorMessage);
-
+	const poller = useRef<Poller | null>(null);
+	const previous = useRef({ enabled, fetcher });
+	const latest = useRef({ options, t });
 	useEffect(() => {
-		fetcherRef.current = fetcher;
-		fetcherVersionRef.current += 1;
-	}, [fetcher]);
-
-	useEffect(() => {
-		getErrorMessageRef.current = getErrorMessage;
-	}, [getErrorMessage]);
-
-	useEffect(() => {
-		mountedRef.current = true;
-		return () => {
-			mountedRef.current = false;
-		};
-	}, []);
+		latest.current = { options, t };
+	});
 
 	const refresh = useCallback(async () => {
-		if (inFlightRef.current) {
-			pendingRefreshRef.current = true;
-			return;
-		}
-
-		do {
-			pendingRefreshRef.current = false;
-			inFlightRef.current = true;
-			const fetcherVersion = fetcherVersionRef.current;
-			if (hasDataRef.current) setRefreshing(true);
-			try {
-				const next = await fetcherRef.current();
-				if (!mountedRef.current) return;
-				if (fetcherVersion !== fetcherVersionRef.current) continue;
-				setData(next);
-				hasDataRef.current = true;
-				setError(null);
-			} catch (err) {
-				if (!mountedRef.current) return;
-				if (fetcherVersion !== fetcherVersionRef.current) continue;
-				setError(getErrorMessageRef.current(err));
-			} finally {
-				if (mountedRef.current && fetcherVersion === fetcherVersionRef.current) {
-					setLoading(false);
-					setRefreshing(false);
-				}
-				inFlightRef.current = false;
-			}
-		} while (pendingRefreshRef.current && mountedRef.current);
+		await poller.current?.refresh();
 	}, []);
 
-	// Initial fetch + re-fetch when the fetcher identity changes.
-	// refresh is intentionally stable (reads fetcher via ref); depend on
-	// `fetcher` so filter/page identity changes still schedule a load —
-	// and if one is in flight, pendingRefreshRef queues the latest.
-	// refresh() sets state asynchronously (after the await), so the
-	// set-state-in-effect rule is a false positive here.
 	useEffect(() => {
-		void refresh();
-	}, [refresh, fetcher]);
+		// Each generation owns its queue, timer and signal. An obsolete fetcher may
+		// ignore abort or never settle, so it cannot hold up the next generation.
+		const controller = new AbortController();
+		const { signal } = controller;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let running = false;
+		let queued = false;
+		let failures = 0;
 
-	// Polling interval with optional visibility pause.
-	useEffect(() => {
-		if (!enabled || intervalSeconds <= 0) return;
-
-		let timer: ReturnType<typeof setInterval> | null = null;
-
-		const start = () => {
-			if (timer !== null) return;
-			timer = setInterval(() => {
-				void refresh();
-			}, intervalSeconds * 1000);
-		};
-		const stop = () => {
-			if (timer !== null) {
-				clearInterval(timer);
-				timer = null;
-			}
-		};
-
-		if (pauseWhenHidden && typeof document !== "undefined") {
-			const onVisibility = () => {
-				if (document.visibilityState === "hidden") {
-					stop();
-				} else {
-					void refresh(); // catch-up on re-show
-					start();
-				}
-			};
-			document.addEventListener("visibilitychange", onVisibility);
-			if (document.visibilityState !== "hidden") start();
-			return () => {
-				document.removeEventListener("visibilitychange", onVisibility);
-				stop();
-			};
+		function schedule() {
+			clearTimeout(timer);
+			const { intervalSeconds: interval, pauseWhenHidden: pause = true, maxBackoffSeconds: cap } = latest.current.options;
+			if (signal.aborted || running || !enabled || interval <= 0) return;
+			if (pause && document.visibilityState === "hidden") return;
+			const delay = Math.min(interval * 2 ** failures, Math.max(interval, cap ?? interval));
+			timer = setTimeout(() => { void run(); }, delay * 1000);
 		}
 
-		start();
-		return stop;
-	}, [enabled, intervalSeconds, pauseWhenHidden, refresh]);
+		async function run() {
+			if (signal.aborted) return;
+			if (running) {
+				queued = true;
+				return;
+			}
+			clearTimeout(timer);
+			running = true;
+			setFetching(true);
+			do {
+				queued = false;
+				try {
+					const next = await fetcher(signal);
+					if (signal.aborted) return;
+					if (queued) continue;
+					failures = 0;
+					setData(next);
+					setError(null);
+					latest.current.options.onSuccess?.(next);
+				} catch (cause) {
+					if (signal.aborted) return;
+					if (queued) continue;
+					failures++;
+					const { options: current, t: translate } = latest.current;
+					setError(current.getErrorMessage?.(cause) ?? defaultErrorMessage(cause, translate("common.requestFailed")));
+					current.onError?.(cause);
+				}
+			} while (queued && !signal.aborted);
+			if (signal.aborted) return;
+			running = false;
+			setFetching(false);
+			schedule();
+		}
 
-	const setDataPublic = useCallback((next: T | null | ((current: T | null) => T | null)) => {
-		setData((current) => {
-			const resolved = typeof next === "function"
-				? (next as (value: T | null) => T | null)(current)
-				: next;
-			hasDataRef.current = resolved !== null;
-			return resolved;
-		});
-	}, []);
+		poller.current = { refresh: run, schedule };
+		const initialRead = initialFetchWhenDisabled && (!previous.current.enabled || previous.current.fetcher !== fetcher);
+		previous.current = { enabled, fetcher };
+		if (enabled || initialRead) void run();
+		else setFetching(false);
+		return () => {
+			poller.current = null;
+			controller.abort();
+			clearTimeout(timer);
+		};
+	}, [enabled, fetcher, initialFetchWhenDisabled]);
 
-	return { data, loading, refreshing, error, refresh, setData: setDataPublic };
+	// Changing only the cadence must not replace the current fetch or start a second initial read.
+	useEffect(() => {
+		poller.current?.schedule();
+		if (!enabled || !pauseWhenHidden || intervalSeconds <= 0) return;
+		const onVisibility = () => {
+			if (document.visibilityState === "hidden") poller.current?.schedule();
+			else void refresh();
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		return () => document.removeEventListener("visibilitychange", onVisibility);
+	}, [enabled, intervalSeconds, maxBackoffSeconds, pauseWhenHidden, refresh]);
+
+	return { data, loading: fetching && data === null, refreshing: fetching && data !== null, error, refresh, setData };
 }

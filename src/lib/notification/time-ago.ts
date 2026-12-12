@@ -1,10 +1,10 @@
 import { formatDate } from "@/lib/datetime/format";
-import type { Locale } from "@/lib/i18n/translations";
+import type { Locale, TFn } from "@/lib/i18n/core";
 
 export function formatNotificationTimeAgo(
 	dateStr: string,
 	nowMs: number,
-	t: (k: string, vars?: Record<string, string | number>) => string,
+	t: TFn,
 	locale: Locale,
 ): string {
 	const diff = nowMs - new Date(dateStr).getTime();

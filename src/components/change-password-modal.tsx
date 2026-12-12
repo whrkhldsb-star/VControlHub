@@ -1,17 +1,25 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
+import { createContext, useActionState, useContext, useEffect, useState, type ReactNode } from "react";
 import { ActionButton } from "@/components/action-button";
+import { ChangePasswordFields, type PasswordChangeState } from "@/components/change-password-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { Dialog } from "@/components/ui/dialog";
-import { PasswordField } from "@/components/password-field";
-import {
-  changePasswordAction,
-  type AccountPasswordActionState,
-} from "@/app/account/password/actions";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { Notice } from "@/components/ui-primitives";
-const initialState: AccountPasswordActionState = {};
+
+type PasswordAction = (previous: PasswordChangeState, data: FormData) => Promise<PasswordChangeState>;
+const PasswordActionContext = createContext<PasswordAction | null>(null);
 const POST_SUCCESS_CLOSE_DELAY_MS = 1200;
+
+export function PasswordActionProvider({ action, children }: { action: PasswordAction; children: ReactNode }) {
+  return <PasswordActionContext.Provider value={action}>{children}</PasswordActionContext.Provider>;
+}
+
+function usePasswordAction() {
+  const action = useContext(PasswordActionContext);
+  if (!action) throw new Error("ChangePasswordModal requires PasswordActionProvider");
+  return action;
+}
+
 export function ChangePasswordModal({
   open,
   onClose,
@@ -19,10 +27,8 @@ export function ChangePasswordModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const [state, formAction] = useActionState(
-    changePasswordAction,
-    initialState,
-  );
+  const action = usePasswordAction();
+  const [state, formAction] = useActionState(action, {});
   const { t } = useI18n();
   const [formKey, setFormKey] = useState(0);
 
@@ -44,52 +50,17 @@ export function ChangePasswordModal({
       description={t("common.changePasswordDescription")}
       closeLabel={t("common.closeChangePasswordModal")}
     >
-        <form key={formKey} action={formAction} className="grid gap-4">
-          <input
-            type="text"
-            name="username"
-            autoComplete="username"
-            className="hidden"
-            tabIndex={-1}
-            aria-hidden="true"
-          />
-          <PasswordField
-            label={t("changePassword.currentPassword")}
-            name="currentPassword"
-            autoComplete="current-password"
-            placeholder={t("changePassword.currentPasswordPlaceholder")}
-            description={t("changePassword.currentPasswordDesc")}
-          />
-          <PasswordField
-            label={t("changePassword.newPassword")}
-            name="newPassword"
-            autoComplete="new-password"
-            placeholder={t("changePassword.newPasswordPlaceholder")}
-            description={t("changePassword.newPasswordDesc")}
-          />
-          <PasswordField
-            label={t("changePassword.confirmPassword")}
-            name="confirmPassword"
-            autoComplete="new-password"
-            placeholder={t("changePassword.confirmPasswordPlaceholder")}
-            description={t("changePassword.confirmPasswordDesc")}
-          />
-          {state.error ? (
-            <Notice tone="danger">{state.error}</Notice>
-          ) : null}
-          {state.success ? <Notice tone="success">{state.success}</Notice> : null}
-          <div className="flex justify-end gap-2 pt-1">
-            <ActionButton
-              type="button"
-              variant="secondary"
-              onClick={onClose}>
-              {t("common.cancel")}
-            </ActionButton>
-            <SubmitButton pendingLabel={t("changePassword.saving")}>
-              {t("common.saveNewPassword")}
-            </SubmitButton>
-          </div>
-        </form>
+      <form key={formKey} action={formAction} className="grid gap-4">
+        <ChangePasswordFields state={state} />
+        <div className="flex justify-end gap-2 pt-1">
+          <ActionButton type="button" variant="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </ActionButton>
+          <SubmitButton pendingLabel={t("changePassword.saving")}>
+            {t("common.saveNewPassword")}
+          </SubmitButton>
+        </div>
+      </form>
     </Dialog>
   );
 }

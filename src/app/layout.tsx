@@ -8,6 +8,8 @@ import "./globals.css";
 
 import { PreferenceCacheSession } from "@/lib/preferences/cache-session";
 import { SidebarLoader } from "@/components/sidebar-loader";
+import { PasswordActionProvider } from "@/components/change-password-modal";
+import { changePasswordAction } from "./account/password/actions";
 import { CustomerScopeGuard } from "@/components/customer-switcher";
 import { ToastProvider } from "@/components/toast-provider";
 import { StorageUploadProvider, StorageUploadStatus } from "@/components/storage/storage-upload-provider";
@@ -137,7 +139,11 @@ export default async function RootLayout({
 							    provider they saw an empty gate, which switched off opening another customer's notification). */}
 							<SessionGateProvider value={sessionGate}>
 							<div className="flex min-h-dvh min-w-0">
-								{sidebar && platformDefaults.name ? cloneElement(sidebar, { appName: platformDefaults.name }) : sidebar}
+								{sidebar && (
+									<PasswordActionProvider action={changePasswordAction}>
+										{platformDefaults.name ? cloneElement(sidebar, { appName: platformDefaults.name }) : sidebar}
+									</PasswordActionProvider>
+								)}
 								<div className="flex min-w-0 flex-1 flex-col">
 									{shouldRenderAuthenticatedChrome ? <AppTopbar appName={platformDefaults.name ?? getAppName()} /> : null}
 									{canRegisterPwa && <PwaRegister />}

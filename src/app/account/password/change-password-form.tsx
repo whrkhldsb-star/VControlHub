@@ -4,10 +4,9 @@ import { useActionState, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ActionButton } from "@/components/action-button";
+import { ChangePasswordFields } from "@/components/change-password-fields";
 import { findNavLocation } from "@/components/nav-items";
-import { PasswordField } from "@/components/password-field";
 import { SubmitButton } from "@/components/submit-button";
-import { Notice } from "@/components/ui-primitives";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { safeRelativeRedirectPath } from "@/lib/http/redirect-path";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -69,7 +68,6 @@ export function ChangePasswordForm() {
 	return (
 		<div className="grid gap-3">
 		<form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} data-card className="grid gap-4 p-6">
-			<input type="text" name="username" autoComplete="username" className="hidden" tabIndex={-1} aria-hidden="true" />
 			<div>
 				<h2 className="ui-title-section">{t("common.editPassword")}</h2>
 				<p className="mt-2 text-sm text-[var(--text-secondary)]">
@@ -77,45 +75,16 @@ export function ChangePasswordForm() {
 				</p>
 			</div>
 
-			<div className="grid gap-4">
-				<PasswordField
-					label={t("changePassword.currentPassword")}
-					name="currentPassword"
-					autoComplete="current-password"
-					placeholder={t("changePassword.currentPasswordPlaceholder")}
-					description={t("changePassword.currentPasswordDesc")}
-				/>
-				<PasswordField
-					label={t("changePassword.newPassword")}
-					name="newPassword"
-					autoComplete="new-password"
-					placeholder={t("changePassword.newPasswordPlaceholder")}
-					description={t("changePassword.newPasswordDesc")}
-				/>
-				<PasswordField
-					label={t("changePassword.confirmPassword")}
-					name="confirmPassword"
-					autoComplete="new-password"
-					placeholder={t("changePassword.confirmPasswordPlaceholder")}
-					description={t("changePassword.confirmPasswordDesc")}
-				/>
-			</div>
-
-			{state.error ? (
-				<Notice tone="danger">{state.error}</Notice>
-			) : null}
-			{state.success ? (
-				<Notice tone="success">
-					{state.success}
-					{countdown !== null && countdown > 0 ? (
-						<span className="ml-2 text-[var(--text-muted)]">
-							{destination
-								? t("accountPasswordPage.redirectCountdown", { seconds: countdown, destination })
-								: t("accountPasswordPage.redirectCountdownGeneric", { seconds: countdown })}
-						</span>
-					) : null}
-				</Notice>
-			) : null}
+			<ChangePasswordFields
+				state={state}
+				successDetail={countdown !== null && countdown > 0 ? (
+					<span className="ml-2 text-[var(--text-muted)]">
+						{destination
+							? t("accountPasswordPage.redirectCountdown", { seconds: countdown, destination })
+							: t("accountPasswordPage.redirectCountdownGeneric", { seconds: countdown })}
+					</span>
+				) : null}
+			/>
 
 			<div className="flex items-center justify-end gap-3">
 				{state.success ? (

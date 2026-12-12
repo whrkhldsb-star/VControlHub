@@ -1,7 +1,7 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { MediaImageUploadPanel } from "../media-image-upload-panel";
@@ -18,6 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("MediaImageUploadPanel", () => {
+	afterEach(() => vi.unstubAllGlobals());
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
@@ -73,118 +74,28 @@ describe("MediaImageUploadPanel", () => {
 		// 6 MB file → forced chunked path.
 		const big = new File([new Uint8Array(6 * 1024 * 1024)], "big.png", { type: "image/png" });
 
-		// Mock csrfFetch for the init + complete calls.
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
-			const url = String(input);
-			if (url === "/api/images/upload/init") {
-				return {
-					session: {
-						id: "sess_panel",
-						filename: "big.png",
-						mimeType: "image/png",
-						totalSize: 6 * 1024 * 1024,
-						chunkSize: 5 * 1024 * 1024,
-						totalChunks: 2,
-						receivedChunks: [],
-						storageNodeId: null,
-						relativePath: null,
-						status: "PENDING",
-						resultImageId: null,
-						checksum: null,
-						errorMessage: null,
-						completedAt: null,
-						expiresAt: new Date(Date.now() + 60_000).toISOString(),
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString(),
-					},
-				};
-			}
-			if (url === "/api/images/upload/sess_panel/complete") {
-				return {
-					session: {
-						id: "sess_panel",
-						filename: "big.png",
-						mimeType: "image/png",
-						totalSize: 6 * 1024 * 1024,
-						chunkSize: 5 * 1024 * 1024,
-						totalChunks: 2,
-						receivedChunks: [0, 1],
-						storageNodeId: null,
-						relativePath: null,
-						status: "COMPLETED",
-						resultImageId: "img_42",
-						checksum: null,
-						errorMessage: null,
-						completedAt: new Date().toISOString(),
-						expiresAt: new Date(Date.now() + 60_000).toISOString(),
-						createdAt: new Date().toISOString(),
-						updatedAt: new Date().toISOString(),
-					},
-					image: { id: "img_42", publicUrl: "/api/images/img_42/file" },
-				};
-			}
-			if (url.includes("/chunk")) return globalThis.fetch(input, { method: "PUT" });
-			throw new Error(`unexpected csrfFetch: ${url}`);
-		});
-
-		// Mock global fetch for the chunk PUT + complete POST.
+		const session = {
+			id: "sess_panel", filename: big.name, mimeType: big.type,
+			totalSize: big.size, chunkSize: 5 * 1024 * 1024, totalChunks: 2,
+			storageNodeId: null, relativePath: null, receivedChunks: [] as number[], status: "PENDING",
+		};
 		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-			const url = String(input);
-			const method = (init?.method ?? "GET").toUpperCase();
-			if (url.includes("/chunk") && method === "PUT") {
-				return new Response(
-					JSON.stringify({
-						session: {
-							id: "sess_panel",
-							filename: "big.png",
-							mimeType: "image/png",
-							totalSize: 6 * 1024 * 1024,
-							chunkSize: 5 * 1024 * 1024,
-							totalChunks: 2,
-							receivedChunks: [0],
-							storageNodeId: null,
-							relativePath: null,
-							status: "UPLOADING",
-							resultImageId: null,
-							checksum: null,
-							errorMessage: null,
-							completedAt: null,
-							expiresAt: new Date(Date.now() + 60_000).toISOString(),
-							createdAt: new Date().toISOString(),
-							updatedAt: new Date().toISOString(),
-						},
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } },
-				);
+			const url = new URL(String(input), location.origin);
+			if (url.pathname === "/api/images/upload/init" && init?.method === "POST") {
+				return Response.json({ session });
 			}
-			if (url.includes("/complete") && method === "POST") {
-				return new Response(
-					JSON.stringify({
-						session: {
-							id: "sess_panel",
-							filename: "big.png",
-							mimeType: "image/png",
-							totalSize: 6 * 1024 * 1024,
-							chunkSize: 5 * 1024 * 1024,
-							totalChunks: 2,
-							receivedChunks: [0, 1],
-							storageNodeId: null,
-							relativePath: null,
-							status: "COMPLETED",
-							resultImageId: "img_42",
-							checksum: null,
-							errorMessage: null,
-							completedAt: new Date().toISOString(),
-							expiresAt: new Date(Date.now() + 60_000).toISOString(),
-							createdAt: new Date().toISOString(),
-							updatedAt: new Date().toISOString(),
-						},
-						image: { id: "img_42", publicUrl: "/api/images/img_42/file" },
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } },
-				);
+			if (url.pathname === "/api/images/upload/sess_panel/chunk" && init?.method === "PUT") {
+				const index = Number(url.searchParams.get("index"));
+				session.receivedChunks.push(index);
+				return Response.json({ session: { ...session, status: "UPLOADING" } });
 			}
-			throw new Error(`unexpected fetch: ${method} ${url}`);
+			if (url.pathname === "/api/images/upload/sess_panel/complete" && init?.method === "POST") {
+				return Response.json({
+					session: { ...session, status: "COMPLETED", resultImageId: "img_42" },
+					image: { id: "img_42", publicUrl: "/api/images/img_42/file" },
+				});
+			}
+			throw new Error(`unexpected fetch: ${init?.method} ${url}`);
 		});
 		vi.stubGlobal("fetch", fetchMock);
 
@@ -201,8 +112,9 @@ describe("MediaImageUploadPanel", () => {
 		// The chunked badge should have rendered at some point.
 		expect(screen.getAllByText("分片").length).toBeGreaterThan(0);
 
-		// Init was called via csrfFetch; chunks + complete via global fetch.
-		expect(csrfFetch).toHaveBeenCalledWith("/api/images/upload/init", expect.objectContaining({ method: "POST" }));
-		expect(fetchMock).toHaveBeenCalled();
+		expect(fetchMock).toHaveBeenCalledWith("/api/images/upload/init", expect.objectContaining({ method: "POST" }));
+		expect(session.receivedChunks.sort()).toEqual([0, 1]);
+		expect(fetchMock).toHaveBeenLastCalledWith("/api/images/upload/sess_panel/complete", expect.objectContaining({ method: "POST" }));
+		expect(fetchMock).toHaveBeenCalledTimes(4);
 	});
 });

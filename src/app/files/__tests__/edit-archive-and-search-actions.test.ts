@@ -63,14 +63,6 @@ describe("S3-1: no Edit button for a read-only account", () => {
 	});
 });
 
-describe("S3-2: a reload keeps following running file operations", () => {
-	it("asks once on mount which jobs are still running", () => {
-		const controls = text("src/app/files/file-operation-controls.tsx");
-		expect(controls).toMatch(/useEffect\(\(\) => \{\s+const controller = new AbortController\(\);\s+csrfFetch<\{ jobs\?: Job\[\] \}>\("\/api\/files\/operations"/);
-		expect(controls).toContain("if (ACTIVE.includes(job.status)) seenActive.current.add(job.id);");
-	});
-});
-
 describe("S3-3: archives on any node, folders included, under a chosen name", () => {
 	const base = {
 		name: "a", entryType: "FILE", relativePath: "a", sizeLabel: "", previewable: false, directAccessMode: "", directAccessDescription: "",

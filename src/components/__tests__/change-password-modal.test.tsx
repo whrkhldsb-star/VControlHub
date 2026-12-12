@@ -1,32 +1,29 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ChangePasswordModal } from "../change-password-modal";
+import { ChangePasswordModal, PasswordActionProvider } from "../change-password-modal";
 import { I18nProvider } from "@/lib/i18n/provider";
 
-vi.mock("react", async () => {
-  const actual = await vi.importActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    useActionState: () => [{}, vi.fn()],
-  };
-});
+function renderModal(locale: "zh" | "en") {
+  const action = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <I18nProvider initialLocale={locale}>
+      <PasswordActionProvider action={action}>
+        <ChangePasswordModal open onClose={onClose} />
+      </PasswordActionProvider>
+    </I18nProvider>,
+  );
+  return { action, onClose };
+}
 
-vi.mock("@/app/account/password/actions", () => ({
-  changePasswordAction: vi.fn(),
-}));
+afterEach(() => vi.useRealTimers());
 
 describe("ChangePasswordModal", () => {
   it("exposes a named dialog with described password fields and visibility toggles", async () => {
     const user = userEvent.setup();
-    const onClose = vi.fn();
-
-    render(
-      <I18nProvider initialLocale="zh">
-        <ChangePasswordModal open={true} onClose={onClose} />
-      </I18nProvider>,
-    );
+    const { onClose } = renderModal("zh");
 
     const dialog = screen.getByRole("dialog", { name: "修改登录密码" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
@@ -55,11 +52,7 @@ describe("ChangePasswordModal", () => {
   });
 
   it("renders English copy under the en locale (TR-054 i18n closeout)", () => {
-    render(
-      <I18nProvider initialLocale="en">
-        <ChangePasswordModal open={true} onClose={vi.fn()} />
-      </I18nProvider>,
-    );
+    renderModal("en");
 
     const dialog = screen.getByRole("dialog", { name: "Change login password" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
@@ -73,11 +66,7 @@ describe("ChangePasswordModal", () => {
 
   it("renders password fields with English labels under en locale", async () => {
     const user = userEvent.setup();
-    render(
-      <I18nProvider initialLocale="en">
-        <ChangePasswordModal open={true} onClose={vi.fn()} />
-      </I18nProvider>,
-    );
+    renderModal("en");
 
     const dialog = screen.getByRole("dialog", { name: "Change login password" });
 
@@ -101,5 +90,31 @@ describe("ChangePasswordModal", () => {
 
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save new password" })).toBeInTheDocument();
+  });
+
+  it("submits the three fields to the provided action and closes only after the success flash", async () => {
+    vi.useFakeTimers();
+    const { action, onClose } = renderModal("en");
+    action.mockResolvedValueOnce({ error: "Try again" }).mockResolvedValueOnce({ success: "Saved" });
+    const submit = async () => {
+      const current = screen.getByLabelText("Current password") as HTMLInputElement;
+      fireEvent.change(current, { target: { value: "before" } });
+      fireEvent.change(screen.getByLabelText("New password"), { target: { value: "after" } });
+      fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "after" } });
+      await act(async () => { fireEvent.submit(current.form!); });
+    };
+    await submit();
+    expect(Object.fromEntries(action.mock.calls[0]![1])).toMatchObject({
+      currentPassword: "before", newPassword: "after", confirmPassword: "after",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Try again");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(onClose).not.toHaveBeenCalled();
+    await submit();
+    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1199); });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

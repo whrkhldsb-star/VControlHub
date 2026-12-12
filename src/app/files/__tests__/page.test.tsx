@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({guard:vi.fn(),permission:vi.fn(),listing:vi.fn(
 vi.mock("@/lib/auth/page-guard",() => ({requirePagePermission:mocks.guard}));
 vi.mock("@/lib/auth/authorization",() => ({sessionHasPermission:mocks.permission}));
 vi.mock("@/lib/files/listing-service",() => ({getFilesListing:mocks.listing}));
-vi.mock("@/app/storage/actions",() => ({getStorageFormOptions:mocks.formOptions}));
+vi.mock("@/app/storage/actions-form-options",() => ({getStorageFormOptions:mocks.formOptions}));
 vi.mock("@/lib/i18n/translations",() => ({getServerLocale:async () => "zh",t:(key:string) => key}));
 vi.mock("../files-browser-spa",() => ({FilesBrowserSpa:mocks.browser}));
 vi.mock("../storage-node-manager",() => ({StorageNodeManager:mocks.manager}));

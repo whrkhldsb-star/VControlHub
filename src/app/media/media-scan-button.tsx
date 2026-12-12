@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { encodeExpectedTeam } from "@/lib/http/expected-team";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -22,68 +24,72 @@ function ScopedScanButton({ teamId }: { teamId: string | null }) {
   const { t } = useI18n();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [job, setJob] = useState<MediaScanStatus | null>(null);
+  // undefined restores the latest scan once, a string follows that job, null stays idle.
+  const [activeId, setActiveId] = useState<string | null | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
   const requestKey = useRef<string | null>(null);
-  const followed = useRef<string | null>(null);
-  const apply = useCallback((next: MediaScanStatus | null) => {
-    setJob(next); setError(null);
-    if (active(next)) followed.current = next!.id;
-    else if (next?.status === "COMPLETED" && followed.current === next.id) {
-      followed.current = null;
+  const submission = useRef<AbortController | null>(null);
+  useEffect(() => () => submission.current?.abort(), []);
+
+  const fetchJob = useCallback(async (signal: AbortSignal) => {
+    const url = activeId ? `${JOB_URL}&id=${encodeURIComponent(activeId)}` : JOB_URL;
+    const response = await api.get<{ job: MediaScanStatus | null }>(url, {
+      signal, params: { scope: encodeExpectedTeam(teamId) },
+    });
+    return response.job;
+  }, [activeId, teamId]);
+
+  function apply(next: MediaScanStatus | null, followedId?: string | null) {
+    setError(null);
+    setActiveId(next && active(next) ? next.id : null);
+    if (next?.status === "COMPLETED" && followedId === next.id) {
       startTransition(() => router.refresh());
     }
-  }, [router]);
+  }
 
-  // Restore the latest full scan for this account AND selected customer. A slow initial read
-  // cannot replace a scan the user has since started. No browser storage holds another scope's result.
-  useEffect(() => {
-    const current = generation.current, controller = new AbortController();
-    void csrfFetch<{ job: MediaScanStatus | null }>(JOB_URL, { signal: controller.signal, params: { scope: encodeExpectedTeam(teamId) } }).then(({ job }) => {
-      if (!controller.signal.aborted && generation.current === current) apply(job);
-    }).catch(err => {
-      if (!controller.signal.aborted && generation.current === current) setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
-    });
-    return () => controller.abort();
-  }, [apply, teamId, t]);
-
-  const activeId = active(job) ? job!.id : null;
-  useEffect(() => {
-    if (!activeId) return;
-    const controller = new AbortController();
-    let timer: number;
-    async function poll() {
-      try {
-        const { job: next } = await csrfFetch<{ job: MediaScanStatus }>(`${JOB_URL}&id=${encodeURIComponent(activeId!)}`, { signal: controller.signal, params: { scope: encodeExpectedTeam(teamId) } });
-        if (controller.signal.aborted) return;
-        apply(next);
-        if (!active(next)) return;
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
-        if (err instanceof Error && "status" in err && [401, 403, 404, 409].includes(Number(err.status))) { setJob(null); return; }
+  const { data: job, setData: setJob } = useResourcePolling({
+    fetcher: fetchJob,
+    enabled: activeId !== null,
+    intervalSeconds: activeId ? 1.5 : 0,
+    maxBackoffSeconds: 30,
+    pauseWhenHidden: false,
+    onSuccess: (next) => apply(next, activeId),
+    onError(err) {
+      setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
+      if (!activeId || (err instanceof Error && "status" in err && [401, 403, 404, 409].includes(Number(err.status)))) {
+        setActiveId(null);
+        setJob(null);
       }
-      timer = window.setTimeout(() => { void poll(); }, 1_500);
-    }
-    void poll();
-    const clock = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => { controller.abort(); window.clearTimeout(timer); window.clearInterval(clock); };
-  }, [activeId, apply, t, teamId]);
+    },
+  });
+  useVisibilityInterval(() => setNow(Date.now()), activeId ? 1000 : null);
 
   async function handleScan() {
-    ++generation.current;
-    setSubmitting(true); setError(null);
+    if (submission.current) return;
+    const controller = new AbortController();
+    submission.current = controller;
+    setActiveId(null); // Supersede any in-flight restoration of an earlier scan.
+    setSubmitting(true);
+    setError(null);
     try {
       requestKey.current ??= randomId();
-      const { job } = await csrfFetch<{ job: MediaScanStatus }>(`${JOB_URL}&requestKey=${requestKey.current}`, { method: "POST", expectedTeamId: teamId });
+      const { job } = await api.post<{ job: MediaScanStatus }>(
+        `${JOB_URL}&requestKey=${requestKey.current}`, undefined,
+        { expectedTeamId: teamId, signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
       requestKey.current = null;
-      followed.current = job.id; // A replay can already be complete after a lost response.
-      setNow(Date.now()); apply(job);
-    } catch (err) { setError(err instanceof Error ? err.message : t("mediaScanButton.error")); }
-    finally { setSubmitting(false); }
+      setNow(Date.now());
+      setJob(job);
+      apply(job, job.id); // A replay can already be complete after a lost response.
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
+    } finally {
+      submission.current = null;
+      if (!controller.signal.aborted) setSubmitting(false);
+    }
   }
 
   const busy = submitting || !!activeId;

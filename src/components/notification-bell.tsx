@@ -13,7 +13,7 @@ import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { localizeNotification } from "@/lib/notification/message";
 import { useNotificationLink } from "@/components/use-notification-link";
-import { formatNotificationTimeAgo } from "@/app/notifications/time-ago";
+import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
 import { IconBell } from "./nav-icons";
 import { useDismiss } from "./ui/menu";
 

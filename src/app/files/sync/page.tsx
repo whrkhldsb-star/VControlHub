@@ -1,6 +1,6 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { getStorageFormOptions } from "@/app/storage/actions";
+import { getStorageFormOptions } from "@/app/storage/actions-form-options";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { PageShell, PageHeader, SurfacePanel } from "@/components/page-shell";
 import { BidirectionalSyncPanel } from "@/components/storage/bidirectional-sync-panel";
