@@ -98,15 +98,6 @@ run_pre_upgrade_backup() {
   fi
 }
 
-# Prisma, npm and the migration preflight do not use Next's environment
-# loader. Keep the selected installation environment for these commands.
-with_install_env() (
-  set -a
-  load_install_settings "${ENV_FILE}"
-  set +a
-  "$@"
-)
-
 if [[ ! -f ${SCRIPT_DIR}/lib/release-paths.sh ]]; then
   # Previously installed bootstraps extracted only upgrade.sh into a temporary
   # directory. Recover its companion files from the same authenticated fetch.
@@ -123,6 +114,7 @@ if [[ ! -f ${SCRIPT_DIR}/lib/release-paths.sh ]]; then
 fi
 source "${SCRIPT_DIR}/lib/release-paths.sh"
 source "${SCRIPT_DIR}/lib/listen-address.sh"
+source "${SCRIPT_DIR}/package.sh"
 
 # Turn UPGRADE_REF into what is fetched, and say when that is a moving branch.
 resolve_upgrade_ref() {
@@ -166,7 +158,7 @@ discover_archive_state() {
 
 prepare_source() {
   local source_dir="${SOURCE_DIR:-${APP_DIR}}" sha dirty
-  if [[ ${SKIP_PULL} != 1 && -d ${APP_DIR}/.git ]]; then
+  if [[ ${SKIP_BUILD:-0} != 1 && ${SKIP_PULL} != 1 && -d ${APP_DIR}/.git ]]; then
     dirty="$(git_app status --porcelain -- . ':(exclude)docs/route-catalog.json' ':(top,exclude,glob).env*')$(git_app status --porcelain -- .env.example)"
     [[ -z ${dirty} ]] || fail "Working tree has local changes. Commit/stash them or run with SKIP_PULL=1."
     if [[ -n ${pinned_commit} ]]; then
@@ -188,6 +180,7 @@ prepare_source() {
   else
     discover_archive_state
     local excludes=(--exclude='./.next*' --exclude='./node_modules*' --exclude='./dist*')
+    if [[ ${SKIP_BUILD:-0} == 1 ]]; then excludes+=(--exclude='./.git'); fi
     local name
     tar_env_excludes "${source_dir}" excludes
     for name in "${shared[@]}"; do excludes+=("--exclude=./${name}"); done
@@ -203,19 +196,23 @@ clear_candidate_env() {
 }
 
 prepare_release() {
+  if [[ ${SKIP_BUILD:-0} == 1 ]]; then
+    [[ -n ${SOURCE_DIR:-} && ! ${SOURCE_DIR} -ef ${APP_DIR} ]] || fail "SKIP_BUILD needs a separate prebuilt SOURCE_DIR"
+    [[ -z ${pinned_commit} ]] || fail "Choose either a prebuilt SOURCE_DIR or a pinned UPGRADE_COMMIT"
+    verify_prebuilt "${SOURCE_DIR}"
+  else
+    check_build_memory
+  fi
   prepare_source
   clear_candidate_env
-  if [[ ${SKIP_BUILD:-0} == 1 && ( -z ${SOURCE_DIR:-} || ${SOURCE_DIR} -ef ${APP_DIR} ) ]]; then
-    fail "SKIP_BUILD needs a separate prebuilt SOURCE_DIR"
+  if [[ ${SKIP_BUILD:-0} == 1 ]]; then
+    copy_build_artifacts "${SOURCE_DIR}" "${candidate}"
   fi
   if [[ ${SKIP_BUILD:-0} != 1 || ${SKIP_DB_SETUP:-0} != 1 ]]; then
     # Keep the private build tree until migration/seed finish. The published
     # candidate and its environment files stay under administrator ownership.
     stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
-    if [[ ${SKIP_BUILD:-0} == 1 ]]; then
-      cp -a -- "${SOURCE_DIR}/node_modules" "${stage_dir}/"
-    fi
-    copy_build_inputs "${candidate}" "${stage_dir}"
+    prepare_release_inputs "${candidate}" "${stage_dir}"
   fi
   if [[ ${SKIP_BUILD:-0} != 1 ]]; then
     (
@@ -228,8 +225,6 @@ prepare_release() {
       rm -rf -- .next/cache
       copy_build_artifacts "${stage_dir}" "${candidate}"
     )
-  else
-    cp -a -- "${SOURCE_DIR}/.next" "${SOURCE_DIR}/dist" "${SOURCE_DIR}/node_modules" "${candidate}/"
   fi
   local file
   for file in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.js; do
@@ -258,7 +253,7 @@ plan_shared_paths() {
   for path in "${APP_DIR}"/*; do
     name="${path##*/}"
     case "${name}" in
-      node_modules|dist|.next|.git|.restore.lock) continue ;;
+      node_modules|dist|.next|.git|.restore.lock|prebuilt-manifest.json) continue ;;
     esac
     # Keep deployment-local files and custom top-level storage directories.
     if is_shared_env_path "${name}"; then
@@ -343,7 +338,17 @@ finish() {
 }
 
 main() {
-  [[ $# == 0 ]] || fail "Usage: deploy/upgrade.sh"
+  if [[ $# == 1 && $1 == --prebuilt ]]; then
+    SKIP_BUILD=1
+  elif [[ $# != 0 ]]; then
+    fail "Usage: deploy/upgrade.sh [--prebuilt]"
+  fi
+  # Support both the installed driver with SOURCE_DIR and the unpacked driver
+  # with APP_DIR. Never mix a Git fetch with another version's compiled output.
+  if [[ -z ${SOURCE_DIR:-} && -f ${SCRIPT_DIR}/../prebuilt-manifest.json ]]; then
+    SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+  fi
+  if [[ -n ${SOURCE_DIR:-} && -f ${SOURCE_DIR}/prebuilt-manifest.json ]]; then SKIP_BUILD=1; fi
   if [[ -z ${DESTDIR:-} ]]; then
     require_maintenance_path "${APP_DIR}"
     require_maintenance_path "${ENV_FILE}"
@@ -411,8 +416,7 @@ main() {
   backup_state="$(systemctl show "${prefix}-backup.service" -p ActiveState --value)"
   [[ ${backup_state} == inactive || ${backup_state} == failed ]] || fail "Backup service is busy"
   if [[ ${SKIP_DB_SETUP:-0} != 1 ]]; then
-    (cd "${stage_dir}" && with_install_env as_release_builder npm run prisma:deploy && with_install_env as_release_builder npm exec --no -- tsx deploy/prepare-cost-ledger.ts)
-    if [[ ${SKIP_SEED:-0} != 1 ]]; then (cd "${stage_dir}" && with_install_env as_release_builder npm run db:seed); fi
+    apply_release_migrations "${stage_dir}"
   fi
   clear_candidate_env
   # A pre-upgrade unit keeps its local overrides. The drop-in also tolerates

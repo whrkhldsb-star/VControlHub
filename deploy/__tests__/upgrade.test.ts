@@ -234,7 +234,7 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
 		const { root, app } = await installedClone();
 		const origin = path.join(root, "origin");
 		await mkdir(path.join(origin, "deploy/lib"), { recursive: true });
-		for (const file of ["upgrade.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt"]) {
+		for (const file of ["upgrade.sh", "package.sh", "lib/listen-address.sh", "lib/release-paths.sh", "lib/release-directories.txt"]) {
 			await writeFile(path.join(origin, "deploy", file), await readFile(path.join("deploy", file)));
 		}
 		git(origin, "add", "deploy");

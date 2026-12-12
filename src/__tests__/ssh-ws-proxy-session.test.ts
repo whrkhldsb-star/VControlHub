@@ -92,7 +92,7 @@ async function connect(expectConnected = true, query = "", cookies = "") {
   socket.ping.mockImplementation(() => socket.emit("pong"));
   state.clients.add(socket);
   await state.connection(socket, { url: `/ssh?serverId=audit-server&handshake=fixture${query}`, headers: { origin: "http://127.0.0.1:15430", cookie: `audit_session=fixture-cookie${cookies}` } });
-  if (expectConnected) expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }));
+  if (expectConnected) expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }), expect.any(Function));
   return socket;
 }
 
@@ -168,7 +168,7 @@ it("opens the PTY at the size the browser sent before SSH authentication finishe
   state.deferReady!();
   await vi.advanceTimersByTimeAsync(0);
   expect(state.shellOptions).toEqual([{ term: "xterm-256color", rows: 17, cols: 116 }]);
-  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }));
+  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }), expect.any(Function));
   socket.emit("message", Buffer.from(JSON.stringify({ type: "resize", rows: 30, cols: 100 })), false);
   await vi.advanceTimersByTimeAsync(0);
   expect((state.stream as unknown as { setWindow: ReturnType<typeof vi.fn> }).setWindow).toHaveBeenLastCalledWith(30, 100, 0, 0);
@@ -214,10 +214,10 @@ it("acknowledges sequenced input only after the SSH writer accepts it", async ()
   await vi.advanceTimersByTimeAsync(0);
   expect(state.stream.write).toHaveBeenCalledWith(Buffer.from("audit"), expect.any(Function));
   const accepted = state.stream.write.mock.calls[0]![1] as (error?: Error) => void;
-  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: "input-ack", id: 1 }));
+  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: "input-ack", id: 1 }), expect.any(Function));
   accepted();
   await vi.advanceTimersByTimeAsync(0);
-  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "input-ack", id: 1 }));
+  expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "input-ack", id: 1 }), expect.any(Function));
 });
 
 it("closes on an SSH write failure without falsely acknowledging the command", async () => {
@@ -226,7 +226,7 @@ it("closes on an SSH write failure without falsely acknowledging the command", a
   socket.emit("message", Buffer.from(JSON.stringify({ type: "input", data: "YXVkaXQ=", id: 1 })), false);
   await vi.advanceTimersByTimeAsync(0);
   expect(socket.close).toHaveBeenCalled();
-  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: "input-ack", id: 1 }));
+  expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: "input-ack", id: 1 }), expect.any(Function));
 });
 
 it.each(["binary", "oversized", "invalid-base64"])("rejects %s input before SSH writes", async (kind) => {

@@ -7,12 +7,12 @@
  * graceful stop writes the closing audit row of every terminal, attached ones included.
  */
 import { EventEmitter } from "node:events";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
 	connection: undefined as unknown as (...args: unknown[]) => Promise<void>,
 	clients: new Set<{ bufferedAmount: number }>(),
-	streams: [] as Array<EventEmitter & { close: ReturnType<typeof vi.fn> }>,
+	streams: [] as Array<EventEmitter & { close: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn> }>,
 	verify: vi.fn(),
 	server: vi.fn(),
 	handshakeUserId: "gw-user",
@@ -89,10 +89,10 @@ function identity(userId: string) {
 	return { userId, username: userId, roles: ["operator"], permissions: ["server:ssh"], currentTeamId: "gw-team", mustChangePassword: false };
 }
 
-type Socket = EventEmitter & { readyState: number; bufferedAmount: number; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; ping: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> };
+type Socket = EventEmitter & { readyState: number; bufferedAmount: number; send: ReturnType<typeof vi.fn>; close: Mock<(code?: number, reason?: string) => void>; ping: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> };
 
 /** A browser's socket on an English page; `halfOpen`: a dropped network, whose close never reaches the gateway. */
-async function connect(query = "", options: { halfOpen?: boolean } = {}): Promise<Socket> {
+async function connect(query = "", options: { halfOpen?: boolean; configure?: (socket: Socket) => void } = {}): Promise<Socket> {
 	await import("@/ssh-ws-proxy");
 	const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), close: vi.fn(), ping: vi.fn(), terminate: vi.fn() }) as Socket;
 	socket.close.mockImplementation(() => {
@@ -102,6 +102,7 @@ async function connect(query = "", options: { halfOpen?: boolean } = {}): Promis
 		socket.emit("close");
 	});
 	socket.ping.mockImplementation(() => socket.emit("pong"));
+	options.configure?.(socket);
 	state.clients.add(socket);
 	await state.connection(socket, { url: `/ssh?serverId=gw-server&handshake=fixture${query}`, headers: { origin: "http://127.0.0.1:15430", cookie: "gw_session=fixture-cookie; vps-locale=en" } });
 	return socket;
@@ -110,6 +111,118 @@ async function connect(query = "", options: { halfOpen?: boolean } = {}): Promis
 const frames = (socket: Socket) => socket.send.mock.calls.map(([raw]) => JSON.parse(String(raw)) as Record<string, unknown>);
 const connected = (socket: Socket) => frames(socket).some((frame) => frame.type === "connected");
 const sessionOf = (socket: Socket) => frames(socket).find((frame) => frame.type === "session") as { resumeId: string | null; resumed: boolean } | undefined;
+
+const clientLimit = 4 * 1024 * 1024;
+const chunk = Buffer.from("x");
+const output = JSON.stringify({ type: "output", data: chunk.toString("base64") });
+const frameBytes = Buffer.byteLength(output) + 2;
+
+async function terminal() {
+	state.handshakeUserId = `gw-user-${state.streams.length}`;
+	state.verify.mockResolvedValue(identity(state.handshakeUserId));
+	const socket = await connect();
+	const stream = state.streams.at(-1)!;
+	return { socket, stream, write: () => stream.emit("data", chunk) };
+}
+
+// Simulate the transport queuing a short frame behind a partial write.
+function fill({ socket, write }: Awaited<ReturnType<typeof terminal>>, target = clientLimit) {
+	socket.bufferedAmount = target - frameBytes;
+	socket.send.mockImplementationOnce((text: string) => { socket.bufferedAmount += Buffer.byteLength(text) + 2; });
+	write();
+	expect(socket.bufferedAmount).toBe(target);
+	expect(socket.close).not.toHaveBeenCalled();
+	return socket.send.mock.calls.at(-1)![1] as (error?: Error) => void;
+}
+
+it("bounds each socket at 4 MiB without inspecting another session on output", async () => {
+	const other = await terminal();
+	const writer = await terminal();
+	const readOther = vi.fn(() => 0);
+	Object.defineProperty(other.socket, "bufferedAmount", { get: readOther });
+	fill(writer);
+	expect(writer.stream.pause).toHaveBeenCalledOnce();
+	writer.write();
+	expect(writer.socket.close).toHaveBeenCalledWith(1013, expect.any(String));
+	expect(readOther).not.toHaveBeenCalled();
+});
+
+it("shares the 32 MiB ceiling across users and reconciles partial writes, idle drains and closes exactly once", async () => {
+	const writers = [];
+	for (let i = 0; i < 8; i++) writers.push(await terminal());
+	const blocked = await terminal();
+	const replacement = await terminal();
+	const overflow = await terminal();
+	const first = writers[0]!;
+	const flushed = fill(first);
+	for (const writer of writers.slice(1)) fill(writer);
+	blocked.write();
+	expect(blocked.socket.close).toHaveBeenCalledWith(1013, expect.any(String));
+
+	first.socket.bufferedAmount -= frameBytes;
+	flushed();
+	fill(replacement, frameBytes);
+	first.socket.bufferedAmount = 0;
+	await vi.advanceTimersByTimeAsync(125);
+	expect(first.stream.resume).toHaveBeenCalledOnce();
+	// Leave a small, unpaused queue to drain without another send.
+	replacement.socket.bufferedAmount = 0;
+	await vi.advanceTimersByTimeAsync(125);
+	const lateWrite = fill(first);
+	first.socket.close();
+	lateWrite(new Error("closed"));
+	fill(replacement, clientLimit - frameBytes + 1);
+	overflow.write();
+	expect(overflow.socket.close).toHaveBeenCalledWith(1013, expect.any(String));
+});
+
+it.each(["throw", "callback"])("releases the failed writer's bytes on %s without debiting other sessions", async failure => {
+	const failed = await terminal();
+	const writers = [];
+	for (let i = 0; i < 8; i++) writers.push(await terminal());
+	const overflow = await terminal();
+	for (const writer of writers.slice(1)) fill(writer);
+	failed.socket.bufferedAmount = 1000;
+	failed.socket.send.mockImplementationOnce((_text: string, done: (error: Error) => void) => {
+		failed.socket.bufferedAmount += frameBytes;
+		if (failure === "throw") throw new Error("send failed");
+		queueMicrotask(() => done(new Error("write failed")));
+	});
+	failed.write();
+	await Promise.resolve();
+	expect(failed.socket.close).toHaveBeenCalledWith(1011, expect.any(String));
+	fill(writers[0]!);
+	overflow.write();
+	expect(overflow.socket.close).toHaveBeenCalledWith(1013, expect.any(String));
+});
+
+it("counts replay against other sessions and keeps a backed-up resumed stream paused until drain", async () => {
+	const writers = [];
+	for (let i = 0; i < 8; i++) writers.push(await terminal());
+	const blocked = await terminal();
+	const first = await connect("&keepAlive=1");
+	const stream = state.streams.at(-1)!;
+	stream.emit("data", chunk);
+	first.close();
+	const resumed = await connect(`&keepAlive=1&resume=${sessionOf(first)!.resumeId}&offset=0`, {
+		configure(socket) {
+			socket.send.mockImplementation((text: string) => {
+				if (text === output) socket.bufferedAmount = 2 * 1024 * 1024;
+			});
+		},
+	});
+	expect(sessionOf(resumed)?.resumed).toBe(true);
+	expect(stream.pause).toHaveBeenCalledOnce();
+	expect(stream.resume).not.toHaveBeenCalled();
+	for (const writer of writers.slice(1)) fill(writer);
+	fill(writers[0]!, clientLimit / 2);
+	blocked.write();
+	expect(blocked.socket.close).toHaveBeenCalledWith(1013, expect.any(String));
+	resumed.bufferedAmount = 0;
+	await vi.advanceTimersByTimeAsync(125);
+	expect(stream.resume).toHaveBeenCalledOnce();
+	fill(writers[0]!);
+});
 
 it("says the account's terminal limit before closing for it, and the browser waits for the user", async () => {
 	for (let i = 0; i < 8; i++) expect(connected(await connect())).toBe(true);

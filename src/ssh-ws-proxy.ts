@@ -343,6 +343,7 @@ function startWsHeartbeat(intervalMs: number) {
 				continue;
 			}
 			client.ping();
+			syncQueuedBytes(client);
 		}
 	}, intervalMs);
 	wsHeartbeatTimer.unref();
@@ -394,6 +395,39 @@ const SSH_AUTH_REVALIDATION_MS = 30_000;
 const SSH_MAX_MESSAGE_BYTES = 64 * 1024;
 const SSH_MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 const SSH_MAX_TOTAL_QUEUED_BYTES = 32 * 1024 * 1024;
+let totalQueuedBytes = 0;
+const socketQueuedBytes = new WeakMap<WebSocket, number>();
+
+// Account for actual ws queues, including framing and partial drains. A write
+// callback can outlive the socket, whose final contribution was removed on close.
+function syncQueuedBytes(ws: WebSocket, amount = ws.bufferedAmount) {
+	const previous = socketQueuedBytes.get(ws);
+	if (previous === undefined) return 0;
+	totalQueuedBytes += amount - previous;
+	socketQueuedBytes.set(ws, amount);
+	return amount;
+}
+
+function sendSshFrame(ws: WebSocket, frame: object, drop?: (code: number) => void) {
+	if (ws.readyState !== WebSocket.OPEN) return;
+	const text = JSON.stringify(frame);
+	const size = Buffer.byteLength(text);
+	// Server frames are unmasked and compression is disabled.
+	const bytes = size + (size < 126 ? 2 : size <= 65535 ? 4 : 10);
+	const buffered = syncQueuedBytes(ws);
+	if (buffered + bytes > SSH_MAX_QUEUED_BYTES || totalQueuedBytes + bytes > SSH_MAX_TOTAL_QUEUED_BYTES) return drop?.(1013);
+	try {
+		ws.send(text, error => {
+			syncQueuedBytes(ws);
+			if (error) drop?.(1011);
+		});
+	} catch {
+		drop?.(1011);
+	} finally {
+		syncQueuedBytes(ws);
+	}
+}
+
 let pendingSshInputBytes = 0;
 const activeSshConnectionsByUser = new Map<string, number>();
 /**
@@ -425,17 +459,9 @@ function gatewayCopy(key: GatewayCopyKey, locale: Locale, vars?: Record<string, 
 	return interpolate((locale === "en" ? shellCopyEn : shellCopyZh)[key] ?? key, vars);
 }
 
-/**
- * Refuse a socket for capacity: "try again later" (1013), with the reason in words first. Closed bare, the
- * terminal showed a generic "connection failed" for a full gateway, a full set of the account's terminals and
- * a resume already in progress alike. `fatal`: retrying on its own cannot help, the user decides.
- */
+/** Explain capacity refusals before closing. A fatal refusal needs the user's intervention. */
 function refuseForCapacity(ws: WebSocket, closeReason: string, message: string, fatal: boolean) {
-	if (ws.readyState === WebSocket.OPEN) {
-		try {
-			ws.send(JSON.stringify({ type: "error", data: message, ...(fatal ? { fatal: true } : {}) }));
-		} catch { /* closing anyway */ }
-	}
+	sendSshFrame(ws, { type: "error", data: message, ...(fatal ? { fatal: true } : {}) });
 	closeSocket(ws, 1013, closeReason);
 }
 /** The browser probes once per heartbeat interval; a client pinging faster than this is not a browser. */
@@ -895,6 +921,9 @@ wss.on("connection", async (ws, req) => {
 	recordWsEvent("ssh", "open");
 	setWsActive("ssh", wss.clients.size);
 	wsLastPongAt.set(ws, Date.now());
+	socketQueuedBytes.set(ws, 0);
+	syncQueuedBytes(ws);
+	ws.on("ping", () => syncQueuedBytes(ws));
 	// What the browser sends as soon as its socket opens (its first resize) arrives while the session is still being
 	// verified below; with no listener yet it was lost, and the shell opened at 80×24. Held until the listener is in
 	// place; a few messages are all a client has reason to send before the shell is announced.
@@ -910,6 +939,8 @@ wss.on("connection", async (ws, req) => {
 		wsLastPongAt.set(ws, Date.now());
 	});
 	ws.on("close", () => {
+		syncQueuedBytes(ws, 0);
+		socketQueuedBytes.delete(ws);
 		wsLastPongAt.delete(ws);
 		socketSessionHashes.delete(ws);
 		recordWsEvent("ssh", "close");
@@ -919,11 +950,13 @@ wss.on("connection", async (ws, req) => {
 		recordWsEvent("ssh", "error");
 	});
 
+	const reject = (data: string, fatal = true) => {
+		sendSshFrame(ws, { type: "error", data, ...(fatal ? { fatal: true } : {}) });
+		closeSocket(ws);
+	};
 	if (!isOriginAllowed(req)) {
 		recordWsEvent("ssh", "reject");
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.originNotAllowed"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.originNotAllowed"));
 	}
 
 	// Fixed base — see the request handler above for why the Host header must
@@ -934,9 +967,7 @@ wss.on("connection", async (ws, req) => {
 	const token = resolveSshSessionToken(req);
 
 	if (!serverId || !token || !handshake) {
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.missingParams"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.missingParams"));
 	}
 
 	// Signatures first, synchronously: a client without this hub's signed session cookie (and, with a secret
@@ -944,18 +975,14 @@ wss.on("connection", async (ws, req) => {
 	// places, so it cannot keep real browsers out of them by opening sockets it cannot authenticate.
 	if (!hasSignedSessionCookie(token)) {
 		recordWsEvent("ssh", "reject");
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.authFailed"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.authFailed"));
 	}
 	const handshakePayload = SSH_WS_SECRET
 		? verifySshWsHandshakeToken(handshake, { serverId, origin: (req.headers.origin || "").trim(), sessionId: token, secret: SSH_WS_SECRET })
 		: null;
 	if (SSH_WS_SECRET && !handshakePayload) {
 		recordWsEvent("ssh", "reject");
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.handshakeTokenInvalid") }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.handshakeTokenInvalid"), false);
 	}
 
 	// Until the session is verified this socket holds one of the few unauthenticated places, counted per client
@@ -975,9 +1002,7 @@ wss.on("connection", async (ws, req) => {
 	try {
 		session = await withAuthorizationDeadline(verifySessionToken(token));
 	} catch {
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.authFailed"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.authFailed"));
 	}
 	if (ws.readyState !== WebSocket.OPEN) return;
 	const trackedSocket = socketSessionHashes.get(ws);
@@ -986,9 +1011,7 @@ wss.on("connection", async (ws, req) => {
 	}
 
 	if (!canUseSshTerminal(session)) {
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.permissionDenied"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.permissionDenied"));
 	}
 
 	if (ws.readyState !== WebSocket.OPEN) return;
@@ -1004,9 +1027,7 @@ wss.on("connection", async (ws, req) => {
 
 	// The handshake's signature was checked before the pre-auth place; who it was minted for needs the session.
 	if (handshakePayload && handshakePayload.userId !== session.userId) {
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.handshakeTokenInvalid") }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.handshakeTokenInvalid"), false);
 	}
 
 	let connParams;
@@ -1014,14 +1035,10 @@ wss.on("connection", async (ws, req) => {
 		connParams = await withAuthorizationDeadline(resolveServerConnection(serverId, session));
 	} catch (error) {
 		logger.error("failed to resolve SSH connection", error, { serverId, userId: session.userId });
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.connectionInfoDecryptFailed"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.connectionInfoDecryptFailed"));
 	}
 	if (!connParams) {
-		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.connectionInfoMissing"), fatal: true }));
-		closeSocket(ws);
-		return;
+		return reject(say("backend.sshTerminal.connectionInfoMissing"));
 	}
 
 	const terminalRuntimeConfig = await getSshTerminalRuntimeConfigWithFallback();
@@ -1106,7 +1123,7 @@ wss.on("connection", async (ws, req) => {
 		if (stopped) return;
 		releaseAttachment();
 		if (ws.readyState === WebSocket.OPEN) {
-			if (ws.bufferedAmount < SSH_MAX_QUEUED_BYTES) ws.send(JSON.stringify({ type: "error", data: message, ...(fatal ? { fatal: true } : {}) }));
+			sendSshFrame(ws, { type: "error", data: message, ...(fatal ? { fatal: true } : {}) });
 			closeSocket(ws, code, "SSH terminal closed");
 		}
 		// Refusals (revoked access, abuse of the wire protocol) end the shell
@@ -1166,38 +1183,20 @@ wss.on("connection", async (ws, req) => {
 		})();
 		return authorizationCheck;
 	};
-	// End-to-end output flow control. `ws.bufferedAmount` only sees the
-	// kernel queue; on a fast link xterm's parser, not the network, is the slow
-	// part and its write buffer grew without bound. A browser that acknowledges
-	// what it has rendered (`output-ack`, announced by a first ack of 0 bytes)
-	// has the shell paused once a megabyte is outstanding; older clients keep
-	// the socket-queue rule alone.
+	// Browsers opting into output-ack also bound xterm's outstanding parser work.
 	let outputAckEnabled = false;
 	let unackedOutputBytes = 0;
 	let lastOutputAckAt = 0;
+	const shouldPause = () => ws.bufferedAmount > SSH_PAUSE_QUEUED_BYTES || (outputAckEnabled && unackedOutputBytes > SSH_PAUSE_QUEUED_BYTES);
+	const reply = (message: Record<string, unknown>) => {
+		if (!stopped) sendSshFrame(ws, message, dropConnection);
+	};
 	const sendOutput = (data: Buffer) => {
 		if (stopped || ws.readyState !== WebSocket.OPEN) return;
-		const message = JSON.stringify({ type: "output", data: data.toString("base64") });
-		let queued = 0;
-		for (const client of wss.clients) queued += client.bufferedAmount;
-		if (ws.bufferedAmount + Buffer.byteLength(message) > SSH_MAX_QUEUED_BYTES || queued + Buffer.byteLength(message) > SSH_MAX_TOTAL_QUEUED_BYTES) {
-			dropConnection(1013);
-			return;
-		}
-		ws.send(message);
+		reply({ type: "output", data: data.toString("base64") });
+		if (stopped) return;
 		if (outputAckEnabled) unackedOutputBytes += data.length;
-		if (ws.bufferedAmount > SSH_PAUSE_QUEUED_BYTES || (outputAckEnabled && unackedOutputBytes > SSH_PAUSE_QUEUED_BYTES)) setShellPaused(shell, true);
-	};
-	// Replies to ping and input go straight to the socket. A client that sends but never reads would grow
-	// this queue without bound, so past the ceiling output has it is dropped as well.
-	const reply = (message: Record<string, unknown>) => {
-		if (stopped || ws.readyState !== WebSocket.OPEN) return;
-		const text = JSON.stringify(message);
-		if (ws.bufferedAmount + Buffer.byteLength(text) > SSH_MAX_QUEUED_BYTES) {
-			dropConnection(1013);
-			return;
-		}
-		ws.send(text);
+		if (shouldPause()) setShellPaused(shell, true);
 	};
 	const attachment: ShellAttachment = {
 		ws,
@@ -1206,14 +1205,14 @@ wss.on("connection", async (ws, req) => {
 		notifyClosed: (message, reason) => {
 			releaseAttachment();
 			if (ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: "closed", data: message, reason }));
+				sendSshFrame(ws, { type: "closed", data: message, reason });
 				closeSocket(ws);
 			}
 		},
 		fail: (message, options) => {
 			releaseAttachment();
 			if (ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: "error", data: message, ...(options?.fatal ? { fatal: true } : {}) }));
+				sendSshFrame(ws, { type: "error", data: message, ...(options?.fatal ? { fatal: true } : {}) });
 				if (options?.code !== undefined) closeSocket(ws, options.code, "SSH terminal closed");
 				else closeSocket(ws);
 			}
@@ -1221,7 +1220,7 @@ wss.on("connection", async (ws, req) => {
 		replace: () => {
 			releaseAttachment();
 			if (ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: "closed", data: say("backend.sshTerminal.sessionReplaced"), reason: "replaced" }));
+				sendSshFrame(ws, { type: "closed", data: say("backend.sshTerminal.sessionReplaced"), reason: "replaced" });
 				closeSocket(ws, SSH_CLOSE_REPLACED, "SSH shell continued by another connection");
 			}
 			// A half-open socket never answers the close: cut it so it stops counting.
@@ -1232,8 +1231,8 @@ wss.on("connection", async (ws, req) => {
 	};
 	/** `offset`: where the output that follows starts in the shell's output (see shellReplay). */
 	const announceShell = (offset: number, replayTruncated: boolean) => {
-		ws.send(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }));
-		ws.send(JSON.stringify({
+		reply({ type: "connected", inputAck: true, heartbeat: true });
+		reply({
 			type: "session",
 			resumeId: shell.keepAlive ? shell.id : null,
 			resumed,
@@ -1241,7 +1240,7 @@ wss.on("connection", async (ws, req) => {
 			offset,
 			// The replay that follows lost its beginning (the history overflowed).
 			replayTruncated,
-		}));
+		});
 	};
 
 	if (!resumed) {
@@ -1407,7 +1406,7 @@ wss.on("connection", async (ws, req) => {
 	if (stopped || shell.generation !== generation || ws.readyState !== WebSocket.OPEN) return;
 	if (shell.ended) {
 		// The shell ended while this connection was being authorized.
-		ws.send(JSON.stringify({ type: "closed", data: say("backend.sshTerminal.connectionLost"), reason: "lost" }));
+		sendSshFrame(ws, { type: "closed", data: say("backend.sshTerminal.connectionLost"), reason: "lost" });
 		closeSocket(ws);
 		return;
 	}
@@ -1422,7 +1421,7 @@ wss.on("connection", async (ws, req) => {
 	// From here on a reconnect may continue this shell (see claimShellSession).
 	if (shell.keepAlive) resumableSessions.set(shell.id, shell);
 	drainTimer = setInterval(() => {
-		if (!shell.paused || stopped || shell.attachment !== attachment || ws.bufferedAmount >= SSH_RESUME_QUEUED_BYTES) return;
+		if (syncQueuedBytes(ws) >= SSH_RESUME_QUEUED_BYTES || !shell.paused || stopped || shell.attachment !== attachment) return;
 		if (outputAckEnabled && unackedOutputBytes >= SSH_RESUME_QUEUED_BYTES) {
 			// A browser that stopped acknowledging (frozen tab, old client) must not wedge the shell for ever.
 			if (Date.now() - lastOutputAckAt < SSH_OUTPUT_ACK_STALL_MS) return;
@@ -1440,10 +1439,11 @@ wss.on("connection", async (ws, req) => {
 	if (replay) {
 		// The shell is live: hand over what this browser has not seen yet.
 		announceShell(replay.from, replay.truncated);
+		if (stopped) return;
 		resetShellIdle(shell);
 		if (replay.data.length > 0) sendOutput(replay.data);
-		// A previous socket may have paused the output; this one starts drained.
-		setShellPaused(shell, false);
+		// A takeover may clear the old pause, but replay can itself fill the new socket.
+		if (!stopped && !shouldPause()) setShellPaused(shell, false);
 		return;
 	}
 	try {

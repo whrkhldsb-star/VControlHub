@@ -144,9 +144,10 @@ remove_env_var() {
 
 print_usage() {
  cat <<EOF
-Usage: sudo ./install.sh [--show-credentials]
+Usage: sudo ./install.sh [--prebuilt | --show-credentials]
 
 Options:
+  --prebuilt           Require a verified Linux bundle (also detected automatically).
   --show-credentials   Print credentials saved during the first install and exit.
   -h, --help           Show this help.
 
@@ -429,6 +430,7 @@ install_packages() {
   for pkg_cmd in "update-ca-certificates:ca-certificates" "curl:curl" "gpg:gnupg" "git:git" "ssh:openssh-client" "sshpass:sshpass" "rsync:rsync" "ss:iproute2" "ip:iproute2" "aria2c:aria2" "make:build-essential" "gcc:build-essential" "python3:python3" "openssl:openssl" "sudo:sudo"; do
     local cmd="${pkg_cmd%%:*}"
     local pkg="${pkg_cmd##*:}"
+    [[ ${SKIP_BUILD} != 1 || ${pkg} != build-essential ]] || continue
     if have_cmd "${cmd}"; then
       log "  ✓ ${cmd} already installed"
     else
@@ -644,6 +646,7 @@ sync_source() {
         tar_protect+=("--exclude=./${top}")
       done
     done
+    # Replace compiled trees together after stopping live services in build_app.
     if have_cmd rsync; then
       # Anchored filters retain runtime data while installing nested source
       # directories such as src/lib/downloads that have the same name.
@@ -1107,90 +1110,60 @@ setup_postgres() {
   DATABASE_URL="${generated_url}"
 }
 
-with_install_env() (
-  set -a
-  load_install_settings "${ENV_FILE}"
-  set +a
-  "$@"
-)
-
 build_app() {
- log "Installing dependencies and building application"
- cd "${APP_DIR}"
- # Native dependencies must be present before npm ci / node-gyp. On portable
- # preinstalled hosts do not silently try apt after SKIP_PACKAGES=1.
- if ! have_cmd make || ! have_cmd gcc || ! have_cmd python3; then
-   if [ "${SKIP_PACKAGES}" = "1" ]; then
-     fail "Build requires make, gcc and python3. Install them with your distribution package manager before using SKIP_PACKAGES=1."
-   fi
-   log "Installing build-essential and python3 for native modules"
-   apt-get install -y build-essential python3
- fi
+  cd "${APP_DIR}"
   load_install_settings "${ENV_FILE}"
-  export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=4096}"
-  export NEXT_TELEMETRY_DISABLED="${NEXT_TELEMETRY_DISABLED:-1}"
-  # package.json "build" runs scripts/guard-live-next-build.mjs first. On a fresh
-  # host the service unit does not exist yet; without an authorize flag the
-  # guard treats systemctl non-zero as "refuse uncoordinated build" and the
-  # whole one-click installer dies mid-way. For upgrades the same guard refuses
-  # while the unit is still active, so stop it first (restart_services brings
-  # it back later). DESTDIR dry-runs never touch host units.
-  export VCONTROLHUB_DEPLOY_BUILD=1
-  export VCONTROLHUB_ALLOW_BUILD=1
-  if [ "${SKIP_BUILD}" = "1" ]; then
-    log "Skipping npm install and build (SKIP_BUILD=1)"
-    return
+  if [[ ${SKIP_BUILD} != 1 ]]; then
+    log "Installing dependencies and building application"
+    check_build_memory
+    if ! have_cmd make || ! have_cmd gcc || ! have_cmd python3; then
+      [[ ${SKIP_PACKAGES} != 1 ]] || fail "Build requires make, gcc and python3 when using SKIP_PACKAGES=1."
+      apt-get install -y build-essential python3
+    fi
   fi
+  # Stop live consumers before replacing .next or the runtime bundles.
   if [ -z "${DESTDIR}" ] && [ "${SKIP_SYSTEMD}" != "1" ] && have_cmd systemctl; then
-    local next_unit="${SERVICE_PREFIX}-next.service"
-    local worker_unit="${SERVICE_PREFIX}-worker.service"
-    if systemctl list-unit-files "${next_unit}" >/dev/null 2>&1 \
-      && systemctl is-active --quiet "${next_unit}" 2>/dev/null; then
-      log "Stopping ${next_unit} before production build (avoids overwriting a live .next)"
-      systemctl stop "${next_unit}" || warn "Could not stop ${next_unit}; build may still be refused by guard-live-next-build"
-    fi
-    if systemctl list-unit-files "${worker_unit}" >/dev/null 2>&1 \
-      && systemctl is-active --quiet "${worker_unit}" 2>/dev/null; then
-      log "Stopping ${worker_unit} before production build"
-      systemctl stop "${worker_unit}" || warn "Could not stop ${worker_unit}"
-    fi
+    local unit
+    for unit in "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service"; do
+      if systemctl list-unit-files "${unit}" >/dev/null 2>&1 && systemctl is-active --quiet "${unit}" 2>/dev/null; then
+        log "Stopping ${unit} before release installation"
+        systemctl stop "${unit}" || warn "Could not stop ${unit}"
+      fi
+    done
   fi
-  local stage_dir
-  stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
+  if [[ ${SKIP_BUILD} == 1 && ! ${SOURCE_DIR} -ef ${APP_DIR} ]]; then
+    copy_build_artifacts "${SOURCE_DIR}" "${APP_DIR}"
+  fi
   (
+    if [[ ${SKIP_BUILD} == 1 && ${SKIP_DB_SETUP} == 1 ]]; then exit 0; fi
+    local stage_dir
+    stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
     trap 'rm -rf -- "${stage_dir}"' EXIT
-    copy_build_inputs "${APP_DIR}" "${stage_dir}"
+    prepare_release_inputs "${APP_DIR}" "${stage_dir}"
     cd "${stage_dir}"
     unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY
-    as_release_builder npm ci --include=dev
-    DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
+    if [[ ${SKIP_BUILD} != 1 ]]; then
+      as_release_builder npm ci --include=dev
+      DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
+    fi
     if [[ ${SKIP_DB_SETUP} != 1 ]]; then
       with_install_env as_release_builder node deploy/check-upgrade-migrations.mjs
-      with_install_env as_release_builder npm run prisma:deploy
-      with_install_env as_release_builder npm exec --no -- tsx deploy/prepare-cost-ledger.ts
-      if [[ ${SKIP_SEED} != 1 ]]; then
-        log "Seeding database (admin user, roles, permissions)"
-        with_install_env as_release_builder npm run db:seed
-      fi
+      apply_release_migrations "${stage_dir}"
     fi
-    with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
-    as_release_builder npm run build:runtime
-    copy_build_artifacts "${stage_dir}" "${APP_DIR}"
+    if [[ ${SKIP_BUILD} != 1 ]]; then
+      export VCONTROLHUB_DEPLOY_BUILD=1 VCONTROLHUB_ALLOW_BUILD=1 NEXT_TELEMETRY_DISABLED="${NEXT_TELEMETRY_DISABLED:-1}"
+      with_public_build_env "${APP_DIR}" "${ENV_FILE}" as_release_builder npm run build
+      as_release_builder npm run build:runtime
+      # Keep the exact dependency tree used to generate Prisma Client.
+      copy_build_artifacts "${stage_dir}" "${APP_DIR}"
+    fi
   )
-  # The build cache is useful only between builds. Removing it after a successful
-  # production deploy keeps small VPS disks from filling up while preserving all
-  # runtime files (.next/server, .next/static, dist, node_modules).
   rm -rf .next/cache
   install -d -m 750 -o "${APP_USER}" -g "${APP_USER}" .next/cache
-  # Keep the exact dependency tree used to generate Prisma Client and build
-  # Next.js. A second production-only install removes Prisma's generated client;
-  # pruning can also leave the runtime on versions different from the build.
-  # Deployment packaging may trim this tree only after producing a standalone
-  # artifact that contains all generated and runtime dependencies.
- # Verify compiled runtime entrypoints are available before systemd restart.
- if [ ! -f dist/server.js ] || [ ! -f dist/worker.js ] || [ ! -f dist/ssh-ws-proxy.js ]; then
-   fail "Runtime bundle missing after build. Expected dist/server.js, dist/worker.js and dist/ssh-ws-proxy.js."
- fi
+  local file
+  for file in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.js; do
+    [[ -s ${file} ]] || fail "Missing release artifact: ${file}"
+  done
 
   # The SSH gateway runs as a separate DynamicUser. Keep credentials private,
   # but make bundled runtime code traversable even when invoked with umask 077.
@@ -1576,6 +1549,10 @@ restart_services() {
 
 main() {
  case "${1:-}" in
+  --prebuilt)
+   [[ $# == 1 ]] || fail "--prebuilt does not accept extra arguments."
+   SKIP_BUILD=1
+   ;;
   --show-credentials)
    shift
    [ "$#" -eq 0 ] || fail "--show-credentials does not accept extra arguments."
@@ -1601,8 +1578,22 @@ main() {
    require_release_source "${APP_DIR}"
  fi
  validate_source_target
+ source "${SCRIPT_DIR}/package.sh"
+ local render_only=0
+ if [[ -f ${SOURCE_DIR}/prebuilt-manifest.json ]]; then SKIP_BUILD=1; fi
+ if [[ ${SKIP_BUILD} == 1 ]]; then
+   if [[ -n ${DESTDIR} && ${SKIP_DB_SETUP} == 1 && $# == 0 && ! -e ${SOURCE_DIR}/prebuilt-manifest.json ]]; then
+     render_only=1
+   else
+     [[ -z ${REPO_URL} ]] || fail "Prebuilt installation requires a local SOURCE_DIR without REPO_URL"
+     SOURCE_DIR="$(realpath -- "${SOURCE_DIR}")"
+   fi
+ fi
  init_instance_state
  install_packages
+ if [[ ${SKIP_BUILD} == 1 && ${render_only} == 0 ]]; then
+   verify_prebuilt "${SOURCE_DIR}" "$(resolve_node_tool node)"
+ fi
  install_docker
  prepare_app_user
  add_app_user_to_docker_group
@@ -1617,7 +1608,7 @@ main() {
  APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" NEXT_HOST="${NEXT_HOST}" NEXT_PORT="${NEXT_PORT}" SSH_WS_PORT="${SSH_WS_PORT}" "${APP_DIR}/deploy/preflight.sh"
  fi
   create_runtime_dirs
-  build_app
+  if (( !render_only )); then build_app; fi
   create_runtime_env_file
   install_systemd
  install_caddy

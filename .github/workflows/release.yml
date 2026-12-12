@@ -10,8 +10,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Build native modules against glibc 2.35 for Ubuntu 22.04 and Debian 12.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_release
       NODE_ENV: test
@@ -89,6 +90,17 @@ jobs:
           npm run release:package
           (cd dist && sha256sum "vcontrolhub-${GITHUB_REF_NAME}.tar.gz" > "vcontrolhub-${GITHUB_REF_NAME}.tar.gz.sha256")
 
+      - name: Build and verify Linux prebuilt package
+        env:
+          NODE_ENV: production
+        run: |
+          deploy/package.sh --prebuilt
+          name="vcontrolhub-${GITHUB_REF_NAME}-linux-x64-glibc-node22"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          tar -xzf "dist/$name.tar.gz" -C "$RUNNER_TEMP"
+          source deploy/package.sh
+          prebuilt_manifest verify "$RUNNER_TEMP/$name"
+
       - name: Set up Go for the native file Agent
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
@@ -114,6 +126,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME"
           "dist/vcontrolhub-${GITHUB_REF_NAME}.tar.gz"
           "dist/vcontrolhub-${GITHUB_REF_NAME}.tar.gz.sha256"
+          "dist/vcontrolhub-${GITHUB_REF_NAME}-linux-x64-glibc-node22.tar.gz"
+          "dist/vcontrolhub-${GITHUB_REF_NAME}-linux-x64-glibc-node22.tar.gz.sha256"
           dist/vch-files-* dist/agent-files.sha256
           --verify-tag
           --title "VControlHub $GITHUB_REF_NAME"

@@ -73,7 +73,31 @@ sudo APP_NAME="my-console" APP_SLUG=my-console SITE_NAME="我的控制台" APP_D
 
 ### 方式 C：压缩包部署，解压后直接运行一键脚本
 
-适合离线交付、面板上传、对象存储下载、U 盘拷贝等场景。先在当前服务器生成不含敏感数据和运行数据的发布包：
+#### Linux 预构建包
+
+GitHub Release 提供 Linux x64、glibc 2.35 及以上、Node.js 22（至少 22.22.2）的预构建包和同名 `.sha256` 文件。下载两者后，在同一目录校验并解压到独立的、由 root 管理的目录。以下示例使用 v0.1.0，请换成实际版本号。
+
+```bash
+name=vcontrolhub-v0.1.0-linux-x64-glibc-node22
+sha256sum -c "$name.tar.gz.sha256"
+sudo install -d -m 755 /opt/vcontrolhub-releases
+sudo tar --no-same-owner -xzf "$name.tar.gz" -C /opt/vcontrolhub-releases
+cd "/opt/vcontrolhub-releases/$name"
+
+# 首次安装
+sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub ./install.sh --prebuilt
+
+# 升级已有实例时，从新版本的解压目录执行这一条
+sudo APP_DIR=/opt/VControlHub ./deploy/upgrade.sh --prebuilt
+```
+
+安装和升级会自动识别 `prebuilt-manifest.json`。`--prebuilt` 或 `SKIP_BUILD=1` 要求清单存在。也可用 `SOURCE_DIR` 指向解压目录。脚本会核对平台、架构、glibc 版本、Node.js 主版本及 ABI，并校验文件的 SHA-256。校验失败会中止部署。升级在停止服务前完成校验和数据库备份，切换后健康检查失败会恢复原程序、数据路径及服务状态。已执行的数据库迁移会保留。
+
+预构建包包含 `.next`、`dist`、生产依赖、已生成的 Prisma Client 和迁移文件。新装与升级都会执行数据库预检、迁移、费用台账准备和初始化数据写入。`SKIP_SEED=1` 仅跳过初始化数据，`SKIP_DB_SETUP=1` 跳过全部数据库步骤。浏览器使用构建时的 `NEXT_PUBLIC_*` 值（见清单的 `publicBuildEnv`）。需要定制时，可在匹配目标架构的 Linux glibc 构建机上设置这些变量并运行 `./deploy/package.sh --prebuilt`，它会在临时目录中从 Git `HEAD` 构建。
+
+#### 源码包
+
+源码安装和升级会在主机上运行 `next build`。可用内存低于构建堆预算（默认 4096 MiB）时脚本会发出警告，内存较小的主机可使用预构建包。生成源码包：
 
 ```bash
 cd /opt/VControlHub
@@ -96,7 +120,7 @@ sudo APP_NAME="我的控制台" APP_SLUG=my-console SITE_NAME="我的控制台" 
 # sudo APP_NAME="我的控制台" APP_SLUG=my-console SITE_NAME="我的控制台" SERVICE_PREFIX=my-console DOMAIN=your.example.com APP_DIR=/opt/my-console ./install.sh
 ```
 
-`deploy/package.sh` 只归档当前 Git `HEAD` 中已跟踪且未被 `.gitattributes export-ignore` 排除的文件。本机 `.env`、私钥、数据库/备份、`node_modules`、`.next`、上传/下载/日志/临时文件和未提交改动不会进入版本包。
+默认的源码包只归档当前 Git `HEAD` 中已跟踪且未被 `.gitattributes export-ignore` 排除的文件。本机 `.env`、私钥、数据库/备份、`node_modules`、`.next`、上传/下载/日志/临时文件和未提交改动不会进入源码包。
 
 ### 方式 D：不上公网仓库，从旧服务器/本地目录同步部署
 
