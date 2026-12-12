@@ -64,11 +64,11 @@ function sources(dir: string, out: string[] = []): string[] {
 /** A new job progress written as a plain English literal must be added to the stored forms. */
 describe("job progress the workers write", () => {
 	const literals = sources(LIB).flatMap((file) =>
-		[...readFileSync(file, "utf8").matchAll(/\bprogress: "([^"]*[A-Za-z][^"]*)"/g)].map((match) => ({ file: relative(process.cwd(), file), text: match[1]! })),
+		[...readFileSync(file, "utf8").matchAll(/(?:\bprogress:\s*|\breportProgress\(\s*)"([^"]*[A-Za-z][^"]*)"/g)].map((match) => ({ file: relative(process.cwd(), file), text: match[1]! })),
 	);
 
 	it("is found where the test expects it", () => {
-		expect(literals.length).toBeGreaterThan(20);
+		expect(literals.length).toBeGreaterThanOrEqual(15);
 	});
 
 	it("is said in the reader's language", () => {

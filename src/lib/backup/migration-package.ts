@@ -1,7 +1,5 @@
-import { z } from "zod";
 import { verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
 /**
  * Cross-environment backup migration packages.
  *
@@ -20,23 +18,8 @@ import { resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import {
-  access,
-  open,
-  chmod,
-  lstat,
-  mkdir,
-  mkdtemp,
-  rename,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { access, lstat, mkdir, mkdtemp, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
@@ -44,10 +27,17 @@ import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
+import { dateToISO, stringifyExportJson } from "@/lib/system/export-serialization";
 import { isPlatformAdmin } from "@/lib/system/platform-admin";
 import { sha256File } from "@/lib/crypto/sha256-file";
 
 import { t } from "@/lib/i18n/service-translations";
+import { backupArtifactId, platformArtifactExtension } from "./artifact";
+import {
+  assertInsidePackageRoot, assertRealPath, assertSafePackageId, migrationProjectRoot, packagesRoot,
+  MIGRATION_MANIFEST_VERSION, MIGRATION_PACKAGE_DIR, readMigrationManifest, resolveMigrationPackageDir,
+  writeMigrationTarball, type MigrationManifest,
+} from "./migration-archive";
 import {
   assertPortableBackupPath,
   buildBackupFilePath,
@@ -57,28 +47,12 @@ import {
   type BackupType,
 } from "./service-types";
 
-const runFile = promisify(execFile);
 const logger = createLogger("backup:migration");
 
-export const MIGRATION_MANIFEST_VERSION = 1 as const;
-export const MIGRATION_PACKAGE_DIR = "migration-packages";
-
-const manifestSchema = z.object({
-  version: z.literal(MIGRATION_MANIFEST_VERSION),
-  packageId: z.string(),
-  createdAt: z.iso.datetime({ offset: true }),
-  source: z.object({
-    app: z.literal("VControlHub"), hostname: z.string().trim().min(1), recordId: z.string().trim().min(1),
-    teamId: z.string().min(1).nullable(),
-  }),
-  backup: z.object({
-    type: z.enum(["DATABASE", "FILES", "FULL"]), originalFilePath: z.string().min(1), payloadFileName: z.string().min(1),
-    fileSize: z.number().int().positive(), checksumSha256: z.string().regex(/^[a-f0-9]{64}$/i),
-    note: z.string().nullable(), completedAt: z.iso.datetime({ offset: true }).nullable(),
-  }),
-  instructions: z.object({ import: z.string(), restore: z.string() }),
-});
-export type MigrationManifest = z.infer<typeof manifestSchema>;
+export {
+  MIGRATION_MANIFEST_VERSION, MIGRATION_PACKAGE_DIR, readMigrationManifest, resolveMigrationPackageDir,
+  type MigrationManifest,
+};
 
 export type MigrationExportResult = {
   packageId: string;
@@ -112,10 +86,6 @@ export type MigrationImportResult = {
 
 type MigrationSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 
-function projectRoot(): string {
-  return config.app.appDir || process.cwd();
-}
-
 async function copyPrivateArtifact(source: string, destination: string) {
   const handle = await open(destination, "wx", 0o600);
   try {
@@ -127,189 +97,6 @@ async function copyPrivateArtifact(source: string, destination: string) {
   } finally {
     await handle.close();
   }
-}
-
-function packagesRoot(root = projectRoot()): string {
-  return join(getBackupStorageRoot(root), MIGRATION_PACKAGE_DIR);
-}
-
-/** Compare every existing path component with its real path, including the backup root. */
-async function assertRealPath(file: string) {
-  const absolute = resolve(file);
-  if (await realpath(absolute) === absolute) return;
-  // Windows also expands short 8.3 names in realpath. Inspect the components
-  // to distinguish an ordinary alias from a junction or symbolic link.
-  for (let part = absolute; part !== dirname(part); part = dirname(part)) {
-    if ((await lstat(part)).isSymbolicLink()) throw new ValidationError(t("backend.backup.packageOutsideRoot"));
-  }
-}
-
-function assertSafePackageId(id: string): string {
-  const value = id.trim();
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{7,80}$/.test(value)) {
-    throw new ValidationError(t("backend.backup.migrationIdInvalid"));
-  }
-  return value;
-}
-
-/**
- * Resolve a user-supplied package location to an absolute directory under
- * the backup storage root. Accepts:
- *  - migration-packages/<id>
- *  - absolute path already under backup root
- *  - path to a .tar.gz package that will be extracted into a temp dir
- */
-export async function resolveMigrationPackageDir(
-  packageRef: string,
-  root = projectRoot(),
-): Promise<{ packageDir: string; cleanup?: () => Promise<void> }> {
-  const ref = packageRef.trim();
-  if (!ref) throw new ValidationError(t("backend.backup.packagePathRequired"));
-
-  const storageRoot = getBackupStorageRoot(root);
-  let candidate = ref;
-
-  if (!isAbsolute(ref)) {
-    // portable relative under backup root
-    const portable = assertPortableBackupPath(ref.replace(/^\.?\//, ""));
-    candidate = join(storageRoot, portable);
-  }
-
-  // must stay under storage root (path-boundary, not naive string prefix)
-  const resolvedRoot = resolve(storageRoot);
-  const resolvedCandidate = resolve(candidate);
-  const rel = relative(resolvedRoot, resolvedCandidate);
-  if (isAbsolute(rel) || rel.startsWith("..") || resolve(resolvedRoot, rel) !== resolvedCandidate) {
-    throw new ValidationError(t("backend.backup.packageOutsideRoot"));
-  }
-  candidate = resolvedCandidate;
-
-  const info = await lstat(candidate).catch(() => null);
-  if (!info) throw new NotFoundError(t("backend.backup.packagePathNotFound"));
-
-  await assertRealPath(resolvedRoot);
-  await assertRealPath(candidate);
-  if (info.isDirectory()) {
-    return { packageDir: candidate };
-  }
-
-  // file: only accept .tar.gz under storage root — extract to temp under packages root
-  if (!info.isFile() || (!candidate.endsWith(".tar.gz") && !candidate.endsWith(".tgz"))) {
-    throw new ValidationError(t("backend.backup.packageMustBeDirOrTgz"));
-  }
-
-  const parent = packagesRoot(root);
-  await mkdir(parent, { recursive: true });
-  await assertRealPath(parent);
-  const extractDir = await mkdtemp(join(parent, "import-"));
-  try {
-    const [{ stdout: memberNames }, { stdout: memberDetails }] = await Promise.all([
-      runFile(
-      resolveLocalTarBinary(), ["-tzf", candidate], {
-        timeout: 30_000,
-        maxBuffer: 8 * 1024 * 1024,
-      }),
-      runFile(
-      resolveLocalTarBinary(), ["-tvzf", candidate], {
-        timeout: 30_000,
-        maxBuffer: 8 * 1024 * 1024,
-      }),
-    ]);
-    for (const member of memberNames.split("\n").filter(Boolean)) {
-      const parts = member.replace(/\\/g, "/").split("/");
-      if (member.startsWith("/") || parts.some((part) => part === "..")) {
-        throw new ValidationError(t("backend.backup.archiveMemberUnsafe", { member }));
-      }
-    }
-    for (const detail of memberDetails.split("\n").filter(Boolean)) {
-      const type = detail[0];
-      if (type !== "-" && type !== "d") {
-        throw new ValidationError(t("backend.backup.archiveRegularOnly"));
-      }
-    }
-
-    // Prefer GNU tar --restrict when available; always re-verify no path escape after extract.
-    await runFile(
-      resolveLocalTarBinary(), ["-xzf", candidate, "-C", extractDir, "--restrict"], {
-      timeout: 120_000,
-      maxBuffer: 2 * 1024 * 1024,
-    }).catch(async () => {
-      // BusyBox/older tar may not support --restrict; fall back then verify members.
-      await rm(extractDir, { recursive: true, force: true });
-      await mkdir(extractDir, { recursive: true, mode: 0o700 });
-      await runFile(
-      resolveLocalTarBinary(), ["-xzf", candidate, "-C", extractDir, "--no-same-owner", "--no-same-permissions"], {
-        timeout: 120_000,
-        maxBuffer: 2 * 1024 * 1024,
-      });
-    });
-  } catch (error) {
-    await rm(extractDir, { recursive: true, force: true }).catch(() => undefined);
-    throw new BusinessError(
-      t("backend.backup.extractMigrationPackageFailed", {
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  }
-
-  // Reject path traversal / absolute members that land outside extractDir.
-  const { readdir } = await import("node:fs/promises");
-  async function assertNoEscape(dir: string, rootAbs: string): Promise<void> {
-    const kids = await readdir(dir, { withFileTypes: true });
-    for (const kid of kids) {
-      const abs = resolve(dir, kid.name);
-      const relPath = relative(rootAbs, abs);
-      if (relPath.startsWith("..") || relPath === ".." || resolve(rootAbs, relPath) !== abs) {
-        throw new ValidationError(t("backend.backup.packageOutsideRoot"));
-      }
-      if (kid.isSymbolicLink() || (!kid.isDirectory() && !kid.isFile())) {
-        throw new ValidationError(t("backend.backup.archiveRegularOnly"));
-      }
-      if (kid.isDirectory()) await assertNoEscape(abs, rootAbs);
-    }
-  }
-  try {
-    await assertNoEscape(extractDir, resolve(extractDir));
-    const entries = await readdir(extractDir);
-    const only = entries.length === 1 ? join(extractDir, entries[0]!) : null;
-    const packageDir = only && (await stat(only)).isDirectory() ? only : extractDir;
-    return { packageDir, cleanup: () => rm(extractDir, { recursive: true, force: true }) };
-  } catch (error) {
-    await rm(extractDir, { recursive: true, force: true });
-    throw error;
-  }
-}
-
-export async function readMigrationManifest(packageDir: string): Promise<MigrationManifest> {
-  const manifestPath = join(packageDir, "manifest.json");
-  let raw: string;
-  try {
-    await assertRealPath(manifestPath);
-    if (!(await lstat(manifestPath)).isFile()) throw new Error();
-    raw = await readFile(manifestPath, "utf8");
-  } catch {
-    throw new ValidationError(t("backend.backup.manifestMissing"));
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new ValidationError(t("backend.backup.manifestInvalidJson"));
-  }
-  const result = manifestSchema.safeParse(parsed);
-  if (!result.success) throw new ValidationError(t("backend.backup.manifestMissingFields"));
-  const m = result.data;
-  assertSafePackageId(m.packageId);
-  if (
-    basename(m.backup.payloadFileName) !== m.backup.payloadFileName ||
-    m.backup.payloadFileName === "." ||
-    m.backup.payloadFileName === ".." ||
-    m.backup.payloadFileName.includes("\\") ||
-    m.backup.payloadFileName.includes("\0")
-  ) {
-    throw new ValidationError(t("backend.backup.payloadNameInvalid"));
-  }
-  return m;
 }
 
 function assertMigrationTeamAccess(
@@ -330,7 +117,7 @@ function assertMigrationTeamAccess(
 
 export async function validateMigrationPackage(
   packageRef: string,
-  root = projectRoot(),
+  root = migrationProjectRoot(),
   session?: MigrationSession | null,
 ): Promise<MigrationValidateResult & { cleanup?: () => Promise<void> }> {
   const resolved = await resolveMigrationPackageDir(packageRef, root);
@@ -339,14 +126,7 @@ export async function validateMigrationPackage(
     const manifest = await readMigrationManifest(resolved.packageDir);
     assertMigrationTeamAccess(manifest, session);
     const payloadAbsolutePath = resolve(resolved.packageDir, manifest.backup.payloadFileName);
-    const payloadRelativePath = relative(resolve(resolved.packageDir), payloadAbsolutePath);
-    if (
-      payloadRelativePath.startsWith("..") ||
-      payloadRelativePath === ".." ||
-      resolve(resolved.packageDir, payloadRelativePath) !== payloadAbsolutePath
-    ) {
-      throw new ValidationError(t("backend.backup.packageOutsideRoot"));
-    }
+    assertInsidePackageRoot(resolved.packageDir, payloadAbsolutePath);
     try {
       const payloadInfo = await lstat(payloadAbsolutePath);
       if (payloadInfo.isFile()) await assertRealPath(payloadAbsolutePath);
@@ -404,7 +184,7 @@ export async function exportMigrationPackage(input: {
   projectRoot?: string;
   note?: string;
 }): Promise<MigrationExportResult> {
-  const root = input.projectRoot || projectRoot();
+  const root = input.projectRoot || migrationProjectRoot();
   const record = input.session && !isGlobalTeamManager(input.session)
     ? await prisma.backupRecord.findFirst({
         where: { id: input.backupId, ...teamWhere(input.session) },
@@ -426,10 +206,10 @@ export async function exportMigrationPackage(input: {
   await assertRealPath(sourcePath);
   if (!sourceInfo.size) throw new BusinessError(t("backend.backup.artifactEmpty"));
 
-  const packageId = `mig-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`;
+  const packageId = `mig-${backupArtifactId()}`;
   const packageRelativeDir = `${MIGRATION_PACKAGE_DIR}/${packageId}`;
   const absoluteDir = join(getBackupStorageRoot(root), packageRelativeDir);
-  const payloadFileName = `payload.${record.type === "DATABASE" ? "sql.gz" : "tar.gz"}`;
+  const payloadFileName = `payload.${platformArtifactExtension(record.type)}`;
   await mkdir(dirname(absoluteDir), { recursive: true });
   await assertRealPath(dirname(absoluteDir));
   const staging = await mkdtemp(join(dirname(absoluteDir), ".export-"));
@@ -445,7 +225,7 @@ export async function exportMigrationPackage(input: {
     manifest = {
       version: MIGRATION_MANIFEST_VERSION,
       packageId,
-      createdAt: new Date().toISOString(),
+      createdAt: dateToISO(new Date()),
       source: {
         app: "VControlHub",
         hostname: config.app.hostname || "unknown",
@@ -459,7 +239,7 @@ export async function exportMigrationPackage(input: {
         fileSize: payloadSize,
         checksumSha256: checksum,
         note: input.note?.trim() || record.note || null,
-        completedAt: record.completedAt?.toISOString() ?? null,
+        completedAt: dateToISO(record.completedAt),
       },
       instructions: {
         import:
@@ -469,7 +249,7 @@ export async function exportMigrationPackage(input: {
       },
     };
     await verifyBackupPayload(record.type, payload);
-    await writeFile(join(staging, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    await writeFile(join(staging, "manifest.json"), `${stringifyExportJson(manifest, 2)}\n`, "utf8");
     await rename(staging, absoluteDir);
   } finally {
     await rm(staging, { recursive: true, force: true });
@@ -479,29 +259,14 @@ export async function exportMigrationPackage(input: {
   const tarRelative = `${packageRelativeDir}.tar.gz`;
   const tarAbsolute = join(getBackupStorageRoot(root), tarRelative);
   let tarballRelativePath: string | null = null;
-  let privateDir: string | undefined;
   try {
-    privateDir = await mkdtemp(join(dirname(tarAbsolute), ".archive-"));
-    const tarTemporary = join(privateDir, "package.tar.gz");
-    await writeFile(tarTemporary, "", { flag: "wx", mode: 0o600 });
-    await runFile(
-      resolveLocalTarBinary(),
-      ["-czf", tarTemporary, "-C", dirname(absoluteDir), basename(absoluteDir)],
-      { timeout: 180_000, maxBuffer: 2 * 1024 * 1024 },
-    );
-    await chmod(tarTemporary, 0o600);
-    await rename(tarTemporary, tarAbsolute);
+    await writeMigrationTarball(absoluteDir, tarAbsolute);
     tarballRelativePath = tarRelative;
   } catch (error) {
-    // A tar stopped by the time limit (or a full disk) leaves the beginning of
-    // an archive behind. Listed as the package's tarball, it was what an
-    // operator copied to the other host, where it failed to extract.
     logger.warn("migration package tarball creation failed (directory package still valid)", {
       packageId,
       error: error instanceof Error ? error.message : String(error),
     });
-  } finally {
-    if (privateDir) await rm(privateDir, { recursive: true, force: true });
   }
 
   logger.info("migration package exported", {
@@ -528,7 +293,7 @@ export async function importMigrationPackage(input: {
   projectRoot?: string;
   note?: string;
 }): Promise<MigrationImportResult> {
-  const root = input.projectRoot || projectRoot();
+  const root = input.projectRoot || migrationProjectRoot();
   const validated = await validateMigrationPackage(input.packageRef, root, input.session);
   try {
     if (!validated.ok) {
@@ -618,39 +383,30 @@ export async function importMigrationPackage(input: {
   }
 }
 
+type MigrationPackageSummary = {
+  packageId: string;
+  relativeDir: string;
+  createdAt: string | null;
+  type: string | null;
+  fileSize: number | null;
+  hasTarball: boolean;
+  sourceTeamId?: string | null;
+};
+
 /** List exported package directories under migration-packages/. */
 export async function listMigrationPackages(
-  root = projectRoot(),
+  root = migrationProjectRoot(),
   session?: { currentTeamId: string | null; roles?: string[] } | null,
-): Promise<
-  Array<{
-    packageId: string;
-    relativeDir: string;
-    createdAt: string | null;
-    type: string | null;
-    fileSize: number | null;
-    hasTarball: boolean;
-    sourceTeamId?: string | null;
-  }>
-> {
+): Promise<MigrationPackageSummary[]> {
   const rootDir = packagesRoot(root);
   try {
     await access(rootDir);
   } catch {
     return [];
   }
-  const { readdir } = await import("node:fs/promises");
   await assertRealPath(rootDir);
   const entries = await readdir(rootDir, { withFileTypes: true });
-  const results: Array<{
-    packageId: string;
-    relativeDir: string;
-    createdAt: string | null;
-    type: string | null;
-    fileSize: number | null;
-    hasTarball: boolean;
-    sourceTeamId?: string | null;
-  }> = [];
+  const results: MigrationPackageSummary[] = [];
 
   // Non-admin team sessions only see packages whose manifest source.teamId matches
   // (or legacy null packages — still visible under teamWhere-null policy).

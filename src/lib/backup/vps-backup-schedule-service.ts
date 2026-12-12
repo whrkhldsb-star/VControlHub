@@ -13,18 +13,13 @@ import { createLogger } from "@/lib/logging";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { computeNextRun as sharedComputeNextRun } from "@/lib/scheduled-task/service";
-import { validateCronExpression as sharedValidateCronExpression } from "./schedule-service";
+import { backupOccurrenceWhere, validateCronExpression, validateScheduleName } from "./schedule-policy";
 
 const vpsSchedLogger = createLogger("vps-backup-schedule");
 const VPS_BACKUP_SCHEDULE_STATUSES = ["ACTIVE", "PAUSED"] as const;
 type VpsBackupScheduleStatus = (typeof VPS_BACKUP_SCHEDULE_STATUSES)[number];
 
-/**
- * Validate cron at write-time (same parser as host backup schedules).
- * Previously create/update accepted garbage cron and computeNextRun silently
- * fell back to +24h — schedules appeared "saved" but never fired as intended.
- */
-export const validateVpsCronExpression = sharedValidateCronExpression;
+export { validateCronExpression as validateVpsCronExpression };
 
 // Defense-in-depth: the HTTP routes already zod-validate retentionDays to
 // 1..365, but the service must not trust callers (future internal callers,
@@ -70,9 +65,7 @@ export async function createVpsBackupSchedule(input: {
 	retentionDays?: number;
 	createdById?: string;
 }) {
-	const name = input.name.trim();
-	if (!name) throw new ValidationError(t("backend.backup.scheduleNameRequired"));
-	if (name.length > 100) throw new ValidationError(t("backend.backup.scheduleNameTooLong"));
+	const name = validateScheduleName(input.name);
 	const paths = (input.paths ?? []).map((path) => path.trim()).filter(Boolean);
 	if (!isVpsBackupPresetType(input.backupType)) {
 		throw new ValidationError(apiCopy("apiCopy.invalid.backuptype.d98f6f5a", { v0: String(input.backupType) }));
@@ -82,7 +75,7 @@ export async function createVpsBackupSchedule(input: {
 	}
 	if (input.backupType === "custom") assertCustomBackupPaths(paths);
 
-	const cronExpression = validateVpsCronExpression(input.cronExpression);
+	const cronExpression = validateCronExpression(input.cronExpression);
 	validateVpsRetentionDays(input.retentionDays);
 	const nextRunAt = computeNextRun(cronExpression);
 
@@ -133,14 +126,9 @@ export async function updateVpsBackupSchedule(
 		}
 
 		const data: Record<string, unknown> = {};
-		if (input.name !== undefined) {
-			const name = input.name.trim();
-			if (!name) throw new ValidationError(t("backend.backup.scheduleNameRequired"));
-			if (name.length > 100) throw new ValidationError(t("backend.backup.scheduleNameTooLong"));
-			data.name = name;
-		}
+		if (input.name !== undefined) data.name = validateScheduleName(input.name);
 		if (input.cronExpression !== undefined) {
-			data.cronExpression = validateVpsCronExpression(input.cronExpression);
+			data.cronExpression = validateCronExpression(input.cronExpression);
 		}
 		if (input.backupType !== undefined) {
 			if (!isVpsBackupPresetType(input.backupType)) {
@@ -197,7 +185,8 @@ export async function deleteVpsBackupSchedule(
  * Find all due VPS backup schedules and dispatch backup jobs.
  * Called by the schedule tick worker.
  */
-export async function dispatchDueVpsBackupSchedules(): Promise<number> {
+export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promise<number> {
+	signal?.throwIfAborted();
 	const now = new Date();
 	const due = await prisma.vpsBackupSchedule.findMany({
 		where: {
@@ -215,10 +204,11 @@ export async function dispatchDueVpsBackupSchedules(): Promise<number> {
 
 	let dispatched = 0;
 	for (const schedule of due) {
+		signal?.throwIfAborted();
 		const occurrence = {
-			id: schedule.id, updatedAt: schedule.updatedAt, status: "ACTIVE" as const, nextRunAt: schedule.nextRunAt,
-			createdById: schedule.createdById, backupType: schedule.backupType, cronExpression: schedule.cronExpression,
-			...(schedule.paths.length > 0 ? { paths: { equals: schedule.paths } } : {}), name: schedule.name, serverId: schedule.serverId,
+			...backupOccurrenceWhere(schedule),
+			serverId: schedule.serverId,
+			...(schedule.paths.length > 0 ? { paths: { equals: schedule.paths } } : {}),
 		};
 		try {
 			// Claim the occurrence, create the record and enqueue the job in one
@@ -240,23 +230,18 @@ export async function dispatchDueVpsBackupSchedules(): Promise<number> {
 				const inFlight = await tx.vpsBackupRecord.count({
 					where: { serverId: schedule.serverId, status: { in: ["PENDING", "RUNNING"] } },
 				});
-				if (inFlight > 0) {
-					const claimedOverlap = await tx.vpsBackupSchedule.updateMany({
-						where: occurrence,
-						data: { nextRunAt: computeNextRun(schedule.cronExpression) },
-					});
-					if (claimedOverlap.count === 0) return "claimed-elsewhere" as const;
-					await tx.vpsBackupSchedule.update({ where: { id: schedule.id }, data: { lastResult: "SKIPPED_OVERLAP" } });
-					return { skipped: inFlight };
-				}
-				// Another lifecycle mutation (delete/transfer/install) holds the exclusive lock;
-				// defer this tick without mutating the schedule so the next tick retries cleanly.
-				if (!locked) return "claimed-elsewhere" as const;
+				// Without an overlap, defer to a concurrent server lifecycle mutation.
+				if (!locked && !inFlight) return "claimed-elsewhere" as const;
+				signal?.throwIfAborted();
 				const claimed = await tx.vpsBackupSchedule.updateMany({
 					where: occurrence,
 					data: { nextRunAt: computeNextRun(schedule.cronExpression) },
 				});
 				if (claimed.count === 0) return "claimed-elsewhere" as const;
+				if (inFlight > 0) {
+					await tx.vpsBackupSchedule.update({ where: { id: schedule.id }, data: { lastResult: "SKIPPED_OVERLAP" } });
+					return { skipped: inFlight };
+				}
 				// The record carries what this run backs up: a retry is a new record
 				// without the schedule, and with no paths of its own a failed custom
 				// backup could only ever fail again ("requires at least one path").
@@ -267,6 +252,7 @@ export async function dispatchDueVpsBackupSchedules(): Promise<number> {
 					paths: schedule.paths,
 					createdBy: schedule.createdById,
 				}, tx);
+				signal?.throwIfAborted();
 				await enqueueJob({
 					type: VPS_BACKUP_CREATE_JOB_TYPE,
 					title: `VPS backup: ${schedule.name}`,
@@ -284,6 +270,7 @@ export async function dispatchDueVpsBackupSchedules(): Promise<number> {
 					where: { id: schedule.id },
 					data: { lastRunAt: now, runCount: { increment: 1 }, lastResult: "DISPATCHED" },
 				});
+				signal?.throwIfAborted();
 				return "dispatched" as const;
 			});
 			if (outcome === "claimed-elsewhere") continue;
@@ -302,6 +289,7 @@ export async function dispatchDueVpsBackupSchedules(): Promise<number> {
 
 			dispatched++;
 		} catch (error) {
+			signal?.throwIfAborted();
 			// The claim transaction rolled back, so this occurrence is still
 			// unclaimed. Retry it shortly (never later than the next cron time)
 			// instead of skipping it, and only while nobody else has claimed or

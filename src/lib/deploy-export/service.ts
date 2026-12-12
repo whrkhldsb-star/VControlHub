@@ -3,6 +3,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { BusinessError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { dateToISO } from "@/lib/system/export-serialization";
 
 const DANGEROUS_ENV_FLAGS = [
 	"ENABLE_DEMO_FALLBACK",
@@ -200,7 +201,7 @@ export function buildPortableDeploymentPackage(options: { domain?: string; appNa
 	if (/postgres(?:ql)?:\/\/[^\s"']+:[^\s"']+@/i.test(joined) || /BEGIN (?:OPENSSH|RSA|EC|DSA) PRIVATE KEY/.test(joined)) {
 		throw new BusinessError(t("backend.deployExport.templateContainsSecrets"));
 	}
-	return { manifest: { appName, domain, generatedAt: new Date().toISOString(), dangerousEnvFlags: DANGEROUS_ENV_FLAGS }, files };
+	return { manifest: { appName, domain, generatedAt: dateToISO(new Date()), dangerousEnvFlags: DANGEROUS_ENV_FLAGS }, files };
 }
 
 export async function createDeploymentExport(input: { userId?: string; domain?: string; appName?: string }) {

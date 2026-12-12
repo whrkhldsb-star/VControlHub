@@ -95,6 +95,11 @@ describe("migration packages", () => {
     expect(exported.tarballRelativePath).toBe(exported.packageRelativeDir + ".tar.gz");
     expect(exported.packageId).toMatch(/^mig-/);
     expect(exported.manifest.backup.checksumSha256).toBe(checksum);
+    expect(exported.manifest.backup).toMatchObject({
+      payloadFileName: "payload.sql.gz", completedAt: "2026-07-15T00:00:00.000Z", fileSize: payload.length,
+    });
+    expect(await fs.readFile(path.join(storage, exported.manifestRelativePath), "utf8"))
+      .toBe(`${JSON.stringify(exported.manifest, null, 2)}\n`);
 
     if (process.platform !== "win32") expect((await fs.stat(path.join(storage, exported.tarballRelativePath!))).mode & 0o777).toBe(0o600);
     const digest = await import("@/lib/crypto/sha256-file");

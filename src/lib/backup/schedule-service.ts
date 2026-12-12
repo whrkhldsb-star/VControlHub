@@ -1,27 +1,13 @@
-/**
- * Backup schedule service — CRUD + run-record helpers for.
- *
- * The schedule tick worker (`./schedule-worker`) calls `dispatchDueSchedules`
- * every 60s; for each due row it CAS-claims the row, creates a PENDING
- * BackupRecord via `createBackupRecord`, enqueues a `backup.create` durable
- * job (which the existing backup-job-worker picks up and runs locally via
- * `runExistingBackupRecord`), then records the run result.
- *
- * Reuses `computeNextRun` from the scheduled-task service
- * so cron semantics stay identical across both schedule kinds.
- */
 import { prisma } from "@/lib/db";
 import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { computeNextRun } from "@/lib/scheduled-task/service";
-import { CronExpressionParser } from "cron-parser";
-import { isBackupType, type BackupType } from "./service-types";
+import { BACKUP_CREATE_JOB_TYPE, isBackupType, type BackupType } from "./service-types";
+import { backupOccurrenceWhere, validateCronExpression, validateScheduleName, type BackupOccurrence } from "./schedule-policy";
 import { canCreatePlatformBackup, createBackupRecord } from "./service-crud";
-import { BACKUP_CREATE_JOB_TYPE } from "./job-worker";
 import { enqueueJob } from "@/lib/job/service";
 import { t } from "@/lib/i18n/service-translations";
-import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -44,21 +30,7 @@ export type UpdateBackupScheduleInput = Partial<Omit<CreateBackupScheduleInput, 
 
 /* ── Validation ───────────────────────────────────────────── */
 
-/**
- * Validate cron expression using the same cron-parser the ScheduledTask
- * worker uses. Throws ValidationError on invalid expressions so the API
- * layer surfaces a 400 instead of silently storing a broken schedule.
- */
-export function validateCronExpression(expr: string): string {
-  const trimmed = expr.trim();
-  if (!trimmed) throw new ValidationError(t("backend.backup.cronRequired"));
-  try {
-    CronExpressionParser.parse(trimmed, { currentDate: new Date(), tz: APP_TIME_ZONE });
-  } catch {
-    throw new ValidationError(t("backend.backup.cronInvalid"));
-  }
-  return trimmed;
-}
+export { validateCronExpression };
 
 export function validateBackupType(value: string): BackupType {
   if (!isBackupType(value)) throw new ValidationError(t("backend.backup.invalidType"));
@@ -79,9 +51,7 @@ export async function createBackupSchedule(input: CreateBackupScheduleInput) {
   const cronExpression = validateCronExpression(input.cronExpression);
   const backupType = validateBackupType(input.backupType);
   const retentionDays = validateRetentionDays(input.retentionDays ?? null);
-  const name = input.name.trim();
-  if (!name) throw new ValidationError(t("backend.backup.scheduleNameRequired"));
-  if (name.length > 100) throw new ValidationError(t("backend.backup.scheduleNameTooLong"));
+  const name = validateScheduleName(input.name);
   const note = input.note?.trim() || null;
   if (note && note.length > 500) throw new ValidationError(t("backend.backup.noteTooLong"));
 
@@ -130,12 +100,7 @@ export async function updateBackupSchedule(id: string, input: UpdateBackupSchedu
     if (!existing) throw new NotFoundError(t("backend.backup.scheduleNotFound"));
 
     const data: Record<string, unknown> = {};
-    if (input.name !== undefined) {
-      const name = input.name.trim();
-      if (!name) throw new ValidationError(t("backend.backup.scheduleNameRequired"));
-      if (name.length > 100) throw new ValidationError(t("backend.backup.scheduleNameTooLong"));
-      data.name = name;
-    }
+    if (input.name !== undefined) data.name = validateScheduleName(input.name);
     const cronExpression = input.cronExpression === undefined ? existing.cronExpression : validateCronExpression(input.cronExpression);
     if (input.cronExpression !== undefined) data.cronExpression = cronExpression;
     if (input.backupType !== undefined) {
@@ -219,18 +184,12 @@ export type DispatchedBackupSchedule = {
  * 24 h ahead and do the rest in separate writes, so a crash in between skipped
  * the schedule for a day.) Returns null when another worker won the claim.
  */
-export async function dispatchDueSchedule(schedule: {
-  id: string;
-  name: string;
-  backupType: string;
-  cronExpression: string;
+export async function dispatchDueSchedule(schedule: BackupOccurrence & {
   note: string | null;
-  createdById: string | null;
   teamId?: string | null;
   retentionDays: number | null;
-  nextRunAt: Date | null;
-  updatedAt: Date;
-}): Promise<DispatchedBackupSchedule | null> {
+}, signal?: AbortSignal): Promise<DispatchedBackupSchedule | null> {
+  signal?.throwIfAborted();
   if (schedule.nextRunAt === null) {
     // An edit made before schedule updates were serialized can leave an active
     // row without an occurrence. Resume its cron without inventing a missed run.
@@ -256,10 +215,10 @@ export async function dispatchDueSchedule(schedule: {
     : `Scheduled backup: ${schedule.name}`;
 
   return prisma.$transaction(async (tx) => {
+    signal?.throwIfAborted();
     const now = new Date();
     const claimed = await tx.backupSchedule.updateMany({
-      where: { id: schedule.id, status: "ACTIVE", createdById, updatedAt: schedule.updatedAt, nextRunAt: schedule.nextRunAt,
-        teamId: schedule.teamId ?? null, backupType, name: schedule.name, note: schedule.note, cronExpression: schedule.cronExpression },
+      where: { ...backupOccurrenceWhere(schedule), teamId: schedule.teamId ?? null, note: schedule.note },
       data: { nextRunAt: computeNextRun(schedule.cronExpression), lastRunAt: now, runCount: { increment: 1 } },
     });
     if (claimed.count === 0) return null;
@@ -268,6 +227,7 @@ export async function dispatchDueSchedule(schedule: {
       return null;
     }
     const backup = await createBackupRecord({ type: backupType, createdBy: createdById, teamId: schedule.teamId ?? null, scheduleId: schedule.id, note }, tx);
+    signal?.throwIfAborted();
     const job = await enqueueJob({
       type: BACKUP_CREATE_JOB_TYPE,
       title: `Scheduled backup: ${schedule.name}`,
@@ -284,6 +244,7 @@ export async function dispatchDueSchedule(schedule: {
       where: { id: schedule.id },
       data: { lastResult: `Backup task ${backup.id} triggered (job ${job.id})` },
     });
+    signal?.throwIfAborted();
     return { scheduleId: schedule.id, backupRecordId: backup.id, jobId: job.id };
   });
 }

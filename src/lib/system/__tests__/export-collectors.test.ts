@@ -140,6 +140,25 @@ describe("readAllPages", () => {
   });
 });
 
+it("exports only same-customer file-share bindings and resets their live health", async () => {
+  const base = {
+    teamId: "one", serverId: "stored", healthStatus: "HEALTHY", createdAt: new Date(), basePath: "/",
+    webdavConfigEncrypted: "encrypted", agentFileShare: { server: { id: "paired", teamId: "one" } },
+  };
+  model("storageNode").findMany.mockResolvedValue([
+    { ...base, id: "share", driver: "AGENT" },
+    { ...base, id: "foreign", driver: "AGENT", teamId: "two" },
+    { ...base, id: "ssh", driver: "SFTP" },
+  ]);
+  const rows = await exportStorageNodes("standard", "global", null);
+  expect(rows).toMatchObject([
+    { serverId: "paired", healthStatus: "UNKNOWN", webdavConfigEncrypted: null },
+    { serverId: null, healthStatus: "UNKNOWN", webdavConfigEncrypted: null },
+    { serverId: "stored", healthStatus: "HEALTHY", webdavConfigEncrypted: null },
+  ]);
+  expect((await exportStorageNodes("full", "global", null))[0]?.webdavConfigEncrypted).toBe("encrypted");
+});
+
 describe("exportUserStorageAccess tenant scoping", () => {
   it("filters a team export by member as well as by node", async () => {
     // Node-only filtering would export other teams' users' grants: a team's

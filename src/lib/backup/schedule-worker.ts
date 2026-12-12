@@ -1,100 +1,23 @@
-/**
- * Backup schedule tick worker.
- *
- * Mirrors the scheduled-task tick worker pattern: every 60s, enqueue a
- * `backup-schedule.tick` durable job. The worker claims the job, finds all
- * BackupSchedule rows with status=ACTIVE and nextRunAt <= now, and calls
- * `dispatchDueSchedule` for each: one transaction that CAS-claims the
- * occurrence (moving nextRunAt to the next cron time), creates the PENDING
- * BackupRecord and enqueues the `backup.create` durable job.
- *
- * The actual backup execution (bash deploy/backup.sh) is done by the
- * existing backup-job-worker when it picks up the `backup.create` job —
- * this tick only does lightweight DB writes. This separation keeps the
- * tick fast and survives process restarts.
- */
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
-import { appTimeZoneDateKey, startOfDayInAppTimeZone, wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
-import { JobStatus } from "@prisma/client";
-
-import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { appTimeZoneDateKey, startOfDayInAppTimeZone, wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
+import { prisma } from "@/lib/db";
+import { enqueueTickIfIdle } from "@/lib/job/active-job";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  heartbeatJob,
-  pruneCompletedJobsByType,
-} from "@/lib/job/service";
+import { defineJob } from "@/lib/job/runner";
+import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
-
 import { dispatchDueSchedule } from "./schedule-service";
 
 const logger = createLogger("backup-schedule-worker");
-
+const workerId = `${config.app.hostname || "vcontrolhub"}:backup-schedule:${process.pid}`;
 export const BACKUP_SCHEDULE_TICK_JOB_TYPE = "backup-schedule.tick";
 
-const BACKUP_SCHEDULE_TICK_INTERVAL_MS = 60_000;
-const BACKUP_SCHEDULE_TICK_LEASE_MS = computeLeaseMs("backup-schedule");
-const BACKUP_SCHEDULE_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:backup-schedule:${process.pid}`;
-const BACKUP_SCHEDULE_TICK_KEEP_LATEST = 50;
-
-const backupScheduleWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubBackupScheduleWorker",
-  resolveIntervalMs: () => BACKUP_SCHEDULE_TICK_INTERVAL_MS,
-  tick: (_state, reason) => {
-    void runBackupScheduleTickJobWorkerOnce(reason).catch((error) => {
-      logger.error("Backup schedule worker tick failed", {
-        reason,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("backup-schedule durable job worker started", {
-      intervalMs,
-      workerId: BACKUP_SCHEDULE_WORKER_ID,
-    });
-  },
-});
-
-async function hasActiveTickJob() {
-  const existing = await prisma.job.findFirst({
-    where: {
-      type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
-      status: { in: [JobStatus.PENDING, JobStatus.RUNNING] },
-    },
-    select: { id: true },
-  });
-  return Boolean(existing);
-}
-
-async function enqueueTickJob(reason: string) {
-  const release = await tryAcquireAdvisoryLock("backup-schedule-enqueue", "global");
-  if (!release) return null;
-  try {
-    if (await hasActiveTickJob()) return null;
-    return await enqueueJob({
-      type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
-        title: "Backup schedule dispatch tick",
-        payload: { reason, requestedAt: new Date().toISOString() },
-        priority: -5,
-        maxAttempts: 3,
-    });
-  } finally {
-    await release();
-  }
-}
-
-async function dispatchDueScheduleRow(schedule: Parameters<typeof dispatchDueSchedule>[0]): Promise<boolean> {
+async function dispatchDueScheduleRow(schedule: Parameters<typeof dispatchDueSchedule>[0], signal: AbortSignal): Promise<boolean> {
   // dispatchDueSchedule claims the occurrence and creates the record and job
   // in one transaction; null means another worker claimed it first.
-  const dispatched = await dispatchDueSchedule(schedule);
+  const dispatched = await dispatchDueSchedule(schedule, signal);
   if (!dispatched && schedule.nextRunAt && schedule.createdById) {
     logger.info("Backup schedule already claimed by another worker, skipping duplicate dispatch", {
       scheduleId: schedule.id,
@@ -103,7 +26,6 @@ async function dispatchDueScheduleRow(schedule: Parameters<typeof dispatchDueSch
   }
   return Boolean(dispatched);
 }
-
 
 /** Once per application-time-zone day, enqueue a platform backup.retention job so offsite retentionDays is applied. */
 async function maybeEnqueueOffsiteRetentionTick(): Promise<{
@@ -124,7 +46,6 @@ async function maybeEnqueueOffsiteRetentionTick(): Promise<{
       select: { id: true },
     });
     if (existing) return { enqueued: false, skipped: "already-today", jobId: existing.id };
-    const { enqueueJob } = await import("@/lib/job/service");
     // Offsite objects only: local records are pruned per customer after each
     // scheduled backup, and a platform-wide local prune is refused by design.
     const job = await enqueueJob({
@@ -147,7 +68,7 @@ async function maybeEnqueueOffsiteRetentionTick(): Promise<{
   }
 }
 
-/** Enqueue one durable catch-up upload during the configured UTC hour. */
+/** Enqueue one durable catch-up upload during the configured application-time-zone hour. */
 async function maybeEnqueueOffsiteUploadTick(now = new Date()): Promise<{
   enqueued: boolean;
   skipped?: string;
@@ -186,7 +107,7 @@ async function maybeEnqueueOffsiteUploadTick(now = new Date()): Promise<{
   }
 }
 
-async function dispatchDueBackupSchedules(reason: string, signal?: AbortSignal) {
+async function dispatchDueBackupSchedules(reason: string, signal: AbortSignal) {
   const dueSchedules = await prisma.backupSchedule.findMany({
     where: {
       status: "ACTIVE",
@@ -201,12 +122,12 @@ async function dispatchDueBackupSchedules(reason: string, signal?: AbortSignal) 
   let dispatchedCount = 0;
   let dispatchFailures = 0;
   for (const schedule of dueSchedules) {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     try {
-      const dispatched = await dispatchDueScheduleRow(schedule);
+      const dispatched = await dispatchDueScheduleRow(schedule, signal);
       if (dispatched) dispatchedCount += 1;
     } catch (error) {
-      if (error instanceof LeaseLostError || signal?.aborted) throw error;
+      if (error instanceof LeaseLostError || signal.aborted) throw error;
       const message = error instanceof Error ? error.message : String(error);
       logger.error("Backup schedule dispatch failed", {
         reason,
@@ -222,91 +143,53 @@ async function dispatchDueBackupSchedules(reason: string, signal?: AbortSignal) 
   return { dispatched: dispatchedCount, observed: dueSchedules.length };
 }
 
-export async function runBackupScheduleTickJobWorkerOnce(reason = "manual") {
-  const state = backupScheduleWorker.getState();
-  if (state.running) {
+const worker = defineJob({
+  type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
+  workerId,
+  globalKey: "__vcontrolhubBackupScheduleWorker",
+  intervalMs: 60_000,
+  leaseMs: computeLeaseMs("backup-schedule"),
+  retryAfterMs: 60_000,
+  keepLatest: 50,
+  progress: "Dispatching due backup schedules",
+  beforePoll: reason => enqueueTickIfIdle({
+    type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
+    title: "Backup schedule dispatch tick",
+    lockNamespace: "backup-schedule-enqueue",
+    priority: -5,
+    maxAttempts: 3,
+  }, reason),
+  async run({ reason, signal }) {
+    signal.throwIfAborted();
+    const offsiteRetentionTick = await maybeEnqueueOffsiteRetentionTick();
+    signal.throwIfAborted();
+    const offsiteUploadTick = await maybeEnqueueOffsiteUploadTick();
+    signal.throwIfAborted();
+    const schedules = await dispatchDueBackupSchedules(reason, signal);
+    return { result: { offsiteRetentionTick, offsiteUploadTick, ...schedules } };
+  },
+  afterFailure(job, error, reason) {
+    logger.error("Backup schedule tick job failed", { reason, jobId: job.id, error });
+  },
+  onBusy(reason) {
     logger.warn("Skipping backup schedule tick because a previous tick is still running", { reason });
-    return false;
-  }
+  },
+  onStarted(intervalMs) {
+    logger.info("backup-schedule durable job worker started", { intervalMs, workerId });
+  },
+});
 
-  state.running = true;
+export async function runBackupScheduleTickJobWorkerOnce(reason = "manual") {
   try {
-    await enqueueTickJob(reason);
-    const job = await claimNextJob({
-      workerId: BACKUP_SCHEDULE_WORKER_ID,
-      types: [BACKUP_SCHEDULE_TICK_JOB_TYPE],
-      leaseMs: BACKUP_SCHEDULE_TICK_LEASE_MS,
-    });
-    if (!job) return false;
-
-    try {
-      const lease = await heartbeatJob(job.id, BACKUP_SCHEDULE_WORKER_ID, {
-        ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-        leaseMs: BACKUP_SCHEDULE_TICK_LEASE_MS,
-        progress: "Dispatching due backup schedules",
-      });
-      if (lease && lease.count === 0) return true;
-      const { offsiteTick, offsiteUploadTick, scheduleResult } = await runWithLeaseHeartbeat({
-        jobId: job.id,
-        leaseMs: BACKUP_SCHEDULE_TICK_LEASE_MS,
-        ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-        heartbeat: () => heartbeatJob(job.id, BACKUP_SCHEDULE_WORKER_ID, {
-          ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-          leaseMs: BACKUP_SCHEDULE_TICK_LEASE_MS,
-          progress: "Dispatching due backup schedules",
-        }),
-        run: async (signal) => {
-          signal?.throwIfAborted();
-          const offsiteTick = await maybeEnqueueOffsiteRetentionTick();
-          signal?.throwIfAborted();
-          const offsiteUploadTick = await maybeEnqueueOffsiteUploadTick();
-          signal?.throwIfAborted();
-          const scheduleResult = await dispatchDueBackupSchedules(reason, signal);
-          return { offsiteTick, offsiteUploadTick, scheduleResult };
-        },
-      });
-      await completeJob(job.id, BACKUP_SCHEDULE_WORKER_ID, {
-        offsiteRetentionTick: offsiteTick,
-        offsiteUploadTick,
-        dispatched: scheduleResult.dispatched,
-        observed: scheduleResult.observed,
-      }, ...(job.attempts !== undefined ? [job.attempts] : []));
-      try {
-        await pruneCompletedJobsByType({
-          type: BACKUP_SCHEDULE_TICK_JOB_TYPE,
-          keepLatest: BACKUP_SCHEDULE_TICK_KEEP_LATEST,
-        });
-      } catch (pruneError) {
-        logger.warn("Failed to prune backup-schedule.tick jobs", {
-          error: pruneError instanceof Error ? pruneError.message : String(pruneError),
-        });
-      }
-      return true;
-    } catch (error) {
-      if (error instanceof LeaseLostError) return true;
-      const message = error instanceof Error ? error.message : String(error);
-      await failJob(job.id, BACKUP_SCHEDULE_WORKER_ID, message.slice(0, 2000), {
-        ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),
-        retryAfterMs: 60_000,
-      });
-      logger.error("Backup schedule tick job failed", { reason, jobId: job.id, error: message });
-      return true;
-    }
+    return await worker.runNext(reason);
   } catch (error) {
-    logger.error("Backup schedule tick failed", {
-      reason,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Backup schedule tick failed", { reason, error: error instanceof Error ? error.message : String(error) });
     return false;
-  } finally {
-    state.running = false;
   }
 }
 
 export async function startBackupScheduleWorker() {
-  return (await backupScheduleWorker.start()).state;
+  return (await worker.startWorker()).state;
 }
 
-export function stopBackupScheduleWorkerForTests() {
-  backupScheduleWorker.stopForTests();
-}
+export const stopBackupScheduleWorkerForTests = worker.stop;

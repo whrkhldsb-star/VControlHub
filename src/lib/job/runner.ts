@@ -34,6 +34,8 @@ type AttemptOptions = Pick<PollOptions, "type" | "workerId"> & {
 };
 
 type Attempt<T> = AttemptOptions & {
+  /** Claim related types together so priority, capacity and fairness apply across the queue. */
+  types?: readonly [string, ...string[]];
   withLock?: (job: Readonly<Job>, work: () => Promise<T | undefined>) => Promise<T | undefined>;
   retryAfterMs?: number;
   run(context: JobContext): Promise<Outcome<T>>;
@@ -104,7 +106,9 @@ async function runAttempt<T extends JobResult>(
     confirm(await completeJob(id, workerId, outcome.result, attempts));
     try {
       await outcome.afterComplete?.();
-      if (keepLatest !== undefined) await pruneCompletedJobsByType({ type: definition.type, keepLatest });
+      if (keepLatest !== undefined) {
+        await pruneCompletedJobsByType({ type: definition.types ? job.type : definition.type, keepLatest });
+      }
     } catch (error) {
       logger.warn("Post-completion cleanup failed", error, claim);
     }
@@ -151,18 +155,28 @@ export async function executeClaimedJob<T extends JobResult>(
 }
 
 /** A queued job retries unexpected failures within its persisted attempt budget. */
-export function defineJob<T extends JobResult>(definition: PollOptions & Attempt<T> & {
-  beforePoll?: (reason: string) => Promise<unknown>;
-  onIdle?: () => Promise<void>;
+export function defineJob<T extends JobResult, Prepared = unknown>(definition: PollOptions & Attempt<T> & {
+  beforePoll?: (reason: string) => Promise<Prepared>;
+  /** Allow one more claim when the first one missed work just published by this poll. */
+  retryOnIdle?: (prepared: Prepared | undefined) => Promise<boolean>;
+  onIdle?: (reason: string, prepared: Prepared | undefined) => Promise<void>;
 }) {
+  const types = definition.types?.length ? [...definition.types] : [definition.type];
   const worker = poll(definition, async ({ reason, deadline, drain, claimed }) => {
-    const { workerId, type, leaseMs } = definition;
-    if (definition.beforePoll) await definition.beforePoll(reason);
+    const { workerId, leaseMs } = definition;
+    const prepared = definition.beforePoll ? await definition.beforePoll(reason) : undefined;
+    const canClaim = () => jobClaimsAllowed() && !deadline.aborted;
+    let retried = false;
     let last: { result: T | undefined } | undefined;
-    while (jobClaimsAllowed() && !deadline.aborted) {
-      const job = await claimNextJob({ workerId, types: [type], leaseMs });
+    while (canClaim()) {
+      const job = await claimNextJob({ workerId, types, leaseMs });
       if (!job) {
-        if (!last && jobClaimsAllowed() && !deadline.aborted) await definition.onIdle?.();
+        if (last || !canClaim()) break;
+        if (!retried && definition.retryOnIdle && await definition.retryOnIdle(prepared)) {
+          retried = true;
+          continue;
+        }
+        if (canClaim()) await definition.onIdle?.(reason, prepared);
         break;
       }
       claimed();

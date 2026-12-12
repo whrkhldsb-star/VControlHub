@@ -30,6 +30,7 @@ import { S3Client, S3Error, type S3ClientConfig } from "@/lib/storage/offsite/s3
 import { loadOffsiteConfig, validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
 
 import { compressBuffer, compressFileToGz } from "./compress";
+import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
 import { resolveBackupPath, PLATFORM_RECEIPT_PREFIX, platformOffsiteDestination } from "./service-types";
 
 const logger = createLogger("backup-offsite-uploader");
@@ -124,14 +125,8 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 	if (!record) {
 		return { ok: false, skipped: false, error: `Backup record ${input.backupId} does not exist`, code: "BackupNotFound" };
 	}
-	if (record.status !== "COMPLETED") {
-		return { ok: true, skipped: true, reason: "backup_not_completed" };
-	}
-
-	if (record.offsiteKey) return { ok: true, skipped: true, reason: "already_uploaded" };
-	if (record.offsiteSize != null) {
-		return { ok: true, skipped: true, reason: "offsite_expired" };
-	}
+	const reason = offsiteSkipReason(record);
+	if (reason) return { ok: true, skipped: true, reason };
 
 	// 1. 加载 offsite 配置
 	let config;
@@ -326,60 +321,11 @@ export async function retryPendingOffsiteUploads(input: {
 	limit?: number;
 	signal?: AbortSignal;
 } = {}) {
-	const maxRecords = input.limit === undefined
-		? Number.POSITIVE_INFINITY
-		: Math.max(1, Math.min(input.limit, 5000));
-	let uploaded = 0;
-	let failed = 0;
-	let skipped = 0;
-	let observed = 0;
-	const errors: string[] = [];
-	let after: PendingOffsiteKey | null = null;
-	while (observed < maxRecords) {
-		input.signal?.throwIfAborted();
-		const take = Math.min(100, maxRecords - observed);
-		const records: PendingOffsiteKey[] = await prisma.backupRecord.findMany({
-			where: { status: "COMPLETED", offsiteKey: null, offsiteSize: null, ...pendingOffsiteAfter(after) },
-			orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-			take,
-			select: { id: true, createdAt: true },
-		});
-		if (records.length === 0) break;
-		for (const record of records) {
-			input.signal?.throwIfAborted();
-			const result = await uploadBackupToOffsite({
-				backupId: record.id,
-				projectRoot: input.projectRoot,
-				alert: false,
-				signal: input.signal,
-			});
-			if (result.ok && !result.skipped) uploaded += 1;
-			else if (result.ok) skipped += 1;
-			else {
-				failed += 1;
-				if (errors.length < 5) errors.push(`${record.id}: ${result.code}: ${result.error}`);
-			}
-		}
-		observed += records.length;
-		if (records.length < take) break;
-		after = records.at(-1)!;
-	}
-	return { observed, uploaded, failed, skipped, errors };
-}
-
-export type PendingOffsiteKey = { id: string; createdAt: Date };
-
-/**
- * The rows after `after` in (createdAt, id) order, for the catch-up sweeps.
- *
- * A keyset, not Prisma's `cursor` with `skip: 1`: a backup that was just
- * uploaded no longer matches "offsiteKey is null", and with the cursor row
- * gone from the result the skip fell on the first row that still matched. Each
- * page after a successful one left one backup out of the run.
- */
-export function pendingOffsiteAfter(after: PendingOffsiteKey | null) {
-	if (!after) return {};
-	return { OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] };
+	return catchUpOffsiteUploads(
+		input,
+		page => prisma.backupRecord.findMany(page),
+		backupId => uploadBackupToOffsite({ backupId, projectRoot: input.projectRoot, alert: false, signal: input.signal }),
+	);
 }
 
 async function recordOffsiteFailure(input: {

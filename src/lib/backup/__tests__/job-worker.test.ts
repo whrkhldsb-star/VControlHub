@@ -14,7 +14,7 @@ const { mocks } = vi.hoisted(() => ({
     drillBackupRecord: vi.fn(),
     pruneOldBackupRecordsNow: vi.fn(),
     enqueueJob: vi.fn(),
-    runWithLeaseHeartbeat: vi.fn(),
+    abandonStalePendingBackupRecords: vi.fn(async () => ({ abandoned: 0, ids: [] })),
     retryPendingOffsiteUploads: vi.fn(),
     sendOffsiteFailureAlert: vi.fn(async () => true),
     retryPendingVpsOffsiteUploads: vi.fn(),
@@ -30,11 +30,6 @@ vi.mock("@/lib/job/service", () => ({
   failJobTerminal: mocks.failJobTerminal,
   heartbeatJob: mocks.heartbeatJob,
   enqueueJob: mocks.enqueueJob,
-}));
-
-vi.mock("@/lib/job/heartbeat-runner", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/job/heartbeat-runner")>()),
-  runWithLeaseHeartbeat: mocks.runWithLeaseHeartbeat,
 }));
 
 vi.mock("@/lib/job/lease", () => ({
@@ -60,7 +55,7 @@ vi.mock("@/lib/backup/service", () => ({
   runExistingBackupRecord: mocks.runExistingBackupRecord,
   drillBackupRecord: mocks.drillBackupRecord,
   pruneOldBackupRecordsNow: mocks.pruneOldBackupRecordsNow,
-  abandonStalePendingBackupRecords: vi.fn().mockResolvedValue({ abandoned: 0, ids: [] }),
+  abandonStalePendingBackupRecords: mocks.abandonStalePendingBackupRecords,
 }));
 
 vi.mock("@/lib/backup/offsite-uploader", () => ({
@@ -78,6 +73,8 @@ vi.mock("../offsite-retention", () => ({
 
 const {
   runBackupJobWorkerOnce,
+  startBackupJobWorker,
+  stopBackupJobWorkerForTests,
   BACKUP_CREATE_JOB_TYPE,
   BACKUP_OFFSITE_SYNC_JOB_TYPE,
   BACKUP_RETENTION_JOB_TYPE,
@@ -87,33 +84,52 @@ const {
 describe("backup job worker create path", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.claimNextJob.mockReset().mockResolvedValue(null);
     mocks.canCreatePlatformBackup.mockResolvedValue(true);
     mocks.heartbeatJob.mockResolvedValue({ count: 1 });
     mocks.completeJob.mockResolvedValue({ count: 1 });
     mocks.failJob.mockResolvedValue({ count: 1 });
     mocks.failJobTerminal.mockResolvedValue({ count: 1 });
-    mocks.runWithLeaseHeartbeat.mockImplementation(async ({ run }: { run: () => Promise<unknown> }) => run());
+  });
+
+  it("recovers orphans at startup but waits a full interval before claiming all backup types together", async () => {
+    vi.useFakeTimers();
+    try {
+      startBackupJobWorker({ pollMs: 2_000 });
+      startBackupJobWorker();
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(mocks.abandonStalePendingBackupRecords).toHaveBeenCalledOnce();
+      expect(mocks.claimNextJob).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.claimNextJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        types: ["backup.create", "backup.restore", "backup.retention", "backup.drill", "backup.offsite-sync"],
+      }));
+    } finally {
+      stopBackupJobWorkerForTests();
+      vi.useRealTimers();
+    }
   });
 
   it("fails a restore job queued by an older version terminally: restore is offline only", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_restore",
+      id: "job_restore", attempts: 1,
       type: BACKUP_RESTORE_JOB_TYPE,
       payload: { backupId: "bak_1", confirm: "RESTORE", component: "all" },
     });
 
     expect(await runBackupJobWorkerOnce()).toBe(true);
-    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_restore", expect.any(String), expect.stringContaining("恢复只能离线执行"));
+    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_restore", expect.any(String), expect.stringContaining("恢复只能离线执行"), { attempts: 1 });
     expect(mocks.failJob).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
-    expect(mocks.runWithLeaseHeartbeat).not.toHaveBeenCalled();
+    expect(mocks.runExistingBackupRecord).not.toHaveBeenCalled();
+    expect(mocks.drillBackupRecord).not.toHaveBeenCalled();
   });
 
   it("queues the retention of a schedule made in the all-customers view, which has no customer", async () => {
     // Only the consumer was fixed before: the create branch skipped the retention job when there was no teamId,
     // so such a schedule's "keep N days" never ran and its backups piled up until the disk filled.
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_platform",
+      id: "job_platform", attempts: 1,
       type: BACKUP_CREATE_JOB_TYPE,
       createdBy: "admin",
       payload: { backupId: "bak_platform", retentionDays: 7, scheduleId: "sched_platform" },
@@ -133,7 +149,7 @@ describe("backup job worker create path", () => {
 
   it("fails the durable job when runExistingBackupRecord returns FAILED (no throw)", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_fail",
+      id: "job_fail", attempts: 1,
       type: BACKUP_CREATE_JOB_TYPE,
       payload: { backupId: "bak_fail" },
     });
@@ -152,6 +168,7 @@ describe("backup job worker create path", () => {
       "job_fail",
       expect.any(String),
       expect.stringContaining("tar failed"),
+      { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
@@ -159,7 +176,7 @@ describe("backup job worker create path", () => {
 
   it("completes the durable job only when backup status is COMPLETED", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_ok",
+      id: "job_ok", attempts: 1,
       type: BACKUP_CREATE_JOB_TYPE,
       payload: { backupId: "bak_ok" },
     });
@@ -178,13 +195,17 @@ describe("backup job worker create path", () => {
       "job_ok",
       expect.any(String),
       expect.objectContaining({ backupId: "bak_ok", status: "COMPLETED" }),
+      1,
     );
+    expect(mocks.runExistingBackupRecord).toHaveBeenCalledWith(expect.objectContaining({
+      claim: { id: "job_ok", workerId: expect.any(String), attempts: 1 }, signal: expect.any(AbortSignal),
+    }));
     expect(mocks.failJob).not.toHaveBeenCalled();
   });
 
   it("terminally fails (no retry) when the backup record is not found or out of scope", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_missing",
+      id: "job_missing", attempts: 1,
       type: BACKUP_CREATE_JOB_TYPE,
       payload: { backupId: "bak_missing" },
     });
@@ -199,6 +220,7 @@ describe("backup job worker create path", () => {
       "job_missing",
       expect.any(String),
       expect.stringContaining("not found or outside job team scope"),
+      { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
@@ -206,7 +228,7 @@ describe("backup job worker create path", () => {
 
   it("terminally fails (no retry) on a malformed payload", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_badpayload",
+      id: "job_badpayload", attempts: 1,
       type: BACKUP_CREATE_JOB_TYPE,
       payload: {}, // missing backupId → PermanentBackupJobError
     });
@@ -217,13 +239,14 @@ describe("backup job worker create path", () => {
       "job_badpayload",
       expect.any(String),
       expect.stringContaining("backupId"),
+      { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
   });
 
   it("terminally fails (no retry) on an unsupported job type", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_unknown",
+      id: "job_unknown", attempts: 1,
       type: "backup.not-a-real-type",
       payload: {},
     });
@@ -234,13 +257,14 @@ describe("backup job worker create path", () => {
       "job_unknown",
       expect.any(String),
       expect.stringContaining("Unsupported backup job type"),
+      { attempts: 1 },
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
   });
 
   it("runs backup retention under lease-renewal and completes with the prune summary", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_retention", createdBy: "admin",
+      id: "job_retention", attempts: 1, createdBy: "admin",
       type: BACKUP_RETENTION_JOB_TYPE,
       payload: { olderThanDays: 30, teamId: "team_1" },
     });
@@ -257,29 +281,24 @@ describe("backup job worker create path", () => {
 
     const ran = await runBackupJobWorkerOnce();
     expect(ran).toBe(true);
-    // The (potentially long) prune must run under runWithLeaseHeartbeat so the
-    // lease is renewed — otherwise it expires mid-prune and the stale reaper /
-    // a sibling worker re-claims and runs a duplicate prune.
-    expect(mocks.runWithLeaseHeartbeat).toHaveBeenCalledWith(
-      expect.objectContaining({
-        jobId: "job_retention",
-        heartbeat: expect.any(Function),
-        run: expect.any(Function),
-      }),
+    expect(mocks.heartbeatJob).toHaveBeenCalledWith(
+      "job_retention", expect.any(String), expect.objectContaining({ attempts: 1, progress: "Cleaning up old backups" }),
     );
+    expect(mocks.pruneOldBackupRecordsNow).toHaveBeenCalledWith(expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(mocks.completeJob).toHaveBeenCalledWith(
       "job_retention",
       expect.any(String),
       expect.objectContaining({
         retention: expect.objectContaining({ deletedRecords: 12, filesDeleted: 12 }),
       }),
+      1,
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
     expect(mocks.failJobTerminal).not.toHaveBeenCalled();
   });
 
   it.each([90, null])("uses the live schedule retention of %s days for a queued 7-day policy", async (days) => {
-    mocks.claimNextJob.mockResolvedValueOnce({ id: "cleanup", createdBy: "owner", type: BACKUP_RETENTION_JOB_TYPE,
+    mocks.claimNextJob.mockResolvedValueOnce({ id: "cleanup", attempts: 1, createdBy: "owner", type: BACKUP_RETENTION_JOB_TYPE,
       payload: { scheduleId: "schedule", olderThanDays: 7, platformScope: true } });
     mocks.liveSchedule.mockResolvedValueOnce({ retentionDays: days });
     await runBackupJobWorkerOnce();
@@ -289,27 +308,27 @@ describe("backup job worker create path", () => {
 
   it("exits before starting a backup when the initial heartbeat loses the claim", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({ id: "expired", attempts: 2, type: BACKUP_CREATE_JOB_TYPE, payload: { backupId: "record" } });
-    mocks.getBackupRecord.mockResolvedValueOnce({ id: "record", type: "FILES" });
     mocks.heartbeatJob.mockResolvedValueOnce({ count: 0 });
     await runBackupJobWorkerOnce();
+    expect(mocks.getBackupRecord).not.toHaveBeenCalled();
     expect(mocks.runExistingBackupRecord).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
   });
 
   it("stops scheduled retention if the user has lost platform access since enqueue", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_revoked", createdBy: "owner", type: BACKUP_RETENTION_JOB_TYPE,
+      id: "job_revoked", attempts: 1, createdBy: "owner", type: BACKUP_RETENTION_JOB_TYPE,
       payload: { scheduleId: "schedule", platformScope: true },
     });
     mocks.canCreatePlatformBackup.mockResolvedValueOnce(false);
     await runBackupJobWorkerOnce();
-    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_revoked", expect.any(String), expect.any(String));
+    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_revoked", expect.any(String), expect.any(String), { attempts: 1 });
     expect(mocks.pruneOldBackupRecordsNow).not.toHaveBeenCalled();
   });
 
   it("runs only the offsite sweep for the platform's daily retention tick", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_offsite_tick",
+      id: "job_offsite_tick", attempts: 1,
       type: BACKUP_RETENTION_JOB_TYPE,
       payload: { offsiteOnly: true, teamId: null },
     });
@@ -322,13 +341,14 @@ describe("backup job worker create path", () => {
       "job_offsite_tick",
       expect.any(String),
       expect.objectContaining({ retention: null }),
+      1,
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
   });
 
   it("fails the durable offsite-sync job when any upload fails", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_offsite_fail",
+      id: "job_offsite_fail", attempts: 1,
       type: BACKUP_OFFSITE_SYNC_JOB_TYPE,
       payload: {},
     });
@@ -367,7 +387,7 @@ describe("backup job worker create path", () => {
 
   it("completes the durable offsite-sync job when uploads have no failures", async () => {
     mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_offsite_ok",
+      id: "job_offsite_ok", attempts: 1,
       type: BACKUP_OFFSITE_SYNC_JOB_TYPE,
       payload: {},
     });
@@ -391,6 +411,7 @@ describe("backup job worker create path", () => {
       "job_offsite_ok",
       expect.any(String),
       expect.objectContaining({ observed: 1, uploaded: 1, failed: 0 }),
+      1,
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
   });

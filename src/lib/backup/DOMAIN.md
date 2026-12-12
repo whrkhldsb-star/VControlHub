@@ -9,15 +9,20 @@ Platform database, files and full backups (`BackupRecord`), per-server archives 
 | File | Owns |
 |---|---|
 | `service.ts`, `service-types.ts`, `service-crud.ts` | Platform API, portable paths, record visibility, status transitions, void and retry |
-| `schedule-service.ts`, `schedule-worker.ts`, `job-worker.ts` | Platform occurrence claim, queue, lease renewal and execution |
+| `schedule-policy.ts` | Shared name and cron validation, and the revision and due-time fields of both occurrence claims |
+| `schedule-service.ts`, `schedule-worker.ts`, `job-worker.ts` | Platform occurrence claim, tick admission and queue execution through `defineJob` |
+| `artifact.ts` | Portable path segments, minimum archive size and platform artifact names |
 | `service-runtime.ts`, `service-policy.ts`, `artifact-reader-claim.ts` | Local creation, restore plans, drills, retention planning and exclusive pruning |
-| `offsite-uploader.ts`, `offsite-retention.ts`, `recovery-offsite.ts` | Remote delivery, cleanup and recovery |
+| `migration-package.ts`, `migration-archive.ts` | Migration authorization and record registration, versioned manifest, path checks and private tarball staging |
+| `offsite-uploader.ts`, `offsite-catch-up.ts`, `offsite-retention.ts`, `recovery-offsite.ts` | Remote delivery, shared keyset pagination for pending uploads, cleanup and recovery |
 | `vps-backup-service.ts`, `vps-backup-job-worker.ts`, `vps-backup-schedule-*.ts` | Server-scoped archives, their queue, schedules and offsite retry |
 | `stale-records.ts` | Set-based recovery of orphaned running records and pending VPS records |
 
 ## Lifecycle
 
 `PENDING → RUNNING → COMPLETED | FAILED`. Platform records can also move from `PENDING` or `FAILED` to `VOIDED`. A platform retry moves only `FAILED → PENDING`, with a new path and a compare-and-swap on `updatedAt`. A VPS retry creates another record. `PRUNING` reserves a platform record for deletion and can be resumed after a crash.
+
+The platform worker claims create, restore, retention, drill and offsite sync in one ordered queue. Its first claim waits one poll interval. Record-only orphan recovery runs independently at startup and every 15 minutes. The platform scheduler starts immediately and admits a retryable tick under `backup-schedule-enqueue`. VPS creation uses `defineJob` and VPS scheduling uses a locked `defineSweep`. Both VPS workers wait a full interval before the first tick.
 
 ## Invariants
 

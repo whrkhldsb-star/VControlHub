@@ -22,6 +22,7 @@ import { shellQuote } from "@/lib/shell-quote";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { claimIdleBackupForPruning, lockBackupArtifactReader } from "./artifact-reader-claim";
+import { hasBackupContent, platformArtifactExtension } from "./artifact";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -130,14 +131,12 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
 			options: { cwd: projectRoot, signal: input.signal, env: { ...process.env, APP_DIR: projectRoot, ...(record.type === "FULL" ? { BACKUP_REQUIRE_COVERAGE: "1" } : {}) } },
 		});
 		const fileInfo = await stat(outputPath);
-		// Align with VPS empty-archive guard: tiny/empty artifacts are false success.
-		const MIN_LOCAL_BACKUP_BYTES = 32;
-		if (!Number.isFinite(fileInfo.size) || fileInfo.size < MIN_LOCAL_BACKUP_BYTES) {
+		if (!hasBackupContent(fileInfo.size)) {
 			throw new BusinessError(
 				apiCopy("apiCopy.backup.artifact.is.empty.or.too.small.bytes.treating.as.failed.f5213af8", { v0: String(fileInfo.size) }),
 			);
 		}
-		const checksumSha256 = await calculateFileSha256(outputPath);
+		const checksumSha256 = await calculateFileSha256(outputPath, input.signal);
 		input.signal?.throwIfAborted();
 		const updated = await updateBackupRecordStatus(record.id, {
 			status: "COMPLETED",
@@ -307,7 +306,7 @@ export async function prepareOfflineRestore(input: {
 	}
 	const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
 	// Relative to the backup root; buildPortableBackupCommand makes it absolute.
-	const snapshotPath = `pre-restore-${record.id}-${Date.now()}${snapshotType === "DATABASE" ? ".sql.gz" : ".tar.gz"}`;
+	const snapshotPath = `pre-restore-${record.id}-${Date.now()}.${platformArtifactExtension(snapshotType)}`;
 	const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
 	if (isCompose) {
 		return {

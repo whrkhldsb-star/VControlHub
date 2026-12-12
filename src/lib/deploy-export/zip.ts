@@ -1,4 +1,5 @@
 import { crc32, deflateRawSync } from "node:zlib";
+import { archiveMemberPath } from "@/lib/system/export-serialization";
 
 export type ZipEntryInput = {
   /** Path inside the zip, e.g. `deploy.sh` or `systemd/app.service`. Forward slashes are normalised. */
@@ -38,7 +39,8 @@ function dosDateTime(date: Date): { date: number; time: number } {
 }
 
 function normaliseEntryName(name: string): string {
-  const cleaned = name.replace(/\\/g, "/").replace(/^\/+/, "");
+  const { path, hasTraversal } = archiveMemberPath(name);
+  const cleaned = path.replace(/^\/+/, "");
   if (cleaned.length === 0) {
     throw new Error("zip entry name must not be empty");
   }
@@ -47,8 +49,7 @@ function normaliseEntryName(name: string): string {
   }
   // Reject path traversal and absolute-looking residual segments so extractors
   // cannot write outside the intended package directory.
-  const segments = cleaned.split("/");
-  if (segments.some((seg) => seg === ".." || seg === "")) {
+  if (hasTraversal || cleaned.includes("//") || cleaned.endsWith("/")) {
     throw new Error("zip entry name must not contain path traversal or empty segments");
   }
   return cleaned;

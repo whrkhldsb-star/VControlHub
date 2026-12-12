@@ -1,20 +1,58 @@
-/**
- * Backup service — barrel module.
- *
- * The previous 382-line god-file has been split into:
- *   - `./service-types`    — types, constants, and pure path/type helpers
- *   - `./service-commands` — pure command builders (bash / tar strings)
- *   - `./service-policy`   — failure-classification + size-format + policy reducer
- *   - `./service-crud`     — prisma CRUD + lifecycle (void / retry)
- *   - `./service-runtime`  — execution orchestration (run / restore / aggregate)
- *   - `./command-runner`   — `bash`/`tar` child-process adapter
- *   - `./schema`           — zod DTO schemas
- *
- * The 6 existing `@/lib/backup/service` callers (api/backups/* + actions.ts
- * + job-worker.ts) need no migration.
- */
-export * from "./service-types";
-export * from "./service-commands";
-export * from "./service-policy";
-export * from "./service-crud";
-export * from "./service-runtime";
+export {
+  BACKUP_CREATE_JOB_TYPE,
+  PLATFORM_RECEIPT_PREFIX,
+  VPS_BACKUP_CREATE_JOB_TYPE,
+  assertPortableBackupPath,
+  buildBackupFilePath,
+  getBackupStorageRoot,
+  isBackupType,
+  platformOffsiteDestination,
+  resolveBackupPath,
+  type BackupFailureSummaryItem,
+  type BackupPolicySummary,
+  type BackupRecordForSummary,
+  type BackupType,
+} from "./service-types";
+export {
+  buildBackupRestoreCommand,
+  buildPortableBackupCommand,
+  formatPowerShellCommand,
+  planBackupRestoreSteps,
+  type BackupRestoreStep,
+} from "./service-commands";
+export {
+  DEFAULT_KEEP_LATEST_PER_TYPE,
+  DEFAULT_RETENTION_DAYS,
+  FAILURE_CATEGORIES,
+  formatBackupSize,
+  pruneOldBackupRecords,
+  summarizeBackupPolicy,
+  type BackupRetentionCandidate,
+  type BackupRetentionPlan,
+} from "./service-policy";
+export {
+  abandonStalePendingBackupRecords,
+  abandonStaleRunningBackupRecords,
+  backupArtifactKey,
+  canCreatePlatformBackup,
+  createBackupRecord,
+  getBackupRecord,
+  hasBackupArtifactReference,
+  listBackupRecords,
+  prepareBackupRecordRetry,
+  updateBackupRecordStatus,
+  voidBackupRecord,
+  type BackupJobClaim,
+} from "./service-crud";
+export {
+  drillBackupRecord,
+  getBackupPolicySummary,
+  offlineServiceCommands,
+  prepareOfflineRestore,
+  pruneOldBackupRecordsNow,
+  runBackupRecord,
+  runExistingBackupRecord,
+  type BackupDrillReport,
+  type OfflineRestorePlan,
+  type PruneOldBackupRecordsResult,
+} from "./service-runtime";

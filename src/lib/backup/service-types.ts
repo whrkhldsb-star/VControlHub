@@ -5,13 +5,13 @@
  * helper goes through `config.storage.*` / `config.app.*` for
  * testability rather than reading `process.env` directly.
  */
-import { randomUUID } from "node:crypto";
 import { join, normalize, sep } from "node:path";
 
 import { config } from "@/lib/config/env";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { normalizeEndpoint } from "@/lib/storage/offsite/s3-client";
+import { backupArtifactId, isPortableArtifactPath, platformArtifactExtension } from "./artifact";
 
 export type BackupType = "DATABASE" | "FILES" | "FULL";
 
@@ -73,9 +73,7 @@ export function isBackupType(value: string): value is BackupType {
 }
 
 export function buildBackupFilePath(type: BackupType, now = new Date()) {
-	const stamp = now.toISOString().replace(/[:.]/g, "-");
-	const extension = type === "DATABASE" ? "sql.gz" : "tar.gz";
-	return `backups/${type.toLowerCase()}-${stamp}-${randomUUID()}.${extension}`;
+	return `backups/${type.toLowerCase()}-${backupArtifactId(now)}.${platformArtifactExtension(type)}`;
 }
 
 export function getBackupStorageRoot(projectRoot: string) {
@@ -85,16 +83,7 @@ export function getBackupStorageRoot(projectRoot: string) {
 
 export function assertPortableBackupPath(filePath: string) {
 	const value = filePath.trim();
-	const parts = value.split(/[\\/]+/);
-	if (
-		!value ||
-		value === "." ||
-		value.startsWith("/") ||
-		value.includes("\0") ||
-		value.includes("\\") ||
-		value.includes("//") ||
-		parts.some((part) => !part || part === "." || part === "..")
-	) {
+	if (!isPortableArtifactPath(value)) {
 		throw new ValidationError(t("backend.backup.pathNotPortable"));
 	}
 	const normalized = normalize(value);

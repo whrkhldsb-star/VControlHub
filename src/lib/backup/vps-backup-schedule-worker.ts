@@ -13,8 +13,8 @@ const worker = defineSweep({
   leaseMs: 120_000,
   keepLatest: 50,
   expiredMessage: () => apiCopy("apiCopy.stale.vps.backup.schedule.tick.lease.expired.8a209563"),
-  async run() {
-    return { dispatched: await dispatchDueVpsBackupSchedules() };
+  async run({ signal }) {
+    return { dispatched: await dispatchDueVpsBackupSchedules(signal) };
   },
 });
 

@@ -14,15 +14,13 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { CONFIG_MAX_FILE_BYTES } from "@/lib/system/config-format";
 import { isSensitiveSettingKey } from "@/lib/system/config-schema";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 
+import { dateToISO, exportSecret, stringifyExportJson } from "./export-serialization";
 import { redactPlaybookWebhooks } from "./playbook-webhooks";
 import { isGeneratedCustomerRoot } from "./customer-storage-root";
 import type { ExportMode, ExportScope } from "./export-types";
-
-function dateToISO(d: Date | null | undefined): string | null {
-  return d ? d.toISOString() : null;
-}
 
 function teamScopedWhere(teamId: string) {
   return { teamId };
@@ -59,10 +57,7 @@ function chargeExportBudget(page: unknown[]): void {
   if (page.length === 0) return;
   // Compact JSON length is a strict lower bound on pretty-printed export JSON;
   // exceeding it guarantees the final response would exceed maxBytes.
-  budget.usedBytes += Buffer.byteLength(
-    JSON.stringify(page, (_k, value: unknown) => (typeof value === "bigint" ? value.toString() : value)),
-    "utf8",
-  );
+  budget.usedBytes += Buffer.byteLength(stringifyExportJson(page), "utf8");
   if (budget.usedBytes > budget.maxBytes) {
     budget.exceeded = true;
     throw new ExportTooLargeError(budget.maxBytes);
@@ -179,40 +174,29 @@ export async function exportUsers(
     id: r.id,
     username: r.username,
     displayName: r.displayName,
-    passwordHash: mode === "full" ? r.passwordHash : null,
+    passwordHash: exportSecret(mode, r.passwordHash, null),
     status: r.status,
     mustChangePassword: r.mustChangePassword,
     twoFactorEnabled: r.twoFactorEnabled,
-    twoFactorSecret: mode === "full" ? r.twoFactorSecret : null,
+    twoFactorSecret: exportSecret(mode, r.twoFactorSecret, null),
     // The secret alone left a migrated 2FA account without its recovery codes.
-    twoFactorRecoveryCodes: mode === "full" ? r.twoFactorRecoveryCodes ?? null : null,
+    twoFactorRecoveryCodes: exportSecret(mode, r.twoFactorRecoveryCodes ?? null, null),
     preferences: r.preferences,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
 export async function exportUserRoles(scope: ExportScope, userIds: string[], db: ExportDb = prisma) {
-  if (scope === "team") {
-    if (userIds.length === 0) return [];
-    const rows = await readUserRolePages(async (page) => db.userRole.findMany({
-      where: { userId: { in: userIds } },
-      orderBy: [{ userId: "asc" }, { roleId: "asc" }],
-      ...page,
-    }));
-    return rows.map((r) => ({
-      userId: r.userId,
-      roleId: r.roleId,
-      assignedAt: dateToISO(r.assignedAt)!,
-    }));
-  }
+  if (scope === "team" && userIds.length === 0) return [];
   const rows = await readUserRolePages(async (page) => db.userRole.findMany({
+    ...(scope === "team" ? { where: { userId: { in: userIds } } } : {}),
     orderBy: [{ userId: "asc" }, { roleId: "asc" }],
     ...page,
   }));
   return rows.map((r) => ({
     userId: r.userId,
     roleId: r.roleId,
-    assignedAt: dateToISO(r.assignedAt)!,
+    assignedAt: dateToISO(r.assignedAt),
   }));
 }
 
@@ -245,12 +229,12 @@ export async function exportSshKeys(
     name: r.name,
     fingerprint: r.fingerprint,
     publicKey: r.publicKey,
-    privateKey: mode === "full" ? r.privateKey : null,
-    passphrase: mode === "full" ? r.passphrase : null,
+    privateKey: exportSecret(mode, r.privateKey, null),
+    passphrase: exportSecret(mode, r.passphrase, null),
     description: r.description,
     createdById: r.createdById,
     teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
@@ -309,7 +293,7 @@ export async function exportServers(
     port: r.port,
     username: r.username,
     sshKeyId: r.sshKeyId,
-    password: mode === "full" ? r.password : null,
+    password: exportSecret(mode, r.password, null),
     description: r.description,
     tags: r.tags,
     ...(scope === "global" ? { policyTags: r.policyTags ?? [] } : {}),
@@ -320,13 +304,13 @@ export async function exportServers(
     osDialect: r.osDialect,
     osInfo: r.osInfo,
     teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
     operatingSystem: r.operatingSystem === "WINDOWS" ? "WINDOWS" as const : "LINUX" as const,
     managementMode: r.managementMode,
     origin: r.origin,
     hostKeySha256: r.hostKeySha256,
     rdpDomain: r.rdpDomain,
-    rdpPassword: mode === "full" ? r.rdpPassword ?? null : null,
+    rdpPassword: exportSecret(mode, r.rdpPassword ?? null, null),
     rdpIgnoreCertificate: r.rdpIgnoreCertificate,
     rdpCertificateSha256: r.rdpCertificateSha256,
     costAutoSync: r.costAutoSync,
@@ -362,7 +346,7 @@ export async function exportTeamMembers(teamIds: string[], userIds: string[], db
     orderBy: { userId: "asc" },
     ...page,
   }));
-  return rows.map((r) => ({ teamId: r.teamId, userId: r.userId, identityTemplateId: r.identityTemplateId, joinedAt: dateToISO(r.joinedAt)! }));
+  return rows.map((r) => ({ teamId: r.teamId, userId: r.userId, identityTemplateId: r.identityTemplateId, joinedAt: dateToISO(r.joinedAt) }));
 }
 
 /** Identity templates the exported memberships use (all of them in global scope). */
@@ -405,30 +389,32 @@ export async function exportStorageNodes(
       orderBy: [{ name: "asc" }, { id: "asc" }],
       ...page,
     }),
-    (page) => page.map((r) => ({
-      id: r.id,
-      name: r.name,
-      driver: r.driver,
-      isDefault: r.isDefault,
-      basePath: r.basePath,
-      ...(isGeneratedCustomerRoot(r) ? { generatedCustomerRoot: true as const } : {}),
-      directAccessMode: r.directAccessMode,
-      publicBaseUrl: r.publicBaseUrl,
-      directAccessExpiresSeconds: r.directAccessExpiresSeconds,
-      host: r.host,
-      port: r.port,
-      username: r.username,
-      serverId: r.driver === "AGENT"
-        ? (r.agentFileShare?.server.teamId === r.teamId ? r.agentFileShare?.server.id ?? null : null)
-        : r.serverId,
-      healthStatus: r.driver === "AGENT" ? "UNKNOWN" as const : r.healthStatus,
-      teamId: r.teamId ?? null,
-      createdAt: dateToISO(r.createdAt)!,
-      hostKeySha256: r.hostKeySha256,
-      // A WebDAV node is unusable without it; it holds credentials, so only a
-      // full export carries it (as server passwords).
-      webdavConfigEncrypted: mode === "full" ? r.webdavConfigEncrypted : null,
-    })),
+    (page) => page.map((r) => {
+      const usesFileShare = findStorageDriverCapabilities(r.driver)?.serverBinding === "file-share";
+      const server = r.agentFileShare?.server;
+      return {
+        id: r.id,
+        name: r.name,
+        driver: r.driver,
+        isDefault: r.isDefault,
+        basePath: r.basePath,
+        ...(isGeneratedCustomerRoot(r) ? { generatedCustomerRoot: true as const } : {}),
+        directAccessMode: r.directAccessMode,
+        publicBaseUrl: r.publicBaseUrl,
+        directAccessExpiresSeconds: r.directAccessExpiresSeconds,
+        host: r.host,
+        port: r.port,
+        username: r.username,
+        serverId: usesFileShare ? (server?.teamId === r.teamId ? server?.id ?? null : null) : r.serverId,
+        healthStatus: usesFileShare ? "UNKNOWN" as const : r.healthStatus,
+        teamId: r.teamId ?? null,
+        createdAt: dateToISO(r.createdAt),
+        hostKeySha256: r.hostKeySha256,
+        // A WebDAV node is unusable without it; it holds credentials, so only a
+        // full export carries it (as server passwords).
+        webdavConfigEncrypted: exportSecret(mode, r.webdavConfigEncrypted, null),
+      };
+    }),
   );
 }
 
@@ -448,27 +434,11 @@ export async function exportUserStorageAccess(
   memberUserIds: string[],
   db: ExportDb = prisma,
 ) {
-  if (scope === "team") {
-    if (storageNodeIds.length === 0 || memberUserIds.length === 0) return [];
-    const rows = await readAllPages(async (page) => db.userStorageAccess.findMany({
-      where: { storageNodeId: { in: storageNodeIds }, userId: { in: memberUserIds } },
-      orderBy: [{ storageNodeId: "asc" }, { id: "asc" }],
-      ...page,
-    }));
-    return rows.map((r) => ({
-      id: r.id,
-      userId: r.userId,
-      storageNodeId: r.storageNodeId,
-      pathPrefix: r.pathPrefix,
-      canRead: r.canRead,
-      canWrite: r.canWrite,
-      canDelete: r.canDelete,
-      quotaBytes: r.quotaBytes?.toString() ?? null,
-      maxFileBytes: r.maxFileBytes?.toString() ?? null,
-      createdAt: dateToISO(r.createdAt)!,
-    }));
-  }
+  if (scope === "team" && (!storageNodeIds.length || !memberUserIds.length)) return [];
   const rows = await readAllPages(async (page) => db.userStorageAccess.findMany({
+    ...(scope === "team" ? {
+      where: { storageNodeId: { in: storageNodeIds }, userId: { in: memberUserIds } },
+    } : {}),
     orderBy: [{ storageNodeId: "asc" }, { id: "asc" }],
     ...page,
   }));
@@ -482,7 +452,7 @@ export async function exportUserStorageAccess(
     canDelete: r.canDelete,
     quotaBytes: r.quotaBytes?.toString() ?? null,
     maxFileBytes: r.maxFileBytes?.toString() ?? null,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
@@ -504,7 +474,7 @@ export async function exportCommandTemplates(scope: ExportScope, teamId: string 
     isBuiltin: r.isBuiltin,
     createdById: r.createdById,
     teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
@@ -514,21 +484,11 @@ export async function exportQuickServices(
   teamId: string | null,
   db: ExportDb = prisma,
 ) {
-  if (scope === "team" && teamId) {
-    // Team scope: this customer's remote services only. Hub-host services
-    // (serverId null) are platform definitions and belong to the global
-    // package; server.teamId==null remotes stay out (cross-tenant leak).
-    return readAllPages(
-      async (page) => db.quickService.findMany({
-        where: { server: { teamId } },
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-        ...page,
-      }),
-      (page) => page.map((r) => mapQuickService(r, mode)),
-    );
-  }
+  // Hub-host services belong to the global package. Team scope includes only
+  // remote services whose server belongs to this customer.
   return readAllPages(
     async (page) => db.quickService.findMany({
+      ...(scope === "team" && teamId ? { where: { server: { teamId } } } : {}),
       orderBy: [{ name: "asc" }, { id: "asc" }],
       ...page,
     }),
@@ -573,10 +533,10 @@ function mapQuickService(
     extraPortsJson: r.extraPortsJson,
     command: r.command,
     // Standard exports must not leak service secrets (API tokens, root passwords, etc.).
-    envJson: mode === "full" ? r.envJson : "{}",
-    volumesJson: mode === "full" ? r.volumesJson : "[]",
+    envJson: exportSecret(mode, r.envJson, "{}"),
+    volumesJson: exportSecret(mode, r.volumesJson, "[]"),
     status: r.status,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
     instanceKey: r.instanceKey ?? "hub-host",
     serverId: r.serverId ?? null,
   };
@@ -608,7 +568,7 @@ export async function exportPlaybooks(
       enabled: r.enabled,
       createdById: r.createdById,
       teamId: r.teamId ?? null,
-      createdAt: dateToISO(r.createdAt)!,
+      createdAt: dateToISO(r.createdAt),
     })),
   );
 }
@@ -637,14 +597,14 @@ export async function exportAlertRules(
       notifyChannels: r.notifyChannels,
       playbookIds: r.playbookIds,
       // A webhook address usually carries its token: like passwords and keys, only the full export holds it.
-      webhookUrl: mode === "full" ? r.webhookUrl : null,
+      webhookUrl: exportSecret(mode, r.webhookUrl, null),
       cooldownMinutes: r.cooldownMinutes,
       silenceWindows: r.silenceWindows,
       escalationMinutes: r.escalationMinutes,
       onCallUserIds: r.onCallUserIds,
       enabled: r.enabled,
       teamId: r.teamId ?? null,
-      createdAt: dateToISO(r.createdAt)!,
+      createdAt: dateToISO(r.createdAt),
     })),
   );
 }
@@ -686,8 +646,7 @@ export async function exportSettings(mode: ExportMode, scope: ExportScope, db: E
       .filter((r) => !isInternalSettingKey(r.key))
       .map((r) => ({
         key: r.key,
-        value:
-          mode === "full" ? r.value : isSensitiveSettingKey(r.key) ? "" : r.value,
+        value: isSensitiveSettingKey(r.key) ? exportSecret(mode, r.value, "") : r.value,
       })),
   );
 }
@@ -716,7 +675,7 @@ export async function exportAiProviders(mode: ExportMode, scope: ExportScope, db
     id: r.id,
     name: r.name,
     type: r.type,
-    apiKey: mode === "full" ? r.apiKey : null,
+    apiKey: exportSecret(mode, r.apiKey, null),
     baseUrl: r.baseUrl,
     defaultModel: r.defaultModel,
     availableModels: r.availableModels,
@@ -724,7 +683,7 @@ export async function exportAiProviders(mode: ExportMode, scope: ExportScope, db
     enabled: r.enabled,
     settings: r.settings,
     createdBy: r.createdBy,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
@@ -744,7 +703,7 @@ export async function exportAnnouncements(scope: ExportScope, db: ExportDb = pri
     startsAt: dateToISO(r.startsAt),
     expiresAt: dateToISO(r.expiresAt),
     createdBy: r.createdBy,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
@@ -769,7 +728,7 @@ export async function exportApprovalPolicyOverrides(scope: ExportScope, db: Expo
     version: r.version,
     createdById: r.createdById,
     updatedById: r.updatedById,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   }));
 }
 
@@ -788,20 +747,10 @@ export async function exportSnippets(
   teamId: string | null,
   db: ExportDb = prisma,
 ) {
-  if (scope === "team") {
-    if (!teamId) return [];
-    const rows = await readAllPages(async (page) => db.snippet.findMany({
-      // Owned by the customer they were written in, whoever wrote them and
-      // wherever that person is now: a member transferred from another
-      // customer brings no private snippet of that customer into this export.
-      // Legacy and platform rows have no provable customer and stay out.
-      where: { id: { startsWith: teamSnippetIdPrefix(teamId) } },
-      orderBy: [{ title: "asc" }, { id: "asc" }],
-      ...page,
-    }));
-    return rows.map(mapSnippet);
-  }
+  if (scope === "team" && !teamId) return [];
   const rows = await readAllPages(async (page) => db.snippet.findMany({
+    // The stamped customer stays authoritative even after the author transfers.
+    ...(scope === "team" && teamId ? { where: { id: { startsWith: teamSnippetIdPrefix(teamId) } } } : {}),
     orderBy: [{ title: "asc" }, { id: "asc" }],
     ...page,
   }));
@@ -830,6 +779,6 @@ function mapSnippet(r: {
     tags: r.tags,
     isPrivate: r.isPrivate,
     createdBy: r.createdBy,
-    createdAt: dateToISO(r.createdAt)!,
+    createdAt: dateToISO(r.createdAt),
   };
 }

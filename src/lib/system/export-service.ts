@@ -56,6 +56,7 @@ import {
   withExportByteBudget,
 } from "./export-collectors";
 import { CONFIG_MAX_FILE_BYTES } from "./config-format";
+import { dateToISO } from "./export-serialization";
 import type { ExportMode, ExportScope } from "./export-types";
 
 export { ExportTooLargeError };
@@ -178,7 +179,7 @@ async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string,
 
   return {
     schemaVersion: EXPORT_SCHEMA_VERSION,
-    exportedAt: new Date().toISOString(),
+    exportedAt: dateToISO(new Date()),
     sourceDomain,
     exportMode: mode,
     exportScope: scope,

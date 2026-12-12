@@ -38,7 +38,9 @@ import {
 import { downloadFile } from "@/lib/ssh/sftp-service";
 import { createLogger } from "@/lib/logging";
 import { config } from "@/lib/config/env";
-import { pendingOffsiteAfter, sendOffsiteFailureAlert, type PendingOffsiteKey } from "./offsite-uploader";
+import { sendOffsiteFailureAlert } from "./offsite-uploader";
+import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
+import { hasBackupContent, isPortableArtifactPath } from "./artifact";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 const vpsBackupLogger = createLogger("vps-backup");
@@ -52,17 +54,7 @@ export { VPS_BACKUP_CREATE_JOB_TYPE } from "./service-types";
  */
 export function assertPortableVpsBackupPath(localPath: string): string {
   const value = localPath.trim();
-  if (
-    !value ||
-    value.startsWith("/") ||
-    value.includes("\0") ||
-    value.includes("\\") ||
-    value.includes("//")
-  ) {
-    throw new Error("VPS backup path must be a portable relative path");
-  }
-  const parts = value.split("/");
-  if (parts.some((part) => !part || part === "." || part === "..")) {
+  if (!isPortableArtifactPath(value)) {
     throw new Error("VPS backup path must be a portable relative path");
   }
   // Expected layout written by this service.
@@ -136,16 +128,11 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       offsiteSize: true,
     },
   });
-  if (!record || record.status !== "COMPLETED" || !record.localPath) {
+  if (!record?.localPath) {
     return { ok: true, skipped: true, reason: "backup_not_completed" };
   }
-  if (record.offsiteKey) {
-    return { ok: true, skipped: true, reason: "already_uploaded" };
-  }
-
-  if (record.offsiteSize != null) {
-    return { ok: true, skipped: true, reason: "offsite_expired" };
-  }
+  const reason = offsiteSkipReason(record);
+  if (reason) return { ok: true, skipped: true, reason };
 
   let alertRecipient: string | null = null;
   try {
@@ -231,47 +218,11 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
 export async function retryPendingVpsOffsiteUploads(
   input: { limit?: number; signal?: AbortSignal } = {},
 ) {
-  const maxRecords = input.limit === undefined
-    ? Number.POSITIVE_INFINITY
-    : Math.max(1, Math.min(input.limit, 5000));
-  let uploaded = 0;
-  let failed = 0;
-  let skipped = 0;
-  let observed = 0;
-  const errors: string[] = [];
-  let after: PendingOffsiteKey | null = null;
-  while (observed < maxRecords) {
-    input.signal?.throwIfAborted();
-    const take = Math.min(100, maxRecords - observed);
-    // Keyset pagination: an uploaded record leaves this filter (see pendingOffsiteAfter).
-    const records: PendingOffsiteKey[] = await prisma.vpsBackupRecord.findMany({
-      where: {
-        status: "COMPLETED",
-        offsiteKey: null,
-        offsiteSize: null,
-        localPath: { not: null },
-        ...pendingOffsiteAfter(after),
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take,
-      select: { id: true, createdAt: true },
-    });
-    if (records.length === 0) break;
-    for (const record of records) {
-      input.signal?.throwIfAborted();
-      const result = await uploadVpsBackupToOffsite(record.id, { alert: false, signal: input.signal });
-      if (result.ok && !result.skipped) uploaded += 1;
-      else if (result.ok) skipped += 1;
-      else {
-        failed += 1;
-        if (errors.length < 5 && "error" in result) errors.push(`${record.id}: ${result.error}`);
-      }
-    }
-    observed += records.length;
-    if (records.length < take) break;
-    after = records.at(-1)!;
-  }
-  return { observed, uploaded, failed, skipped, errors };
+  return catchUpOffsiteUploads(
+    input,
+    page => prisma.vpsBackupRecord.findMany({ ...page, where: { ...page.where, localPath: { not: null } } }),
+    id => uploadVpsBackupToOffsite(id, { alert: false, signal: input.signal }),
+  );
 }
 
 /** Result of a successful backup run */
@@ -484,7 +435,7 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
 
     // Guard against empty archives from soft remote failures (missing paths,
     // tar no-op, etc.). A 0-byte (or tiny empty gzip) COMPLETED is worse than FAIL.
-    if (sizeBytes < 32) {
+    if (!hasBackupContent(sizeBytes)) {
       return failRecord(
         record.id,
         `Remote backup archive is empty or too small (${sizeBytes} bytes); source path may be missing`,

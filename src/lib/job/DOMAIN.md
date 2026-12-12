@@ -32,7 +32,8 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 
 ## Runner contract
 
-- Use `defineJob` for a queue consumer. A poll can prepare work in `beforePoll` and run maintenance in `onIdle` when the first claim finds nothing. The work callback receives the row, a captured `{ id, workerId, attempts }` claim, the poll reason, a lease abort signal and `reportProgress`. Pass the signal to long-running operations and the claim to fenced domain writes.
+- Use `defineJob` for a queue consumer. By default it claims `type`. Supply a nonempty `types` list to have one ordered claim cover related job types, sharing capacity and priority across them. History pruning follows the completed row's type. The work callback receives the row, a captured `{ id, workerId, attempts }` claim, the poll reason, a lease abort signal and `reportProgress`. Pass the signal to long-running operations and the claim to fenced domain writes.
+- A poll can prepare work once in `beforePoll`. If the first claim finds nothing, `retryOnIdle` can use that poll's preparation result to request one more claim. Intake and the deadline are checked again after the wait. `onIdle` receives the reason and preparation result only when the poll claimed nothing.
 - For retryable scheduled ticks, `enqueueTickIfIdle` holds the enqueue lock through insertion and releases it before claiming. Both pending retries and running attempts block duplicate admission. Use `hasActiveJob(type, tx)` inside transaction-scoped locks.
 - Return `{ result, afterComplete? }` for success, `{ terminalError }` for a permanent business failure or `{ retryError, afterFailure? }` for a retryable failure. Thrown work errors also use `failJob` with the original attempt budget. Only confirmed transitions permit cleanup. An ambiguous settlement error propagates without a second write. A `deferUntil` outcome returns a prematurely queued job to pending with a fresh attempt budget under its live claim.
 - `withLock` holds a domain lock through dispatch and successful settlement. For an existing claim handed to a caller that owns recovery, `executeClaimedJob` renews and completes it, propagating interruptions to that caller.
@@ -45,7 +46,7 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 
 ## Tests
 
-- `__tests__/service.test.ts`, `terminal-result-and-lease-fencing.test.ts`, `heartbeat-runner.test.ts`, `lease.test.ts` and `events.test.ts` cover state, claim identity, renewal and history.
+- `__tests__/service.test.ts`, `runner.test.ts`, `terminal-result-and-lease-fencing.test.ts`, `heartbeat-runner.test.ts`, `lease.test.ts` and `events.test.ts` cover state, claim identity, renewal and history.
 - `__tests__/service-concurrency.integration.test.ts`, `claim-event-lock.integration.test.ts` and `maintenance-eligibility.integration.test.ts` exercise PostgreSQL races. `../composition/__tests__/maintenance-worker.test.ts` covers orphan policy; `../__tests__/external-persisted-contracts.test.ts` freezes its type names.
 - `../composition/__tests__/job-recovery.integration.test.ts` verifies rollback and post-commit effects. The VPS worker tests cover dispatch, fencing and retention. `../composition/__tests__/worker-startup.test.ts` exercises shutdown during startup and active work.
 
