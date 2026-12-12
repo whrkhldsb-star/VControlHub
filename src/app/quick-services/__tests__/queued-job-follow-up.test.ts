@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   dockerStatus: vi.fn(),
 }));
 vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post, patch: mocks.patch } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 
 import { renderHookWithI18n, renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 

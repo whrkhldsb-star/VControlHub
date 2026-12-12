@@ -8,9 +8,8 @@ import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { expectBottomSheet, expectTouchTarget } from "@/test/ui-assertions";
 
-// wrap I18nProvider so `useI18n()` t() returns localized Chinese strings
 const render = (ui: ReactElement) => renderWithI18n(ui, { locale: "zh" });
-
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => null }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const catalogResponse = {

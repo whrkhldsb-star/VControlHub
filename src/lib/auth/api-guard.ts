@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Permission } from "@/lib/auth/rbac";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
-import { requireApiSession, isSessionPayload } from "@/lib/auth/api-session";
+import { getApiSession, requireApiSession, isSessionPayload } from "@/lib/auth/api-session";
+import { CSRF_FAILURE_MESSAGE, requestPassesCsrfCheck } from "@/lib/auth/csrf-request";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import {
   authenticateBearerForPermissions,
@@ -71,6 +72,8 @@ export type ApiRouteOptions<TBody = unknown, TQuery = unknown> = {
    * Use for self-scoped surfaces: preferences, 2FA, notifications, team switch.
    */
   requireAuth?: boolean;
+  /** The browser password-change route must also accept forced-reset sessions. */
+  allowMustChangePassword?: boolean;
   /** Compare an optional draft expectation with the authenticated scope; never select a team from it. */
   enforceExpectedTeam?: boolean;
   /** Only the two password-proved, final-code recovery writes can precede a forced password change. */
@@ -241,11 +244,16 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
         const rejected = apiError({ code: "FORBIDDEN", message: t("api.auth.browserSessionRequired"), status: 403 });
         return attachRequestId(rejected, requestId, dur);
       }
-      const apiSession = options.allowFinalCodeRecovery ? await requireApiSession({ allowFinalCodeRecovery: true }) : await requireApiSession();
+      const apiSession = options.allowMustChangePassword
+        ? await getApiSession() ?? apiError(401, apiCopy("apiCopy.not.authenticated.or.session.expired.b1714d99"), "AUTH_REQUIRED")
+        : await requireApiSession(options.allowFinalCodeRecovery ? { allowFinalCodeRecovery: true } : undefined);
       if (apiSession instanceof Response) {
         const dur = performance.now() - startTime;
         apiLogger.info("request auth rejected", { method, path, status: apiSession.status, durationMs: Math.round(dur), requestId });
         return attachRequestId(apiSession, requestId, dur);
+      }
+      if (options.allowMustChangePassword && methodMayHaveBody(method) && !requestPassesCsrfCheck(request)) {
+        return attachRequestId(apiError(403, CSRF_FAILURE_MESSAGE, "FORBIDDEN"), requestId, performance.now() - startTime);
       }
       session = apiSession;
     }

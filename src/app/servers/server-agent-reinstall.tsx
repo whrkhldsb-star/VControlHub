@@ -2,7 +2,7 @@
 
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { AGENT_VERSION, isAgentOutdated } from "@/lib/server/agent-version";
+import { AGENT_VERSION, isAgentOutdated, isScriptAgentVersion } from "@/lib/server/agent-version";
 import { useServerForm } from "./use-server-form";
 
 /**
@@ -12,6 +12,7 @@ import { useServerForm } from "./use-server-form";
 export function ServerAgentReinstall({ serverId, version }: { serverId: string; version: string | null }) {
 	const { t } = useI18n();
 	const [state, formAction] = useServerForm("reinstall");
+	if (version && !isScriptAgentVersion(version)) return null;
 	const outdated = isAgentOutdated(version);
 
 	return (

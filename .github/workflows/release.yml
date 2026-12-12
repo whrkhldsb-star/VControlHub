@@ -36,6 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -104,7 +105,7 @@ jobs:
       - name: Set up Go for the native file Agent
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: stable
+          go-version-file: agent-files/go.mod
           cache: false
 
       - name: Build native Go Agents (vch-files & vch-agent)
@@ -119,7 +120,7 @@ jobs:
               ext=""
               if [ "$os" = windows ]; then ext=".exe"; fi
               CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "../dist/vch-files-$os-$arch$ext" .
-              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "../dist/vch-agent-$os-$arch$ext" ./cmd/vch-agent
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" -o "../dist/vch-agent-$os-$arch$ext" ./cmd/vch-agent
             done
           done
           (cd ../dist && sha256sum vch-files-* > agent-files.sha256 && sha256sum vch-agent-* > vch-agent.sha256)
@@ -137,4 +138,5 @@ jobs:
           dist/vch-agent-* dist/vch-agent.sha256
           --verify-tag
           --title "VControlHub $GITHUB_REF_NAME"
+          --notes 'The vch-agent-* binaries are published as an unsigned preview alongside vch-files-* until offline Ed25519 signing is configured.'
           --generate-notes

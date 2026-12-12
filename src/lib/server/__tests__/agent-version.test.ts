@@ -38,6 +38,11 @@ describe("Agent versions", () => {
 		}).toEqual(RECORDED);
 	});
 
+	it.each(["2.0.0-dev", "2.0.0", "3.1.0", "0.1.0", "vch-agent/2.0.0", "1.5.10"])("never offers a script downgrade to %s", version => {
+		expect(isAgentOutdated(version)).toBe(false);
+		expect(isAgentOutdated(version, "windows")).toBe(false);
+	});
+
 	it("a Linux release does not ask Windows nodes to install again", () => {
 		expect(currentAgentVersion("linux")).toBe(AGENT_VERSION);
 		expect(currentAgentVersion("windows")).toBe(WINDOWS_AGENT_VERSION);

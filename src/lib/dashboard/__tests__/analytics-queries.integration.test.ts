@@ -64,6 +64,8 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	});
 
 	afterAll(async () => {
+		await prisma.commandTemplate.deleteMany({ where: { teamId: team } });
+		await prisma.deploymentSnapshot.deleteMany({ where: { templateName: prefix } });
 		await prisma.job.deleteMany({ where: { teamId: { in: [team, otherTeam] } } });
 		await prisma.alertRule.deleteMany({ where: { teamId: { in: [team, otherTeam] } } });
 		await prisma.storageNode.deleteMany({ where: { teamId: { in: [team, otherTeam] } } });
@@ -91,6 +93,30 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 			count: 53, latest: { title: "long-running job", source: "job", taskType: job.type, updatedAt: now },
 		});
 		expect((await failedTaskSummary({ ...session, roles: ["admin"] }, now)).count).toBe(54);
+	});
+
+	it("folds failed deployment commands only for deployment readers and keeps rollbacks visible", async () => {
+		const now = new Date("2033-03-03T10:00:00Z");
+		const command = { teamId: team, requesterId: owner, initiatedByType: "USER" as const, status: "FAILED" as const, title: prefix, command: "true" };
+		const deploy = await prisma.commandRequest.create({ data: { ...command, updatedAt: now } });
+		const template = await prisma.commandTemplate.create({ data: { name: prefix, command: "true", teamId: team } });
+		const run = await prisma.deploymentRun.create({ data: {
+			templateId: template.id, teamId: team, commandRequestId: deploy.id, createdBy: owner, variables: {}, renderedCommand: "true", serverIds: [],
+		} });
+		const both = { ...session, permissions: ["command:read" as const, "deploy:read" as const] };
+		expect(await failedTaskSummary(both, now)).toMatchObject({ count: 1, latest: { id: run.id, source: "deployment" } });
+		expect(await failedTaskSummary({ ...session, permissions: ["command:read"] }, now))
+			.toMatchObject({ count: 1, latest: { id: deploy.id, source: "command" } });
+
+		const later = new Date(+now + 1000);
+		const rollback = await prisma.commandRequest.create({ data: { ...command, updatedAt: later } });
+		const snapshot = await prisma.deploymentSnapshot.create({ data: {
+			templateId: template.id, templateName: prefix, deployCommand: "true", variables: {}, serverIds: [],
+		} });
+		await prisma.deploymentRollbackRun.create({ data: {
+			sourceRunId: run.id, snapshotId: snapshot.id, commandRequestId: rollback.id, rollbackCommand: "true", serverIds: [],
+		} });
+		expect(await failedTaskSummary(both, later)).toMatchObject({ count: 2, latest: { id: rollback.id, source: "command" } });
 	});
 
 	it("counts over 500 open incidents while excluding inaccessible servers, other customers and resolved rows", async () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { operationTaskHref } from "@/lib/ui/deep-links";
+import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { abortableDelay } from "@/components/storage/rate-limit-retry";
 import { useToast } from "@/components/toast-provider";
@@ -10,7 +11,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { ApiError } from "@/lib/http/api-client-error";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import type { QuickServiceJobState } from "@/lib/quick-service/job-status-query";
-import type { JobStateDenial } from "./job-states";
+import { jobStateDenial, type JobStateDenial } from "./job-states";
 
 import type {
   AddSourceInput, ConfigPreview, QuickServiceActionResult, QuickServiceMessage,
@@ -62,6 +63,7 @@ export function useQuickServiceActions({
   fetchJobStates,
 }: UseQuickServiceActionsInput): UseQuickServiceActionsResult {
   const { t } = useI18n();
+  const router = useRouter();
   const { addToast } = useToast();
   const [actionSlug, setActionSlug] = useState<string | null>(null);
   const [syncing, setSyncing] = useState<string | null>(null);
@@ -106,6 +108,10 @@ export function useQuickServiceActions({
       trackedRef.current.clear();
       syncTracked();
       showMessage({ type: "err", text: t("qsActions.jobAccessChanged") });
+      if (states.status === 409) {
+        router.refresh();
+        void fetchCatalog();
+      }
       return;
     }
     const byId = states && new Map(states.map(state => [state.id, state]));
@@ -155,10 +161,7 @@ export function useQuickServiceActions({
     maxBackoffSeconds: 48,
     onSuccess: ({ jobs, cutoff, states }) => settleJobs(jobs, cutoff, states),
     onError: error => {
-      const denial: JobStateDenial | null = error instanceof ApiError && (error.status === 401 || error.status === 403)
-        ? { accessDenied: true, status: error.status }
-        : null;
-      settleJobs([...trackedRef.current.values()], Date.now() - trackLimit, denial);
+      settleJobs([...trackedRef.current.values()], Date.now() - trackLimit, jobStateDenial(error));
     },
   });
 

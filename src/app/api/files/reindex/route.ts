@@ -4,7 +4,7 @@ import { apiError } from "@/lib/http/api-error";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { createLogger } from "@/lib/logging";
 import { normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
 import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
 import { indexStorageNodes, indexStorageTree, type RecursiveIndexLimits } from "@/lib/storage/recursive-index";
@@ -18,6 +18,7 @@ import { listStorageNodes } from "@/lib/storage/service-nodes";
 
 /** A folder re-index asked for from the page: shorter than the media scan's, so the button answers. */
 const REINDEX_LIMITS: RecursiveIndexLimits = { maxDirectories: 1_000, maxDepth: 16, maxDurationMs: 45_000 };
+const logger = createLogger("storage-reindex");
 
 const scope = z.object({ nodeId: z.string().trim().max(128).optional(), path: z.string().default("") });
 
@@ -58,10 +59,11 @@ export async function POST(request: Request) {
         partial: result.partial,
         reasons: result.reasons,
         errorCount: result.errorCount,
-        ...(result.errors[0] ? { firstError: result.errors[0] } : {}),
+        ...(result.errorCount ? { firstError: apiCopy("apiCopy.failed.to.read.storage.node.c8b339ff") } : {}),
       });
     } catch (error) {
-      return apiError(500, getErrorMessage(error, apiCopy("apiCopy.operation.failed.4e1af7c7")), "INTERNAL_ERROR");
+      logger.error("Storage reindex failed", { nodeId, error: error instanceof Error ? error.message : String(error) });
+      return apiError(500, apiCopy("apiCopy.failed.to.read.storage.node.c8b339ff"), "INTERNAL_ERROR");
     } finally {
       await release();
     }

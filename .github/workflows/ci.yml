@@ -74,7 +74,7 @@ jobs:
       - name: Set up Go for the native file Agent
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: stable
+          go-version-file: agent-files/go.mod
           cache: false
       - name: Test native Go Agents (vch-files & vch-agent)
         working-directory: agent-files
@@ -258,9 +258,10 @@ jobs:
       - name: Set up Go for the native file Agent
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: stable
+          go-version-file: agent-files/go.mod
           cache: false
       - name: Test native Go Agents (vch-files & vch-agent)
+        shell: bash
         working-directory: agent-files
         run: |
           go mod verify

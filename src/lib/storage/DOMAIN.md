@@ -63,6 +63,7 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
     - The finalization lease and the storage mutation lock must both be valid. Each backend journals the write immediately before publication. A proven lock refusal before publication returns the session to `UPLOADING` with its binding and acknowledged chunks. After a possible publication, loss of ownership or failure of the index transaction requires review. Keep the checksum, target, and chunk references and return HTTP 409 `UPLOAD_OUTCOME_UNKNOWN`.
     - The browser automatically retries completion only for HTTP 409 `UPLOAD_FINALIZATION_BUSY`. “Upload again” first checks the saved session. A completed session succeeds, a live finalizer keeps its fingerprint, and an explicit retry of a failed recovery session opens a new session while the server retains the original evidence.
     - File-operation jobs are idempotent on `requestId`.
+    - A paired file Agent on a disabled server or archived customer can submit receipts during suspension. Its polls return HTTP 200 with an empty queue and callers cannot open the channel.
 12. **Sync deletes nothing it cannot prove is gone.** It prunes only after a complete listing. An empty root listing never prunes a non-empty index. Only live rows with no versions and no children are pruned, and each is re-checked against its `updatedAt`.
 
 ## How to change it

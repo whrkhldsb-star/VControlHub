@@ -102,7 +102,7 @@ describe("S3-P1-6 folders are indexed with their subfolders, within bounds, and 
     const result = await indexStorageTree({ node });
 
     expect(tree.synced).toEqual(["", "broken", "fine", "fine/deep"]);
-    expect(result).toMatchObject({ partial: true, reasons: ["errors"], errorCount: 1, errors: ["Reading broken failed"] });
+    expect(result).toMatchObject({ partial: true, reasons: ["errors"], errorCount: 1, errors: ["Failed to read storage node"] });
   });
 
   it("lists only what an access grant lets the session read", async () => {

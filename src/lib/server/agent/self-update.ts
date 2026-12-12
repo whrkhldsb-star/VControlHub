@@ -1,5 +1,5 @@
 import { config } from "@/lib/config/env";
-import { AGENT_VERSION } from "../agent-version";
+import { AGENT_VERSION, isAgentOutdated } from "../agent-version";
 import { buildAgentPython } from "./python";
 
 /** Stands in for the token in a self-update template; the Agent puts its own back. */
@@ -20,7 +20,7 @@ export function agentSelfUpdateFor(report: {
   requestHost?: string | null;
 }): { version: string; script: string } | null {
   if (!report.capabilities?.includes("self-update")) return null;
-  if (!report.version || report.version === AGENT_VERSION || report.updateFailed === AGENT_VERSION) return null;
+  if (!isAgentOutdated(report.version) || report.updateFailed === AGENT_VERSION) return null;
   const hubUrl = config.app.baseUrl;
   if (!hubUrl) return null;
   const parsed = new URL(hubUrl);

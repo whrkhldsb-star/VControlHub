@@ -34,6 +34,7 @@ export async function findLivePendingAgentJobId(
 
 type AgentJobClaim =
   | { status: "invalid_credential" }
+  | { status: "suspended" }
   | { status: "idle" }
   | { status: "claimed"; job: ServerAgentJob };
 
@@ -42,12 +43,14 @@ export function claimNextServerAgentJob(serverId: string, authenticatedHash: str
 export function claimNextServerAgentJob(serverId: string, authenticatedHash: string, options: { includeStatus: true }): Promise<AgentJobClaim>;
 export async function claimNextServerAgentJob(serverId: string, authenticatedHash: string, options?: { includeStatus: true }) {
   const result = await prisma.$transaction(async (tx): Promise<AgentJobClaim> => {
-    const identity = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM servers WHERE id = ${serverId} AND "managementMode" = 'AGENT'
-        AND enabled AND "agentTokenHash" = ${authenticatedHash}
-        AND NOT EXISTS (SELECT 1 FROM teams WHERE id = servers."teamId" AND "deletedAt" IS NOT NULL)
+    const [identity] = await tx.$queryRaw<{ suspended: boolean }[]>`
+      SELECT NOT enabled OR EXISTS (
+        SELECT 1 FROM teams WHERE id = servers."teamId" AND "deletedAt" IS NOT NULL
+      ) AS suspended
+      FROM servers WHERE id = ${serverId} AND "managementMode" = 'AGENT' AND "agentTokenHash" = ${authenticatedHash}
       FOR SHARE`;
-    if (!identity.length) return { status: "invalid_credential" };
+    if (!identity) return { status: "invalid_credential" };
+    if (identity.suspended) return { status: "suspended" };
     const now = new Date();
     await tx.serverAgentJob.updateMany({
       where: {

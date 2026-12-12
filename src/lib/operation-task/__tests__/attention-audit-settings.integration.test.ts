@@ -50,6 +50,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capped summ
 		expect(result.failureSummary.length).toBeGreaterThan(0);
 	});
 
+	it("includes platform jobs and excludes archived customers in the all-customer view", async () => {
+		const type = `${prefix}.scope`;
+		const archived = await prisma.team.create({ data: { name: type, slug: prefix + "-archived", deletedAt: new Date() } });
+		try {
+			await prisma.job.createMany({ data: [null, prefix, archived.id].map(teamId => ({
+				type, teamId, title: teamId ?? "platform", payload: {}, status: "FAILED" as const, createdBy: prefix,
+			})) });
+			const result = await listOperationTaskResult({ taskType: type }, platform);
+			expect(result.tasks.map(task => task.title).sort()).toEqual([prefix, "platform"].sort());
+		} finally {
+			await prisma.job.deleteMany({ where: { type } });
+			await prisma.team.delete({ where: { id: archived.id } });
+		}
+	});
+
 	it("counts a rare high-risk action outside the top 20 actions", async () => {
 		const actor = prefix;
 		const rows = Array.from({ length: 20 }, (_, i) => [0, 1].map(() => ({ actorId: actor, actorType: "USER" as const, action: `${prefix}.common${i}`, detail: {}, teamId: prefix }))).flat();

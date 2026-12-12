@@ -60,12 +60,13 @@ describe("POST /api/files/reindex", () => {
     expect(m.indexTree).not.toHaveBeenCalled();
   });
 
-  it("passes a partial run on, with the first reason", async () => {
-    m.indexTree.mockResolvedValueOnce({ ...complete, partial: true, reasons: ["directoryLimit", "errors"], errorCount: 2, errors: ["Reading a failed", "Reading b failed"] });
+  it("reports partial results without exposing backing paths or hostnames", async () => {
+    m.indexTree.mockResolvedValueOnce({ ...complete, partial: true, reasons: ["directoryLimit", "errors"], errorCount: 2, errors: ["open /srv/private on db.internal", "Reading b failed"] });
 
     const result = await reindex({ nodeId: "node_1" });
 
-    expect(result).toMatchObject({ ok: true, partial: true, reasons: ["directoryLimit", "errors"], errorCount: 2, firstError: "Reading a failed" });
+    expect(result).toMatchObject({ ok: true, partial: true, reasons: ["directoryLimit", "errors"], errorCount: 2, firstError: expect.any(String) });
+    expect(JSON.stringify(result)).not.toMatch(/srv|private|db\.internal/);
   });
 
   it("refuses a node the session cannot see, and a folder outside its grants, without listing anything", async () => {
@@ -91,9 +92,11 @@ describe("POST /api/files/reindex", () => {
   });
 
   it("releases the lock and reports a failure instead of throwing", async () => {
-    m.indexTree.mockRejectedValueOnce(new Error("storage unreachable"));
+    m.indexTree.mockRejectedValueOnce(new Error("open /srv/private on db.internal"));
 
-    expect(await reindex({ nodeId: "node_1" }, 500)).toMatchObject({ error: "storage unreachable" });
+    const result = await reindex({ nodeId: "node_1" }, 500);
+    expect(result).toMatchObject({ code: "INTERNAL_ERROR", error: expect.any(String) });
+    expect(JSON.stringify(result)).not.toMatch(/srv|private|db\.internal/);
     expect(m.release).toHaveBeenCalledTimes(1);
   });
 });

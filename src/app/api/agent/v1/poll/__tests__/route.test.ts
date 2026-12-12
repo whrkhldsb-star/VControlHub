@@ -160,6 +160,17 @@ describe("POST /api/agent/v1/poll", () => {
     expect(mocks.agentSelfUpdateFor).not.toHaveBeenCalled();
   });
 
+  it("drains results but withholds work and updates while the server or customer is suspended", async () => {
+    mocks.claimNextServerAgentJob.mockResolvedValue({ status: "suspended" });
+    const response = await POST(poll({
+      version: "1.5.0", capabilities: ["self-update"], result: { jobId: "job-4", exitCode: 0 },
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pollAfterMs: 30_000, job: null });
+    expect(mocks.completeServerAgentJob).toHaveBeenCalledOnce();
+    expect(mocks.agentSelfUpdateFor).not.toHaveBeenCalled();
+  });
+
   it("returns the next job with an immediate re-poll hint", async () => {
     mocks.claimNextServerAgentJob.mockResolvedValue({
       status: "claimed",

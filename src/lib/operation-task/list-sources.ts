@@ -1,5 +1,5 @@
 import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobStatus, type Job } from "@prisma/client";
-import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
 import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
@@ -64,7 +64,7 @@ export function normalizeTaskTypeFilter(taskType: string | undefined) {
 }
 
 export async function readOperationTaskSources(options: OperationTaskListOptions, session: TeamSession, limit: number) {
-  const teamScope = teamWhere(session);
+  const teamScope = activeCustomerTeamWhere(session);
   const canReadTeamTasks = sessionHasPermission(session, "team:manage");
   const scopedWhere = (ownerField: string): Record<string, unknown> => {
     if (canReadTeamTasks) return teamScope;

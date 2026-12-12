@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { WINDOWS_AGENT_VERSION, isAgentOutdated } from "@/lib/server/agent-version";
+import { WINDOWS_AGENT_VERSION, isAgentOutdated, isScriptAgentVersion } from "@/lib/server/agent-version";
 import { useServerForm } from "./use-server-form";
 
 import { ActionButton } from "@/components/action-button";
@@ -108,7 +108,7 @@ export function WindowsAgentInstallPanel({
           </ActionButton>
           {copyState === "failed" ? <p role="alert" className="text-xs text-[var(--danger)]">{t("serversPage.windows.copyFailed")}</p> : null}
         </div>
-      ) : canManageServers ? (
+      ) : canManageServers && (!agentVersion || isScriptAgentVersion(agentVersion)) ? (
         <form
           ref={formRef}
           action={formAction}

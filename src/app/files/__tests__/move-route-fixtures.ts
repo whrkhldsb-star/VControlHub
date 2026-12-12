@@ -14,6 +14,8 @@ const { moveBackingObjectMock, fileEntryMock, shareLinkMock } = vi.hoisted(() =>
   },
 }));
 
+const auditUserAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/audit/service", () => ({ auditUserAction }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: vi.fn().mockResolvedValue({ session: {
     userId: "user-1",
@@ -75,6 +77,7 @@ const baseEntry = {
   storageNodeId: "node-1",
   storageNode: {
     id: "node-1",
+    teamId: "team-1",
     driver: "SFTP" as const,
     basePath: "/srv/storage",
     host: null,
@@ -122,6 +125,7 @@ beforeEach(() => {
 });
 
 export {
+  auditUserAction,
   moveBackingObjectMock,
   fileEntryMock,
   shareLinkMock,

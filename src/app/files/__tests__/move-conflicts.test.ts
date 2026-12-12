@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import {
+  auditUserAction,
   moveBackingObjectMock,
   fileEntryMock,
   copyFileEntryMock,
@@ -41,6 +42,7 @@ describe("PATCH /api/files/[id] move", () => {
       mockOccupied("team-b/a.txt");
       const result = await moveFile(moveForm("skip"));
       expect(result).toMatchObject({ skipped: true });
+      expect(auditUserAction).not.toHaveBeenCalled();
       expect(result.error).toBeUndefined();
       expect(moveBackingObjectMock).not.toHaveBeenCalled();
       expect(prisma.fileEntry.update).not.toHaveBeenCalled();
@@ -53,6 +55,9 @@ describe("PATCH /api/files/[id] move", () => {
       expect(result.error).toBeUndefined();
       expect(moveBackingObjectMock).toHaveBeenCalledWith(expect.objectContaining({ oldRelativePath: "team-a/a.txt", newRelativePath: "team-b/a (2).txt" }));
       expect(lockStorageMove).toHaveBeenCalledWith("node-1", "team-a/a.txt", "team-b/a (2).txt", expect.anything());
+      expect(auditUserAction).toHaveBeenCalledExactlyOnceWith("user-1", "storage.file_move", {
+        entryId: "file-1", storageNodeId: "node-1", oldPath: "team-a/a.txt", newPath: "team-b/a (2).txt",
+      }, undefined, "team-1");
       expect(prisma.fileEntry.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ relativePath: "team-b/a (2).txt", name: "a (2).txt" }) }));
     });
 
@@ -65,6 +70,10 @@ describe("PATCH /api/files/[id] move", () => {
 
     it("replaces by copying over the item and recycling the original", async () => {
       mockOccupied("team-b/a.txt");
+      const { requireApiPermission } = await import("@/lib/auth/require-api-permission");
+      vi.mocked(requireApiPermission).mockResolvedValueOnce({ session: {
+        userId: "admin", username: "admin", roles: ["admin"], currentTeamId: null, mustChangePassword: false,
+      } });
       copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1 });
       executeDeleteFileMock.mockResolvedValue({ success: "ok" });
       const result = await moveFile(moveForm("overwrite"));
@@ -74,6 +83,9 @@ describe("PATCH /api/files/[id] move", () => {
       expect((executeDeleteFileMock.mock.calls[0]![1] as FormData).get("fileEntryId")).toBe("file-1");
       expect(result.error).toBeUndefined();
       expect(result.success).toContain("/team-b/a.txt");
+      expect(auditUserAction).toHaveBeenCalledExactlyOnceWith("admin", "storage.file_move", {
+        entryId: "file-1", storageNodeId: "node-1", oldPath: "team-a/a.txt", newPath: "team-b/a.txt", overwrite: true,
+      }, undefined, "team-1");
     });
 
     it("says so when the destination was replaced but the original could not be recycled", async () => {
@@ -82,6 +94,7 @@ describe("PATCH /api/files/[id] move", () => {
       executeDeleteFileMock.mockResolvedValue({ error: "没有删除权限" });
       const result = await moveFile(moveForm("overwrite"));
       expect(result.details.needsReconcile).toBe(true);
+      expect(auditUserAction).not.toHaveBeenCalled();
       expect(result.error).toContain("没有删除权限");
     });
 

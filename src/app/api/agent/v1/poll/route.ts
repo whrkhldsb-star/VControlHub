@@ -90,6 +90,7 @@ export async function POST(request: Request) {
   if (parsed.data.stopping) return NextResponse.json({ pollAfterMs: 5_000, job: null });
   const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash, { includeStatus: true });
   if (claim.status === "invalid_credential") return unauthorizedAgent();
+  if (claim.status === "suspended") return NextResponse.json({ pollAfterMs: 30_000, job: null });
   if (claim.status === "claimed") {
     const { job } = claim;
     return NextResponse.json({ pollAfterMs: 0, job: { id: job.id, command: job.command, timeoutMs: job.timeoutMs } });

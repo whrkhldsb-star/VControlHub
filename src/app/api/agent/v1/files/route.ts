@@ -48,7 +48,6 @@ export async function POST(request: Request) {
     return new Response(null, { status: 400 });
   }
   const reply = await pollFileAgent(hash, body.rootIdentity, body.writable, body.receipt, body.deliveryVersion);
-  return reply
-    ? NextResponse.json(reply, { headers: { "Cache-Control": "no-store" } })
-    : new Response(null, { status: 401 });
+  if (reply === null) return new Response(null, { status: 401 });
+  return NextResponse.json(reply, { headers: { "Cache-Control": "no-store" } });
 }

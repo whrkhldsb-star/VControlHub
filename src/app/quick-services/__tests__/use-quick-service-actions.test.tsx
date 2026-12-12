@@ -3,6 +3,7 @@ import { renderHookWithI18n as renderHook } from "@/lib/i18n/__tests__/test-help
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useQuickServiceActions } from "../use-quick-service-actions";
+import { readJobStates } from "../job-states";
 import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 
@@ -10,6 +11,8 @@ vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(), patch: vi.fn(), 
 
 // Results are toasts: they show where the click was, however far down the page that is.
 const addToast = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/components/toast-provider", () => ({
   useToast: () => ({ addToast }),
   ToastProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -33,6 +36,7 @@ describe("useQuickServiceActions", () => {
     vi.mocked(api.patch).mockReset();
     vi.mocked(api.delete).mockReset();
     addToast.mockReset();
+    refresh.mockReset();
     fetchCatalog.mockReset();
     fetchSources.mockReset();
     fetchCatalog.mockResolvedValue(undefined);
@@ -112,7 +116,7 @@ describe("useQuickServiceActions", () => {
     await act(async () => { expect(await result.current.doInstall(preview)).toBe(false); });
   });
 
-  it.each(["denial", 401, 403])("stops after one permanent status refusal (%s) without resubmitting", async kind => {
+  it.each(["denial", 401, 403, 409])("stops after one permanent status refusal (%s) without resubmitting", async kind => {
     const reader = vi.fn();
     if (typeof kind === "string") reader.mockResolvedValue({ accessDenied: true, status: 403 });
     else reader.mockRejectedValue(new ApiError(kind, {}));
@@ -125,6 +129,20 @@ describe("useQuickServiceActions", () => {
     expect(result.current.pendingJobs).toEqual([]);
     expect(lastMessage()?.text).toContain("已停止跟踪");
     expect(addToast).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledTimes(kind === 409 ? 1 : 0);
+  });
+
+  it("clears tracking and refreshes the session and catalog once on customer conflict", async () => {
+    vi.mocked(api.post).mockRejectedValue(new ApiError(409, { code: "CONFLICT" }));
+    vi.mocked(api.patch).mockResolvedValue(okResp());
+    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates: readJobStates }));
+    await act(async () => { await result.current.doAction("demo", "start"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(api.post).toHaveBeenCalledOnce();
+    expect(result.current.pendingJobs).toEqual([]);
+    expect(result.current.isBusy("demo")).toBe(false);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(fetchCatalog).toHaveBeenCalledOnce();
   });
 
   it("backs off a transient status failure and recovers without resubmitting", async () => {

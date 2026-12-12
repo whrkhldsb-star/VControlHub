@@ -2,7 +2,7 @@ import { manualRunKeyPrefix, manualRunPrefix } from "@/lib/command/approval-iden
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, commandRequestTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { readableDownloadTargets } from "./download-summary";
@@ -46,6 +46,11 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 	const requester = teamTasks ? Prisma.empty : Prisma.sql`AND t."requesterId" = ${session.userId}`;
 	const since = new Date(now.getTime() - FAILED_TASK_WINDOW_MS);
 	const canReadStorage = sessionHasPermission(session, "storage:read");
+	const canReadDeployments = sessionHasPermission(session, "deploy:read");
+	// Task Center folds deployment commands. Rollback attempts have no separate task.
+	const standaloneCommand = canReadDeployments
+		? Prisma.sql`AND NOT EXISTS (SELECT FROM deployment_runs d WHERE d."commandRequestId" = t.id)`
+		: Prisma.empty;
 	const failedBackup = Prisma.sql`t.status IN ('FAILED','REJECTED','EXPIRED','ERROR')`;
 	const [latest] = await prisma.$queryRaw<{ id: string; count: number; source: string; title: string; taskType: string | null; updatedAt: Date }[]>`
 		WITH visible_backups AS (
@@ -65,7 +70,7 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 			SELECT t.id, t."updatedAt", CASE WHEN s.id IS NULL THEN 'command' ELSE 'scheduled' END, coalesce(s.name,''), NULL
 			FROM command_requests t LEFT JOIN scheduled_task_runs run ON run."commandRequestId" = t.id
 			LEFT JOIN scheduled_tasks s ON s.id = run."scheduledTaskId"
-			WHERE ${sessionHasPermission(session, "command:read")} AND t.status IN ('FAILED','REJECTED') ${customer} ${requester}
+			WHERE ${sessionHasPermission(session, "command:read")} AND t.status IN ('FAILED','REJECTED') ${customer} ${requester} ${standaloneCommand}
 			UNION ALL
 			SELECT t.id, t."updatedAt", 'backup', t.type::text || ' backup', t.type::text
 			FROM visible_backups t WHERE t.failed
@@ -73,7 +78,7 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 			SELECT t.id, coalesce(c."updatedAt",t."updatedAt"), 'deployment', tpl.name, NULL
 			FROM deployment_runs t JOIN command_templates tpl ON tpl.id = t."templateId"
 			LEFT JOIN command_requests c ON c.id = t."commandRequestId"
-			WHERE ${sessionHasPermission(session, "deploy:read")} AND coalesce(c.status::text,t.status) IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
+			WHERE ${canReadDeployments} AND coalesce(c.status::text,t.status) IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
 		)
 		SELECT count(*) OVER ()::int AS count, id, source, title, "taskType", "updatedAt"
 		FROM failures WHERE "updatedAt" BETWEEN ${since} AND ${now}
@@ -139,7 +144,7 @@ async function visibleCommandTitle(row: Prisma.CommandRequestGetPayload<{ select
 }
 
 export async function dashboardCommands(session: TeamSession) {
-	const scope = commandRequestTeamWhere(session);
+	const scope = activeCustomerTeamWhere(session);
 	const policies = await getApprovalPolicySettings();
 	const pending = { ...scope, status: "PENDING_APPROVAL" as const };
 	const review: Prisma.CommandRequestWhereInput = maySelfReviewCommands(session, policies.commandSelfReview) ? pending : {

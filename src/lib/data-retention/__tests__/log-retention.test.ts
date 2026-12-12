@@ -36,13 +36,23 @@ describe("pruneLogTables", () => {
 		const result = await pruneLogTables({ now: NOW });
 		expect(result.deleted).toEqual({ serverAgentJob: 2 });
 		const agentWhere = delegates.serverAgentJob.findMany.mock.calls[0]![0].where;
-		expect(agentWhere.status.in).toEqual(["COMPLETED", "FAILED", "CANCELLED"]);
 		expect(agentWhere.createdAt.lt).toEqual(daysAgo(LOG_RETENTION_TABLES.serverAgentJob.days));
 		expect(delegates.playbookRun.findMany.mock.calls[0]![0].where.status.in).not.toContain("running");
 		expect(delegates.syncLog.findMany.mock.calls[0]![0].where.status.in).not.toContain("RUNNING");
 		expect(delegates.mediaUploadSession.findMany.mock.calls[0]![0].where.status.in).not.toContain("UPLOADING");
 		expect(delegates.shareAccessLog.findMany.mock.calls[0]![0].where.accessedAt.lt).toEqual(daysAgo(180));
-		expect(delegates.serverAgentJob.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["j1", "j2"] } } });
+		expect(delegates.serverAgentJob.deleteMany).toHaveBeenCalledWith({ where: { ...agentWhere, id: { in: ["j1", "j2"] } } });
+	});
+
+	it("excludes unacknowledged Agent cancellations at selection and again at deletion", async () => {
+		delegates.serverAgentJob.findMany.mockResolvedValueOnce([{ id: "job" }]);
+		await pruneLogTables({ now: NOW });
+		const terminal = [
+			{ status: { in: ["COMPLETED", "FAILED"] } },
+			{ status: "CANCELLED", completedAt: { not: null } },
+		];
+		expect(delegates.serverAgentJob.findMany.mock.calls[0]![0].where.OR).toEqual(terminal);
+		expect(delegates.serverAgentJob.deleteMany.mock.calls[0]![0].where.OR).toEqual(terminal);
 	});
 
 	it("rechecks terminal status, completed retention and category before deleting ITSM ids", async () => {

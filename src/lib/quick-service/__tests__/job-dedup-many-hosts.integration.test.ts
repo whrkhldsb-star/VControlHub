@@ -42,13 +42,46 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick servi
 			orderBy: { createdAt: "asc" }, select: { id: true },
 		});
 		const ids = rows.map(row => row.id);
-		const viewer = { userId: "admin", seesEveryError: true, scope: {} };
+		const viewer = { userId: "admin", roles: ["admin" as const], currentTeamId: null };
 		const states = await readQuickServiceJobStates(ids, viewer);
 		expect(states).toHaveLength(21);
 		expect(states).toContainEqual({ id: ids[20], status: "pending", action: "start", slug, error: null });
-		const scoped = await readQuickServiceJobStates(ids, { ...viewer, scope: { id: { not: ids[20] } } });
-		expect(scoped).toHaveLength(20);
-		expect(scoped.some(state => state.id === ids[20])).toBe(false);
+		const archived = await prisma.team.create({ data: { name: slug, slug, deletedAt: new Date() } });
+		try {
+			await prisma.job.update({ where: { id: ids[20] }, data: { teamId: archived.id } });
+			const scoped = await readQuickServiceJobStates(ids, viewer);
+			expect(scoped).toHaveLength(20);
+			expect(scoped.some(state => state.id === ids[20])).toBe(false);
+		} finally {
+			await prisma.team.delete({ where: { id: archived.id } });
+		}
+	});
+
+	it("hides a requester's previous customer failure after reassignment and enforces server grants for peers", async () => {
+		const user = await prisma.user.create({ data: { username: slug, passwordHash: "fixture" } });
+		const a = await prisma.team.create({ data: { name: slug, slug: slug + "-a" } });
+		const b = await prisma.team.create({ data: { name: slug, slug: slug + "-b" } });
+		const session = { userId: user.id, roles: [], currentTeamId: b.id };
+		const server = await prisma.server.create({ data: { name: slug, teamId: b.id, host: slug + ".test", username: "fixture" } });
+		const job = await prisma.job.create({ data: {
+			type: QUICK_SERVICE_JOB_TYPE, title: slug, status: "FAILED", errorMessage: "private failure", createdBy: user.id,
+			teamId: a.id, payload: { action: "start", slug, serverId: server.id },
+		} });
+		try {
+			const read = (currentTeamId: string | null) => readQuickServiceJobStates([job.id], { ...session, currentTeamId });
+			expect(await read(a.id)).toMatchObject([{ error: "private failure" }]);
+			expect(await read(b.id)).toEqual([]);
+			expect(await read(null)).toEqual([]);
+			await prisma.job.update({ where: { id: job.id }, data: { teamId: b.id, createdBy: null } });
+			expect(await read(b.id)).toMatchObject([{ error: null }]);
+			await prisma.userServerAccess.create({ data: { serverId: server.id, userId: user.id, canConnect: false } });
+			expect(await read(b.id)).toEqual([]);
+		} finally {
+			await prisma.job.delete({ where: { id: job.id } });
+			await prisma.server.delete({ where: { id: server.id } });
+			await prisma.user.delete({ where: { id: user.id } });
+			await prisma.team.deleteMany({ where: { id: { in: [a.id, b.id] } } });
+		}
 	});
 
 	it("reuses host 21's queued start", async () => {

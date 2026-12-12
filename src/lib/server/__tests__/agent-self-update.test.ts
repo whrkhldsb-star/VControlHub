@@ -24,6 +24,7 @@ describe("agentSelfUpdateFor", () => {
   it("leaves alone an Agent that cannot self-update, is current, or failed this version", () => {
     expect(agentSelfUpdateFor({ ...capable, capabilities: ["metrics", "command"] })).toBeNull();
     expect(agentSelfUpdateFor({ ...capable, version: AGENT_VERSION })).toBeNull();
+    expect(agentSelfUpdateFor({ ...capable, version: "2.0.0-dev" })).toBeNull();
     expect(agentSelfUpdateFor({ ...capable, updateFailed: AGENT_VERSION })).toBeNull();
   });
 

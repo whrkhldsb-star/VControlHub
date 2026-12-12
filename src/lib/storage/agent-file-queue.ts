@@ -91,27 +91,28 @@ export async function pairFileShare(nodeId: string, session: SessionPayload) {
 // Each stage needs the preceding locked row. Pairing, transfer and node deletion
 // can therefore take the same server, node and binding locks without a cycle.
 async function liveChannel(tx: Tx, by: { nodeId?: string; hash?: string; serverId?: string }) {
-  const rows = await tx.$queryRaw<Array<Channel & { serverId: string; seenAt: Date | null; rootIdentity: string | null }>>`
+  const [channel] = await tx.$queryRaw<Array<Channel & { serverId: string; seenAt: Date | null; rootIdentity: string | null; suspended: boolean }>>`
     WITH locked_server AS MATERIALIZED (
-      SELECT s.id AS "serverId", s."teamId", s."agentTokenHash", sh.id AS "shareId", sh."storageNodeId", sh."tokenHash"
+      SELECT s.id AS "serverId", s."teamId", s."agentTokenHash", s.enabled, sh.id AS "shareId", sh."storageNodeId", sh."tokenHash"
       FROM servers s JOIN agent_file_shares sh ON sh."serverId" = s.id
       WHERE ${by.nodeId ? Prisma.sql`sh."storageNodeId" = ${by.nodeId}` : Prisma.sql`sh."tokenHash" = ${by.hash}`}
         ${by.serverId ? Prisma.sql`AND s.id = ${by.serverId}` : Prisma.empty}
-        AND s.enabled AND s."managementMode" = 'AGENT'
+        AND s."managementMode" = 'AGENT'
       ${by.hash ? Prisma.sql`FOR NO KEY UPDATE OF s` : Prisma.sql`FOR SHARE OF s`}
     ), locked_node AS MATERIALIZED (
       SELECT s.* FROM locked_server s JOIN "StorageNode" n ON n.id = s."storageNodeId"
       WHERE n.driver::text IN (${Prisma.join(fileShareDrivers)}) AND n."teamId" IS NOT DISTINCT FROM s."teamId"
-        AND NOT EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL)
       FOR SHARE OF n
     )
-    SELECT sh.id, sh."serverId", sh."tokenHash", sh.writable, sh."seenAt", sh."rootIdentity"
+    SELECT sh.id, sh."serverId", sh."tokenHash", sh.writable, sh."seenAt", sh."rootIdentity",
+      NOT n.enabled OR EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL) AS suspended
     FROM locked_node n JOIN agent_file_shares sh ON sh.id = n."shareId"
     WHERE sh."serverId" = n."serverId" AND sh."storageNodeId" = n."storageNodeId"
       AND sh."tokenHash" = n."tokenHash" AND sh."agentHash" = n."agentTokenHash"
       AND sh."teamId" IS NOT DISTINCT FROM n."teamId"
     FOR UPDATE OF sh`;
-  return rows[0];
+  // Only a paired Agent may drain receipts while the channel is suspended.
+  return channel?.suspended && !by.hash ? undefined : channel;
 }
 
 export async function getFileChannel(nodeId: string, serverId?: string, expectedRoot?: string) {
@@ -240,6 +241,12 @@ export async function pollFileAgent(hash: string, rootIdentity: string, writable
           await tx.agentFileCall.updateMany({ where, data: { claimed: false, payload: {} } });
         }
       }
+    }
+    if (share.suspended) {
+      if (observed.lastWriteAt) {
+        await tx.agentFileShare.update({ where: { id: share.id }, data: observed, select: shareSelect });
+      }
+      return { job: null };
     }
     if (
       !share.seenAt ||

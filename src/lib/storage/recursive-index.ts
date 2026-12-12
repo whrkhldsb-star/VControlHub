@@ -1,5 +1,7 @@
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { createLogger } from "@/lib/logging";
 import { readDirectoryIndex } from "./directory-index";
 import { storageDirectoryListing } from "./drivers/capabilities";
 import { getLocalSyncNode, syncLocalDirectoryEntries } from "./local-sync";
@@ -58,6 +60,7 @@ export type RecursiveIndexResult = {
 };
 
 const MAX_REPORTED_ERRORS = 10;
+const logger = createLogger("storage-index");
 
 type IndexSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 type IndexNode = { id: string; driver: string };
@@ -136,9 +139,12 @@ export async function indexStorageTree(input: {
     result.partial = true;
     if (!result.reasons.includes(reason)) result.reasons.push(reason);
   };
-  const fail = (message: string) => {
+  const fail = (error: unknown) => {
     result.errorCount += 1;
-    if (result.errors.length < MAX_REPORTED_ERRORS) result.errors.push(message);
+    if (result.errors.length < MAX_REPORTED_ERRORS) {
+      logger.warn("Directory indexing failed", { nodeId: input.node.id, error: error instanceof Error ? error.message : String(error) });
+      result.errors.push(apiCopy("apiCopy.failed.to.read.storage.node.c8b339ff"));
+    }
     stop("errors");
   };
 
@@ -151,7 +157,7 @@ export async function indexStorageTree(input: {
   try {
     driver = await directorySyncFor(input.node, input.session);
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    fail(error);
     return result;
   }
   if (!driver) return result;
@@ -199,7 +205,7 @@ export async function indexStorageTree(input: {
         continue;
       }
     } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
+      fail(error);
       continue;
     }
 
@@ -212,7 +218,7 @@ export async function indexStorageTree(input: {
         }
       }
     } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
+      fail(error);
       continue;
     }
     if (children.length === 0) continue;

@@ -104,14 +104,13 @@ export async function computeUnfilteredOperationTaskCounts(
   const jobOwnerWhere = scopedWhere("createdBy");
   const details = detailVisibility(session, jobOwnerWhere);
   const commandOwnerWhere = scopedWhere("requesterId");
-  const backupOwnerWhere = { ...scopedWhere("createdBy"), ...details.backup };
-  const deployOwnerWhere = scopedWhere("createdBy");
+  const backupOwnerWhere = { ...jobOwnerWhere, ...details.backup };
   const downloadOwnerWhere = {
     ...details.download,
-    AND: [scopedWhere("createdBy"), { server: serverTeamWhere(session) }],
+    AND: [jobOwnerWhere, { server: serverTeamWhere(session) }],
   };
   const syncOwnerWhere = {
-    AND: [scopedWhere("createdBy"), syncVisibility(session)],
+    AND: [jobOwnerWhere, syncVisibility(session)],
   };
 
   const countJobs = async () => {
@@ -193,13 +192,13 @@ export async function computeUnfilteredOperationTaskCounts(
     const runningWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["running"]));
     const failedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["failed"]));
     const [allCount, runningCount, failedCount, awaitingCount] = await Promise.all([
-      prisma.deploymentRun.count({ where: deployOwnerWhere }),
-      runningWhere ? prisma.deploymentRun.count({ where: { AND: [deployOwnerWhere, runningWhere] } }) : Promise.resolve(0),
-      failedWhere ? prisma.deploymentRun.count({ where: { AND: [deployOwnerWhere, failedWhere] } }) : Promise.resolve(0),
+      prisma.deploymentRun.count({ where: jobOwnerWhere }),
+      runningWhere ? prisma.deploymentRun.count({ where: { AND: [jobOwnerWhere, runningWhere] } }) : Promise.resolve(0),
+      failedWhere ? prisma.deploymentRun.count({ where: { AND: [jobOwnerWhere, failedWhere] } }) : Promise.resolve(0),
       prisma.deploymentRun.count({
         where: {
           AND: [
-            deployOwnerWhere,
+            jobOwnerWhere,
             {
               OR: [
                 { commandRequest: { status: "PENDING_APPROVAL" } },

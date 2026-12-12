@@ -18,7 +18,11 @@ export function currentAgentVersion(platform: AgentPlatform = "linux"): string {
   return platform === "windows" ? WINDOWS_AGENT_VERSION : AGENT_VERSION;
 }
 
-/** An Agent that reported a build other than the platform's current one. */
+/** Only the 1.x scripts use these installers. Native Agents report their own release tags. */
+export function isScriptAgentVersion(version: string): boolean {
+  return /^1\.\d+(?:\.\d+)?$/.test(version);
+}
+
 export function isAgentOutdated(version: string | null | undefined, platform: AgentPlatform = "linux"): boolean {
-  return Boolean(version) && version !== currentAgentVersion(platform);
+  return !!version && isScriptAgentVersion(version) && version.localeCompare(currentAgentVersion(platform), "en", { numeric: true }) < 0;
 }

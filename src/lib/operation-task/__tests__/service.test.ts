@@ -156,7 +156,7 @@ describe("operation task service", () => {
       { userId: "user-1", roles: ["viewer"], currentTeamId: "team-1" },
     );
 
-    const teamScope = { teamId: "team-1" };
+    const teamScope = { teamId: "team-1", team: { deletedAt: null } };
     const server = serverTeamWhere({ userId: "user-1", roles: ["viewer"], currentTeamId: "team-1" });
     expect(mockPrisma.job.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [teamScope, { createdBy: "user-1" }] } }));
     // A deployment's own command is listed once, as its deployment row, for a reader who sees deployments.
@@ -167,14 +167,15 @@ describe("operation task service", () => {
     expect(mockPrisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [teamScope, { createdBy: "user-1" }] } }));
   });
 
-  it("lets administrators viewing all customers inspect every task", async () => {
+  it("limits all-customer administrators to active owners and platform tasks", async () => {
     await listOperationTaskResult(
       { limit: 10 },
       { userId: "admin-1", roles: ["admin"], currentTeamId: null },
     );
 
-    expect(mockPrisma.job.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {} }));
-    expect(mockPrisma.commandRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { deploymentRuns: { none: {} } } }));
+    const active = { team: { isNot: { deletedAt: { not: null } } } };
+    expect(mockPrisma.job.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: active }));
+    expect(mockPrisma.commandRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [active, { deploymentRuns: { none: {} } }] } }));
   });
 
   it("scopes target tails and execution logs to the reader's current server grants", async () => {

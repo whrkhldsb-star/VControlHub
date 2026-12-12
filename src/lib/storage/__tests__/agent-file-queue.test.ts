@@ -64,6 +64,24 @@ describe("caller timeout on the file Agent queue", () => {
 });
 
 describe("file Agent claim renewal", () => {
+  it("keeps a suspended pairing idle without claiming work and rejects a revoked pairing", async () => {
+    const token = `vcf_${"a".repeat(20)}_${"b".repeat(64)}`;
+    const rootIdentity = `v2:${"c".repeat(64)}`;
+    const poll = () => pollFilesRoute(new Request("https://hub.test/api/agent/v1/files", {
+      method: "POST", headers: { authorization: "Bearer " + token },
+      body: JSON.stringify({ rootIdentity, writable: true }),
+    }));
+    db.agentFileShare.findFirst.mockResolvedValue({ id: channel.id });
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, rootIdentity, suspended: true }]);
+    const suspended = await poll();
+    expect(suspended.status).toBe(200);
+    expect(await suspended.json()).toEqual({ job: null });
+    db.$queryRaw.mockResolvedValueOnce([]);
+    expect((await poll()).status).toBe(401);
+    expect(db.agentFileCall.findFirst).not.toHaveBeenCalled();
+    expect(db.agentFileCall.updateMany).not.toHaveBeenCalled();
+  });
+
   it("renews an expired lease on the same COPY without changing the wire operation or deadline", async () => {
     const now = Date.now();
     const operation = { op: "copy", path: "source", destination: "destination" };

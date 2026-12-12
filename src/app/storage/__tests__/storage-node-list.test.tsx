@@ -7,10 +7,10 @@ const { post, refresh } = vi.hoisted(() => ({ post: vi.fn(), refresh: vi.fn() })
 vi.mock("@/lib/http/api-client", () => ({ api: { post } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
-vi.mock("./storage-node-edit-form", () => ({
+vi.mock("../storage-node-edit-form", () => ({
   StorageNodeEditForm: () => React.createElement("div", null, "编辑表单") }));
 
-vi.mock("./storage-node-delete-button", () => ({
+vi.mock("../storage-node-delete-button", () => ({
   StorageNodeDeleteButton: () => React.createElement("button", { type: "button" }, "删除") }));
 
 import { StorageNodeList } from "../storage-node-list";

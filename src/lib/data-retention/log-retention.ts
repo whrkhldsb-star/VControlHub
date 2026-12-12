@@ -89,14 +89,22 @@ function mediaUploadPruner(days: number, recoveryRequired: boolean): Pruner {
 	};
 }
 
+function expiredAgentJobs(before: Date): Prisma.ServerAgentJobWhereInput {
+	return {
+		createdAt: { lt: before },
+		// Cancellation blocks transfer until the Agent confirms the remote process stopped.
+		OR: [{ status: { in: ["COMPLETED", "FAILED"] } }, { status: "CANCELLED", completedAt: { not: null } }],
+	};
+}
+
 export const LOG_RETENTION_TABLES = {
 	serverAgentJob: {
 		days: 30,
 		find: (before, take) => prisma.serverAgentJob.findMany({
-			where: { status: { in: ["COMPLETED", "FAILED", "CANCELLED"] }, createdAt: { lt: before } },
+			where: expiredAgentJobs(before),
 			orderBy: { createdAt: "asc" }, take, select: { id: true },
 		}),
-		remove: (ids) => prisma.serverAgentJob.deleteMany({ where: { id: { in: ids } } }),
+		remove: (ids, before) => prisma.serverAgentJob.deleteMany({ where: { ...expiredAgentJobs(before), id: { in: ids } } }),
 	},
 	mediaUploadSession: mediaUploadPruner(30, false),
 	mediaUploadRecovery: mediaUploadPruner(90, true),

@@ -1,4 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
+import { auditUserAction } from "@/lib/audit/service";
 import type { Locale } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { copyFileEntry } from "./copy-operation";
@@ -57,5 +58,9 @@ export async function moveFileWithPolicy(input: {
     // The destination holds the new content; only the original is still where it was.
     return { error: tr("filesPage.move.replacedSourceKept", { path: `/${copied.path}`, message: removed.error }), needsReconcile: true };
   }
+  await auditUserAction(input.session.userId, "storage.file_move", {
+    entryId: input.fileEntryId, storageNodeId: moved.source.storageNodeId,
+    oldPath: moved.source.oldPath, newPath: copied.path, overwrite: true,
+  }, undefined, moved.source.teamId);
   return { success: tr("filesPage.move.replaced", { path: `/${copied.path}` }) };
 }

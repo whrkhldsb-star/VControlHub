@@ -96,11 +96,12 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
   it("reads job states within the caller's scope, with the reason only for the job's requester or an administrator", async () => {
     db.job.findMany.mockResolvedValue([
       { id: "job_mine", status: "FAILED", payload: { action: "install", slug: "alist" }, errorMessage: "pull access denied", createdBy: "u_1" },
-      { id: "job_theirs", status: "FAILED", payload: { action: "stop", slug: "gitea" }, errorMessage: "secret output", createdBy: "u_2" },
+      { id: "job_theirs", status: "FAILED", payload: { action: "stop", slug: "gitea", serverId: "node" }, errorMessage: "secret output", createdBy: "u_2" },
       { id: "job_run", status: "RUNNING", payload: { action: "update", slug: "ghost" }, errorMessage: null, createdBy: "u_1" },
     ]);
+    db.server.findMany.mockResolvedValue([{ id: "node" }]);
     const states = await readQuickServiceJobStates(["job_mine", "job_theirs", "job_run", "bad id!", "job_mine"], {
-      userId: "u_1", seesEveryError: false, scope: { teamId: "team_a" },
+      userId: "u_1", roles: [], currentTeamId: "team_a",
     });
     expect(states).toEqual([
       { id: "job_mine", status: "failed", action: "install", slug: "alist", error: "pull access denied" },
@@ -109,21 +110,22 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     ]);
     // Only well-formed ids, once each, of quick-service jobs inside the scope.
     expect(db.job.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { AND: [{ id: { in: ["job_mine", "job_theirs", "job_run"] }, type: "quick_service.lifecycle" }, { teamId: "team_a" }] },
+      where: { AND: [{ id: { in: ["job_mine", "job_theirs", "job_run"] }, type: "quick_service.lifecycle" }, { teamId: "team_a", team: { deletedAt: null } }] },
     }));
-    await expect(readQuickServiceJobStates([], { userId: "u_1", seesEveryError: true, scope: {} })).resolves.toEqual([]);
+    await expect(readQuickServiceJobStates([], { userId: "u_1", roles: ["admin"], currentTeamId: null })).resolves.toEqual([]);
   });
 
   it("keeps the 21st tracked job visible and masks its error under the same viewer scope", async () => {
     const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
-    const scope = { OR: [{ createdBy: "requester" }, { teamId: "team_a" }] };
+    const scope = { teamId: "team_a", team: { deletedAt: null } };
+    db.server.findMany.mockResolvedValue([{ id: "node" }]);
     db.job.findMany.mockImplementation(({ where }) => where.AND[0].id.in.map((id: string) => ({
       id, status: id === "job_21" ? "FAILED" : "RUNNING",
-      payload: { action: "install", slug: "demo" }, createdBy: "teammate", errorMessage: "private details",
+      payload: { action: "install", slug: "demo", serverId: "node" }, createdBy: "teammate", errorMessage: "private details",
     })));
 
     const states = await readQuickServiceJobStates([...ids, "job_1", "bad id"], {
-      userId: "requester", seesEveryError: false, scope,
+      userId: "requester", roles: [], currentTeamId: "team_a",
     });
 
     expect(states.map(state => state.id)).toEqual(ids);

@@ -47,6 +47,21 @@ npm run arch:check
 step "toolchain security regression"
 npm run toolchain:security
 
+if command -v go >/dev/null 2>&1; then
+  step "native Go Agents"
+  (
+    cd agent-files
+    go mod verify
+    unformatted="$(gofmt -l .)"
+    if [ -n "$unformatted" ]; then
+      printf 'Run gofmt on these files:\n%s\n' "$unformatted" >&2
+      exit 1
+    fi
+    go vet ./...
+    go test ./...
+  )
+fi
+
 step "high-severity dependency audit"
 npm run audit:high
 

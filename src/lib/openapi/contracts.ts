@@ -17,6 +17,8 @@ export const machineContracts: Record<string, Record<string, Record<string, unkn
           metricsRaw: { type: "string", maxLength: 64000 },
           error: { type: "string", nullable: true, maxLength: 1000 },
           heartbeatJobId: { type: "string", minLength: 1, maxLength: 128 },
+          stopping: { type: "boolean", description: "Submit a final result without claiming new work." },
+          updateFailed: { type: "string", maxLength: 64, description: "Version whose installation failed on this Agent." },
           result: { type: "object", required: ["jobId", "exitCode"], properties: {
             jobId: { type: "string", minLength: 1, maxLength: 128 },
             stdout: { type: "string", maxLength: 8 * 1048576 },
@@ -28,6 +30,12 @@ export const machineContracts: Record<string, Record<string, Record<string, unkn
       responses: { ...errors, "200": { description: "Agent poll", content: json({
         type: "object", required: ["pollAfterMs", "job"], properties: {
           pollAfterMs: { type: "integer", minimum: 0 }, cancelled: { type: "boolean" },
+          update: {
+            type: "object", description: "Optional script update offered to an eligible idle Agent.",
+            required: ["version", "script"], properties: {
+              version: { type: "string" }, script: { type: "string", format: "byte" },
+            },
+          },
           job: { type: "object", nullable: true, required: ["id", "command", "timeoutMs"], properties: {
             id: { type: "string" }, command: { type: "string" }, timeoutMs: { type: "integer" },
           } },
@@ -85,3 +93,24 @@ export const backupGetContent = {
   "application/gzip": archive,
   "application/octet-stream": archive,
 };
+
+export function backupPostContract(t: (key: string) => string) {
+  const backup = { type: "object" };
+  return {
+    parameters: [{ name: "wait", in: "query", required: false, schema: { type: "string", enum: ["0", "1"], default: "0" } }],
+    responses: {
+      "202": {
+        description: t("openapiSpec.paths./backups.post.responses.202"),
+        content: json({
+          type: "object", required: ["backup", "jobId", "taskId"],
+          properties: { backup, jobId: { type: "string" }, taskId: { type: "string", pattern: "^job:" } },
+        }),
+      },
+      "201": {
+        description: t("openapiSpec.paths./backups.post.responses.201"),
+        content: json({ type: "object", required: ["backup"], properties: { backup } }),
+      },
+      "303": { description: t("openapiSpec.paths./backups.post.responses.303") },
+    },
+  };
+}

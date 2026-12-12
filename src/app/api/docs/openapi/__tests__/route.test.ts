@@ -67,6 +67,22 @@ describe("GET /api/docs/openapi", () => {
     });
   });
 
+  it("documents queued backups by default, synchronous completion and idle Agent updates", async () => {
+    const { paths } = await (await GET(new Request("http://local/api/docs/openapi", { headers: { cookie: "vps-locale=en" } }))).json();
+    const backup = paths["/backups"].post;
+    expect(backup.parameters).toContainEqual(expect.objectContaining({ name: "wait", schema: expect.objectContaining({ default: "0" }) }));
+    expect(backup.responses["202"].description).toContain("asynchronously by default");
+    expect(backup.responses["202"].content["application/json"].schema.required).toEqual(["backup", "jobId", "taskId"]);
+    expect(backup.responses["201"].description).toContain("?wait=1");
+    const poll = paths["/agent/v1/poll"].post;
+    expect(poll.requestBody.content["application/json"].schema.properties).toMatchObject({
+      stopping: { type: "boolean" }, updateFailed: { type: "string", maxLength: 64 },
+    });
+    const response = poll.responses["200"].content["application/json"].schema;
+    expect(response.required).not.toContain("update");
+    expect(response.properties.update).toMatchObject({ required: ["version", "script"], properties: { script: { format: "byte" } } });
+  });
+
   it("serves the authenticated OpenAPI spec at the route used by the API docs page", async () => {
     const response = await GET(new Request("http://local/api/docs/openapi"));
     expect(response.status).toBe(200);

@@ -9,7 +9,8 @@ const { authorize, findMany, submit, addToast } = vi.hoisted(() => ({
   authorize: vi.fn(), findMany: vi.fn(), submit: vi.fn(), addToast: vi.fn(),
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authorize }));
-vi.mock("@/lib/db", () => ({ prisma: { job: { findMany } } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/db", () => ({ prisma: { job: { findMany }, server: { findMany: async () => [{ id: "node" }] } } }));
 import { POST } from "@/app/api/quick-services/job-states/route";
 vi.mock("@/lib/http/api-client", () => ({ api: {
   patch: submit,
@@ -42,7 +43,7 @@ describe("queued lifecycle job polling", () => {
     authorize.mockResolvedValue({ session: { userId: "viewer", roles: [], currentTeamId: "team" } });
     const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
     const rows = new Map(ids.map(id => [id, {
-      id, status: "RUNNING", payload: { action: "start", slug: id },
+      id, status: "RUNNING", payload: { action: "start", slug: id, serverId: "node" },
       createdBy: id === "job_1" ? "viewer" : "teammate",
       errorMessage: id === "job_1" ? "own failure" : "private output",
     }]));
@@ -59,7 +60,7 @@ describe("queued lifecycle job polling", () => {
     });
     await advance(1_500);
     expect(authorize).toHaveBeenCalledWith("docker:manage");
-    const scope = { OR: [{ createdBy: "viewer" }, { teamId: "team" }] };
+    const scope = { teamId: "team", team: { deletedAt: null } };
     expect(findMany.mock.calls.map(([query]) => query.where)).toEqual([
       { AND: [{ id: { in: ids.slice(0, 20) }, type: "quick_service.lifecycle" }, scope] },
       { AND: [{ id: { in: ["job_21"] }, type: "quick_service.lifecycle" }, scope] },

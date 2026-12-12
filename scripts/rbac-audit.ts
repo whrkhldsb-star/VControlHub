@@ -504,7 +504,7 @@ export function buildUsage(
   const intentionallyPublic = new Set<string>([
     "/api/login",
     "/api/auth/signout",
-    // Authenticated self-service action; rotates only the caller's own password (including forced-reset sessions).
+    // withApiRoute requires a browser session and allows forced resets for the caller's own password.
     "/api/account/password",
     // Authenticated self-service action; revokes only the caller's sessions.
     "/api/auth/signout-all",

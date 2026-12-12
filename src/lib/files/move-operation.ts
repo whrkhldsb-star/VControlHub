@@ -5,6 +5,7 @@ import { moveMeasurement } from "@/lib/storage/move-capacity";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import type { SessionPayload } from "@/lib/auth/session";
+import { auditUserAction } from "@/lib/audit/service";
 import { lockStorageMove } from "@/lib/storage/mutation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { teamWhere } from "@/lib/auth/team-scope";
@@ -37,9 +38,11 @@ export type MoveFileActionState = {
   busy?: boolean;
   /** Nothing was moved: the destination has an item of this name and the policy is to skip it. */
   skipped?: boolean;
-  /** Nothing was moved: the destination has an item of this name, which the caller asked to replace. */
-  conflict?: boolean;
-};
+} & (
+  | { conflict?: false }
+  /** The overwrite path needs the source owner even for an administrator viewing all customers. */
+  | { conflict: true; source: { storageNodeId: string; teamId: string | null; oldPath: string } }
+);
 
 /** What a move does when the destination already has an item of that name. Without one it is refused. */
 export type MoveConflictPolicy = "rename" | "skip" | "overwrite";
@@ -242,19 +245,20 @@ async function moveOnce(
     // go; one made by a delete in the hub still has its bytes and keeps the destination.
     if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
 
+    const targetExists = (): MoveFileActionState => {
+      const error = tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` });
+      if (policy !== "overwrite") return { error };
+      return { error, conflict: true, source: {
+        storageNodeId: entry.storageNodeId, teamId: entry.storageNode.teamId, oldPath: entry.relativePath,
+      } };
+    };
     if (occupant) {
       if (policy === "rename") return RETRY_WITH_NEW_NAME;
       if (!occupant.isDeleted && policy === "skip") {
         return { skipped: true, success: tr("filesPage.move.skippedExisting", { path: `/${newRelativePath}` }) } satisfies MoveFileActionState;
       }
-      if (!occupant.isDeleted && policy === "overwrite") {
-        return { conflict: true, error: tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }) } satisfies MoveFileActionState;
-      }
-      return {
-        error: occupant.isDeleted
-          ? tr("filesPage.move.errorTargetInRecycleBin", { path: `/${newRelativePath}` })
-          : tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }),
-      } satisfies MoveFileActionState;
+      if (!occupant.isDeleted) return targetExists();
+      return { error: tr("filesPage.move.errorTargetInRecycleBin", { path: `/${newRelativePath}` }) };
     }
 
     await assertNotRecycled(entry.storageNodeId, newRelativePath, "write");
@@ -264,7 +268,7 @@ async function moveOnce(
       if (policy === "skip") {
         return { skipped: true, success: tr("filesPage.move.skippedExisting", { path: `/${newRelativePath}` }) } satisfies MoveFileActionState;
       }
-      return { error: tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }), ...(policy === "overwrite" ? { conflict: true } : {}) };
+      return targetExists();
     }
     const descendants = entry.entryType === "DIRECTORY" ? await prisma.fileEntry.findMany({
       where: { storageNodeId: entry.storageNodeId, relativePath: pathStartsWith(`${entry.relativePath}/`, caseInsensitive) },
@@ -382,6 +386,9 @@ async function moveOnce(
       throw databaseError;
     }
 
+    await auditUserAction(session.userId, "storage.file_move", {
+      entryId: entry.id, storageNodeId: entry.storageNodeId, oldPath: entry.relativePath, newPath: newRelativePath,
+    }, undefined, entry.storageNode.teamId);
     return {
       success: tr("filesPage.move.success", { path: `/${newRelativePath}` }),
     } satisfies MoveFileActionState;

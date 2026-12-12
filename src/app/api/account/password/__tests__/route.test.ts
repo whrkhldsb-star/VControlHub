@@ -12,6 +12,7 @@ import { AuthError } from "@/lib/errors";
 
 const mocks = vi.hoisted(() => ({
   getApiSession: vi.fn(),
+  withRateLimit: vi.fn(),
   changePassword: vi.fn(),
   precheckPasswordChange: vi.fn(),
   reservePasswordChangeAttempt: vi.fn(),
@@ -53,7 +54,7 @@ vi.mock("@/lib/config/env", () => ({
 
 vi.mock("@/lib/http/rate-limit-presets", async (original) => ({
   ...await original<typeof import("@/lib/http/rate-limit-presets")>(),
-  withRateLimit: async () => ({ allowed: true }),
+  withRateLimit: mocks.withRateLimit,
 }));
 
 const { POST } = await import("../route");
@@ -61,7 +62,7 @@ const { POST } = await import("../route");
 function change(input: object, headers = {}) {
   return POST(new Request("http://hub.example/api/account/password", {
     method: "POST", body: JSON.stringify(input),
-    headers: { "x-forwarded-proto": mocks.headerGet(), ...headers },
+    headers: { "x-forwarded-proto": mocks.headerGet(), cookie: "csrf_token=token", "x-csrf-token": "token", ...headers },
   }));
 }
 
@@ -78,6 +79,7 @@ const GOOD_INPUT = {
 describe("POST /api/account/password", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.withRateLimit.mockResolvedValue({ allowed: true });
     mocks.getApiSession.mockResolvedValue({
       userId: "u1",
       username: "alice",
@@ -99,10 +101,19 @@ describe("POST /api/account/password", () => {
   it("requires a browser session and valid JSON fields before checking the password", async () => {
     mocks.getApiSession.mockResolvedValueOnce(null);
     expect((await change(GOOD_INPUT)).status).toBe(401);
-    expect((await change(GOOD_INPUT, { authorization: "Bearer token" })).status).toBe(401);
+    expect((await change(GOOD_INPUT, { authorization: "Bearer token" })).status).toBe(403);
+    expect(mocks.getApiSession).toHaveBeenCalledOnce();
+    expect((await change(GOOD_INPUT, { "x-csrf-token": "wrong" })).status).toBe(403);
     expect((await change({ currentPassword: 123 })).status).toBe(400);
     expect(mocks.precheckPasswordChange).not.toHaveBeenCalled();
     expect(mocks.cookieSet).not.toHaveBeenCalled();
+  });
+
+  it("rate limits before looking up a forced-reset session", async () => {
+    mocks.withRateLimit.mockResolvedValueOnce({ allowed: false, retryAfterMs: 1000 });
+    expect((await change(GOOD_INPUT)).status).toBe(429);
+    expect(mocks.getApiSession).not.toHaveBeenCalled();
+    expect(mocks.reservePasswordChangeAttempt).not.toHaveBeenCalled();
   });
 
   it("reissues this session's cookie so the user is not logged out by their own change", async () => {

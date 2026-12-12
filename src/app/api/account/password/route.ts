@@ -3,8 +3,6 @@ import { cookies } from "next/headers";
 import { z, ZodError } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { getApiSession } from "@/lib/auth/api-session";
-import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { apiError } from "@/lib/http/api-error";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -29,15 +27,12 @@ const passwordInput = z.object({
 
 export async function POST(request: Request) {
   return withApiRoute(request, {
+    requireAuth: true,
+    allowMustChangePassword: true,
     rateLimit: GENERAL_WRITE_LIMIT,
     bodySchema: passwordInput,
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
-  }, async ({ body }) => {
-    // requireAuth rejects the forced-reset sessions this endpoint must accept.
-    const session = hasBearerAuthorization(request) ? null : await getApiSession();
-    if (!session) return apiError(401, apiCopy("apiCopy.not.authenticated.or.session.expired.b1714d99"), "AUTH_REQUIRED");
-    return rotatePassword(request, session, body);
-  });
+  }, ({ session, body }) => rotatePassword(request, session, body));
 }
 
 async function rotatePassword(request: Request, session: SessionPayload, input: z.infer<typeof passwordInput>) {
