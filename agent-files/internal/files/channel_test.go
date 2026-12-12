@@ -206,9 +206,9 @@ func TestInterruptedWriteRetainsFenceAndRevokedPairing(t *testing.T) {
 		w.WriteHeader(401)
 	}))
 	defer server.Close()
-	pairing := Pairing{Hub: server.URL, Token: token, Root: dir, Writable: true}
+	pairing := Pairing{Hub: server.URL, Token: token, Writable: true}
 	for range 2 {
-		if err := pairing.Run(context.Background()); !errors.Is(err, transport.ErrRevoked) {
+		if err := pairing.Run(context.Background(), root); !errors.Is(err, transport.ErrRevoked) {
 			t.Fatal(err)
 		}
 	}

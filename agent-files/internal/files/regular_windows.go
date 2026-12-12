@@ -37,17 +37,25 @@ func exactEntry(root *os.Root, name string, info os.FileInfo) bool {
 	if !ok || data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 		return false
 	}
-	path, err := syscall.UTF16PtrFromString(filepath.Join(root.Name(), filepath.FromSlash(name)))
+	// A nested os.Root can have a relative Name. Resolve the stored spelling
+	// from the entry's handle so the working directory cannot affect checks.
+	f, err := root.Open(name)
 	if err != nil {
 		return false
 	}
-	var found syscall.Win32finddata
-	handle, err := syscall.FindFirstFile(path, &found)
-	if err != nil {
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) {
 		return false
 	}
-	defer syscall.FindClose(handle)
-	return syscall.UTF16ToString(found.FileName[:]) == filepath.Base(name)
+	path := make([]uint16, windows.MAX_PATH)
+	handle := windows.Handle(f.Fd())
+	n, err := windows.GetFinalPathNameByHandle(handle, &path[0], uint32(len(path)), 0)
+	if err == nil && n >= uint32(len(path)) {
+		path = make([]uint16, n+1)
+		n, err = windows.GetFinalPathNameByHandle(handle, &path[0], uint32(len(path)), 0)
+	}
+	return err == nil && n < uint32(len(path)) && filepath.Base(windows.UTF16ToString(path[:n])) == filepath.Base(name)
 }
 
 func directoryID(dir *os.File) (string, error) {
@@ -167,7 +175,31 @@ func (s share) deletionMountRoot(_ string) (*os.Root, error) { return s.root.Ope
 
 func (s share) deletionRoots() []string { return []string{"."} }
 
-func agentOwnsDirectory(handle windows.Handle, agent *windows.SID) bool {
+// An elevated token can assign its default owner (often Administrators)
+// instead of the user SID. Query the process token, never group membership.
+func tokenOwner(token windows.Token) (*windows.SID, error) {
+	var size uint32
+	err := windows.GetTokenInformation(token, windows.TokenOwner, nil, 0, &size)
+	if err != windows.ERROR_INSUFFICIENT_BUFFER || size < uint32(unsafe.Sizeof(uintptr(0))) {
+		return nil, denied
+	}
+	buf := make([]byte, size)
+	if err := windows.GetTokenInformation(token, windows.TokenOwner, &buf[0], size, &size); err != nil {
+		return nil, err
+	}
+	// TOKEN_OWNER contains a pointer into the information buffer.
+	owner := *(**windows.SID)(unsafe.Pointer(&buf[0]))
+	if owner == nil || !owner.IsValid() {
+		return nil, denied
+	}
+	return owner.Copy()
+}
+
+func validDirectoryOwner(owner, user, defaultOwner *windows.SID) bool {
+	return owner != nil && (owner.Equals(user) || owner.Equals(defaultOwner))
+}
+
+func agentOwnsDirectory(handle windows.Handle, agent, defaultOwner *windows.SID) bool {
 	var info windows.ByHandleFileInformation
 	if windows.GetFileInformationByHandle(handle, &info) != nil || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 		return false
@@ -177,7 +209,7 @@ func agentOwnsDirectory(handle windows.Handle, agent *windows.SID) bool {
 		return false
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil || !owner.Equals(agent) {
+	if err != nil || !validDirectoryOwner(owner, agent, defaultOwner) {
 		return false
 	}
 	control, _, err := sd.Control()
@@ -204,7 +236,12 @@ func agentOwnsDirectory(handle windows.Handle, agent *windows.SID) bool {
 // Set a protected DACL at creation. When reusing the directory, check its
 // owner and DACL using the handle, then pin this identity in deletionDirectory.
 func openPrivateDirectory(parent *os.Root, name string) (*os.File, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	token := windows.GetCurrentProcessToken()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	defaultOwner, err := tokenOwner(token)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +269,7 @@ func openPrivateDirectory(parent *os.Root, name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !agentOwnsDirectory(handle, user.User.Sid) {
+	if !agentOwnsDirectory(handle, user.User.Sid, defaultOwner) {
 		windows.CloseHandle(handle)
 		return nil, denied
 	}

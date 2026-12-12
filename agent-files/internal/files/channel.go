@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
@@ -81,21 +82,16 @@ func poll(ctx context.Context, client *http.Client, endpoint, token, rootIdentit
 // Pairing runs one credential and one resolved root, independent of other channels.
 type Pairing struct {
 	OnPoll   func()
+	Activity *supervise.Activity
 	Hub      string
 	Token    string
-	Root     string
 	Writable bool
 }
 
-func (cfg Pairing) Run(ctx context.Context) error {
-	rootPath := cfg.Root
+func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
+	rootPath := root.Name()
 	endpoint := cfg.Hub + "/api/agent/v1/files"
 	client := transport.Client(25 * time.Second)
-	root, err := os.OpenRoot(rootPath)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
 	s := share{root: root, writable: cfg.Writable, namespace: digest([]byte(cfg.Token))}
 	hostname, err := os.Hostname()
 	if err != nil {
@@ -140,7 +136,7 @@ func (cfg Pairing) Run(ctx context.Context) error {
 	var lastCleanup time.Time
 	var warning transport.Warning
 	disconnected := false
-	for ctx.Err() == nil {
+	return cfg.Activity.Poll(ctx, func() (time.Duration, error) {
 		if cfg.Writable && time.Since(lastCleanup) > time.Hour {
 			s.cleanup(time.Now())
 			lastCleanup = time.Now()
@@ -149,9 +145,9 @@ func (cfg Pairing) Run(ctx context.Context) error {
 		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, cfg.Writable, pending)
 		if errors.Is(err, transport.ErrRevoked) {
 			if cfg.Writable {
-				return errors.Join(err, s.quarantine())
+				return 0, errors.Join(err, s.quarantine())
 			}
-			return err
+			return 0, err
 		}
 		delay := 3 * time.Second
 		if pending != nil {
@@ -170,10 +166,10 @@ func (cfg Pairing) Run(ctx context.Context) error {
 			if pending != nil && cfg.Writable {
 				if err := s.removeMarker("pending-receipt"); err == nil {
 					if err := s.syncRoot(s.stage); err != nil {
-						return err
+						return 0, err
 					}
 				} else if !errors.Is(err, os.ErrNotExist) {
-					return err
+					return 0, err
 				}
 			}
 			pending = nil
@@ -185,7 +181,7 @@ func (cfg Pairing) Run(ctx context.Context) error {
 					answer = result{Error: errorCode(err)}
 				}
 				pending = &receipt{ID: reply.Job.ID, Result: answer}
-				continue
+				return 0, nil
 			}
 		} else {
 			delay = retry.Next(err)
@@ -199,11 +195,6 @@ func (cfg Pairing) Run(ctx context.Context) error {
 				}
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(delay):
-		}
-	}
-	return nil
+		return delay, nil
+	})
 }

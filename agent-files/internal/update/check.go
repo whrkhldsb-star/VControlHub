@@ -24,6 +24,7 @@ type Policy struct {
 	Channel              string                       `json:"channel"`
 	PublicKeys           map[string]ed25519.PublicKey `json:"publicKeys"`
 	CheckIntervalSeconds int                          `json:"checkIntervalSeconds"`
+	DrainTimeoutSeconds  int                          `json:"drainTimeoutSeconds,omitempty"`
 	ServiceManager       string                       `json:"serviceManager"`
 	ServiceName          string                       `json:"serviceName"`
 }
@@ -45,6 +46,12 @@ func (p *Policy) Validate() error {
 	}
 	if p.CheckIntervalSeconds < 1 || int64(p.CheckIntervalSeconds) > int64((1<<63-1)/time.Second) {
 		return errors.New("invalid update interval")
+	}
+	if p.DrainTimeoutSeconds == 0 {
+		p.DrainTimeoutSeconds = 60
+	}
+	if p.DrainTimeoutSeconds < 1 || p.DrainTimeoutSeconds > 3600 {
+		return errors.New("invalid update drain timeout")
 	}
 	if runtime.GOOS == "linux" && p.ServiceManager == "systemd" ||
 		runtime.GOOS == "windows" && (p.ServiceManager == "windows-service" || p.ServiceManager == "windows-task") {
@@ -93,6 +100,31 @@ type offer struct {
 
 func (i Installer) offerPath() string { return filepath.Join(i.Dir, "offer.json") }
 
+// The service manager starts the helper asynchronously. Keep intake paused
+// until Apply has consumed the offer and released its lock, or withdraw an
+// unclaimed offer under that same lock if the launch failed or timed out.
+func (i Installer) HandoffFinished(withdraw bool) (bool, error) {
+	if !withdraw {
+		for _, path := range []string{i.offerPath(), i.marker()} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				return false, err
+			}
+		}
+	}
+	lock, err := i.lock()
+	if errors.Is(err, state.ErrLocked) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	if withdraw {
+		return true, state.Remove(i.offerPath())
+	}
+	return true, nil
+}
+
 // Check queues only a verified offer. The helper repeats verification under
 // the same lock before downloading a binary or stopping the service.
 func (i Installer) Check(ctx context.Context, address string) (bool, error) {
@@ -120,7 +152,7 @@ func (i Installer) Check(ctx context.Context, address string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, next, err := verify(raw, sig, i.Channel, current, time.Now())
+	_, next, err := i.verifyCandidate(raw, sig, current)
 	if errors.Is(err, errRollback) {
 		return false, nil
 	}

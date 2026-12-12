@@ -86,6 +86,66 @@ func TestFilePollCannotBlockControl(t *testing.T) {
 	}
 }
 
+func TestMissingShareRetriesWhileControlAndHealthySharePoll(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	seen := make(chan string, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case seen <- r.Header.Get("Authorization"):
+		case <-ctx.Done():
+		}
+		io.WriteString(w, `{"pollAfterMs":1000,"job":null}`)
+	}))
+	defer server.Close()
+	private := filepath.Join(t.TempDir(), "private")
+	if err := state.EnsurePrivate(private); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "offline")
+	file := filepath.Join(private, "agent.json")
+	if err := state.WriteJSON(file, config.Config{
+		Version: 2, Hub: server.URL, Control: &config.Control{Token: "vca_control"},
+		Files: []config.File{{Token: "vcf_missing", Root: missing, Writable: true}, {Token: "vcf_ready", Root: t.TempDir()}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(file, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- runChannels(ctx, cfg) }()
+	polled := make(map[string]bool)
+	waitForPoll := func() {
+		t.Helper()
+		select {
+		case token := <-seen:
+			polled[token] = true
+		case err := <-done:
+			t.Fatal("agent stopped", err)
+		case <-ctx.Done():
+			t.Fatal("missing channel polls", polled)
+		}
+	}
+	for !polled["Bearer vca_control"] || !polled["Bearer vcf_ready"] {
+		waitForPoll()
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) || polled["Bearer vcf_missing"] {
+		t.Fatal("agent created or used an offline mount", err)
+	}
+	if err := os.Mkdir(missing, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for !polled["Bearer vcf_missing"] {
+		waitForPoll()
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestControlChannelSurvivesTransientPruneLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

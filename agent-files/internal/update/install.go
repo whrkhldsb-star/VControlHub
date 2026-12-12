@@ -37,15 +37,25 @@ type Installer struct {
 }
 
 type pending struct {
-	Binary   string `json:"binary"`
-	Channel  string `json:"channel"`
-	Sequence uint64 `json:"sequence"`
-	Healthy  image  `json:"healthy"`
+	Binary     string `json:"binary"`
+	Channel    string `json:"channel"`
+	Sequence   uint64 `json:"sequence"`
+	Healthy    image  `json:"healthy"`
+	Activating string `json:"activating,omitempty"`
+}
+
+type failedRelease struct {
+	Sequence uint64    `json:"sequence"`
+	Version  string    `json:"version"`
+	FailedAt time.Time `json:"failedAt"`
 }
 
 func (i Installer) highWater() string { return filepath.Join(i.Dir, Product+"-"+i.Channel+".json") }
-func (i Installer) marker() string    { return filepath.Join(i.Dir, "pending-upgrade.json") }
-func (i Installer) backup() string    { return i.Binary + ".prev" }
+func (i Installer) failedPath() string {
+	return filepath.Join(i.Dir, "failed-"+Product+"-"+i.Channel+".json")
+}
+func (i Installer) marker() string { return filepath.Join(i.Dir, "pending-upgrade.json") }
+func (i Installer) backup() string { return i.Binary + ".prev" }
 
 func (i Installer) lock() (*os.File, error) {
 	if !identifier.MatchString(i.Channel) || !filepath.IsAbs(i.Binary) || i.Service == nil || len(i.Pinned) == 0 {
@@ -105,6 +115,30 @@ func (i Installer) replace(staged string) error {
 	return state.Replace(staged, i.Binary)
 }
 
+// A failed activation changes neither the trusted keys nor the high-water
+// mark. Keep the failure separate even on the very first upgrade.
+func (i Installer) verifyCandidate(raw, signature []byte, current trust) (Artifact, trust, error) {
+	artifact, next, err := verify(raw, signature, i.Channel, current, time.Now())
+	if err != nil {
+		return Artifact{}, current, err
+	}
+	data, err := os.ReadFile(i.failedPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return artifact, next, nil
+	}
+	if err != nil {
+		return Artifact{}, current, err
+	}
+	var failed failedRelease
+	if json.Unmarshal(data, &failed) != nil || failed.Sequence == 0 || failed.FailedAt.IsZero() || !semver.IsValid(semanticVersion(failed.Version)) {
+		return Artifact{}, current, errors.New("invalid failed release record")
+	}
+	if next.Sequence <= failed.Sequence {
+		return Artifact{}, current, errRollback
+	}
+	return artifact, next, nil
+}
+
 // Recover is safe to retry, including after a crash between committing the
 // high-water mark and clearing the pending marker.
 func (i Installer) Recover(ctx context.Context) error {
@@ -149,6 +183,12 @@ func (i Installer) recover(ctx context.Context) error {
 	if err = i.Service.Activate(ctx); err != nil {
 		return err
 	}
+	if p.Activating != "" {
+		failed := failedRelease{Sequence: p.Sequence, Version: p.Activating, FailedAt: time.Now().UTC()}
+		if err := state.WriteJSON(i.failedPath(), failed); err != nil {
+			return err
+		}
+	}
 	return state.Remove(i.marker())
 }
 
@@ -169,7 +209,7 @@ func (i Installer) install(ctx context.Context, raw, signature []byte, baseURL s
 	if err != nil {
 		return err
 	}
-	artifact, next, err := verify(raw, signature, i.Channel, current, time.Now())
+	artifact, next, err := i.verifyCandidate(raw, signature, current)
 	if err != nil {
 		return err
 	}
@@ -194,6 +234,12 @@ func (i Installer) install(ctx context.Context, raw, signature []byte, baseURL s
 	}
 	if err = i.Service.Drain(ctx); err == nil {
 		err = i.replace(staged)
+	}
+	// Mark only a published candidate. A transient drain or rename error
+	// should leave the release eligible for the next check.
+	if err == nil {
+		p.Activating = next.Version
+		err = state.WriteJSON(i.marker(), p)
 	}
 	if err == nil {
 		err = i.Service.Activate(ctx)

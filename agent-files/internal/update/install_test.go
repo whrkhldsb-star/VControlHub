@@ -98,6 +98,7 @@ func TestRetiredSigningKeyStaysRevokedAfterRestart(t *testing.T) {
 	i, old, base := installation(t)
 	pub, current := key(t)
 	m := release("next")
+	m.Sequence = 1
 	m.Rotations = []Rotation{{"next", pub}}
 	m.RevokedKeyIDs = []string{"root"}
 	raw, sig := sign(t, m, old)
@@ -107,8 +108,10 @@ func TestRetiredSigningKeyStaysRevokedAfterRestart(t *testing.T) {
 		t.Fatal("accepted failed activation")
 	}
 	service.fail = ""
+	m.Sequence++
+	raw, sig = sign(t, m, old)
 	if err := i.Install(context.Background(), raw, sig, base); err != nil {
-		t.Fatal("retry after failed activation", err)
+		t.Fatal("new sequence after failed activation", err)
 	}
 	restarted := Installer{Dir: i.Dir, Binary: i.Binary, Channel: i.Channel, Service: service, transport: i.transport,
 		Pinned: map[string]ed25519.PublicKey{"root": i.Pinned["root"], "alias": i.Pinned["root"]}}
@@ -216,6 +219,7 @@ func TestFailedHealthRollbackAndDurableRotation(t *testing.T) {
 	i, priv, base := installation(t)
 	pub2, priv2 := key(t)
 	m := release("next")
+	m.Sequence = 1
 	m.Rotations = []Rotation{{"new", pub2}}
 	raw, sig := sign(t, m, priv)
 	service := i.Service.(*supervisor)
@@ -230,6 +234,11 @@ func TestFailedHealthRollbackAndDurableRotation(t *testing.T) {
 		t.Fatal("committed before health", err)
 	}
 	service.fail = ""
+	if err := i.Install(context.Background(), raw, sig, base); !errors.Is(err, errRollback) {
+		t.Fatal("retried a rolled-back release", err)
+	}
+	m.Sequence++
+	raw, sig = sign(t, m, priv)
 	if err := i.Install(context.Background(), raw, sig, base); err != nil {
 		t.Fatal(err)
 	}

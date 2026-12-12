@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/update"
 )
 
 // The SCM can report a stopped service just before Windows drops the final
@@ -27,6 +28,9 @@ func replaceBinary(staged, binary string) error {
 }
 
 func (s managedService) launchHelper(ctx context.Context) error {
+	if err := update.RefreshHelper(s.binary); err != nil {
+		return err
+	}
 	return exec.CommandContext(ctx, "schtasks.exe", "/Run", "/TN", s.policy.ServiceName+"-update").Run()
 }
 

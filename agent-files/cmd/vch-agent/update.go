@@ -12,6 +12,7 @@ import (
 
 	"vcontrolhub/agent-files/internal/config"
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/transport"
 	"vcontrolhub/agent-files/internal/update"
 )
@@ -39,6 +40,9 @@ func (s managedService) installer() update.Installer {
 func applyUpdate(ctx context.Context, cfg config.Config, target string) error {
 	if cfg.Update == nil || !cfg.Update.Enabled || !filepath.IsAbs(target) {
 		return errors.New("enable updates and provide an absolute agent binary path")
+	}
+	if err := state.EnsurePrivate(cfg.StateDir); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
@@ -92,11 +96,11 @@ func waitFor(ctx context.Context, ready func() (bool, error)) error {
 	}
 }
 
-func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, observers *sync.WaitGroup) (func(), error) {
+func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, observers *sync.WaitGroup, activity *supervise.Activity) (func(), error) {
 	if err := state.EnsurePrivate(s.dir); err != nil {
 		return nil, err
 	}
-	observers.Go(func() { s.poll(ctx) })
+	observers.Go(func() { s.poll(ctx, activity) })
 	if s.policy.ServiceManager == "windows-task" {
 		observers.Go(func() {
 			waitFor(ctx, func() (bool, error) {
@@ -115,16 +119,39 @@ func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, 
 	}), nil
 }
 
-func (s managedService) poll(ctx context.Context) {
+func (s managedService) launchAfterDrain(ctx context.Context, activity *supervise.Activity, launch func(context.Context) error) error {
+	drain, cancelDrain := context.WithTimeout(ctx, time.Duration(s.policy.DrainTimeoutSeconds)*time.Second)
+	err := activity.Drain(drain)
+	cancelDrain()
+	defer activity.Resume()
+	if err == nil {
+		bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err = launch(bounded)
+		cancel()
+	} else {
+		err = errors.Join(errors.New("update deferred while agent work is active"), err)
+	}
+	installer := s.installer()
+	deadline := time.Now().Add(15 * time.Second)
+	waitErr := waitFor(ctx, func() (bool, error) {
+		withdraw := err != nil || time.Now().After(deadline)
+		finished, checkErr := installer.HandoffFinished(withdraw)
+		if finished && withdraw && err == nil && checkErr == nil {
+			return true, errors.New("update helper did not take the queued offer in time")
+		}
+		return finished, checkErr
+	})
+	return errors.Join(err, waitErr)
+}
+
+func (s managedService) poll(ctx context.Context, activity *supervise.Activity) {
 	i := s.installer()
 	var warning transport.Warning
 	interval := time.Duration(s.policy.CheckIntervalSeconds) * time.Second
 	for ctx.Err() == nil {
 		available, err := i.Check(ctx, s.policy.ManifestURL)
 		if err == nil && available {
-			bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
-			err = s.launchHelper(bounded)
-			cancel()
+			err = s.launchAfterDrain(ctx, activity, s.launchHelper)
 		}
 		if err != nil && ctx.Err() == nil && !errors.Is(err, state.ErrLocked) {
 			reason := transport.Redact(err.Error())

@@ -6,11 +6,13 @@
 2. 在新云盘卡片中选择“配对或更换文件 Agent”，生成配置。把 JSON 保存在节点上共享目录之外，仅允许运行文件 Agent 的账户读取。Linux 可使用权限 `0600`。Windows 可使用仅该账户和管理员可读的 NTFS ACL。
 3. 将 `root` 填为本机已有目录的绝对路径。Linux 示例为 `/srv/backups`，Windows 的 JSON 路径示例为 `D:\\Backups`。已有文件会出现在云盘内。默认只读，若需接收上传，将 `writable` 设为 `true` 并赋予运行账户相应的目录权限。
 4. 从包含本功能的 GitHub Release 选取匹配系统和 CPU 的 `vch-files-*`，按 `agent-files.sha256` 核对文件。运行时无需 Go。也可在此目录用 Go 1.25 或更高版本运行 `go build -trimpath -o vch-files .`，Windows 输出文件名用 `vch-files.exe`。
-5. Linux 运行 `./vch-files -config /path/to/file-agent.json`，Windows 运行 `.\vch-files.exe -config C:\VControlHub\file-agent.json`。长期运行时可使用专用低权限账户和系统服务或计划任务。网站中的“立即检测”会探测共享目录。
+5. 按网站生成的服务模板安装后，Linux 运行 `/usr/local/bin/vch-files -config /etc/vcontrolhub/file-agent.json`。Windows 在 PowerShell 中运行 `& "$env:ProgramFiles\VControlHub\vch-files.exe" -config "$env:ProgramFiles\VControlHub\file-agent.json"`。网站中的“立即检测”会探测共享目录。
+
+统一 Agent 的 Linux 服务命令为 `/usr/local/bin/vch-agent -config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent`。Windows 的 `vch-agent` 计划任务使用 `%ProgramFiles%\VControlHub\vch-agent.exe` 和同目录的 `agent.json`。启动时若某个共享目录暂时离线，该通道会单独重试，管理通道和其他可用共享可照常连接。目录恢复后会重新核对真实路径和目录身份。
 
 站点的文件 ACL、回收站和上传配额仍适用。文件以 1 MiB 分块传输。暂存区在共享目录下的 `.vch-transfers-*` 专用目录，文件 Agent 每小时清理当前配对已闲置超过 48 小时的分块。重新配对后，可由本机管理员移除旧配对的暂存目录。整文件上传先核验 SHA-256 后发布；完整下载验证整文件，Range 下载验证所取分块。重试同一上传时，节点根据路径和摘要返回已保存的偏移量。结果未知的最终发布保留原有上传记录供核查。
 
-可写模式会检查 `.vch-transfers-*` 日志目录：Linux 上须由 Agent 账户拥有且权限为 `0700`；Windows 上须由该账户拥有，禁用权限继承，仅允许 Agent 账户和 SYSTEM 访问。升级后如果旧目录未通过检查，先停用 Agent 并保留原日志，核对待处理传输后再迁移。不要直接删除日志，或将来源未经核实的日志改为可信。
+可写模式会检查 `.vch-transfers-*` 日志目录。Linux 上须由 Agent 账户拥有且权限为 `0700`。Windows 上所有者须为 Agent 进程的用户或令牌指定的默认所有者，禁用权限继承，仅允许 Agent 账户和 SYSTEM 访问。升级后如果旧目录未通过检查，先停用 Agent 并保留原日志，核对待处理传输后再迁移。不要直接删除日志，或将来源未经核实的日志改为可信。
 
 切回 SSH 直连或重签管理 Agent 身份后，原文件凭据失效。需要重新切换并配对才能恢复访问。首次连接将配对固定到本机名和共享目录，更换任一项都需要重新配对。再次配对会撤销同一云盘的旧凭据。文件 Agent 只处理共享目录内的文件请求，单个目录最多列出 8192 项，目录过大时会显示错误并保留原有索引。共享目录应位于由可信本机账户管理的普通本地文件系统，子目录应继承相应的本机权限。
 
@@ -33,17 +35,20 @@
     "channel": "stable",
     "publicKeys": { "KEY_ID": "BASE64_PUBLIC_KEY" },
     "checkIntervalSeconds": 3600,
+    "drainTimeoutSeconds": 60,
     "serviceManager": "systemd",
     "serviceName": "vch-agent"
   }
 }
 ```
 
+发现已签名的新版本后，Agent 会暂停领取新任务，等待在途命令和文件操作结束并保存回执。`drainTimeoutSeconds` 默认为 60 秒，可设置为 1 至 3600 秒。到期仍有任务运行时，Agent 恢复轮询，在下次检查时再尝试更新。
+
 独立的更新进程负责停止服务、原子替换可执行文件并重新启动。服务账户需要启动更新单元的权限。更新单元使用同一账户、配置和状态目录，需要管理目标服务和写入程序目录的权限。程序目录和更新助手均应放在共享目录之外。
 
-- Linux 使用 `systemd`。为 `vch-agent.service` 配置独立的 `vch-agent-update.service`，类型为 `oneshot`，启动命令为 `/usr/local/bin/vch-agent -config /etc/vch/agent.json -apply-update /usr/local/bin/vch-agent`。
-- Windows 使用 `windows-service` 或 `windows-task`，将 `serviceName` 填为服务名或计划任务名。在任务计划程序中注册可按需启动的 `<serviceName>-update` 任务。将当前可信的 Agent 复制为独立的 `C:\VCH\updater.exe`，任务启动命令为 `C:\VCH\updater.exe -config C:\VCH\agent.json -apply-update C:\VCH\vch-agent.exe`。保留这份独立副本，以便主程序退出后 Windows 能释放目标文件。
-- 如果主进程使用了 `-state-dir` 或 `-allow-insecure-http`，助手也需传入相同参数。更新地址始终使用 HTTPS。更新后 35 秒内至少一个通道须收到有效的认证轮询响应，否则恢复经校验的 `.prev`。若机器在交接时断电，重新运行更新单元会先检查待恢复记录。
+- Linux 使用 `systemd`。为 `vch-agent.service` 配置独立的 `vch-agent-update.service`，类型为 `oneshot`，启动命令为 `/usr/local/bin/vch-agent -config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent -apply-update /usr/local/bin/vch-agent`。
+- Windows 使用 `windows-service` 或 `windows-task`，将 `serviceName` 填为服务名或计划任务名。网站模板在 `%ProgramFiles%\VControlHub` 中创建独立副本 `vch-agent-update.exe`，并注册可按需启动的 `vch-agent-update` 任务。助手的启动参数为 `-config "C:\Program Files\VControlHub\agent.json" -apply-update "C:\Program Files\VControlHub\vch-agent.exe"`。如安装目录不同，请相应调整路径。每次启动更新任务前，Agent 会用当前运行的可信程序原子替换内容不同的助手。
+- 如果主进程使用了 `-state-dir` 或 `-allow-insecure-http`，助手也需传入相同参数。更新地址始终使用 HTTPS。更新后 35 秒内至少一个通道须收到有效的认证轮询响应，否则恢复经校验的 `.prev`。回滚成功后，Agent 会记录失败的版本、序号和时间，等待同一频道发布更高序号。若机器在交接时断电，重新运行更新单元会先检查待恢复记录。
 
 ### 离线签名
 

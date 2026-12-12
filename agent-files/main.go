@@ -26,8 +26,11 @@ func run(ctx context.Context, configFile string, allowInsecureHTTP bool) error {
 		return err
 	}
 	pairing := cfg.Files[0]
-	channel := files.Pairing{Hub: cfg.Hub, Token: pairing.Token, Root: pairing.Root, Writable: pairing.Writable}
-	return supervise.Run(ctx, "files", func() error { return channel.Run(ctx) })
+	channel := files.Pairing{Hub: cfg.Hub, Token: pairing.Token, Writable: pairing.Writable}
+	roots := cfg.ShareRoots()
+	return supervise.Run(ctx, "files", func() error {
+		return roots.WithRoot(pairing, func(root *os.Root) error { return channel.Run(ctx, root) })
+	})
 }
 
 func main() {

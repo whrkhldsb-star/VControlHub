@@ -17,12 +17,13 @@ import (
 )
 
 type Config struct {
-	Version  int            `json:"version"`
-	Hub      string         `json:"hub"`
-	StateDir string         `json:"stateDir,omitempty"`
-	Control  *Control       `json:"control,omitempty"`
-	Files    []File         `json:"files,omitempty"`
-	Update   *update.Policy `json:"update,omitempty"`
+	Version    int            `json:"version"`
+	Hub        string         `json:"hub"`
+	StateDir   string         `json:"stateDir,omitempty"`
+	Control    *Control       `json:"control,omitempty"`
+	Files      []File         `json:"files,omitempty"`
+	Update     *update.Policy `json:"update,omitempty"`
+	configPath string
 }
 
 type Control struct {
@@ -112,7 +113,11 @@ func load(name, override string, allowHTTP, legacyOnly bool, private func(*os.Fi
 	if cfg.Control != nil && !validToken(cfg.Control.Token, "vca_") {
 		return Config{}, errors.New("configure the control credential (it starts with vca_)")
 	}
-	configPath, err := resolve(name)
+	configPath, err := filepath.Abs(name)
+	if err != nil {
+		return Config{}, invalid
+	}
+	resolvedConfig, err := filepath.EvalSymlinks(configPath)
 	if err != nil {
 		return Config{}, invalid
 	}
@@ -121,15 +126,25 @@ func load(name, override string, allowHTTP, legacyOnly bool, private func(*os.Fi
 			cfg.StateDir = override
 		}
 		if cfg.StateDir == "" {
-			cfg.StateDir = configPath + ".state"
+			cfg.StateDir = resolvedConfig + ".state"
 		}
+	}
+	// Check the configured spellings too. Resolving the private paths can
+	// expand a DOS short name shared by the config, state and share roots.
+	if err := cfg.checkRoots(configPath); err != nil {
+		return Config{}, err
+	}
+	cfg.configPath = resolvedConfig
+	if !legacyOnly {
 		cfg.StateDir, err = resolveState(cfg.StateDir)
 		if err != nil {
 			return Config{}, errors.New("invalid agent state directory")
 		}
 	}
-	if err := cfg.checkRoots(configPath); err != nil {
-		return Config{}, err
+	for _, f := range cfg.Files {
+		if err := cfg.checkPrivatePaths(f.Root); err != nil {
+			return Config{}, err
+		}
 	}
 	if hub.Scheme == "http" {
 		log.Print("the hub address uses http; the pairing token is sent unencrypted (-allow-insecure-http)")
@@ -149,14 +164,6 @@ func validToken(token, prefix string) bool {
 	return true
 }
 
-func resolve(name string) (string, error) {
-	abs, err := filepath.Abs(name)
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(abs)
-}
-
 // Resolve the nearest existing parent before creating any state. A missing
 // leaf must not hide a symlink to a share higher in the path.
 func resolveState(name string) (string, error) {
@@ -172,6 +179,12 @@ func resolveState(name string) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			// A Windows junction may survive EvalSymlinks as its final
+			// component. Never create private state through such an alias.
+			info, err := os.Lstat(real)
+			if err != nil || !info.IsDir() {
+				return "", errors.New("invalid state directory parent")
+			}
 			return filepath.Join(real, suffix), nil
 		}
 		if !errors.Is(err, os.ErrNotExist) || filepath.Dir(dir) == dir {
@@ -183,7 +196,7 @@ func resolveState(name string) (string, error) {
 }
 
 func within(root, name string) bool {
-	if name == "" {
+	if root == "" || name == "" {
 		return false
 	}
 	rel, err := filepath.Rel(root, name)
@@ -191,14 +204,8 @@ func within(root, name string) bool {
 }
 
 func (cfg *Config) checkRoots(configPath string) error {
+	cfg.configPath = configPath
 	tokens := make(map[string]bool)
-	var roots []os.FileInfo
-	stat := os.Stat
-	if len(cfg.Files) > 1 {
-		// EvalSymlinks can leave a Windows junction unresolved. Its lexical
-		// path cannot establish isolation from another pairing.
-		stat = os.Lstat
-	}
 	for i := range cfg.Files {
 		f := &cfg.Files[i]
 		if !validToken(f.Token, "vcf_") {
@@ -208,31 +215,48 @@ func (cfg *Config) checkRoots(configPath string) error {
 			return errors.New("duplicate file credential")
 		}
 		tokens[f.Token] = true
-		if !filepath.IsAbs(f.Root) {
+		if !filepath.IsAbs(f.Root) || strings.ContainsRune(f.Root, 0) {
 			return errors.New("configure an absolute shared directory")
 		}
-		root, err := filepath.EvalSymlinks(f.Root)
-		if err != nil || filepath.Dir(root) == root {
-			return errors.New("choose an existing shared subdirectory")
+		f.Root = filepath.Clean(f.Root)
+		if err := cfg.checkLocation(*f); err != nil {
+			return err
 		}
-		info, err := stat(root)
-		if err != nil || !info.IsDir() {
-			return errors.New("invalid shared directory")
+	}
+	return nil
+}
+
+func (cfg Config) checkPrivatePaths(root string) error {
+	if within(root, cfg.configPath) || within(root, cfg.StateDir) || within(cfg.StateDir, root) {
+		return errors.New("store the configuration and state outside the shared directory")
+	}
+	return nil
+}
+
+func (cfg Config) checkLocation(f File) error {
+	if filepath.Dir(f.Root) == f.Root {
+		return errors.New("choose a shared subdirectory")
+	}
+	if err := cfg.checkPrivatePaths(f.Root); err != nil {
+		return err
+	}
+	for _, other := range cfg.Files {
+		if f.Token == other.Token {
+			continue
 		}
-		for j, prior := range roots {
-			if os.SameFile(prior, info) {
-				return errors.New("duplicate shared directory")
-			}
-			other := cfg.Files[j]
-			if (f.Writable || other.Writable) && (within(root, other.Root) || within(other.Root, root)) {
-				return errors.New("writable shares must not overlap other shared directories")
-			}
+		if err := checkOverlap(f, other); err != nil {
+			return err
 		}
-		if within(root, configPath) || within(root, cfg.StateDir) {
-			return errors.New("store the configuration and state outside the shared directory")
-		}
-		f.Root = root
-		roots = append(roots, info)
+	}
+	return nil
+}
+
+func checkOverlap(a, b File) error {
+	if rel, err := filepath.Rel(a.Root, b.Root); err == nil && rel == "." {
+		return errors.New("duplicate shared directory")
+	}
+	if (a.Writable || b.Writable) && (within(a.Root, b.Root) || within(b.Root, a.Root)) {
+		return errors.New("writable shares must not overlap other shared directories")
 	}
 	return nil
 }

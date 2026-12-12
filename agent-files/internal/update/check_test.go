@@ -21,6 +21,9 @@ func TestQueuedUpdateReverifiesBeforeSwapAndRollsBack(t *testing.T) {
 	nextKey, _ := key(t)
 	m.Rotations = []Rotation{{KeyID: "next", PublicKey: nextKey}}
 	raw, sig := sign(t, m, priv)
+	newer := m
+	newer.Sequence++
+	newRaw, newSig := sign(t, newer, priv)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "" {
 			t.Error("unexpected request or credential")
@@ -30,6 +33,10 @@ func TestQueuedUpdateReverifiesBeforeSwapAndRollsBack(t *testing.T) {
 			w.Write(raw)
 		case "/assets/manifest.json.sig":
 			w.Write(sig)
+		case "/assets/new.json":
+			w.Write(newRaw)
+		case "/assets/new.json.sig":
+			w.Write(newSig)
 		case "/assets/" + m.Artifacts[0].Name:
 			io.WriteString(w, "next")
 		case "/redirect":
@@ -80,6 +87,18 @@ func TestQueuedUpdateReverifiesBeforeSwapAndRollsBack(t *testing.T) {
 	if previous, err := os.ReadFile(i.Binary); err != nil || string(previous) != "healthy" {
 		t.Fatal("failed rollback", err)
 	}
+	var failure failedRelease
+	data, err = os.ReadFile(i.failedPath())
+	if err != nil || json.Unmarshal(data, &failure) != nil || failure.Sequence != m.Sequence || failure.Version != m.Version || failure.FailedAt.IsZero() {
+		t.Fatal("missing failed release details", failure, err)
+	}
+	if ok, err := i.Check(t.Context(), address); err != nil || ok {
+		t.Fatal("requeued failed activation", err)
+	}
+	if _, err := os.Stat(i.offerPath()); !os.IsNotExist(err) {
+		t.Fatal("left a failed offer for the helper", err)
+	}
+	address = server.URL + "/assets/new.json"
 	queue()
 	service.fail = ""
 	if err := i.Apply(t.Context(), address); err != nil {
@@ -123,5 +142,25 @@ func TestHigherSequenceCannotDowngradeRunningOrCommittedVersion(t *testing.T) {
 	raw, sig = sign(t, m, priv)
 	if err := i.Install(t.Context(), raw, sig, base); !errors.Is(err, errManifest) {
 		t.Fatal("accepted future release", err)
+	}
+}
+
+func TestHandoffWaitsForHelperAfterItTakesTheOffer(t *testing.T) {
+	i, _, _ := installation(t)
+	lock, err := i.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	for _, withdraw := range []bool{false, true} {
+		if finished, err := i.HandoffFinished(withdraw); finished || err != nil {
+			t.Fatal("resumed intake during helper download", err)
+		}
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if finished, err := i.HandoffFinished(false); !finished || err != nil {
+		t.Fatal("failed to resume after helper exit", err)
 	}
 }

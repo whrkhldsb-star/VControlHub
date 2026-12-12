@@ -11,11 +11,13 @@ import (
 	"vcontrolhub/agent-files/internal/exec"
 	"vcontrolhub/agent-files/internal/metrics"
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
 type Runner struct {
 	OnPoll                     func()
+	Activity                   *supervise.Activity
 	hub, token, version        string
 	store                      *state.Store
 	client                     *http.Client
@@ -74,13 +76,6 @@ func (a *Runner) Run(ctx context.Context) error {
 	return err
 }
 
-func wait(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
-}
-
 func (a *Runner) loop(ctx context.Context) error {
 	pending, err := a.store.Recover()
 	var problem string
@@ -92,23 +87,22 @@ func (a *Runner) loop(ctx context.Context) error {
 	recovering := pending != nil
 	var retry transport.Backoff
 	var warning transport.Warning
-	for ctx.Err() == nil {
+	err = a.Activity.Poll(ctx, func() (time.Duration, error) {
 		// A locked tombstone stays queued for retry on the next poll.
 		a.store.PruneHistory(time.Now())
 		response, err := a.poll(ctx, request{Result: pending, Stopping: recovering, Error: problem})
 		if errors.Is(err, transport.ErrRevoked) {
-			return err
+			return 0, err
 		}
 		if err != nil {
 			if ctx.Err() != nil {
-				break
+				return 0, nil
 			}
 			reason := transport.PollFailure(a.hub, err)
 			if warning.Due(reason) {
 				log.Print("control poll failed: ", reason)
 			}
-			wait(ctx, retry.Next(err))
-			continue
+			return retry.Next(err), nil
 		}
 		retry.Reset()
 		if a.OnPoll != nil {
@@ -117,27 +111,23 @@ func (a *Runner) loop(ctx context.Context) error {
 		problem = ""
 		if pending != nil {
 			if err := a.store.Ack(pending.JobID); err != nil {
-				return err
+				return 0, err
 			}
 			pending = nil
 			recovering = false
 		}
 		if response.Job == nil {
-			wait(ctx, time.Duration(max(1000, min(response.PollAfterMs, 30000)))*time.Millisecond)
-			continue
+			return time.Duration(max(1000, min(response.PollAfterMs, 30000))) * time.Millisecond, nil
 		}
 		pending, err = a.execute(ctx, *response.Job, response.sent)
 		if errors.Is(err, state.ErrUnknown) {
 			problem = state.ErrUnknown.Error()
-			wait(ctx, time.Second)
-			continue
+			return time.Second, nil
 		}
-		if err != nil {
-			return err
-		}
-	}
-	if pending == nil {
-		return nil
+		return 0, err
+	})
+	if err != nil || pending == nil {
+		return err
 	}
 	// Use a fresh, finite context after service cancellation. A failed flush
 	// leaves pending.json ready for the next process to replay.

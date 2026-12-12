@@ -85,12 +85,13 @@ func runChannels(ctx context.Context, cfg config.Config) error {
 		observers.Wait()
 	}()
 	var onPoll func()
+	var activity supervise.Activity
 	if cfg.Update != nil && cfg.Update.Enabled {
 		binary, err := os.Executable()
 		if err != nil {
 			return err
 		}
-		onPoll, err = managedAgent(cfg, binary).observe(ctx, cancel, &observers)
+		onPoll, err = managedAgent(cfg, binary).observe(ctx, cancel, &observers, &activity)
 		if err != nil {
 			return err
 		}
@@ -118,13 +119,15 @@ func runChannels(ctx context.Context, cfg config.Config) error {
 		start("control", token, func(s *state.Store) error {
 			runner := control.New(cfg.Hub, token, reportedVersion(), s)
 			runner.OnPoll = onPoll
+			runner.Activity = &activity
 			return runner.Run(ctx)
 		})
 	}
+	roots := cfg.ShareRoots()
 	for _, f := range cfg.Files {
 		start("files", f.Token, func(s *state.Store) error {
-			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Root: f.Root, Writable: f.Writable, OnPoll: onPoll}
-			err := pairing.Run(ctx)
+			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Writable: f.Writable, OnPoll: onPoll, Activity: &activity}
+			err := roots.WithRoot(f, func(root *os.Root) error { return pairing.Run(ctx, root) })
 			if errors.Is(err, transport.ErrRevoked) {
 				return errors.Join(err, s.Quarantine())
 			}

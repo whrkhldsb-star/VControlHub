@@ -4,16 +4,21 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
 	"vcontrolhub/agent-files/internal/config"
+	"vcontrolhub/agent-files/internal/files"
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/update"
 )
 
@@ -94,5 +99,135 @@ func TestAtomicSwapCanRestorePreviousExecutable(t *testing.T) {
 		if contents, err := os.ReadFile(binary); err != nil || string(contents) != step.want {
 			t.Fatal("unexpected installed bytes", err)
 		}
+	}
+}
+
+func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	base := t.TempDir()
+	s := managedAgent(config.Config{StateDir: base, Update: &update.Policy{
+		Channel: "stable", DrainTimeoutSeconds: 1, PublicKeys: map[string]ed25519.PublicKey{"root": make([]byte, ed25519.PublicKeySize)},
+	}}, filepath.Join(base, "agent"))
+	if err := state.EnsurePrivate(s.dir); err != nil {
+		t.Fatal(err)
+	}
+	queue := filepath.Join(s.dir, "offer.json")
+	if err := state.WriteJSON(queue, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	started, release, ack := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Receipt *struct{ ID string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body.Receipt != nil && body.Receipt.ID == "write" {
+			ack <- struct{}{}
+			io.WriteString(w, `{"job":null}`)
+			return
+		}
+		io.WriteString(w, `{"job":{"id":"write","remainingMs":10000,"operation":{"op":"mkdir","path":"result"}}}`)
+	}))
+	defer server.Close()
+	activity := &supervise.Activity{}
+	pairing := files.Pairing{Hub: server.URL, Token: "vcf_test", Writable: true, Activity: activity, OnPoll: sync.OnceFunc(func() {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	})}
+	done := make(chan error, 1)
+	go func() { done <- pairing.Run(ctx, root) }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal("file job did not start")
+	}
+	err = s.launchAfterDrain(ctx, activity, func(context.Context) error {
+		t.Error("started helper during write")
+		return nil
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("update was not deferred", err)
+	}
+	if _, err := os.Stat(queue); !os.IsNotExist(err) {
+		t.Fatal("left the deferred offer executable", err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { close(release) })
+	launchFailure := errors.New("scheduler unavailable")
+	err = s.launchAfterDrain(ctx, activity, func(context.Context) error {
+		if _, err := root.Stat("result"); err != nil {
+			t.Fatal("scheduled before write completed", err)
+		}
+		markers, err := filepath.Glob(filepath.Join(root.Name(), ".vch-transfers-*", "pending-receipt"))
+		if err != nil || len(markers) != 1 {
+			t.Fatal("missing durable pending receipt", err)
+		}
+		return launchFailure
+	})
+	if !errors.Is(err, launchFailure) {
+		t.Fatal(err)
+	}
+	select {
+	case <-ack:
+	case <-ctx.Done():
+		t.Fatal("intake did not resume")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplyRecoversCommittedUpdateWithOfflineMount(t *testing.T) {
+	private := filepath.Join(t.TempDir(), "private")
+	if err := state.EnsurePrivate(private); err != nil {
+		t.Fatal(err)
+	}
+	manager := "systemd"
+	if runtime.GOOS == "windows" {
+		manager = "windows-task"
+	}
+	file := filepath.Join(private, "agent.json")
+	if err := state.WriteJSON(file, config.Config{
+		Version: 2, Hub: "https://hub.example", Files: []config.File{{Token: "vcf_test", Root: filepath.Join(t.TempDir(), "offline")}},
+		Update: &update.Policy{Enabled: true, Channel: "stable", ManifestURL: "https://releases.example/manifest.json",
+			ServiceName: "vch-agent", ServiceManager: manager, PublicKeys: map[string]ed25519.PublicKey{"root": make([]byte, ed25519.PublicKeySize)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(file, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(private, "agent")
+	dir := filepath.Join(cfg.StateDir, "updates")
+	if err := state.EnsurePrivate(cfg.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.EnsurePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteJSON(filepath.Join(dir, "vch-agent-stable.json"), map[string]int{"sequence": 2}); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "pending-upgrade.json")
+	if err := state.WriteJSON(marker, map[string]any{"binary": binary, "channel": "stable", "sequence": 2, "healthy": map[string]int{"size": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyUpdate(t.Context(), cfg, binary); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("pending recovery was not completed", err)
 	}
 }
