@@ -153,6 +153,7 @@ type supervisor struct {
 	crash       string
 	activations int
 	drained     bool
+	onActivate  func()
 }
 
 // errUpdaterKilled stands in for the updater process dying mid-handover.
@@ -161,6 +162,9 @@ var errUpdaterKilled = errors.New("updater killed")
 func (s *supervisor) Drain(context.Context) error { s.drained = true; return nil }
 func (s *supervisor) Activate(context.Context) error {
 	s.activations++
+	if s.onActivate != nil {
+		s.onActivate()
+	}
 	if !s.drained {
 		return errors.New("activated before drain")
 	}
@@ -260,6 +264,43 @@ func TestFailedHealthRollbackAndDurableRotation(t *testing.T) {
 	}
 	if c, err := i.current(); err != nil || c.Sequence != 3 {
 		t.Fatal("missing high-water", err)
+	}
+}
+
+// A started candidate holds new work while the handover is pending, so the
+// marker must outlive the activation and go only once the release is
+// committed or the previous executable restored.
+func TestHandoverStaysPendingUntilTheReleaseIsCommitted(t *testing.T) {
+	i, priv, base := installation(t)
+	service := i.Service.(*supervisor)
+	var during []bool
+	service.onActivate = func() {
+		pending, err := i.HandoverPending()
+		if err != nil {
+			t.Error(err)
+		}
+		during = append(during, pending)
+	}
+	if pending, err := i.HandoverPending(); pending || err != nil {
+		t.Fatal("pending without an update", err)
+	}
+	service.fail = "next"
+	raw, sig := sign(t, release("next"), priv)
+	if err := i.Install(context.Background(), raw, sig, base); err == nil {
+		t.Fatal("accepted failed activation")
+	}
+	if pending, err := i.HandoverPending(); pending || err != nil || len(during) != 2 || !during[0] || !during[1] {
+		t.Fatal("rollback left the handover pending or cleared it during activation", during, err)
+	}
+	service.fail, during = "", nil
+	m := release("next")
+	m.Sequence = 3
+	raw, sig = sign(t, m, priv)
+	if err := i.Install(context.Background(), raw, sig, base); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := i.HandoverPending(); pending || err != nil || len(during) != 1 || !during[0] {
+		t.Fatal("commit left the handover pending or cleared it during activation", during, err)
 	}
 }
 

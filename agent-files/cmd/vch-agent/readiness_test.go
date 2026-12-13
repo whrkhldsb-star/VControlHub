@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,6 +93,137 @@ func TestControlChannelAloneConfirmsUpdateWhenConfigured(t *testing.T) {
 	release.Do(func() { close(controlReleased) })
 	if err := waitFor(ctx, func() (bool, error) { return service.confirmed(want) }); err != nil {
 		t.Fatal("the control reply did not confirm the activation", err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// activatedAgent prepares the state an updater leaves when it starts a
+// candidate: its lock held, the swap unconfirmed and a fresh activation record.
+func activatedAgent(t *testing.T, cfg config.Config) (managedService, readiness, string) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := managedAgent(cfg, binary)
+	for _, dir := range []string{cfg.StateDir, service.dir} {
+		if err := state.EnsurePrivate(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock, err := state.Lock(service.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lock.Close() })
+	marker := filepath.Join(service.dir, "pending-upgrade.json")
+	if err := state.WriteJSON(marker, map[string]any{"binary": binary, "channel": "stable", "sequence": 2}); err != nil {
+		t.Fatal(err)
+	}
+	want := readiness{Binary: binary, Generation: "activation-3"}
+	if err := state.WriteJSON(service.activation(), want); err != nil {
+		t.Fatal(err)
+	}
+	return service, want, marker
+}
+
+func TestActivatedAgentClaimsNoWorkUntilTheUpdaterCommits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cfg := config.Config{StateDir: filepath.Join(t.TempDir(), "state"), Control: &config.Control{Token: "vca_control"},
+		Files: []config.File{{Token: "vcf_test", Root: t.TempDir()}}, Update: updatePolicy()}
+	service, want, marker := activatedAgent(t, cfg)
+	var stopping, claiming, filePolls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agent/v1/files" {
+			// Any file poll may be handed a queued write.
+			filePolls.Add(1)
+			io.WriteString(w, `{"job":null}`)
+			return
+		}
+		var p struct{ Stopping bool }
+		if json.NewDecoder(r.Body).Decode(&p) != nil {
+			t.Error("unreadable control poll")
+		}
+		if p.Stopping {
+			stopping.Add(1)
+		} else {
+			// A poll that is not stopping may be handed a command.
+			claiming.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"pollAfterMs":30000,"job":null}`)
+	}))
+	defer server.Close()
+	cfg.Hub = server.URL
+	done := make(chan error, 1)
+	go func() { done <- runChannels(ctx, cfg) }()
+	if err := waitFor(ctx, func() (bool, error) { return service.confirmed(want) }); err != nil {
+		t.Fatal("the candidate did not confirm its activation", err)
+	}
+	// The updater has the confirmation, but its release is not committed yet.
+	time.Sleep(time.Second)
+	if stopping.Load() == 0 || claiming.Load() != 0 || filePolls.Load() != 0 {
+		t.Fatal("work admitted before the release was committed", stopping.Load(), claiming.Load(), filePolls.Load())
+	}
+	committed := time.Now()
+	if err := state.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitFor(ctx, func() (bool, error) { return claiming.Load() > 0 && filePolls.Load() > 0, nil }); err != nil {
+		t.Fatal("work admission did not resume after the commit", err)
+	}
+	if elapsed := time.Since(committed); elapsed > 3*time.Second {
+		t.Fatal("work admission waited for the hub's poll interval", elapsed)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestActivatedFileAgentConfirmsReadOnlyUntilTheUpdaterCommits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{StateDir: filepath.Join(t.TempDir(), "state"),
+		Files: []config.File{{Token: "vcf_test", Root: root, Writable: true}}, Update: updatePolicy()}
+	service, want, marker := activatedAgent(t, cfg)
+	var readOnly, writable atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p struct{ Writable bool }
+		if r.URL.Path != "/api/agent/v1/files" || json.NewDecoder(r.Body).Decode(&p) != nil {
+			t.Error("unexpected poll")
+		}
+		if p.Writable {
+			writable.Add(1)
+		} else {
+			readOnly.Add(1)
+		}
+		io.WriteString(w, `{"job":null}`)
+	}))
+	defer server.Close()
+	cfg.Hub = server.URL
+	done := make(chan error, 1)
+	go func() { done <- runChannels(ctx, cfg) }()
+	// Without a control channel the share confirms readiness, reporting itself read-only: the hub then hands it no write.
+	if err := waitFor(ctx, func() (bool, error) { return service.confirmed(want) }); err != nil {
+		t.Fatal("the share did not confirm the activation", err)
+	}
+	if readOnly.Load() == 0 || writable.Load() != 0 {
+		t.Fatal("the share offered to take writes before the commit", readOnly.Load(), writable.Load())
+	}
+	if err := state.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitFor(ctx, func() (bool, error) { return writable.Load() > 0, nil }); err != nil {
+		t.Fatal("the share did not take writes after the commit", err)
 	}
 	cancel()
 	if err := <-done; err != nil {

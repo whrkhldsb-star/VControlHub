@@ -133,15 +133,57 @@ func (s managedService) confirmed(want readiness) (bool, error) {
 // Read the activation once at startup: a process that was already running
 // when the helper recorded a new generation can never confirm it.
 func (s managedService) report() any {
+	report, _ := s.startup()
+	return report
+}
+
+// startup returns the report and whether an activation started this process.
+func (s managedService) startup() (any, bool) {
 	raw, err := os.ReadFile(s.activation())
 	var started readiness
 	if err == nil && json.Unmarshal(raw, &started) == nil && started.Generation != "" {
-		return readiness{Binary: s.binary, Generation: started.Generation}
+		return readiness{Binary: s.binary, Generation: started.Generation}, true
 	}
 	// compat(remove by 2027-06-30): helpers released before generation-bound
 	// readiness start the service without an activation record and wait for
 	// the bare executable path.
-	return s.binary
+	return s.binary, false
+}
+
+// activationHoldLimit bounds how long a process an activation started waits
+// for the updater to commit. The updater commits within seconds of the
+// confirmation, and the recovery unit finishes a handover its updater left;
+// past this, an uncleared marker does not keep the agent idle for good.
+const activationHoldLimit = 10 * time.Minute
+
+// admission holds new work in a process that an activation started until the
+// updater has committed the release, or restored the previous executable,
+// which may stop this process first. Polls that confirm readiness claim nothing.
+func (s managedService) admission(ctx context.Context, observers *sync.WaitGroup, activated bool) *supervise.Admission {
+	if !activated {
+		return nil
+	}
+	installer := s.installer()
+	admission := supervise.NewHeldAdmission()
+	if pending, err := installer.HandoverPending(); err == nil && !pending {
+		admission.Open()
+		return admission
+	}
+	observers.Go(func() {
+		limit := time.Now().Add(activationHoldLimit)
+		waitFor(ctx, func() (bool, error) {
+			pending, err := installer.HandoverPending()
+			return (err == nil && !pending) || time.Now().After(limit), nil
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if pending, _ := installer.HandoverPending(); pending {
+			log.Print("the update that started this agent was not committed in time; taking work")
+		}
+		admission.Open()
+	})
+	return admission
 }
 
 func waitFor(ctx context.Context, ready func() (bool, error)) error {
@@ -159,10 +201,12 @@ func waitFor(ctx context.Context, ready func() (bool, error)) error {
 	}
 }
 
-func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, observers *sync.WaitGroup, activity *supervise.Activity) (func(), error) {
+func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, observers *sync.WaitGroup, activity *supervise.Activity) (func(), *supervise.Admission, error) {
 	if err := state.EnsurePrivate(s.dir); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	report, activated := s.startup()
+	admission := s.admission(ctx, observers, activated)
 	observers.Go(func() { s.poll(ctx, activity) })
 	if s.policy.ServiceManager == "windows-task" {
 		observers.Go(func() {
@@ -175,12 +219,11 @@ func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, 
 			})
 		})
 	}
-	report := s.report()
 	return sync.OnceFunc(func() {
 		if err := state.WriteJSON(s.ready(), report); err != nil {
 			log.Print("cannot confirm update health: ", transport.Redact(err.Error()))
 		}
-	}), nil
+	}), admission, nil
 }
 
 func (s managedService) launchAfterDrain(ctx context.Context, activity *supervise.Activity, launch func(context.Context) error) error {

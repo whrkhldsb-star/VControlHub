@@ -16,8 +16,11 @@ import (
 )
 
 type Runner struct {
-	OnPoll                     func()
-	Activity                   *supervise.Activity
+	OnPoll   func()
+	Activity *supervise.Activity
+	// Admission, while held, keeps every poll a stopping poll: the hub hands
+	// out no job, and the first authenticated reply still confirms readiness.
+	Admission                  *supervise.Admission
 	hub, token, version        string
 	store                      *state.Store
 	client                     *http.Client
@@ -87,10 +90,17 @@ func (a *Runner) loop(ctx context.Context) error {
 	recovering := pending != nil
 	var retry transport.Backoff
 	var warning transport.Warning
+	// While the admission is held, the hub is polled at the interval it asks
+	// for, and the admission in between, so work starts as soon as it opens.
+	var heldPollDue time.Time
 	err = a.Activity.Poll(ctx, func() (time.Duration, error) {
+		held := a.Admission.Held()
+		if held && time.Now().Before(heldPollDue) {
+			return supervise.AdmissionRecheck, nil
+		}
 		// A locked tombstone stays queued for retry on the next poll.
 		a.store.PruneHistory(time.Now())
-		response, err := a.poll(ctx, request{Result: pending, Stopping: recovering, Error: problem})
+		response, err := a.poll(ctx, request{Result: pending, Stopping: recovering || held, Error: problem})
 		if errors.Is(err, transport.ErrRevoked) {
 			return 0, err
 		}
@@ -116,8 +126,13 @@ func (a *Runner) loop(ctx context.Context) error {
 			pending = nil
 			recovering = false
 		}
+		wait := time.Duration(max(1000, min(response.PollAfterMs, 30000))) * time.Millisecond
+		if held {
+			heldPollDue = time.Now().Add(wait)
+			return supervise.AdmissionRecheck, nil
+		}
 		if response.Job == nil {
-			return time.Duration(max(1000, min(response.PollAfterMs, 30000))) * time.Millisecond, nil
+			return wait, nil
 		}
 		pending, err = a.execute(ctx, *response.Job, response.sent)
 		if errors.Is(err, state.ErrUnknown) {

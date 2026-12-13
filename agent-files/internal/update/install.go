@@ -159,6 +159,17 @@ func (i Installer) verifyCandidate(raw, signature []byte, current trust) (Artifa
 	return artifact, next, nil
 }
 
+// HandoverPending reports whether a swap is unconfirmed: the marker stays
+// until the updater has committed the release or restored the previous
+// executable, including after an updater that exited mid-handover.
+func (i Installer) HandoverPending() (bool, error) {
+	_, err := os.Stat(i.marker())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // Recover is safe to retry, including after a crash between committing the
 // high-water mark and clearing the pending marker.
 func (i Installer) Recover(ctx context.Context) error {

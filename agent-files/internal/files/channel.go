@@ -83,9 +83,13 @@ func poll(ctx context.Context, client *http.Client, endpoint, token, rootIdentit
 type Pairing struct {
 	OnPoll   func()
 	Activity *supervise.Activity
-	Hub      string
-	Token    string
-	Writable bool
+	// Admission, while held, keeps this share from claiming a write: a poll
+	// may hand out any queued job. Only a share that confirms readiness polls
+	// meanwhile, reporting itself read-only.
+	Admission *supervise.Admission
+	Hub       string
+	Token     string
+	Writable  bool
 }
 
 func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
@@ -136,13 +140,24 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 	var lastCleanup time.Time
 	var warning transport.Warning
 	disconnected := false
+	// A held share that confirms readiness polls at its usual pace and looks at
+	// the admission in between, so it reports itself writable once it opens.
+	var heldPollDue time.Time
 	return cfg.Activity.Poll(ctx, func() (time.Duration, error) {
+		held := cfg.Admission.Held()
+		if held && (cfg.OnPoll == nil || time.Now().Before(heldPollDue)) {
+			return supervise.AdmissionRecheck, nil
+		}
 		if cfg.Writable && time.Since(lastCleanup) > time.Hour {
 			s.cleanup(time.Now())
 			lastCleanup = time.Now()
 		}
+		// The hub hands a read-only share reads alone, and the share refuses a
+		// write it was handed anyway.
+		active := s
+		active.writable = s.writable && !held
 		pollStarted := time.Now()
-		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, cfg.Writable, pending)
+		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, active.writable, pending)
 		if errors.Is(err, transport.ErrRevoked) {
 			if cfg.Writable {
 				return 0, errors.Join(err, s.quarantine())
@@ -176,7 +191,7 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 			if reply.Job != nil {
 				reply.Job.Operation.deadline = pollStarted.Add(time.Duration(reply.Job.RemainingMs) * time.Millisecond)
 				reply.Job.Operation.jobID = reply.Job.ID
-				answer, err := s.dispatch(ctx, *reply.Job)
+				answer, err := active.dispatch(ctx, *reply.Job)
 				if err != nil {
 					answer = result{Error: errorCode(err)}
 				}
@@ -194,6 +209,10 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 					disconnected = true
 				}
 			}
+		}
+		if held {
+			heldPollDue = time.Now().Add(delay)
+			return supervise.AdmissionRecheck, nil
 		}
 		return delay, nil
 	})
