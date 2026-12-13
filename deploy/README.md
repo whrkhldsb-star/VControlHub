@@ -170,7 +170,7 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `REPO_URL` | 空 | 指定后从 Git 仓库 clone/pull |
 | `SKIP_PACKAGES` | `0` | 设为 `1` 使用已安装的系统依赖；构建仍检查 make、gcc、Python 3 |
 | `SKIP_CADDY` | `0` | 设为 `1` 跳过 Caddy 配置 |
-| `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过 `prisma migrate deploy` |
+| `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过发布迁移（`scripts/release-migrate.mjs`：迁移、seed 和回填） |
 | `SKIP_RESTART` | `0` | 只安装/构建不重启服务 |
 | `APP_VERSION` | `package.json` 中的版本 | `deploy/package.sh` 生成包的语义版本，可显式覆盖 |
 | `PACKAGE_ROOT_NAME` | `$APP_SLUG-v$APP_VERSION` | `deploy/package.sh` 生成压缩包内顶层目录 |
@@ -178,7 +178,7 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 
 > `APP_SLUG` 可包含短横线（如 `my-console`），用于目录、service、cookie 等标识；安装脚本为 PostgreSQL 默认库名/用户名会单独转换为安全标识符（如 `my_console`）。如果你显式设置 `PG_DB_NAME` / `PG_DB_USER`，脚本会按你的值使用。
 
-安装脚本会在全新 Debian/Ubuntu 主机上自动安装基础依赖：`ca-certificates`、`curl`、`gnupg`、`git`、`openssh-client`、`sshpass`、`rsync`、`iproute2`、`aria2`、`build-essential`、Python 3、OpenSSL 和 `sudo`，并在 Node.js 与锁定工具链不兼容 时通过 NodeSource 安装 Node.js；设置 `DOMAIN` 且未设置 `SKIP_CADDY=1` 时，系统缺少 Caddy 才会自动安装。脚本随后执行 `npm ci`、`npm run prisma:generate`、`npm run prisma:deploy`（除非 `SKIP_DB_SETUP=1`）、`npm run build`、`npm run build:runtime`（生成 `dist/server.js`、`dist/worker.js` 与 `dist/ssh-ws-proxy.js`），最后写入 systemd 并重启服务。已配置外部 `DATABASE_URL` 时，安装器保留该 URL 并跳过本地 PostgreSQL 账户创建，数据库迁移仍会运行。
+安装脚本会在全新 Debian/Ubuntu 主机上自动安装基础依赖：`ca-certificates`、`curl`、`gnupg`、`git`、`openssh-client`、`sshpass`、`rsync`、`iproute2`、`aria2`、`build-essential`、Python 3、OpenSSL 和 `sudo`，并在 Node.js 与锁定工具链不兼容 时通过 NodeSource 安装 Node.js；设置 `DOMAIN` 且未设置 `SKIP_CADDY=1` 时，系统缺少 Caddy 才会自动安装。脚本随后执行 `npm ci`、`npm run prisma:generate`、`node scripts/release-migrate.mjs`（除非 `SKIP_DB_SETUP=1`）、`npm run build`、`npm run build:runtime`（生成 `dist/server.js`、`dist/worker.js` 与 `dist/ssh-ws-proxy.js`），最后写入 systemd 并重启服务。已配置外部 `DATABASE_URL` 时，安装器保留该 URL 并跳过本地 PostgreSQL 账户创建，数据库迁移仍会运行。
 
 安装脚本会在生成 systemd unit 时自动探测当前可用的 `node`、`npm`、`npx` 绝对路径，并把这些目录写入 systemd `PATH`。这可以兼容 Node 安装在 `/root/.local/bin`、`/usr/local/bin`、NodeSource `/usr/bin` 等不同位置的服务器，避免 systemd 启动时报 `/usr/bin/env: node: No such file or directory`。
 
@@ -243,18 +243,44 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 2. 或把升级安排在可接受短暂写入停顿的窗口；
 3. 警告只是提示数据，不是失败；不要为消音修改已应用的迁移（校验和会拒绝）。
 
+### 统一发布迁移（`scripts/release-migrate.mjs`）
+
+Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh` 和 `deploy.sh` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器与原生部署升级后的数据状态一致。命令依次执行：
+
+1. 获取 PostgreSQL 会话级咨询锁 `pg_try_advisory_lock(45056, 0)`，最多等待 `VCH_MIGRATION_LOCK_TIMEOUT_MS` 毫秒（默认 30000，可设置为 1 至 3600000）。超时即失败退出，不会无限期排队；
+2. 在锁内重新运行迁移预检 `deploy/check-upgrade-migrations.mjs`；
+3. 指定 `--pre-migrate-backup` 时，若已有数据的数据库存在待应用迁移，先写入迁移前快照（见下文）；
+4. 执行 `prisma migrate deploy`；
+5. 指定 `--cost-ledger` 时准备预算告警投递回执表；
+6. 指定 `--seed` 时同步管理员、角色和权限；
+7. 释放迁移锁后运行下载和备份任务关联回填 `scripts/backfill-job-detail-links.mjs`，回填使用自己的锁。
+
+每一步都可重复执行，失败后重新运行即可继续。任一步失败时命令返回非零状态，入口脚本和安装器随即停止，不会启动半迁移的版本。
+
+| 参数 | 作用 |
+| --- | --- |
+| `--seed` | 迁移后运行 seed：构建产物 `dist/seed.js`，源码树中为 `prisma/seed.ts` |
+| `--cost-ledger` | 准备预算告警投递回执表：`dist/prepare-cost-ledger.js` 或 `deploy/prepare-cost-ledger.ts` |
+| `--pre-migrate-backup` | 已有数据且存在待应用迁移时，迁移前先写入快照 |
+| `--skip-migrate` | 只在锁内运行 seed，需与 `--seed` 同时使用 |
+| `--strict-backfill` | 回填锁被占用时也返回失败；默认只输出警告，稍后补跑 |
+| `--allow-unreviewed` | 运维人员已人工审阅待执行 SQL 时，放行预检拒绝的未审阅迁移 |
+
+预检拒绝的迁移不会自动执行，也没有环境变量可以绕过。审阅 SQL 并确认数据影响和备份后，在新版本目录用迁移账户执行一次 `node scripts/release-migrate.mjs --allow-unreviewed`，再重新运行升级。Docker 部署执行 `docker compose run --rm app node scripts/release-migrate.mjs --allow-unreviewed` 后重新启动。完整性错误不受该参数影响，包括已应用的迁移被修改、存在未完成的迁移，以及数据库包含本版本缺失的迁移。
+
 ### Docker 入多副本启动的迁移互斥（D-02）
 
-`docker-entrypoint.sh` 用 PostgreSQL 会话级咨询锁（`pg_advisory_lock(45056, 0)`，通过 `pg` 包的 `node -e` 小客户端持有）串行化 `prisma migrate deploy` 与 seed：并发拉起的多个副本中，抢到锁的先执行迁移与 seed，其余副本阻塞等锁后执行（迁移为空操作、seed 幂等跳过）。要点：
+`docker-entrypoint.sh` 在启动服务前运行 `scripts/release-migrate.mjs`。`RUN_MIGRATIONS_ON_START=true` 时传入 `--pre-migrate-backup`，`SEED_ON_START=true` 时传入 `--seed`，只开启 seed 时使用 `--skip-migrate --seed`。并发拉起的多个副本中，抢到迁移锁的先执行，其余副本等待锁后执行（迁移为空操作、seed 幂等跳过）。等待超过 `VCH_MIGRATION_LOCK_TIMEOUT_MS` 的副本非零退出，由重启策略再次拉起。要点：
 
-- 锁键 45056 刻意选在应用自身命名空间 45057–45099（`src/lib/concurrency/advisory-lock.ts`）之外，不会与应用内锁冲突；
+- 锁键 45056 刻意选在应用自身命名空间 45057–45099（`src/lib/concurrency/advisory-lock.ts`）之外，不会与应用内锁冲突。旧版入口脚本使用同一锁键，滚动升级时新旧副本仍然互斥；
 - 会话锁随连接结束自动释放，容器崩溃不会遗留死锁；
-- 锁获取、迁移或 seed 任一失败都会让入口脚本立即非零退出，不允许半迁移状态对外服务；
+- 锁获取、预检、迁移、seed 或回填任一失败都会让入口脚本非零退出，不允许半迁移状态对外服务；
+- 迁移耗时较长时可调大 `VCH_MIGRATION_LOCK_TIMEOUT_MS`，并把它加入 `docker-compose.yml` 中 `app` 服务的 `environment`，否则变量不会进入容器；
 - 多副本部署：只给一个副本（或一次性 migrate Job）保留 `RUN_MIGRATIONS_ON_START=true` / `SEED_ON_START=true`，其余副本设为 `false`；两者都为 `false` 时整个块被跳过，不取锁、不迁移、不 seed。
 
 #### 迁移前数据库快照（`SKIP_PRE_MIGRATE_BACKUP` / `PRE_MIGRATE_BACKUP_KEEP`）
 
-迁移会就地改写表结构，回滚只能换回旧版本程序，无法撤销已执行的迁移。因此在 `RUN_MIGRATIONS_ON_START=true` 且存在待应用的迁移、数据库中已有数据时，`docker-entrypoint.sh` 会先把当前数据库导出到备份目录（`BACKUP_DIR`，默认 `/app/backups`），文件名为 `pre-migrate-<UTC 时间戳>.sql.gz`，可用 `scripts/restore-db.sh` 恢复。快照写入失败时不会应用任何迁移，容器也不会启动。
+迁移会就地改写表结构，回滚只能换回旧版本程序，无法撤销已执行的迁移。因此在 `RUN_MIGRATIONS_ON_START=true` 且存在待应用的迁移、数据库中已有数据时，容器启动时的发布迁移会在迁移锁内先把当前数据库导出到备份目录（`BACKUP_DIR`，默认 `/app/backups`），文件名为 `pre-migrate-<UTC 时间戳>.sql.gz`，可用 `scripts/restore-db.sh` 恢复。快照写入失败时不会应用任何迁移，容器也不会启动。
 
 两个开关与 `RUN_MIGRATIONS_ON_START` 一样，写在宿主机环境或 `.env` 中，由 `docker-compose.yml` 传入容器：
 
@@ -271,7 +297,7 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 ### 升级后回填下载和备份任务关联
 
-`deploy/upgrade.sh` 在数据库迁移成功后、启动新版服务前自动运行 `node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure`。设置 `SKIP_DB_SETUP=1` 会同时跳过迁移和回填。脚本按目标 schema 获取 PostgreSQL 会话级咨询锁，默认最多等待 15 秒，可通过 `VCH_BACKFILL_LOCK_TIMEOUT_MS` 设置为 1 至 300000 毫秒。获取锁超时或出错时，升级脚本会提示稍后手动补跑并继续启动服务。手动运行时获取锁失败会返回非零状态。每批默认提交 500 行，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
+发布迁移在数据库迁移成功并释放迁移锁后、启动新版服务前自动运行 `node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure`，Docker 启动、`deploy/install.sh`、`deploy/upgrade.sh` 和 `deploy.sh` 都会执行。设置 `SKIP_DB_SETUP=1`（Docker 中为 `RUN_MIGRATIONS_ON_START=false`）会同时跳过迁移和回填。脚本按目标 schema 获取 PostgreSQL 会话级咨询锁，默认最多等待 15 秒，可通过 `VCH_BACKFILL_LOCK_TIMEOUT_MS` 设置为 1 至 300000 毫秒。获取锁超时或出错时，发布迁移会提示稍后手动补跑并继续启动服务；指定 `--strict-backfill` 时返回失败。手动运行回填脚本时获取锁失败会返回非零状态。每批默认提交 500 行，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
 
 手动检查时，在应用根目录确认 `DATABASE_URL` 指向目标库，运行 `node scripts/backfill-job-detail-links.mjs --dry-run` 核对可关联、匹配不唯一和跳过的数量。需要调整批量大小时可运行 `node scripts/backfill-job-detail-links.mjs --batch-size=250`。
 

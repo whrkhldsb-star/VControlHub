@@ -29,10 +29,11 @@ unset STORAGE_ROOT DOWNLOAD_ROOT BACKUP_DIR ARIA2_RPC_DIR FILE_VERSION_DIR MEDIA
 node() {
   case "$1" in
     --input-type=module|-e) command node --require "$FIXTURE/platform.cjs" "$@" ;;
-    deploy/check-upgrade-migrations.mjs|dist/prepare-cost-ledger.js|dist/seed.js|scripts/backfill-job-detail-links.mjs)
-      [[ -s "$1" && -s node_modules/.prisma/client/index.js && ! -f .env.local && "$DATABASE_URL" == postgresql://fixture/installed ]] || exit 29
-      echo "$1" >> "$LOG"
-      [[ "$1" != scripts/backfill-job-detail-links.mjs || "$FAIL_BACKFILL" != 1 ]] ;;
+    deploy/check-upgrade-migrations.mjs|scripts/release-migrate.mjs)
+      [[ -s "$1" && -s node_modules/.prisma/client/index.js && -s dist/seed.js && -s dist/prepare-cost-ledger.js && ! -f .env.local &&
+        "$DATABASE_URL" == postgresql://fixture/installed ]] || exit 29
+      echo "$*" >> "$LOG"
+      [[ "$1" != scripts/release-migrate.mjs || "$FAIL_MIGRATE" != 1 ]] ;;
     *) command node "$@" ;;
   esac
 }
@@ -60,7 +61,7 @@ function run(script: string, env: Record<string, string> = {}) {
 		cwd: root, encoding: "utf8", timeout: 60_000,
 		env: {
 			...process.env, APP_SLUG: "vcontrolhub", SERVICE_PREFIX: "vcontrolhub", SKIP_BUILD: "0", SKIP_DB_SETUP: "0",
-			SKIP_SEED: "0", SKIP_RESTART: "0", FAIL_HEALTH: "0", FAIL_BACKFILL: "0", ...env,
+			SKIP_SEED: "0", SKIP_RESTART: "0", FAIL_HEALTH: "0", FAIL_MIGRATE: "0", ...env,
 		},
 	});
 	if (result.error) throw result.error;
@@ -111,7 +112,7 @@ if (process.platform !== "linux") {
 		"dist/ssh-ws-proxy.js", "dist/prepare-cost-ledger.js", "dist/seed.js", "node_modules/.prisma/client/index.js",
 		"node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
 		"prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
-		"public/file", "docs/route-catalog.json", "scripts/backfill-job-detail-links.mjs", "deploy/check-upgrade-migrations.mjs",
+		"public/file", "docs/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",
 		"deploy/systemd/vcontrolhub-next.service.example"]) {
 		await put("bundle/" + file);
 	}
@@ -125,7 +126,8 @@ if (process.platform !== "linux") {
 
 afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 3 }); });
 
-const operations = ["deploy/check-upgrade-migrations.mjs", "npm run prisma:deploy", "dist/prepare-cost-ledger.js", "dist/seed.js"];
+// The release migration runs the preflight, migrations, ledger, seed and backfill itself.
+const migrate = "scripts/release-migrate.mjs --cost-ledger --seed";
 
 it("packages a versioned Linux tarball with production dependencies and regenerates Prisma after pruning", async () => {
 	await put("bundle/node_modules/@prisma/client/package.json", '{"main":"index.js"}');
@@ -181,10 +183,10 @@ it("ships versioned public assumptions and hashes the generated client, runtime 
 	}
 });
 
-it("copies all prebuilt trees and runs preflight, migration, ledger and seed on fresh SKIP_BUILD=1", async () => {
+it("copies all prebuilt trees and runs the release migration from the staged release on fresh SKIP_BUILD=1", async () => {
 	const result = run(install, { SKIP_BUILD: "1" });
 	expect(result.code, result.output).toBe(0);
-	expect((await read("calls")).trim().split("\n")).toEqual(operations);
+	expect((await read("calls")).trim().split("\n")).toEqual([migrate]);
 	for (const file of ["dist/server.js", ".next/BUILD_ID", "node_modules/.prisma/client/index.js", "prisma/migrations/001/migration.sql"]) {
 		expect(await read("app/" + file)).toBe("candidate");
 	}
@@ -194,7 +196,7 @@ it("copies all prebuilt trees and runs preflight, migration, ledger and seed on 
 it("honors SKIP_SEED independently of --prebuilt", async () => {
 	const result = run(install + " --prebuilt", { SKIP_SEED: "1" });
 	expect(result.code, result.output).toBe(0);
-	expect((await read("calls")).trim().split("\n")).toEqual(operations.slice(0, -1));
+	expect((await read("calls")).trim().split("\n")).toEqual(["scripts/release-migrate.mjs --cost-ledger"]);
 }, 30_000);
 
 async function installed() {
@@ -208,7 +210,8 @@ it.each([false, true])("auto-detects an extracted upgrade and preserves state ac
 	const result = run(upgrade, { FAIL_HEALTH: failed ? "1" : "0" });
 	expect(result.code, result.output).toBe(failed ? 1 : 0);
 	const calls = (await read("calls")).trim().split("\n");
-	expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual([...operations, "scripts/backfill-job-detail-links.mjs"]);
+	// The preflight runs again before any unit stops; the release migration applies after they stopped.
+	expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual(["deploy/check-upgrade-migrations.mjs", migrate]);
 	expect(calls[1]).toBe("systemctl stop vcontrolhub-next.service");
 	expect(await read("app/storage/tenant")).toBe("preserved");
 	expect(await read("app/.env.local")).toBe(database);
@@ -223,13 +226,11 @@ it.each([false, true])("auto-detects an extracted upgrade and preserves state ac
 	}
 }, 30_000);
 
-it("restores the previous service when a post-migration backfill fails", async () => {
+it("restores the previous service when the release migration fails", async () => {
 	await installed();
-	const result = run(upgrade, { FAIL_BACKFILL: "1" });
+	const result = run(upgrade, { FAIL_MIGRATE: "1" });
 	expect(result.code, result.output).not.toBe(0);
-	expect((await read("calls")).trim().split("\n").slice(-2)).toEqual([
-		"scripts/backfill-job-detail-links.mjs", "systemctl start vcontrolhub-next.service",
-	]);
+	expect((await read("calls")).trim().split("\n").slice(-2)).toEqual([migrate, "systemctl start vcontrolhub-next.service"]);
 	expect(await read("app/dist/server.js")).toBe("previous");
 }, 30_000);
 

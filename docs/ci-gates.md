@@ -2,7 +2,8 @@
 
 GitHub Actions runs `.github/workflows/ci.yml` on every pull request, pushes
 to `main`, nightly at 02:23 UTC, and manual dispatch. A new run cancels an
-older run for the same ref outside `main`. Four merge gates start in parallel.
+older run for the same ref outside `main`. Four merge gates start in parallel
+on every run, and pull requests add a fifth.
 
 - `static-gates` checks security, docs, architecture, types, lint, permissions,
   routes, translations, API copy, Prisma formatting and production builds.
@@ -12,6 +13,11 @@ older run for the same ref outside `main`. Four merge gates start in parallel.
   zero-drift check, upgrade preflight and database suites on PostgreSQL 16.
 - `go-agent` verifies modules, formatting, Linux and Windows vet checks, race
   tests and cross-builds all three executables.
+- `e2e-smoke` (pull requests only, check name `E2E smoke (Chromium)`) builds the
+  production server and runs the public and authenticated smoke on Chromium.
+  Both suites fail on any page error, so a client runtime or hydration error
+  (such as a minified React error) cannot merge unseen. On other events the
+  job is skipped, which GitHub reports as passing.
 
 Pushes to `main`, nightly runs and manual dispatch also run full coverage,
 Docker smoke, Windows compatibility, cross-browser E2E and the non-blocking
@@ -61,9 +67,23 @@ git config core.hooksPath .githooks
 `ci:local`. It exits 1 on any blocking drift — every drift code except the
 soft `page-button-perm-unused` signal — e.g. a route whose
 `declaredPermissions` it never enforces, or a permission missing from
-`PERMISSIONS`. The reviewed exemptions in `scripts/rbac-audit.ts` apply to individual HTTP
+`PERMISSIONS`.
+
+Enforcement is checked per exported HTTP method. `scripts/lib/route-method-permissions.ts`
+follows each exported `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`/`OPTIONS`,
+including methods re-exported from sibling modules and local or `@/app`
+helpers a method delegates to, and collects the permissions passed to
+`withApiRoute`/`enforceApiGuard` options, `requirePermission`,
+`sessionHasPermission`, `verifyBearerToken` and other permission checks. A
+route whose `GET` is guarded fails the gate while its `DELETE` enforces
+nothing. `npm run route:catalog` records the result as `methodPermissions`
+next to `declaredPermissions`, and `route:verify` checks that it covers exactly
+the exported methods. A permission check delegated to `@/lib` domain code is
+not followed: name the permission in the route module.
+
+The reviewed exemptions in `scripts/rbac-audit.ts` apply to individual HTTP
 methods. A missing route or method, a new unreviewed method, or a permission
-declaration on an exempt route fails the gate. Without `--no-write` the command also refreshes
+on an exempt route or method fails the gate. Without `--no-write` the command also refreshes
 `docs/rbac-audit.{json,md}`; `--report-only` keeps the old informational
 exit 0.
 
@@ -71,11 +91,15 @@ exit 0.
 
 `npm run arch:check` runs in `ci:local` and in the CI `static-gates` job. It measures
 domain and runtime import cycles in `src/lib`, undated re-export shims,
+names forwarded from another domain by non-index `src/lib` files,
 foundation back-edges, `src/app` imports of
-`@/lib/db`, audit-named test files, audit IDs in comments, files over 500
-lines, copy-pasted helpers, storage driver branches, `csrfFetch` call sites,
-`error.message` matching and `'use server'` modules, and compares them with
-`scripts/arch-check-baseline.json`. Every number may only go down:
+`@/lib/db`, audit-named test files (including a trailing round such as
+`-r20.test.ts`), audit IDs in comments (also in root shell scripts and
+`prisma/schema.prisma`), files over 500 lines, copy-pasted helpers, storage
+driver branches, `csrfFetch` call sites, `error.message` matching,
+`'use server'` modules, raw `NextResponse.json`/`Response.json` calls under
+`src/app/api` and UI files that load data with `useEffect` + `api.get`, and
+compares them with `scripts/arch-check-baseline.json`. Every number may only go down:
 
 - A regression fails the gate: a number above the baseline, a new item in a
   listed metric (a new mutual import, a new oversized file), or a listed item
@@ -103,12 +127,13 @@ In **Settings → Branches → Branch protection rules → main**:
 
 1. Enable **Require a pull request before merging** (recommended) *or*
    **Require status checks to pass before merging** for direct pushes.
-2. Require all five status checks from the four merge gates.
+2. Require all six status checks from the five merge gates.
    - `static-gates`
    - `unit-tests (1/2)`
    - `unit-tests (2/2)`
    - `pg-integration`
    - `go-agent`
+   - `E2E smoke (Chromium)`
 3. Enable **Do not allow bypassing the above settings** for admins if the team
    agrees.
 
@@ -117,7 +142,7 @@ CLI (needs `admin:repo_hook` / repo admin token):
 ```bash
 # Example — adjust owner/repo
 gh api -X PUT repos/OWNER/REPO/branches/main/protection \
-  -f required_status_checks='{"strict":true,"contexts":["static-gates","unit-tests (1/2)","unit-tests (2/2)","pg-integration","go-agent"]}' \
+  -f required_status_checks='{"strict":true,"contexts":["static-gates","unit-tests (1/2)","unit-tests (2/2)","pg-integration","go-agent","E2E smoke (Chromium)"]}' \
   -F enforce_admins=true \
   -F required_pull_request_reviews=null \
   -F restrictions=null
@@ -168,7 +193,16 @@ and do **not** re-introduce a bare `process.exit(1)` on `uncaughtException`.
 
 ### Authenticated and product workflow gates
 
-Each E2E job also checks the shared component reference (18 states) and the
+Pull requests run the Chromium smoke job described above. Pushes to `main`,
+nightly runs and manual dispatch run the cross-browser job. Each job uploads
+`.playwright-output/` with `include-hidden-files: true`: upload-artifact skips
+hidden directories by default, which left the traces, screenshots and
+page-error stacks out of the artifact. Every Playwright suite writes to its
+own subdirectory, because Playwright empties its output directory when a run
+starts, and the server log is copied next to them. The DAST job uploads
+`.dast-output/` the same way.
+
+The cross-browser job also checks the shared component reference (18 states) and the
 whole-site UI plus populated AI workspace on Chromium, Firefox and WebKit.
 The regular route matrix uses English/light/320px and Chinese/dark/1440px.
 Nightly runs and manual runs with `run_full_ui_matrix` inspect all 540
@@ -349,19 +383,33 @@ notification sink, audit logger) queue behind it. Runbook, in order:
   `TRUSTED_PROXY_HOPS` to the proxy count, and make sure the proxy appends
   (never overwrites) `X-Forwarded-For`.
 
-### Docker entrypoint migration lock & multi-replica starts (D-02)
+### Release migration and multi-replica starts
 
-`docker-entrypoint.sh` serializes `prisma migrate deploy` + seed across
-concurrently starting replicas with a PostgreSQL **session** advisory lock
-(`pg_advisory_lock(45056, 0)` via a small `node -e` `pg` client). Key facts:
+Docker and every native installer run the same release migration,
+`scripts/release-migrate.mjs`, so containers and hosts reach the same data
+state after an upgrade. `docker-entrypoint.sh`, `deploy/install.sh` and
+`deploy/upgrade.sh` (through `apply_release_migrations` in `deploy/package.sh`)
+and `deploy.sh` call it. Under one PostgreSQL **session** advisory lock it
+reruns the reviewed-migration preflight (`deploy/check-upgrade-migrations.mjs`),
+optionally snapshots the database, applies `prisma migrate deploy`, optionally
+prepares the budget delivery ledger and runs the seed. After releasing the lock
+it runs the idempotent job detail backfill, which takes its own lock and by
+default only warns when another process holds it (`--strict-backfill` makes
+that fatal). Key facts:
 
+- The lock (`pg_try_advisory_lock(45056, 0)`) is bounded: a run that cannot
+  take it within `VCH_MIGRATION_LOCK_TIMEOUT_MS` (default 30 seconds) fails
+  instead of queueing behind a long migration. Older entrypoints used the same
+  key, so replicas of two releases still serialize during a rolling start.
 - The lock key is deliberately outside the platform's own namespaces
-  (45057–45099, `src/lib/concurrency/advisory-lock.ts`), so entrypoint locks
+  (45057–45099, `src/lib/concurrency/advisory-lock.ts`), so release locks
   can never collide with in-app locks.
 - A session lock dies with its connection: a crashing container releases it
   automatically; no stale-lock cleanup exists or is needed.
-- Lock acquisition, `prisma migrate deploy`, and the seed each fail fast
-  (non-zero exit) — a partially migrated replica must not serve traffic.
+- Every step fails fast (non-zero exit) — a partially migrated replica must
+  not serve traffic. Unreviewed pending SQL stops the run unless an operator
+  who reviewed it runs `node scripts/release-migrate.mjs --allow-unreviewed`
+  once (in Docker: `docker compose run --rm app node scripts/release-migrate.mjs --allow-unreviewed`).
 - Multi-replica rollout: set `RUN_MIGRATIONS_ON_START=false` and
   `SEED_ON_START=false` on all but one replica (e.g. a one-shot `migrate` job
   or the first replica). With both false, the entrypoint skips the whole
@@ -369,10 +417,10 @@ concurrently starting replicas with a PostgreSQL **session** advisory lock
   start-time database work to the single owner (they still wait for the
   database healthcheck via `depends_on`, not for each other).
 - Pre-migration snapshot: with `RUN_MIGRATIONS_ON_START=true`, pending
-  migrations and a database that already holds data, the entrypoint first
-  dumps the database to `BACKUP_DIR` (default `/app/backups`) as
-  `pre-migrate-<UTC timestamp>.sql.gz`. A failed dump stops the start before
-  any migration is applied. Two switches sit next to
+  migrations and a database that already holds data, the release migration
+  (`--pre-migrate-backup`) first dumps the database under its lock to
+  `BACKUP_DIR` (default `/app/backups`) as `pre-migrate-<UTC timestamp>.sql.gz`.
+  A failed dump stops the start before any migration is applied. Two switches sit next to
   `RUN_MIGRATIONS_ON_START` in `docker-compose.yml` and are read from the
   host environment / `.env`:
   - `SKIP_PRE_MIGRATE_BACKUP` (default `false`): `true` migrates without the
@@ -384,7 +432,8 @@ concurrently starting replicas with a PostgreSQL **session** advisory lock
   Footgun: a variable that the entrypoint reads but `docker-compose.yml`
   does not list under `environment` never reaches the container, whatever
   `.env` says. Both switches were in that state until they were added to the
-  compose file. The native `deploy.sh` honours the same two variables and
+  compose file; add `VCH_MIGRATION_LOCK_TIMEOUT_MS` there before relying on
+  it. The native `deploy.sh` honours the same two variables and
   prunes with the same rule (only `pre-migrate-*.sql.gz`; scheduled and
   `pre-upgrade-*` backups keep their own retention).
 

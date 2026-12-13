@@ -2,10 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-	COMPOSE_DATABASE_URL_PLACEHOLDER,
-	resolveDatabaseConnectionString,
-} from "@/lib/db/pg-adapter";
+import { COMPOSE_DATABASE_URL_PLACEHOLDER, resolveDatabaseConnectionString } from "@/lib/config/connection-string";
 import {
 	createPsqlMetaCommandFilter,
 	pgConnection,

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,12 +14,20 @@ afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { rec
 const describeLinux = process.platform === "linux" ? describe : describe.skip;
 
 describe("post-migration backfill lock", () => {
-	it("opts into deferral when upgrading a migrated installation", async () => {
-		const script = await readFile(path.resolve("deploy/upgrade.sh"), "utf8");
-		expect(script.split("\n").map(line => line.trim()).join("\n")).toContain([
-			'apply_release_migrations "${stage_dir}"',
-			'(cd "${stage_dir}" && with_install_env as_release_builder node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure)',
-		].join("\n"));
+	it("migrates, seeds and backfills through the shared release migration on install and upgrade", async () => {
+		const trimmed = (file: string) => readFile(path.resolve("deploy", file), "utf8").then(text => text.split("\n").map(line => line.trim()).join("\n"));
+		const [upgrade, install, packaging] = await Promise.all([trimmed("upgrade.sh"), trimmed("install.sh"), trimmed("package.sh")]);
+		for (const script of [upgrade, install]) {
+			expect(script).toContain('if [[ ${SKIP_DB_SETUP');
+			expect(script).toContain('apply_release_migrations "${stage_dir}"\nfi');
+			expect(script).not.toContain("backfill-job-detail-links");
+		}
+		// The release migration runs the backfill itself, deferring only on lock contention.
+		const start = packaging.indexOf("apply_release_migrations() (");
+		const migrations = packaging.slice(start, packaging.indexOf("\n)\n", start));
+		expect(migrations).toContain('with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"');
+		expect(migrations).toContain("local args=(--cost-ledger)");
+		expect(migrations).not.toMatch(/prisma:deploy|db:seed|dist\/seed\.js/);
 	});
 
 	it("retries the same schema lock with a decreasing query deadline", async () => {
@@ -494,4 +502,18 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("requires an empty
 		expect(large.stderr).toContain('index-lock-warning {"migration":"001_existing","table":"entries"');
 		expect(check(3).stderr).not.toContain("index-lock-warning");
 	} finally { sql(db, "DROP DATABASE " + name); }
+});
+
+it("approves every shipped migration after the oldest supported upgrade baseline", async () => {
+	const dir = path.resolve("prisma/migrations");
+	const entries = (await readdir(dir, { withFileTypes: true }))
+		.filter((entry) => entry.isDirectory() && entry.name > "20261210120000_add_cost_budget_alert_deliveries")
+		.sort((a, b) => a.name.localeCompare(b.name));
+	expect(entries.length).toBeGreaterThan(0);
+	const unapproved: string[] = [];
+	for (const entry of entries) {
+		const sql = await readFile(path.join(dir, entry.name, "migration.sql"), "utf8");
+		if (!isApprovedPendingMigration(entry.name, sql)) unapproved.push(entry.name);
+	}
+	expect(unapproved).toEqual([]);
 });

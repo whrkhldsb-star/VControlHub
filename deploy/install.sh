@@ -1147,7 +1147,6 @@ build_app() {
       DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" as_release_builder npm run prisma:generate
     fi
     if [[ ${SKIP_DB_SETUP} != 1 ]]; then
-      with_install_env as_release_builder node deploy/check-upgrade-migrations.mjs
       apply_release_migrations "${stage_dir}"
     fi
     if [[ ${SKIP_BUILD} != 1 ]]; then

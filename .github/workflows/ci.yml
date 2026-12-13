@@ -334,6 +334,138 @@ jobs:
       - name: Build runtime bundle
         run: npm run build:runtime
 
+  # Every pull request builds the production server and runs the public and
+  # authenticated smoke on Chromium, so a client runtime or hydration error
+  # (a page error on any of these routes) fails before merge. Pushes to main,
+  # nightly and manual runs repeat these suites on all three engines below.
+  e2e-smoke:
+    if: github.event_name == 'pull_request'
+    name: E2E smoke (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      PLAYWRIGHT_SKIP_WEB_SERVER: "1"
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+      # NODE_ENV=production only on the server and test steps: npm ci needs devDependencies.
+      NEXT_HOST: 127.0.0.1
+      PORT: "3000"
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
+      AUTH_SECRET: ci-e2e-auth-secret-at-least-32-bytes-long
+      AUTH_SESSION_SECRET: ci-e2e-session-secret-at-least-32-bytes
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      ADMIN_INITIAL_PASSWORD: ci-e2e-admin-initial-password
+      APP_SLUG: vcontrolhub
+      AUTH_SESSION_COOKIE_NAME: vcontrolhub_session
+      STORAGE_ROOT: /tmp/vcontrolhub-e2e-storage
+    services: *postgres-service
+    steps:
+      - *checkout
+      - *setup-node
+      - *npm-ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - *generate-prisma
+      - *next-cache
+
+      - &e2e-schema
+        name: Apply database schema
+        run: npx prisma db push --accept-data-loss
+
+      - &e2e-seed
+        name: Seed admin roles (for authenticated smoke)
+        run: npx tsx prisma/seed.ts
+
+      # Build in this job (same runner as the server) so .next is never
+      # transferred across jobs. Local rebuild + .next/cache is cheaper and
+      # more reliable than cross-job .next artifacts (see docs/ci-gates.md).
+      - &e2e-build
+        name: Build app + runtime
+        run: |
+          npm run build
+          npm run build:runtime
+
+      - &start-e2e-server
+        name: Start production custom server
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          nohup node dist/server.js > /tmp/vch-e2e-server.log 2>&1 &
+          echo $! > /tmp/vch-e2e-server.pid
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then
+              echo "server ready (pid=$(cat /tmp/vch-e2e-server.pid))"
+              # Keep the step alive only long enough to confirm readiness.
+              # Server continues via nohup for subsequent steps.
+              exit 0
+            fi
+            if ! kill -0 "$(cat /tmp/vch-e2e-server.pid)" 2>/dev/null; then
+              echo "server process exited early"
+              cat /tmp/vch-e2e-server.log || true
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "server failed to become ready"
+          cat /tmp/vch-e2e-server.log || true
+          exit 1
+
+      # Each suite writes to its own directory: Playwright empties its output
+      # directory when a run starts, which would erase the previous suite's traces.
+      - name: Run public smoke on Chromium
+        env:
+          NODE_ENV: production
+          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/public-smoke
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:3000/login >/dev/null
+          npx playwright test e2e/public-smoke.spec.ts --project=chromium --workers=1 --retries=1
+
+      - name: Run authenticated smoke on Chromium
+        env:
+          NODE_ENV: production
+          E2E_DIRECT_SESSION: "1"
+          E2E_TRUST_LOCAL_DB_SESSION: "1"
+          E2E_ISOLATED_ACCOUNT: "1"
+          E2E_USER: vcontrolhub_e2e
+          E2E_PASS: VControlHub-E2E-2026!
+          E2E_DIRECT_USER: vcontrolhub_e2e
+          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/authenticated-smoke
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:3000/login >/dev/null
+          npx playwright test e2e/authenticated-flow.spec.ts --project=chromium --workers=1 --retries=1
+
+      - &dump-e2e-log
+        name: Dump server log on failure
+        if: failure()
+        run: |
+          echo "--- server pid ---"
+          cat /tmp/vch-e2e-server.pid || true
+          echo "--- server log ---"
+          cat /tmp/vch-e2e-server.log || true
+
+      - &keep-e2e-log
+        name: Keep the server log with the browser evidence
+        if: always()
+        run: |
+          mkdir -p .playwright-output
+          cp /tmp/vch-e2e-server.log .playwright-output/server.log 2>/dev/null || true
+
+      - name: Upload Playwright evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: playwright-smoke-chromium
+          # Traces, screenshots and page-error stacks live in this hidden
+          # directory, which upload-artifact skips unless told otherwise.
+          path: .playwright-output/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   e2e-public-cross-browser:
     if: github.event_name != 'pull_request'
     name: E2E public smoke (Chromium + Firefox + WebKit)
@@ -368,49 +500,15 @@ jobs:
 
       - *generate-prisma
       - *next-cache
-
-      - name: Apply database schema
-        run: npx prisma db push --accept-data-loss
-
-      - name: Seed admin roles (for authenticated smoke)
-        run: npx tsx prisma/seed.ts
-
-      # Build in this job (same runner as the server) so .next is never
-      # transferred across jobs. Local rebuild + .next/cache is cheaper and
-      # more reliable than cross-job .next artifacts (see docs/ci-gates.md).
-      - name: Build app + runtime
-        run: |
-          npm run build
-          npm run build:runtime
-
-      - name: Start production custom server
-        env:
-          NODE_ENV: production
-        run: |
-          set -euo pipefail
-          nohup node dist/server.js > /tmp/vch-e2e-server.log 2>&1 &
-          echo $! > /tmp/vch-e2e-server.pid
-          for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then
-              echo "server ready (pid=$(cat /tmp/vch-e2e-server.pid))"
-              # Keep the step alive only long enough to confirm readiness.
-              # Server continues via nohup for subsequent steps.
-              exit 0
-            fi
-            if ! kill -0 "$(cat /tmp/vch-e2e-server.pid)" 2>/dev/null; then
-              echo "server process exited early"
-              cat /tmp/vch-e2e-server.log || true
-              exit 1
-            fi
-            sleep 2
-          done
-          echo "server failed to become ready"
-          cat /tmp/vch-e2e-server.log || true
-          exit 1
+      - *e2e-schema
+      - *e2e-seed
+      - *e2e-build
+      - *start-e2e-server
 
       - name: Run public smoke across browsers
         env:
           NODE_ENV: production
+          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/public-smoke
         run: |
           set -euo pipefail
           # Confirm server still up before Playwright starts.
@@ -431,6 +529,7 @@ jobs:
           E2E_USER: vcontrolhub_e2e
           E2E_PASS: VControlHub-E2E-2026!
           E2E_DIRECT_USER: vcontrolhub_e2e
+          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/authenticated-smoke
         run: |
           set -euo pipefail
           curl -fsS http://127.0.0.1:3000/login >/dev/null
@@ -447,6 +546,7 @@ jobs:
           E2E_USER: vcontrolhub_e2e
           E2E_PASS: VControlHub-E2E-2026!
           E2E_DIRECT_USER: vcontrolhub_e2e
+          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/workflows
         run: |
           set -euo pipefail
           curl -fsS http://127.0.0.1:3000/login >/dev/null
@@ -486,13 +586,8 @@ jobs:
           PLAYWRIGHT_OUTPUT_DIR: .playwright-output/full-site-ui
         run: npx playwright test e2e/ui-site.spec.ts --project=chromium --workers=2 --retries=1
 
-      - name: Dump server log on failure
-        if: failure()
-        run: |
-          echo "--- server pid ---"
-          cat /tmp/vch-e2e-server.pid || true
-          echo "--- server log ---"
-          cat /tmp/vch-e2e-server.log || true
+      - *dump-e2e-log
+      - *keep-e2e-log
 
       - name: Upload Playwright report
         if: always()
@@ -502,7 +597,7 @@ jobs:
           path: |
             .playwright-output/
             playwright-report/
-            /tmp/vch-e2e-server.log
+          include-hidden-files: true
           if-no-files-found: ignore
 
   dast-baseline:
@@ -573,14 +668,20 @@ jobs:
         if: failure()
         run: cat /tmp/vch-dast-server.log || true
 
+      - name: Keep the server log with the DAST output
+        if: always()
+        run: |
+          mkdir -p .dast-output
+          cp /tmp/vch-dast-server.log .dast-output/server.log 2>/dev/null || true
+
       - name: Upload DAST output
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: dast-baseline
-          path: |
-            .dast-output/
-            /tmp/vch-dast-server.log
+          # upload-artifact skips hidden directories unless told otherwise.
+          path: .dast-output/
+          include-hidden-files: true
           if-no-files-found: ignore
 
   # Turbopack build probe (non-blocking). Production builds run webpack

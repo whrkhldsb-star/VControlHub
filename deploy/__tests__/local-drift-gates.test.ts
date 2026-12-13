@@ -24,11 +24,11 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
     return { status: result.status, output: result.stdout + result.stderr };
   };
   try {
-    for (const dir of ["docs", "scripts", "prisma", "src/app/api/sample", "src/components", "src/lib/auth", "src/lib/quick-service", "src/lib/i18n/dictionaries"]) {
+    for (const dir of ["docs", "scripts/lib", "prisma", "src/app/api/sample", "src/components", "src/lib/auth", "src/lib/quick-service", "src/lib/i18n/dictionaries"]) {
       await mkdir(join(root, dir), { recursive: true });
     }
     await symlink(resolve("node_modules"), join(root, "node_modules"), process.platform === "win32" ? "junction" : "dir");
-    for (const file of ["ci-local.sh", "accessibility-audit.ts", "build-route-catalog.ts", "readme-metrics.ts"]) {
+    for (const file of ["ci-local.sh", "accessibility-audit.ts", "build-route-catalog.ts", "readme-metrics.ts", "lib/route-method-permissions.ts"]) {
       await copyFile(resolve("scripts", file), join(root, "scripts", file));
     }
     const { scripts } = JSON.parse(await readFile("package.json", "utf8")) as { scripts: Record<string, string> };

@@ -12,7 +12,9 @@
 #
 # The database is dumped to BACKUP_DIR/pre-upgrade-<timestamp>.sql.gz before the
 # migrations run (SKIP_PRE_BACKUP=1 opts out), and deploy/check-upgrade-migrations.mjs
-# reviews the pending migrations before any unit is stopped.
+# reviews the pending migrations before any unit is stopped. Once the units are
+# stopped, scripts/release-migrate.mjs applies them with the budget ledger, seed
+# and job detail backfill, exactly as the Docker entrypoint does.
 
 set -euo pipefail
 
@@ -417,7 +419,6 @@ main() {
   [[ ${backup_state} == inactive || ${backup_state} == failed ]] || fail "Backup service is busy"
   if [[ ${SKIP_DB_SETUP:-0} != 1 ]]; then
     apply_release_migrations "${stage_dir}"
-    (cd "${stage_dir}" && with_install_env as_release_builder node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure)
   fi
   clear_candidate_env
   # A pre-upgrade unit keeps its local overrides. The drop-in also tolerates

@@ -129,19 +129,17 @@ prepare_release_inputs() {
   copy_build_inputs "${release}" "${stage}"
 }
 
+# The release migration every installation path shares (Docker included):
+# reviewed-migration preflight, migrate deploy, budget delivery ledger and seed
+# under one bounded database lock, then the job detail backfill.
 apply_release_migrations() (
   cd -- "$1"
-  local ledger=(npm exec --no -- tsx deploy/prepare-cost-ledger.ts) seed=(npm run db:seed)
-  if [[ ${SKIP_BUILD:-0} == 1 ]]; then
-    ledger=(node dist/prepare-cost-ledger.js)
-    seed=(node dist/seed.js)
-  fi
-  with_install_env as_release_builder npm run prisma:deploy
-  with_install_env as_release_builder "${ledger[@]}"
+  local args=(--cost-ledger)
   if [[ ${SKIP_SEED:-0} != 1 ]]; then
-    log "Seeding database (admin user, roles, permissions)"
-    with_install_env as_release_builder "${seed[@]}"
+    log "Applying migrations and seeding database (admin user, roles, permissions)"
+    args+=(--seed)
   fi
+  with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"
 )
 
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0

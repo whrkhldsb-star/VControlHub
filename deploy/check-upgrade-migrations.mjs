@@ -205,9 +205,12 @@ const compatibleCandidates = new Map([
 const sha256 = text => createHash("sha256").update(text).digest("hex");
 const reviewedMigrations = new Map([
   ["20261202160000_repair_custom_schema_columns_and_constraints", "5fe2b6840401ee590e9de419598b6fd34d1f1bb36776421224c76338771e5c96"],
+  ["20261211120100_t3_command_history", "86c93a7963d90904822185b86b6835c1f389693ee9d090625e513e5930702165"],
+  ["20261211120200_t3_incident_order", "17cb438b75f5bf5206e3b20e690ea6c06f0f70375330f0a18231af2662928f74"],
   ["20261212091000_job_detail_constraints", "2d76b2afbe068e03242fc2730a3cbfd0725e8dd61a93d57a98bf6c2e7d4a2948"],
   ["20261212120000_add_job_target_server_id", "75008f8492a9bae6cd8a0dc1de462a805f90b0551815b8b9b61408dd2b077001"],
   ["20261212150000_backfill_download_job_target_server_id", "2c56ee29cc029a53e2ebb8cf8d90e4ae7ab82cc743a3e3e452cb2f60236e0338"],
+  ["20261213010000_typed_operational_state_tables", "229d21e3a8316cad997bfc4ea480948f104f88d307cb799f589146f92324b1f1"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {
@@ -222,7 +225,13 @@ export function matchesAppliedMigration(name, expected, sql) {
   return COMPATIBLE_APPLIED_CHECKSUMS.get(name)?.has(expected) === true && compatibleCandidates.get(name)?.has(sha256(sql)) === true;
 }
 
-async function checkPending() {
+/**
+ * Compare the release's migrations with the target ledger. Integrity failures
+ * always stop the upgrade. Pending SQL that is neither additive nor reviewed
+ * stops it too, unless an operator who reviewed it passes allowUnreviewed.
+ * Resolves true when migrations are pending.
+ */
+export async function checkPending({ allowUnreviewed = false } = {}) {
   for (const file of [".env.runtime", ".env.local", ".env"]) dotenv({ path: file, quiet: true });
   const effectiveDatabaseUrl = resolveComposeDatabaseUrl(process.env);
   if (!effectiveDatabaseUrl) throw new Error("DATABASE_URL is required to identify pending migrations");
@@ -264,9 +273,11 @@ async function checkPending() {
       const expected = applied.get(entry.name);
       if (!matchesAppliedMigration(entry.name, expected, sql)) throw new Error(`Changed applied migration ${entry.name}`);
       applied.delete(entry.name);
-    } else if (!isApprovedPendingMigration(entry.name, sql)) {
-      throw new Error(`Pending migration ${entry.name} contains destructive or unrecognised SQL`);
     } else {
+      if (!isApprovedPendingMigration(entry.name, sql)) {
+        if (!allowUnreviewed) throw new Error(`Pending migration ${entry.name} contains destructive or unrecognised SQL`);
+        console.warn(`[upgrade-preflight] unreviewed-migration-allowed ${JSON.stringify({ migration: entry.name })}`);
+      }
       pendingDdl = true; // Even additive ALTER TABLE can take an ACCESS EXCLUSIVE lock.
       for (const warning of largeIndexWarnings(sql, entry.name, estimatedLarge)) {
         console.warn(`[upgrade-preflight] index-lock-warning ${JSON.stringify(warning)}`);

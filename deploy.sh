@@ -232,8 +232,10 @@ else
 		done || echo "WARN: 清理较早的迁移前快照失败，已保留全部快照: $pre_migrate_dir" >&2
 	fi
 fi
-sudo -u "$APP_USER" npx prisma migrate deploy
-sudo -u "$APP_USER" bash -lc 'set -e; set -a; if [ -f .env.runtime ]; then source .env.runtime; else source .env.local; fi; set +a; node dist/seed.js'
+# The release migration the installers and the Docker entrypoint share: the
+# preflight again under its database lock, migrate deploy, budget delivery
+# ledger, role and permission seed, then the job detail backfill.
+sudo -u "$APP_USER" node scripts/release-migrate.mjs --cost-ledger --seed
 cd "$APP_DIR"
 # Hash the canonical install path and service name: even names that sanitize
 # identically have separate retention histories under the same parent.
@@ -387,13 +389,13 @@ if [ -f "$CADDY_FILE" ]; then
 		exit 1
 	fi
 	if ! cmp -s "$BACKUP" "$NEW_FILE"; then
-		# R2: 多版本 backup 轮转 (保留最近 5 个 .bak.TS, 删旧的)
+		# 多版本 backup 轮转 (保留最近 5 个 .bak.TS, 删旧的)
 		# 命名格式: Caddyfile.bak.YYYYMMDDHHMMSS (跟旧 deploy.sh 兼容)
 		BACKUP="${CADDY_FILE}.bak.$(date +%Y%m%d%H%M%S)"
 		cp "$CADDY_FILE" "$BACKUP"
 		# 轮转: 只留最近 5 个 .bak.* 备份
 		ls -1t "${CADDY_FILE}".bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f
-		# R2: validate-before-replace: 失败时 .new 不覆盖, 立即回滚到 backup
+		# validate-before-replace: 失败时 .new 不覆盖, 立即回滚到 backup
 		if caddy validate --config "$NEW_FILE" --adapter caddyfile >/dev/null 2>&1; then
 			mv "$NEW_FILE" "$CADDY_FILE"
 			echo "  注入 /direct 反代段 (backup: $BACKUP, 验证通过后原子替换)"
