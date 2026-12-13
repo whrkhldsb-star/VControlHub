@@ -38,8 +38,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-/* ── S1-P1-7 ────────────────────────────────────────────────────────── */
-
 describe("S1-P1-7 withheld replies explain themselves, legacy replies are shown again, a deleted server does not taint later turns", () => {
   type Stored = Row & { id: string; role: string; content: string; hostedActions: Row[] };
   const stored = (id: string, role: string, content: string, extra: Row = {}): Stored =>
@@ -165,8 +163,6 @@ describe("S1-P1-7 withheld replies explain themselves, legacy replies are shown 
     expect((await read())("x")).toMatchObject({ interrupted: true, content: "（生成已中止）" });
   });
 });
-
-/* ── S1-P2-1 / S1-P2-2 ──────────────────────────────────────────────── */
 
 describe("S1-P2-1 / S1-P2-2 continuing after an aborted stream, and after confirmed steps", () => {
   it("recognizes the marker in both languages, and nothing else", () => {

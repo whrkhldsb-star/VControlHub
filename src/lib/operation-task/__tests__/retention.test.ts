@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Tests for pruneOperationTaskHistory — TR-006 跨来源统一长期保留策略
+ * Tests for pruneOperationTaskHistory — 跨来源统一长期保留策略
  *
  * 覆盖：
  *   - 5 个来源（command/download/sync/backup/deployment）正确裁剪 completed 状态

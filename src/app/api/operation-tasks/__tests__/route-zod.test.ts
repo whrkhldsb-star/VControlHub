@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * TR-037 R5+ validation tests for the new zod schema on
+ * Validation tests for the Zod schema on
  * `/api/operation-tasks`. The pre-existing happy-path tests live in
  * `route.test.ts`; this file exercises the failure paths introduced
  * by the zod wrapper (NaN limit, unknown format, oversized status).

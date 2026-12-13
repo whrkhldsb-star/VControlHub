@@ -7,29 +7,21 @@ import {
   useReducer,
   useRef,
   useState,
-  type KeyboardEvent,
 } from "react";
 
-import { api, apiRequest } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import {
   buildLineDiff,
   getLangFromName,
 } from "./syntax-highlighter";
-import type {
-  EditableDraft,
-  EditorFindState,
-  PreviewMetaState,
-  PreviewState,
-  SaveResponse,
-} from "./text-preview-types";
+import type { EditorFindState, PreviewMetaState, PreviewState } from "./text-preview-types";
 import { INITIAL_EDITOR_FIND, INITIAL_PREVIEW_META } from "./text-preview-types";
-import { countMatches, TAB_INDENT } from "./text-preview-helpers";
-import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
-import { isImeComposition } from "@/lib/ui/keyboard";
-import { ApiError } from "@/lib/http/api-client-error";
-import { readTextPrefix, TEXT_PREVIEW_MAX_BYTES } from "@/lib/http/read-text-prefix";
+import { countMatches } from "./text-preview-helpers";
+import { getErrorMessage } from "@/lib/http/error-message";
+import { loadTextPreview } from "./text-preview-load";
+import { useTextEditorInput } from "./use-text-editor-input";
+import { useTextPreviewSave } from "./use-text-preview-save";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -86,11 +78,7 @@ export function useTextPreviewController(options: {
   // The edit API refused the file (too large, or not editable text): it is shown read-only instead of not at all.
   const [editRefused, setEditRefused] = useState(false);
 
-  const lineRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const containerRef = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const gutterRef = useRef<HTMLPreElement>(null);
-  const editorFindInputRef = useRef<HTMLInputElement>(null);
   const didMountRef = useRef(false);
   const loadVersionRef = useRef(0);
 
@@ -175,81 +163,15 @@ export function useTextPreviewController(options: {
     // suppresses stale setState). Every sibling hook aborts properly — this
     // one was the outlier.
     const controller = new AbortController();
-    const readPrefix = async () => {
-      const res = await apiRequest<Response>(href, { raw: true, signal: controller.signal });
-      if (!res.ok) {
-        // The server says why it refused (no grant on this folder, file gone); the status alone does not.
-        throw new Error(
-          (await readRefusal(res)) || t("textPreview.error.loadFailedStatus", { status: res.status }),
-        );
-      }
-      return readTextPrefix(res, TEXT_PREVIEW_MAX_BYTES);
-    };
-    type Loaded = {
-      content: string;
-      truncated: boolean;
-      draftVersion: { updatedAt?: string | null; contentVersion?: string; lastModifiedMs?: number | null };
-    };
-    const readEditable = async (): Promise<Loaded> => {
-      if (sshBound && nodeId && relativePath) {
-        const data = await api.post<{
-          content?: string;
-          encoding?: "text" | "base64";
-          contentVersion?: string; lastModifiedMs?: number | null;
-          draft?: EditableDraft;
-        }>("/api/storage/sftp-ops", {
-          action: "read",
-          nodeId,
-          path: relativePath,
-        }, { signal: controller.signal });
-        if (data.encoding === "base64") {
-          throw new Error(t("textPreview.error.binaryEditable"));
-        }
-        const remoteContent = data.content ?? data.draft?.content;
-        if (typeof remoteContent !== "string") {
-          throw new Error(t("textPreview.error.loadFailed"));
-        }
-        // Optimistic-lock token for the save below. Without it a second
-        // editor's save would silently overwrite this one's work.
-        return { content: remoteContent, truncated: false, draftVersion: { contentVersion: data.contentVersion, lastModifiedMs: data.lastModifiedMs ?? null } };
-      }
-      const data = await api.get<{ draft: EditableDraft }>(`/api/files/editable/${fileEntryId}`, {
-        signal: controller.signal,
-      });
-      return {
-        content: data.draft.content,
-        truncated: false,
-        draftVersion: { updatedAt: data.draft.updatedAt, lastModifiedMs: data.draft.lastModifiedMs },
-      };
-    };
-    const load = async () => {
-      try {
-        let loaded: Loaded;
-        let refused = false;
-        if (editRequested && fileEntryId) {
-          try {
-            loaded = await readEditable();
-          } catch (err) {
-            // Every text file on a local or SFTP node is "editable", but the edit API only takes small ones (512 KiB,
-            // 1 MiB over SFTP): a log or a SQL dump could not be opened at all, only downloaded. A refusal for size
-            // or type falls back to the read-only preview, which shows the first MiB.
-            if (!(err instanceof ApiError && (err.status === 400 || err.status === 413))) throw err;
-            refused = true;
-            const prefix = await readPrefix();
-            loaded = { content: prefix.text, truncated: prefix.truncated, draftVersion: {} };
-          }
-        } else {
-          const prefix = await readPrefix();
-          loaded = { content: prefix.text, truncated: prefix.truncated, draftVersion: {} };
-        }
-        const { content, truncated, draftVersion: nextDraftVersion } = loaded;
-        if (!cancelled) {
-          setEditRefused(refused);
-          setState({ loading: false, content, error: null, truncated });
-          setDraft(content);
-          setDraftVersion(nextDraftVersion);
-        }
-      } catch (err) {
+    void loadTextPreview({ href, fileEntryId, editRequested, sshBound, nodeId, relativePath, signal: controller.signal, t }).then(
+      ({ content, truncated, draftVersion: nextDraftVersion, refused }) => {
+        if (cancelled) return;
+        setEditRefused(refused);
+        setState({ loading: false, content, error: null, truncated });
+        setDraft(content);
+        setDraftVersion(nextDraftVersion);
+      },
+      (err: unknown) => {
         if (!cancelled && !isAbortError(err)) {
           setState({
             loading: false,
@@ -257,315 +179,25 @@ export function useTextPreviewController(options: {
             error: getErrorMessage(err, t("textPreview.error.loadFailed")),
           });
         }
-      }
-    };
-    void load();
+      },
+    );
     return () => {
       cancelled = true;
       controller.abort();
     };
   }, [href, fileEntryId, editRequested, sshBound, nodeId, relativePath, loadVersion, setDraft]);
 
-  const handleJumpToLine = useCallback(() => {
-    const num = parseInt(jumpLine, 10);
-    if (isNaN(num) || num < 1) return;
-    const el = lineRef.current.get(num - 1);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("bg-[var(--warning-bg)]");
-      setTimeout(() => el.classList.remove("bg-[var(--warning-bg)]"), 2000);
-    }
-  }, [jumpLine]);
+  const {
+    lineRef, editorRef, gutterRef, editorFindInputRef,
+    handleJumpToLine, handleEditorScroll, handleEditorKeyDown, updateEditorFindQuery, moveEditorFind, closeEditorFind,
+  } = useTextEditorInput({ draft, setDraft, jumpLine, editorFind, setEditorFind });
 
-  const handleEditorScroll = useCallback(() => {
-    if (gutterRef.current && editorRef.current) {
-      gutterRef.current.scrollTop = editorRef.current.scrollTop;
-    }
-  }, []);
+  const { handleSave, handleSaveAndReload, canReloadAfterSave } = useTextPreviewSave({
+    fileEntryId, sshBound, nodeId, relativePath, serverId, reloadUnit, reloadKind, editMode,
+    draft, draftVersion, setDraftVersion, setState, loadVersionRef, draftRevision,
+    setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, setReloadMessage, t,
+  });
 
-  const applyTabIndent = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
-    const textarea = event.currentTarget;
-    const { selectionStart, selectionEnd, value } = textarea;
-    event.preventDefault();
-    if (event.shiftKey) {
-      const before = value.slice(0, selectionStart);
-      const lineStart = before.lastIndexOf("\n") + 1;
-      const endLineEnd = (() => {
-        // Collapsed caret: unindent only the current line (not through EOF).
-        const from = selectionStart === selectionEnd ? selectionStart : selectionEnd;
-        const idx = value.indexOf("\n", from);
-        return idx === -1 ? value.length : idx;
-      })();
-      const block = value.slice(lineStart, endLineEnd);
-      const lines = block.split("\n");
-      let removed = 0;
-      const updated = lines.map((line) => {
-        if (line.startsWith(TAB_INDENT)) {
-          removed += TAB_INDENT.length;
-          return line.slice(TAB_INDENT.length);
-        }
-        return line;
-      });
-      const newBlock = updated.join("\n");
-      const newValue = value.slice(0, lineStart) + newBlock + value.slice(lineStart + block.length);
-      const newSelectionStart = Math.max(lineStart, selectionStart - TAB_INDENT.length);
-      const newSelectionEnd = Math.max(selectionStart, selectionEnd - removed);
-      setDraft(newValue);
-      requestAnimationFrame(() => {
-        textarea.setSelectionRange(newSelectionStart, newSelectionEnd);
-      });
-    } else if (selectionStart === selectionEnd) {
-      const newValue = value.slice(0, selectionStart) + TAB_INDENT + value.slice(selectionStart);
-      setDraft(newValue);
-      requestAnimationFrame(() => {
-        textarea.setSelectionRange(selectionStart + TAB_INDENT.length, selectionStart + TAB_INDENT.length);
-      });
-    } else {
-      const before = value.slice(0, selectionStart);
-      const lineStart = before.lastIndexOf("\n") + 1;
-      const endLineEnd = (() => {
-        const idx = value.indexOf("\n", selectionEnd);
-        return idx === -1 ? value.length : idx;
-      })();
-      const block = value.slice(lineStart, endLineEnd);
-      const updated = block
-        .split("\n")
-        .map((line) => TAB_INDENT + line)
-        .join("\n");
-      const newValue = value.slice(0, lineStart) + updated + value.slice(endLineEnd);
-      const newSelectionStart = selectionStart + TAB_INDENT.length;
-      const newSelectionEnd = selectionEnd + (updated.length - block.length);
-      setDraft(newValue);
-      requestAnimationFrame(() => {
-        textarea.setSelectionRange(newSelectionStart, newSelectionEnd);
-      });
-    }
-  }, [setDraft]);
-
-  const handleEditorKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      // While a candidate is being composed the keys belong to the input method: Tab moves between candidates and
-      // Escape drops them.
-      if (isImeComposition(event)) return;
-      if (event.key === "Tab") {
-        applyTabIndent(event);
-        return;
-      }
-      if (event.key === "Escape" && editorFind.open) {
-        event.preventDefault();
-        setEditorFind(INITIAL_EDITOR_FIND);
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && (event.key === "f" || event.key === "F")) {
-        event.preventDefault();
-        setEditorFind((current) => {
-          if (current.open) {
-            editorFindInputRef.current?.focus();
-            editorFindInputRef.current?.select();
-            return current;
-          }
-          return { ...current, open: true };
-        });
-        requestAnimationFrame(() => {
-          editorFindInputRef.current?.focus();
-          editorFindInputRef.current?.select();
-        });
-      }
-    },
-    [applyTabIndent, editorFind.open],
-  );
-
-  const updateEditorFindQuery = useCallback(
-    (query: string) => {
-      setEditorFind((current) => {
-        const total = countMatches(draft, query);
-        return { ...current, query, total, current: 0 };
-      });
-    },
-    [draft],
-  );
-
-  const moveEditorFind = useCallback(
-    (direction: 1 | -1) => {
-      setEditorFind((current) => {
-        if (current.total === 0) return current;
-        const next =
-          current.current === 0
-            ? direction === 1
-              ? 1
-              : current.total
-            : ((current.current - 1 + direction + current.total) % current.total) + 1;
-        const textarea = editorRef.current;
-        if (textarea) {
-          let scan = 0;
-          let foundIdx = -1;
-          let occurrence = 0;
-          while (occurrence < next) {
-            foundIdx = draft.indexOf(current.query, scan);
-            if (foundIdx === -1) break;
-            occurrence += 1;
-            scan = foundIdx + current.query.length;
-          }
-          if (foundIdx >= 0) {
-            textarea.focus();
-            textarea.setSelectionRange(foundIdx, foundIdx + current.query.length);
-          }
-        }
-        return { ...current, current: next };
-      });
-    },
-    [draft],
-  );
-
-  const closeEditorFind = useCallback(() => {
-    setEditorFind(INITIAL_EDITOR_FIND);
-    editorRef.current?.focus();
-  }, []);
-
-  const performSave = useCallback(async (): Promise<number | null> => {
-    if (!fileEntryId) return null;
-    const versionAtSave = loadVersionRef.current;
-    const revision = draftRevision.current;
-    function finishSave(bytes: number) {
-      setState({ loading: false, content: draft, error: null });
-      setShowDiffReview(false);
-      if (revision !== draftRevision.current) {
-        setSaveStatus("idle");
-        setSaveMessage(t("textPreview.saved.newerDraft", { bytes }));
-        return null;
-      }
-      setEditMode(false);
-      setSaveStatus("saved");
-      setSaveMessage(t("textPreview.saved.success", { bytes }));
-      return bytes;
-    }
-    setSaveStatus("saving");
-    setSaveMessage("");
-    setReloadMessage("");
-    try {
-      if (sshBound && nodeId && relativePath) {
-        const response = await api.post<{
-          success: boolean;
-          byteSize: number;
-          contentVersion?: string; lastModifiedMs?: number | null;
-        }>(`/api/storage/sftp-ops`, {
-          action: "write",
-          nodeId,
-          path: relativePath,
-          content: draft,
-          // Refused with 409 when the remote file changed since load.
-          ...(draftVersion.contentVersion ? { expectedContentVersion: draftVersion.contentVersion } : {}),
-          ...(typeof draftVersion.lastModifiedMs === "number"
-            ? { expectedLastModifiedMs: draftVersion.lastModifiedMs }
-            : {}),
-        });
-        if (versionAtSave !== loadVersionRef.current) return null;
-        setDraftVersion({
-          updatedAt: new Date().toISOString(),
-          // Prefer the mtime the server observed after writing; falling back to
-          // the local clock would make the *next* save's token disagree with the
-          // remote file and 409 against the user's own write.
-          contentVersion: response.contentVersion,
-          lastModifiedMs: response.lastModifiedMs ?? null,
-        });
-        return finishSave(response.byteSize);
-      }
-      const response = await api.put<SaveResponse>(`/api/files/editable/${fileEntryId}`, {
-        content: draft,
-        expectedUpdatedAt: draftVersion.updatedAt,
-        expectedLastModifiedMs: draftVersion.lastModifiedMs,
-      });
-      if (versionAtSave !== loadVersionRef.current) return null;
-      setDraftVersion({
-        updatedAt: response.file.updatedAt,
-        lastModifiedMs: response.file.lastModifiedMs,
-      });
-      return finishSave(response.file.byteSize);
-    } catch (err) {
-      if (versionAtSave !== loadVersionRef.current) return null;
-      setSaveStatus("error");
-      setSaveMessage(getErrorMessage(err, t("textPreview.error.saveFailed")));
-      return null;
-    }
-  }, [
-    sshBound,
-    nodeId,
-    relativePath,
-    draft,
-    draftVersion.contentVersion,
-    draftVersion.lastModifiedMs,
-    draftVersion.updatedAt,
-    fileEntryId,
-    setEditMode,
-    setReloadMessage,
-    setSaveMessage,
-    setSaveStatus,
-    setShowDiffReview,
-    t,
-  ]);
-
-  const handleSave = useCallback(async () => {
-    await performSave();
-  }, [performSave]);
-
-  // Only systemd needs a unit. Compose can update the entire project.
-  const reloadReady = (reloadKind === "compose" && Boolean(nodeId && relativePath)) || (reloadKind === "systemd" && Boolean(reloadUnit));
-  const canReloadAfterSave = Boolean(sshBound && serverId && reloadReady && editMode);
-
-  const handleSaveAndReload = useCallback(async () => {
-    const versionAtSave = loadVersionRef.current;
-    const bytes = await performSave();
-    if (bytes === null) return;
-    if (!serverId || !reloadReady) return;
-    setSaveStatus("reloading");
-    setReloadMessage("");
-    try {
-      const body =
-        reloadKind === "compose"
-          ? {
-              kind: "compose" as const,
-              // The server resolves the file against the node's root (see the reload route).
-              composeFile: { storageNodeId: nodeId, relativePath },
-              ...(reloadUnit ? { service: reloadUnit } : {}),
-            }
-          : { kind: "systemd" as const, unit: reloadUnit };
-      const response = await api.post<{
-        success: boolean;
-        exitCode: number | null;
-        stdout?: string;
-        stderr?: string;
-      }>(`/api/servers/${serverId}/reload`, body);
-      if (versionAtSave !== loadVersionRef.current) return;
-      if (response.success) {
-        setSaveStatus("reloaded");
-        setSaveMessage(t("textPreview.saved.reloaded", { bytes }));
-        setReloadMessage(t("textPreview.reloaded.message"));
-      } else {
-        setSaveStatus("error");
-        setSaveMessage(t("textPreview.saved.reloadedFailed", { bytes }));
-        setReloadMessage(
-          `exit=${response.exitCode ?? "?"}${response.stderr ? ` · ${response.stderr.split("\n")[0]?.slice(0, 200) ?? ""}` : ""}`,
-        );
-      }
-    } catch (err) {
-      if (versionAtSave !== loadVersionRef.current) return;
-      setSaveStatus("error");
-      setSaveMessage(t("textPreview.saved.reloadFailed", { bytes }));
-      setReloadMessage(getErrorMessage(err, t("textPreview.error.reloadFailed")));
-    }
-  }, [
-    performSave,
-    serverId,
-    nodeId,
-    reloadReady,
-    reloadUnit,
-    reloadKind,
-    relativePath,
-    setSaveMessage,
-    setSaveStatus,
-    setReloadMessage,
-    t,
-  ]);
 
   const cancelEdit = useCallback(() => {
     setDraft(currentContent);

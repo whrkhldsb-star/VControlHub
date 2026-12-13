@@ -191,8 +191,6 @@ beforeEach(() => {
   mocks.assertPlaybookCommandStepsInScope.mockResolvedValue(undefined);
 });
 
-/* ── P1-5 ───────────────────────────────────────────────────────────── */
-
 describe("P1-5 remote output and previews need read AND connect", () => {
   it("applies one action-aware predicate", () => {
     const grants: ServerDisclosureGrants = { read: new Map([["srv-1", "team-1"]]), connect: new Map() };
@@ -230,8 +228,6 @@ describe("P1-5 remote output and previews need read AND connect", () => {
     expect(targetsWhere).toContain("canConnect");
   });
 });
-
-/* ── P1-6 ───────────────────────────────────────────────────────────── */
 
 describe("P1-6 replayed history and knowledge are re-authorized before release", () => {
   function protectedHistory() {
@@ -281,8 +277,6 @@ describe("P1-6 replayed history and knowledge are re-authorized before release",
     expect(decodeAssistantDisclosure(String(stored.imageUrls))).toEqual({ actions: [], servers: [], knowledgeBases: [] });
   });
 });
-
-/* ── P1-7 ───────────────────────────────────────────────────────────── */
 
 describe("P1-7 a later turn cannot re-expose a withheld result", () => {
   const run = action("act-1", { serverId: "srv-2", actionType: "read_file", params: JSON.stringify({ serverId: "srv-2", filePath: "/srv/app/env.txt" }), result: JSON.stringify({ stdout: "API_TOKEN=abc" }) });
@@ -345,8 +339,6 @@ describe("P1-7 a later turn cannot re-expose a withheld result", () => {
   });
 });
 
-/* ── P1-8 ───────────────────────────────────────────────────────────── */
-
 describe("P1-8 another author's template bodies stay theirs", () => {
   const templates = [
     { id: "t-builtin", name: "restart", description: null, command: "systemctl restart {{service}}", rollbackCommand: null, variables: ["service"], tags: [], isBuiltin: true, createdById: null },
@@ -389,8 +381,6 @@ describe("P1-8 another author's template bodies stay theirs", () => {
   });
 });
 
-/* ── P2-1 ───────────────────────────────────────────────────────────── */
-
 describe("P2-1 partially visible results come from an allowlist", () => {
   it("drops the command copy, first-target fields and totals over hidden targets", () => {
     const raw = JSON.stringify({
@@ -412,8 +402,6 @@ describe("P2-1 partially visible results come from an allowlist", () => {
     expect(sanitizeStoredActionResult(raw, new Set(["srv-a", "srv-b"]), undefined, { allVisible: true })).toBe(raw);
   });
 });
-
-/* ── P2-2 ───────────────────────────────────────────────────────────── */
 
 describe("P2-2 a withheld action or reply withholds its call's arguments", () => {
   it("redacts the arguments of the bound call in history and in the provider replay", async () => {
@@ -450,8 +438,6 @@ describe("P2-2 a withheld action or reply withholds its call's arguments", () =>
   });
 });
 
-/* ── P2-4 ───────────────────────────────────────────────────────────── */
-
 describe("P2-4 another creator's schedule lastResult is withheld", () => {
   it("projects the listing and re-projects it on replay", async () => {
     const base = { name: "n", cronExpression: "0 3 * * *", status: "ACTIVE", nextRunAt: null, lastRunAt: null, command: "x", reason: null, plan: null, verificationCommand: null, rollbackCommand: null };
@@ -468,8 +454,6 @@ describe("P2-4 another creator's schedule lastResult is withheld", () => {
     expect(reprojectStoredQueryResult("list_scheduled_tasks", stored, approver)).toContain("hunter2");
   });
 });
-
-/* ── P2-8 ───────────────────────────────────────────────────────────── */
 
 describe("P2-8 mutation responses use the live-authorized projection", () => {
   it("answers another user's card with a receipt and projects the requester's own", async () => {
@@ -498,8 +482,6 @@ describe("P2-8 mutation responses use the live-authorized projection", () => {
     expect(result.action).toMatchObject({ id: "act-open", serverId: null, params: "{}" });
   });
 });
-
-/* ── P2-9 ───────────────────────────────────────────────────────────── */
 
 describe("P2-9 pins are disclosed only while readable", () => {
   it("filters API responses and the provider prompt, but keeps the stored set for execution scoping", async () => {

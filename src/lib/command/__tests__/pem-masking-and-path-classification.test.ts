@@ -1,12 +1,3 @@
-/**
- * Round 4 Workstream A (Gemini Coordinator) regression tests:
- * - P1 #4: Truncated PEM private keys redacted through EOF in linear time
- * - Opus P2 #2/#3/#4 + Astra P2 #6: sensitive-paths.ts (.env variants, Linux HEAD~1,
- *   Windows concrete-user wildcards, full policy glob intersection for *.pfx/*.kdbx/etc.)
- * - Astra P2 #5: positive local allowlist for Windows systeminfo/tasklist
- * - Astra P2 #7: export byte budget charges mapped standard-mode rows, not omitted secrets
- * - Astra P2 #13: ITSM mutations lock live customer inside transaction (reject nonexistent/archived)
- */
 import { describe, expect, it } from "vitest";
 
 import { maskSecretsOnly } from "@/lib/command/output-masker";

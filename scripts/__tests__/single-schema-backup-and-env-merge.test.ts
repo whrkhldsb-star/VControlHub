@@ -129,9 +129,9 @@ describe("Backup isolation and installation environments", () => {
 			expect(ep).toContain('if [ "$#" -gt 0 ]; then\n  exec "$@"\nfi');
 		});
 
-		it("keeps env.ts and logging.ts free of pg/@prisma imports and resolves Compose placeholder in prisma.config.ts", () => {
+		it("keeps env.ts and logging/index.ts free of pg/@prisma imports and resolves Compose placeholder in prisma.config.ts", () => {
 			const envSrc = readText("src/lib/config/env.ts");
-			const logSrc = readText("src/lib/logging.ts");
+			const logSrc = readText("src/lib/logging/index.ts");
 			const connSrc = readText("src/lib/config/connection-string.ts");
 			for (const src of [envSrc, logSrc, connSrc]) {
 				expect(src).not.toMatch(/from\s+["'](?:@prisma\/|pg\b|@\/lib\/db\/pg-adapter)/);

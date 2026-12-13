@@ -73,7 +73,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
   assertValidComposeProjectName,
   groupComposeProjects,
-  isComposeCliFallbackError,
+  isComposeCliMissingError,
+  isComposeConfigMissingError,
   listComposeProjects,
   runComposeProjectAction,
 } from "../compose-projects";
@@ -358,7 +359,7 @@ describe("compose project helpers", () => {
       });
 
     runFileImpl.mockImplementation(async (file: string, argv: string[]) => {
-      // Neither way of running Compose is installed: the standalone binary is tried after the plugin (S5-10).
+      // Neither way of running Compose is installed: the standalone binary is tried after the plugin.
       if (file === "docker-compose") throw Object.assign(new Error("spawn docker-compose ENOENT"), { code: "ENOENT" });
       if (argv.includes("compose")) {
         // compose CLI missing → engine fallback path
@@ -426,7 +427,7 @@ describe("compose project helpers", () => {
       });
 
     runFileImpl.mockImplementation(async (file: string, argv: string[]) => {
-      // Neither way of running Compose is installed: the standalone binary is tried after the plugin (S5-10).
+      // Neither way of running Compose is installed: the standalone binary is tried after the plugin.
       if (file === "docker-compose") throw Object.assign(new Error("spawn docker-compose ENOENT"), { code: "ENOENT" });
       // Every CLI attempt fails: compose missing AND the bulk start errors.
       throw Object.assign(new Error("daemon busy"), {
@@ -578,7 +579,10 @@ describe("S5-P1-4 · VControlHub's own Compose project on the hub host", () => {
   });
 });
 
-describe("isComposeCliFallbackError", () => {
+describe("compose CLI fallback classification", () => {
+  const isComposeCliFallbackError = (combinedLower: string) =>
+    isComposeCliMissingError(combinedLower) || isComposeConfigMissingError(combinedLower);
+
   it("matches missing compose plugin / unknown command", () => {
     expect(
       isComposeCliFallbackError("docker: 'compose' is not a docker command"),

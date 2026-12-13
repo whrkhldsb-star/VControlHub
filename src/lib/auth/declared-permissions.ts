@@ -2,7 +2,7 @@
  * src/lib/auth/declared-permissions.ts
  *
  * Server-side loader for the per-page `navigationPermissions` declared in
- * `docs/route-catalog.json`. The catalog separates the route's admission
+ * `src/generated/route-catalog.json`. The catalog separates the route's admission
  * permission from optional in-page controls, so navigation does not advertise
  * a page to a user who only has one of its write-only capabilities.
  *
@@ -32,7 +32,7 @@ interface RouteCatalogShape {
 let cache: Record<string, readonly Permission[]> | null = null;
 
 function loadRouteCatalog(): RouteCatalogShape {
-	const catalogPath = join(process.cwd(), "docs", "route-catalog.json");
+	const catalogPath = join(process.cwd(), "src", "generated", "route-catalog.json");
 	const raw = readFileSync(catalogPath, "utf8");
 	return JSON.parse(raw) as RouteCatalogShape;
 }

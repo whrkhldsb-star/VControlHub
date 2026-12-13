@@ -34,11 +34,25 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 		});
 	const source = (body: string) => writeFileSync(path.join(root, "src", "code.ts"), body);
 
-	it("does not count dictionary declarations as references to their own keys", () => {
-		source("export const n = 1;");
+	it("fails when only the dictionary, a comment or an unrelated prefix names a key", () => {
+		source('// t("fixture.known")\nexport const prefix = "fixture";');
 		const result = run();
-		expect(result.status, result.stderr).toBe(0);
+		expect(result.status).toBe(1);
 		expect(result.stdout).toContain("orphanInDict=1");
+		expect(result.stderr).toContain("fixture.known");
+	});
+
+	it.each([
+		'enumLabel(t, "fixture", value)',
+		'eventLabel(t, "fixture", value)',
+		'label(locale, "fixture", value)',
+		'`${t(`fixture.${name}`)} ${count}`',
+		't("fixture." + name)',
+	])("recognizes a dynamic key in %s", (expression) => {
+		source(`export const text = ${expression};`);
+		const result = run();
+		expect(result.status, result.stdout + result.stderr).toBe(0);
+		expect(result.stdout).toContain("orphanInDict=0");
 	});
 
 	it("passes when every key that is asked for exists", () => {
@@ -76,7 +90,7 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
  * from the dictionaries, or present in one language only, could reach main with every required check green.
  */
 describe.skipIf(!existsSync(tsxCli))("the code base's own keys", () => {
-	it("all resolve in both languages", () => {
+	it("all resolve in both languages and have a reference", () => {
 		const env = { ...process.env };
 		delete env.I18N_KEY_CHECK_ROOT;
 		const result = spawnSync(process.execPath, [tsxCli, path.join(repo, "scripts", "i18n-key-completeness.ts")], {
@@ -85,5 +99,6 @@ describe.skipIf(!existsSync(tsxCli))("the code base's own keys", () => {
 			env,
 		});
 		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-	});
+		expect(result.stdout).toContain("missingInDict=0  orphanInDict=0  zhEnMismatch=0");
+	}, 45_000);
 });

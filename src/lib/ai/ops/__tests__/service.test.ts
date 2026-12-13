@@ -1,9 +1,8 @@
 /**
- * TR-032 E02: AI ops — service unit tests.
+ * AI ops — service unit tests.
  *
  * Uses vi.mock("@/lib/db") to swap in a minimal in-memory store that
  * mimics the subset of prisma.aiOpsLog methods the service touches.
- * Mirrors the P-NEW-AM pattern from src/lib/cost/__tests__/service.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

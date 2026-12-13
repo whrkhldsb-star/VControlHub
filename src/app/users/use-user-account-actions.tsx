@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UserPermissionPanel } from "./user-permission-panel";
 import {
@@ -36,64 +36,45 @@ export function useUserAccountActions(fetchUsers: () => Promise<void>, passwordR
   // The password just set for an account, shown once with a copy button (create and reset).
   const [oneTimePassword, setOneTimePassword] = useState<{ username: string; password: string } | null>(null);
 
-  const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
   // Disabling signs the account out everywhere: it is asked first, and a refusal is shown in that dialog.
   const [disableTarget, setDisableTarget] = useState<UserInfo | null>(null);
-  const [disableError, setDisableError] = useState<string | null>(null);
+  const { run: runToggle, busyKey: togglingUserId, error: disableError, clearError: clearDisableError } = useAsyncAction();
 
-  const handleToggleStatus = async ({ id: userId, status: currentStatus, username }: UserInfo) => {
-    if (togglingUserId) return;
+  const handleToggleStatus = ({ id: userId, status: currentStatus, username }: UserInfo) => {
     const action = currentStatus === "DISABLED" ? "enable" : "disable";
-    setTogglingUserId(userId);
-    setDisableError(null);
-    try {
+    return runToggle(userId, async () => {
       await api.patch("/api/users", { userId, action });
       const successKey = action === "enable" ? "usersPage.success.enabled" : "usersPage.success.disabled";
       addToast("success", t(successKey, { name: username }));
       setDisableTarget(null);
       await fetchUsers();
-    } catch (err) {
-      const errKey = action === "enable" ? "usersPage.error.enableFailed" : "usersPage.error.disableFailed";
-      const message = getErrorMessage(err, t(errKey, { name: username }));
-      if (action === "disable") setDisableError(message);
-      else addToast("error", message);
-    } finally {
-      setTogglingUserId(null);
-    }
+    }, {
+      fallback: t(action === "enable" ? "usersPage.error.enableFailed" : "usersPage.error.disableFailed", { name: username }),
+      ...(action === "enable" ? { onError: (message: string) => addToast("error", message) } : {}),
+    });
   };
 
   const [resetPasswordUser, setResetPasswordUser] = useState<UserInfo | null>(null);
   const [resetPasswordValue, setResetPasswordValue] = useState("");
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
+  const { run: runResetPassword, busyKey: resettingKey, error: resetError, clearError: clearResetError } = useAsyncAction();
+  const resetting = resettingKey !== null;
 
   // Two-factor reset: for an owner who lost the authenticator and the recovery codes. The sign-in page sends
   // them to a platform administrator, and this is that administrator's button.
   const [resetTwoFactorUser, setResetTwoFactorUser] = useState<UserInfo | null>(null);
-  const [resettingTwoFactor, setResettingTwoFactor] = useState(false);
-  const [resetTwoFactorError, setResetTwoFactorError] = useState<string | null>(null);
 
   const handleResetTwoFactor = async () => {
     if (!resetTwoFactorUser) return;
-    setResettingTwoFactor(true);
-    setResetTwoFactorError(null);
-    try {
-      await api.patch("/api/users", { userId: resetTwoFactorUser.id, action: "reset_2fa" });
-      addToast("success", t("usersPage.success.twoFactorReset", { name: resetTwoFactorUser.username }));
-      setResetTwoFactorUser(null);
-      await fetchUsers();
-    } catch (err) {
-      setResetTwoFactorError(getErrorMessage(err, t("usersPage.error.twoFactorResetFailed", { name: resetTwoFactorUser.username })));
-    } finally {
-      setResettingTwoFactor(false);
-    }
+    await api.patch("/api/users", { userId: resetTwoFactorUser.id, action: "reset_2fa" });
+    addToast("success", t("usersPage.success.twoFactorReset", { name: resetTwoFactorUser.username }));
+    setResetTwoFactorUser(null);
+    await fetchUsers();
   };
 
   const handleResetPassword = async () => {
     if (!resetPasswordUser || !resetPasswordValue) return;
-    setResetting(true);
-    setResetError(null);
-    try {
+    // A refusal is said in the dialog the password was typed in, which stays open to correct it.
+    await runResetPassword("reset", async () => {
       await api.patch("/api/users", { userId: resetPasswordUser.id, action: "reset_password", newPassword: resetPasswordValue });
       addToast("success", t("usersPage.success.passwordReset", { name: resetPasswordUser.username }));
       setOneTimePassword({ username: resetPasswordUser.username, password: resetPasswordValue });
@@ -102,72 +83,52 @@ export function useUserAccountActions(fetchUsers: () => Promise<void>, passwordR
       // The reset sets mustChangePassword; without a refetch the row keeps
       // showing the stale badge until the page is reloaded.
       await fetchUsers();
-    } catch (err) {
-      // In the dialog the password was typed in, which stays open to correct it.
-      setResetError(getErrorMessage(err, t("usersPage.error.resetFailed", { name: resetPasswordUser.username })));
-    } finally {
-      setResetting(false);
-    }
+    }, { fallback: t("usersPage.error.resetFailed", { name: resetPasswordUser.username }) });
   };
 
   // The display name, changed in place: it was set once at creation and could not be corrected afterwards.
   const [renameUser, setRenameUser] = useState<UserInfo | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [renameError, setRenameError] = useState<string | null>(null);
+  const { run: runRename, busyKey: renamingKey, error: renameError, clearError: clearRenameError } = useAsyncAction();
+  const renaming = renamingKey !== null;
   const handleRename = async (displayName: string) => {
-    if (!renameUser || renaming) return;
+    if (!renameUser) return;
     const target = renameUser;
-    setRenaming(true);
-    setRenameError(null);
-    try {
+    // A refusal is said in the dialog the name was typed in, which stays open to correct it.
+    await runRename("rename", async () => {
       await api.patch("/api/users", { userId: target.id, action: "update_display_name", displayName });
       addToast("success", t("usersPage.success.renamed", { name: target.username }));
       setRenameUser(null);
       await fetchUsers();
-    } catch (err) {
-      // In the dialog the name was typed in, which stays open to correct it.
-      setRenameError(getErrorMessage(err, t("usersPage.error.renameFailed", { name: target.username })));
-    } finally {
-      setRenaming(false);
-    }
+    }, { fallback: t("usersPage.error.renameFailed", { name: target.username }) });
   };
 
   // Lifting a sign-in lockout: an owner locked out by failed sign-ins (from anywhere, for the whole account) had to
   // wait it out. Changes nothing else of the account, so it is not asked first.
-  const [unlockingUserId, setUnlockingUserId] = useState<string | null>(null);
-  const handleUnlockLogin = async (user: UserInfo) => {
-    if (unlockingUserId) return;
-    setUnlockingUserId(user.id);
-    try {
-      await api.patch("/api/users", { userId: user.id, action: "unlock_login" });
-      addToast("success", t("usersPage.success.unlocked", { name: user.username }));
-      await fetchUsers();
-    } catch (err) {
-      addToast("error", getErrorMessage(err, t("usersPage.error.unlockFailed", { name: user.username })));
-    } finally {
-      setUnlockingUserId(null);
-    }
-  };
+  const { run: runUnlock, busyKey: unlockingUserId } = useAsyncAction();
+  const handleUnlockLogin = (user: UserInfo) => runUnlock(user.id, async () => {
+    await api.patch("/api/users", { userId: user.id, action: "unlock_login" });
+    addToast("success", t("usersPage.success.unlocked", { name: user.username }));
+    await fetchUsers();
+  }, { fallback: t("usersPage.error.unlockFailed", { name: user.username }), onError: (message) => addToast("error", message) });
 
   const rowActions = {
     togglingUserId,
     unlockingUserId,
     editPermissions: setEditingPermissionsUser,
     rename(user: UserInfo) {
-      setRenameError(null);
+      clearRenameError();
       setRenameUser(user);
     },
     resetPassword(user: UserInfo) {
       setResetPasswordUser(user);
       setResetPasswordValue("");
-      setResetError(null);
+      clearResetError();
     },
     resetTwoFactor(user: UserInfo) {
-      setResetTwoFactorError(null);
       setResetTwoFactorUser(user);
     },
     disable(user: UserInfo) {
-      setDisableError(null);
+      clearDisableError();
       setDisableTarget(user);
     },
     enable: handleToggleStatus,
@@ -200,7 +161,7 @@ export function useUserAccountActions(fetchUsers: () => Promise<void>, passwordR
           t={t}
           username={resetPasswordUser.username}
           password={resetPasswordValue}
-          setPassword={(value) => { setResetPasswordValue(value); setResetError(null); }}
+          setPassword={(value) => { setResetPasswordValue(value); clearResetError(); }}
           error={resetError}
           passwordRules={passwordRules}
           resetting={resetting}
@@ -222,10 +183,9 @@ export function useUserAccountActions(fetchUsers: () => Promise<void>, passwordR
         description={t("usersPage.twoFactorReset.confirm", { name: resetTwoFactorUser?.username ?? "" })}
         cancelLabel={t("usersPage.action.cancel")}
         confirmLabel={t("usersPage.action.resetTwoFactor")}
-        busy={resettingTwoFactor}
-        error={resetTwoFactorError}
-        onCancel={() => { if (!resettingTwoFactor) setResetTwoFactorUser(null); }}
-        onConfirm={() => void handleResetTwoFactor()}
+        errorFallback={t("usersPage.error.twoFactorResetFailed", { name: resetTwoFactorUser?.username ?? "" })}
+        onCancel={() => setResetTwoFactorUser(null)}
+        onConfirm={handleResetTwoFactor}
         closeOnBackdrop={false}
       />
       <ConfirmDialog

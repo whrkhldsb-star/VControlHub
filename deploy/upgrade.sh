@@ -10,11 +10,12 @@
 #                               including ones no release has gone through. The
 #                               upgrade says so each time it does this.
 #
-# The database is dumped to BACKUP_DIR/pre-upgrade-<timestamp>.sql.gz before the
-# migrations run (SKIP_PRE_BACKUP=1 opts out), and deploy/check-upgrade-migrations.mjs
-# reviews the pending migrations before any unit is stopped. Once the units are
-# stopped, scripts/release-migrate.mjs applies them with the budget ledger, seed
-# and job detail backfill, exactly as the Docker entrypoint does.
+# deploy/check-upgrade-migrations.mjs reviews the pending migrations before any
+# unit is stopped. Once the units are stopped, scripts/release-migrate.mjs dumps
+# the database to BACKUP_DIR/pre-migrate-<timestamp>.sql.gz when migrations are
+# pending (SKIP_PRE_MIGRATE_BACKUP=true opts out, PRE_MIGRATE_BACKUP_KEEP keeps
+# the newest five), then applies them with the seed and job detail backfill,
+# exactly as the Docker entrypoint does.
 
 set -euo pipefail
 
@@ -23,7 +24,6 @@ APP_DIR="${APP_DIR:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 APP_NAME="${APP_NAME:-${APP_SLUG:-VControlHub}}"
 ENV_FILE="$(realpath -ms -- "${ENV_FILE:-${APP_DIR}/.env.local}")"
 BACKUP_DIR="${BACKUP_DIR:-${APP_DIR}/backups}"
-SKIP_PRE_BACKUP="${SKIP_PRE_BACKUP:-0}"
 SKIP_POST_CHECK="${SKIP_POST_CHECK:-0}"
 SKIP_PULL="${SKIP_PULL:-0}"
 UPGRADE_REF="${UPGRADE_REF:-main}"
@@ -78,25 +78,6 @@ load_env_for_defaults() {
   fi
   if [ -z "${CHECK_PUBLIC_URL}" ] && [ -n "${DOMAIN:-}" ]; then
     CHECK_PUBLIC_URL="https://${DOMAIN}"
-  fi
-}
-
-run_pre_upgrade_backup() {
-  [ "${SKIP_PRE_BACKUP}" = "1" ] && { warn "Skipping pre-upgrade backup"; return; }
-  mkdir -p "${BACKUP_DIR}"
-  local stamp output
-  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  output="${BACKUP_DIR}/pre-upgrade-${stamp}.sql.gz"
-  log "Creating pre-upgrade database backup at ${output}"
-  local backup_user="${APP_USER:-}"
-  if [ -z "${backup_user}" ] && command -v systemctl >/dev/null 2>&1; then
-    backup_user="$(systemctl show "${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}-next.service" -p User --value 2>/dev/null || true)"
-  fi
-  if [ "${EUID}" -eq 0 ] && [ -n "${backup_user}" ] && [ "${backup_user}" != "root" ] && command -v runuser >/dev/null 2>&1; then
-    chown "${backup_user}:${backup_user}" "${BACKUP_DIR}" 2>/dev/null || true
-    runuser -u "${backup_user}" -- env APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" BACKUP_DIR="${BACKUP_DIR}" "${backup_script}" "${output}"
-  else
-    APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" BACKUP_DIR="${BACKUP_DIR}" "${backup_script}" "${output}"
   fi
 }
 
@@ -161,7 +142,7 @@ discover_archive_state() {
 prepare_source() {
   local source_dir="${SOURCE_DIR:-${APP_DIR}}" sha dirty
   if [[ ${SKIP_BUILD:-0} != 1 && ${SKIP_PULL} != 1 && -d ${APP_DIR}/.git ]]; then
-    dirty="$(git_app status --porcelain -- . ':(exclude)docs/route-catalog.json' ':(top,exclude,glob).env*')$(git_app status --porcelain -- .env.example)"
+    dirty="$(git_app status --porcelain -- . ':(exclude)src/generated/route-catalog.json' ':(exclude)docs/route-catalog.json' ':(top,exclude,glob).env*')$(git_app status --porcelain -- .env.example)"
     [[ -z ${dirty} ]] || fail "Working tree has local changes. Commit/stash them or run with SKIP_PULL=1."
     if [[ -n ${pinned_commit} ]]; then
       [[ ${pinned_commit} =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]] || fail "Invalid pinned upgrade commit"
@@ -322,9 +303,10 @@ finish() {
   local status=$?
   trap - EXIT
   trap '' INT TERM HUP
-  if [[ -n ${stage_dir:-} ]]; then rm -rf -- "${stage_dir}"; fi
+  cleanup_build_stage "${stage_dir:-}"
   if (( cutover )); then
-    warn "Upgrade failed. Restoring previous code and service state. Database migrations are retained."
+    warn "Upgrade failed. Restoring previous code and service state. Database migrations are retained." \
+      "If a snapshot was taken, use the location reported in the migration log."
     if (( started_new )) && ! systemctl stop "${managed_units[@]}"; then
       warn "Could not quiesce the candidate; recovery files retained in ${work}"
       exit 1
@@ -359,12 +341,9 @@ main() {
     [[ -z ${SOURCE_DIR:-} ]] || require_release_source "${SOURCE_DIR}"
   fi
   load_env_for_defaults
-  backup_script="${APP_DIR}/deploy/backup.sh"
-  # The installer's isolated packaging fixture renders host configuration only.
+  # The installer's isolated packaging fixture renders host configuration only: no database changes.
   if [[ -n ${DESTDIR:-} ]]; then
     [[ ${SKIP_RESTART:-0} == 1 && ${SKIP_DB_SETUP:-0} == 1 && ${SKIP_BUILD:-0} == 1 ]] || fail "DESTDIR upgrades require an offline render"
-    backup_script="${SCRIPT_DIR}/backup.sh"
-    run_pre_upgrade_backup
     SKIP_PACKAGES=1 "${SCRIPT_DIR}/install.sh"
     return
   fi
@@ -407,7 +386,6 @@ main() {
     shared+=("${top}")
   done
   prepare_release
-  run_pre_upgrade_backup
   plan_shared_paths
   remember_units
   if [[ ${SKIP_RESTART:-0} == 1 && ${#active_units[@]} != 0 ]]; then fail "SKIP_RESTART requires stopped services"; fi

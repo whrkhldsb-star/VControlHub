@@ -1,5 +1,5 @@
 /**
- * TR-014 M01a: FieldDef 风险等级 + rollbackable + 字段级恢复默认.
+ * FieldDef 风险等级 + rollbackable + 字段级恢复默认.
  *
  * 重点：
  *  - riskLevel: low 不渲染 badge, medium/high 渲染 + role="img" via aria-label
@@ -169,14 +169,14 @@ describe("SETTINGS_SCHEMA risk classification (TR-014 schema audit)", () => {
       "runtime.sshIdleTimeoutSec",
       "runtime.rdpIdleTimeoutSec",
       "runtime.rdpMaxSessionSec",
-      // TR-007 M03: 异地备份的 accessKeyId / secretAccessKey 改错会导致推送失败
+      // 异地备份的 accessKeyId / secretAccessKey 改错会导致推送失败
       "offsite.accessKeyId",
       "offsite.secretAccessKey",
-      // TR-032 E02: ai.ops.mode 切到 autonomous 后 AI 会自动执行白名单内的安全动作, 风险高
+      // ai.ops.mode 切到 autonomous 后 AI 会自动执行白名单内的安全动作, 风险高
       "ai.ops.mode",
       "command.approvalPolicy", "ai.commandApprovalPolicy", "deploy.approvalPolicy", "command.selfReview", "command.maskOutputAtRest",
       "ai.maxAutomationMode", "ai.maxFullAutoTtlMinutes", "ai.fullAutoAllowCritical",
-      // TR-009 55d: Telegram Bot Token 错会让所有 Telegram 告警失败; 改后无法立即验证
+      // Telegram Bot Token 错会让所有 Telegram 告警失败; 改后无法立即验证
       "telegram.botToken",
       // 2026-10 settings expansion: lockout thresholds and the remember-me lifetime gate access;
       // the host-key pin can refuse every unpinned server; the upload cap, sampling interval

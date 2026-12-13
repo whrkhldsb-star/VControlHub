@@ -26,8 +26,8 @@ vi.mock("@/lib/notification/service", async (importOriginal) => ({
 }));
 
 import { enqueueTicketEvent } from "@/lib/ticket/outbox";
-import { escalateBreachedTickets, isSlaBreached, getSlaStatus } from "../sla";
-import { computeSlaDueAt, SLA_DURATIONS_MS } from "../sla-policy";
+import { escalateBreachedTickets, isSlaBreached } from "../sla";
+import { computeSlaDueAt, getSlaStatus, SLA_DURATIONS_MS } from "../sla-policy";
 
 describe("ticket SLA service", () => {
 	beforeEach(() => {
@@ -118,6 +118,14 @@ describe("ticket SLA service", () => {
 		it("returns 'ok' when more than 1 hour remains", () => {
 			const later = new Date(Date.now() + 5 * 60 * 60 * 1000); // 5 hours
 			expect(getSlaStatus({ slaDueAt: later, status: "OPEN" })).toBe("ok");
+		});
+
+		it("judges a list card in the browser from the ISO string it was sent and the page's clock", () => {
+			const now = Date.parse("2026-03-01T12:00:00.000Z");
+			expect(getSlaStatus({ slaDueAt: "2026-03-01T12:30:00.000Z", status: "OPEN" }, now)).toBe("warning");
+			expect(getSlaStatus({ slaDueAt: "2026-03-01T11:59:59.000Z", status: "IN_PROGRESS" }, now)).toBe("breached");
+			expect(getSlaStatus({ slaDueAt: "2026-03-01T14:00:00.000Z", status: "OPEN" }, now)).toBe("ok");
+			expect(getSlaStatus({ slaDueAt: "2026-03-01T11:00:00.000Z", status: "RESOLVED" }, now)).toBe("none");
 		});
 	});
 

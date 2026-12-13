@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { ActionButton } from "@/components/action-button";
 import { Badge, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -58,7 +59,8 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 	const [category, setCategory] = useState("");
 	const [active, setActive] = useState(0);
 	const [showAllOs, setShowAllOs] = useState(false);
-	const [saved, setSaved] = useState<{ key: string; rows: Row[]; failed?: boolean } | null>(null);
+	// Saved snippets are optional here: an account that may not read them (403) just sees the starters.
+	const [savedDenied, setSavedDenied] = useState(false);
 	const [chosen, setChoice] = useState<{ key: string; row: Row } | null>(null);
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [insertMode, setInsertMode] = useState<InsertMode>("insert");
@@ -71,23 +73,16 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 	const listUrl = params.size ? `/api/snippets?${params}` : "/api/snippets";
 	const choice = chosen?.key === listUrl ? chosen.row : null;
 	useEffect(() => () => { sequence.current++; }, [allowSavedSnippets, disabled, listUrl]);
-	useEffect(() => {
-		if (!open || disabled || !allowSavedSnippets) return;
-		const controller = new AbortController();
-		const timer = setTimeout(async () => {
-			try {
-				const { snippets } = await api.get<{ snippets: Row[] }>(listUrl, { signal: controller.signal });
-				if (!controller.signal.aborted) setSaved({ key: listUrl, rows: snippets });
-			} catch (cause) {
-				if (controller.signal.aborted) return;
-				setSaved({ key: listUrl, rows: [], failed: (cause as { status?: number })?.status !== 403 });
-			}
-		}, search ? 200 : 0);
-		return () => { clearTimeout(timer); controller.abort(); };
-	}, [open, allowSavedSnippets, disabled, listUrl, search]);
+	const saved = useApiResource<Row[]>({
+		key: open && !disabled && allowSavedSnippets ? listUrl : null,
+		fetcher: async (signal) => (await api.get<{ snippets: Row[] }>(listUrl, { signal })).snippets,
+		debounceMs: search ? 200 : 0,
+		onSuccess: () => setSavedDenied(false),
+		onError: (cause) => setSavedDenied((cause as { status?: number })?.status === 403),
+	});
 	const starters = STARTER_SNIPPETS.map(s => ({ ...s, title: t(s.titleKey), description: t(s.descriptionKey) }));
-	const current = allowSavedSnippets && saved?.key === listUrl ? saved : null;
-	const savedRows = current?.rows ?? [];
+	const savedRows = (allowSavedSnippets ? saved.data : null) ?? [];
+	const savedFailed = allowSavedSnippets && saved.error !== null && !savedDenied;
 	const matches = (s: Row) => [s.title, s.language, s.description, ...s.tags, s.content ?? s.contentPreview].join(" ").toLowerCase().includes(search.toLowerCase());
 	const rank = (s: Row) => !osHint || s.osDialect === osHint ? 0 : s.osDialect === "ANY" ? 1 : 2;
 	const rows: Row[] = [...starters.filter(matches), ...savedRows]
@@ -115,7 +110,7 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 		if (open && e.key === "Escape" && !isImeComposition(e)) { e.preventDefault(); e.stopPropagation(); close(); }
 	}}>
 		<button type="button" ref={trigger} data-action-button data-variant="secondary" data-size="sm" disabled={disabled} aria-expanded={open} aria-controls={id}
-			onClick={() => { if (open) return close(); setOpen(true); setChoice(null); setError(""); setQuery(""); setActive(0); setSaved(null); setShowAllOs(false); setCategory(""); setInsertMode("insert"); setLanguage(""); }}>
+			onClick={() => { if (open) return close(); setOpen(true); setChoice(null); setError(""); setQuery(""); setActive(0); saved.setData(null); setShowAllOs(false); setCategory(""); setInsertMode("insert"); setLanguage(""); }}>
 			{t("snippetsPage.picker.open")}
 		</button>
 		{open && !disabled && <div id={id} data-inset className="space-y-3 p-3">
@@ -134,7 +129,7 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 				<div role="listbox" aria-label={t("snippetsPage.picker.open")} id={`${id}-list`} className="max-h-60 space-y-1 overflow-auto">{rows.map((row, i) => <button type="button" role="option" aria-selected={index === i} data-tile data-selected={index === i ? "" : undefined} id={`${id}-${i}`} key={row.id} onClick={() => void select(row)} className="block w-full p-2 text-left text-sm"><strong>{row.title}</strong> <Badge>{row.language}</Badge> <Badge>{t(`snippetsPage.os.${row.osDialect ?? "ANY"}`)}</Badge><code className="block truncate text-xs">{row.content ?? row.contentPreview}</code></button>)}</div>
 				{!rows.length && <p>{t("snippetsPage.noMatch")}</p>}
 			</>}
-			{(error || current?.failed) && <Notice tone="danger">{t(error || "snippetsPage.toast.loadFailed")}</Notice>}
+			{(error || savedFailed) && <Notice tone="danger">{t(error || "snippetsPage.toast.loadFailed")}</Notice>}
 		</div>}
 	</div>;
 }

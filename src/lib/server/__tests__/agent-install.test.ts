@@ -205,10 +205,11 @@ describe("Linux Agent install over SSH", () => {
 });
 
 describe("waiting for the running Agent's receipts before a credential change", () => {
+  const polling = { agentLastSeenAt: new Date(), managementMode: "AGENT", agentTokenHash: "current-credential" };
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.jobFindFirst.mockReset().mockResolvedValue(null);
-    mocks.serverFindUnique.mockReset().mockResolvedValue({ agentLastSeenAt: new Date() });
+    mocks.serverFindUnique.mockReset().mockResolvedValue({ ...polling, agentLastSeenAt: new Date() });
   });
 
   it("returns once the polling Agent has reported its claimed job", async () => {
@@ -222,9 +223,26 @@ describe("waiting for the running Agent's receipts before a credential change", 
     await expect(awaitPreviousAgentIdle("srv1", Date.now())).rejects.toMatchObject({ status: 409 });
   });
 
+  it("waits only for work claimed with the credential the server holds now", async () => {
+    // Work claimed under an earlier credential can never be reported: it must not hold every later handover.
+    await expect(awaitPreviousAgentIdle("srv1", Date.now())).resolves.toBeUndefined();
+    expect(mocks.jobFindFirst).toHaveBeenCalledWith({
+      where: {
+        serverId: "srv1", completedAt: null, outcomeResolvedAt: null, status: { in: ["CLAIMED", "CANCELLED"] },
+        OR: [{ claimTokenHash: "current-credential" }, { claimTokenHash: null, outcomeResolvedAt: null }],
+      },
+      select: { id: true },
+    });
+    // Without an Agent credential nothing can report any job.
+    mocks.jobFindFirst.mockClear().mockResolvedValue({ id: "job1" } as never);
+    mocks.serverFindUnique.mockResolvedValue({ ...polling, managementMode: "DIRECT" });
+    await expect(awaitPreviousAgentIdle("srv1", Date.now())).resolves.toBeUndefined();
+    expect(mocks.jobFindFirst).not.toHaveBeenCalled();
+  });
+
   it("does not wait for an Agent that has gone silent", async () => {
     mocks.jobFindFirst.mockResolvedValue({ id: "job1" } as never);
-    mocks.serverFindUnique.mockResolvedValue({ agentLastSeenAt: new Date(Date.now() - 10 * 60_000) });
+    mocks.serverFindUnique.mockResolvedValue({ ...polling, agentLastSeenAt: new Date(Date.now() - 10 * 60_000) });
     await expect(awaitPreviousAgentIdle("srv1", Date.now())).resolves.toBeUndefined();
   });
 });

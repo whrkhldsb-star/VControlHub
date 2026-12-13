@@ -9,6 +9,7 @@ const IV_LENGTH = 16;
 const AUTH_TAG_LENGTH = 16;
 /** Per-ciphertext random salt length (bytes). Embedded in the envelope. */
 const SALT_LENGTH = 16;
+// compat(remove by 2027-06-30): pre-envelope ciphertext (three segments) decrypts with this global salt until a re-encryption migration rewrites it.
 /** Historical global salt used by pre-envelope ciphertext (3-segment format). */
 const LEGACY_SALT = "salt-vps-platform";
 

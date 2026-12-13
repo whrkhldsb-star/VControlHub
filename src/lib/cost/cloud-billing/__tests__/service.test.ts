@@ -292,7 +292,9 @@ vi.mock("@/lib/auth/authorization", () => ({
   }),
 }));
 
-import { parseBillingCsv, parseBillingCsvRows } from "../adapters";
+import { parseBillingCsvRows } from "../adapters";
+
+const parseBillingCsv = (...args: Parameters<typeof parseBillingCsvRows>) => parseBillingCsvRows(...args).items;
 import {
   createCloudBillingAccount,
   deleteCloudBillingAccount,

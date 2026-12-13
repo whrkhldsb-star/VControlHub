@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -30,9 +30,9 @@ node() {
   case "$1" in
     --input-type=module|-e) command node --require "$FIXTURE/platform.cjs" "$@" ;;
     deploy/check-upgrade-migrations.mjs|scripts/release-migrate.mjs)
-      [[ -s "$1" && -s node_modules/.prisma/client/index.js && -s dist/seed.js && -s dist/prepare-cost-ledger.js && ! -f .env.local &&
+      [[ -s "$1" && -s node_modules/.prisma/client/index.js && -s dist/seed.js && ! -f .env.local &&
         "$DATABASE_URL" == postgresql://fixture/installed ]] || exit 29
-      echo "$*" >> "$LOG"
+      echo "\${*//"$APP_DIR"/\\$APP_DIR}" >> "$LOG"
       [[ "$1" != scripts/release-migrate.mjs || "$FAIL_MIGRATE" != 1 ]] ;;
     *) command node "$@" ;;
   esac
@@ -104,15 +104,15 @@ if (process.platform !== "linux") {
 }
 `);
 	for (const file of ["install.sh", "upgrade.sh", "package.sh", "check-node-version.mjs", "lib/release-directories.txt",
-		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh"]) {
+		"lib/release-paths.sh", "lib/listen-address.sh", "lib/quick-service-paths.sh", "lib/common.sh"]) {
 		const source = (await readFile(path.join("deploy", file), "utf8")).replaceAll("\r\n", "\n");
 		await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
 	}
 	for (const file of [".next/BUILD_ID", ".next/server/app/page.js", ".next/static/main.js", "dist/server.js", "dist/worker.js",
-		"dist/ssh-ws-proxy.js", "dist/prepare-cost-ledger.js", "dist/seed.js", "node_modules/.prisma/client/index.js",
+		"dist/ssh-ws-proxy.js", "dist/seed.js", "node_modules/.prisma/client/index.js",
 		"node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
 		"prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
-		"public/file", "docs/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",
+		"public/file", "src/generated/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",
 		"deploy/systemd/vcontrolhub-next.service.example"]) {
 		await put("bundle/" + file);
 	}
@@ -126,14 +126,12 @@ if (process.platform !== "linux") {
 
 afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 3 }); });
 
-// The release migration runs the preflight, migrations, ledger, seed and backfill itself.
-const migrate = "scripts/release-migrate.mjs --cost-ledger --seed";
+// The release migration runs the preflight, snapshot, migrations, seed and backfill itself.
+const migrate = "scripts/release-migrate.mjs --pre-migrate-backup --seed --backup-dir $APP_DIR/backups";
 
 it("packages a versioned Linux tarball with production dependencies and regenerates Prisma after pruning", async () => {
 	await put("bundle/node_modules/@prisma/client/package.json", '{"main":"index.js"}');
 	await put("bundle/node_modules/@prisma/client/index.js", "exports.PrismaClient = class {};");
-	await put("bundle/node_modules/.bin/esbuild", "#!/usr/bin/env bash\necho ledger > dist/prepare-cost-ledger.js\n");
-	await chmod(path.join(root, "bundle/node_modules/.bin/esbuild"), 0o755);
 	const result = run(`
 export OUTPUT_DIR="$FIXTURE/output" APP_VERSION=1.2.3
 git() {
@@ -166,7 +164,6 @@ prebuilt_manifest verify "$NAME"
 	expect(check.code, check.output).toBe(0);
 	expect((await read(name + "/node_modules/.prisma/client/index.js")).trim()).toBe("generated");
 	expect((await read(name + "/dist/server.js")).trim()).toBe("rebuilt");
-	expect((await read(name + "/dist/prepare-cost-ledger.js")).trim()).toBe("ledger");
 }, 60_000);
 
 it("ships versioned public assumptions and hashes the generated client, runtime and migrations", async () => {
@@ -196,7 +193,7 @@ it("copies all prebuilt trees and runs the release migration from the staged rel
 it("honors SKIP_SEED independently of --prebuilt", async () => {
 	const result = run(install + " --prebuilt", { SKIP_SEED: "1" });
 	expect(result.code, result.output).toBe(0);
-	expect((await read("calls")).trim().split("\n")).toEqual(["scripts/release-migrate.mjs --cost-ledger"]);
+	expect((await read("calls")).trim().split("\n")).toEqual(["scripts/release-migrate.mjs --pre-migrate-backup --backup-dir $APP_DIR/backups"]);
 }, 30_000);
 
 async function installed() {

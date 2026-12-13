@@ -7,39 +7,10 @@
  * viewers, and invisible server IDs are stripped.
  */
 import type { CommandOrigin } from "@prisma/client";
-import type { PolicyOverrideScope } from "./approval-policy";
-import type { ApprovalPolicyMode, MaxAiAutomationMode } from "@/lib/settings/command-policy";
+import type {
+  ApprovalPolicyMode, MaxAiAutomationMode, PolicyEvidenceRuleV1, PolicyEvidenceSnapshotFields, PolicyEvidenceV1, PolicyOverrideScope,
+} from "@/lib/settings/command-policy";
 import { isRecord } from "@/lib/type-guards";
-
-export type PolicyEvidenceRuleV1 = {
-  id: string;
-  version: number;
-  scope: PolicyOverrideScope;
-  scopeKey: string;
-  teamId: string | null;
-  serverTag: string | null;
-};
-
-export type PolicyEvidenceSnapshotFields = {
-  command: ApprovalPolicyMode;
-  ai: ApprovalPolicyMode;
-  deploy: ApprovalPolicyMode;
-  ceiling: MaxAiAutomationMode;
-  allowCritical: boolean;
-};
-
-export type PolicyEvidenceV1 = {
-  v: 1;
-  degraded: boolean;
-  overridden: boolean;
-  origin: CommandOrigin;
-  effectivePolicy: ApprovalPolicyMode;
-  platform: PolicyEvidenceSnapshotFields;
-  effective: PolicyEvidenceSnapshotFields;
-  rules: PolicyEvidenceRuleV1[];
-  /** Stored only when target count <= 20 to bound JSON column size. */
-  perTarget?: Array<{ serverId: string; ruleIds: string[] }>;
-};
 
 function isPolicyMode(v: unknown): v is ApprovalPolicyMode {
   return v === "always" || v === "high_risk" || v === "never";

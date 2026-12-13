@@ -1,10 +1,3 @@
-/**
- * Wave A / W2 shard 1 regressions: auth, RBAC, audit, tenant boundaries,
- * WebSocket sign-out and the system configuration import/export.
- *
- * One block per finding (F1–F13). The database is an in-memory stand-in; the
- * code under test is the real module everywhere a finding lives.
- */
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

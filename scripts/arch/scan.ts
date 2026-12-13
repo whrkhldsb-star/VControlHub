@@ -39,15 +39,21 @@ export const AUDIT_COMMENT_PATTERNS: readonly RegExp[] = [
 
 export type ImportKind = "static" | "dynamic" | "typeOnly";
 
-export type FileFacts = {
+export type CommentFacts = {
+  auditCommentLines: string[];
+  compatDates: string[];
+};
+
+export const OVERSIZED_FUNCTION_LOC = 200;
+
+export type FileFacts = CommentFacts & {
   /** Module specifiers: static and dynamic imports, re-exports, `require`, `import("x")` types. */
   imports: string[];
   importsByKind: Record<ImportKind, string[]>;
   exportStars: { from: string; typeOnly: boolean }[];
   reexportsPrisma: boolean;
-  /** Trimmed comment lines that cite an audit finding, round or model. */
-  auditCommentLines: string[];
   undatedReexportShim: boolean;
+  oversizedFunctions: { name: string; line: number; loc: number }[];
   /** One entry (the TRACKED_HELPERS group) per non-canonical definition. */
   helperDefinitions: string[];
   hasActiveJobHelpers: number;
@@ -66,10 +72,7 @@ export type FileFacts = {
   forwardedExports: { from: string; names: number; dated: boolean }[];
   /** `NextResponse.json(...)` and `Response.json(...)` calls. */
   rawJsonResponses: number;
-  /** Calls `useEffect`. */
-  usesEffect: boolean;
-  /** Calls `api.get(...)`, the browser JSON client. */
-  callsApiGet: boolean;
+  effectCallsApiGet: boolean;
 };
 
 export function scriptKindFor(path: string): ts.ScriptKind {
@@ -201,8 +204,8 @@ function isBindingName(node: ts.Identifier): boolean {
   );
 }
 
-function isFunctionWithBody(node: ts.Node): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration {
-  return ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node);
+function isFunctionWithBody(node: ts.Node): node is ts.FunctionLikeDeclaration & { body: ts.ConciseBody } {
+  return ts.isFunctionLike(node) && "body" in node && !!node.body;
 }
 
 /** Comment text, found by skipping string, template, regex and JSX-text tokens. */
@@ -251,25 +254,40 @@ export function auditCommentLines(comments: readonly string[]): string[] {
 const SHELL_COMMENT = /'(?:[^']*)'|"(?:\\.|[^"\\])*"|\\.|(?:^|[\s;|&()])#(.*)/g;
 // Prisma schema comments (// and /// documentation) start outside string literals.
 const PRISMA_COMMENT = /"(?:\\.|[^"\\])*"|\/\/\/?(.*)/g;
+// The agent also carries removal dates. Skip Go string, rune and raw literals.
+const GO_COMMENT = /`[^`]*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g;
 
-export function toolAuditComments(path: string, text: string): string[] {
+const DATED_COMPAT = /\bcompat\(remove by (\d{4}-\d{2}-\d{2})\)/g;
+
+function compatDates(comments: readonly string[]): string[] {
+  return comments.flatMap(comment => Array.from(comment.matchAll(DATED_COMPAT), match => match[1]!));
+}
+
+function commentFacts(comments: readonly string[]): CommentFacts {
+  return { auditCommentLines: auditCommentLines(comments), compatDates: compatDates(comments) };
+}
+
+export function scanToolComments(path: string, text: string): CommentFacts {
+  if (path.endsWith(".go")) {
+    const comments = Array.from(text.matchAll(GO_COMMENT), match => match[1] ?? "");
+    return { auditCommentLines: [], compatDates: compatDates(comments) };
+  }
   const lineComment = path.endsWith(".sh") ? SHELL_COMMENT : path.endsWith(".prisma") ? PRISMA_COMMENT : null;
   if (!lineComment) {
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
-    return auditCommentLines(extractComments(text, source));
+    return commentFacts(extractComments(text, source));
   }
   const comments: string[] = [];
   for (const line of text.split("\n")) {
     for (const token of line.matchAll(lineComment)) if (token[1]) comments.push(token[1]);
   }
-  return auditCommentLines(comments);
+  return commentFacts(comments);
 }
 
-function undatedReexportShim(path: string, source: ts.SourceFile, comments: readonly string[]): boolean {
+function undatedReexportShim(path: string, source: ts.SourceFile): boolean {
   // Next entry modules and domain public APIs intentionally expose stable paths.
   if (/\/index\.[cm]?[jt]sx?$/.test(path) || /^src\/lib\/.*\/service\.ts$/.test(path)) return false;
   if (/^src\/app\/(?:.*\/)?(?:loading|page|layout|route|error|not-found|template)\.[jt]sx?$/.test(path)) return false;
-  if (comments.some(comment => /\bcompat\(remove by \d{4}-\d{2}-\d{2}\)/.test(comment))) return false;
   const targets = new Set<string>();
   for (const statement of source.statements) {
     if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) return false;
@@ -278,8 +296,6 @@ function undatedReexportShim(path: string, source: ts.SourceFile, comments: read
   // Aggregating several modules is a barrel. A shim forwards one module.
   return targets.size === 1;
 }
-
-const DATED_COMPAT = /\bcompat\(remove by \d{4}-\d{2}-\d{2}\)/;
 
 /** Re-exports and re-exported imports, grouped by the module they forward. */
 function forwardedExports(source: ts.SourceFile): FileFacts["forwardedExports"] {
@@ -297,7 +313,7 @@ function forwardedExports(source: ts.SourceFile): FileFacts["forwardedExports"] 
   for (const statement of source.statements) {
     if (!ts.isExportDeclaration(statement)) continue;
     const ranges = [...(ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []), ...(ts.getTrailingCommentRanges(text, statement.end) ?? [])];
-    const dated = ranges.some((range) => DATED_COMPAT.test(text.slice(range.pos, range.end)));
+    const dated = ranges.some(range => text.slice(range.pos, range.end).search(DATED_COMPAT) !== -1);
     const named = statement.exportClause && ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : undefined;
     if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
       forwards.push({ from: statement.moduleSpecifier.text, names: named?.length ?? 1, dated });
@@ -324,16 +340,75 @@ function declarationKind(node: ts.ImportDeclaration | ts.ExportDeclaration): Imp
   return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly) ? "typeOnly" : "static";
 }
 
+const ITERATION_METHODS = new Set([
+  "forEach", "map", "flatMap", "filter", "some", "every", "reduce", "reduceRight",
+  "find", "findIndex", "findLast", "findLastIndex", "sort", "toSorted",
+]);
+const PROMISE_COMBINATORS = new Set(["all", "allSettled", "race", "any"]);
+
+/** Follow calls from effect callbacks. Bind just this AST so shadowed helpers in sibling components stay distinct. */
+function effectCallsApiGet(source: ts.SourceFile, effects: ts.Expression[], apiGets: Set<ts.CallExpression>): boolean {
+  const options: ts.CompilerOptions = { allowJs: true, noLib: true, noResolve: true, types: [] };
+  const checker = ts.createProgram([source.fileName], options, {
+    ...ts.createCompilerHost(options),
+    getSourceFile: path => path === source.fileName ? source : undefined,
+  }).getTypeChecker();
+  const visited = new Set<ts.Declaration>();
+
+  function invoke(expression: ts.Expression | undefined): boolean {
+    if (!expression) return false;
+    const node = unwrap(expression);
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return visit(node.body);
+    if (ts.isCallExpression(node) && terminalName(node.expression) === "useCallback") return invoke(node.arguments[0]);
+    const ref = ts.isPropertyAccessExpression(node) && node.name.text === "current";
+    const binding = ref ? node.expression : node;
+    if (!ts.isIdentifier(binding)) return false;
+    const declaration = checker.getSymbolAtLocation(binding)?.valueDeclaration;
+    if (!declaration || visited.has(declaration)) return false;
+    visited.add(declaration);
+    if (ts.isFunctionDeclaration(declaration) && declaration.body) return visit(declaration.body);
+    if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
+    const value = unwrap(declaration.initializer);
+    if (!ref) return invoke(value);
+    return ts.isCallExpression(value) && terminalName(value.expression) === "useRef" && invoke(value.arguments[0]);
+  }
+
+  function visit(node: ts.Node): boolean {
+    // A declaration or returned cleanup does not execute when the effect runs.
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isCallExpression(node)) {
+      if (apiGets.has(node) || invoke(node.expression)) return true;
+      const callee = unwrap(node.expression);
+      if (ts.isPropertyAccessExpression(callee)) {
+        const method = callee.name.text;
+        const receiver = ts.isIdentifier(callee.expression) ? callee.expression.text : undefined;
+        if (receiver === "Array" && method === "from" && invoke(node.arguments[1])) return true;
+        if ((ITERATION_METHODS.has(method) || (receiver === "Promise" && PROMISE_COMBINATORS.has(method)))
+          && invoke(node.arguments[0])) return true;
+      }
+      const name = terminalName(callee);
+      if (name && /^(?:setTimeout|setInterval|requestAnimationFrame|queueMicrotask|then|catch|finally)$/.test(name)
+        && invoke(node.arguments[0])) return true;
+    }
+    return ts.forEachChild(node, visit) ?? false;
+  }
+
+  return effects.some(invoke);
+}
+
 export function scanSourceFile(path: string, text: string): FileFacts {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
-  const comments = extractComments(text, source);
+  const comments = commentFacts(extractComments(text, source));
+  const effects: ts.Expression[] = [];
+  const apiGets = new Set<ts.CallExpression>();
   const facts: FileFacts = {
     imports: [],
     importsByKind: { static: [], dynamic: [], typeOnly: [] },
     exportStars: [],
     reexportsPrisma: reexportsPrisma(source),
-    auditCommentLines: auditCommentLines(comments),
-    undatedReexportShim: undatedReexportShim(path, source, comments),
+    ...comments,
+    undatedReexportShim: comments.compatDates.length === 0 && undatedReexportShim(path, source),
+    oversizedFunctions: [],
     helperDefinitions: [],
     hasActiveJobHelpers: 0,
     driverBranches: 0,
@@ -345,8 +420,7 @@ export function scanSourceFile(path: string, text: string): FileFacts {
     usesServerDirective: hasUseServerDirective(source.statements),
     forwardedExports: forwardedExports(source),
     rawJsonResponses: 0,
-    usesEffect: false,
-    callsApiGet: false,
+    effectCallsApiGet: false,
   };
   const addImport = (specifier: string, kind: ImportKind) => {
     facts.imports.push(specifier);
@@ -373,13 +447,13 @@ export function scanSourceFile(path: string, text: string): FileFacts {
       const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
       if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) addImport(first.text, isImportCall ? "dynamic" : "static");
-      if (terminalName(node.expression) === "useEffect") facts.usesEffect = true;
+      if (first && terminalName(node.expression) === "useEffect") effects.push(first);
       if (ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         const target = node.expression.expression;
         const receiver = ts.isIdentifier(target) ? target.text : undefined;
         if (method === "json" && (receiver === "NextResponse" || receiver === "Response")) facts.rawJsonResponses++;
-        if (method === "get" && receiver === "api") facts.callsApiGet = true;
+        if (method === "get" && receiver === "api") apiGets.add(node);
         if (method === "assign" && ts.isIdentifier(target) && target.text === "Object" && first && node.arguments.length > 1) {
           const value = unwrap(first);
           if (ts.isNewExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === "Error") facts.objectAssignCode++;
@@ -409,11 +483,18 @@ export function scanSourceFile(path: string, text: string): FileFacts {
     else if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) {
       defineHelper(node.name, isFunctionLike(node.initializer));
     }
-    if (isFunctionWithBody(node) && node.body && ts.isBlock(node.body) && hasUseServerDirective(node.body.statements)) {
-      facts.usesServerDirective = true;
+    if (isFunctionWithBody(node)) {
+      if (ts.isBlock(node.body) && hasUseServerDirective(node.body.statements)) facts.usesServerDirective = true;
+      const start = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
+      const loc = source.getLineAndCharacterOfPosition(node.end - 1).line - start + 1;
+      if (loc > OVERSIZED_FUNCTION_LOC) {
+        const name = ts.getNameOfDeclaration(node)?.getText(source) ?? ts.SyntaxKind[node.kind];
+        facts.oversizedFunctions.push({ name, line: start + 1, loc });
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
+  if (effects.length && apiGets.size) facts.effectCallsApiGet = effectCallsApiGet(source, effects, apiGets);
   return facts;
 }

@@ -1,5 +1,5 @@
 /**
- * TR-009 55a: compress module unit tests.
+ * Compress module unit tests.
  *
  * 覆盖:
  *   - compressBuffer: 大数据 / 小数据 / 空 buffer / 压缩比 < 1

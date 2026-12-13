@@ -66,6 +66,7 @@ export interface Message {
   hostedActions?: HostedAction[];
   /** The reply cannot be shown to this viewer any more: its content is empty and `withheldReason` says why. */
   withheld?: boolean;
+  // compat(remove by 2027-06-30): "legacy_unverifiable" retained for pre-ledger assistant replies
   withheldReason?: "server_deleted" | "access_changed" | "legacy_unverifiable" | "history_window" | string;
   /** The marker an aborted stream left ("generation interrupted"): not an answer. */
   interrupted?: boolean;

@@ -34,8 +34,6 @@ beforeEach(() => {
 	mocks.prisma.$transaction.mockImplementation(async (run: (tx: typeof mocks.prisma) => unknown) => run(mocks.prisma));
 });
 
-/* ── S5-P2-7 ─────────────────────────────────────────────────────────────────────────────────────────── */
-
 import { verifyExportStepUp } from "@/lib/system/export-step-up";
 import { AuthError, RateLimitError } from "@/lib/errors";
 

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { permissionChanges } from "../permission-editor-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { apiRequest } from "@/lib/http/api-client";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/http/api-client", () => ({ apiRequest: request }));
@@ -20,7 +20,7 @@ it("submits the version and server changes from each editor's own snapshot", asy
   const server = { serverId: "one", canRead: true };
   const initial = { version: "original", user: { id: "u", storageAccess: [], serverAccess: [server] } };
   const draft = { userId: "u", serverAccessScopeIds: ["one"], serverAccess: [] };
-  const submit = (view: typeof initial) => csrfFetch<{ version: string }>(url, {
+  const submit = (view: typeof initial) => apiRequest<{ version: string }>(url, {
     method: "PATCH", body: JSON.stringify(permissionChanges(view, draft)),
   });
   request.mockResolvedValue({ version: "committed" });

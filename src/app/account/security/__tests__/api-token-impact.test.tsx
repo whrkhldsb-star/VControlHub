@@ -1,5 +1,5 @@
 /**
- * S5-P1-1 — signing out everywhere and turning the second factor on or off also revoke the API tokens the
+ * Signing out everywhere and turning the second factor on or off also revoke the API tokens the
  * account created. The confirmations now name how many, instead of an integration finding out by failing.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";

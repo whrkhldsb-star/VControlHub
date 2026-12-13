@@ -119,6 +119,7 @@ export async function computeUnfilteredOperationTaskCounts(
     // Most jobs can stay in the grouped query. Only differing linked statuses
     // need the same per-reader decision (including path grants) as the list.
     const links = jobDetailSelection(session, jobOwnerWhere);
+    // compat(remove by 2027-03-31): jobs older writers enqueued with the target only in their payload (see legacyServerTarget).
     const differences: Prisma.JobWhereInput[] = [legacyServerTarget];
     for (const status of Object.values(JobStatus)) {
       if (permissions.canReadStorage) differences.push({

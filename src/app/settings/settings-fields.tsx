@@ -191,6 +191,7 @@ export function SelectField({
     ]
       .filter(Boolean)
       .join(" ") || undefined;
+  // compat(remove by 2027-06-30): keep persisted legacy option values visible until migrated
   const options = (field.options ?? []).filter((opt) => !opt.legacy || opt.value === value);
   // If the persisted value isn't one of the listed options (legacy rows,
   // custom edit), still render it as the current selection so users can

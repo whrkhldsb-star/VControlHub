@@ -5,6 +5,7 @@ import { buildAgentPython } from "./python";
 /** Stands in for the token in a self-update template; the Agent puts its own back. */
 export const AGENT_TOKEN_PLACEHOLDER = "__VCH_AGENT_TOKEN__";
 
+// compat(remove by 2027-06-30): legacy script agent sunset
 /**
  * The hub's Linux Agent build for an Agent that runs another one and can
  * install it (1.5.0 on), or null. Offered only on an idle poll, so no job is

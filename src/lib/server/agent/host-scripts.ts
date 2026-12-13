@@ -15,7 +15,8 @@ export const AGENT_SSH_CLEANUP_SCRIPT = [
   '  rm -f -- "/etc/systemd/system/$unit"',
   "done",
   "rm -rf /opt/vcontrolhub-agent",
-  "rm -f -- /etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent-recovery",
+  // vch-agent.prev is the build the updater keeps to roll a failed upgrade back.
+  "rm -f -- /etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent.prev /usr/local/bin/vch-agent-recovery",
   "rm -rf -- /var/lib/vch-agent",
   "systemctl daemon-reload",
   "for unit in $units; do",

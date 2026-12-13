@@ -174,7 +174,7 @@ describe("server Agent authentication and routing", () => {
     const call = mocks.txJob.updateMany.mock.calls.at(-1)?.[0];
     expect(call.data.stdout).toHaveLength(8 * 1_048_576);
     expect(call.data.stderr).toHaveLength(8 * 1_048_576);
-    expect(call.where).toEqual({ id: "job1", serverId: "srv1", status: "CANCELLED", completedAt: null });
+    expect(call.where).toMatchObject({ id: "job1", serverId: "srv1", status: "CANCELLED", completedAt: null });
   });
 
   it("distinguishes a revoked credential from a verified Agent with an empty queue", async () => {
@@ -200,6 +200,9 @@ describe("server Agent authentication and routing", () => {
     mocks.txJob.updateMany.mockResolvedValue({ count: 1 });
     await expect(completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job1", exitCode: 0 })).resolves.toBe(true);
     expect(mocks.txJob.updateMany).toHaveBeenCalledTimes(2);
+    for (const [{ where }] of mocks.txJob.updateMany.mock.calls) {
+      expect(where.OR).toEqual([{ claimTokenHash: "digest" }, { claimTokenHash: null, outcomeResolvedAt: null }]);
+    }
   });
 
   it("compares Agent liveness on the database's UTC clock", async () => {
@@ -245,7 +248,8 @@ describe("server Agent authentication and routing", () => {
     expect(cleanup).toContain("vch-agent-update.service vch-agent.service vcontrolhub-agent.service");
     expect(cleanup).toContain("systemctl disable --now");
     expect(cleanup).toContain("rm -rf /opt/vcontrolhub-agent");
-    expect(cleanup).toContain("/etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent-recovery");
+    // The updater's rollback copy goes too: an uninstall leaves no Agent binary behind.
+    expect(cleanup).toContain("/etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent.prev /usr/local/bin/vch-agent-recovery");
     expect(cleanup).toContain("vch-agent-recover.service vch-agent-update.service");
     expect(cleanup.indexOf("systemctl daemon-reload")).toBeLessThan(cleanup.indexOf("VCH_AGENT_REMOVED"));
   });
@@ -273,7 +277,7 @@ describe("server Agent authentication and routing", () => {
     mocks.txJob.updateMany.mockResolvedValueOnce({ count: 1 });
     await expect(heartbeatServerAgentJob(input)).resolves.toEqual({ ok: true, cancelled: false });
     expect(mocks.txJob.updateMany).toHaveBeenCalledWith({
-      where: { id: "job1", serverId: "srv1", status: "CLAIMED" },
+      where: { id: "job1", serverId: "srv1", status: "CLAIMED", OR: [{ claimTokenHash: "digest" }, { claimTokenHash: null, outcomeResolvedAt: null }] },
       data: { leaseExpiresAt: expect.any(Date) },
     });
 

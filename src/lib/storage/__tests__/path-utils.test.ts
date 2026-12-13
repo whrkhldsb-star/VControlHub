@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import {
-  getPathName,
   isSafeArchiveEntryPath,
   isWindowsStorageBasePath,
   joinStoragePath,
@@ -115,11 +114,6 @@ describe("storage path utils", () => {
     expect(joinStoragePath("team-a", "v2: draft.txt").ok).toBe(process.platform !== "win32");
   });
 
-  it("extracts safe names from normalized paths", () => {
-    expect(getPathName("team-a/docs/a.txt")).toBe("a.txt");
-    expect(getPathName("a.txt")).toBe("a.txt");
-  });
-
   it("keeps entries whose own name starts with two dots inside the root", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "vch-dotdot-"));
     try {
@@ -203,7 +197,7 @@ describe("storage path utils", () => {
     expect(isSafeArchiveEntryPath("/absolute.txt")).toBe(false);
     expect(isSafeArchiveEntryPath("C:/Windows/system.ini")).toBe(false);
     expect(isSafeArchiveEntryPath("folder\\..\\secret.txt")).toBe(false);
-    // A colon is an ordinary character on POSIX ("10:30.log"), as extraction treats it (A4-20).
+    // A colon is an ordinary character on POSIX ("10:30.log"), as extraction treats it.
     expect(isSafeArchiveEntryPath("folder/file:ads.txt")).toBe(true);
     expect(isSafeArchiveEntryPath("D:\\secret.txt")).toBe(false);
     expect(isSafeArchiveEntryPath("folder/./photo.png")).toBe(true);

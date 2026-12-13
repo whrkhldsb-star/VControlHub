@@ -421,7 +421,7 @@ function objectField(raw: Record<string, unknown>, key: string): Record<string, 
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-/** Keep short sender IDs compatible with existing receipts. Reserve the digest
+/** compat(remove by 2027-03-31): keep short sender IDs compatible with existing receipts. Reserve the digest
  * prefix so that a literal sender ID cannot alias a digest of a longer one. */
 function eventIdentity(...values: unknown[]): { externalId: string | null; legacyId?: string; truncated?: boolean } {
 	for (const value of values) {

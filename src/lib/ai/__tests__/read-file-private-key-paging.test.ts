@@ -1,16 +1,3 @@
-/**
- * Fable UX audit, final closeout (half 1) — regression tests for the findings of the last review round.
- *
- *   FR1-P1-1  a quote inside a shell comment hid the following lines from the risk classifier
- *   FR1-P1-2  a loopback `curl -w '%output{FILE}...'` wrote any file and was classified medium
- *   FR1-P2-1  guacd resolved a platform node's host name a second time, after the address check
- *   FR1-P2-2  a `read_file` page that starts inside a PEM block returned the key's base64
- *   minor     an id prefix of 1–3 characters skipped the hub host's Docker self-protection
- *   minor     a failed transfer pre-check left no retry and hid the old file Agent confirmation
- *   follow-up the SSH panel's own close button ended a connected shell with nobody asked
- *   follow-up an imported Windows node was not held to the address rule of a remote desktop
- *   follow-up the orphaned `backend.server.duplicateHost` text
- */
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,8 +21,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-/* ── FR1-P2-2 read_file and private keys ────────────────────────── */
 
 describe("FR1-P2-2 · read_file withholds a private key from whatever line the page starts", () => {
   const command = buildCommand("read_file", { filePath: "/srv/app/notes.txt" })!;

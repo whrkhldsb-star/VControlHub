@@ -50,67 +50,50 @@ const DICT_FILES = walk(DICT_DIR, [".ts"]);
 // --- Collect translation keys referenced in code ---
 const used = new Set<string>();
 const referencedLiterals = new Set<string>();
-const dynamicKeyPatterns: RegExp[] = [];
-// Every translator called with a literal key. `apiCopy()` answers with the key itself when no dictionary has
-// it, and it was not read here: a 404 of the remote-desktop probe said "apiCopy.server.not.found.b3aa1f7c".
-const tSimple = /(?<![\w$.])(?:t|tr|tt|tplT|trTpl|apiCopy|browserT|serviceT|translate|tRef\.current)\(\s*['"]([a-zA-Z][a-zA-Z0-9_.]+)['"]/g;
+const dynamicKeyPatterns = new Set<string>();
+const keyShape = /^[a-zA-Z][a-zA-Z0-9_.]+$/;
+const translators = new Set(["t", "tr", "tt", "tplT", "trTpl", "apiCopy", "browserT", "serviceT", "translate", "tRef.current"]);
+const labelHelpers = new Set(["label", "enumLabel", "eventLabel"]);
 
-// Strip block comments (/* ... */) and line comments (// ...) before
-// scanning, so docstrings with example `t("...")` calls don't trigger
-// false positives.
-function stripComments(src: string): string {
-  // Remove line comments first. Otherwise prose such as `image/* minus SVG`
-  // inside a // comment is mistaken for the start of a block comment and can
-  // hide a large section of executable source from the key scan.
-  return src
-    .replace(/(^|[^:])\/\/.*$/gm, "$1")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
+function recordTemplate(parts: string[]) {
+  // Only dictionary-shaped templates with a fixed namespace identify a key family.
+  if (!/^[a-zA-Z][a-zA-Z0-9_]*\./.test(parts.join("")) || !parts.every(part => /^[a-zA-Z0-9_.]*$/.test(part))) return;
+  dynamicKeyPatterns.add(parts.map(part => part.replaceAll(".", "\\.")).join(".+"));
 }
 
-for (const f of CODE_FILES) {
-  const raw = readFileSync(f, "utf8");
-  const src = stripComments(raw);
-  for (const m of src.matchAll(tSimple)) {
-    const key = m[1];
-    if (key) used.add(key);
+for (const file of CODE_FILES) {
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isIdentifier(callee) ? callee.text : callee.getText(source);
+      const [key, prefix] = node.arguments;
+      if (translators.has(name) && key && ts.isStringLiteralLike(key) && keyShape.test(key.text)) {
+        used.add(key.text);
+      }
+      if (labelHelpers.has(name) && prefix && ts.isStringLiteralLike(prefix) && node.arguments.length >= 3) {
+        recordTemplate([prefix.text + ".", ""]);
+      }
+    } else if (ts.isStringLiteralLike(node) && keyShape.test(node.text)) {
+      // Schema metadata and label maps can pass a key to a translator indirectly.
+      referencedLiterals.add(node.text);
+    } else if (ts.isTemplateExpression(node)) {
+      // Visiting the expression tree also reaches translations inside another template.
+      recordTemplate([node.head.text, ...node.templateSpans.map(span => span.literal.text)]);
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+               ts.isStringLiteralLike(node.left) && node.left.text.endsWith(".")) {
+      recordTemplate([node.left.text, ""]);
+    }
+    ts.forEachChild(node, visit);
   }
-	// Keys are frequently routed through small wrappers (`tt(key)`, schema
-	// metadata, label maps) before reaching t(). Count any dictionary-shaped
-	// string literal in executable source as an indirect reference.
-	for (const m of src.matchAll(/['"]([a-zA-Z][a-zA-Z0-9_.]+)['"]/g)) {
-		if (m[1]) referencedLiterals.add(m[1]);
-	}
-	// Also understand template-prefix lookups such as
-	// t(`audit.action.${action}`) and t(`status.${kind}.label`).
-	for (const m of src.matchAll(/`([^`]*\$\{[^`]+)`/g)) {
-		const template = m[1];
-		if (!template) continue;
-		const staticParts = template.split(/\$\{[^}]+\}/g);
-		const staticText = staticParts.join("");
-		// Ignore generic templates such as `${value}` or URLs. A translation
-		// family must retain a stable dotted namespace in its static portion.
-		if (!/[a-zA-Z][a-zA-Z0-9_]*\./.test(staticText)) continue;
-		const escaped = staticParts
-			.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-			.join(".+");
-		dynamicKeyPatterns.push(new RegExp(`^${escaped}$`));
-	}
-	for (const m of src.matchAll(/['"]([a-zA-Z][a-zA-Z0-9_.]*\.)['"]\s*\+/g)) {
-		const prefix = m[1];
-		if (prefix) dynamicKeyPatterns.push(new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.+$`));
-	}
-	// Translation helpers may receive a namespace and append a runtime enum,
-	// e.g. label(locale, "ticketsPage.status", ticket.status).
-	for (const m of src.matchAll(/\blabel\([^,]+,\s*['"]([a-zA-Z][a-zA-Z0-9_.]+)['"]\s*,/g)) {
-		const prefix = m[1];
-		if (prefix) dynamicKeyPatterns.push(new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\..+$`));
-	}
+  visit(source);
 }
+
+const patterns = [...dynamicKeyPatterns].map(pattern => new RegExp("^" + pattern + "$"));
 
 // --- Collect keys defined in dictionaries ---
 const definedZh = new Set<string>();
 const definedEn = new Set<string>();
-const dictFileKeys = new Map<string, Set<string>>();
 
 for (const f of DICT_FILES) {
   const src = readFileSync(f, "utf8");
@@ -136,21 +119,14 @@ for (const f of DICT_FILES) {
       if (key) set.add(key);
     }
   }
-  // Also map each key to its file for reports.
-  const fileKeys = dictFileKeys.get(f) ?? new Set<string>();
-  for (const m of src.matchAll(keyValue)) {
-    const key = m[1];
-    if (key) fileKeys.add(key);
-  }
-  dictFileKeys.set(f, fileKeys);
 }
 
 const definedAll = new Set<string>([...definedZh, ...definedEn]);
 
 for (const key of definedAll) {
-	if (referencedLiterals.has(key) || dynamicKeyPatterns.some((pattern) => pattern.test(key))) {
-		used.add(key);
-	}
+  if (referencedLiterals.has(key) || patterns.some(pattern => pattern.test(key))) {
+    used.add(key);
+  }
 }
 
 // --- Diff ---
@@ -207,16 +183,13 @@ if (zhEnMismatch.length > 0) {
 }
 
 if (orphanInDict.length > 0) {
-  console.warn(`\n[WARN] ${orphanInDict.length} dict key(s) not referenced by any t() call (likely dead, may be referenced via template-prefix patterns):`);
-	const orphanPreview = process.env.I18N_SHOW_ALL_ORPHANS === "1" ? orphanInDict : orphanInDict.slice(0, 30);
-  for (const k of orphanPreview) console.warn(`  - ${k}`);
-  if (orphanInDict.length > orphanPreview.length) console.warn(`  ... and ${orphanInDict.length - orphanPreview.length} more`);
+  console.error(`\n[FAIL] ${orphanInDict.length} unreferenced dictionary key(s):`);
+  const preview = process.env.I18N_SHOW_ALL_ORPHANS === "1" ? orphanInDict : orphanInDict.slice(0, 30);
+  for (const key of preview) console.error(`  - ${key}`);
+  if (orphanInDict.length > preview.length) console.error(`  ... and ${orphanInDict.length - preview.length} more`);
 }
 
-// Orphan keys are useful diagnostics but not a correctness failure: dictionary
-// families may be consumed through wrappers/templates that static analysis cannot
-// prove. Missing keys and zh/en mismatch remain hard failures.
-if (missingInDict.length > 0 || zhEnMismatch.length > 0) {
+if (missingInDict.length > 0 || zhEnMismatch.length > 0 || orphanInDict.length > 0) {
   process.exit(1);
 }
-console.log(`\n[OK] all referenced t() keys resolve in zh+en dictionaries (${orphanInDict.length} potential orphan(s) reported)`);
+console.log("\n[OK] all keys are referenced and resolve in both languages");

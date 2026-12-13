@@ -104,7 +104,7 @@ describe("TicketWorkspace", () => {
     expect(screen.getByLabelText("Priority")).toHaveValue("URGENT");
     expect(api.get).not.toHaveBeenCalled();
     rerender(view([tickets[0]!]));
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/tickets?page=1&status=OPEN&priority=URGENT"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/tickets?page=1&status=OPEN&priority=URGENT", { signal: expect.any(AbortSignal) }));
     expect(screen.getByText("Database outage")).toBeInTheDocument();
   });
 
@@ -231,7 +231,7 @@ describe("TicketWorkspace", () => {
 
       vi.setSystemTime(new Date("2026-01-02T10:00:00.000Z"));
       await user.selectOptions(screen.getByLabelText("SLA status"), "breached");
-      await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("slaStatus=breached")));
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("slaStatus=breached"), { signal: expect.any(AbortSignal) }));
       await waitFor(() => expect(within(card() as HTMLElement).getByText("SLA breached")).toBeInTheDocument());
     } finally {
       vi.useRealTimers();
@@ -284,7 +284,7 @@ describe("TicketWorkspace", () => {
 
       await user.selectOptions(selector, "OPEN");
       await user.click(screen.getByRole("button", { name: /12.*15/ }));
-      await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("page=1&status=OPEN")));
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("page=1&status=OPEN"), { signal: expect.any(AbortSignal) }));
     } finally {
       window.matchMedia = originalMatchMedia;
     }

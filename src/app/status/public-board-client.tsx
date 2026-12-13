@@ -22,7 +22,9 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { formatAge } from "@/lib/public-status/format";
 import { BOARD_SORTS, BOARD_STATUS_FILTERS, DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, boardQueryToSearch, parseBoardQuery } from "@/lib/public-status/query";
 import type { PublicBoardResponse } from "@/lib/public-status/types";
-import { BoardSummary, NodeCard, NodeTable, SUMMARY_TILES, type SummaryTile } from "./board-nodes";
+import { NodeCard } from "./board-node-card";
+import { NodeTable } from "./board-node-table";
+import { BoardSummary, SUMMARY_TILES, type SummaryTile } from "./board-summary";
 import { accentStyle } from "./public-board-parts";
 import { usePublicPolling } from "./use-public-polling";
 

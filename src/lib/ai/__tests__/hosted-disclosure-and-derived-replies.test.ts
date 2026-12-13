@@ -123,7 +123,7 @@ describe("derived replies and replay", () => {
     const turn = [msg("user", "u", "lookup"), { ...assistant("m1", "plan", {}, [a]), toolCalls: calls(a.params) }, msg("tool", a.id, a.result),
       { ...assistant("m2", "SECRET-answer", { actions: [a.id] }, [b]), toolCalls: calls(b.params, b.actionType), reasoningContent: "SECRET-thought" }, msg("tool", b.id, b.result),
       assistant("m3", "SECRET-after-second-tool", { actions: [a.id, b.id], knowledgeBases: [knowledgeBaseId] }), msg("user", "u2", "unrelated")];
-    // A legacy reply (no recorded sources) after a withheld turn cannot prove it does not quote it (W4 P1-7).
+    // A legacy reply (no recorded sources) after a withheld turn cannot prove it does not quote it.
     history([...turn, msg("assistant", "m4", "legacy answer")]);
     expect((await getConversationById("c", session)).messages.at(-1)!.content).toBe("");
     // A reply that recorded its sources (none of them withheld) stays visible in the next turn.

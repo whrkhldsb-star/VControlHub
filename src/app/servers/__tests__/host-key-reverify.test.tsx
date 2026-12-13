@@ -1,6 +1,4 @@
-/**
- * S2-P1-1 — "Re-verify host fingerprint" on a server card, and S2-P1-3 — the create forms name their customer.
- */
+/** Server cards confirm fingerprint changes and creation forms identify the customer. */
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

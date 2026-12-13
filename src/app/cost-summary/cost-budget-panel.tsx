@@ -11,6 +11,7 @@ import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import type { CostBudgetRecord, CostCategory, CostCurrency } from "@/lib/cost/types";
 import { CATEGORIES, inputClass } from "./cost-page-shared";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -81,12 +82,13 @@ export function CostBudgetPanel({
     if (restored) setDraft(restored);
   }, [userId, canManage, mountTeamId]);
   const formRef = useRef<HTMLFormElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const checking = useAsyncAction();
+  const toggling = useAsyncAction();
+  const togglingId = toggling.busyKey;
+  const saving = useAsyncAction();
+  const submitting = saving.busyKey !== null;
   // Why the budget was not saved, by the button; why one was not deleted, in the dialog that asked.
   const [formError, setFormError] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [reloadError, setReloadError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ budget: CostBudgetRecord; teamId: string | null } | null>(null);
   const fieldId = useId();
@@ -158,22 +160,16 @@ export function CostBudgetPanel({
         closeEdit();
         return;
       }
-      setSubmitting(true);
-      try {
+      await saving.run("save", async () => {
         await api.patch(`/api/cost/budgets/${editing.id}`, changes, { expectedTeamId: draft.expectedTeamId });
         persistBudgetDraft(userId, draft, true);
         setDraft(current => current === draft ? { form: BLANK_FORM, editing: null } : current);
         await reload();
         addToast("success", t("costPage.budget.updated", { name }));
-      } catch (error) {
-        setFormError(getErrorMessage(error, t("costPage.error.save")));
-      } finally {
-        setSubmitting(false);
-      }
+      }, { fallback: t("costPage.error.save"), onError: setFormError });
       return;
     }
-    setSubmitting(true);
-    try {
+    await saving.run("save", async () => {
       await api.post("/api/cost/budgets", { ...form, name, limitAmount }, { expectedTeamId: draft.expectedTeamId });
       // Clear only what was saved: the fields stay editable while saving,
       // and a next budget typed meanwhile is not this one.
@@ -185,61 +181,36 @@ export function CostBudgetPanel({
       );
       await reload();
       addToast("success", t("costPage.budget.created"));
-    } catch (error) {
-      setFormError(getErrorMessage(error, t("costPage.error.save")));
-    } finally {
-      setSubmitting(false);
-    }
+    }, { fallback: t("costPage.error.save"), onError: setFormError });
   };
 
   // A budget's switch decides whether it alerts; the API took it, the page had no way to set it.
-  const toggle = async (budget: CostBudgetRecord) => {
-    setTogglingId(budget.id);
-    try {
-      await api.patch(`/api/cost/budgets/${budget.id}`, { enabled: !budget.enabled }, { expectedTeamId: teamId });
-      await reload();
-      addToast("success", t(budget.enabled ? "costPage.budget.alertsOff" : "costPage.budget.alertsOn", { name: budget.name }));
-    } catch (error) {
-      addToast("error", getErrorMessage(error, t("costPage.error.save")));
-    } finally {
-      setTogglingId(null);
-    }
-  };
+  const reportFailure = (message: string) => addToast("error", message);
+  const toggle = (budget: CostBudgetRecord) => toggling.run(budget.id, async () => {
+    await api.patch(`/api/cost/budgets/${budget.id}`, { enabled: !budget.enabled }, { expectedTeamId: teamId });
+    await reload();
+    addToast("success", t(budget.enabled ? "costPage.budget.alertsOff" : "costPage.budget.alertsOn", { name: budget.name }));
+  }, { fallback: t("costPage.error.save"), onError: reportFailure });
 
   const remove = async () => {
     if (!pendingDelete) return;
-    setBusy(true);
-    setDeleteError(null);
-    try {
-      await api.delete(`/api/cost/budgets/${pendingDelete.budget.id}`, { expectedTeamId: pendingDelete.teamId });
-      if (editing?.id === pendingDelete.budget.id) closeEdit();
-      setPendingDelete(null);
-      await reload();
-      addToast("success", t("costPage.budget.deleted"));
-    } catch (error) {
-      setDeleteError(getErrorMessage(error, t("costPage.error.delete")));
-    } finally {
-      setBusy(false);
-    }
+    await api.delete(`/api/cost/budgets/${pendingDelete.budget.id}`, { expectedTeamId: pendingDelete.teamId });
+    if (editing?.id === pendingDelete.budget.id) closeEdit();
+    setPendingDelete(null);
+    await reload();
+    addToast("success", t("costPage.budget.deleted"));
   };
 
-  const check = async () => {
-    setBusy(true);
-    try {
-      const data = await api.post<{ result: { notificationsSent: number } }>("/api/cost/budgets/check", undefined, {
-        expectedTeamId: teamId,
-      });
-      await reload();
-      addToast(
-        "success",
-        t("costPage.budget.checkDone", { count: data.result.notificationsSent }),
-      );
-    } catch (error) {
-      addToast("error", getErrorMessage(error, t("costPage.error.load")));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const check = () => checking.run("check", async () => {
+    const data = await api.post<{ result: { notificationsSent: number } }>("/api/cost/budgets/check", undefined, {
+      expectedTeamId: teamId,
+    });
+    await reload();
+    addToast(
+      "success",
+      t("costPage.budget.checkDone", { count: data.result.notificationsSent }),
+    );
+  }, { fallback: t("costPage.error.load"), onError: reportFailure });
 
   return (
     <section data-card className="p-5">
@@ -249,10 +220,9 @@ export function CostBudgetPanel({
         description={t("costPage.budget.deleteConfirm", { name: pendingDelete?.budget.name ?? "" })}
         cancelLabel={t("costPage.budget.deleteCancel")}
         confirmLabel={t("costPage.budget.deleteConfirmBtn")}
-        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
-        onConfirm={() => void remove()}
-        busy={busy}
-        error={deleteError ?? undefined}
+        errorFallback={t("costPage.error.delete")}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={remove}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -265,7 +235,7 @@ export function CostBudgetPanel({
           <ActionButton
             size="sm"
             variant="secondary"
-            loading={busy}
+            loading={checking.busyKey !== null}
             onClick={check}
           >
             {t("costPage.budget.check")}
@@ -411,7 +381,7 @@ export function CostBudgetPanel({
                       disabled={togglingId !== null}>
                       {budget.enabled ? t("costPage.budget.turnAlertsOff") : t("costPage.budget.turnAlertsOn")}
                     </ActionButton>
-                    <ActionButton size="xs" variant="danger" onClick={() => { setDeleteError(null); setPendingDelete({ budget, teamId }); }}>
+                    <ActionButton size="xs" variant="danger" onClick={() => setPendingDelete({ budget, teamId })}>
                       {t("costPage.budget.delete")}
                     </ActionButton>
                   </div>

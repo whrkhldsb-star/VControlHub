@@ -40,7 +40,6 @@ vi.mock("@/lib/db", () => ({
 import { buildSshParamsFromServer, createVerifiedSshConfig } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { storageFileNodeSelect } from "@/lib/storage/file-content";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
 describe("Deep 4-shard Opus high audit remediation", () => {
@@ -77,7 +76,6 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 
 		// All shared server selectors include `origin: true`
 		expect(SSH_CONNECTION_SERVER_SELECT.origin).toBe(true);
-		expect(STORAGE_SSH_SERVER_SELECT.origin).toBe(true);
 		expect(storageFileNodeSelect.server.select.origin).toBe(true);
 
 		// Storage SFTP credentials mark customer-origin servers for dial-time pinning
@@ -106,6 +104,6 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 
 		const wsProxySrc = await readFile(path.resolve("src/ssh-ws-proxy.ts"), "utf8");
 		expect(wsProxySrc).toContain("resolvePinnedCustomerSshHost");
-		expect(wsProxySrc).toContain("origin: true");
+		expect(wsProxySrc).toContain("SSH_CONNECTION_SERVER_SELECT");
 	});
 });

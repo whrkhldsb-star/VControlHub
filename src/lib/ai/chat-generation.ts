@@ -16,10 +16,6 @@ export function makeGenerationLease(now = Date.now()): string {
   return `${ACTIVE_GENERATION_PREFIX}${now}:${randomUUID()}`;
 }
 
-export function isActiveGenerationMarker(value: string | null | undefined): boolean {
-  return value === ACTIVE_GENERATION || Boolean(value?.startsWith(ACTIVE_GENERATION_PREFIX));
-}
-
 export function parseGenerationStartedAt(marker: string | null | undefined, fallbackCreatedAt: Date): number {
   if (marker && marker.startsWith(ACTIVE_GENERATION_PREFIX)) {
     const rest = marker.slice(ACTIVE_GENERATION_PREFIX.length);

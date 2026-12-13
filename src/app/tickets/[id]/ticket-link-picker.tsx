@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -49,38 +49,24 @@ export function TicketLinkPicker({
 	const { t, locale } = useI18n();
 	const listId = useId();
 	const [open, setOpen] = useState(false);
-	const [results, setResults] = useState<TicketLinkCandidate[] | null>(null);
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 	const query = inputValue.trim();
-
-	useEffect(() => {
-		if (!open) return;
-		const controller = new AbortController();
-		// A pause after typing before asking: one request per search, not per key.
-		const timer = window.setTimeout(async () => {
-			setLoading(true);
-			try {
-				const params = new URLSearchParams({ candidates: kind });
-				if (query) params.set("q", query);
-				const data = await api.get<{ candidates?: TicketLinkCandidate[] }>(
-					`/api/tickets/${encodeURIComponent(ticketId)}/timeline?${params}`,
-					{ signal: controller.signal },
-				);
-				if (controller.signal.aborted) return;
-				setResults(data.candidates ?? []);
-				setError(null);
-			} catch (cause) {
-				if (!controller.signal.aborted) setError(getErrorMessage(cause, t("ticketsDetail.picker.loadFailed")));
-			} finally {
-				if (!controller.signal.aborted) setLoading(false);
-			}
-		}, 250);
-		return () => {
-			controller.abort();
-			window.clearTimeout(timer);
-		};
-	}, [open, query, kind, ticketId, t]);
+	// A pause after typing before asking: one request per search, not per key.
+	const candidates = useApiResource<TicketLinkCandidate[]>({
+		key: open ? JSON.stringify([ticketId, kind, query]) : null,
+		fetcher: async (signal) => {
+			const params = new URLSearchParams({ candidates: kind });
+			if (query) params.set("q", query);
+			const data = await api.get<{ candidates?: TicketLinkCandidate[] }>(
+				`/api/tickets/${encodeURIComponent(ticketId)}/timeline?${params}`,
+				{ signal },
+			);
+			return data.candidates ?? [];
+		},
+		debounceMs: 250,
+		keepPreviousData: true,
+		errorFallback: t("ticketsDetail.picker.loadFailed"),
+	});
+	const { data: results, loading, error } = candidates;
 
 	const describe = (candidate: TicketLinkCandidate) => {
 		if (kind === "server") return candidate.detail;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import routeCatalog from "../../../../../../docs/route-catalog.json";
+import routeCatalog from "@/generated/route-catalog.json";
 
 const { requireApiSessionMock } = vi.hoisted(() => ({
   requireApiSessionMock: vi.fn(),
@@ -11,8 +11,6 @@ vi.mock("@/lib/auth/api-session", () => ({
   isSessionPayload: (value: unknown) => Boolean(value),
 }));
 
-import methodCatalog from "../method-catalog.json";
-import { buildMethodCatalog } from "../build-method-catalog";
 import { GET } from "../route";
 
 describe("GET /api/docs/openapi", () => {
@@ -25,9 +23,11 @@ describe("GET /api/docs/openapi", () => {
     });
   });
 
-  it("keeps the method catalog current and documents alternatives and cumulative checks", async () => {
-    expect(methodCatalog).toEqual(buildMethodCatalog());
+  it("documents alternatives, cumulative checks and optional branches from the route catalog", async () => {
     const { paths } = await (await GET(new Request("http://local/api/docs/openapi"))).json();
+    const agent = routeCatalog.apiRoutes.find(route => route.path === "/api/servers/[id]/agent");
+    expect(agent?.methodPermissionGroups.POST).toEqual([["server:write"]]);
+    expect(paths["/servers/{id}/agent"].post["x-vcontrolhub-permission-groups"]).toEqual(agent?.methodPermissionGroups.POST);
     expect(paths["/cost/budgets"].get["x-vcontrolhub-permissions"]).toEqual(["cost:read"]);
     expect(paths["/cost/budgets"].post["x-vcontrolhub-permissions"]).toEqual(["cost:manage"]);
     expect(paths["/tickets/{id}"].post["x-vcontrolhub-permission-groups"]).toEqual([["ticket:create", "ticket:manage", "ticket:read"]]);

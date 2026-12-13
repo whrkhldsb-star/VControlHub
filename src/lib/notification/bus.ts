@@ -8,7 +8,7 @@
  * message, so publishes go to a Redis pub/sub channel and each instance's
  * subscriber fans out to its local connection registry.
  *
- * Mirrors rate-limit-store's dynamic `redis` import (optional dependency,
+ * Mirrors the rate-limit Redis store's dynamic `redis` import (optional dependency,
  * error listener attached so an outage never becomes an unhandled
  * 'error' event crash).
  *
@@ -79,7 +79,7 @@ function handleMessage(raw: string) {
 }
 
 async function connectRedisClient(url: string, purpose: string): Promise<RedisClientLike> {
-	// Dynamic require — redis is an optional dependency (see rate-limit-store).
+	// Dynamic require — redis is an optional dependency (see rate-limit/redis-store).
 	const redisModule = (await import("redis")) as unknown as {
 		createClient: (opts: { url: string }) => RedisClientLike;
 	};

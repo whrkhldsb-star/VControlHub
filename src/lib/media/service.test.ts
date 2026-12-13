@@ -62,7 +62,7 @@ describe("media service", () => {
       .mockResolvedValueOnce([]);
     const res = await scanMediaFromFileEntries("u1");
     expect(res).toMatchObject({ scanned: 1, upserted: 1, removed: 0, created: 1, updated: 0, unchanged: 0, byType: { image: 1, video: 0, audio: 0 } });
-    // One insert for the page, not an upsert per entry (S3-6).
+    // One insert for the page, not an upsert per entry.
     expect(mockPrisma.mediaItem.upsert).not.toHaveBeenCalled();
     expect(mockPrisma.$queryRaw.mock.calls[0]![0].values).toEqual(expect.arrayContaining(["f1", "image", "image/png"]));
   });

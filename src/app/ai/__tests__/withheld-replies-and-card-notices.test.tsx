@@ -7,11 +7,6 @@ import { AiMessageList } from "../ai-message-list";
 import { AiToolApprovalCard } from "../ai-tool-approval-card";
 import type { ConfigPreview, HostedAction, Message, ToolApprovalNeeded } from "../ai-types";
 
-/**
- * Fable UX audit, wave 2A — what the AI page shows for the fixes of that wave: a withheld reply's placeholder
- * (S1-P1-7), why an automatic mode still asks (S1-P1-5), the secret-line warning beside a masked diff (S1-P1-1),
- * the "writing the answer" step (S1-P1-6), a readable result in history and the capped approvals bar (polish).
- */
 const listProps = {
 	pendingApprovals: [] as ToolApprovalNeeded[],
 	approvalBusyById: {},

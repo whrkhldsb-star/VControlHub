@@ -1,10 +1,11 @@
 "use client";
 
 import { pickPreferredStorageNode } from "@/lib/storage/preferred-node";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";
 import { InlineLoading, Spinner } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 
 import { api } from "@/lib/http/api-client";
 import { EmptyState } from "@/components/page-shell";
@@ -103,20 +104,15 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 	const [nodeId, setNodeId] = useState(pickPreferredStorageNode(nodes)?.id ?? "");
 	const [path, setPath] = useState("");
 	const [page, setPage] = useState(1);
-	const [data, setData] = useState<FileListResponse | null>(() => {
-		const start = pickPreferredStorageNode(nodes);
-		return start ? { currentPath: "", nodeIdFilter: start.id, folders: [], files: [], nodes } : null;
-	});
 	const [selected, setSelected] = useState<Record<string, SelectedEntry>>({});
-	const [loading, setLoading] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const [error, setError] = useState("");
-	const [loadFailed, setLoadFailed] = useState(false);
 	const [results, setResults] = useState<CreatedShare[]>([]);
 	// Expiry, password and download limit for the links about to be made: 24 hours unless chosen otherwise.
 	const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
 	const [copiedKey, setCopiedKey] = useState("");
-	const requestRef = useRef<AbortController | null>(null);
+	// The refresh button reads the folder from the node again; paging alone does not sync it.
+	const syncNextLoad = useRef(false);
 	const creatingRef = useRef(false);
 	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -149,44 +145,29 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 		createError: t("sharesPage.picker.createError"),
 	};
 
-	const loadFiles = useCallback(async (refresh = false) => {
-		if (!nodeId) return;
-		requestRef.current?.abort();
-		const controller = new AbortController();
-		requestRef.current = controller;
-		setLoading(true);
-		setError("");
-		setLoadFailed(false);
-		try {
+	const listing = useApiResource<FileListResponse>({
+		key: nodeId ? JSON.stringify([nodeId, path, page]) : null,
+		fetcher: (signal) => {
 			const params = buildFileListParams(nodeId, path);
 			if (page > 1) {
-				params.set("page",String(page));
-				if (!refresh) params.set("sync","0");
+				params.set("page", String(page));
+				if (!syncNextLoad.current) params.set("sync", "0");
 			}
-			const response = await api.get<FileListResponse>(`/api/files/list?${params.toString()}`, { signal: controller.signal });
-			if (requestRef.current !== controller) return;
-			setData(response);
-		} catch (err) {
-			if (requestRef.current !== controller) return;
-			// Nothing is known about this folder: neither the listing of the one before it nor "no items here",
-			// which under the reason said the opposite of it.
-			setData(null);
-			setLoadFailed(true);
-			setError(getErrorMessage(err, copyText.loadError));
-		} finally {
-			if (requestRef.current === controller) setLoading(false);
-		}
-	}, [copyText.loadError, nodeId, path, page]);
-
-	useEffect(() => {
-		// The request lifecycle owns loading state for both navigation and refresh.
-		// eslint-disable-next-line react-hooks/set-state-in-effect
-		void loadFiles();
-		return () => {
-			requestRef.current?.abort();
-			requestRef.current = null;
-		};
-	}, [loadFiles]);
+			syncNextLoad.current = false;
+			return api.get<FileListResponse>(`/api/files/list?${params.toString()}`, { signal });
+		},
+		keepPreviousData: true,
+		errorFallback: copyText.loadError,
+	});
+	const loading = listing.loading;
+	const loadFailed = listing.error !== null;
+	// Nothing is known about a folder that failed: neither the listing of the one before it nor "no items here",
+	// which under the reason said the opposite of it.
+	const data = loadFailed ? null : listing.data;
+	const refreshListing = () => {
+		syncNextLoad.current = true;
+		void listing.reload();
+	};
 
 	useEffect(() => () => {
 		if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -306,7 +287,7 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 						))}
 					</select>
 					<ActionButton variant="secondary"
-						onClick={() => void loadFiles(true)}
+						onClick={refreshListing}
 
 						className="!inline-flex !items-center !gap-2"
 					>
@@ -325,7 +306,7 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 				))}
 			</div>
 
-			{error ? <KnownErrorNotice tone="rose" raw={error} /> : null}
+			{error || listing.error ? <KnownErrorNotice tone="rose" raw={error || listing.error || ""} /> : null}
 			{data?.syncWarning ? <KnownErrorNotice tone="amber" raw={data.syncWarning} /> : null}
 
 			<div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">

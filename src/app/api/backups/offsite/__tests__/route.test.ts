@@ -1,5 +1,5 @@
 /**
- * TR-007 M03: /api/backups/offsite 路由测试 — GET / POST (config 局部更新) 行为。
+ * /api/backups/offsite 路由测试 — GET / POST (config 局部更新) 行为。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

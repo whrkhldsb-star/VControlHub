@@ -40,7 +40,7 @@ export function webDavScopeForMethod(method: string): "read" | "write" | "delete
 
 /**
  * A presented token that does not exist (or has expired or been revoked). Told apart from a real token that
- * may not do what was asked: only this one counts towards refusing the client (src/lib/rate-limit.ts).
+ * may not do what was asked: only this one counts towards refusing the client (src/lib/rate-limit/index.ts).
  */
 export class UnknownWebDavTokenError extends AuthError {}
 

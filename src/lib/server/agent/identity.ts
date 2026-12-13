@@ -11,6 +11,7 @@ import { hasRunningFileWrite } from "@/lib/storage/agent-file-queue";
 import { isScriptAgentVersion } from "../agent-version";
 import { AGENT_DRAIN_BUDGET_MS } from "./constants";
 import { consumeInstallSlot, findInstallSlot, hasLiveInstallSlot, stageInstallSlot, type InstallSlotKind } from "./install-slots";
+import { awaitingReceiptWhere, receiptCredential } from "./job-receipts";
 
 export function tokenHash(token: string) {
   return createHash("sha256").update(token).digest("hex");
@@ -107,6 +108,31 @@ export function isAgentDraining(tx: Prisma.TransactionClient, serverId: string) 
   return hasLiveInstallSlot(tx, serverId);
 }
 
+/**
+ * A replayed Windows installer already holds the live credential. Pause claims under the same
+ * server lock they take, including between the final drain response and Stop-ScheduledTask.
+ * The pause outlasts a 30 s HTTP round trip and the 10 s task stop, and expires if setup exits.
+ */
+export function drainWindowsAgentForRestart(serverId: string, agentTokenHash: string) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM servers WHERE id = ${serverId} FOR UPDATE`;
+    const server = await tx.server.findUnique({
+      where: { id: serverId, agentTokenHash, operatingSystem: "WINDOWS", managementMode: "AGENT", enabled: true, ...liveCustomerRowsWhere() },
+      select: installBindingSelect,
+    });
+    if (!server) return null;
+    const slot = await findInstallSlot(tx, serverId);
+    const now = Date.now();
+    const restartProof = (expires: number) => installProof(server, "windows-restart:" + agentTokenHash, expires);
+    // Only renew this restart's pause. A newer installation owns its own slot.
+    if (slot && slot.expiresAt.getTime() > now && slot.proof !== restartProof(slot.expiresAt.getTime())) return null;
+    const expires = now + 45_000;
+    await stageInstallSlot(tx, serverId, "windows", restartProof(expires), new Date(expires));
+    const running = await tx.serverAgentJob.findFirst({ where: awaitingReceiptWhere(serverId, agentTokenHash), select: { id: true } });
+    return !running;
+  });
+}
+
 async function pendingProof(tx: Prisma.TransactionClient, id: string, hash: string) {
   // Read the slot first: activation consumes it in the transaction that switches the credential,
   // so a reader that finds it gone also finds the candidate already active.
@@ -123,20 +149,21 @@ async function pendingProof(tx: Prisma.TransactionClient, id: string, hash: stri
 }
 
 /**
- * Whether the current Agent still owes a receipt it can deliver: a claimed job or an unacknowledged
- * cancellation while it keeps polling, or a file write claimed through a pairing of its identity, whose
- * receipt can arrive only over that pairing. One silent for the freshness window was stopped by its
- * installer or lost: its jobs keep an unknown outcome and its writes their fences.
+ * Whether the current Agent still owes a receipt it can deliver: a job it claimed, or an unacknowledged
+ * cancellation of one, while it keeps polling, or a file write claimed through a pairing of its identity, whose
+ * receipt can arrive only over that pairing. One silent for the freshness window was stopped by its installer
+ * or lost: its jobs keep an unknown outcome and its writes their fences. Jobs claimed under an earlier
+ * credential can never be reported and do not count.
  */
 export async function previousAgentBusy(db: Prisma.TransactionClient, serverId: string) {
   const freshSince = Date.now() - AGENT_FRESH_MS;
-  const executing = await db.serverAgentJob.findFirst({
-    where: { serverId, OR: [{ status: "CLAIMED" }, { status: "CANCELLED", completedAt: null }] },
-    select: { id: true },
+  const server = await db.server.findUnique({
+    where: { id: serverId }, select: { agentLastSeenAt: true, managementMode: true, agentTokenHash: true },
   });
-  if (executing) {
-    const server = await db.server.findUnique({ where: { id: serverId }, select: { agentLastSeenAt: true } });
-    if (server?.agentLastSeenAt && server.agentLastSeenAt.getTime() > freshSince) return true;
+  const credential = server && receiptCredential(server);
+  if (credential && server.agentLastSeenAt && server.agentLastSeenAt.getTime() > freshSince) {
+    const executing = await db.serverAgentJob.findFirst({ where: awaitingReceiptWhere(serverId, credential), select: { id: true } });
+    if (executing) return true;
   }
   return hasRunningFileWrite(db, serverId, new Date(freshSince));
 }

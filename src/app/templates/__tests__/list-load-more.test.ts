@@ -1,10 +1,3 @@
-/**
- * OP3 (Wave B): the Shard 2 and Shard 5 (non-AI) UX polish items still open on e73eb0b43.
- *
- * Each block names the item it pins. The code under test runs for real; only what it reaches outside the process
- * (the database, the browser's fetch, the router, the Docker engine and its CLI) is stood in for. Items that were
- * already fixed on that commit keep the tests that came with their fix.
- */
 import { createElement } from "react";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -60,8 +53,6 @@ beforeEach(() => {
 afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
-
-/* ── S5-5: templates past the first page are reachable ──────────────────────────────────────────────── */
 
 describe("S5-5: the templates list says how many it shows of how many, and loads the rest", () => {
 	beforeEach(() => {

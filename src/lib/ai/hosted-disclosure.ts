@@ -305,7 +305,7 @@ export function decodeAssistantDisclosure(raw: string | null | undefined): Discl
 export const ASSISTANT_ORIGIN_SELECT = { imageUrls: true, content: true, reasoningContent: true, toolCalls: true } as const;
 type AssistantOrigin = Partial<Record<keyof typeof ASSISTANT_ORIGIN_SELECT, string | null>>;
 
-/** Even without a hosted search, automatic retrieval could have supplied free-form prose, reasoning or arguments. */
+/** compat(remove by 2027-06-30): replies saved before their sources were recorded. Even without a hosted search, automatic retrieval could have supplied free-form prose, reasoning or arguments. */
 export function legacyAssistantCouldQuote(origin: AssistantOrigin): boolean {
   if (origin.content || origin.reasoningContent || origin.content === undefined) return true;
   try {

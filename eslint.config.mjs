@@ -144,17 +144,9 @@ const eslintConfig = defineConfig([
     files: ["scripts/**/*.cjs", "prisma/migrations/**/*.js"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
-  // csrfFetch intentionally uses `any` as generic default — it's a flexible fetch wrapper
-  // where return type depends on the API endpoint and cannot be statically typed.
-  {
-    files: ["src/lib/auth/csrf-client.ts"],
-    rules: { "@typescript-eslint/no-explicit-any": "off" },
-  },
-  // (localStorage reads, theme/locale initialization, CSRF token loading).
-  // These patterns are legitimate React initialization and the rule gives false positives.
+  // Client-only initialization, including theme and locale from localStorage.
   {
     files: [
-      "src/lib/auth/csrf-client.ts",
       "src/lib/i18n/use-locale.ts",
       "src/lib/theme/use-theme.ts",
       "src/components/global-search.tsx",

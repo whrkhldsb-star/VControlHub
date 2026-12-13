@@ -49,7 +49,7 @@ describe("/api/audit/export GET", () => {
 		vi.clearAllMocks();
 		mocks.requireApiPermission.mockResolvedValue({ session });
 		mocks.exportAuditLogs.mockResolvedValue(sampleLogs);
-		// CSV streams in batches (A8-09); the batches come from the same fixture the JSON export returns.
+		// CSV streams in batches; the batches come from the same fixture the JSON export returns.
 		mocks.prepareAuditExport.mockImplementation((filter: unknown) => ({
 			truncated: false,
 			batches: (async function* () { yield await mocks.exportAuditLogs(filter); })(),

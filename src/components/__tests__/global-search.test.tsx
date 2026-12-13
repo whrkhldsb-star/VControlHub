@@ -2,7 +2,8 @@ import { render, screen, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GlobalSearch, getSearchItems } from "../global-search";
+import { GlobalSearch } from "../global-search";
+import { getSearchItems } from "../global-search-catalog";
 import { I18nProvider } from "@/lib/i18n/provider";
 
 const pushMock = vi.fn();

@@ -1,17 +1,3 @@
-/**
- * Shard 3c regressions (Gemini + Claude xhigh joint findings).
- *
- * 1. P1 Hub-wide Event-Loop ReDoS in classifyCommandRisk / commandMentionsSensitivePath
- *    (reachable by any user with `command:create` via POST /api/commands/preview):
- *    - `rm -rf rf rf ... x` (exponential 2^n backtracking on `-(?:[a-zA-Z]*[rf][a-zA-Z]*\s+)*`)
- *    - `Remove-Item -Recurse -Recurse ...` (cubic/quadratic nested `[^;&|\n]*`)
- *    - Repeated glob words (`*e*e*e*...*z`) and 10 KB raw non-dot tokens
- *    - Repeated statement heads (`dd `, `iptables `, `top `, `curl `, `tar `, `find `)
- * 2. P2 Windows destructive classification fix: trailing `\b` previously prevented
- *    `Remove-Item -Recurse C:\`, `Remove-Item -Recurse C:\*`, and `rd /s /q C:\`
- *    from matching `critical.windows_destructive`.
- * 3. P2 Cache-Control: no-store on GET /api/agent/v1/bootstrap (embeds live Bearer token).
- */
 import { describe, expect, it, vi } from "vitest";
 
 const bootstrapMocks = vi.hoisted(() => ({

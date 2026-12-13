@@ -3,6 +3,7 @@ import { countLostFileWrites } from "@/lib/storage/agent-file-queue";
 import { countServerDownloadDependencies } from "@/lib/downloads/relay-cleanup";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { AGENT_JOB_STILL_ACTIVE } from "./agent/job-receipts";
 
 export type ServerDeletionImpact = {
   storageNodes: number;
@@ -88,9 +89,10 @@ export async function getServerDeletionImpact(serverId: string, db: Prisma.Trans
     db.vpsBackupRecord.count({ where: { serverId } }),
     db.commandTarget.count({ where: { serverId, status: { in: ["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"] } } }),
     // CLAIMED includes running commands. A cancellation request has no completedAt until the Agent acknowledges it.
-    db.serverAgentJob.count({ where: { serverId, OR: [
-      { status: { in: ["PENDING", "CLAIMED"] } }, { status: "CANCELLED", completedAt: null },
-    ] } }),
+    // A pending job past its claim window, or work claimed under a retired credential, can never change again.
+    db.$queryRaw<Array<{ count: number }>>`
+      SELECT count(*)::int AS count FROM server_agent_jobs j JOIN servers s ON s.id = j."serverId"
+      WHERE j."serverId" = ${serverId} AND ${AGENT_JOB_STILL_ACTIVE}`.then(([row]) => row?.count ?? 0),
     countServerDownloadDependencies(serverId, db),
     countLostFileWrites(db, serverId),
   ]);

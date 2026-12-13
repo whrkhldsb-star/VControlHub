@@ -926,6 +926,7 @@ function decodePgIdent(token) {
 // pg_dump productions used by this application. Do not pass arbitrary DDL
 // expressions or stored code through just because the first target is local.
 const triggerBodies = new Map(Object.entries({
+  vch_bind_retiring_agent_claims: "6e9332eb1144c84adceeeb82a157a80db58934fd3cb08a160492964343ab9e80",
   vch_cancel_disabled_agent_jobs: "e5f217086e59794f150f6e27cedefe4d12a1b375bf04a9e8b38be24bf67b5952",
   vch_record_command_success: "3e93f625359f06d9492e207db14b09de226a01b71da3c492230495bc95966ff4",
   vch_remove_detached_file_share: "774660b160419a43a4eb03ac904984fd27498773c263040c11c73a0ac66e2d77",
@@ -1042,8 +1043,8 @@ function inspectDumpStatement(sql, schema, enums) {
       need("EXECUTE"); if (!any("FUNCTION", "PROCEDURE") || !triggerBodies.has(object())) reject(); args();
     } else if (any("UNIQUE", "INDEX")) {
       if (t[pos-1].toUpperCase() === "UNIQUE") need("INDEX");
-      const index = ident(); need("ON");
-      const table = object(); if (take("USING")) need("BTREE");
+      ident(); need("ON");
+      object(); if (take("USING")) need("BTREE");
       need("(");
       do {
         ident();
@@ -1051,7 +1052,8 @@ function inspectDumpStatement(sql, schema, enums) {
         if (take("NULLS") && !any("FIRST", "LAST")) reject();
       } while (take(","));
       need(")");
-      if (take("WHERE") && (index !== "file_entries_recycled_paths_idx" || table !== "file_entries" || ident() !== "isDeleted")) reject();
+      // A partial index's predicate, as pg_dump prints it: the same function-free boolean grammar as a trigger's WHEN.
+      if (take("WHERE")) expression();
     } else { take("UNLOGGED"); need("TABLE"); object(); list(column); }
   } else if (take("DROP")) {
     if (take("SCHEMA")) { ifExists(); scope(ident()); action = "drop"; }

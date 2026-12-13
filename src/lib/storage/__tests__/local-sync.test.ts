@@ -192,7 +192,7 @@ describe("local storage directory sync", () => {
   });
 
   it("prunes only unchanged live rows from the completed inventory", async () => {
-    // Something is still on disk: a root that lists as empty is not pruned from at all (FR2-P2-5, below).
+    // Keep one entry on disk. A root that lists as empty is never pruned.
     await writeFile(path.join(root, "kept.txt"), "kept");
     const row = indexed();
     prismaMock.$queryRaw.mockResolvedValueOnce([
@@ -202,7 +202,7 @@ describe("local storage directory sync", () => {
     ]);
     prismaMock.fileEntry.deleteMany.mockResolvedValueOnce({ count: 1 });
     const result = await sync(root);
-    // S3-P1-2: a file removed outside the hub was never deleted in it. Its index row is removed; it used to be
+    // A file removed outside the hub was never deleted in it. Its index row is removed; it used to be
     // sent to the recycle bin, where nothing could restore it and it kept the name from being uploaded again.
     expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
     expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalledTimes(1);
@@ -215,7 +215,7 @@ describe("local storage directory sync", () => {
     expect(result.deleted).toBe(1);
   });
 
-  // FR2-P2-5: a disk that is not mounted lists as an empty root that reads without error. The sync took
+  // A disk that is not mounted lists as an empty root that reads without error. The sync took
   // that for the truth and removed every index row of the node, and with them the favourites and tags that
   // hang on the rows by cascade.
   describe("a root that lists as empty", () => {
@@ -275,7 +275,7 @@ describe("local storage directory sync", () => {
     });
   });
 
-  // S3-P1-2: the old sync sent every file it found missing to the recycle bin. Those rows hold nothing; a
+  // The old sync sent every file it found missing to the recycle bin. Those rows hold nothing; a
   // sync of their folder now clears them, and leaves a file really deleted in the hub (bound to its root) alone.
   it("clears legacy recycle-bin rows whose file is not on disk, never one bound to the storage root", async () => {
     await writeFile(path.join(root, "recycled.txt"), "still here");

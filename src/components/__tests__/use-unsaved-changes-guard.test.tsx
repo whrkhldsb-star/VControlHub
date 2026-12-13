@@ -23,9 +23,43 @@ function Harness({ dirty, onDiscard, onAction }: { dirty: boolean; onDiscard?: (
 
 describe("useUnsavedChangesGuard", () => {
   // Unmounting a dirty form steps back over its extra history entry; in
-  // jsdom that popstate would arrive during the next test.
+  // jsdom that popstate would arrive during the next test. Here it arrives at once.
   beforeEach(() => {
-    vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    vi.spyOn(window.history, "back").mockImplementation(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+  });
+
+  it("does not take its own step back for the person pressing Back when the form is dirty again before it lands", async () => {
+    const user = userEvent.setup();
+    // The browser answers a step back with a popstate a moment later.
+    let land = () => {};
+    vi.mocked(window.history.back).mockImplementation(() => {
+      land = () => window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+    window.history.replaceState(null, "", window.location.href);
+    const view = render(<Harness dirty />);
+    // A field typed back to its saved value, and on.
+    view.rerender(<Harness dirty={false} />);
+    view.rerender(<Harness dirty />);
+    view.rerender(<Harness dirty={false} />);
+    view.rerender(<Harness dirty />);
+    expect(window.history.back).toHaveBeenCalledTimes(1);
+
+    act(() => land());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.history.state).toMatchObject({ __vchUnsavedGuard: true });
+
+    // The person's own Back still asks.
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+    expect(screen.getByRole("dialog")).toHaveTextContent("当前内容尚未保存");
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+
+    // Leaving the page steps back over the entry once more; let that land too.
+    view.unmount();
+    land();
   });
 
   it("steps back over its entry when the form is saved in place, but not when a tab switch rewrote that entry", async () => {

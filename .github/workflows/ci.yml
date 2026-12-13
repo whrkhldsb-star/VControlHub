@@ -105,7 +105,7 @@ jobs:
       - name: Check generated snapshots after prebuild
         run: |
           npm run a11y:audit -- --check
-          git diff --exit-code -- docs/route-catalog.json
+          git diff --exit-code -- src/generated/route-catalog.json
 
   unit-tests:
     name: unit-tests (${{ matrix.shard }}/2)
@@ -310,11 +310,7 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Set up Go for the native file Agent
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: agent-files/go.mod
-          cache: false
+      - *setup-go
       - name: Test native Go Agents (vch-files & vch-agent)
         shell: bash
         working-directory: agent-files
@@ -343,7 +339,8 @@ jobs:
     name: E2E smoke (Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
+    # Shared with the cross-browser job: on CI (CI=true) playwright.config.ts defines all three browser projects.
+    env: &e2e-env
       NEXT_TELEMETRY_DISABLED: 1
       PLAYWRIGHT_SKIP_WEB_SERVER: "1"
       PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
@@ -425,7 +422,7 @@ jobs:
           npx playwright test e2e/public-smoke.spec.ts --project=chromium --workers=1 --retries=1
 
       - name: Run authenticated smoke on Chromium
-        env:
+        env: &authenticated-e2e-env
           NODE_ENV: production
           E2E_DIRECT_SESSION: "1"
           E2E_TRUST_LOCAL_DB_SESSION: "1"
@@ -433,11 +430,10 @@ jobs:
           E2E_USER: vcontrolhub_e2e
           E2E_PASS: VControlHub-E2E-2026!
           E2E_DIRECT_USER: vcontrolhub_e2e
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/authenticated-smoke
         run: |
           set -euo pipefail
           curl -fsS http://127.0.0.1:3000/login >/dev/null
-          npx playwright test e2e/authenticated-flow.spec.ts --project=chromium --workers=1 --retries=1
+          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/authenticated-smoke npx playwright test e2e/authenticated-flow.spec.ts --project=chromium --workers=1 --retries=1
 
       - &dump-e2e-log
         name: Dump server log on failure
@@ -472,23 +468,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     needs: [static-gates, unit-tests, pg-integration, go-agent]
-    env:
-      NEXT_TELEMETRY_DISABLED: 1
-      PLAYWRIGHT_CROSS_BROWSER: "1"
-      PLAYWRIGHT_SKIP_WEB_SERVER: "1"
-      PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
-      # Do NOT set NODE_ENV=production at job scope: npm ci would omit
-      # devDependencies (@tailwindcss/postcss) and next build fails.
-      NEXT_HOST: 127.0.0.1
-      PORT: "3000"
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
-      AUTH_SECRET: ci-e2e-auth-secret-at-least-32-bytes-long
-      AUTH_SESSION_SECRET: ci-e2e-session-secret-at-least-32-bytes
-      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-      ADMIN_INITIAL_PASSWORD: ci-e2e-admin-initial-password
-      APP_SLUG: vcontrolhub
-      AUTH_SESSION_COOKIE_NAME: vcontrolhub_session
-      STORAGE_ROOT: /tmp/vcontrolhub-e2e-storage
+    env: *e2e-env
     services: *postgres-service
     steps:
       - *checkout
@@ -521,36 +501,20 @@ jobs:
       # does not block navigation. Keep this cross-browser: protected routes load
       # client modules and CSP paths that the public smoke cannot exercise.
       - name: Run authenticated smoke across browsers
-        env:
-          NODE_ENV: production
-          E2E_DIRECT_SESSION: "1"
-          E2E_TRUST_LOCAL_DB_SESSION: "1"
-          E2E_ISOLATED_ACCOUNT: "1"
-          E2E_USER: vcontrolhub_e2e
-          E2E_PASS: VControlHub-E2E-2026!
-          E2E_DIRECT_USER: vcontrolhub_e2e
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/authenticated-smoke
+        env: *authenticated-e2e-env
         run: |
           set -euo pipefail
           curl -fsS http://127.0.0.1:3000/login >/dev/null
-          npx playwright test e2e/authenticated-flow.spec.ts e2e/rdp-clipboard.spec.ts e2e/rdp-touch.spec.ts e2e/public-status-board.spec.ts e2e/server-credential-edit.spec.ts \
+          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/authenticated-smoke npx playwright test e2e/authenticated-flow.spec.ts e2e/rdp-clipboard.spec.ts e2e/rdp-touch.spec.ts e2e/public-status-board.spec.ts e2e/server-credential-edit.spec.ts \
             --project=chromium --project=firefox --project=webkit \
             --workers=1 --retries=1
 
       - name: Run complete product workflows on Chromium
-        env:
-          NODE_ENV: production
-          E2E_DIRECT_SESSION: "1"
-          E2E_TRUST_LOCAL_DB_SESSION: "1"
-          E2E_ISOLATED_ACCOUNT: "1"
-          E2E_USER: vcontrolhub_e2e
-          E2E_PASS: VControlHub-E2E-2026!
-          E2E_DIRECT_USER: vcontrolhub_e2e
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/workflows
+        env: *authenticated-e2e-env
         run: |
           set -euo pipefail
           curl -fsS http://127.0.0.1:3000/login >/dev/null
-          npm run test:e2e:workflows -- --retries=1
+          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/workflows npm run test:e2e:workflows -- --retries=1
 
       - name: Verify shared UI components
         run: |
@@ -558,33 +522,16 @@ jobs:
           npm run ui:check -- .playwright-output/components
 
       - name: Run whole-site UI and populated AI checks across browsers
-        env:
-          NODE_ENV: production
-          E2E_DIRECT_SESSION: "1"
-          E2E_TRUST_LOCAL_DB_SESSION: "1"
-          E2E_ISOLATED_ACCOUNT: "1"
-          E2E_USER: vcontrolhub_e2e
-          E2E_PASS: VControlHub-E2E-2026!
-          E2E_DIRECT_USER: vcontrolhub_e2e
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/site-ui
+        env: *authenticated-e2e-env
         run: |
-          npx playwright test e2e/ui-site.spec.ts e2e/ui-workspace.spec.ts \
+          PLAYWRIGHT_OUTPUT_DIR=.playwright-output/site-ui npx playwright test e2e/ui-site.spec.ts e2e/ui-workspace.spec.ts \
             --project=chromium --project=firefox --project=webkit \
             --workers=2 --retries=1
 
       - name: Run exhaustive Chromium UI matrix
         if: github.event_name == 'schedule' || inputs.run_full_ui_matrix == true
-        env:
-          NODE_ENV: production
-          UI_FULL_MATRIX: "1"
-          E2E_DIRECT_SESSION: "1"
-          E2E_TRUST_LOCAL_DB_SESSION: "1"
-          E2E_ISOLATED_ACCOUNT: "1"
-          E2E_USER: vcontrolhub_e2e
-          E2E_PASS: VControlHub-E2E-2026!
-          E2E_DIRECT_USER: vcontrolhub_e2e
-          PLAYWRIGHT_OUTPUT_DIR: .playwright-output/full-site-ui
-        run: npx playwright test e2e/ui-site.spec.ts --project=chromium --workers=2 --retries=1
+        env: *authenticated-e2e-env
+        run: UI_FULL_MATRIX=1 PLAYWRIGHT_OUTPUT_DIR=.playwright-output/full-site-ui npx playwright test e2e/ui-site.spec.ts --project=chromium --workers=2 --retries=1
 
       - *dump-e2e-log
       - *keep-e2e-log
@@ -625,36 +572,9 @@ jobs:
       - *generate-prisma
       - *next-cache
 
-      - name: Apply database schema
-        run: npx prisma db push --accept-data-loss
-
-      - name: Build app + runtime
-        run: |
-          npm run build
-          npm run build:runtime
-
-      - name: Start production custom server
-        env:
-          NODE_ENV: production
-        run: |
-          set -euo pipefail
-          nohup node dist/server.js > /tmp/vch-dast-server.log 2>&1 &
-          echo $! > /tmp/vch-dast-server.pid
-          for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then
-              echo "server ready (pid=$(cat /tmp/vch-dast-server.pid))"
-              exit 0
-            fi
-            if ! kill -0 "$(cat /tmp/vch-dast-server.pid)" 2>/dev/null; then
-              echo "server process exited early"
-              cat /tmp/vch-dast-server.log || true
-              exit 1
-            fi
-            sleep 2
-          done
-          echo "server failed to become ready"
-          cat /tmp/vch-dast-server.log || true
-          exit 1
+      - *e2e-schema
+      - *e2e-build
+      - *start-e2e-server
 
       - name: Run DAST baseline probe
         env:
@@ -664,15 +584,13 @@ jobs:
           curl -fsS http://127.0.0.1:3000/login >/dev/null
           npm run dast:baseline
 
-      - name: Dump server log on failure
-        if: failure()
-        run: cat /tmp/vch-dast-server.log || true
+      - *dump-e2e-log
 
       - name: Keep the server log with the DAST output
         if: always()
         run: |
           mkdir -p .dast-output
-          cp /tmp/vch-dast-server.log .dast-output/server.log 2>/dev/null || true
+          cp /tmp/vch-e2e-server.log .dast-output/server.log 2>/dev/null || true
 
       - name: Upload DAST output
         if: always()

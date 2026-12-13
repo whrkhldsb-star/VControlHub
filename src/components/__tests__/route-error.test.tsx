@@ -143,20 +143,33 @@ describe("RouteError", () => {
 		expect(reset).toHaveBeenCalledOnce();
 	});
 
-	it("is what every route's error file exports, so the framework's retry reaches it", () => {
-		// A wrapper that names its props passes on only what it names: the two that existed dropped `retry`.
-		const root = "src/app";
+	const appFiles = (name: string) => {
 		const files: string[] = [];
 		const walk = (dir: string) => {
 			for (const entry of readdirSync(dir, { withFileTypes: true })) {
 				const file = path.join(dir, entry.name);
 				if (entry.isDirectory()) walk(file);
-				else if (entry.name === "error.tsx") files.push(file);
+				else if (entry.name === name) files.push(file);
 			}
 		};
-		walk(root);
-		expect(files.length).toBeGreaterThan(40);
+		walk("src/app");
+		return files;
+	};
+
+	it("is what every route's error file exports, so the framework's retry reaches it", () => {
+		// A wrapper that names its props passes on only what it names: the two that existed dropped `retry`.
+		const files = appFiles("error.tsx");
+		expect(files).toContain(path.join("src/app", "error.tsx"));
 		const wrappers = files.filter((file) => !readFileSync(file, "utf8").includes('export { RouteError as default } from "@/components/route-error";'));
 		expect(wrappers).toEqual([]);
+	});
+
+	it("catches every route's error inside the shell from the root boundary", () => {
+		// The root error file sits below the root layout, so an error anywhere keeps the shell around the error screen.
+		// A segment with a layout of its own keeps that layout only with an error file beside it.
+		const unguarded = appFiles("layout.tsx")
+			.map((layout) => path.dirname(layout))
+			.filter((dir) => !appFiles("error.tsx").includes(path.join(dir, "error.tsx")));
+		expect(unguarded).toEqual([]);
 	});
 });

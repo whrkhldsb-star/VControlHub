@@ -66,15 +66,6 @@ export async function listQuickServices(instanceKey: string = HUB_HOST_INSTANCE_
 	}));
 }
 
-export async function listQuickServiceHistory(limit = 20) {
-	return prisma.auditLog.findMany({
-		where: { action: { startsWith: "quick_service." } },
-		orderBy: { createdAt: "desc" },
-		take: Math.max(1, Math.min(limit, 50)),
-		select: { id: true, action: true, severity: true, detail: true, createdAt: true, actor: { select: { username: true, displayName: true } } },
-	});
-}
-
 export function serviceWhere(slug: string, instanceKey: string, target?: DockerTarget) {
 	return {
 		instanceKey_slug: { instanceKey, slug },

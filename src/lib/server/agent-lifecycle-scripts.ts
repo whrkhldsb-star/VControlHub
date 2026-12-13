@@ -2,19 +2,32 @@ import { randomUUID } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
 import { AGENT_SSH_CLEANUP_SCRIPT } from "./agent/host-scripts";
 
+/** Seconds a fallback lock may stay without a holder pid before it counts as abandoned. */
+export const LINUX_LOCK_UNOWNED_SECONDS = 10;
+/** Seconds the fallback lock is waited for at most: an unattended run never waits forever. */
+export const LINUX_LOCK_WAIT_SECONDS = 300;
+
 /**
  * The lock is outside the installation directory so replacing it cannot split the lock. flock(1) takes the
  * same flock(2) lock as earlier releases; a host without util-linux falls back to an atomic directory whose
- * holder pid lets a later run clear it after a crash. Neither needs a script interpreter on the host.
+ * holder pid lets a later run clear it after a crash. A holder writes its pid right after creating the
+ * directory, so one that stays without a pid was abandoned by a holder that crashed in between. Neither lock
+ * needs a script interpreter on the host.
  */
 export function withLinuxAgentInstallLock(script: string) {
   const run = `/bin/sh -c ${shellQuote(script)}`;
   return [
     "lock=/run/vcontrolhub-agent-lifecycle.lock",
     `if command -v flock >/dev/null 2>&1; then exec flock "$lock" ${run}; fi`,
+    `unowned=0 waited=0 unowned_limit=${LINUX_LOCK_UNOWNED_SECONDS} wait_limit=${LINUX_LOCK_WAIT_SECONDS}`,
     'until mkdir "$lock.d" 2>/dev/null; do',
     '  holder=$(cat "$lock.d/pid" 2>/dev/null) || holder=',
-    '  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock.d"; else sleep 1; fi',
+    '  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then unowned=0',
+    '  elif [ -n "$holder" ] || [ "$unowned" -ge "$unowned_limit" ]; then rm -rf "$lock.d"; unowned=0',
+    "  else unowned=$((unowned + 1)); fi",
+    "  waited=$((waited + 1))",
+    '  [ "$waited" -le "$wait_limit" ] || { echo "Another Agent installation or removal is in progress" >&2; exit 1; }',
+    "  sleep 1",
     "done",
     'echo $$ > "$lock.d/pid"',
     `trap 'rm -rf "$lock.d"' EXIT`,
@@ -55,6 +68,7 @@ export function guardedLinuxAgentRemoval(identity: string | null, cleanup: strin
       'installed=${installed%% *}',
       '[ "$installed" = "$expected" ] && [ ! "$stamp" -nt "$config" ] || exit 1',
     ] : [
+      // compat(remove by 2027-06-30): legacy script agent sunset
       'if [ -e "$stamp" ]; then installed=$(cat "$stamp") || exit 1; [ "$installed" = "$expected" ] || exit 1; fi',
       'if [ -e "$config" ] && [ ! "$stamp" -nt "$config" ]; then exit 1; fi',
     ]),
@@ -85,6 +99,7 @@ export function windowsAgentSelfRemoval(taskName: string, identity: string, unif
       "$hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($token))",
       `if ([BitConverter]::ToString($hash).Replace('-', '') -ne ${literal(identity)}) { return }`,
     ] : [
+      // compat(remove by 2027-06-30): legacy script agent sunset
       `if ($old -and (Get-Content -LiteralPath $stamp -Raw).Trim() -ne ${literal(identity)}) { return }`,
       "if ($new -and (!$old -or $new.LastWriteTimeUtc -ge $old.LastWriteTimeUtc)) { return }",
     ]),
@@ -94,7 +109,8 @@ export function windowsAgentSelfRemoval(taskName: string, identity: string, unif
     "    Unregister-ScheduledTask -TaskName $name -TaskPath '\\' -Confirm:$false",
     "  }",
     "}",
-    "foreach ($path in @($stamp, \"$dir\\agent.ps1\", $config, \"$native\\vch-agent.exe\", \"$native\\vch-agent-update.exe\")) {",
+    // vch-agent.exe.prev is the build the updater keeps to roll a failed upgrade back.
+    "foreach ($path in @($stamp, \"$dir\\agent.ps1\", $config, \"$native\\vch-agent.exe\", \"$native\\vch-agent.exe.prev\", \"$native\\vch-agent-update.exe\")) {",
     "  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }",
     "}",
     "if (Test-Path -LiteralPath ($config + '.state')) { Remove-Item -LiteralPath ($config + '.state') -Force -Recurse }",

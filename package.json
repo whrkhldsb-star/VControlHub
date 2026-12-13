@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "prebuild": "npm run route:catalog",
+    "prebuild": "npm run route:verify",
     "build": "node scripts/guard-live-next-build.mjs && node scripts/run-with-build-memory.mjs next/dist/bin/next build --webpack",
     "build:runtime": "esbuild src/server.ts src/worker.ts src/ssh-ws-proxy.ts prisma/seed.ts scripts/upload-recovery-backup.ts scripts/reset-password.ts scripts/reset-2fa.ts scripts/upload-recovery.ts prisma/migrate-encrypt-ssh-keys.ts --bundle --platform=node --target=node22 --format=cjs --outdir=dist --entry-names=[name] --packages=external --tsconfig=tsconfig.json && esbuild next.config.ts --format=esm --outfile=dist/next.config.mjs",
     "postinstall": "node scripts/patch-minimatch-legacy.mjs",
@@ -43,8 +43,7 @@
     "route:catalog": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/build-route-catalog.ts",
     "route:verify": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/verify-route-catalog.ts",
     "a11y:audit": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/accessibility-audit.ts",
-    "i18n:coverage": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/i18n-coverage.ts",
-    "i18n:coverage:diff": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/i18n-coverage.ts --diff",
+    "i18n:compile": "tsx scripts/compile-browser-locales.ts",
     "i18n:key-check": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/i18n-key-completeness.ts",
     "api-copy:audit": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/audit-api-copy.ts",
     "api-copy:audit:baseline": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/audit-api-copy.ts --write-baseline",

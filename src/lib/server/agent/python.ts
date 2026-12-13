@@ -2,6 +2,7 @@ import { AGENT_VERSION } from "../agent-version";
 import { MONITOR_SCRIPT } from "../monitor";
 import { LINUX_AGENT_CAPABILITIES } from "./constants";
 
+// compat(remove by 2027-06-30): legacy script agent sunset
 export function buildAgentPython(hubUrl: string, token: string, recoveryScript?: string) {
   const endpoint = new URL("/api/agent/v1/poll", hubUrl).toString();
   return `#!/usr/bin/env python3

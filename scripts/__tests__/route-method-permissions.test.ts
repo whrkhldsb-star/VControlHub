@@ -83,9 +83,159 @@ describe("per-method route permissions", () => {
     expect(analyzer.methodPermissions("src/app/api/c/route.ts")).toEqual({ GET: [] });
   });
 
-  it("survives re-export cycles and reports unreadable routes as unknown", () => {
+  it("rejects unresolved method exports even alongside a readable method", () => {
     const analyzer = new RouteMethodAnalyzer(root, vocabulary);
-    expect(analyzer.methodPermissions("src/app/api/e/route.ts")).toEqual({ POST: [] });
+    expect(() => analyzer.methodPermissions("src/app/api/e/route.ts")).toThrow(/cannot resolve exported HTTP method GET/);
     expect(analyzer.methodPermissions("src/app/api/missing/route.ts")).toBeUndefined();
+  });
+
+  it.each([
+    ['export { handle as DELETE } from "./missing";', /DELETE.*missing/],
+    ['export { PATCH } from "@/lib/handlers";', /PATCH.*handlers/],
+    ['export { missing as PUT };', /PUT/],
+    ['export * from "./unknown";', /cannot resolve export \*.*unknown/],
+  ])("fails explicitly on %s", (declaration, diagnostic) => {
+    source("src/app/api/export/route.ts", ["export const GET = () => null;", declaration]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(() => analyzer.methodPermissions("src/app/api/export/route.ts")).toThrow(diagnostic);
+  });
+
+  it("uses syntax for method names and ignores type-only exports, comments and strings", () => {
+    source("src/app/api/export/route.ts", [
+      'export * from "../b/route";',
+      'export type { PATCH } from "./types";',
+      '// export function DELETE() {}',
+      'const text = "export const HEAD = get";',
+      'const options = () => text;',
+      'export { options as OPTIONS };',
+    ]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(analyzer.methodPermissions("src/app/api/export/route.ts")).toEqual({
+      GET: ["server:read"], POST: ["server:delete"], OPTIONS: [],
+    });
+  });
+
+  it("only credits the permission argument of an explicit guard", () => {
+    source("src/app/api/check/route.ts", [
+      'import { withApiRoute as guarded } from "@/lib/auth/api-guard";',
+      'export const GET = req => guarded(req, { errorMessage: "server:read", optionalTokenPermissions: ["server:write"] }, () => null);',
+      'export const POST = () => logPermission("server:write");',
+      'export const DELETE = () => audit({ permission: "server:delete" });',
+      'export const PATCH = req => verifyBearerToken(req, "server:write");',
+      'export const PUT = req => enforceApiGuard({ request: req, permission: "storage:write" });',
+      'export const HEAD = () => requireApiPermission("server:read");',
+      'export const OPTIONS = () => guarded(req, { permission: "storage:delete" }, () => null);',
+    ]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(analyzer.methodPermissions("src/app/api/check/route.ts")).toEqual({
+      GET: [], POST: [], DELETE: [], PATCH: ["server:write"], PUT: ["storage:write"],
+      HEAD: ["server:read"], OPTIONS: ["storage:delete"],
+    });
+  });
+
+  it.each([
+    ["...secureOptions, permission: undefined", []],
+    ["...secureOptions, permission: getPermission()", []],
+    ["...secureOptions, ...unknownOptions", []],
+    ["...secureOptions, ...{ permission: undefined }", []],
+    ["...secureOptions, ...{ errorMessage: 'failed' }", ["server:read"]],
+    ["...secureOptions, ...(flag ? {} : { requireAuth: true })", ["server:read"]],
+    ["...secureOptions, ...(flag ? {} : { permission: 'server:write' })", ["server:read", "server:write"]],
+    ["...secureOptions, ...{ permission: 'server:write' }", ["server:write"]],
+    ["permission: 'server:read', permission: 'server:write'", ["server:write"]],
+    ["...unknownOptions, permission: 'server:write'", ["server:write"]],
+    ["...secureOptions, ['permission']: undefined", []],
+    ["...secureOptions, permission: cleared.permission", []],
+    ["...secureOptions, permission", ["server:write"]],
+    ["permissions: ['server:write'], ...secureOptions, permission: undefined", ["server:write"]],
+    ["...secureOptions, permissions: ['server:write']", ["server:read"]],
+  ])("uses the effective permission in { %s }", (options, expected) => {
+    source("src/app/api/options/route.ts", [
+      'import { withApiRoute } from "@/lib/auth/api-guard";',
+      'const secureOptions = { permission: "server:read" };',
+      'const cleared = { permission: "server:read", ...{ permission: undefined } };',
+      'const permission = "server:write";',
+      `export const GET = req => withApiRoute(req, { ${options} }, () => null);`,
+    ]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(analyzer.analyze("src/app/api/options/route.ts")).toEqual({
+      methodPermissions: { GET: expected },
+      methodPermissionGroups: { GET: expected.length ? [expected] : [] },
+    });
+  });
+
+  it("applies spread overrides to dot, literal and constant permission lookups", () => {
+    source("src/app/api/indexed/route.ts", [
+      'const key = "permission";',
+      'const opts = { permission: "server:read", ...(flag ? { permission: undefined } : {}) };',
+      'export const GET = () => requirePermission(opts[key]);',
+      'export const POST = () => requirePermission(opts["permission"]);',
+      'export const HEAD = () => requirePermission(opts.permission);',
+      'export const PUT = () => requirePermission(({ ...opts, [key]: "server:write" })[key]);',
+    ]);
+    expect(new RouteMethodAnalyzer(root, vocabulary).analyze("src/app/api/indexed/route.ts")).toEqual({
+      methodPermissions: { GET: [], POST: [], HEAD: [], PUT: ["server:write"] },
+      methodPermissionGroups: { GET: [], POST: [], HEAD: [], PUT: [["server:write"]] },
+    });
+  });
+
+  it("does not credit overwritten permissions through indirect constant keys or spread-bearing dynamic lookups", () => {
+    source("src/app/api/indirect-indexed/route.ts", [
+      'const KEYS = { auth: "permission" } as const;',
+      'const key = KEYS.auth;',
+      'const opts = { permission: "server:read", ...(flag ? { permission: undefined } : {}) } as const;',
+      'export const GET = () => requirePermission(opts[key]);',
+      'export const POST = (dynamicKey: keyof typeof opts) => requirePermission(opts[dynamicKey]);',
+      'export const PUT = () => requirePermission(({ ...opts, [key]: "server:write" })[key]);',
+    ]);
+    expect(new RouteMethodAnalyzer(root, vocabulary).analyze("src/app/api/indirect-indexed/route.ts")).toEqual({
+      methodPermissions: { GET: [], POST: [], PUT: ["server:write"] },
+      methodPermissionGroups: { GET: [], POST: [], PUT: [["server:write"]] },
+    });
+  });
+
+  it("preserves alternatives when the guard options use different permission slots", () => {
+    source("src/app/api/conditional/route.ts", [
+      'const options = flag ? { permission: "server:read" } : { permissions: ["server:write"] };',
+      'export const GET = req => withApiRoute(req, options, () => null);',
+    ]);
+    expect(new RouteMethodAnalyzer(root, vocabulary).analyze("src/app/api/conditional/route.ts")).toEqual({
+      methodPermissions: { GET: ["server:read", "server:write"] },
+      methodPermissionGroups: { GET: [["server:read", "server:write"]] },
+    });
+  });
+
+  it("resolves shadowed guard names in their lexical scope, including hoisted bindings", () => {
+    source("src/app/api/shadow/route.ts", [
+      'import { requirePermission as guard } from "@/lib/auth/session";',
+      'export function GET() { { guard("server:read"); function guard() {} } }',
+      'export function POST() { { const guard = () => null; guard("server:read"); } return guard("server:write"); }',
+      'export function PATCH() { { let guard; guard("server:read"); } }',
+      'export function DELETE() { { var guard = () => null; } return guard("server:delete"); }',
+      'export const HEAD = guard => guard("server:read");',
+      'export const PUT = ({ guard }) => guard("server:write");',
+      'export function OPTIONS() { { guard("server:read"); const guard = () => null; } }',
+    ]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(analyzer.methodPermissions("src/app/api/shadow/route.ts")).toEqual({
+      GET: [], POST: ["server:write"], PATCH: [], DELETE: [], HEAD: [], PUT: [], OPTIONS: [],
+    });
+  });
+
+  it("keeps conditional checks out of mandatory groups and preserves alternative permissions", () => {
+    source("src/app/api/groups/route.ts", [
+      'export function POST(req) {',
+      '  const options = { permissions: ["server:write", "server:read"] };',
+      '  return withApiRoute(req, options, ({ session }) => {',
+      '    if (!sessionHasPermission(session, "storage:write")) throw new Error();',
+      '    if (req.remove) return requirePermission("storage:delete");',
+      '  });',
+      '}',
+    ]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(analyzer.analyze("src/app/api/groups/route.ts")).toEqual({
+      methodPermissions: { POST: ["server:read", "server:write", "storage:delete", "storage:write"] },
+      methodPermissionGroups: { POST: [["server:write", "server:read"], ["storage:write"]] },
+    });
   });
 });

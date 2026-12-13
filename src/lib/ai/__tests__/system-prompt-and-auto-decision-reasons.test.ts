@@ -34,8 +34,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-/* ── S1-P1-4 ────────────────────────────────────────────────────────── */
-
 describe("S1-P1-4 the model is told what its mode permits and what time it is", () => {
   const at = { now: new Date("2026-12-08T06:05:09Z"), timeZone: "Asia/Shanghai" };
 
@@ -111,8 +109,6 @@ describe("S1-P1-4 the model is told what its mode permits and what time it is", 
     expect(apiEn["apiAiChat.automationRunAtPast"]).toMatch(/\{runAt\}.*\{now\}.*\{zone\}/);
   });
 });
-
-/* ── S1-P1-5 ────────────────────────────────────────────────────────── */
 
 describe("S1-P1-5 a card says why Auto did not run it, and a pinned policy ceiling is shown", () => {
   it("explains every reason the decision can give, in both languages", () => {

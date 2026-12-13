@@ -62,7 +62,7 @@ export async function checkDriveWorkflows(input: {
 
   // No public socket is opened. Only the validated upstream document is supplied by the fixture.
   const url = "https://1.1.1.1/fixture.txt";
-  // Personal API tokens are read-only on /api/downloads (A-05); state-changing requests require a session cookie.
+  // Personal API tokens are read-only on /api/downloads; state-changing requests require a session cookie.
   const bearerRefused = await createDownload(new Request(hub + "/api/downloads", { method: "POST", headers,
     body: JSON.stringify({ url, serverId, targetPath: "/" + folder, fileName: "from-url.txt" }) }));
   expect(bearerRefused.status).toBe(403);

@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api } from "@/lib/http/api-client";
 import { EmptyState, ListPanel, PageHeader, Toolbar } from "@/components/page-shell";
@@ -34,6 +36,7 @@ const STATUS_FILTERS = ["", "ACTIVE", "DISABLED", "PENDING_PASSWORD_RESET"] as c
 
 const EMPTY_CREATE_FORM: CreateUserFormState = { username: "", displayName: "", password: "", accountType: "customer", teamId: "", identityTemplateId: "identity:viewer" };
 
+const NO_USERS: UserInfo[] = [];
 /** Fixed page size for the users list (matches the API request below). */
 const USER_PAGE_SIZE = 50;
 /** The search box asks the server after a pause in typing, as the audit log does; Enter asks at once. */
@@ -78,9 +81,6 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
   const search = debouncedSearch.trim();
-  const [users, setUsers] = useState<UserInfo[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createForm, setCreateForm] = useState<CreateUserFormState>(EMPTY_CREATE_FORM);
   // What the form holds before anything is typed: the first customer filled in for the person, or the one a link
@@ -89,50 +89,36 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
   const [templates, setTemplates] = useState<IdentityTemplateOption[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const { run: runCreate, busyKey: creatingKey } = useAsyncAction();
+  const creating = creatingKey !== null;
   // The directory has shown an account: from then on the search box stays, also while a search reloads the list.
   const [seenAccounts, setSeenAccounts] = useState(false);
   // Why the customers and identity templates of the create form could not be read.
   const [optionsError, setOptionsError] = useState<string | null>(null);
-  const fetchGenRef = useRef(0);
   // The translator for effects that must not run again when the language changes.
   const tRef = useRef(t);
   useEffect(() => { tRef.current = t; }, [t]);
 
-  const fetchUsers = useCallback(async () => {
-    const gen = ++fetchGenRef.current;
-    setLoadFailed(false);
-    try {
+  // Only the newest page lands: an older one answering late (rapid paging) is dropped.
+  const userList = useApiResource<{ users: UserInfo[]; total: number }>({
+    key: JSON.stringify([page, search, statusFilter, customerFilter]),
+    fetcher: async (signal) => {
       const query = (search ? `&q=${encodeURIComponent(search)}` : "")
         + (statusFilter ? `&status=${encodeURIComponent(statusFilter)}` : "")
         + (customerFilter ? `&customer=${encodeURIComponent(customerFilter)}` : "");
-      const data = await api.get<{ users?: UserInfo[]; total?: number } | UserInfo[]>(`/api/users?page=${page}&pageSize=${USER_PAGE_SIZE}${query}`);
-      // Ignore out-of-order responses from rapid pagination.
-      if (gen !== fetchGenRef.current) return;
+      const data = await api.get<{ users?: UserInfo[]; total?: number } | UserInfo[]>(`/api/users?page=${page}&pageSize=${USER_PAGE_SIZE}${query}`, { signal });
       const list = Array.isArray(data) ? data : data.users ?? [];
-      setUsers(list);
-      setTotal(Array.isArray(data) ? data.length : data.total ?? list.length);
+      return { users: list, total: Array.isArray(data) ? data.length : data.total ?? list.length };
+    },
+    onSuccess: ({ users: list }) => {
       if (list.length > 0) setSeenAccounts(true);
-    } catch (err) {
-      if (gen !== fetchGenRef.current) return;
-      setUsers([]);
-      setLoadFailed(true);
-      addToast("error", getErrorMessage(err, t("usersPage.error.loadFailed")));
-    }
-    finally {
-      if (gen === fetchGenRef.current) setLoading(false);
-    }
-  }, [t, page, search, statusFilter, customerFilter, addToast]);
-
-  useEffect(() => {
-    setLoading(true);
-    void fetchUsers();
-    return () => {
-      // Invalidate in-flight list so unmount/page-change cannot apply stale state.
-      fetchGenRef.current += 1;
-    };
-  }, [fetchUsers]);
+    },
+    onError: (err) => addToast("error", getErrorMessage(err, t("usersPage.error.loadFailed"))),
+  });
+  const { loading, reload: fetchUsers } = userList;
+  const loadFailed = userList.error !== null;
+  const users = (!loadFailed && userList.data?.users) || NO_USERS;
+  const total = userList.data?.total ?? 0;
 
   // Options for the create form: live customers and identity templates.
   useEffect(() => {
@@ -201,8 +187,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
 
   const handleCreate = async () => {
     const submitted = createForm;
-    setCreating(true);
-    try {
+    await runCreate("create", async () => {
       const { accountType, teamId, identityTemplateId, ...identity } = createForm;
       await api.post("/api/users", {
         ...identity,
@@ -216,12 +201,8 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
         setCreateBaseline(fresh);
         setShowCreateForm(false);
       }
-      fetchUsers();
-    } catch (err) {
-      addToast("error", getErrorMessage(err, t("usersPage.error.createFailed")) );
-    } finally {
-      setCreating(false);
-    }
+      void fetchUsers();
+    }, { fallback: t("usersPage.error.createFailed"), onError: (message) => addToast("error", message) });
   };
 
   return (
@@ -299,7 +280,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                   if (event.key !== "Enter" || isImeComposition(event)) return;
                   event.preventDefault();
                   if (debouncedSearch !== searchQuery) setDebouncedSearch(searchQuery);
-                  else { setLoading(true); void fetchUsers(); }
+                  else void fetchUsers();
                 }}
                 className={cn(UI_INPUT, "pl-9")}
               />
@@ -314,7 +295,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
             </div>
           ) : loadFailed ? (
             <div className="p-4">
-              <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => { setLoading(true); void fetchUsers(); } }}>
+              <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchUsers() }}>
                 {t("usersPage.loadFailedHint")}
               </Notice>
             </div>

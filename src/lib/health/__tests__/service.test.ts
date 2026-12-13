@@ -40,7 +40,7 @@ const { prismaMock, collectServerMetricsMock, tcpProbeMock, createNotificationMo
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/server/monitor", () => ({ collectServerMetrics: collectServerMetricsMock }));
-// Stub the network probe so alert tests don't open real sockets (TR-050
+// Stub the network probe so alert tests don't open real sockets (probe
 // integration lives in service-collect.test.ts).
 vi.mock("@/lib/server/connectivity", () => ({ tcpProbe: tcpProbeMock }));
 vi.mock("@/lib/alert/delivery-intent", async (original) => ({
@@ -76,7 +76,7 @@ describe("evaluateAlerts", () => {
 	beforeEach(() => {
 		vi.useRealTimers();
 		vi.clearAllMocks();
-		// TR-050: default to "host is up" so the existing alert tests continue
+		// default to "host is up" so the existing alert tests continue
 		// to drive collectServerMetrics. The service-collect.test.ts file
 		// exercises the failure / warning paths explicitly.
 		tcpProbeMock.mockResolvedValue({ ok: true, latencyMs: 5 });

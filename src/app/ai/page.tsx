@@ -50,7 +50,7 @@ export default async function AiPage({
   // "Ask AI" deep links (server cards, alert pages…) prefill the composer via
   // ?q=. Bounded like any user-supplied string rendered back into the page.
   const draft = params.q?.slice(0, 2000) ?? "";
-  // ?server=<id> (aiServerHref) starts a conversation pinned to that server — when this account may reach it.
+  // ?server=<id> starts a conversation pinned to that server — when this account may reach it.
   const initialPinnedServerId = requestedServer && servers.some((server) => server.id === requestedServer) ? requestedServer : null;
 
   const capabilities: AiCapabilities = {

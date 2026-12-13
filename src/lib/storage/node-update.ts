@@ -68,6 +68,7 @@ async function resolveStorageNodeConfig(
   if (ssh && !nextServerId) {
     // Rows saved before a server was required stay listable and renamable, but they cannot be pointed
     // at another host, and no other node can become one, without the server that supplies the credentials.
+    // compat(remove by 2027-06-30): SFTP nodes saved before a server was required stay usable until they are bound to one.
     const legacyUnbound = !driverChanged && !current.serverId && Boolean(current.host);
     const hostUntouched = (nextHost ?? null) === (current.host ?? null);
     if (!legacyUnbound || !hostUntouched) {

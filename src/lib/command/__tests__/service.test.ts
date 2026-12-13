@@ -92,7 +92,7 @@ vi.mock("@/lib/ssh/known-hosts", () => ({
 }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: vi.fn(async () => ({ ok: true })) }));
 
-// TR-001 (T11): the command execution path now goes through the durable
+// The command execution path now goes through the durable
 // jobs table. In production the actual SSH dispatch is performed by
 // startCommandExecutionWorker() when the job worker claims the row. In
 // these unit tests we mock the new module to behave like the old

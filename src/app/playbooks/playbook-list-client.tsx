@@ -6,12 +6,13 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { EmptyState, ListPanel, PageHeader, SurfacePanel, Toolbar } from "@/components/page-shell";
 import { File as FileIcon, Plus } from "@/components/icons";
-import { statusLabelFor, dryRunStepCounts } from "./playbook-types";
 import type { SerializedPlaybook, RunSummary, ServerOption } from "./playbook-types";
 import dynamic from "next/dynamic";
 import { PanelLoading, retryPanel } from "@/components/lazy-panel";
 import { PlaybookCard } from "./playbook-card";
 import { PlaybookDeleteDialog } from "./playbook-delete-dialog";
+import { usePlaybookActions } from "./use-playbook-actions";
+import { usePlaybookRunPolling } from "./use-playbook-run-polling";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -46,8 +47,6 @@ export function visiblePlaybooks<T extends { id: string; name: string; descripti
   const linked = highlightId ? matching.find((pb) => pb.id === highlightId) : undefined;
   return linked ? [linked, ...matching.filter((pb) => pb !== linked)] : matching;
 }
-
-const RUN_POLL_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000, 180_000, 240_000, 300_000] as const;
 
 type Props = {
   /** Page header; rendered here so the create command sits in its actions. */
@@ -88,9 +87,6 @@ export function PlaybookListClient({
   const searchQuery = listQuery.q;
   const highlightId = listQuery.highlight;
   const setSearchQuery = useCallback((value: string) => patchListQuery({ q: value, highlight: "" }), [patchListQuery]);
-  // A refused deletion is said in its dialog; every other action answers with a toast, where the click was.
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const filteredPlaybooks = useMemo(
     () => visiblePlaybooks(playbooks, searchQuery, highlightId),
@@ -121,168 +117,13 @@ export function PlaybookListClient({
     }
   }, [addToast, t]);
 
-
-  const runPollTimersRef = useRef<Map<string, number>>(new Map());
-  const runPollGenRef = useRef<Map<string, number>>(new Map());
-  const mountedRef = useRef(true);
-
-  const clearRunPolling = useCallback((pollKey?: string) => {
-    const map = runPollTimersRef.current;
-    const gens = runPollGenRef.current;
-    if (pollKey) {
-      const timer = map.get(pollKey);
-      if (timer !== undefined) window.clearTimeout(timer);
-      map.delete(pollKey);
-      gens.set(pollKey, (gens.get(pollKey) ?? 0) + 1);
-      return;
-    }
-    for (const timer of map.values()) window.clearTimeout(timer);
-    map.clear();
-    gens.clear();
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      clearRunPolling();
-    };
-  }, [clearRunPolling]);
-
-  const isTerminalRunStatus = useCallback((status: string) => {
-    return status === "completed" || status === "failed" || status === "cancelled";
-  }, []);
-
-  const startRunPolling = useCallback(
-    (playbookId: string, runId: string, kind: "run" | "dry-run") => {
-      const pollKey = `${playbookId}:${runId}`;
-      clearRunPolling(pollKey);
-      const gen = (runPollGenRef.current.get(pollKey) ?? 0) + 1;
-      runPollGenRef.current.set(pollKey, gen);
-      let attempt = 0;
-
-      const isActive = () => mountedRef.current && runPollGenRef.current.get(pollKey) === gen;
-
-      const scheduleNext = () => {
-        if (!isActive()) return;
-        if (attempt >= RUN_POLL_DELAYS_MS.length) {
-          clearRunPolling(pollKey);
-          addToast("info", t("playbooksPage.toast.pollTimeout"));
-          return;
-        }
-        const delay = RUN_POLL_DELAYS_MS[attempt];
-        attempt += 1;
-        const timer = window.setTimeout(() => {
-          void refreshRuns(playbookId)
-            .then((runs) => {
-              if (!isActive()) return;
-              const target = runs.find((candidate) => candidate.id === runId);
-              if (target && isTerminalRunStatus(target.status)) {
-                clearRunPolling(pollKey);
-                if (kind === "dry-run") {
-                  if (target.status === "failed" || target.status === "cancelled") {
-                    addToast("error", t("playbooksPage.toast.run", { status: statusLabelFor(t, target.status) }));
-                  } else {
-                    const counts = dryRunStepCounts(target);
-                    addToast("success", t("playbooksPage.toast.dryRun", { ok: counts.ok, total: counts.total }));
-                  }
-                } else {
-                  addToast(
-                    target.status === "failed" ? "error" : "success",
-                    t("playbooksPage.toast.run", { status: statusLabelFor(t, target.status) }),
-                  );
-                }
-                return;
-              }
-              scheduleNext();
-            })
-            .catch(() => {
-              if (!isActive()) return;
-              scheduleNext();
-            });
-        }, delay);
-        runPollTimersRef.current.set(pollKey, timer);
-      };
-
-      scheduleNext();
-    },
-    [addToast, clearRunPolling, isTerminalRunStatus, refreshRuns, t],
-  );
-
-  const handleTrigger = useCallback(
-    async (id: string, kind: "run" | "dry-run") => {
-      const actionKey = `${kind}:${id}`;
-      setBusyAction(actionKey);
-      try {
-        const result = await api.post<{ run: RunSummary }>(`/api/playbooks/${id}/${kind}`);
-        const run = result.run;
-        setRunsByPlaybook((prev) => ({
-          ...prev,
-          [id]: [run, ...(prev[id] ?? [])].slice(0, 5),
-        }));
-        if (run.status === "queued" || run.status === "running") {
-          // Durable worker finishes asynchronously; poll this specific run until terminal or max window.
-          startRunPolling(id, run.id, kind);
-        }
-        if (kind === "dry-run") {
-          if (run.status === "queued" || run.status === "running") {
-            addToast("success", t("playbooksPage.toast.dryRunQueued"));
-          } else if (run.status === "failed" || run.status === "cancelled") {
-            // Do not celebrate a failed/cancelled dry-run as success (false-success UX).
-            addToast(
-              "error",
-              t("playbooksPage.toast.run", { status: statusLabelFor(t, run.status) }),
-            );
-          } else {
-            const counts = dryRunStepCounts(run);
-            addToast(
-              "success",
-              t("playbooksPage.toast.dryRun", { ok: counts.ok, total: counts.total }),
-            );
-          }
-        } else if (run.status === "queued" || run.status === "running") {
-          addToast(
-            "success",
-            t("playbooksPage.toast.runQueued", { status: statusLabelFor(t, run.status) }),
-          );
-        } else {
-          addToast(
-            run.status === "failed" ? "error" : "success",
-            t("playbooksPage.toast.run", { status: statusLabelFor(t, run.status) }),
-          );
-        }
-      } catch (err) {
-        addToast("error", getErrorMessage(err, t(kind === "dry-run" ? "playbooksPage.error.dryRun" : "playbooksPage.error.run")));
-      } finally {
-        setBusyAction((prev) => (prev === actionKey ? null : prev));
-      }
-    },
-    [addToast, startRunPolling, t],
-  );
+  const { startRunPolling, clearRunPolling } = usePlaybookRunPolling(refreshRuns);
+  const { busyAction, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete } =
+    usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRunPolling, refreshRuns, refresh, setPendingDelete });
 
   const requestCancelRun = useCallback((playbook: SerializedPlaybook, run: RunSummary) => {
     setPendingCancel({ playbook, run });
   }, []);
-
-  const handleCancelRun = useCallback(
-    async (playbook: SerializedPlaybook, run: RunSummary) => {
-      const actionKey = `cancel-run:${run.id}`;
-      setBusyAction(actionKey);
-      try {
-        await api.post(`/api/playbooks/${playbook.id}/runs/${run.id}/cancel`);
-        // The poll for this run would otherwise announce "cancelled" as its own result a moment later.
-        clearRunPolling(`${playbook.id}:${run.id}`);
-        addToast("success", t("playbooksPage.toast.runStopped", { name: playbook.name }));
-      } catch (err) {
-        addToast("error", getErrorMessage(err, t("playbooksPage.error.stopRun")));
-      } finally {
-        setBusyAction((prev) => (prev === actionKey ? null : prev));
-        // Either way the history is read again: a refusal usually means the run had just finished.
-        void refreshRuns(playbook.id).catch(() => undefined);
-      }
-    },
-    [addToast, clearRunPolling, refreshRuns, t],
-  );
 
   const handleEdit = useCallback((target: SerializedPlaybook) => {
     origin.current = `edit-playbook-${target.id}`;
@@ -297,59 +138,6 @@ export function PlaybookListClient({
       origin.current = null;
     }
   }, [showCreate]);
-
-  const handleClaim = useCallback(
-    async (playbook: SerializedPlaybook) => {
-      const actionKey = `claim:${playbook.id}`;
-      setBusyAction(actionKey);
-      try {
-        await api.patch(`/api/playbooks/${playbook.id}`, { id: playbook.id, claimOwnership: true });
-        addToast("success", t("playbooksPage.toast.claimed"));
-        void refresh();
-      } catch (err) {
-        addToast("error", getErrorMessage(err, t("playbooksPage.error.claim")));
-      } finally {
-        setBusyAction((prev) => (prev === actionKey ? null : prev));
-      }
-    },
-    [addToast, refresh, t],
-  );
-
-  const handleToggle = useCallback(
-    async (playbook: SerializedPlaybook) => {
-      const actionKey = `toggle:${playbook.id}`;
-      setBusyAction(actionKey);
-      try {
-        await api.patch(`/api/playbooks/${playbook.id}`, { id: playbook.id, enabled: !playbook.enabled });
-        addToast("success", t(playbook.enabled ? "playbooksPage.toast.disabled" : "playbooksPage.toast.enabled", { name: playbook.name }));
-        void refresh();
-      } catch (err) {
-        addToast("error", getErrorMessage(err, t(playbook.enabled ? "playbooksPage.error.disable" : "playbooksPage.error.enable", { name: playbook.name })));
-      } finally {
-        setBusyAction((prev) => (prev === actionKey ? null : prev));
-      }
-    },
-    [refresh, t, addToast],
-  );
-
-  const handleDelete = useCallback(
-    async (playbook: SerializedPlaybook) => {
-      setDeleteError(null);
-      const actionKey = `delete:${playbook.id}`;
-      setBusyAction(actionKey);
-      try {
-        await api.delete(`/api/playbooks/${playbook.id}`);
-        setPendingDelete(null);
-        addToast("success", t("playbooksPage.toast.deleted"));
-        void refresh();
-      } catch (err) {
-        setDeleteError(getErrorMessage(err, t("playbooksPage.error.delete")));
-      } finally {
-        setBusyAction((prev) => (prev === actionKey ? null : prev));
-      }
-    },
-    [refresh, t, addToast],
-  );
 
   return (
     <div className="space-y-6">

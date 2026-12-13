@@ -176,7 +176,7 @@ describe("DashboardPreferenceClient", () => {
     }));
   });
 
-  // TR-020 M02: admin 在系统设置关闭拖拽重排时, 整个 toolbar 都不渲染
+  // admin 在系统设置关闭拖拽重排时, 整个 toolbar 都不渲染
   it("hides the customize toolbar entirely when dragReorderEnabled=false", async () => {
     getMock.mockResolvedValue({
       defaultPage: "/",

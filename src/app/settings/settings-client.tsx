@@ -48,11 +48,9 @@ import {
 } from "./settings-section";
 import { TOC_SUBTITLE_KEYS } from "./settings-toc";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { isScopeSwitchReleasing, registerActiveWork } from "@/lib/forms/active-work-guard";
-import { NAVIGATION_REQUEST_EVENT, type NavigationRequestDetail } from "@/lib/forms/navigation-request";
 import { ActionButton } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { IconChevronRight, IconShield } from "@/components/nav-icons";
 import { ChannelTestPanel, TurnstileProbe, turnstileProbeRequired } from "./settings-section-extras";
 
@@ -101,57 +99,20 @@ export function SettingsClient({
   // SPA lifetime after the first paint; without a local baseline update, a
   // successful save still looks dirty and re-triggers high-risk confirm.
   const [baselineSettings, setBaselineSettings] = useState(initialSettings);
-  const [pendingNavigationHref, setPendingNavigationHref] = useState<string | null>(null);
   const pendingChanges = useMemo(
     () => getPendingChanges(SETTINGS_SCHEMA, settings, baselineSettings),
     [settings, baselineSettings],
   );
-  const hasPendingChanges = pendingChanges.length > 0;
-  // Unsaved sections are work a customer switch would throw away: the switcher counts them before it asks.
-  useEffect(() => {
-    if (!hasPendingChanges) return;
-    return registerActiveWork("dirtyForm", 1);
-  }, [hasPendingChanges]);
-  // Warn when leaving with unsaved section edits (browser tab close / hard nav).
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      // A confirmed customer switch already asked about these edits.
-      if (pendingChanges.length === 0 || isScopeSwitchReleasing()) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [pendingChanges]);
-
-  useEffect(() => {
-    if (pendingChanges.length === 0) return;
-    const interceptInternalNavigation = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const target = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-      if (!target || target.target === "_blank" || target.hasAttribute("download")) return;
-      // Cross-customer notification links own their own scope-switch confirmation dialog.
-      if (target.hasAttribute("data-scope-switch-link")) return;
-      const destination = new URL(target.href, window.location.href);
-      if (destination.origin !== window.location.origin) return;
-      const current = new URL(window.location.href);
-      if (destination.pathname === current.pathname && destination.search === current.search) return;
-      event.preventDefault();
-      setPendingNavigationHref(`${destination.pathname}${destination.search}${destination.hash}`);
-    };
-    document.addEventListener("click", interceptInternalNavigation, true);
-    return () => document.removeEventListener("click", interceptInternalNavigation, true);
-  }, [pendingChanges]);
-
-  useEffect(() => {
-    if (pendingChanges.length === 0) return;
-    const interceptRequest = (event: Event) => {
-      event.preventDefault();
-      setPendingNavigationHref((event as CustomEvent<NavigationRequestDetail>).detail.href);
-    };
-    window.addEventListener(NAVIGATION_REQUEST_EVENT, interceptRequest);
-    return () => window.removeEventListener(NAVIGATION_REQUEST_EVENT, interceptRequest);
-  }, [pendingChanges]);
+  // Unsaved sections: a link, Back, a reload or a customer switch asks before they are thrown away.
+  const { discardDialog } = useUnsavedChangesGuard({
+    dirty: pendingChanges.length > 0,
+    copy: {
+      title: t("settingsClient.unsavedLeaveTitle"),
+      description: t("settingsClient.unsavedLeaveDescription", { count: pendingChanges.length }),
+      stay: t("settingsClient.stayOnPage"),
+      discard: t("settingsClient.discardAndLeave"),
+    },
+  });
 
   const { addToast } = useToast();
   // Which section is being saved: its button says so, and the others wait.
@@ -552,20 +513,7 @@ export function SettingsClient({
           }}
         />
       )}
-      <ConfirmDialog
-        open={pendingNavigationHref !== null}
-        title={t("settingsClient.unsavedLeaveTitle")}
-        description={t("settingsClient.unsavedLeaveDescription", { count: pendingChanges.length })}
-        cancelLabel={t("settingsClient.stayOnPage")}
-        confirmLabel={t("settingsClient.discardAndLeave")}
-        onCancel={() => setPendingNavigationHref(null)}
-        onConfirm={() => {
-          const href = pendingNavigationHref;
-          setPendingNavigationHref(null);
-          if (href) router.push(href);
-        }}
-        closeOnBackdrop={false}
-      />
+      {discardDialog}
     </div>
   );
 }

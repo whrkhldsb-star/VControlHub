@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createShareDownloadTicket,
   extendShareViewPass,
+  readShareDownloadTicket,
   readShareViewPass,
   SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS,
-  verifyShareDownloadTicket,
 } from "@/lib/share-link/download-ticket";
+
+const verifyShareDownloadTicket = (ticket: string, tokenHash: string) => readShareDownloadTicket(ticket, tokenHash)?.shareId ?? null;
 
 describe("share download ticket", () => {
   it("is bound to the share token hash", () => {

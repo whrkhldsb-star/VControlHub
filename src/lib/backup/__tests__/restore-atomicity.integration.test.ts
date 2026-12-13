@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { chownSync, statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chownSync, copyFileSync, statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -286,10 +286,15 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       psql(adminUrl(older), `ALTER TABLE "settings" DROP COLUMN "updatedBy"; DELETE FROM "_prisma_migrations" WHERE migration_name = '20261020090000_setting_updated_by'`);
       const dumpFile = join(work, "older.sql.gz");
       writeFileSync(dumpFile, gzipSync(dumpOf(adminUrl(older))));
-      // An installation: this checkout's migrations and Prisma CLI.
       const appDir = join(work, "app-upgrade");
-      mkdirSync(appDir);
-      for (const entry of ["prisma", "node_modules", "prisma.config.ts", "package.json"]) symlinkSync(resolve(REPO_ROOT, entry), join(appDir, entry));
+      mkdirSync(join(appDir, "scripts"), { recursive: true });
+      for (const entry of ["prisma", "node_modules", "prisma.config.ts", "package.json", "tsconfig.json", "src", "deploy", "scripts/lib"]) {
+        symlinkSync(resolve(REPO_ROOT, entry), join(appDir, entry));
+      }
+      // Both CLIs compare import.meta.url with argv[1], so symlinking their entry points would skip main().
+      for (const entry of ["scripts/release-migrate.mjs", "scripts/backfill-job-detail-links.mjs"]) {
+        copyFileSync(resolve(REPO_ROOT, entry), join(appDir, entry));
+      }
       writeFileSync(join(work, ".env.upgrade"), `DATABASE_URL=${adminUrl(target)}\n`);
 
       const result = spawnSync(process.execPath, [RESTORE_SCRIPT, "database", dumpFile], { encoding: "utf8", env: restoreEnv(appDir, join(work, ".env.upgrade")) });

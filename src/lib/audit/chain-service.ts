@@ -1,36 +1,6 @@
 import type { CommandHaltReason, CommandOrigin } from "@prisma/client";
-import type { ApprovalPolicyMode, MaxAiAutomationMode } from "@/lib/settings/command-policy";
+import type { PolicyEvidenceV1 } from "@/lib/settings/command-policy";
 import { isRecord } from "@/lib/type-guards";
-
-export type PolicyEvidenceRuleV1 = {
-  id: string;
-  version: number;
-  scope: "customer" | "tag" | "customer_tag";
-  scopeKey: string;
-  teamId: string | null;
-  serverTag: string | null;
-};
-
-export type PolicyEvidenceSnapshotFields = {
-  command: ApprovalPolicyMode;
-  ai: ApprovalPolicyMode;
-  deploy: ApprovalPolicyMode;
-  ceiling: MaxAiAutomationMode;
-  allowCritical: boolean;
-};
-
-export type PolicyEvidenceV1 = {
-  v: 1;
-  degraded: boolean;
-  overridden: boolean;
-  origin: CommandOrigin;
-  effectivePolicy: ApprovalPolicyMode;
-  platform: PolicyEvidenceSnapshotFields;
-  effective: PolicyEvidenceSnapshotFields;
-  rules: PolicyEvidenceRuleV1[];
-  /** Stored only when target count <= 20 to bound JSON column size. */
-  perTarget?: Array<{ serverId: string; ruleIds: string[] }>;
-};
 
 export type AuditChainConfigChangeSummary = {
   v: 1;

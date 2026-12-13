@@ -133,7 +133,7 @@ describe("File rename route", () => {
       select: { id: true, relativePath: true },
       take: 10_001,
     });
-    // Descendants are rewritten by one UPDATE over the live subtree (A4-28), not a row at a time.
+    // Descendants are rewritten by one UPDATE over the live subtree, not a row at a time.
     expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1);
     expect(prismaMock.fileEntry.update).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "entry-1", relativePath: "docs", isDeleted: false }),

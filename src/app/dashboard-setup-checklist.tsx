@@ -13,6 +13,7 @@ import { Check } from "@/components/icons";
 /** Where "hide the setup checklist" is remembered, per browser. */
 export const SETUP_CHECKLIST_DISMISS_KEY = "vch.dashboard.setupChecklist.dismissed";
 /** The key before it was scoped to the dashboard; a hidden checklist stays hidden across the rename. */
+// compat(remove by 2027-06-30): one-time read of pre-preference localStorage dismiss key
 const LEGACY_DISMISS_KEY = "vch.setupChecklist.dismissed";
 
 function readDismissed(storage: Storage): boolean {

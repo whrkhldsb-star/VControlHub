@@ -85,7 +85,7 @@ describe("storage schema", () => {
   });
 });
 
-// === TR-037 R6: API route boundary migration tests ===
+// API route boundary migration tests
 //
 // These tests pin the behaviour of the new shared schemas that the 8
 // storage routes now import. Each test corresponds to a route's previous

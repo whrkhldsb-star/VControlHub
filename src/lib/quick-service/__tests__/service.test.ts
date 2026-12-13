@@ -104,7 +104,7 @@ const oldId = "a".repeat(64);
 const newId = "b".repeat(64);
 const hubIdentity = { instanceKey: "hub-host", serverId: null };
 
-import { checkPort, listQuickServices, installService, listQuickServiceHistory, resetQuickServiceProcessStateForTests, startService, stopService, syncServiceStatus, uninstallService, updateService } from "../service";
+import { checkPort, listQuickServices, installService, resetQuickServiceProcessStateForTests, startService, stopService, syncServiceStatus, uninstallService, updateService } from "../service";
 import { containerHealthGate, getDockerEnvironmentStatus } from "../docker-cli";
 import { ForbiddenError } from "@/lib/errors";
 import { hubHostDockerSocketMount } from "@/lib/runtime/platform-paths";
@@ -152,7 +152,7 @@ function routeExecFile(overrides: Record<string, (cb: (error: Error | null, resu
 				return {};
 			}
 			if (file === "docker" && args[0] !== "run") {
-				// Every other docker verb goes through execFile now (A6-01): answer from the same fixture the
+				// Every other docker verb goes through execFile now: answer from the same fixture the
 				// sync mock serves, with the real options so timeouts stay assertable.
 				try {
 					cb(null, { stdout: String(execFileSyncMock(file, args, { ...(opts && typeof opts === "object" ? opts : {}), encoding: "utf8" }) ?? ""), stderr: "" });
@@ -552,7 +552,7 @@ describe("quick service docker lifecycle", () => {
 	});
 
 	it("clears stale lifecycle errors after a successful start or stop", async () => {
-		// TR-011: startService/stopService now call captureQuickServiceSnapshot
+		// startService/stopService now call captureQuickServiceSnapshot
 		// (extra findUnique) before the existing lifecycle mutation, so the
 		// fixture has to be available for every read inside the operation.
 		prismaMock.quickService.findUnique.mockResolvedValue({ ...hubIdentity, id: "svc-6", slug: "demo", status: "stopped", port: 18080, containerId: "abcdef123456", image: "example/demo:latest" });
@@ -573,17 +573,6 @@ describe("quick service docker lifecycle", () => {
 		expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: "quick_service.start.succeeded" }));
 		expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: "quick_service.stop.started" }));
 		expect(writeAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({ action: "quick_service.stop.succeeded" }));
-	});
-
-	it("writes bounded Quick Service lifecycle history and clamps reads", async () => {
-		prismaMock.auditLog.findMany.mockResolvedValueOnce([]);
-
-		await listQuickServiceHistory(500);
-
-		expect(prismaMock.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
-			where: { action: { startsWith: "quick_service." } },
-			take: 50,
-		}));
 	});
 
 	it("audits uninstall failures before surfacing docker errors", async () => {
@@ -615,7 +604,7 @@ describe("quick service docker lifecycle", () => {
 		});
 		prismaMock.quickService.update.mockResolvedValueOnce({ ...hubIdentity, id: "svc-lock", slug: "demo", port: 12345 });
 		prismaMock.quickService.update.mockResolvedValue({});
-		// TR-011: install now calls captureQuickServiceSnapshot (extra
+		// install now calls captureQuickServiceSnapshot (extra
 		// findUnique) before the upsert, so the pre-install lock guard
 		// still has to acquire the snapshot for a real existing row.
 		prismaMock.quickService.findUnique.mockResolvedValueOnce({ ...hubIdentity, id: "svc-lock", slug: "demo", status: "installing", port: 12345, containerId: null, image: "example/demo:latest" });
@@ -717,7 +706,7 @@ describe("quick service docker lifecycle", () => {
 	});
 
 	it("rejects lifecycle operations while a service is still installing", async () => {
-		// TR-011: uninstallService now calls captureQuickServiceSnapshot
+		// uninstallService now calls captureQuickServiceSnapshot
 		// (extra findUnique) before the assertServiceNotBusy guard, so the
 		// installing-state row must be readable from the fixture.
 		prismaMock.quickService.findUnique.mockResolvedValue({ ...hubIdentity, id: "svc-installing", slug: "demo", status: "installing", port: 12345, containerId: null, image: "example/demo:latest" });
@@ -845,10 +834,10 @@ describe("quick service docker lifecycle", () => {
 		}));
 	});
 
-	// -- TR-011: lifecycle audit diff records -------------------------------
+	// Lifecycle audit diff records
 
 	it("records a before/after diff on successful install so operators can see the new state", async () => {
-		// TR-011: pre-existing failed install row → re-installing it should
+		// Pre-existing failed install row → re-installing it should
 		// snapshot the previous "error" row and the audit "started" entry
 		// must carry that as the diff.before.
 		prismaMock.quickService.findUnique.mockResolvedValueOnce({ ...hubIdentity, id: "svc-diff", slug: "demo", status: "error", port: 12345, containerId: null, image: "example/demo:latest", error: "image pull denied" });
@@ -945,7 +934,7 @@ describe("quick service docker lifecycle", () => {
 	});
 
 	it("records a failed-install audit when the prisma upsert itself throws", async () => {
-		// TR-011: install's pre-container mutation (prisma.upsert) used to
+		// install's pre-container mutation (prisma.upsert) used to
 		// leave a dangling "started" audit with no "failed" sibling. The
 		// refactor wraps the upsert in try/catch and records the diff so
 		// operators can see the attempted state transition.

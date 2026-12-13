@@ -172,7 +172,7 @@ describe("R20 hosted service", () => {
     it("auto-executes a canaried multi-target run in FULL_AUTO and forwards its rollout", async () => {
       const { executeAutoHostedCommandAction } = await import("../hosted-service");
       const action = await propose("execute_command", { serverIds: ["srv_a", "srv_b"], command: "uptime", reason: "r" });
-      // The creation transaction re-reads the frozen targets FOR SHARE (P1-2): answer that read with the inventory.
+      // The creation transaction re-reads the frozen targets FOR SHARE: answer that read with the inventory.
       prismaMock.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => sql.join("?").includes("FROM servers")
         ? [inventory.srv_a, inventory.srv_b]
         : [{ hostingEnabled: true, automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 600_000), pinnedServerIds: [] }]);

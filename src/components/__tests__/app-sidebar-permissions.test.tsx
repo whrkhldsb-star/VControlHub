@@ -64,7 +64,7 @@ function renderWithGate(
 }
 
 // Sidebar permission map used across the tests below. Mirrors the shape that
-// `loadSidebarDeclaredPermissions()` produces from `docs/route-catalog.json` so
+// `loadSidebarDeclaredPermissions()` produces from `src/generated/route-catalog.json` so
 // the AppSidebar filter can be tested in isolation from the catalog.
 const SAMPLE_DECLARED = {
 	"/dashboard": [],

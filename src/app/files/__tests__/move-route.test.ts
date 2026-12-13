@@ -295,7 +295,7 @@ describe("PATCH /api/files/[id] move", () => {
       select: { id: true, relativePath: true },
       take: 10_001,
     });
-    // One UPDATE rewrites every descendant (live and recycled) instead of a round trip per row (A4-09).
+    // One UPDATE rewrites every descendant (live and recycled) instead of a round trip per row.
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     expect(fileEntryMock.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: "child-live" } }));
     expect(fileEntryMock.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: "child-trash" } }));

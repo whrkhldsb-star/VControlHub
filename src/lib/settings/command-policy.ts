@@ -1,3 +1,5 @@
+import type { CommandOrigin } from "@prisma/client";
+
 /** Shared by the settings form, stored defaults and the command policy engine. */
 export type ApprovalPolicyMode = "always" | "high_risk" | "never";
 export type ScopedApprovalPolicyMode = "inherit" | ApprovalPolicyMode;
@@ -48,3 +50,40 @@ export function isApprovalPolicySettingKey(key: string): key is ApprovalPolicySe
 }
 
 export const MASK_OUTPUT_AT_REST_SETTING_KEY = "command.maskOutputAtRest";
+
+/** Where an approval policy override applies. */
+export type PolicyOverrideScope = "customer" | "tag" | "customer_tag";
+
+/**
+ * The approval-policy evidence a command request stores (`CommandRequest.policyEvidence`): written by the
+ * command domain, rendered by the audit evidence chain.
+ */
+export type PolicyEvidenceRuleV1 = {
+  id: string;
+  version: number;
+  scope: PolicyOverrideScope;
+  scopeKey: string;
+  teamId: string | null;
+  serverTag: string | null;
+};
+
+export type PolicyEvidenceSnapshotFields = {
+  command: ApprovalPolicyMode;
+  ai: ApprovalPolicyMode;
+  deploy: ApprovalPolicyMode;
+  ceiling: MaxAiAutomationMode;
+  allowCritical: boolean;
+};
+
+export type PolicyEvidenceV1 = {
+  v: 1;
+  degraded: boolean;
+  overridden: boolean;
+  origin: CommandOrigin;
+  effectivePolicy: ApprovalPolicyMode;
+  platform: PolicyEvidenceSnapshotFields;
+  effective: PolicyEvidenceSnapshotFields;
+  rules: PolicyEvidenceRuleV1[];
+  /** Stored only when target count <= 20 to bound JSON column size. */
+  perTarget?: Array<{ serverId: string; ruleIds: string[] }>;
+};

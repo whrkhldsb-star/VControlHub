@@ -149,6 +149,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	// A legacy reply after a withheld source cannot prove it does not quote it: withhold it. When this page
 	// does not start at the beginning of the conversation, the sources before it decide where that begins.
 	const pageIsPartial = Boolean(before) || conv.messages.length === MESSAGE_TAKE;
+	// compat(remove by 2027-06-30): replies saved before their sources were recorded are judged by what they could have quoted.
 	const hasLegacyReply = chronological.some((message) => message.role === "assistant" && !envelopes.get(message.id));
 	let priorActions: Binding[] = [];
 	let priorToolErrors: Array<{ id: string; content: string }> = [];

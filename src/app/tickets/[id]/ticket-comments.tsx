@@ -5,8 +5,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
 import { registerActiveWork } from "@/lib/forms/active-work-guard";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import type { Ticket, TicketComment } from "./ticket-detail-client";
@@ -22,42 +22,39 @@ export function TicketComments({
   ticket,
   setTicket,
   saving,
-  setSaving,
+  runSave,
   loadTimeline,
   reportFailure,
 }: {
   ticket: Ticket;
   setTicket: Dispatch<SetStateAction<Ticket>>;
+  /** The ticket page saves one change at a time: a comment waits for the others and they for it. */
   saving: boolean;
-  setSaving: (saving: boolean) => void;
+  runSave: ReturnType<typeof useAsyncAction>["run"];
   loadTimeline: () => Promise<void>;
   reportFailure: (message: string) => void;
 }) {
   const { t, locale } = useI18n();
   const [comment, setComment] = useState("");
   const [commentError, setCommentError] = useState<string | null>(null);
-  const [commentsLoading, setCommentsLoading] = useState(false);
+  const earlier = useAsyncAction();
+  const commentsLoading = earlier.busyKey !== null;
 
   useEffect(() => {
     if (!comment.trim()) return;
     return registerActiveWork("dirtyForm", 1);
   }, [comment]);
 
-  const loadEarlierComments = async (cursor: string) => {
-    setCommentsLoading(true);
-    try {
-      const data = await api.get<{ ticket: Ticket }>(`/api/tickets/${ticket.id}?cursor=${encodeURIComponent(cursor)}`);
-      setTicket(prev => prev.nextCursor !== cursor ? prev : { ...prev, comments: [...data.ticket.comments, ...prev.comments], nextCursor: data.ticket.nextCursor });
-    } catch (e) { reportFailure(getErrorMessage(e, t("common.requestFailed"))); }
-    finally { setCommentsLoading(false); }
-  };
+  const loadEarlierComments = (cursor: string) => earlier.run("earlier", async () => {
+    const data = await api.get<{ ticket: Ticket }>(`/api/tickets/${ticket.id}?cursor=${encodeURIComponent(cursor)}`);
+    setTicket(prev => prev.nextCursor !== cursor ? prev : { ...prev, comments: [...data.ticket.comments, ...prev.comments], nextCursor: data.ticket.nextCursor });
+  }, { fallback: t("common.requestFailed"), onError: reportFailure });
 
   const addComment = async () => {
     const submitted = comment.trim();
     if (!submitted) return;
-    setSaving(true);
     setCommentError(null);
-    try {
+    await runSave("comment", async () => {
       const data = await api.post<{ comment: TicketComment }>(`/api/tickets/${ticket.id}`, { body: submitted });
       setTicket((prev) => ({
         ...prev,
@@ -68,8 +65,7 @@ export function TicketComments({
       // draft typed meanwhile is the user's, not part of this comment.
       setComment((current) => (current.trim() === submitted ? "" : current));
       await loadTimeline();
-    } catch (e: unknown) { setCommentError(getErrorMessage(e, t("ticketsDetail.error.replyFailed"))); }
-    finally { setSaving(false); }
+    }, { fallback: t("ticketsDetail.error.replyFailed"), onError: setCommentError });
   };
 
   return (

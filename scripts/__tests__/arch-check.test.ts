@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { buildDomainGraph, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "../arch/graph";
-import { AUDIT_TEST_NAME, TOOL_COMMENT_PATHS, isProductionSource, isTestFile, measure, type ScannedFile } from "../arch/measure";
-import { compareToBaseline, toBaseline, type Metric } from "../arch/ratchet";
-import { auditCommentLines, countLines, extractComments, scanSourceFile, toolAuditComments } from "../arch/scan";
+import { AUDIT_TEST_NAME, TOOL_COMMENT_PATHS, isProductionSource, isTestFile, measure, scanFiles, type ScannedFile } from "../arch/measure";
+import { compareToBaseline, toBaseline } from "../arch/ratchet";
+import { auditCommentLines, countLines, extractComments, scanSourceFile, scanToolComments } from "../arch/scan";
 import ts from "typescript";
 
 const scan = (source: string, path = "src/lib/example.ts") => scanSourceFile(path, source);
@@ -80,8 +80,8 @@ describe("arch scan: imports and comments", () => {
       "  id String @id // plain note",
       "}",
     ].join("\n");
-    expect(toolAuditComments("prisma/schema.prisma", schema)).toEqual(["TR-012: keep the legacy column", "R19: approval cards"]);
-    expect(toolAuditComments("deploy.sh", 'echo "# TR-014" # A4-24: rotate\n')).toEqual(["A4-24: rotate"]);
+    expect(scanToolComments("prisma/schema.prisma", schema).auditCommentLines).toEqual(["TR-012: keep the legacy column", "R19: approval cards"]);
+    expect(scanToolComments("deploy.sh", 'echo "# TR-014" # A4-24: rotate\n').auditCommentLines).toEqual(["A4-24: rotate"]);
     expect(["prisma/schema.prisma", "deploy.sh", "docker-entrypoint.sh", "scripts/a.ts", "deploy/lib/b.sh"].every((path) => TOOL_COMMENT_PATHS.test(path))).toBe(true);
     expect(["prisma/seed.ts", "prisma/migrations/1/migration.sql", "docs/x.sh", "README.md"].some((path) => TOOL_COMMENT_PATHS.test(path))).toBe(false);
   });
@@ -122,8 +122,8 @@ describe("arch scan: code patterns", () => {
 
   it("counts csrfFetch calls and value references but not imports, exports or declarations", () => {
     const facts = scan([
-      'import { csrfFetch } from "@/lib/auth/csrf-client";',
-      'export { csrfFetch } from "@/lib/auth/csrf-client";',
+      'import { csrfFetch } from "./client";',
+      'export { csrfFetch } from "./client";',
       'await csrfFetch("/api/a");',
       'await csrfFetch<{ ok: boolean }>("/api/b", { method: "POST" });',
       "useResource(key, csrfFetch);",
@@ -154,17 +154,17 @@ describe("arch scan: code patterns", () => {
 });
 
 describe("arch graph", () => {
-  const known = new Set(["src/lib/db.ts", "src/lib/db/json.ts", "src/lib/http/api.ts", "src/lib/auth/session.ts", "src/lib/auth/index.ts"]);
+  const known = new Set(["src/lib/db/index.ts", "src/lib/db/json.ts", "src/lib/http/api.ts", "src/lib/auth/session.ts", "src/lib/auth/index.ts"]);
   const exists = (path: string) => known.has(path);
 
   it("resolves alias, relative and .js specifiers and maps them to domains", () => {
-    expect(resolveImport("src/app/page.tsx", "@/lib/db", exists)).toBe("src/lib/db.ts");
+    expect(resolveImport("src/app/page.tsx", "@/lib/db", exists)).toBe("src/lib/db/index.ts");
     expect(resolveImport("src/lib/http/api.ts", "../auth", exists)).toBe("src/lib/auth/index.ts");
     expect(resolveImport("src/lib/http/x.ts", "./api.js", exists)).toBe("src/lib/http/api.ts");
     expect(resolveImport("src/lib/http/x.ts", "zod", exists)).toBeNull();
     expect(resolveImport("src/lib/http/x.ts", "@/lib/missing/thing", exists)).toBe("src/lib/missing/thing");
-    expect(["src/lib/db.ts", "src/lib/db/json.ts", "src/lib/db"].map(libDomainOf)).toEqual(["db", "db", "db"]);
-    expect(["src/lib/rate-limit-store.ts", "src/lib/storage/a/b.ts", "src/app/page.tsx"].map(libDomainOf)).toEqual(["rate-limit", "storage", null]);
+    expect(["src/lib/db/index.ts", "src/lib/db/json.ts", "src/lib/db"].map(libDomainOf)).toEqual(["db", "db", "db"]);
+    expect(["src/lib/rate-limit/store.ts", "src/lib/storage/a/b.ts", "src/app/page.tsx"].map(libDomainOf)).toEqual(["rate-limit", "storage", null]);
   });
 
   it("finds cycles, mutual pairs and foundation back-edges", () => {
@@ -173,7 +173,7 @@ describe("arch graph", () => {
         { path: "src/lib/http/api.ts", imports: ["@/lib/auth/session", "@/lib/db"] },
         { path: "src/lib/auth/session.ts", imports: ["@/lib/http/api", "@/lib/storage/x"] },
         { path: "src/lib/storage/x.ts", imports: ["@/lib/auth/session"] },
-        { path: "src/lib/db.ts", imports: [] },
+        { path: "src/lib/db/index.ts", imports: [] },
       ],
       (path) => known.has(path) || path === "src/lib/storage/x.ts",
     );
@@ -191,13 +191,57 @@ describe("arch measure", () => {
     ...overrides,
   });
 
-  const measured = (sources: Record<string, string>) => {
-    const files = Object.entries(sources).map(([path, text]) => ({ path, loc: countLines(text), ...scanSourceFile(path, text) }));
-    return toBaseline(measure(files, Object.keys(sources))).metrics;
+  const metricsFor = (sources: Record<string, string>, now?: Date) => {
+    const { files, allPaths, toolComments } = scanFiles(Object.keys(sources), path => sources[path]!);
+    return measure(files, allPaths, toolComments, now);
   };
+  const measured = (sources: Record<string, string>) => toBaseline(metricsFor(sources)).metrics;
+
+  it("checks comments in test files without treating test titles or fixtures as violations", () => {
+    const paths = ["src/test/operation-harness.ts", "src/app/a.test.ts", "src/lib/__tests__/helper.ts", "scripts/b.spec.tsx", "deploy/__tests__/c.cjs"];
+    const source = '// TR-012: regression\n// compat(remove by 2000-01-01): old path\nit("TR-012", () => { csrfFetch("// TR-012"); });';
+    const metrics = measured(Object.fromEntries(paths.map(path => [path, source])));
+    const violations = Object.fromEntries(paths.map(path => [path, 1]));
+    expect(metrics["hygiene.auditComments"]?.items).toEqual(violations);
+    expect(metrics["hygiene.expiredCompat"]?.items).toEqual(violations);
+    expect(metrics["legacy.csrfFetchUses"]?.value).toBe(0);
+  });
+
+  it("fails the ratchet only after the UTC removal day", () => {
+    const now = new Date("2027-03-30T20:15:00-04:00");
+    const check = (date: string) => metricsFor({ "src/lib/alias.ts": `// compat(remove by ${date}): old path` }, now);
+    const future = toBaseline(check("2027-04-01"));
+    expect(future.metrics["hygiene.expiredCompat"]?.value).toBe(0);
+    expect(toBaseline(check("2027-03-31")).metrics["hygiene.expiredCompat"]?.value).toBe(0);
+    const past = check("2027-03-30");
+    expect(toBaseline(past).metrics["hygiene.expiredCompat"]?.value).toBe(1);
+    expect(compareToBaseline(past, future).regressions).toMatchObject([{ metric: "hygiene.expiredCompat" }]);
+  });
+
+  it("counts each expired marker in source and deployment comments, skipping literal examples", () => {
+    const marker = "compat(remove by 2027-03-31)";
+    const metrics = metricsFor({
+      "src/lib/a.ts": `/* ${marker} ${marker} */ const sample = "// ${marker}";`,
+      "deploy/package.sh": `echo "# ${marker}" # ${marker}`,
+      "agent-files/main.go": `var sample = "// ${marker}" // ${marker}`,
+    }, new Date("2027-04-01T00:00:00Z"));
+    expect(toBaseline(metrics).metrics["hygiene.expiredCompat"]?.value).toBe(4);
+  });
+
+  it("counts functions above 200 lines, including methods and arrows, in the production size scope", () => {
+    const body = (lines: number) => `{\n${"  step();\n".repeat(lines - 2)}}`;
+    const component = `export function View() ${body(201)}`;
+    const metrics = measured({
+      "src/app/view.tsx": `// header\nfunction exact() ${body(200)}\n${component}`,
+      "src/lib/a.ts": `const run = () => ${body(201)}; class A { run() ${body(201)} }`,
+      "src/app/view.test.ts": component,
+      "src/lib/i18n/dictionaries/a.ts": component,
+    });
+    expect(metrics["size.oversizedFunctions"]).toMatchObject({ value: 3, items: { "src/app/view.tsx": 1, "src/lib/a.ts": 2 } });
+  });
 
   it("classifies test and production files", () => {
-    expect(["src/lib/__tests__/a.ts", "src/app/b.test.tsx", "e2e/c.spec.ts"].every(isTestFile)).toBe(true);
+    expect(["src/test/setup.ts", "src/lib/__tests__/a.ts", "src/app/b.test.tsx", "e2e/c.spec.ts"].every(isTestFile)).toBe(true);
     expect(isProductionSource("src/lib/a.ts")).toBe(true);
     expect(["src/lib/a.test.ts", "src/test/setup.ts", "src/types/x.d.ts", "src/lib/y.d.mts", "scripts/a.ts", "src/app/globals.css"].some(isProductionSource)).toBe(false);
   });
@@ -278,12 +322,11 @@ describe("arch measure", () => {
 
   it("measures layering, size and legacy metrics from scanned files", () => {
     const files = [
-      file("src/lib/db.ts"),
+      file("src/lib/db/index.ts"),
       file("src/lib/http/api.ts", { imports: ["@/lib/settings/service"] }),
       file("src/lib/settings/service.ts", { loc: 501 }),
       file("src/lib/i18n/dictionaries/ai.ts", { loc: 2000 }),
       file("src/app/page.tsx", { imports: ["@/lib/db"], csrfFetchUses: 2 }),
-      file("src/lib/auth/csrf-client.ts", { csrfFetchUses: 5 }),
       file("src/lib/storage/drivers/sftp.ts", { driverBranches: 4 }),
       file("src/lib/files/copy.ts", { driverBranches: 1, helperDefinitions: ["isRecord", "isRecord"] }),
     ];
@@ -333,6 +376,39 @@ describe("arch measure", () => {
     expect(metrics["legacy.useEffectApiGetFiles"]).toMatchObject({
       gate: "set", value: 3, items: { "src/app/servers/page.tsx": 1, "src/components/panel.tsx": 1, "src/lib/hooks/use-thing.ts": 1 },
     });
+  });
+
+  it("follows invoked local loaders and callbacks without counting unrelated event handlers", () => {
+    const metrics = measured({
+      "src/app/key.tsx": 'useEffect(() => window.addEventListener("click", () => api.get("/x")), []);',
+      "src/app/props.tsx": 'useEffect(() => { render(<Button onClick={() => api.get("/x")} />); }, []);',
+      "src/app/each.tsx": 'useEffect(() => ids.forEach(id => api.get(id)), []);',
+      "src/app/all.tsx": 'useEffect(() => Promise.all(ids.map(id => api.get(id))), []);',
+      "src/app/from.tsx": 'const load = id => api.get(id); useEffect(() => Array.from(ids, load), []);',
+      "src/app/page.tsx": 'useEffect(() => load(), []); function load() { return api.get("/x"); }',
+      "src/components/a.tsx": 'const load = React.useCallback(() => api.get("/x"), []); React.useEffect(() => setTimeout(load, 0), [load]);',
+      "src/components/b.tsx": 'const load = () => api.get("/x"); function B() { const load = () => {}; useEffect(load, []); }',
+      "src/app/idle.tsx": 'useEffect(() => { function unused() { api.get("/x"); } return () => api.get("/cleanup"); }, []);',
+      "src/app/ref.tsx": 'const load = () => api.get("/x"); const ref = useRef(load); useEffect(() => ref.current(), []);',
+      "src/lib/hooks/use-feature.ts": 'function run() { retry(); } function retry() { run(); api.get("/x"); } useEffect(run, []);',
+    });
+    expect(metrics["legacy.useEffectApiGetFiles"]?.items).toEqual({
+      "src/app/each.tsx": 1, "src/app/all.tsx": 1, "src/app/from.tsx": 1,
+      "src/app/page.tsx": 1, "src/app/ref.tsx": 1, "src/components/a.tsx": 1, "src/lib/hooks/use-feature.ts": 1,
+    });
+  });
+
+  it.each(["findIndex", "findLast", "findLastIndex", "sort", "toSorted"])("follows %s callbacks inside useEffect", method => {
+    const metrics = measured({ "src/app/page.tsx": `useEffect(() => ids.${method}(id => api.get(id)), []);` });
+    expect(metrics["legacy.useEffectApiGetFiles"]?.items).toEqual({ "src/app/page.tsx": 1 });
+  });
+
+  it("exempts the shared loaders only at their canonical paths", () => {
+    const hooks = ["api-resource", "team-directory", "user-directory", "resource-polling"];
+    const load = 'useEffect(() => api.get("/x"), []);';
+    const sources = Object.fromEntries(hooks.map(name => [`src/lib/hooks/use-${name}.ts`, load]));
+    const metrics = measured({ ...sources, "src/app/use-api-resource.ts": load });
+    expect(metrics["legacy.useEffectApiGetFiles"]?.items).toEqual({ "src/app/use-api-resource.ts": 1 });
   });
 
   it("exempts exactly the four canonical helpers, not other names in their files", () => {
@@ -410,7 +486,7 @@ describe("arch measure", () => {
       "src/app/page.tsx": 'import type { Prisma } from "@prisma/client"; void import("@prisma/client");',
       "src/components/card.tsx": 'const client = require("@prisma/client/runtime");',
       "src/components/list.tsx": 'import "@prisma/client-extra";',
-      "src/lib/db.ts": 'export { prisma } from "./db/client";',
+      "src/lib/db/public.ts": 'export { prisma } from "./client";',
       "src/lib/db/client.ts": 'import { PrismaClient } from "@prisma/client"; export const prisma = new PrismaClient();',
       "src/lib/db/index.ts": 'export { prisma } from "./client";',
       "src/lib/jobs/public.ts": 'export { prisma as client } from "../db"; export { prisma } from "../db";',
@@ -424,56 +500,5 @@ describe("arch measure", () => {
     expect(metrics["layers.libReexportsPrisma"]?.items).toEqual({
       "src/lib/jobs/public.ts": 1, "src/lib/jobs/index.ts": 1, "src/lib/jobs/alias.ts": 1, "src/lib/jobs/client.ts": 1,
     });
-  });
-});
-
-describe("arch ratchet", () => {
-  const metric = (id: string, gate: Metric["gate"], items: Record<string, number>, value = Object.keys(items).length): Metric => ({ id, title: id, gate, value, items });
-  const baseline = toBaseline([
-    metric("set", "set", { "a.ts": 1, "b.ts": 1 }),
-    metric("capped", "capped", { "big.ts": 900 }),
-    metric("total", "total", { "x.ts": 3 }, 3),
-  ]);
-
-  it("passes when nothing changed", () => {
-    expect(compareToBaseline([metric("set", "set", { "a.ts": 1, "b.ts": 1 }), metric("capped", "capped", { "big.ts": 900 }), metric("total", "total", { "x.ts": 3 }, 3)], baseline)).toEqual({ regressions: [], improvements: [], unbaselined: [] });
-  });
-
-  it("fails on growth, on a new item even when the count is unchanged, and on a grown capped item", () => {
-    const result = compareToBaseline([metric("set", "set", { "a.ts": 1, "c.ts": 1 }), metric("capped", "capped", { "big.ts": 901 }), metric("total", "total", { "y.ts": 4 }, 4)], baseline);
-    expect(result.regressions.map((delta) => delta.message)).toEqual(["new: c.ts", "big.ts: 900 -> 901", "total: 3 -> 4 (grew: y.ts (+4))"]);
-  });
-
-  const oversized = (items: Record<string, number>) => metric("size.oversizedFiles", "capped", items);
-  const beforeSplit = toBaseline([oversized({ "service.ts": 1500, "other.ts": 650 })]);
-
-  it("accepts renamed or retained split sources even when the number of oversized files increases", () => {
-    const splits: Record<string, number>[] = [
-      { "queries.ts": 600 },
-      { "queries.ts": 600, "commands.ts": 550 },
-      { "service.ts": 800, "queries.ts": 600 },
-    ];
-    for (const items of splits) {
-      const current = [oversized({ ...items, "other.ts": 650 })];
-      const result = compareToBaseline(current, beforeSplit);
-      expect(result.regressions).toEqual([]);
-      expect(result.improvements).toContainEqual(expect.objectContaining({ message: expect.stringContaining("total oversized LOC") }));
-      expect(compareToBaseline(current, toBaseline(current)).improvements).toEqual([]);
-    }
-  });
-
-  it("requires a strict decrease across the whole split and keeps individual caps on surviving files", () => {
-    const check = (items: Record<string, number>) => compareToBaseline([oversized({ "other.ts": 650, ...items })], beforeSplit);
-    expect(check({ "service.ts": 1500, "new.ts": 501 }).regressions).toContainEqual(expect.objectContaining({ message: "new: new.ts (501)" }));
-    expect(check({ "queries.ts": 900, "commands.ts": 600 }).regressions).not.toHaveLength(0);
-    expect(check({ "queries.ts": 901, "commands.ts": 600 }).regressions).not.toHaveLength(0);
-    expect(check({ "queries.ts": 600, "other.ts": 651 }).regressions).toEqual([{ metric: "size.oversizedFiles", message: "other.ts: 650 -> 651" }]);
-  });
-
-  it("reports unrecorded improvements and lets 'total' items move between files", () => {
-    const result = compareToBaseline([metric("set", "set", { "a.ts": 1 }), metric("capped", "capped", { "big.ts": 899 }), metric("total", "total", { "moved.ts": 3 }, 3), metric("fresh", "total", {}, 0)], baseline);
-    expect(result.regressions).toEqual([]);
-    expect(result.improvements.map((delta) => delta.message)).toEqual(["set: 2 -> 1", "gone: b.ts", "big.ts: 900 -> 899"]);
-    expect(result.unbaselined).toEqual(["fresh"]);
   });
 });

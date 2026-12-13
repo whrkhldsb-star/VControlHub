@@ -26,12 +26,15 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const dir = mkdtempSync(path.join(tmpdir(), "vps-backup-"));
 writeFileSync(path.join(dir, "full.tar.gz"), "gzip-bytes");
-const mocks = vi.hoisted(() => ({ assertServerTeamAccess: vi.fn(), recordFindFirst: vi.fn(), resolveVpsBackupFilePath: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	assertServerTeamAccess: vi.fn(), recordFindFirst: vi.fn(), resolveVpsBackupFilePath: vi.fn(),
+	loadOffsiteConfig: vi.fn(async () => ({ enabled: false })),
+}));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.assertServerTeamAccess }));
 vi.mock("@/lib/db", () => ({ prisma: { vpsBackupRecord: { findFirst: mocks.recordFindFirst } } }));
 vi.mock("@/lib/backup/vps-backup-service", () => ({ resolveVpsBackupFilePath: mocks.resolveVpsBackupFilePath }));
 vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: vi.fn(() => []) }));
-vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: vi.fn(async () => ({ enabled: false })) }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: mocks.loadOffsiteConfig }));
 
 const route = await import("../records/[recordId]/download/route");
 const get = () => route.GET(new Request("http://local/x"), { params: Promise.resolve({ id: "srv_1", recordId: "rec_1" }) });
@@ -46,7 +49,7 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
 	});
 
 	it("needs server:ssh and file-read access to that server", async () => {
-		// Not backup:read: that one is platform-only, a customer could never download its VPS backups (A9-08).
+		// Not backup:read: that one is platform-only, a customer could never download its VPS backups.
 		routeSession.current = customerSession(["server:read"]);
 		expect((await get()).status).toBe(403);
 		routeSession.current = customerSession(["server:ssh"]);
@@ -84,6 +87,35 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
 			expect(res.headers.get("content-disposition")).toBe(`attachment; filename="${name}"`);
 			await res.body?.cancel();
 		}
+	});
+
+	it.each([null, "null"])("checks the GET response before serving an offsite receipt with version %j", async offsiteVersionId => {
+		const checksumSha256 = "a".repeat(64);
+		const config = { enabled: true, provider: "s3", endpoint: "https://backup.example", region: "us-east-1", bucket: "backup",
+			accessKeyId: "key", secretAccessKey: "secret", fetchImpl: vi.fn() };
+		mocks.recordFindFirst.mockResolvedValue({
+			localPath: null, backupType: "FULL", status: "COMPLETED", checksumSha256, offsiteKey: "rec_1.tar.gz",
+			offsiteDestination: JSON.stringify([config.provider, config.endpoint, config.region, config.bucket]),
+			offsiteVersionId, offsiteSize: "7", offsiteUploadedAt: new Date("2026-01-01T00:00:01Z"),
+		});
+		const original = { etag: '"original"', "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT", "content-length": "7" };
+		for (const changed of [
+			{ "x-amz-version-id": "replacement" }, { "x-amz-meta-sha256": "b".repeat(64) }, { "content-length": "8" },
+			{ "last-modified": "Fri, 02 Jan 2026 00:00:00 GMT" }, { etag: "" },
+		]) {
+			const cancel = vi.fn();
+			mocks.loadOffsiteConfig.mockResolvedValueOnce(config);
+			const headers = new Headers(original);
+			for (const [name, value] of Object.entries(changed)) headers.set(name, value);
+			config.fetchImpl.mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { headers }));
+			expect((await get()).status).toBe(404);
+			expect(cancel).toHaveBeenCalledOnce();
+		}
+		mocks.loadOffsiteConfig.mockResolvedValueOnce(config);
+		config.fetchImpl.mockResolvedValueOnce(new Response("archive", { headers: { ...original, "x-amz-version-id": "null" } }));
+		const response = await get();
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("archive");
 	});
 
 	it("refuses records that are missing, unfinished or whose file is gone with no offsite copy", async () => {

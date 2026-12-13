@@ -11,7 +11,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { indexedAncestors, normalizeIndexedPath } from "./indexed-path";
 import { isUnboundTombstone } from "./sync-reconcile";
 import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "./path-utils";
-import { STORAGE_SSH_SERVER_SELECT } from "./ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageRemotePath } from "./remote-containment";
 import { createWebDavClient } from "./webdav-client";
 import { getStorageDriverCapabilities } from "./drivers";
@@ -95,7 +95,7 @@ export async function releaseStaleTombstonesOnNode(storageNodeId: string, relati
     select: {
       id: true, driver: true, basePath: true, webdavConfigEncrypted: true, teamId: true,
       host: true, port: true, username: true, hostKeySha256: true,
-      server: { select: STORAGE_SSH_SERVER_SELECT },
+      server: { select: SSH_CONNECTION_SERVER_SELECT },
     },
   });
   if (!storageNode) return 0;

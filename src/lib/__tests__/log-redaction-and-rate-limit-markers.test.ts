@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getClientIp } from "@/lib/rate-limit";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 import { createLogger } from "@/lib/logging";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });

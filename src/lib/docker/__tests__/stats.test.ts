@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseDockerStats, sumDockerStats } from "../stats";
+import { parseDockerStats } from "../stats";
 
 const RAW_STATS = {
 	read: "2026-01-01T00:00:02.000000000Z",
@@ -49,18 +49,6 @@ describe("docker stats helpers", () => {
 			blockWriteBytes: 2048,
 			pids: 8,
 		});
-	});
-
-	it("sums multiple container stats for compose/project cards", () => {
-		const one = parseDockerStats("one", "one", RAW_STATS);
-		const two = { ...one, id: "two", cpuPercent: 10, networkRxBytes: 50, networkTxBytes: 60 };
-
-		const total = sumDockerStats([one, two]);
-
-		expect(total.cpuPercent).toBe(50);
-		expect(total.networkRxBytes).toBe(4050);
-		expect(total.networkTxBytes).toBe(6060);
-		expect(total.containerCount).toBe(2);
 	});
 
 	it("prefers inactive_file over cache for cgroup v2 working set", () => {

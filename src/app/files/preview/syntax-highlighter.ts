@@ -183,10 +183,6 @@ export function getRules(lang: string): Rule[] {
 	}
 }
 
-export function highlightJson(line: string): string {
-	return highlightLine(line, "json");
-}
-
 export { escapeHtml };
 
 export function escapeRegex(s: string): string {

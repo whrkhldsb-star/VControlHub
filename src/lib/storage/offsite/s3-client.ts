@@ -245,6 +245,18 @@ function createIdleTimeoutSignal(timeoutMs: number): {
 	};
 }
 
+function objectMetadata(headers: Headers) {
+	// S3 returns the native checksum in base64. The upload's user metadata uses the recorded hex digest.
+	const checksum = headers.get("x-amz-checksum-sha256");
+	return {
+		size: Number(headers.get("content-length") ?? 0),
+		etag: (headers.get("etag") ?? "").replace(/"/g, ""),
+		contentType: headers.get("content-type") ?? "application/octet-stream",
+		lastModified: headers.get("last-modified") ?? "",
+		versionId: headers.get("x-amz-version-id"),
+		checksumSha256: checksum ? Buffer.from(checksum, "base64").toString("hex") : headers.get("x-amz-meta-sha256"),
+	};
+}
 
 export class S3Client {
 	private readonly cfg: S3ClientConfig;
@@ -313,6 +325,7 @@ export class S3Client {
 		const headers: Record<string, string> = {
 			"content-length": String(info.size),
 			"content-type": contentType ?? "application/octet-stream",
+			"x-amz-meta-sha256": bodyHash,
 			"x-amz-server-side-encryption": "AES256",
 		};
 		const signed = this.signWithBodyHash("PUT", url, headers, bodyHash);
@@ -352,7 +365,7 @@ export class S3Client {
 	}
 
 	/** HEAD an object; returns metadata or null if not found. */
-	async headObject(key: string, versionId?: string): Promise<{ size: number; etag: string; contentType: string; lastModified: string } | null> {
+	async headObject(key: string, versionId?: string) {
 		const url = this.buildUrl(key, new URLSearchParams(versionId ? { versionId } : {}));
 		const headers: Record<string, string> = {};
 		const signed = this.sign("HEAD", url, headers, Buffer.alloc(0));
@@ -364,22 +377,13 @@ export class S3Client {
 		});
 		if (res.status === 404) return null;
 		await this.assertOk(res, "HEAD", key);
-		return {
-			size: Number(res.headers.get("content-length") ?? 0),
-			etag: (res.headers.get("etag") ?? "").replace(/"/g, ""),
-			contentType: res.headers.get("content-type") ?? "application/octet-stream",
-			lastModified: res.headers.get("last-modified") ?? "",
-		};
+		return objectMetadata(res.headers);
 	}
 
 	/**
-	 * GET an object as a stream. Returns the response body (web ReadableStream)
-	 * plus size/content-type, or null if the object does not exist (404).
-	 * Used as a download fallback when the local backup copy is missing.
+	 * Return metadata from the GET itself, or null on 404. Cancel a rejected stream to release its idle timer.
 	 */
-	async getObject(
-		key: string, versionId?: string | null,
-	): Promise<{ body: ReadableStream<Uint8Array>; size: number; contentType: string } | null> {
+	async getObject(key: string, versionId?: string | null) {
 		const url = this.buildUrl(key, new URLSearchParams(versionId ? { versionId } : {}));
 		const headers: Record<string, string> = {};
 		const signed = this.sign("GET", url, headers, Buffer.alloc(0));
@@ -419,11 +423,7 @@ export class S3Client {
 				await reader.cancel(reason);
 			},
 		});
-		return {
-			body,
-			size: Number(res.headers.get("content-length") ?? 0),
-			contentType: res.headers.get("content-type") ?? "application/octet-stream",
-		};
+		return { body, ...objectMetadata(res.headers) };
 	}
 
 	/** DELETE an object. Idempotent (404 is treated as success). */

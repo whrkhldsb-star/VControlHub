@@ -35,7 +35,6 @@ export {
 export {
   checkPort,
   installService,
-  listQuickServiceHistory,
   listQuickServices,
   resetServiceCredentials,
   startService,

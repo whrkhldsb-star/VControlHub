@@ -20,7 +20,6 @@
 export {
   listSshKeys,
   createSshKey,
-  getSshKeyForSession,
 } from "./ssh-keys";
 
 export {

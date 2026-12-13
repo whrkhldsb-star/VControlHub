@@ -184,8 +184,6 @@ beforeEach(() => {
   mocks.assertPlaybookCommandStepsInScope.mockResolvedValue(undefined);
 });
 
-/* ── R9-1 ───────────────────────────────────────────────────────────── */
-
 describe("R9-1 run_playbook local refusals are non-disclosing", () => {
   const playbook = {
     id: "pb-1", name: "deploy", enabled: true, teamId: "team-1", chainRetry: 0,
@@ -267,8 +265,6 @@ describe("R9-1 run_playbook local refusals are non-disclosing", () => {
   });
 });
 
-/* ── P2-3 ───────────────────────────────────────────────────────────── */
-
 describe("P2-3 pre-card errors are bound to what they disclose", () => {
   const server = { ...endpoint("srv-1"), sshKey: null } as never;
 
@@ -318,8 +314,6 @@ describe("P2-3 pre-card errors are bound to what they disclose", () => {
     expect(JSON.stringify(mocks.sendChatRequest.mock.calls[1]![0].messages)).toContain("Unknown error");
   });
 });
-
-/* ── P2-11 ──────────────────────────────────────────────────────────── */
 
 describe("P2-11 a rejected card settles the turn", () => {
   it("sets completedAt with the rejection and its reply", async () => {

@@ -70,7 +70,7 @@ export function KnowledgeDocuments({
       if (data.duplicate) addToast("info", t("knowledgePage.duplicate", { title: data.document?.title ?? "" }));
       else addToast("success", t("knowledgePage.ingested", { count: data.chunkCount ?? 0 }));
       await loadBases();
-      await loadDetail(selectedId);
+      await loadDetail();
     }, { fallback: t("knowledgePage.error"), onError });
   }
 
@@ -207,7 +207,7 @@ type DocumentEditor = { id: string; title: string; content: string; original: { 
 export function useDocumentEditor({ canManage, library, actions }: DocumentProps) {
   const { t } = useI18n();
   const { addToast } = useToast();
-  const { selectedId, loadDetail, loadBases } = library;
+  const { loadDetail, loadBases } = library;
   const { run, busyKey: busy } = actions;
   const [editor, setEditor] = useState<DocumentEditor | null>(null);
 
@@ -238,7 +238,7 @@ export function useDocumentEditor({ canManage, library, actions }: DocumentProps
       });
       setEditor(null);
       addToast("success", t("knowledgePage.documentUpdated"));
-      await loadDetail(selectedId);
+      await loadDetail();
       await loadBases();
     }, { fallback: t("knowledgePage.error"), onError: (message) => setEditor((current) => current ? { ...current, error: message } : current) });
   }

@@ -93,7 +93,7 @@ describe("command template service", () => {
 
     expect(mockPrisma.commandTemplate.findMany).toHaveBeenCalledWith({
       where: liveTemplates,
-      // The id settles equal names: a page of the list ends where the next one starts (S5-5).
+      // The id settles equal names: a page of the list ends where the next one starts.
       orderBy: [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }],
       take: 200,
       include: { creator: { select: { username: true, displayName: true } } },

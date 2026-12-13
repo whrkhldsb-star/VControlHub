@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AUTO_PROBE_ALLOWED_INTERVALS, AUTO_PROBE_INTERVAL_OPTIONS, DEFAULT_AUTO_PROBE_INTERVAL_SEC, MAX_AUTO_PROBE_INTERVAL_SEC, MIN_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec } from "@/lib/settings/preference-intervals";
+import { AUTO_PROBE_ALLOWED_INTERVALS, AUTO_PROBE_INTERVAL_OPTIONS, DEFAULT_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec } from "@/lib/settings/preference-intervals";
 
 describe("auto-probe interval constants", () => {
 	it("exposes the documented five preset options", () => {
@@ -11,9 +11,7 @@ describe("auto-probe interval constants", () => {
 		expect(DEFAULT_AUTO_PROBE_INTERVAL_SEC).toBe(60);
 	});
 
-	it("declares a sane min/max range", () => {
-		expect(MIN_AUTO_PROBE_INTERVAL_SEC).toBe(10);
-		expect(MAX_AUTO_PROBE_INTERVAL_SEC).toBe(300);
+	it("allows the default interval", () => {
 		expect(AUTO_PROBE_ALLOWED_INTERVALS).toContain(DEFAULT_AUTO_PROBE_INTERVAL_SEC);
 	});
 });

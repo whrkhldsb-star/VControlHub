@@ -1,6 +1,4 @@
 /**
- * TR-030 / 56 multi-tenant (Tick 3): page-level second-line guard.
- *
  * Verifies that `/ai-ops` page delegates its read-permission check to
  * `requirePagePermission("ai:ops:read")` so a forbidden request bubbles up
  * as a `ForbiddenError` (which the root `error.tsx` translates into

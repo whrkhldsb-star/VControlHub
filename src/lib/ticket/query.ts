@@ -9,6 +9,9 @@ import type { Prisma } from "@prisma/client";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
 import { ticketListWhere, type TicketListInput } from "./list-scope";
+import { SLA_WARNING_MS } from "./sla-policy";
+
+export { SLA_WARNING_MS };
 
 export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
@@ -23,8 +26,6 @@ export type TicketQuery = {
   search?: string;
 };
 
-/** Below this much time left an open ticket's SLA is a warning. */
-export const SLA_WARNING_MS = 60 * 60 * 1000;
 export const TICKET_PAGE_SIZE = 30;
 const MAX_PAGE_SIZE = 100;
 /** Cards per board column; each column reports its full total. */

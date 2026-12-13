@@ -2,26 +2,26 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 
 export function BackupDrillButton({ backupId, disabled }: { backupId: string; disabled: boolean }) {
   const { t } = useI18n();
-  const [pending, setPending] = useState(false);
+  const drill = useAsyncAction();
+  const pending = drill.busyKey !== null;
+  const { error } = drill;
   const [message, setMessage] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   async function run() {
-    setPending(true); setMessage(null); setTaskId(null); setError(null);
-    try {
+    setMessage(null); setTaskId(null);
+    await drill.run("drill", async () => {
       const result = await api.post<{ taskId: string; deduped: boolean }>(`/api/backups/${encodeURIComponent(backupId)}/drill`);
       setTaskId(result.taskId);
       setMessage(t(result.deduped ? "backupsPage.drill.deduped" : "backupsPage.drill.queued", { taskId: result.taskId }));
-    } catch (cause) { setError(getErrorMessage(cause, t("backupsPage.drill.error"))); }
-    finally { setPending(false); }
+    }, { fallback: t("backupsPage.drill.error") });
   }
   return <div>
     <ActionButton size="sm" variant="secondary" disabled={disabled} loading={pending} onClick={run}>{pending ? t("backupsPage.drill.pending") : t("backupsPage.drill.submit")}</ActionButton>

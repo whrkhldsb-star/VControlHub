@@ -8,7 +8,7 @@ Use each process's own settings. In [env.ts](../config/env.ts), `S = DB_POOL_SIZ
 
 | Pool | Maximum per instance | Default | What occupies a slot |
 | --- | --- | ---: | --- |
-| Prisma (`P`) · [db.ts](../db.ts), [pg-adapter.ts](pg-adapter.ts) | `min(pool_max ?? S, connection_limit ?? C)` | 10 | Ordinary queries, interactive transactions and `pg_notify` |
+| Prisma (`P`) · [index.ts](index.ts), [pg-adapter.ts](pg-adapter.ts) | `min(pool_max ?? S, connection_limit ?? C)` | 10 | Ordinary queries, interactive transactions and `pg_notify` |
 | Session advisory locks (`A`) · [advisory-lock.ts](../concurrency/advisory-lock.ts) | `max(4, min(S, 12))` | 10 | One checked-out client per acquisition, including waits, through unlock |
 | Storage mutations (`M`) · [mutation-lock.ts](../storage/mutation-lock.ts) | `max(1, min(S, 10))` | 10 | One client per move or write, from checkout through rollback and release |
 
@@ -22,7 +22,7 @@ Prisma and the advisory pool are process globals. Storage uses a module singleto
 - **Terminal handover.** The first terminal registration opens one client per proxy. It shares `LISTEN vch_terminal_handover` and session-level shared advisory locks across SSH, detached shells and RDP. Registration briefly takes a server lifecycle lock from `A`. Draining sends a notification on a separate Prisma connection while the caller holds its transaction, so allow two simultaneous Prisma slots for this path. [Registry](../server/terminal-handover.ts) · [Lifecycle lock](../ssh/lifecycle-lock.ts) · [RDP registration](../rdp/tickets.ts)
 - **Download publication.** Each concurrent `lockDownloadPublication` opens one standalone `pg.Client` for the quota and path locks until `end()`. Count waiters as well as holders. Its 10 s connect and 30 s lock timeouts bound individual waits. There is no shared publication pool or deployment-wide concurrency limit. [Publication lock](../downloads/publication-lock.ts)
 
-The standard worker can have **five** publication clients in flight. Three execution slots each publish one file at a time. An independent direct-progress tick and the maintenance sweep can each reconcile one more file concurrently. Both scans loop over rows sequentially. The progress batch size of four is a row count. [Execution worker](../downloads/execution-worker.ts) · [Poller](../job/poll.ts) · [Relay loop](../downloads/execution.ts) · [Reconciler](../downloads/reconcile.ts) · [Maintenance](../composition/maintenance-worker.ts)
+The standard worker can have **five** publication clients in flight. Three execution slots each publish one file at a time. An independent direct-progress tick and the maintenance sweep can each reconcile one more file concurrently. Both scans loop over rows sequentially. The progress batch size of four is a row count. [Execution worker](../downloads/execution-worker.ts) · [Poller](../job/poll.ts) · [Relay loop](../downloads/relay-poll.ts) · [Reconciler](../downloads/reconcile.ts) · [Maintenance](../composition/maintenance-worker.ts)
 
 Web refresh and cancellation can also finish direct downloads. Include the peak number of simultaneous web publication attempts, even for the same destination. The worker's three execution slots do not bound these requests. [Refresh](../../app/api/downloads/route-patch.ts) · [Cancellation](../../app/api/downloads/route-delete.ts) · [Direct publication](../downloads/direct-publication.ts)
 

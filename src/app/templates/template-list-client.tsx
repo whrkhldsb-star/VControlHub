@@ -7,6 +7,7 @@ import { EmptyState, PageHeader, SurfacePanel, Toolbar } from "@/components/page
 import { PageGuide } from "@/components/page-guide";
 import { useToast } from "@/components/toast-provider";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { Locale } from "@/lib/i18n/translations";
@@ -68,7 +69,8 @@ export function TemplateListClient({
 	const { addToast } = useToast();
 	const [templates, setTemplates] = useState(initialTemplates);
 	const [listShape, setListShape] = useState({ truncated: initialTruncated, limit: initialListLimit, total: initialListTotal ?? initialTemplates.length });
-	const [loadingMore, setLoadingMore] = useState(false);
+	const { run: runLoadMore, busyKey: loadingMoreKey } = useAsyncAction();
+	const loadingMore = loadingMoreKey !== null;
 	const [showCreate, setShowCreate] = useState(false);
 	// The template whose changes the form holds; null while it makes a new one.
 	const [editing, setEditing] = useState<Template | null>(null);
@@ -81,10 +83,8 @@ export function TemplateListClient({
 	const filterTag = filters.tag || null;
 	const searchQuery = filters.q || "";
 	const setFilterTag = (tag: string | null) => setFilter("tag", tag ?? "");
-	const [deploying, setDeploying] = useState<string | null>(null);
+	const { run: runDeploy, busyKey: deploying } = useAsyncAction();
 	const [templatePendingDelete, setTemplatePendingDelete] = useState<Template | null>(null);
-	const [deleteBusy, setDeleteBusy] = useState(false);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
 
 	const closeDeleteDialog = useCallback(() => setTemplatePendingDelete(null), []);
 
@@ -114,36 +114,19 @@ export function TemplateListClient({
 	}, [addToast, t]);
 
 	// The templates after the ones listed, one page at a time: past the first page they could not be reached at all.
-	const loadMore = useCallback(async () => {
-		if (loadingMore) return;
-		setLoadingMore(true);
-		try {
-			const data = await api.get<TemplateListPage>(`/api/command-templates?offset=${templates.length}`);
-			setTemplates((current) => appendTemplatePage(current, data.templates ?? []));
-			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit, total: data.total ?? current.total }));
-		} catch (err) {
-			addToast("error", getErrorMessage(err, t("templatesPage.loadMoreFailed")));
-		} finally {
-			setLoadingMore(false);
-		}
-	}, [addToast, loadingMore, t, templates.length]);
+	const loadMore = useCallback(() => runLoadMore("more", async () => {
+		const data = await api.get<TemplateListPage>(`/api/command-templates?offset=${templates.length}`);
+		setTemplates((current) => appendTemplatePage(current, data.templates ?? []));
+		setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit, total: data.total ?? current.total }));
+	}, { fallback: t("templatesPage.loadMoreFailed"), onError: (message) => addToast("error", message) }), [addToast, runLoadMore, t, templates.length]);
 
+	// A refusal is said in the dialog that asked, which stays open.
 	const handleDelete = useCallback(
 		async (id: string) => {
-			setDeleteBusy(true);
-			setDeleteError(null);
-			try {
-				await api.delete(`/api/command-templates?id=${encodeURIComponent(id)}`);
-			} catch (err) {
-				// In the dialog that asked, which stays open.
-				setDeleteError(getErrorMessage(err, t("templatesPage.toast.deleteFailed")));
-				setDeleteBusy(false);
-				return;
-			}
+			await api.delete(`/api/command-templates?id=${encodeURIComponent(id)}`);
 			// Gone, whatever reading the list again says: with both in one try, an unanswered refresh reported
 			// the deletion as failed and left the card in place.
 			setTemplatePendingDelete(null);
-			setDeleteBusy(false);
 			setTemplates((current) => current.filter((item) => item.id !== id));
 			addToast("success", t("templatesPage.toast.deleted"));
 			void refresh();
@@ -161,8 +144,7 @@ export function TemplateListClient({
 				);
 				return false;
 			}
-			setDeploying(template.id);
-			try {
+			const submitted = await runDeploy(template.id, async () => {
 				await api.post("/api/deployments", {
 					templateId: template.id,
 					serverIds,
@@ -182,17 +164,10 @@ export function TemplateListClient({
 						: { duration: 8000 },
 				);
 				return true;
-			} catch (err) {
-				addToast(
-					"error",
-					getErrorMessage(err, t("templatesPage.toast.submitFailed")),
-				);
-				return false;
-			} finally {
-				setDeploying(null);
-			}
+			}, { fallback: t("templatesPage.toast.submitFailed"), onError: (message) => addToast("error", message) });
+			return submitted ?? false;
 		},
-		[addToast, canReadDeployments, t],
+		[addToast, canReadDeployments, runDeploy, t],
 	);
 
 	return (
@@ -230,8 +205,7 @@ export function TemplateListClient({
 				description={t("templatesPage.delete.confirm", { name: templatePendingDelete?.name ?? "" })}
 				cancelLabel={t("templatesPage.delete.cancel")}
 				confirmLabel={t("templatesPage.delete.confirm2")}
-				busy={deleteBusy}
-				error={deleteError}
+				errorFallback={t("templatesPage.toast.deleteFailed")}
 				onCancel={closeDeleteDialog}
 				onConfirm={() => templatePendingDelete && handleDelete(templatePendingDelete.id)}
 				closeOnBackdrop={false}
@@ -428,7 +402,7 @@ export function TemplateListClient({
 										</ActionButton>
 									)}
 									{canCreate && !tmpl.isBuiltin && tmpl.canEdit !== false && (
-										<ActionButton size="sm" variant="danger" onClick={() => { setDeleteError(null); setTemplatePendingDelete(tmpl); }}>
+										<ActionButton size="sm" variant="danger" onClick={() => setTemplatePendingDelete(tmpl)}>
 											{t("templatesPage.delete.action")}
 										</ActionButton>
 									)}

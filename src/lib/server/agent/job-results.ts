@@ -3,6 +3,7 @@ import { maskOutputAtRestFor } from "@/lib/command/output-masker-settings";
 import { prisma } from "@/lib/db";
 import { stripNul } from "@/lib/text/strip-nul";
 import { AGENT_JOB_HEARTBEAT_MS, AGENT_OUTPUT_LIMIT } from "./constants";
+import { claimCredentialWhere } from "./job-receipts";
 
 type AuthenticatedJob = {
   serverId: string;
@@ -41,8 +42,9 @@ export async function completeServerAgentJob(input: AuthenticatedJob & {
   };
   return prisma.$transaction(async (tx) => {
     if (!(await lockAgentIdentity(tx, input))) return false;
+    const job = { id: input.jobId, serverId: input.serverId, ...claimCredentialWhere(input.agentTokenHash) };
     await tx.serverAgentJob.updateMany({
-      where: { id: input.jobId, serverId: input.serverId, status: "CLAIMED" },
+      where: { ...job, status: "CLAIMED" },
       data: {
         status: input.exitCode === 0 ? "COMPLETED" : "FAILED",
         ...resultData,
@@ -50,7 +52,7 @@ export async function completeServerAgentJob(input: AuthenticatedJob & {
     });
     // CANCELLED + no completedAt is a request, not remote acknowledgement.
     await tx.serverAgentJob.updateMany({
-      where: { id: input.jobId, serverId: input.serverId, status: "CANCELLED", completedAt: null },
+      where: { ...job, status: "CANCELLED", completedAt: null },
       data: { status: input.exitCode === 130 ? "CANCELLED" : input.exitCode === 0 ? "COMPLETED" : "FAILED", ...resultData },
     });
     return true;
@@ -62,7 +64,7 @@ export async function heartbeatServerAgentJob(input: AuthenticatedJob): Promise<
 > {
   return prisma.$transaction(async (tx) => {
     if (!(await lockAgentIdentity(tx, input))) return { ok: false, reason: "credential_invalidated" };
-    const job = { id: input.jobId, serverId: input.serverId };
+    const job = { id: input.jobId, serverId: input.serverId, ...claimCredentialWhere(input.agentTokenHash) };
     const updated = await tx.serverAgentJob.updateMany({
       where: { ...job, status: "CLAIMED" },
       data: { leaseExpiresAt: new Date(Date.now() + AGENT_JOB_HEARTBEAT_MS) },

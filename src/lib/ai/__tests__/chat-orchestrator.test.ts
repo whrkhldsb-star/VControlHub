@@ -269,7 +269,7 @@ describe("createAiChatResponse", () => {
     expect(mocks.sendChatRequest).toHaveBeenCalledTimes(2);
   });
 
-  // S1-P1-6: the answer written after a tool ran used to be held back whole (no token until the provider was done),
+  // The answer written after a tool ran used to be held back whole (no token until the provider was done),
   // so long follow-ups looked dead and reverse proxies cut them at their idle timeout.
   it("streams the follow-up answer as it is written, after a progress frame, and still persists it once", async () => {
     repeatedTools(1);
@@ -328,7 +328,7 @@ describe("createAiChatResponse", () => {
     expect(JSON.stringify(mocks.prisma.aiMessage.create.mock.calls)).not.toContain("quoted private text");
   });
 
-  // S1-P1-5: Auto was chosen and a card still appears: the card says why, and the reason is kept with the action.
+  // Auto was chosen and a card still appears: the card says why, and the reason is kept with the action.
   it("tells the card why an automatic mode did not run the change, and records it with the action", async () => {
     mocks.getConversationById.mockResolvedValueOnce({ ...conversation, hostingEnabled: true, automationMode: "AUTO" });
     mocks.sendChatRequest.mockResolvedValueOnce({
@@ -916,7 +916,7 @@ describe("tool calls that get no result", () => {
     const body = await response.text();
 
     expect(body).toContain('"type":"tool_result"');
-    // An error nothing binds to a grant may carry remote or inventory facts (P2-3): the call is still answered,
+    // An error nothing binds to a grant may carry remote or inventory facts: the call is still answered,
     // with generic copy for the model, the done event and the transcript.
     expect(mocks.prisma.aiMessage.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ role: "tool", toolCallId: "tool-9", content: expect.stringContaining("Unknown error") }),
@@ -969,7 +969,7 @@ describe("plan-only conversations", () => {
   });
 });
 
-// S1-P2-1: leaving a conversation aborts its stream, which appends an "interrupted" marker after the turn. The
+// Leaving a conversation aborts its stream, which appends an "interrupted" marker after the turn. The
 // marker is not an answer: /continue resumes from the settled turn before it (it answered 409 for good).
 describe("createAiContinueResponse after an aborted stream", () => {
   const settled = { id: "m", role: "assistant", content: "", toolCalls: "[]", imageUrls: "[]", hostedActions: [{ id: "a", status: "COMPLETED", completedAt: new Date(), commandRequestId: null }] };

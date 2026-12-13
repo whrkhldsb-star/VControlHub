@@ -1,202 +1,20 @@
 "use client";
 import { Download, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, X } from "@/components/icons";
 
-import { useCallback, useId, useEffect, useRef, useState } from "react";
-
-import { api } from "@/lib/http/api-client";
+import { useId } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatBytes } from "@/lib/format/bytes";
-import { APP_TIME_ZONE, formatDateTime } from "@/lib/datetime/format";
+import { formatDateTime } from "@/lib/datetime/format";
 
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CountBadge } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
-import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { FormField, IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { getErrorMessage } from "@/lib/http/error-message";
-import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
-type BackupSchedule = {
-	id: string;
-	name: string;
-	cronExpression: string;
-	backupType: string;
-	status: string;
-	paths?: string[];
-	retentionDays: number | null;
-	lastRunAt: string | null;
-	nextRunAt: string | null;
-	/** Null once the creator was deleted; runs then fail until someone claims the schedule. */
-	creator?: { status: string; mustChangePassword: boolean } | null;
-};
-
-/** Scheduled runs use the creator's permissions; a deleted or disabled creator means every run fails. */
-function scheduleOwnerActive(schedule: BackupSchedule): boolean {
-	if (schedule.creator === undefined) return true;
-	return Boolean(schedule.creator) && schedule.creator!.status !== "DISABLED" && !schedule.creator!.mustChangePassword;
-}
-
-type BackupRecord = {
-	id: string;
-	backupType: string;
-	status: string;
-	fileSize: string | null;
-	localPath: string | null;
-	offsiteKey: string | null;
-	errorMessage: string | null;
-	createdAt: string;
-	durationMs: string | null;
-};
-
-type DeleteTarget =
-	| { kind: "schedule"; id: string; name: string }
-	| { kind: "record"; id: string }
-	| null;
-
-const PRESET_OPTIONS = [
-	"nginx-config",
-	"mysql",
-	"postgres",
-	"docker-volumes",
-	"website-files",
-	"custom",
-] as const;
-
-type ScheduleForm = {
-	name: string;
-	cronExpression: string;
-	backupType: string;
-	paths: string;
-	retentionDays: string;
-};
-
-function emptyScheduleForm(): ScheduleForm {
-	return {
-		name: "",
-		cronExpression: "0 3 * * *",
-		backupType: "nginx-config",
-		paths: "",
-		retentionDays: "7",
-	};
-}
-
-function scheduleFormFrom(schedule: BackupSchedule): ScheduleForm {
-	return {
-		name: schedule.name,
-		cronExpression: schedule.cronExpression,
-		backupType: schedule.backupType,
-		paths: (schedule.paths ?? []).join("\n"),
-		retentionDays: schedule.retentionDays ? String(schedule.retentionDays) : "",
-	};
-}
-
-function splitPaths(value: string): string[] {
-	return value.split("\n").map((path) => path.trim()).filter(Boolean);
-}
-
-function formatDuration(ms: string | null): string {
-	if (!ms) return "—";
-	const n = Number(ms);
-	if (isNaN(n)) return ms;
-	if (n < 1000) return `${n}ms`;
-	if (n < 60_000) return `${(n / 1000).toFixed(1)}s`;
-	return `${(n / 60_000).toFixed(1)}min`;
-}
-
-/** Fields shared by the create and edit schedule forms. */
-function ScheduleFormFields({
-	form,
-	onChange,
-	presetLabel,
-	submitLabel,
-	submitting,
-	onSubmit,
-}: {
-	form: ScheduleForm;
-	onChange: (form: ScheduleForm) => void;
-	presetLabel: (type: string) => string;
-	submitLabel: string;
-	submitting: boolean;
-	onSubmit: () => void;
-}) {
-	const { t } = useI18n();
-	const id = useId();
-	const set = (field: keyof ScheduleForm) =>
-		(event: { target: { value: string } }) => onChange({ ...form, [field]: event.target.value });
-	return (
-		<>
-			<FormField label={t("vpsBackup.scheduleName")} htmlFor={`${id}-scheduleName`}>
-				<input id={`${id}-scheduleName`}
-					type="text"
-					placeholder={t("vpsBackup.scheduleName")}
-					aria-label={t("vpsBackup.scheduleName")}
-					value={form.name}
-					onChange={set("name")}
-					data-input
-					className={UI_INPUT}
-				/>
-			</FormField>
-			<div className="grid grid-cols-2 gap-2">
-				<FormField label={t("vpsBackup.backupType")} htmlFor={`${id}-backupType`}>
-					<select id={`${id}-backupType`}
-						value={form.backupType}
-						aria-label={t("vpsBackup.backupType")}
-						onChange={set("backupType")}
-						data-input
-						className={UI_INPUT}
-					>
-						{PRESET_OPTIONS.map((preset) => <option key={preset} value={preset}>{presetLabel(preset)}</option>)}
-					</select>
-				</FormField>
-				<FormField label={t("vpsBackup.cronExpression")} htmlFor={`${id}-cronExpression`}>
-					<input id={`${id}-cronExpression`}
-						type="text"
-						placeholder="0 3 * * *"
-						aria-label={t("vpsBackup.cronExpression")}
-						value={form.cronExpression}
-						onChange={set("cronExpression")}
-						data-input
-						className={UI_INPUT}
-					/>
-				</FormField>
-			</div>
-			<p className="text-xs text-[var(--text-muted)]">{t("vpsBackup.timezone", { timezone: APP_TIME_ZONE })}</p>
-			{form.backupType === "custom" ? (
-				<FormField label={t("vpsBackup.pathsPlaceholder")} htmlFor={`${id}-pathsPlaceholder`}>
-					<textarea id={`${id}-pathsPlaceholder`}
-						placeholder={t("vpsBackup.pathsPlaceholder")}
-						aria-label={t("vpsBackup.pathsPlaceholder")}
-						value={form.paths}
-						onChange={set("paths")}
-						rows={2}
-						data-input
-						className={UI_INPUT}
-					/>
-				</FormField>
-			) : null}
-			<div className="flex flex-wrap items-center gap-2">
-				<FormField label={t("vpsBackup.retentionDays")} htmlFor={`${id}-retentionDays`}>
-					<input id={`${id}-retentionDays`}
-						type="number"
-						min={1}
-						max={365}
-						placeholder={t("vpsBackup.retentionDays")}
-						aria-label={t("vpsBackup.retentionDays")}
-						value={form.retentionDays}
-						onChange={set("retentionDays")}
-						data-input
-						className={`w-32 ${UI_INPUT}`}
-					/>
-				</FormField>
-				<ActionButton size="sm" type="button" onClick={onSubmit} disabled={!form.name.trim() || submitting}>
-					{submitting ? t("common.submitting") : submitLabel}
-				</ActionButton>
-			</div>
-		</>
-	);
-}
+import { useVpsBackup } from "./use-vps-backup";
+import { PRESET_OPTIONS, ScheduleFormFields, formatDuration, scheduleFormFrom, scheduleOwnerActive } from "./vps-backup-schedule-form";
 
 export function VpsBackupSection({
 	serverId,
@@ -206,209 +24,15 @@ export function VpsBackupSection({
 	canManage: boolean;
 }) {
 	const { t, locale } = useI18n();
-	const [schedules, setSchedules] = useState<BackupSchedule[]>([]);
-	const [records, setRecords] = useState<BackupRecord[]>([]);
-	const [canDownload, setCanDownload] = useState(false);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
-	const [triggering, setTriggering] = useState<string | null>(null);
-	const [retrying, setRetrying] = useState<string | null>(null);
-	const [creating, setCreating] = useState(false);
-	const [showCreate, setShowCreate] = useState(false);
 	const manualId = useId();
-	const [manualPaths, setManualPaths] = useState("");
-	const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
-	const [deleting, setDeleting] = useState(false);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
-	const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
-	const [editForm, setEditForm] = useState<ScheduleForm>(emptyScheduleForm);
-	const [savingScheduleId, setSavingScheduleId] = useState<string | null>(null);
-
-	// Create form state
-	const [createForm, setCreateForm] = useState<ScheduleForm>(emptyScheduleForm);
-	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
-		dirty: showCreate && JSON.stringify(createForm) !== JSON.stringify(emptyScheduleForm()),
-		onDiscard: () => { setShowCreate(false); setCreateForm(emptyScheduleForm()); },
-	});
-
-	const fetchAbortRef = useRef<AbortController | null>(null);
-	const fetchAll = useCallback(async () => {
-		fetchAbortRef.current?.abort();
-		const controller = new AbortController();
-		fetchAbortRef.current = controller;
-		try {
-			const [schedData, recData] = await Promise.all([
-				api.get<{ schedules?: BackupSchedule[] }>(`/api/servers/${serverId}/vps-backup/schedules`, { signal: controller.signal }),
-				api.get<{ records?: BackupRecord[]; canDownload: boolean }>(`/api/servers/${serverId}/vps-backup/records`, { signal: controller.signal }),
-			]);
-			if (controller.signal.aborted) return;
-			setSchedules(schedData.schedules ?? []);
-			setRecords(recData.records ?? []);
-			setCanDownload(recData.canDownload === true);
-		} catch (err) {
-			if (controller.signal.aborted) return;
-			setError(getErrorMessage(err, t("vpsBackup.error.unknown")));
-		} finally {
-			if (!controller.signal.aborted) setLoading(false);
-		}
-		}, [serverId, t]);
-
-	useEffect(() => {
-		// Initial data fetch — setState happens inside async callback, not synchronously
-		// eslint-disable-next-line react-hooks/set-state-in-effect
-		void fetchAll();
-		return () => {
-			fetchAbortRef.current?.abort();
-		};
-	}, [fetchAll]);
-
-	// Backups run asynchronously in the worker (up to ~10 min). Without polling
-	// the user stares at a PENDING/RUNNING row and never sees it flip to
-	// COMPLETED/FAILED (nor the error message) unless they manually refresh.
-	// Poll every 5s while any record is in flight, and stop once all settle.
-	const hasInFlight = records.some(
-		(r) => r.status === "PENDING" || r.status === "RUNNING",
-	);
-	useVisibilityInterval(() => { void fetchAll(); }, hasInFlight ? 5000 : null);
-
-	const handleTrigger = async (backupType: string) => {
-		setTriggering(backupType);
-		setError(null);
-		try {
-			// Plain requests from here on: a refusal is thrown with its sentence. Read by hand in raw mode, these
-			// four showed the `error` field of the answer, which for a missing permission is the word "Forbidden".
-			await api.post(`/api/servers/${serverId}/vps-backup/records`, {
-				backupType,
-				...(backupType === "custom"
-					? { paths: splitPaths(manualPaths) }
-					: {}),
-			});
-			await fetchAll();
-		} catch (err) {
-			setError(getErrorMessage(err, t("vpsBackup.error.trigger")));
-		} finally {
-			setTriggering(null);
-		}
-	};
-
-	const handleRetry = async (recordId: string) => {
-		if (retrying) return;
-		setRetrying(recordId);
-		setError(null);
-		try {
-			await api.post(`/api/servers/${serverId}/vps-backup/records/${recordId}/retry`);
-			await fetchAll();
-		} catch (err) {
-			setError(getErrorMessage(err, t("vpsBackup.error.trigger")));
-		} finally {
-			setRetrying(null);
-		}
-	};
-
-	const handleCreate = async () => {
-		if (creating) return;
-		setCreating(true);
-		setError(null);
-		try {
-			await api.post(`/api/servers/${serverId}/vps-backup/schedules`, {
-				name: createForm.name,
-				cronExpression: createForm.cronExpression,
-				backupType: createForm.backupType,
-				paths: createForm.paths ? splitPaths(createForm.paths) : undefined,
-				retentionDays: createForm.retentionDays
-					? parseInt(createForm.retentionDays)
-					: undefined,
-			});
-			setShowCreate(false);
-			setCreateForm(emptyScheduleForm());
-			await fetchAll();
-		} catch (err) {
-			setError(getErrorMessage(err, t("vpsBackup.error.create")));
-		} finally {
-			setCreating(false);
-		}
-	};
-
-	const updateSchedule = async (
-		scheduleId: string,
-		payload: Record<string, unknown>,
-		fallback: string,
-	): Promise<boolean> => {
-		if (savingScheduleId) return false;
-		setSavingScheduleId(scheduleId);
-		setError(null);
-		try {
-			await api.patch(`/api/servers/${serverId}/vps-backup/schedules/${scheduleId}`, payload);
-			await fetchAll();
-			return true;
-		} catch (err) {
-			setError(getErrorMessage(err, fallback));
-			return false;
-		} finally {
-			setSavingScheduleId(null);
-		}
-	};
-
-	const saveScheduleEdit = async () => {
-		if (!editingScheduleId || !editForm.name.trim()) return;
-		const updated = await updateSchedule(editingScheduleId, {
-			name: editForm.name.trim(),
-			cronExpression: editForm.cronExpression,
-			backupType: editForm.backupType,
-			// Clear stale custom paths when a preset is selected.
-			paths: editForm.backupType === "custom" ? splitPaths(editForm.paths) : [],
-			retentionDays: editForm.retentionDays ? Number.parseInt(editForm.retentionDays, 10) : null,
-		}, t("vpsBackup.error.update"));
-		if (updated) setEditingScheduleId(null);
-	};
-
-	const claimSchedule = async (schedule: BackupSchedule) => {
-		await updateSchedule(schedule.id, { claimOwnership: true }, t("vpsBackup.error.update"));
-	};
-
-	const toggleScheduleStatus = async (schedule: BackupSchedule) => {
-		await updateSchedule(
-			schedule.id,
-			{ status: schedule.status === "ACTIVE" ? "PAUSED" : "ACTIVE" },
-			t("vpsBackup.error.update"),
-		);
-	};
-
-	// A refused deletion is shown in the dialog that asked for it, which stays open: the section's notice is
-	// behind it.
-	const handleDeleteSchedule = async (scheduleId: string) => {
-		setDeleteError(null);
-		try {
-			await api.delete(`/api/servers/${serverId}/vps-backup/schedules/${scheduleId}`);
-			await fetchAll();
-			return true;
-		} catch (err) {
-			setDeleteError(getErrorMessage(err, t("vpsBackup.error.delete")));
-			return false;
-		}
-	};
-
-	const handleDeleteRecord = async (recordId: string) => {
-		setDeleteError(null);
-		try {
-			await api.delete(`/api/servers/${serverId}/vps-backup/records/${recordId}`);
-			await fetchAll();
-			return true;
-		} catch (err) {
-			setDeleteError(getErrorMessage(err, t("vpsBackup.error.delete")));
-			return false;
-		}
-	};
-
-	const confirmDelete = async () => {
-		if (!deleteTarget || deleting) return;
-		setDeleting(true);
-		const deleted = deleteTarget.kind === "schedule"
-			? await handleDeleteSchedule(deleteTarget.id)
-			: await handleDeleteRecord(deleteTarget.id);
-		if (deleted) setDeleteTarget(null);
-		setDeleting(false);
-	};
+	const {
+		schedules, records, canDownload, loading, error, setError, fetchAll,
+		triggering, retrying, creating, savingScheduleId,
+		showCreate, setShowCreate, manualPaths, setManualPaths, createForm, setCreateForm, requestDiscard, discardDialog,
+		editingScheduleId, setEditingScheduleId, editForm, setEditForm,
+		deleteTarget, setDeleteTarget, confirmDelete,
+		handleTrigger, handleRetry, handleCreate, saveScheduleEdit, claimSchedule, toggleScheduleStatus,
+	} = useVpsBackup(serverId);
 
 	const presetLabel = (type: string) => {
 		const key = `vpsBackup.preset.${type}`;
@@ -595,7 +219,7 @@ export function VpsBackupSection({
 														disabled={isSaving}>
 														{s.status === "ACTIVE" ? t("vpsBackup.pause") : t("vpsBackup.resume")}
 													</ActionButton>
-													<IconButton label={t("vpsBackup.deleteSchedule", { name: s.name })} tone="danger" onClick={() => { setDeleteError(null); setDeleteTarget({ kind: "schedule", id: s.id, name: s.name }); }} className="h-8 w-8 text-xs"><Trash2 size={16} aria-hidden /></IconButton>
+													<IconButton label={t("vpsBackup.deleteSchedule", { name: s.name })} tone="danger" onClick={() => { setDeleteTarget({ kind: "schedule", id: s.id, name: s.name }); }} className="h-8 w-8 text-xs"><Trash2 size={16} aria-hidden /></IconButton>
 												</div>
 											) : null}
 										</div>
@@ -668,7 +292,7 @@ export function VpsBackupSection({
 										</IconButton>
 									) : null}
 									{canManage ? (
-										<IconButton label={t("vpsBackup.deleteRecord")} tone="danger" onClick={() => { setDeleteError(null); setDeleteTarget({ kind: "record", id: r.id }); }} className="h-8 w-8 text-xs"><Trash2 size={16} aria-hidden /></IconButton>
+										<IconButton label={t("vpsBackup.deleteRecord")} tone="danger" onClick={() => { setDeleteTarget({ kind: "record", id: r.id }); }} className="h-8 w-8 text-xs"><Trash2 size={16} aria-hidden /></IconButton>
 									) : null}
 								</div>
 							</div>
@@ -683,10 +307,9 @@ export function VpsBackupSection({
 				description={deleteTarget?.kind === "schedule" ? t("vpsBackup.deleteScheduleConfirm", { name: deleteTarget.name }) : t("vpsBackup.deleteRecordConfirm")}
 				cancelLabel={t("common.cancel")}
 				confirmLabel={t("vpsBackup.confirmDelete")}
-				busy={deleting}
-				error={deleteError}
-				onCancel={() => { if (!deleting) setDeleteTarget(null); }}
-				onConfirm={() => void confirmDelete()}
+				errorFallback={t("vpsBackup.error.delete")}
+				onCancel={() => setDeleteTarget(null)}
+				onConfirm={confirmDelete}
 				closeOnBackdrop={false}
 			/>
 		</div>

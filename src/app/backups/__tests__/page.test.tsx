@@ -159,7 +159,7 @@ describe("BackupsPage", () => {
     const backupScript = esc(backupRunnerSpec().script) + (win32 ? "'" : "");
     const restoreScript = (type: "DATABASE" | "FILES" | "FULL") => esc(restoreRunnerSpec(type).script) + (win32 ? "'" : "");
     const flag = (name: string) => (win32 ? `'${name}'` : name);
-    // The backup command names the file under the backup root, as absolute path (A9-04).
+    // The backup command names the file under the backup root, as absolute path.
     expect(screen.getByText(new RegExp(`${backupScript} '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'`))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`${backupScript} ${flag("--files")} '[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'`))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`${backupScript} ${flag("--full")} '[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'`))).toBeInTheDocument();

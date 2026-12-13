@@ -59,7 +59,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/dist/next.config.mjs ./next.config.mjs
-COPY --from=builder /app/docs/route-catalog.json ./docs/route-catalog.json
+COPY --from=builder /app/src/generated/route-catalog.json ./src/generated/route-catalog.json
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 COPY --from=builder /app/scripts/check-ssh-gateway.mjs /app/scripts/check-app-ready.mjs ./scripts/
 # Platform backup and restore entrypoints (src/lib/backup/platform-runner.ts).

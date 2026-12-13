@@ -71,7 +71,7 @@ vi.mock("@/lib/storage/access-control", () => ({
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: async () => async () => {},
 }));
-// The operation lock of the copied subtree (S3-P2-2): the source and the chosen destination.
+// The operation lock of the copied subtree: the source and the chosen destination.
 vi.mock("@/lib/storage/operation-lock", () => ({ lockStorageOperation: mocks.lock }));
 vi.mock("@/lib/storage/file-versions", () => ({
   snapshotFileVersionBeforeOverwrite: mocks.snapshot,

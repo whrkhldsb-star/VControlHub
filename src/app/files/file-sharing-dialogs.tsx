@@ -1,18 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { Copy, LinkIcon } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
-import { CheckboxField, FormField, Notice } from "@/components/ui-primitives";
+import { Notice } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
-import { UI_INPUT } from "@/lib/ui/classes";
-import { parseTagInput } from "./file-entry-utils";
 import type { FileActionTarget } from "./file-actions";
 
 type CreatedShare = { name: string; url: string };
@@ -24,11 +22,11 @@ type CreatedShare = { name: string; url: string };
  */
 export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[]; onClose: () => void }) {
 	const { t } = useI18n();
-	const [busy, setBusy] = useState(false);
+	const { run, busyKey, error } = useAsyncAction();
+	const busy = busyKey !== null;
 	const [created, setCreated] = useState<CreatedShare[]>([]);
 	/** What the clipboard holds: "all", the URL of one link, or nothing. */
 	const [copied, setCopied] = useState("");
-	const [error, setError] = useState("");
 	const single = targets.length === 1 ? targets[0]! : null;
 	const tooMany = targets.length > SHARE_BATCH_MAX;
 	const count = targets.length;
@@ -43,9 +41,7 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
 
 	async function create() {
 		if (busy || tooMany) return;
-		setBusy(true);
-		setError("");
-		try {
+		await run("create", async () => {
 			const link = (token: string) => `${window.location.origin}/share/${token}`;
 			if (single) {
 				const data = await api.post<{ token: string }>("/api/share-links", { fileEntryId: single.id, quick: true });
@@ -62,11 +58,7 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
 				setCreated(shares);
 				await copy(everything(shares), "all");
 			}
-		} catch (cause) {
-			setError(getErrorMessage(cause, t("sharesPage.button.errorFallback")));
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("sharesPage.button.errorFallback") });
 	}
 
 	const done = created.length > 0;
@@ -142,90 +134,6 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
 					{error ? <Notice tone="danger">{error}</Notice> : null}
 				</div>
 			)}
-		</Dialog>
-	);
-}
-
-type PreferencePage = { items: Array<{ favorite: boolean; tags: string[] }> };
-
-export function TagsDialog({ target, onClose, onDone }: { target: FileActionTarget; onClose: () => void; onDone: () => void }) {
-	const { t } = useI18n();
-	const formId = useId();
-	const [favorite, setFavorite] = useState(Boolean(target.favorite));
-	const [tags, setTags] = useState("");
-	const [loaded, setLoaded] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	const [reload, setReload] = useState(0);
-
-	useEffect(() => {
-		const controller = new AbortController();
-		void api.get<PreferencePage>("/api/files/preferences", { params: { mode: "entry", fileEntryId: target.id }, signal: controller.signal })
-			.then((page) => {
-				setFavorite(page.items[0]?.favorite ?? false);
-				setTags(page.items[0]?.tags.join(", ") ?? "");
-				setLoaded(true);
-				setError("");
-			})
-			.catch((cause: unknown) => {
-				if (!controller.signal.aborted) setError(getErrorMessage(cause, t("filePreferences.failed")));
-			});
-		return () => controller.abort();
-	}, [target.id, reload, t]);
-
-	return (
-		<Dialog
-			open
-			onClose={onClose}
-			busy={busy}
-			title={t("filePreferences.edit")}
-			description={<span className="break-all">{target.name}</span>}
-			footer={<>
-				<ActionButton variant="secondary" disabled={busy} onClick={onClose}>{t("common.cancel")}</ActionButton>
-				<ActionButton type="submit" form={formId} loading={busy} disabled={!loaded}>{t("common.save")}</ActionButton>
-			</>}
-		>
-			{error ? (
-				<Notice tone="danger" className="mb-4" action={{ label: t("storageUpload.retry"), onClick: () => setReload((value) => value + 1) }}>{error}</Notice>
-			) : null}
-			<form
-				id={formId}
-				className="grid gap-4"
-				onSubmit={async (event) => {
-					event.preventDefault();
-					if (busy || !loaded) return;
-					setBusy(true);
-					setError("");
-					try {
-						await api.patch("/api/files/preferences", {
-							fileEntryId: target.id,
-							favorite,
-							tags: parseTagInput(tags),
-						});
-						window.dispatchEvent(new Event("file-preferences-changed"));
-						onClose();
-						onDone();
-					} catch (cause) {
-						setError(getErrorMessage(cause, t("filePreferences.failed")));
-					} finally {
-						setBusy(false);
-					}
-				}}
-			>
-				<CheckboxField label={t("filePreferences.favorite")} checked={favorite} disabled={busy || !loaded}
-					onChange={(event) => setFavorite(event.currentTarget.checked)} />
-				<FormField label={t("filePreferences.tags")} htmlFor={`${formId}-tags`} hint={t("filesPage.drive.tagsHint")}>
-					<input
-						id={`${formId}-tags`}
-						className={UI_INPUT}
-						value={tags}
-						disabled={busy || !loaded}
-						maxLength={406}
-						placeholder={t("filePreferences.tagsPlaceholder")}
-						onChange={(event) => setTags(event.currentTarget.value)}
-					/>
-				</FormField>
-			</form>
 		</Dialog>
 	);
 }

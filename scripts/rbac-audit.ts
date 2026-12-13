@@ -6,7 +6,7 @@
  *
  *   1. `src/lib/auth/rbac.ts` — the canonical `PERMISSIONS` tuple and
  *      the `DEFAULT_ROLE_PERMISSIONS` role-to-permission map.
- *   2. `docs/route-catalog.json` — the per-API-route and per-page
+ *   2. `src/generated/route-catalog.json` — the per-API-route and per-page
  *      `declaredPermissions` arrays (produced by `npm run route:catalog`).
  *   3. `src/app/**\/*.{ts,tsx}` — actual `sessionHasPermission(...)` and
  *      `requirePermission(...)` call sites, the real enforcement points, and
@@ -67,7 +67,7 @@ import { RouteMethodAnalyzer } from "./lib/route-method-permissions";
 const ROOT = process.cwd();
 const SCAN_DIRS = ["src/app", "src/components"];
 const RBAC_PATH = "src/lib/auth/rbac.ts";
-const CATALOG_PATH = "docs/route-catalog.json";
+const CATALOG_PATH = "src/generated/route-catalog.json";
 const REPORT_JSON_PATH = "docs/rbac-audit.json";
 const REPORT_MD_PATH = "docs/rbac-audit.md";
 const SKIP_DIR_NAMES = new Set([
@@ -251,7 +251,7 @@ export function loadCatalog(): RouteCatalog {
 
 export interface CallSite {
   permission: string;
-  kind: "sessionHasPermission" | "requirePermission" | "withApiRoutePermission" | "verifyBearerToken";
+  kind: "sessionHasPermission" | "requirePermission" | "withApiRoutePermission" | "optionalTokenPermission" | "verifyBearerToken";
   file: string;
   line: number;
   /** For `sessionHasPermission` only: the variable name assigned (e.g. `canDelete`) */
@@ -300,20 +300,19 @@ export function scanCallSites(files: string[]): CallSite[] {
     const perFileSeen = new Set<string>();
     const recordLineKey = (perm: string, lineNum: number) =>
       perFileSeen.add(`${perm}@${lineNum}`);
-		// Route options are sometimes assembled in a local variable before being
-		// passed to withApiRoute(), or enforced through enforceApiGuard(). Treat
-		// permission literals in those guarded route files as real enforcement.
+		// Collect literals for vocabulary checks. The method analyzer decides which guards run.
 		if (/[\\/]route\.ts$/.test(file) && (text.includes("withApiRoute(") || text.includes("enforceApiGuard("))) {
 			for (const match of text.matchAll(permArgRe)) {
 				const lineNum = text.slice(0, match.index ?? 0).split("\n").length;
 				sites.push({ permission: match[1]!, kind: "withApiRoutePermission", file, line: lineNum });
 			}
 			for (const arrayMatch of text.matchAll(permissionsArgRe)) {
+				const kind = arrayMatch[0].startsWith("optionalTokenPermissions") ? "optionalTokenPermission" : "withApiRoutePermission";
 				const valueOffset = (arrayMatch.index ?? 0) + arrayMatch[0].indexOf(arrayMatch[1]!);
 				for (const match of arrayMatch[1]!.matchAll(permissionLiteralRe)) {
 					const offset = valueOffset + (match.index ?? 0);
 					const lineNum = text.slice(0, offset).split("\n").length;
-					sites.push({ permission: match[1]!, kind: "withApiRoutePermission", file, line: lineNum });
+					sites.push({ permission: match[1]!, kind, file, line: lineNum });
 				}
 			}
 		}
@@ -548,10 +547,12 @@ export function buildUsage(
     "/api/storage/sftp-ops",
     "/api/files/list",
   ]);
+  const routePath = (file: string) => file.replace(/^src\/app\//, "").replace(/\/route\.ts$/, "");
   for (const r of catalog.apiRoutes) {
-    // Every exported method needs its own guard: a guarded GET does not protect DELETE.
+    // Check newly exported handlers even before the catalog is regenerated.
     const perMethod = methodPermissions(r);
-    const missing = r.methods.filter(method => !perMethod[method]?.length && !INTENTIONALLY_PUBLIC[r.path]?.includes(method));
+    const methods = new Set([...r.methods, ...Object.keys(perMethod)]);
+    const missing = [...methods].filter(method => !perMethod[method]?.length && !INTENTIONALLY_PUBLIC[r.path]?.includes(method));
     if (missing.length || r.methods.length === 0) {
       drifts.push({
         code: "api-no-declared-perm",
@@ -562,20 +563,18 @@ export function buildUsage(
     }
     if (r.declaredPermissions.length > 0) {
       if (dynamicPermRoutes.has(r.path)) continue;
-      // Session branches and bearer token scopes also enforce permissions.
+      // Only older catalogs without method information need the textual call-site fallback.
+      const hasMethodInfo = r.methodPermissions !== undefined || methodPermissions !== catalogMethodPermissions;
+      const checked = hasMethodInfo ? new Set(Object.values(perMethod).flat()) : undefined;
+      const targetPath = routePath(r.file);
       for (const declared of r.declaredPermissions) {
-        const targetPath = r.file
-          .replace(/^src\/app\//, "")
-          .replace(/\/route\.ts$/, "");
+        if (checked?.has(declared)) continue;
         const used = callSites.some((cs) => {
           if (cs.permission !== declared) return false;
-          if (cs.kind === "requirePermission") {
-            const csPath = cs.file
-              .replace(/^src\/app\//, "")
-              .replace(/\/route\.ts$/, "");
-            return targetPath.startsWith(csPath) || csPath.startsWith(targetPath);
-          }
-          return cs.file === r.file;
+          if (checked) return cs.kind === "optionalTokenPermission" && cs.file === r.file;
+          if (cs.kind !== "requirePermission") return cs.file === r.file;
+          const csPath = routePath(cs.file);
+          return targetPath.startsWith(csPath) || csPath.startsWith(targetPath);
         });
         if (!used) {
           drifts.push({
@@ -658,9 +657,7 @@ export function buildMarkdown(report: AuditReport): string {
   lines.push(
     "1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map",
   );
-  lines.push(
-    "2. `docs/route-catalog.json` — per-API-route and per-page `declaredPermissions`",
-  );
+  lines.push(`2. \`${CATALOG_PATH}\` — per-API-route and per-page \`declaredPermissions\``);
   lines.push(
     "3. `src/app/**/*.{ts,tsx}` — actual `sessionHasPermission(...)` and `requirePermission(...)` call sites",
   );

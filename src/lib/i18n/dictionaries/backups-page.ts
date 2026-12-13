@@ -71,7 +71,6 @@ export const zh: Record<string, string> = {
 	"backupsPage.failure.unknown.label": "未归类的失败",
 	"backupsPage.failure.unknown.remediation": "保留错误片段，到任务中心查看完整日志；如能复现，按路径、权限、脚本或存储方向排查。",
 
-	"backupsPage.retention.title": "保留策略自动清理",
 	"backupsPage.retention.description": "按保留天数和每种类型保留的最新份数，清理过期的已完成备份及其文件。清理进度可在任务中心查看。",
 
 	"backupsPage.create.title": "创建并执行备份",
@@ -79,7 +78,6 @@ export const zh: Record<string, string> = {
 	"backupsPage.section.migration": "迁移工具",
 	"backupsPage.section.offsite": "异地备份",
 	"backupsPage.section.schedule": "定时备份",
-	"backupsPage.migration.title": "跨环境迁移向导",
 	"backupsPage.migration.description": "把已完成备份导出为带清单的可移植包，在目标环境校验并登记后再走标准恢复流程。",
 	"backupsPage.migration.help": "步骤：1）选择一份已完成的备份导出迁移包（含清单 manifest.json 与数据）；2）把目录或 .tar.gz 复制到目标机的备份目录；3）校验 SHA-256；4）导入并登记为本地备份；5）按需演练或恢复（恢复时仍需输入 RESTORE 确认）。",
 	"backupsPage.migration.exportTitle": "导出迁移包",
@@ -112,7 +110,6 @@ export const zh: Record<string, string> = {
 	"backupsPage.coverage.fullOnly": "本地存储目录 {paths} 位于安装目录之外，已由 BACKUP_EXTRA_PATHS_JSON 列出：“完整备份”包含其中的文件，“文件备份”不包含。恢复时这些目录不会自动写回，需按备份包内的 external-data.json 手动解压。",
 	"backupsPage.coverage.more": "{paths} 等 {count} 个目录",
 
-	"backupsPage.schedule.title": "创建定时备份",
 	"backupsPage.schedule.description": "选择备份类型和 Cron 时间后保存为备份计划。系统每分钟检查到期的计划，自动创建备份并交给后台任务执行。平台备份在 VControlHub 所在主机上运行，无需选择 VPS；VPS 自身的备份请在 VPS 管理中设置。",
 
 	"backupsPage.records.title": "备份记录",
@@ -143,7 +140,6 @@ export const zh: Record<string, string> = {
 	"backupsPage.drill.error": "创建备份演练失败",
 
 	// 异地备份 (S3-compatible) 概览 section
-	"backupsPage.offsite.title": "异地备份（S3 兼容存储）",
 	"backupsPage.offsite.description": "每天把本地备份上传到 S3 兼容的对象存储；连接配置和连通性测试在“设置 → 高级配置 → 异地备份”。",
 	"backupsPage.offsite.status.enabled": "已启用",
 	"backupsPage.offsite.status.disabled": "未启用",
@@ -243,7 +239,6 @@ export const zh: Record<string, string> = {
 	"backupsPage.void.confirmWarning": "此操作会将备份记录标记为作废，记录将不再等待执行或恢复。请再次确认。",
 	"backupsPage.action.enqueueFailed": "入队备份任务失败",
 	"backupsPage.action.noPermission": "缺少权限",
-	"backupsPage.action.invalidInput": "备份参数无效",
 	"backupsPage.action.jobTitle": "创建{type}备份",
 	"backupsPage.action.typeLabel.DATABASE": "数据库",
 	"backupsPage.action.typeLabel.FILES": "文件",
@@ -262,7 +257,6 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-	"backupsPage.migration.title": "Cross-environment migration wizard",
 	"backupsPage.migration.description": "Export a completed backup as a self-describing package, validate it on the target host, register it, then use the standard restore flow.",
 	"backupsPage.migration.help": "Steps: 1) Export a completed backup (manifest.json plus data). 2) Copy the directory or .tar.gz into the target host's backup directory. 3) Validate SHA-256. 4) Import and register it as a local backup. 5) Drill or restore as needed (restoring still asks you to type RESTORE).",
 	"backupsPage.migration.exportTitle": "Export package",
@@ -346,7 +340,6 @@ export const en: Record<string, string> = {
 	"backupsPage.failure.unknown.label": "Uncategorised failure",
 	"backupsPage.failure.unknown.remediation": "Keep the error excerpt and read the full log in the task center. If it recurs, check paths, permissions, scripts and storage in turn.",
 
-	"backupsPage.retention.title": "Automatic retention cleanup",
 	"backupsPage.retention.description": "Deletes expired completed backups and their files by retention days and the newest copies kept per type. Follow the cleanup in the task center.",
 
 	"backupsPage.create.title": "Create and execute backup",
@@ -361,7 +354,6 @@ export const en: Record<string, string> = {
 	"backupsPage.coverage.fullOnly": "The local storage directory {paths} is outside the installation directory and listed in BACKUP_EXTRA_PATHS_JSON: a full backup holds its files, a files backup does not. A restore does not write these directories back; extract them by hand as external-data.json in the archive describes.",
 	"backupsPage.coverage.more": "{paths} and others, {count} {count|directory|directories} in all",
 
-	"backupsPage.schedule.title": "Create scheduled backup",
 	"backupsPage.schedule.description": "Pick a backup type and a cron time to save a backup schedule. Due schedules are checked every minute and run as background tasks on the machine hosting VControlHub, so no server is selected here; back up a VPS itself from Servers.",
 
 	"backupsPage.records.title": "Backup records",
@@ -386,7 +378,6 @@ export const en: Record<string, string> = {
 	"backupsPage.records.deleteFailed": "Failed to delete the backup",
 
 	// 异地备份 (S3-compatible) overview section
-	"backupsPage.offsite.title": "Offsite backup (S3-compatible storage)",
 	"backupsPage.offsite.description": "Uploads local backups to S3-compatible object storage every day. Connection settings and the connectivity test are under Settings → Advanced → Offsite backup.",
 	"backupsPage.offsite.status.enabled": "Enabled",
 	"backupsPage.offsite.status.disabled": "Disabled",
@@ -486,7 +477,6 @@ export const en: Record<string, string> = {
 	"backupsPage.void.confirmWarning": "This marks the backup record as void so it will no longer wait for execution or restore. Confirm again to continue.",
 	"backupsPage.action.enqueueFailed": "Failed to enqueue backup job",
 	"backupsPage.action.noPermission": "Missing permission",
-	"backupsPage.action.invalidInput": "Invalid backup parameters",
 	"backupsPage.action.jobTitle": "Create {type} backup",
 	"backupsPage.action.typeLabel.DATABASE": "Database",
 	"backupsPage.action.typeLabel.FILES": "Files",

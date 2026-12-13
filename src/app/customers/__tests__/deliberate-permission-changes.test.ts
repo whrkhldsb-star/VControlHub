@@ -1,12 +1,3 @@
-/**
- * Fable UX audit, Wave 4B: the command palette, snippets and templates, the audit log, identity templates and
- * members, the full-secrets export, sign-in lockouts, the permission editor, the users page and the shell.
- *
- * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
- * process (the database, the browser's fetch, the router) is stood in for. Route-level behaviour is pinned beside
- * each route as well (search, snippets, command templates, audit, system export, users, docker containers), and
- * the SSH gateway's in fable-w4b-ssh-gateway.test.ts.
- */
 import { createElement } from "react";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -38,8 +29,6 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.prisma.$transaction.mockImplementation(async (run: (tx: typeof mocks.prisma) => unknown) => run(mocks.prisma));
 });
-
-/* ── S5-P2-6 ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 import { IdentityTemplatesSection, identityDraftDirty, toggleGroupPermissions } from "@/app/customers/identity-templates-section";
 import { CustomerMembersDialog } from "@/app/customers/customer-members-dialog";

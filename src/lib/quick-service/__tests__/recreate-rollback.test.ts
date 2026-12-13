@@ -92,7 +92,7 @@ vi.mock("child_process", () => {
 			cb(null, { stdout: "b".repeat(64) + "\n", stderr: "" });
 			return {};
 		}
-		// Every other verb goes through the async path now (A6-01); same fake daemon.
+		// Every other verb goes through the async path now; same fake daemon.
 		try {
 			cb(null, { stdout: dockerSync(args), stderr: "" });
 		} catch (error) {

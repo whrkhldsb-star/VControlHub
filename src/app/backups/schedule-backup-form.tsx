@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { BackupType } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Badge, type BadgeTone } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -77,41 +78,29 @@ export function ScheduleBackupForm() {
 	const [cronExpression, setCronExpression] = useState("0 3 * * *");
 	const [note, setNote] = useState("");
 	const [retentionDays, setRetentionDays] = useState("");
-	const [submitting, setSubmitting] = useState(false);
+	const { run: runCreate, busyKey: creatingKey } = useAsyncAction();
+	const submitting = creatingKey !== null;
 	const [message, setMessage] = useState<{ type:"ok" |"error"; text: string } | null>(null);
-	const [schedules, setSchedules] = useState<BackupSchedule[]>([]);
-	const [loadingList, setLoadingList] = useState(true);
-	const [listError, setListError] = useState<string | null>(null);
 	const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
-	const [rowActionId, setRowActionId] = useState<string | null>(null);
+	// One row action at a time; a refused one is said where the list is.
+	const { run: runRowAction, busyKey: rowActionId, error: rowError } = useAsyncAction();
 
 	const cronPreview = useMemo(() => describeCronPreview(cronExpression, t), [cronExpression, t]);
 
-	const fetchSchedules = useCallback(async () => {
-		try {
-			const data = await api.get<{ schedules: BackupSchedule[] }>("/api/backup-schedules");
-			setSchedules(data.schedules ?? []);
-			setListError(null);
-		} catch (error) {
-			setListError(
-				getErrorMessage(error, t("backupsPage.scheduleList.loadFailed")),
-			);
-		} finally {
-			setLoadingList(false);
-		}
-	}, [t]);
-
-	useEffect(() => {
-		const timer = window.setTimeout(() => { void fetchSchedules(); }, 0);
-		return () => window.clearTimeout(timer);
-	}, [fetchSchedules]);
+	const list = useApiResource<BackupSchedule[]>({
+		key: "backup-schedules",
+		fetcher: async (signal) => (await api.get<{ schedules: BackupSchedule[] }>("/api/backup-schedules", { signal })).schedules ?? [],
+		errorFallback: t("backupsPage.scheduleList.loadFailed"),
+	});
+	const schedules = list.data ?? [];
+	const loadingList = list.loading && list.data === null;
+	const listError = rowError ?? list.error;
+	const fetchSchedules = list.reload;
 
 	const createSchedule = async (event: React.FormEvent) => {
 		event.preventDefault();
-		setSubmitting(true);
 		setMessage(null);
-		try {
+		await runCreate("create", async () => {
 			const body: Record<string, unknown> = {
 				name: name.trim() || t("backupsPage.schedule.nameTemplate", { type: getTypeLabel(t, type) }),
 				cronExpression,
@@ -128,54 +117,25 @@ export function ScheduleBackupForm() {
 			clearIfUnchanged(setNote, note, "");
 			clearIfUnchanged(setRetentionDays, retentionDays, "");
 			await fetchSchedules();
-		} catch (error) {
-			setMessage({ type:"error", text: getErrorMessage(error, t("backupsPage.schedule.failFallback")) });
-		} finally {
-			setSubmitting(false);
-		}
+		}, { fallback: t("backupsPage.schedule.failFallback"), onError: (text) => setMessage({ type:"error", text }) });
 	};
 
-	const toggleSchedule = async (id: string) => {
-		if (rowActionId) return;
-		setRowActionId(id);
-		try {
-			await api.patch("/api/backup-schedules", { toggleId: id });
-			await fetchSchedules();
-		} catch (error) {
-			setListError(getErrorMessage(error, t("backupsPage.schedule.updateFailed")));
-		} finally {
-			setRowActionId(null);
-		}
-	};
+	const toggleSchedule = (id: string) => runRowAction(id, async () => {
+		await api.patch("/api/backup-schedules", { toggleId: id });
+		await fetchSchedules();
+	}, { fallback: t("backupsPage.schedule.updateFailed") });
 
-	const claimSchedule = async (id: string) => {
-		if (rowActionId) return;
-		setRowActionId(id);
-		try {
-			await api.patch("/api/backup-schedules", { id, claimOwnership: true });
-			await fetchSchedules();
-		} catch (error) {
-			setListError(getErrorMessage(error, t("backupsPage.schedule.updateFailed")));
-		} finally {
-			setRowActionId(null);
-		}
-	};
+	const claimSchedule = (id: string) => runRowAction(id, async () => {
+		await api.patch("/api/backup-schedules", { id, claimOwnership: true });
+		await fetchSchedules();
+	}, { fallback: t("backupsPage.schedule.updateFailed") });
 
+	// A refusal is shown in the dialog that asked: under the form it sat behind that dialog.
 	const deleteSchedule = async (id: string) => {
-		if (rowActionId) return;
-		setRowActionId(id);
 		setMessage(null);
-		setDeleteError(null);
-		try {
-			await api.delete(`/api/backup-schedules/${id}`);
-			setPendingDeleteId(null);
-			await fetchSchedules();
-		} catch (error) {
-			// Shown in the dialog that asked: under the form it sat behind that dialog.
-			setDeleteError(getErrorMessage(error, t("backupsPage.schedule.deleteFailed")));
-		} finally {
-			setRowActionId(null);
-		}
+		await api.delete(`/api/backup-schedules/${id}`);
+		setPendingDeleteId(null);
+		await fetchSchedules();
 	};
 
 	return (
@@ -231,10 +191,7 @@ export function ScheduleBackupForm() {
 						<ActionButton
 							size="xs"
 							variant="ghost"
-							onClick={() => {
-								setLoadingList(true);
-								void fetchSchedules();
-							}}
+							onClick={() => void fetchSchedules()}
 						>
 							{t("backupsPage.scheduleList.retry")}
 						</ActionButton>
@@ -297,7 +254,7 @@ export function ScheduleBackupForm() {
 											size="xs"
 											variant="danger"
 											disabled={rowActionId !== null}
-											onClick={() => { setDeleteError(null); setPendingDeleteId(s.id); }}
+											onClick={() => setPendingDeleteId(s.id)}
 										>
 											{t("backupsPage.schedule.delete")}
 										</ActionButton>
@@ -308,7 +265,7 @@ export function ScheduleBackupForm() {
 					</div>
 				)}
 			</div>
-			<ConfirmDialog open={pendingDeleteId !== null} title={t("backupsPage.schedule.deleteTitle")} description={t("backupsPage.schedule.deleteConfirm", { name: schedules.find((s) => s.id === pendingDeleteId)?.name ?? "" })} cancelLabel={t("common.cancel")} confirmLabel={t("common.confirmDelete")} onCancel={() => setPendingDeleteId(null)} onConfirm={() => pendingDeleteId && void deleteSchedule(pendingDeleteId)} busy={pendingDeleteId !== null && rowActionId === pendingDeleteId} error={deleteError ?? undefined} />
+			<ConfirmDialog open={pendingDeleteId !== null} title={t("backupsPage.schedule.deleteTitle")} description={t("backupsPage.schedule.deleteConfirm", { name: schedules.find((s) => s.id === pendingDeleteId)?.name ?? "" })} cancelLabel={t("common.cancel")} confirmLabel={t("common.confirmDelete")} onCancel={() => setPendingDeleteId(null)} onConfirm={() => pendingDeleteId && deleteSchedule(pendingDeleteId)} errorFallback={t("backupsPage.schedule.deleteFailed")} />
 		</div>
 	);
 }

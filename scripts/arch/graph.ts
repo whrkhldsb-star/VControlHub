@@ -2,16 +2,13 @@
  * Domain and file import graphs over `src/lib` for the architecture ratchet.
  *
  * A domain is a directory under `src/lib` (`src/lib/storage/**` is `storage`) or a
- * root file (`src/lib/db.ts` is `db`, `src/lib/rate-limit-store.ts` is `rate-limit`).
+ * root file (`src/lib/type-guards.ts` is `type-guards`).
  * All imports couple domains. File cycles distinguish runtime and type dependencies.
  */
 import { posix } from "node:path";
 import type { FileFacts, ImportKind } from "./scan";
 
 export type DomainGraph = Map<string, Map<string, Set<string>>>;
-
-/** Root files of `src/lib` that belong to another root domain. */
-const ROOT_FILE_DOMAINS: Readonly<Record<string, string>> = { "rate-limit-store": "rate-limit" };
 
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 const INDEX_SUFFIXES = EXTENSIONS.map((extension) => `/index${extension}`);
@@ -39,8 +36,7 @@ export function libDomainOf(path: string): string | null {
   const match = /^src\/lib\/([^/]+)(\/.+)?$/.exec(path);
   if (!match) return null;
   if (match[2]) return match[1]!;
-  const name = match[1]!.replace(/\.(?:[cm]?[jt]sx?)$/, "");
-  return ROOT_FILE_DOMAINS[name] ?? name;
+  return match[1]!.replace(/\.(?:[cm]?[jt]sx?)$/, "");
 }
 
 export function buildDomainGraph(

@@ -15,11 +15,6 @@ import { AUTO_CONTINUE_DELAY_MS, MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO, useAi
 import type { AutomationModeController } from "../hooks/use-automation-mode";
 import type { TrackedAction } from "../hooks/use-hosted-action-tracker";
 
-/**
- * OP1 — the AI page on a phone and a desktop: one scroll viewport that follows the answer without moving the page, a
- * decision tray beside it, a compact header and composer, three working tiers, and a Full auto that lasts and keeps
- * going (see src/lib/__tests__/opus-op1-ai-overhaul.test.ts for the server side).
- */
 const everything: AiCapabilities = {
 	...DEFAULT_AI_CAPABILITIES,
 	canAuto: true,

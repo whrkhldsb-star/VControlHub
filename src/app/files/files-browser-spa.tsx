@@ -2,54 +2,27 @@
 
 import { findStorageDriverCapabilities, isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { pickPreferredStorageNode } from "@/lib/storage/preferred-node";
-import { useState, useCallback, useEffect, useRef, type DragEvent, type ReactNode } from "react";
+import { useState, useCallback, useRef, type DragEvent, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { FileListClient } from "./file-list-client";
-import { FileUploadDropzoneLazy } from "./file-upload-dropzone-lazy";
 import { useFileBrowserListing } from "./use-file-browser-listing";
-import {
-  type FilesApiResponse,
-  getInitialExpandedTreePaths,
-  getCurrentPathDisplay,
-  resolveBrowserLocation,
-} from "./files-browser-helpers";
+import { type FilesApiResponse, getCurrentPathDisplay, resolveBrowserLocation } from "./files-browser-helpers";
 import { DriveSidebar } from "./drive-sidebar";
 import { DriveBreadcrumbs, DriveSearchBar, NewFolderDialog, SortMenu, UploadMenu, ViewToggle, type DriveSearchMode } from "./drive-toolbar";
 import { ContentSearchResults, useContentSearch } from "./unified-file-search";
 import { FileCollectionsDialog, type FileCollectionMode } from "./file-preferences-client";
 import { useViewMode } from "./use-view-mode";
+import { DriveUploadDialog, UploadConflictDialog, useDriveUploads } from "./drive-uploads";
+import { useDriveShortcuts, useRefreshOnFileEvents } from "./use-drive-browser-events";
+import { useDriveTreeExpansion } from "./use-drive-tree-expansion";
 import { ActionButton } from "@/components/action-button";
-import { CheckboxField, IconButton, Notice, Spinner } from "@/components/ui-primitives";
-import { api } from "@/lib/http/api-client";
-import { Dialog } from "@/components/ui/dialog";
+import { IconButton, Notice, Spinner } from "@/components/ui-primitives";
 import { Pagination } from "@/components/pagination";
 import { FolderPlus, RefreshCw, Upload, X } from "@/components/icons";
 import { IconPanelLeft } from "@/components/nav-icons";
 import { KnownErrorNotice } from "@/components/known-error-notice";
-import { useStorageUploads } from "@/components/storage/storage-upload-provider";
 import { readDroppedFiles } from "@/components/storage/storage-drop-files";
-import {
-  findUploadConflicts,
-  getBrowserRelativePath,
-  normalizeRelativePath,
-  resolveUploadConflicts,
-  uniqueUploadName,
-  type UploadConflictDecision,
-} from "@/components/storage/file-upload-helpers";
-
-/** Uploads waiting for the person to say what happens to the names the folder already holds. */
-type UploadConflictPrompt = {
-  nodeId: string;
-  basePath: string;
-  uploads: Array<{ file: File; name: string }>;
-  existing: Set<string>;
-  conflicts: string[];
-  index: number;
-  decisions: Record<string, UploadConflictDecision>;
-};
-/** Listing pages read to learn the names in a folder too long for one page. */
-const CONFLICT_LISTING_PAGES = 25;
 
 export function FilesBrowserSpa({
   initialData,
@@ -77,35 +50,14 @@ export function FilesBrowserSpa({
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [collection, setCollection] = useState<{ mode: FileCollectionMode; key: number } | null>(null);
   const [searchMode, setSearchMode] = useState<DriveSearchMode>(initialData.searchScope === "all" ? "all" : "current");
-  const [dropError, setDropError] = useState("");
-  const [uploadConflict, setUploadConflict] = useState<UploadConflictPrompt | null>(null);
-  const [conflictApplyAll, setConflictApplyAll] = useState(false);
   const [dragDepth, setDragDepth] = useState(0);
   const [viewMode] = useViewMode();
-  const uploads = useStorageUploads();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const contentSearch = useContentSearch({ nodeId: data.nodeIdFilter || undefined, searchPath: data.currentPath || undefined });
 
-  // Keep the browser feeling like a desktop drive: `/` focuses search and
-  // Escape closes transient UI. Ignore shortcuts while typing in another
-  // control so normal file-name entry is never interrupted.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const editing = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
-      if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      if (event.key === "/" && !editing && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-        return;
-      }
-      if (event.key === "Escape" && mobileSidebarOpen) setMobileSidebarOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileSidebarOpen]);
+  useDriveShortcuts({ searchInputRef, mobileSidebarOpen, setMobileSidebarOpen });
 
   const canEdit = data.permissions.canEditLocalFiles;
   const uploadNodes = data.nodes.filter((node) => isStorageDriverName(node.driver));
@@ -121,54 +73,13 @@ export function FilesBrowserSpa({
   const directUpload = Boolean(selectedNode);
   const refreshLabel = findStorageDriverCapabilities(selectedNode?.driver)?.serverBinding === "ssh" ? t("filesBrowserSpa.refreshRemoteFiles") : t("filesBrowserSpa.refreshList");
 
-  const treeLocation = `${data.nodeIdFilter}:${data.currentPath}`;
-  const [treeExpansion, setTreeExpansion] = useState(() => ({
-    location: treeLocation,
-    paths: getInitialExpandedTreePaths(initialData.tree, initialData.currentPath),
-  }));
-  // Derived state sync: fold newly-ancestral tree paths in when the location
-  // changes. Runs in an effect (not during render) so navigation renders once.
-  /* eslint-disable react-hooks/set-state-in-effect -- one-shot derived-state sync, same intentional pattern as install-dialog.tsx */
-  useEffect(() => {
-    setTreeExpansion((current) => {
-      if (current.location === treeLocation) return current;
-      return {
-        location: treeLocation,
-        paths: new Set([...current.paths, ...getInitialExpandedTreePaths(data.tree, data.currentPath)]),
-      };
-    });
-    // Re-derive only on location change, mirroring the previous render-time check.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [treeLocation]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-  const toggleTreePath = useCallback((path: string) => {
-    setTreeExpansion((current) => {
-      const next = new Set(current.paths);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return { ...current, paths: next };
-    });
-  }, []);
+  const { treeExpansion, toggleTreePath } = useDriveTreeExpansion(initialData, data);
 
   const refreshCurrentListing = useCallback(
     () => fetchFiles(data.currentPath, data.searchQuery, data.searchScope, data.nodeIdFilter),
     [data.currentPath, data.nodeIdFilter, data.searchQuery, data.searchScope, fetchFiles],
   );
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // Also while the upload dialog is open: the dropzone used to refresh
-    // once per finished file instead, which for a dropped folder meant hundreds
-    // of listings (each a remote readdir on an SFTP node).
-    const onCompleted = (event: Event) => {
-      if (data.nodeIdFilter && (event as CustomEvent<{ nodeId: string }>).detail.nodeId !== data.nodeIdFilter) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => { void refreshCurrentListing(); }, 350);
-    };
-    window.addEventListener("storage-upload-completed", onCompleted);
-    const onOperationCompleted = () => { clearTimeout(timer); timer = setTimeout(() => { void refreshCurrentListing(); }, 350); };
-    window.addEventListener("file-operation-completed", onOperationCompleted);
-    return () => { clearTimeout(timer); window.removeEventListener("storage-upload-completed", onCompleted); window.removeEventListener("file-operation-completed", onOperationCompleted); };
-  }, [data.nodeIdFilter, refreshCurrentListing]);
+  useRefreshOnFileEvents(data.nodeIdFilter, refreshCurrentListing);
 
   const navigateToFolder = useCallback((path: string) => {
     void fetchFiles(path, undefined, undefined, undefined, { resetSelection: true, history: "push" });
@@ -188,94 +99,8 @@ export function FilesBrowserSpa({
     setMobileSidebarOpen(false);
   }, [navigateToFolder]);
 
-  /** The names the folder on screen holds: what an upload of the same name would replace. */
-  const namesInCurrentFolder = useCallback(async (nodeId: string) => {
-    const names = new Set<string>();
-    const shown = data.folders.length + data.files.length;
-    const complete = !data.searchQuery && (!data.pagination || BigInt(data.pagination.totalItems) <= shown);
-    if (!data.searchQuery) for (const entry of [...data.folders, ...data.files]) names.add(entry.name);
-    if (complete) return names;
-    // A search or a long folder shows only part of it: read the rest from the index.
-    try {
-      for (let page = 1; page <= CONFLICT_LISTING_PAGES; page++) {
-        const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "200", sync: "0" });
-        if (data.currentPath) params.set("path", data.currentPath);
-        const listing = await api.get<Pick<FilesApiResponse, "folders" | "files" | "pagination">>(`/api/files/list?${params}`);
-        for (const entry of [...listing.folders, ...listing.files]) names.add(entry.name);
-        if (!listing.pagination || page >= BigInt(listing.pagination.totalPages)) break;
-      }
-    } catch {
-      // What is on screen is still checked; the server refuses to replace a file nobody was asked about.
-    }
-    return names;
-  }, [data.currentPath, data.files, data.folders, data.pagination, data.searchQuery]);
-
-  const enqueueUploads = useCallback((nodeId: string, basePath: string, resolved: Array<{ file: File; name: string; replace: boolean }>) => {
-    try {
-      if (resolved.length) {
-        uploads.enqueue(resolved.map((upload) => ({ file: upload.file, path: [basePath, upload.name].filter(Boolean).join("/"), replace: upload.replace })), nodeId);
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t("fileUploadDropzone.errorUpload");
-      setDropError(message.startsWith("storageUpload.") ? t(message) : message);
-    }
-  }, [t, uploads]);
-
-  const decideUploadConflict = (decision: UploadConflictDecision) => {
-    if (!uploadConflict) return;
-    const settled = conflictApplyAll ? uploadConflict.conflicts.slice(uploadConflict.index) : [uploadConflict.conflicts[uploadConflict.index]!];
-    const decisions = { ...uploadConflict.decisions };
-    for (const name of settled) decisions[name] = decision;
-    const index = uploadConflict.index + settled.length;
-    if (index < uploadConflict.conflicts.length) {
-      setUploadConflict({ ...uploadConflict, decisions, index });
-      return;
-    }
-    setUploadConflict(null);
-    setConflictApplyAll(false);
-    enqueueUploads(uploadConflict.nodeId, uploadConflict.basePath, resolveUploadConflicts(uploadConflict.uploads, uploadConflict.existing, decisions));
-  };
-
-  /** Queue files for the folder on screen; elsewhere ask where they go. */
-  const startUpload = useCallback(async (read: () => Promise<File[]> | File[]) => {
-    const nodeId = data.nodeIdFilter;
-    try {
-      if (!canEdit) throw new Error(t("filesBrowserSpa.cannotCreateFolderNoPermission"));
-      if (!nodeId || !directUpload) {
-        // Keep what was dropped for the dialog: it used to open empty and the
-        // user had to drop or pick the files a second time.
-        setPendingUploadFiles(await read());
-        setUploadOpen(true);
-        return;
-      }
-      const files = await read();
-      // One unusable path skips that file, as the upload dialog does: it
-      // used to discard the whole dropped folder.
-      const entries: Array<{ file: File; name: string }> = [];
-      const errors: string[] = [];
-      for (const file of files) {
-        const name = getBrowserRelativePath(file);
-        const relative = normalizeRelativePath(name);
-        const path = normalizeRelativePath([data.currentPath, name].filter(Boolean).join("/"));
-        if (path.ok && relative.ok && relative.path) entries.push({ file, name: relative.path });
-        else if (!path.ok) errors.push(`${name}: ${t(`fileUploadDropzone.pathError.${path.reason}`)}`);
-      }
-      setDropError(errors.join(t("common.sentenceSeparator")));
-      if (!entries.length) return;
-      // A file of the same name used to be replaced without a word: ask first.
-      const existing = await namesInCurrentFolder(nodeId);
-      const conflicts = findUploadConflicts(entries.map((entry) => entry.name), existing);
-      if (conflicts.length) {
-        setConflictApplyAll(false);
-        setUploadConflict({ nodeId, basePath: data.currentPath, uploads: entries, existing, conflicts, index: 0, decisions: {} });
-        return;
-      }
-      enqueueUploads(nodeId, data.currentPath, resolveUploadConflicts(entries, existing, {}));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t("fileUploadDropzone.errorUpload");
-      setDropError(message.startsWith("storageUpload.") ? t(message) : message);
-    }
-  }, [canEdit, data.currentPath, data.nodeIdFilter, directUpload, enqueueUploads, namesInCurrentFolder, t]);
+  const { dropError, setDropError, uploadConflict, setUploadConflict, conflictApplyAll, setConflictApplyAll, decideUploadConflict, startUpload } =
+    useDriveUploads({ data, canEdit, directUpload, setUploadOpen, setPendingUploadFiles });
 
   const submitSearch = () => {
     const query = searchInput.trim();
@@ -520,72 +345,30 @@ export function FilesBrowserSpa({
       {children}
 
       {canEdit ? (
-        <Dialog
-          size="2xl"
+        <DriveUploadDialog
           open={uploadOpen}
           onClose={() => {
             setUploadOpen(false);
             setPendingUploadFiles([]);
           }}
-          title={t("filesBrowserSpa.uploadToPath", { path: currentPathDisplay.uploadPathLabel })}
-          description={t("filesBrowserSpa.uploadDescription")}
-        >
-          <FileUploadDropzoneLazy
-            nodes={data.nodes}
-            initialNodeId={location.nodeId && uploadNodes.some((node) => node.id === location.nodeId) ? location.nodeId : preferredUploadNode}
-            initialRelativeDir={location.nodeId ? location.relativePath : ""}
-            uploadDir={location.nodeId ? location.relativePath : undefined}
-            title={t("filesBrowserSpa.uploadToPath", { path: currentPathDisplay.uploadPathLabel })}
-            description={t("filesBrowserSpa.uploadDescription")}
-            submitLabel={t("filesBrowserSpa.uploadSubmitLabel")}
-            pathLabel={t("filesBrowserSpa.uploadPathLabel")}
-            allowNodeSelection={true}
-            embedded
-            pendingFiles={pendingUploadFiles}
-            onPendingFilesUsed={() => setPendingUploadFiles([])}
-            onUploadComplete={() => undefined}
-          />
-        </Dialog>
+          nodes={data.nodes}
+          nodeId={location.nodeId && uploadNodes.some((node) => node.id === location.nodeId) ? location.nodeId : preferredUploadNode}
+          relativeDir={location.nodeId ? location.relativePath : undefined}
+          uploadPathLabel={currentPathDisplay.uploadPathLabel}
+          pendingFiles={pendingUploadFiles}
+          onPendingFilesUsed={() => setPendingUploadFiles([])}
+        />
       ) : null}
 
-      {uploadConflict ? (() => {
-        const name = uploadConflict.conflicts[uploadConflict.index]!;
-        const folder = uploadConflict.uploads.some((upload) => upload.name.startsWith(`${name}/`));
-        const remaining = uploadConflict.conflicts.length - uploadConflict.index - 1;
-        const cancel = () => {
-          setUploadConflict(null);
-          setConflictApplyAll(false);
-        };
-        return (
-          <Dialog
-            open
-            size="md"
-            onClose={cancel}
-            title={t("storageUpload.conflict.title")}
-            description={<span className="break-all">{t(folder ? "storageUpload.conflict.descriptionFolder" : "storageUpload.conflict.descriptionFile", { name })}</span>}
-            footer={<>
-              <ActionButton variant="ghost" onClick={cancel}>{t("storageUpload.conflict.cancelAll")}</ActionButton>
-              <ActionButton variant="secondary" onClick={() => decideUploadConflict("skip")}>{t("storageUpload.conflict.skip")}</ActionButton>
-              <ActionButton variant="danger" onClick={() => decideUploadConflict("replace")}>{t("storageUpload.conflict.replace")}</ActionButton>
-              <ActionButton onClick={() => decideUploadConflict("rename")}>{t("storageUpload.conflict.keepBoth")}</ActionButton>
-            </>}
-          >
-            <div className="flex flex-col gap-3 text-sm text-[var(--text-secondary)]">
-              <p className="break-all">{t("storageUpload.conflict.keepBothHint", { example: uniqueUploadName(name, uploadConflict.existing, folder) })}</p>
-              {remaining > 0 ? (
-                <>
-                  <p>{t("storageUpload.conflict.remaining", { count: remaining })}</p>
-                  <CheckboxField
-                    label={t("storageUpload.conflict.applyAll", { count: remaining })}
-                    checked={conflictApplyAll}
-                    onChange={(event) => setConflictApplyAll(event.currentTarget.checked)}
-                  />
-                </>
-              ) : null}
-            </div>
-          </Dialog>
-        );
-      })() : null}
+      {uploadConflict ? (
+        <UploadConflictDialog
+          uploadConflict={uploadConflict}
+          conflictApplyAll={conflictApplyAll}
+          setUploadConflict={setUploadConflict}
+          setConflictApplyAll={setConflictApplyAll}
+          decideUploadConflict={decideUploadConflict}
+        />
+      ) : null}
 
       {newFolderOpen ? (
         <NewFolderDialog

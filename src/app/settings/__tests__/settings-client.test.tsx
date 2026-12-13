@@ -104,6 +104,28 @@ describe("SettingsClient", () => {
     expect(pushMock).toHaveBeenCalledWith("/servers");
   });
 
+  it("asks before the browser's Back throws unsaved sections away", async () => {
+    // Only a tab close was guarded: Back left the page and the edits without a word.
+    const user = userEvent.setup();
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
+    try {
+      render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
+      await user.clear(screen.getByLabelText("平台名称"));
+      await user.type(screen.getByLabelText("平台名称"), "未保存名称");
+
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      });
+      const dialog = await screen.findByRole("dialog", { name: "有设置尚未保存" });
+      expect(dialog).toHaveTextContent("当前有 1 项更改尚未保存");
+      expect(go).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "放弃更改并离开" }));
+      expect(go).toHaveBeenCalledWith(-2);
+    } finally {
+      go.mockRestore();
+    }
+  });
+
   it("defers cross-customer notification links to their own scope-switch dialog and guards GlobalSearch navigation", async () => {
     const user = userEvent.setup();
     const scopeClick = vi.fn((event: React.MouseEvent<HTMLAnchorElement>) => event.preventDefault());

@@ -1,5 +1,5 @@
 /**
- * S2-P1-5 — opening a terminal or a remote desktop while the workbench is folded to its pill did nothing
+ * Opening a terminal or a remote desktop while the workbench is folded to its pill did nothing
  * visible: the "minimized" flag lived inside the manager, which an open request never reached.
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";

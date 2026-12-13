@@ -23,38 +23,22 @@ import {
   computeRelativePath,
   withDirectoryTimeout,
 } from "@/lib/storage/sftp-walk-utils";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
-type SftpSyncNode = Prisma.StorageNodeGetPayload<{
-  select: {
-    id: true;
-    name: true;
-    driver: true;
-    basePath: true;
-    host: true;
-    port: true;
-    username: true;
-    teamId: true;
-    hostKeySha256: true;
-    server: {
-      select: {
-        id: true;
-        teamId: true;
-        origin: true;
-        agentTokenHash: true;
-        host: true;
-        port: true;
-        username: true;
-        connectionType: true;
-        managementMode: true;
-        operatingSystem: true;
-        password: true;
-        hostKeySha256: true;
-        sshKey: { select: typeof SSH_KEY_CREDENTIAL_SELECT };
-      };
-    };
-  };
-}>;
+const SFTP_SYNC_NODE_SELECT = {
+  id: true,
+  name: true,
+  driver: true,
+  basePath: true,
+  host: true,
+  port: true,
+  username: true,
+  hostKeySha256: true,
+  teamId: true,
+  server: { select: SSH_CONNECTION_SERVER_SELECT },
+} as const;
+
+type SftpSyncNode = Prisma.StorageNodeGetPayload<{ select: typeof SFTP_SYNC_NODE_SELECT }>;
 
 export interface SftpSyncResult {
   partial?: boolean;
@@ -516,35 +500,6 @@ export async function getSftpSyncNode(
       id: nodeId,
       ...(session ? { ...teamWhere(session), ...liveCustomerRowsWhere() } : {}),
     },
-    select: {
-      id: true,
-      name: true,
-      driver: true,
-      basePath: true,
-      host: true,
-      port: true,
-      username: true,
-      hostKeySha256: true,
-      teamId: true,
-      server: {
-        select: {
-          id: true,
-          teamId: true,
-          // resolveStorageSshCredentials pins a customer-origin host and binds an Agent job to this token
-          // hash: without them an Agent-only node's sync was refused as an offline Agent.
-          origin: true,
-          agentTokenHash: true,
-          host: true,
-          port: true,
-          username: true,
-          connectionType: true,
-          managementMode: true,
-          operatingSystem: true,
-          password: true,
-          hostKeySha256: true,
-          sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-        },
-      },
-    },
+    select: SFTP_SYNC_NODE_SELECT,
   });
 }

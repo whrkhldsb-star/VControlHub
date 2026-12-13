@@ -1,10 +1,5 @@
 import { ConflictError } from "@/lib/errors";
 import { serverRequest } from "./server-route-request";
-/**
- * Fable UX audit · Wave 1B, server actions:
- *   S2-P1-1 — "Re-verify host fingerprint" is a two-step action that trusts nothing without the ticked confirmation.
- *   S2-P1-3 — a create form names the customer its tab was rendered for; a stale tab creates nothing.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

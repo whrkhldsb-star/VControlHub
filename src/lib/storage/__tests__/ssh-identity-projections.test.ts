@@ -34,6 +34,7 @@ vi.mock("@/lib/storage/remote-containment", () => ({
 
 import { getSftpNodeConnection } from "@/lib/storage/sftp-node";
 import { getSftpSyncNode } from "@/lib/storage/sftp-sync";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 
 /** Apply a Prisma `select` to a full row, as the database would. */
@@ -107,7 +108,8 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
     expect(credentials.expectedIdentity?.tokenHash).toBe(AGENT_TOKEN_HASH);
   });
 
-  it("every in-shard SSH server projection that feeds resolveStorageSshCredentials selects origin and agentTokenHash", () => {
+  it("every server projection that feeds resolveStorageSshCredentials is the canonical one with origin and agentTokenHash", () => {
+    expect(SSH_CONNECTION_SERVER_SELECT).toMatchObject({ origin: true, agentTokenHash: true, managementMode: true });
     const files = [
       "src/lib/storage/sftp-node.ts",
       "src/lib/storage/sftp-sync.ts",
@@ -121,10 +123,9 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
     ];
     for (const file of files) {
       const source = readFileSync(path.join(process.cwd(), file), "utf8");
-      const projections = source.split(/sshKey: \{ select: SSH_KEY_CREDENTIAL_SELECT \}/).length - 1;
-      expect(projections, file).toBeGreaterThan(0);
-      expect(source.split(/\borigin: true\b/).length - 1, `${file} origin`).toBeGreaterThanOrEqual(projections);
-      expect(source.split(/\bagentTokenHash: true\b/).length - 1, `${file} agentTokenHash`).toBeGreaterThanOrEqual(projections);
+      expect(source, file).toContain("SSH_CONNECTION_SERVER_SELECT");
+      // An inline copy of the credential fields is how a loader lost origin and agentTokenHash before.
+      expect(source, file).not.toMatch(/sshKey: \{ select: SSH_KEY_CREDENTIAL_SELECT \}/);
     }
   });
 });

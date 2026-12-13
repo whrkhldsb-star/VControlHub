@@ -43,6 +43,7 @@ export function jobVisibilityWhere(session: TeamSession, audience: "owner" | "se
 
 // Older writers can still enqueue during rollout. A deleted server also leaves
 // a null FK. Never treat a payload naming an inaccessible host as a local job.
+// compat(remove by 2027-03-31): jobs older writers enqueue with the target only in their payload.
 export const legacyServerTarget = {
   targetServerId: null, OR: [
     { payload: { path: ["serverId"], not: Prisma.AnyNull } },

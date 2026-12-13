@@ -19,10 +19,12 @@ import { buildAgentPython } from "./python";
 
 const ACTIVATION_WINDOW_MS = 100_000;
 
+// compat(remove by 2027-06-30): legacy script agent sunset
 export function installServerAgent(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
   return withServerLifecycleLock(serverId, () => installServerAgentUnderLock(serverId, teamId, scope));
 }
 
+// compat(remove by 2027-06-30): legacy script agent sunset
 export async function installServerAgentUnderLock(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
   const server = await prisma.server.findUnique({
     where: { ...scope, id: serverId, teamId },

@@ -7,14 +7,14 @@
  * list follows that choice. A customer account always works inside its own
  * customer, so it only sees the name.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { recordActiveTeam, reloadTeamDirectory, useTeamDirectory } from "@/lib/hooks/use-team-directory";
 import { api } from "@/lib/http/api-client";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { CUSTOMERS_CHANGED_EVENT } from "@/lib/team/customers-changed";
 import {
 	beginScopeSwitchRelease,
 	endScopeSwitchRelease,
@@ -189,8 +189,6 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 	const { t } = useI18n();
 	const { addToast } = useToast();
 	const router = useRouter();
-	const [customers, setCustomers] = useState<CustomerItem[] | null>(null);
-	const [currentTeamId, setCurrentTeamId] = useState<string | null>(null);
 	const [switching, setSwitching] = useState(false);
 	const [pendingSwitch, setPendingSwitch] = useState<{
 		teamId: string | null;
@@ -198,52 +196,24 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 		summary: string;
 	} | null>(null);
 	const [switchDialogError, setSwitchDialogError] = useState<string | null>(null);
-	// A failed refresh keeps the last list the server confirmed: an empty list
-	// would claim there are no customers at all.
-	const [loadError, setLoadError] = useState<string | null>(null);
 	const [retrying, setRetrying] = useState(false);
 	const canList = gate.can("team:read");
 	const isAdmin = gate.can("team:manage");
-	const listRequest = useRef<AbortController | null>(null);
-
-	const load = useCallback(async () => {
-		listRequest.current?.abort();
-		const controller = new AbortController();
-		listRequest.current = controller;
-		try {
-			const data = await api.get<{ teams: CustomerItem[]; currentTeamId: string | null }>("/api/teams", { signal: controller.signal });
-			if (controller.signal.aborted) return;
-			setCustomers(data.teams ?? []);
-			setCurrentTeamId(data.currentTeamId ?? null);
-			setLoadError(null);
-		} catch (err) {
-			if (!controller.signal.aborted) setLoadError(getErrorMessage(err, t("nav.customerLoadFailed")));
-		} finally {
-			if (listRequest.current === controller) listRequest.current = null;
-		}
-	}, [t]);
+	// A failed refresh keeps the last list the server confirmed: an empty list
+	// would claim there are no customers at all.
+	const directory = useTeamDirectory(canList);
+	const customers: CustomerItem[] | null = directory.data?.teams ?? null;
+	const currentTeamId = directory.data?.currentTeamId ?? null;
+	const loadError = directory.error ? getErrorMessage(directory.error, t("nav.customerLoadFailed")) : null;
 
 	async function retry() {
 		setRetrying(true);
 		try {
-			await load();
+			await reloadTeamDirectory();
 		} finally {
 			setRetrying(false);
 		}
 	}
-
-	useEffect(() => {
-		if (!canList) return;
-		// Request lifecycle owns this state; setState lands in the async callbacks.
-		// eslint-disable-next-line react-hooks/set-state-in-effect
-		void load();
-		const reload = () => void load();
-		window.addEventListener(CUSTOMERS_CHANGED_EVENT, reload);
-		return () => {
-			window.removeEventListener(CUSTOMERS_CHANGED_EVENT, reload);
-			listRequest.current?.abort();
-		};
-	}, [canList, load]);
 
 	async function performSwitch(teamId: string | null, fromDialog: boolean) {
 		if (teamId === currentTeamId || switching) return;
@@ -252,8 +222,7 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 		beginScopeSwitchRelease();
 		try {
 			await api.post("/api/teams/switch", { teamId });
-			listRequest.current?.abort();
-			setCurrentTeamId(teamId);
+			recordActiveTeam(teamId);
 			setPendingSwitch(null);
 			finishScopeSwitchRelease();
 			announceCustomerScope(teamId, teamId ? (customers?.find((customer) => customer.id === teamId)?.name ?? null) : null);

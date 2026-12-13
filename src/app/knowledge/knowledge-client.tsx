@@ -107,7 +107,7 @@ export function KnowledgeClient({
     setDeleteError(null);
     await run(`del-${documentId}`, async () => {
       await api.delete(`/api/knowledge?documentId=${encodeURIComponent(documentId)}`);
-      await loadDetail(selectedId);
+      await loadDetail();
       await loadBases();
       setDocumentPendingDelete(null);
       addToast("success", t("knowledgePage.documentDeleted"));

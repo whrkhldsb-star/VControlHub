@@ -1,6 +1,6 @@
 import { expect, test, type Request } from "@playwright/test";
 import { createRequire } from "node:module";
-import catalog from "../docs/route-catalog.json";
+import catalog from "../src/generated/route-catalog.json";
 import { installDirectSession } from "./helpers/direct-session";
 
 const require = createRequire(`${process.cwd()}/package.json`);

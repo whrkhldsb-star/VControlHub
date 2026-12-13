@@ -1,5 +1,5 @@
 /**
- * TR-014 M01b: SaveButtonWithDiff (diff 角标) + HighRiskConfirmModal (二次确认).
+ * SaveButtonWithDiff (diff 角标) + HighRiskConfirmModal (二次确认).
  *
  * 重点：
  *  - diff 角标只在有未保存修改时出现, 颜色按最高风险色编码

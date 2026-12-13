@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { RateLimitError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 
 const logger = createLogger("auth:security-challenge");
 const MAX_FAILURES = 5;

@@ -7,9 +7,9 @@ import { useToast } from "@/components/toast-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { NumberInput } from "@/components/ui/number-input";
 import { FormField, Notice, SegmentedControl } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -95,8 +95,8 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 	const [maxDownloads, setMaxDownloads] = useState(share.maxDownloads === null ? "" : String(share.maxDownloads));
 	const [passwordMode, setPasswordMode] = useState<PasswordMode>("keep");
 	const [password, setPassword] = useState("");
-	const [saving, setSaving] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const { run, busyKey, error, setError } = useAsyncAction();
+	const saving = busyKey !== null;
 	const dirty = name !== (share.name ?? "") || expiry !== "keep" || maxDownloads !== String(share.maxDownloads ?? "") || passwordMode !== "keep";
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
 
@@ -112,17 +112,11 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 			setError(t("sharesPage.edit.unchanged"));
 			return;
 		}
-		setSaving(true);
-		setError(null);
-		try {
+		await run("save", async () => {
 			await api.patch("/api/share-links", result.payload);
 			addToast("success", t("sharesPage.edit.saved"));
 			onSaved();
-		} catch (cause) {
-			setError(getErrorMessage(cause, t("sharesPage.edit.failed")));
-		} finally {
-			setSaving(false);
-		}
+		}, { fallback: t("sharesPage.edit.failed") });
 	};
 
 	return (

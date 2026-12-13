@@ -4,7 +4,7 @@
  * useAsyncAction — 统一“异步操作 + busy 态 + 错误提取”的共享 hook。
  *
  * 背景:审查发现 130+ 处组件手写
- *   `try { setBusy(id); await csrfFetch(...) } catch (e) {
+ *   `try { setBusy(id); await api.post(...) } catch (e) {
  *      setError(e instanceof Error ? e.message : fallback) } finally { setBusy(null) }`
  * 该 hook 把这一模式收敛为单一实现;错误提取统一走 lib/http/error-message。
  *
@@ -15,7 +15,7 @@
  * 用法:
  *   const { run, busyKey, error, setError } = useAsyncAction();
  *   <button disabled={busyKey === job.id}
- *     onClick={() => run(job.id, async () => { await csrfFetch(...); await load(); },
+ *     onClick={() => run(job.id, async () => { await api.post(...); await load(); },
  *       { fallback: t("xx.failed") })}>
  */
 

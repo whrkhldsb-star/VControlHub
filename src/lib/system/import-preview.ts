@@ -344,6 +344,7 @@ export async function previewImport(
   } else {
     if (isFullMode) warnings.push(W.fullModeSensitive);
     if (options.importUsers && t.users.some((user) => Array.isArray(user.twoFactorRecoveryCodes) && user.twoFactorRecoveryCodes.some((hash) => typeof hash === "string" && !hash.startsWith("v2:")))) {
+      // compat(remove by 2027-06-30): recovery codes exported before the v2 envelope (see two-factor-recovery).
       warnings.push(W.legacyRecoveryCodes);
     }
     const failed = credentialIssues(t, applied);

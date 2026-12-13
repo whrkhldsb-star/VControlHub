@@ -10,6 +10,7 @@ import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { buildZip } from "./zip";
 
 const DANGEROUS_ENV_FLAGS = [
+	"DEMO_MODE",
 	"ENABLE_DEMO_FALLBACK",
 	"AUTH_DEMO_FALLBACK",
 	"SERVER_DEMO_FALLBACK",
@@ -174,12 +175,15 @@ export function buildPortableDeploymentPackage(options: { domain?: string; appNa
 		'done',
 		"npm ci",
 		"npx prisma generate",
-		"npx prisma migrate deploy",
 		"npm run build",
 		// The units start dist/server.js, dist/worker.js and dist/ssh-ws-proxy.js,
 		// which only the runtime build produces (dist is not in Git).
 		"npm run build:runtime",
-		"NODE_ENV=production node dist/seed.js",
+		// The release migration every installer runs, once the build succeeded: the
+		// reviewed-migration preflight, a snapshot of a database with pending
+		// migrations, migrate deploy and the role sync under one lock, then the job
+		// detail backfill.
+		"NODE_ENV=production node scripts/release-migrate.mjs --pre-migrate-backup --seed",
 		"",
 	].join("\n");
 	const files = {

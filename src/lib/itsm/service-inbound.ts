@@ -1,5 +1,5 @@
 import { lockLiveCustomer } from "@/lib/auth/team-scope";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, BusinessError } from "@/lib/errors";
@@ -61,6 +61,7 @@ async function claimInboundEvent(
   teamId: string | null,
   externalId: string | null,
   eventType: string,
+  // compat(remove by 2027-03-31): receipts stored under short sender IDs before long ones were digested keep deduplicating.
   legacyId?: string,
   truncated?: boolean,
 ): Promise<{ done: ItsmEventRecord } | { done: null; claim: InboundClaim }> {

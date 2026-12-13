@@ -561,7 +561,7 @@ describe("useAiChatStream", () => {
 		});
 	});
 
-	// Fable W2A (S1-P1-6): answers written after a tool ran now stream; text shown from a source the viewer lost
+	// Answers written after a tool ran now stream; text shown from a source the viewer lost
 	// while it was written is withdrawn by a `retract` frame, and a failed stream keeps what the server saved.
 	it("withdraws streamed text on a retract frame, so only the server's transcript and the error remain", async () => {
 		apiRequest.mockResolvedValue(sseResponse([

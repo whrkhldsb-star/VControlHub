@@ -1,10 +1,12 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildFileAgentConfig } from "@/lib/storage/file-agent-setup";
 import {
   buildLinuxAgentRecoveryUnit, buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask,
 } from "@/lib/agent-install/service-templates";
-import { agentUpdateSource, buildUnifiedAgentConfig } from "../agent/unified-config";
+import { AGENT_RETRY_COOLDOWN_SECONDS, agentUpdateSource, buildUnifiedAgentConfig } from "../agent/unified-config";
 
 const hub = "https://hub.example";
 const control = { token: "vca_fixture" };
@@ -31,6 +33,24 @@ describe("native Agent configuration", () => {
       expect(agentUpdateSource.safeParse({ manifestUrl, channel: "stable", publicKeys: update.publicKeys }).success).toBe(false);
     }
     expect(() => buildUnifiedAgentConfig({ hub: hub + "/path", control })).toThrow();
+  });
+
+  it("passes a retry cooldown within the range the Agent accepts, and refuses one it would reject", () => {
+    // The Agent validates the same bounds (agent-files/internal/update/check.go): a config outside them never starts.
+    const source = readFileSync(path.resolve("agent-files/internal/update/check.go"), "utf8");
+    const hours = (name: string) => {
+      const [, factors] = new RegExp(`${name}\\s*=\\s*([\\d\\s*]+)\\*\\s*time\\.Hour`).exec(source)!;
+      return factors!.split("*").reduce((product, factor) => product * Number(factor), 1) * 3600;
+    };
+    expect(AGENT_RETRY_COOLDOWN_SECONDS).toEqual({ min: hours("minRetryCooldown"), max: hours("maxRetryCooldown") });
+    for (const retryCooldownSeconds of [AGENT_RETRY_COOLDOWN_SECONDS.min, 86_400, AGENT_RETRY_COOLDOWN_SECONDS.max]) {
+      expect(JSON.parse(buildUnifiedAgentConfig({ hub, control, update: { ...update, retryCooldownSeconds } })).update.retryCooldownSeconds)
+        .toBe(retryCooldownSeconds);
+    }
+    for (const retryCooldownSeconds of [0, AGENT_RETRY_COOLDOWN_SECONDS.min - 1, AGENT_RETRY_COOLDOWN_SECONDS.max + 1, 21_600.5]) {
+      expect(agentUpdateSource.safeParse({ manifestUrl: update.manifestUrl, channel: "stable", publicKeys: update.publicKeys, retryCooldownSeconds }).success)
+        .toBe(false);
+    }
   });
 
   it.each(["vch-files", "vch-agent"] as const)("runs %s persistently without embedding its credential in commands", program => {

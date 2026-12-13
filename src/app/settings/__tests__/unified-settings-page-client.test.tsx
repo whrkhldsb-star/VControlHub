@@ -152,7 +152,8 @@ describe("UnifiedSettingsPageClient", () => {
     fireEvent.click(screen.getByRole("tab", { name: /个人偏好/ }));
     fireEvent.click(screen.getByRole("tab", { name: /平台与外观/ }));
     expect(screen.getByLabelText("平台名称")).toHaveValue("Unsaved draft");
-    expect(window.history.state).toEqual({ marker: "router" });
+    // The router's own state stays; the unsaved draft only adds the Back guard's marker on top of it.
+    expect(window.history.state).toMatchObject({ marker: "router" });
     expect(api.patch).not.toHaveBeenCalledWith("/api/settings", expect.anything());
   });
 

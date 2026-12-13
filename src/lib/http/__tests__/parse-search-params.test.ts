@@ -160,7 +160,7 @@ describe("booleanFlagSchema", () => {
 });
 
 /**
- * TR-037 R1 proof-of-life: parseSearchParams 已落地到 2 路由
+ * parseSearchParams 路由测试
  *   - /api/api-tokens DELETE 用 idQuerySchema
  *   - /api/users/permissions GET 用 inline z.object({ userId })
  * 验证 helper 在 Request URL 形态下的端到端行为

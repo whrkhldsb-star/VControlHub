@@ -30,7 +30,7 @@ vi.mock("@/lib/auth/authorization", () => ({
 }));
 
 vi.mock("@/lib/db", () => {
-  // Descendant paths are rewritten by one UPDATE (A4-09); the same spy serves the root and the transaction client.
+  // Descendant paths are rewritten by one UPDATE; the same spy serves the root and the transaction client.
   const executeRaw = vi.fn(async () => 2);
   return {
     prisma: {
@@ -46,7 +46,7 @@ vi.mock("@/lib/storage/access-control", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage/access-control")>()),
   assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true }),
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
-  // Descendants are authorized in one batch (A4-08); every target is writable here.
+  // Descendants are authorized in one batch; every target is writable here.
   getStorageAccessCapabilities: vi.fn(async () => ({ get: () => ({ canRead: true, canWrite: true, canDelete: true }) }) as never),
 }));
 
@@ -55,7 +55,7 @@ vi.mock("@/lib/storage/fs-backend", () => ({
   statBackingObject: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageMove: vi.fn(async (nodeId: string) => ({ nodeId, release: vi.fn() })) }));
-// "Replace" on a move is a copy over the existing item followed by recycling the original (S3-P2-8).
+// "Replace" on a move is a copy over the existing item followed by recycling the original.
 const { copyFileEntryMock, executeDeleteFileMock } = vi.hoisted(() => ({ copyFileEntryMock: vi.fn(), executeDeleteFileMock: vi.fn() }));
 vi.mock("@/lib/files/copy-operation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/files/copy-operation")>()),

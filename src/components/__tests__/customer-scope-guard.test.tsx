@@ -1,5 +1,5 @@
 /**
- * S2-P1-3 — the active customer is one cookie per browser, while each tab keeps showing the customer it was
+ * The active customer is one cookie per browser, while each tab keeps showing the customer it was
  * rendered for. A switch is announced to the other tabs, and a tab that shows another customer is blocked
  * until it reloads.
  */

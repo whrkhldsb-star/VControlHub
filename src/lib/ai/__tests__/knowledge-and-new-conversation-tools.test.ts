@@ -44,8 +44,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-/* ── S1-P2-9 ────────────────────────────────────────────────────────── */
-
 describe("S1-P2-9 knowledge bases", () => {
   it("does not inject an excerpt that shares one incidental term with the question", () => {
     const backup = "postgresql 备份恢复流程：先校验 checksum，再执行 restore-db.sh";
@@ -122,8 +120,6 @@ describe("S1-P2-9 knowledge bases", () => {
     for (const name of ["report.pdf", "photo.png", "archive.tar.gz", "script", "book.docx"]) expect(isKnowledgeUploadName(name), name).toBe(false);
   });
 });
-
-/* ── S1-P2-10 ───────────────────────────────────────────────────────── */
 
 describe("S1-P2-10 a new conversation starts with the server tools on for an account that may use them", () => {
   const create = async (session: SessionPayload, input: Row = {}) => {

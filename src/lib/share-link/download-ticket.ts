@@ -109,11 +109,6 @@ export function readShareDownloadTicket(ticket: string, tokenHash: string): { sh
   return { shareId: payload.shareId, passwordFingerprint: typeof payload.pw === "string" ? payload.pw : null };
 }
 
-/** Return the linked share id only for an unexpired ticket bound to this URL token. */
-export function verifyShareDownloadTicket(ticket: string, tokenHash: string): string | null {
-  return readShareDownloadTicket(ticket, tokenHash)?.shareId ?? null;
-}
-
 export const SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS = Math.ceil(DOWNLOAD_TICKET_TTL_MS / 1000);
 
 const VIEW_PASS_PURPOSE = "share-view-pass:v1";

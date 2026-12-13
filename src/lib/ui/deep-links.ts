@@ -24,12 +24,6 @@ export function directCommandHref(options?: {
 	return query ? `/commands?${query}` : "/commands";
 }
 
-export function aiServerHref(serverId: string, prompt?: string): string {
-	const params = new URLSearchParams({ server: serverId });
-	if (prompt) params.set("q", prompt);
-	return `/ai?${params.toString()}`;
-}
-
 export function aiConversationHref(conversationId: string, actionId?: string): string {
 	const params = new URLSearchParams({ c: conversationId });
 	if (actionId) params.set("action", actionId);

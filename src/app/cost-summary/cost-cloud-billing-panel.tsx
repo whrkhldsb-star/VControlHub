@@ -16,10 +16,11 @@ import type { CostCurrency } from "@/lib/cost/types";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 
 import { inputClass } from "./cost-page-shared";
 import { formatDateTime } from "@/lib/datetime/format";
-import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
+import { describeFailure } from "@/lib/http/error-message";
 import { ApiError } from "@/lib/http/api-client-error";
 
 const PROVIDERS: CloudBillingProvider[] = ["aws", "aliyun", "tencent", "generic_csv"];
@@ -98,15 +99,15 @@ export function CostCloudBillingPanel({
 	const { t, locale } = useI18n();
 	const { addToast } = useToast();
 	const [accounts, setAccounts] = useState(initialAccounts);
-	const [busy, setBusy] = useState(false);
 	const [syncingId, setSyncingId] = useState<string | null>(null);
 	const [review, setReview] = useState<{ id: string; month: string } | null>(null);
-	const [togglingId, setTogglingId] = useState<string | null>(null);
+	const toggling = useAsyncAction();
+	const togglingId = toggling.busyKey;
 	const [pendingDelete, setPendingDelete] = useState<CloudBillingAccountRecord | null>(null);
-	const [submitting, setSubmitting] = useState(false);
+	const saving = useAsyncAction();
+	const submitting = saving.busyKey !== null;
 	// Why the account was not saved, by the button; why one was not deleted, in the dialog that asked.
 	const [formError, setFormError] = useState<string | null>(null);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
 	const fieldId = useId();
 	const [form, setForm] = useState<BillingFormValues>(BLANK_FORM);
 	// The account whose changes the form holds; null while it adds a new one. An account could not be changed once
@@ -158,23 +159,17 @@ export function CostCloudBillingPanel({
 				closeEdit();
 				return;
 			}
-			setSubmitting(true);
-			try {
+			await saving.run("save", async () => {
 				await api.patch(`/api/cost/billing-accounts/${editing.id}`, changes);
 				const name = form.name.trim();
 				closeEdit();
 				await reload();
 				addToast("success", t("costPage.billing.updated", { name }));
-			} catch (error) {
-				setFormError(getErrorMessage(error, t("costPage.billing.error")));
-			} finally {
-				setSubmitting(false);
-			}
+			}, { fallback: t("costPage.billing.error"), onError: setFormError });
 			return;
 		}
 		const submitted = form;
-		setSubmitting(true);
-		try {
+		await saving.run("save", async () => {
 			const body: Record<string, unknown> = {
 				name: form.name.trim(),
 				provider: form.provider,
@@ -193,42 +188,23 @@ export function CostCloudBillingPanel({
 			}));
 			await reload();
 			addToast("success", t("costPage.billing.created"));
-		} catch (error) {
-			setFormError(getErrorMessage(error, t("costPage.billing.error")));
-		} finally {
-			setSubmitting(false);
-		}
+		}, { fallback: t("costPage.billing.error"), onError: setFormError });
 	};
 
 	// The card said "disabled" and greyed out its sync, but nothing on the page switched an account on or off.
-	const toggle = async (account: CloudBillingAccountRecord) => {
-		setTogglingId(account.id);
-		try {
-			await api.patch(`/api/cost/billing-accounts/${account.id}`, { enabled: !account.enabled });
-			await reload();
-			addToast("success", t(account.enabled ? "costPage.billing.disabledToast" : "costPage.billing.enabledToast", { name: account.name }));
-		} catch (error) {
-			addToast("error", getErrorMessage(error, t("costPage.billing.error")));
-		} finally {
-			setTogglingId(null);
-		}
-	};
+	const toggle = (account: CloudBillingAccountRecord) => toggling.run(account.id, async () => {
+		await api.patch(`/api/cost/billing-accounts/${account.id}`, { enabled: !account.enabled });
+		await reload();
+		addToast("success", t(account.enabled ? "costPage.billing.disabledToast" : "costPage.billing.enabledToast", { name: account.name }));
+	}, { fallback: t("costPage.billing.error"), onError: (message) => addToast("error", message) });
 
 	const remove = async () => {
 		if (!pendingDelete) return;
-		setBusy(true);
-		setDeleteError(null);
-		try {
-			await api.delete(`/api/cost/billing-accounts/${pendingDelete.id}`);
-			if (editing?.id === pendingDelete.id) closeEdit();
-			setPendingDelete(null);
-			await reload();
-			addToast("success", t("costPage.billing.deleted"));
-		} catch (error) {
-			setDeleteError(getErrorMessage(error, t("costPage.billing.error")));
-		} finally {
-			setBusy(false);
-		}
+		await api.delete(`/api/cost/billing-accounts/${pendingDelete.id}`);
+		if (editing?.id === pendingDelete.id) closeEdit();
+		setPendingDelete(null);
+		await reload();
+		addToast("success", t("costPage.billing.deleted"));
 	};
 
 	const sync = async (id: string, billingMonth = month, confirmed = false) => {
@@ -268,10 +244,9 @@ export function CostCloudBillingPanel({
 				description={t("costPage.billing.deleteConfirm", { name: pendingDelete?.name ?? "" })}
 				cancelLabel={t("costPage.billing.deleteCancel")}
 				confirmLabel={t("costPage.billing.deleteConfirmBtn")}
-				onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
-				onConfirm={() => void remove()}
-				busy={busy}
-				error={deleteError ?? undefined}
+				errorFallback={t("costPage.billing.error")}
+				onCancel={() => setPendingDelete(null)}
+				onConfirm={remove}
 			/>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
@@ -412,8 +387,7 @@ export function CostCloudBillingPanel({
 											{account.enabled ? t("costPage.billing.disable") : t("costPage.billing.enable")}
 										</ActionButton>
 										<ActionButton size="xs" variant="danger"
-											onClick={() => { setDeleteError(null); setPendingDelete(account); }}
-											disabled={busy}
+											onClick={() => setPendingDelete(account)}
 										>
 											{t("costPage.billing.delete")}
 										</ActionButton>

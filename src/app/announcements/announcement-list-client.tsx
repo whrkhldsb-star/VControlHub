@@ -8,7 +8,6 @@ import { formatDate, formatDateTime } from "@/lib/datetime/format";
 import { AnnouncementEditModal } from "./announcement-edit-modal";
 import { Pencil, Plus, Trash2, Search } from "@/components/icons";
 import { ActionButton } from "@/components/action-button";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, IconButton } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -103,8 +102,6 @@ export function AnnouncementList({
   const [now, setNow] = useState(() => initialNow ?? 0);
   const [editing, setEditing] = useState<Announcement | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Announcement | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [levelFilter, setLevelFilter] = useState("ALL");
 
@@ -129,22 +126,14 @@ export function AnnouncementList({
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
-    setDeleteBusy(true);
-    setDeleteError(null);
-    try {
-      await api.delete(`/api/announcements?id=${encodeURIComponent(pendingDelete.id)}`);
-      setItems((prev) => prev.filter((a) => a.id !== pendingDelete.id));
-      setPendingDelete(null);
-      addToast("success", t("announcementsPage.toast.deleted"));
-    } catch (error) {
-      setDeleteError(getErrorMessage(error, t("announcementsPage.toast.deleteFailed")));
-    } finally {
-      setDeleteBusy(false);
-    }
+    await api.delete(`/api/announcements?id=${encodeURIComponent(pendingDelete.id)}`);
+    setItems((prev) => prev.filter((a) => a.id !== pendingDelete.id));
+    setPendingDelete(null);
+    addToast("success", t("announcementsPage.toast.deleted"));
   };
 
   const handleEdit = useCallback((a: Announcement) => setEditing(a), []);
-  const handleDeleteClick = useCallback((a: Announcement) => { setPendingDelete(a); setDeleteError(null); }, []);
+  const handleDeleteClick = useCallback((a: Announcement) => setPendingDelete(a), []);
 
   const handleSaved = (updated: Announcement) => {
     setNow(Date.now());
@@ -239,10 +228,10 @@ export function AnnouncementList({
         title={t("announcementsPage.delete.title")}
         description={pendingDelete ? t("announcementsPage.delete.confirm", { title: pendingDelete.title }) : ""}
         cancelLabel={t("announcementsPage.delete.cancel")}
-        confirmLabel={deleteBusy ? t("announcementsPage.delete.deleting") : t("announcementsPage.delete.confirmBtn")}
-        busy={deleteBusy}
-        error={deleteError}
-        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
+        confirmLabel={t("announcementsPage.delete.confirmBtn")}
+        busyLabel={t("announcementsPage.delete.deleting")}
+        errorFallback={t("announcementsPage.toast.deleteFailed")}
+        onCancel={() => setPendingDelete(null)}
         onConfirm={handleDelete}
         closeOnBackdrop={false}
       />

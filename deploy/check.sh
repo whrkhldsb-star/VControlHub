@@ -16,16 +16,11 @@ if command -v systemctl >/dev/null 2>&1; then
   DETECTED_APP_DIR="$(systemctl show "${SERVICE_PREFIX}-next.service" -p WorkingDirectory --value 2>/dev/null || true)"
   [ -n "${DETECTED_APP_DIR}" ] && APP_DIR="${DETECTED_APP_DIR}"
 fi
-ENV_FILE="${ENV_FILE:-}"
-if [ -z "${ENV_FILE}" ]; then
-  if [ -f "${APP_DIR}/.env.runtime" ]; then
-    ENV_FILE="${APP_DIR}/.env.runtime"
-  else
-    ENV_FILE="${APP_DIR}/.env.local"
-  fi
-fi
 source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/release-paths.sh"
+# shellcheck source=deploy/lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+ENV_FILE="${ENV_FILE:-$(installed_env_file "${APP_DIR}")}"
 SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}"
 CHECK_PUBLIC_URL="${CHECK_PUBLIC_URL:-}"
 RUN_NPM_CHECKS="${RUN_NPM_CHECKS:-0}"
@@ -35,22 +30,6 @@ log() { printf '\033[1;32m[check]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[check]\033[0m %s\n' "$*" >&2; }
 fail() { printf '\033[1;31m[check]\033[0m %s\n' "$*" >&2; exit 1; }
 have_cmd() { command -v "$1" >/dev/null 2>&1; }
-
-UNSAFE_PRODUCTION_FLAGS=(
-  ENABLE_DEMO_FALLBACK
-  AUTH_DEMO_FALLBACK
-  SERVER_DEMO_FALLBACK
-  STORAGE_DEMO_FALLBACK
-  COMMAND_DEMO_FALLBACK
-  SEED_DEMO_DATA
-)
-
-reject_unsafe_production_flags() {
-  local flag
-  for flag in "${UNSAFE_PRODUCTION_FLAGS[@]}"; do
-    [ "${!flag:-false}" != "true" ] || fail "${flag}=true is unsafe for production"
-  done
-}
 
 log "APP_DIR=${APP_DIR}"
 [ -d "${APP_DIR}" ] || fail "APP_DIR does not exist"
@@ -67,11 +46,7 @@ health_url="$(web_health_url "${APP_DIR}" "${ENV_FILE}")"
 [ -n "${SSH_WS_PORT:-}" ] || SSH_WS_PORT="$(listen_setting "${APP_DIR}/.env.local" SSH_WS_PORT)"
 SSH_WS_PORT="${SSH_WS_PORT:-3001}"
 
-for required in DATABASE_URL AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET ENCRYPTION_KEY STORAGE_DIRECT_ACCESS_SECRET; do
-  [ -n "${!required:-}" ] || fail "${required} is missing"
-done
-[ "${#AUTH_SESSION_SECRET}" -ge 32 ] || fail "AUTH_SESSION_SECRET is shorter than 32 characters"
-reject_unsafe_production_flags
+require_production_settings "${ENV_FILE}"
 
 for d in storage tmp uploads downloads backups logs; do
   [ -d "${APP_DIR}/${d}" ] || fail "Missing runtime directory: ${APP_DIR}/${d}"
@@ -106,11 +81,8 @@ if [ "${SKIP_LIVE_CHECKS}" != "1" ]; then
       public_origin="$(node -e 'try { const u = new URL(process.argv[1]); if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) process.exit(1); process.stdout.write(u.origin) } catch { process.exit(1) }' -- "${CHECK_PUBLIC_URL}")" || fail "CHECK_PUBLIC_URL must be an HTTP(S) URL without credentials"
       probe_env+=("SSH_GATEWAY_CHECK_ORIGIN=${public_origin}")
     fi
-    if [ "${EUID}" -eq 0 ] && [ -n "${CHECK_APP_USER}" ] && [ "${CHECK_APP_USER}" != "root" ] && have_cmd runuser; then
-      ( set -a; load_install_settings "${ENV_FILE}"; set +a; runuser -u "${CHECK_APP_USER}" -- env SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}" SSH_WS_PORT="${SSH_WS_PORT:-3001}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" "${probe_env[@]}" node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
-    else
-      ( set -a; load_install_settings "${ENV_FILE}"; set +a; env "${probe_env[@]}" node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
-    fi
+    ( set -a; load_install_settings "${ENV_FILE}"; set +a
+      run_ssh_gateway_probe "${APP_DIR}" "${CHECK_APP_USER}" "${probe_env[@]}" ) || fail "SSH gateway functional check failed"
 
     if [ -n "${CHECK_PUBLIC_URL}" ]; then
       code="$(curl -k -sS -o /dev/null -w '%{http_code}' --max-time 15 "${CHECK_PUBLIC_URL%/}/login" || true)"

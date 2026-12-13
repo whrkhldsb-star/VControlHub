@@ -24,10 +24,6 @@ export function runtimeTempRoot(): string {
   return runtimeOs().tmpdir();
 }
 
-export function runtimeHomeRoot(): string {
-  return runtimeOs().homedir();
-}
-
 /**
  * Null device used for OpenSSH `UserKnownHostsFile=` and similar sink paths.
  * Windows OpenSSH resolves the DOS device name `NUL`; POSIX uses /dev/null.

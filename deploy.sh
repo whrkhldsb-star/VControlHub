@@ -141,6 +141,8 @@ tar -C "$APP_DIR" --exclude='./.git' --exclude='./node_modules*' --exclude='./.n
 # Older installs lack secrets added since; generate them before the copy below.
 source "$DEPLOY_SCRIPT_DIR/deploy/lib/runtime-secrets.sh"
 source "$DEPLOY_SCRIPT_DIR/deploy/lib/listen-address.sh"
+# shellcheck source=deploy/lib/common.sh
+source "$DEPLOY_SCRIPT_DIR/deploy/lib/common.sh"
 # shellcheck source=deploy/lib/caddy-grace-period.sh
 source "$DEPLOY_SCRIPT_DIR/deploy/lib/caddy-grace-period.sh"
 require_maintenance_path "$APP_DIR/.env.runtime"
@@ -192,50 +194,22 @@ elif (( preflight != 0 )); then
 	exit "$preflight"
 fi
 # Migrations change the schema in place, and the rollback below restores only
-# the running artifacts (see on_exit: "数据库迁移未自动逆转"). So when there is
-# something to apply, a dump of the database as it is goes to the backup
-# directory first, as pre-migrate-<UTC timestamp>.sql.gz. A failed dump stops
-# the deployment before any migration runs. SKIP_PRE_MIGRATE_BACKUP=true opts
-# out (for example right after a volume snapshot). The newest
-# PRE_MIGRATE_BACKUP_KEEP (default 5) snapshots are kept, as in
-# docker-entrypoint.sh: every deployment with a migration added one and none
-# was ever removed, until the backup directory filled the disk.
-if [ "${SKIP_PRE_MIGRATE_BACKUP:-false}" = "true" ]; then
-	echo "WARN: SKIP_PRE_MIGRATE_BACKUP=true，跳过迁移前数据库快照"
-else
-	# Non-zero: unapplied migrations (or a ledger that cannot be read, which the
-	# dump or the migration below then reports).
-	migrate_status=0
-	sudo -u "$APP_USER" npx prisma migrate status >/dev/null 2>&1 || migrate_status=$?
-	if (( migrate_status != 0 )); then
-		pre_migrate_dir="${BACKUP_DIR:-$(installed_setting BACKUP_DIR)}"
-		pre_migrate_dir="${pre_migrate_dir:-$APP_DIR/backups}"
-		pre_migrate_dump="$pre_migrate_dir/pre-migrate-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-		echo "    检测到待应用的迁移，先创建数据库快照: $pre_migrate_dump"
-		[ -d "$pre_migrate_dir" ] || install -d -o "$APP_USER" -g "$APP_USER" -m 750 "$pre_migrate_dir"
-		sudo -u "$APP_USER" env APP_DIR="$APP_DIR" BACKUP_DIR="$pre_migrate_dir" "$APP_DIR/deploy/backup.sh" "$pre_migrate_dump" || {
-			echo "FAIL: 迁移前数据库快照失败，未应用任何迁移。请修复备份（磁盘空间、pg_dump 版本）后重试，或确认已有快照后使用 SKIP_PRE_MIGRATE_BACKUP=true 重新部署。" >&2
-			exit 1
-		}
-		# Only after the new snapshot is written, and only this script's own
-		# pre-migrate-*.sql.gz files: scheduled and pre-upgrade backups in the
-		# same directory have their own retention.
-		pre_migrate_keep="${PRE_MIGRATE_BACKUP_KEEP:-5}"
-		case "$pre_migrate_keep" in ''|*[!0-9]*) pre_migrate_keep=5 ;; esac
-		[ "$pre_migrate_keep" -ge 1 ] || pre_migrate_keep=1
-		# Names are generated above (no whitespace or newlines); newest first by name,
-		# which sorts by the UTC timestamp and does not depend on file times.
-		# Housekeeping never stops a deployment: the snapshot it needs is already written.
-		sudo -u "$APP_USER" find "$pre_migrate_dir" -maxdepth 1 -type f -name 'pre-migrate-*.sql.gz' -print | sort -r | tail -n +"$((pre_migrate_keep + 1))" | while IFS= read -r pre_migrate_old; do
-			echo "    清理较早的迁移前快照: $pre_migrate_old"
-			sudo -u "$APP_USER" rm -f -- "$pre_migrate_old" || echo "WARN: 无法删除较早的迁移前快照 $pre_migrate_old" >&2
-		done || echo "WARN: 清理较早的迁移前快照失败，已保留全部快照: $pre_migrate_dir" >&2
-	fi
-fi
-# The release migration the installers and the Docker entrypoint share: the
-# preflight again under its database lock, migrate deploy, budget delivery
-# ledger, role and permission seed, then the job detail backfill.
-sudo -u "$APP_USER" node scripts/release-migrate.mjs --cost-ledger --seed
+# the running artifacts (see on_exit: "数据库迁移未自动逆转"). The release
+# migration the installers and the Docker entrypoint share reruns the preflight
+# under its database lock and, when there is something to apply, dumps the
+# database to the backup directory first as pre-migrate-<UTC timestamp>.sql.gz:
+# a failed dump stops the deployment before any migration runs.
+# SKIP_PRE_MIGRATE_BACKUP=true opts out (for example right after a volume
+# snapshot) and the newest PRE_MIGRATE_BACKUP_KEEP (default 5) snapshots are
+# kept. It then applies the migrations, syncs roles and permissions and runs the
+# job detail backfill. sudo resets the environment: hand both switches over.
+pre_migrate_dir="${BACKUP_DIR:-$(installed_setting BACKUP_DIR)}"
+pre_migrate_dir="${pre_migrate_dir:-$APP_DIR/backups}"
+[ -d "$pre_migrate_dir" ] || install -d -o "$APP_USER" -g "$APP_USER" -m 750 "$pre_migrate_dir"
+migrate_env=()
+[ -z "${SKIP_PRE_MIGRATE_BACKUP:-}" ] || migrate_env+=(SKIP_PRE_MIGRATE_BACKUP="$SKIP_PRE_MIGRATE_BACKUP")
+[ -z "${PRE_MIGRATE_BACKUP_KEEP:-}" ] || migrate_env+=(PRE_MIGRATE_BACKUP_KEEP="$PRE_MIGRATE_BACKUP_KEEP")
+sudo -u "$APP_USER" env "${migrate_env[@]}" node scripts/release-migrate.mjs --pre-migrate-backup --backup-dir "$pre_migrate_dir" --seed
 cd "$APP_DIR"
 # Hash the canonical install path and service name: even names that sanitize
 # identically have separate retention histories under the same parent.
@@ -486,31 +460,21 @@ if [ -f "$ARIA2_UNIT" ] && ! systemctl is-active --quiet "$ARIA2_SERVICE_NAME"; 
 fi
 # Run the gateway probe with least privilege (as APP_USER when deployed by root)
 # and run smoke-test from the trusted APP_DIR rather than the APP_USER-writable stage dir.
-if [ -f "$APP_DIR/.env.runtime" ]; then probe_env="$APP_DIR/.env.runtime"; else probe_env="$APP_DIR/.env.local"; fi
 (
 	probe_user="$APP_USER"
 	set -a
-	load_install_settings "$probe_env"
-	APP_USER="$probe_user"
+	load_install_settings "$(installed_env_file "$APP_DIR")"
 	[ -n "${SSH_WS_PORT:-}" ] || SSH_WS_PORT="$(listen_setting "$APP_DIR/.env.local" SSH_WS_PORT)"
 	[ -n "${SSH_WS_HOST:-}" ] || SSH_WS_HOST="$(listen_setting "$APP_DIR/.env.local" SSH_WS_HOST)"
 	set +a
-	if [ "$(id -u)" -eq 0 ] && [ "$APP_USER" != "root" ]; then
-		runuser -u "$APP_USER" -- env \
-			SSH_WS_HOST="${SSH_WS_HOST:-}" \
-			SSH_WS_PORT="${SSH_WS_PORT:-}" \
-			SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
-			NODE_ENV="${NODE_ENV:-production}" \
-			node "$APP_DIR/scripts/check-ssh-gateway.mjs"
-	else
-		node "$APP_DIR/scripts/check-ssh-gateway.mjs"
-	fi
+	run_ssh_gateway_probe "$APP_DIR" "$probe_user" NODE_ENV="${NODE_ENV:-production}"
 )
 smoke_script="$APP_DIR/deploy/smoke-test.sh"
 [ -f "$smoke_script" ] || { echo "FAIL: smoke test 缺失"; exit 1; }
 if [ "$(id -u)" -eq 0 ]; then
 	require_maintenance_path "$smoke_script"
 	require_maintenance_path "$APP_DIR/deploy/lib/listen-address.sh"
+	require_maintenance_path "$APP_DIR/deploy/lib/common.sh"
 fi
 SERVICE_PREFIX="${SERVICE_NAME%-next}" APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$smoke_script"
 service_stopped=0

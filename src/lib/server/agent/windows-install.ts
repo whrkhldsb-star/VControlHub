@@ -6,15 +6,57 @@ import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
 import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 import { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-templates";
+import { WINDOWS_AGENT_VERSION } from "../agent-version";
 import { stageWindowsAgentToken, tokenHash } from "./identity";
 import { buildAgentPowerShell } from "./powershell";
 
+/** How long the installer waits for the running Agent to report its claimed work before it leaves it running. */
+export const WINDOWS_HANDOVER_WAIT_SECONDS = 120;
+
+/**
+ * While the install is staged the running Agent receives no new work, and the hub switches to the installer's
+ * credential on a heartbeat that carries the new build, once that Agent has reported every job it claimed. The
+ * installer polls without claiming work until the hub explicitly confirms the drain. The same check applies
+ * when an operator reruns an install command whose credential is already active.
+ */
+function awaitAgentHandover(hubUrl: string, token: string) {
+  const body = JSON.stringify({ version: WINDOWS_AGENT_VERSION, stopping: true, installDrain: true });
+  return [
+    "# Wait until the hub hands this credential over, after the running Agent reported its claimed work.",
+    `$hubPoll = ${JSON.stringify(new URL("/api/agent/v1/poll", hubUrl).toString())}`,
+    `$hubHeaders = @{ Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+    `$handoverSeconds = ${WINDOWS_HANDOVER_WAIT_SECONDS}`,
+    "$handoverDeadline = [DateTime]::UtcNow.AddSeconds($handoverSeconds)",
+    "$drained = $false",
+    "while ([DateTime]::UtcNow -lt $handoverDeadline) {",
+    "  $remaining = [Math]::Ceiling(($handoverDeadline - [DateTime]::UtcNow).TotalSeconds)",
+    "  $timeout = [Math]::Max(1, [Math]::Min(30, [int]$remaining))",
+    "  try {",
+    `    $reply = Invoke-RestMethod -UseBasicParsing -Method Post -Uri $hubPoll -Headers $hubHeaders -ContentType 'application/json' -TimeoutSec $timeout -Body '${body}'`,
+    "    if ($reply.drained -is [bool] -and $reply.drained -and [DateTime]::UtcNow -lt $handoverDeadline) { $drained = $true; break }",
+    "  } catch {",
+    "    $failure = $_",
+    "    $status = 0",
+    "    try { $status = [int]$failure.Exception.Response.StatusCode } catch { }",
+    "    if ($status -eq 401) { throw 'This install command expired or a newer one replaced it. Generate a new install command.' }",
+    "  }",
+    "  $remaining = [Math]::Floor(($handoverDeadline - [DateTime]::UtcNow).TotalMilliseconds)",
+    "  if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(5000, [int]$remaining)) }",
+    "}",
+    "if (-not $drained) {",
+    "  throw 'The running VControlHub agent is still finishing a job and was left running. Run the install command again once it is done.'",
+    "}",
+  ];
+}
+
+// compat(remove by 2027-06-30): legacy script agent sunset
 /**
  * Installer script served by GET /api/agent/v1/bootstrap. The user runs the
  * one-liner from prepareWindowsAgentInstall in an elevated PowerShell on the
- * Windows machine; it writes the agent (with embedded token) to
- * %ProgramData%\VControlHub\agent.ps1, registers a SYSTEM scheduled task that
- * starts at boot and restarts on failure, and starts it immediately.
+ * Windows machine; once the running Agent reported its claimed work it writes
+ * the agent (with embedded token) to %ProgramData%\VControlHub\agent.ps1,
+ * registers a SYSTEM scheduled task that starts at boot and restarts on
+ * failure, and starts it immediately.
  */
 export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
   const agentBase64 = Buffer.from(buildAgentPowerShell(hubUrl, token), "utf8").toString("base64");
@@ -27,6 +69,7 @@ export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
     "  exit 1",
     "}",
     `$taskName = ${JSON.stringify(AGENT_WINDOWS_TASK_NAME)}`,
+    ...awaitAgentHandover(hubUrl, token),
     "# An installed Agent keeps its old token in memory, and Start-ScheduledTask",
     "# ignores a task that is still running: stop it, and let it end, before replacing it.",
     "try {",
@@ -56,6 +99,7 @@ export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
   ].join("\n"));
 }
 
+// compat(remove by 2027-06-30): legacy script agent sunset
 /**
  * Windows nodes cannot be pushed an agent over SSH (they only have an RDP
  * channel). Instead we stage a candidate token and hand the operator a single

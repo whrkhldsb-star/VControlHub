@@ -29,6 +29,7 @@ describe.skipIf(!existsSync(bash))("Round 3B deploy probes", () => {
 		const dir = fixture();
 		copyScript("deploy/smoke-test.sh", path.join(dir, "smoke-test.sh"));
 		copyScript("deploy/lib/listen-address.sh", path.join(dir, "lib/listen-address.sh"));
+		copyScript("deploy/lib/common.sh", path.join(dir, "lib/common.sh"));
 		mkdirSync(path.join(dir, "scripts"));
 		writeFileSync(path.join(dir, "scripts/check-ssh-gateway.mjs"), "");
 		writeFileSync(path.join(dir, ".env.runtime"), "SSH_WS_SECRET=fixture\nSSH_WS_ALLOWED_ORIGINS=https://example.test\nNEXT_PORT=4800\n");

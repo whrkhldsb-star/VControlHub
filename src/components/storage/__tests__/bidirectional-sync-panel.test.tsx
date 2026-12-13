@@ -66,7 +66,7 @@ describe("BidirectionalSyncPanel", () => {
 		});
 	});
 
-	// S3-P0-1: the box is off by default and the job is sent exactly as shown.
+	// The box is off by default and the job is sent exactly as shown.
 	it("creates a one-way mirror that keeps the target's extra files unless deletion is ticked", async () => {
 		vi.mocked(globalThis.fetch)
 			.mockResolvedValueOnce(jsonResponse({ jobs: [] }))

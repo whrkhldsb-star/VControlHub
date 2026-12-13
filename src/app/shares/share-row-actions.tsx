@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Pencil, Trash2 } from "@/components/icons";
@@ -27,54 +27,41 @@ export function ShareRowActions({
 }) {
 	const router = useRouter();
 	const { t } = useI18n();
-	const [busy, setBusy] = useState(false);
+	const { run, busyKey, error, clearError } = useAsyncAction();
+	const busy = busyKey !== null;
 	const [confirming, setConfirming] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 
 	async function handleRevoke() {
 		if (busy) return;
 		if (!confirming) {
-			setError(null);
+			clearError();
 			setConfirming(true);
 			return;
 		}
-
-		setBusy(true);
-		setError(null);
-		try {
+		await run("revoke", async () => {
 			await api.delete(`/api/share-links?id=${encodeURIComponent(id)}`);
 			setConfirming(false);
 			router.refresh();
-		} catch (err) {
-			setError(getErrorMessage(err, t("sharesPage.rowActions.fallback")));
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("sharesPage.rowActions.fallback") });
 	}
 
 	/** The record of a revoked or expired link, with its access log: they used to pile up. */
 	async function handleDelete() {
-		setBusy(true);
-		setError(null);
-		try {
+		await run("delete", async () => {
 			await api.delete(`/api/share-links?id=${encodeURIComponent(id)}&remove=1`);
 			setDeleting(false);
 			// The refreshed list no longer has the row: that is the confirmation.
 			router.refresh();
-		} catch (err) {
-			setError(getErrorMessage(err, t("sharesPage.rowActions.deleteFailed")));
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("sharesPage.rowActions.deleteFailed") });
 	}
 
 	if (revoked || expired) {
 		return (
 			<div className="flex flex-wrap items-center gap-2">
 				{revoked ? <span className="text-xs text-[var(--text-muted)]">{t("sharesPage.rowActions.revokedLabel")}</span> : null}
-				<ActionButton size="sm" variant="ghost" icon={<Trash2 aria-hidden />} disabled={busy} onClick={() => { setError(null); setDeleting(true); }}>
+				<ActionButton size="sm" variant="ghost" icon={<Trash2 aria-hidden />} disabled={busy} onClick={() => { clearError(); setDeleting(true); }}>
 					{t("sharesPage.rowActions.delete")}
 				</ActionButton>
 				<ConfirmDialog
@@ -117,7 +104,7 @@ export function ShareRowActions({
 					variant="secondary"
 					onClick={() => {
 						setConfirming(false);
-						setError(null);
+						clearError();
 					}}
 					disabled={busy}
 				>

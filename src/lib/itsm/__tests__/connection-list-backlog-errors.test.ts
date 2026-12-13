@@ -1,13 +1,4 @@
 // @vitest-environment node
-/**
- * Final closeout, half 2 (FC2): regressions for the FR2 findings.
- *
- *  - FR2-P2-2  an edited budget alerts again (also on PostgreSQL, see the last suite)
- *  - FR2-P2-3  a counted share download is continued only with the signed pass
- *  - FR2-P2-4  the pre-migration snapshot switches reach the container; deploy.sh prunes
- *  - FR2-P2-5  an empty storage root does not wipe the index
- *  - FR2 minor a failed ITSM backlog read is logged
- */
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

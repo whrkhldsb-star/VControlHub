@@ -1,11 +1,3 @@
-/**
- * Wave A — W1 (Shard 4: Storage, Files, WebDAV, Uploads & Downloads) regression tests:
- * - F-1 (P1): MOVE / sftp-ops rename requires source read (and descendant canRead)
- * - F-2 (P2): WebDAV read requires explicit storage:read / read scope (not write/delete)
- * - F-3 (P2): Download write-capacity quota counts recycle-bin (isDeleted: true) bytes
- * - F-4 (P2): Chunked upload lookup/append/cancel/complete works for all-customers platform admins
- * - F-5 (P2): sftp-ops rename lost-ack probes remote paths before deciding keep / rollback / uncertain
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

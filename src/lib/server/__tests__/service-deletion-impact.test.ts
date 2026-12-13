@@ -4,7 +4,8 @@ const count = vi.hoisted(() => vi.fn(async (_model: string, _args?: unknown) => 
 vi.mock("@/lib/db", () => ({
 	prisma: new Proxy({}, {
 		get: (_target, model) => model === "$queryRaw"
-			? (async (sql: TemplateStringsArray) => {
+			? (async (sql: TemplateStringsArray, ...values: unknown[]) => {
+				if (sql.join("").includes("FROM server_agent_jobs")) return [{ count: await count("serverAgentJob", values) }];
 				if (sql.join("").includes("FROM download_tasks")) return [{ count: await count("downloadTask") }];
 				if (sql.join("").includes("AS unresolved")) return [{ count: await count("pendingFileWrites") }];
 				return [];
@@ -19,6 +20,7 @@ vi.mock("@/lib/db", () => ({
 
 import { t as translate } from "@/lib/i18n/service-translations";
 
+import { AGENT_JOB_STILL_ACTIVE } from "../agent/job-receipts";
 import { describeServerDeletionBlockers, getBlockingServerDeletionImpact, getServerDeletionImpact, type ServerDeletionImpact } from "../service-deletion-impact";
 
 describe("server deletion impact", () => {
@@ -60,8 +62,13 @@ describe("server deletion impact", () => {
 		expect(impact).toMatchObject({ unfinishedCommands: 1, unfinishedDownloads: 1 });
 		expect(getBlockingServerDeletionImpact(impact).map(([name]) => name).sort()).toEqual(["unfinishedCommands", "unfinishedDownloads"]);
 		expect(count).toHaveBeenCalledWith("commandTarget", { where: { serverId: "srv_1", status: { in: ["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"] } } });
-		expect(count).toHaveBeenCalledWith("serverAgentJob", { where: { serverId: "srv_1", OR: [
-			{ status: { in: ["PENDING", "CLAIMED"] } }, { status: "CANCELLED", completedAt: null },
-		] } });
+	});
+
+	it("counts only Agent work that can still change: a claimable job, or one the server's credential may report", async () => {
+		count.mockImplementation(async model => model === "serverAgentJob" ? 2 : 0);
+		const impact = await getServerDeletionImpact("srv_1");
+		expect(getBlockingServerDeletionImpact(impact)).toEqual([["unfinishedAgentJobs", 2]]);
+		const [, values] = count.mock.calls.find(([model]) => model === "serverAgentJob")!;
+		expect(values).toEqual(["srv_1", AGENT_JOB_STILL_ACTIVE]);
 	});
 });

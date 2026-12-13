@@ -20,7 +20,8 @@ import { t } from "./lib/i18n/service-translations";
 import { recordWsEvent, setWsActive } from "./lib/logging/runtime-metrics";
 import { getSshTerminalRuntimeConfig } from "./lib/settings/runtime";
 import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
-import { decryptServerPassword, decryptSshPrivateKey, decryptSshKeyPassphrase, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
+import { decryptServerPassword, decryptSshPrivateKey, decryptSshKeyPassphrase } from "@/lib/ssh/ssh-key-crypto";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { ALL_SESSIONS_TOKEN_HASH, onSessionSignout, sessionTokenHash } from "@/lib/ws/session-signout";
 import {
@@ -53,21 +54,7 @@ export async function resolveServerConnection(
 ) {
 	const srv = await prisma.server.findFirst({
 		where: { id: serverId, ...serverTeamWhere(session, "connect") },
-		select: {
-			id: true,
-			name: true,
-			origin: true,
-			host: true,
-			port: true,
-			username: true,
-			enabled: true,
-			operatingSystem: true,
-			connectionType: true,
-			password: true,
-			hostKeySha256: true,
-			teamId: true,
-			sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-		},
+		select: { ...SSH_CONNECTION_SERVER_SELECT, name: true, enabled: true },
 	});
 	if (!srv || !srv.enabled) return null;
 	const connectHost =
@@ -133,7 +120,7 @@ export function buildTerminalSshConfig(
 	return sshConfig;
 }
 
-// Legacy env fallback only: when the runtime settings DB read fails at boot,
+// compat(remove by 2027-06-30): env fallback when the runtime settings DB read fails at boot,
 // the old SSH_WS_IDLE_TIMEOUT_MS behavior keeps the reaper bounded.
 const LEGACY_WS_IDLE_TIMEOUT_MS = config.ssh.wsIdleTimeoutMs;
 const DEFAULT_WS_HEARTBEAT_INTERVAL_MS = config.ssh.wsHeartbeatIntervalMs;

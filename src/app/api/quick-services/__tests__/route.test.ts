@@ -46,10 +46,7 @@ vi.mock("@/lib/quick-service/docker-cli", () => ({
   getDockerEnvironmentStatus: mocks.getDockerEnvironmentStatus,
   isRemotePortAvailable: mocks.isRemotePortAvailable,
   getRemoteUsedPorts: mocks.getRemoteUsedPorts,
-  dockerExecSync: vi.fn(),
   dockerErrorMessage: vi.fn(),
-  getContainerHealth: vi.fn(),
-  getContainerLogTail: vi.fn(),
 }));
 vi.mock("@/lib/quick-service/job-worker", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/quick-service/job-worker")>()),
@@ -86,7 +83,7 @@ describe("/api/quick-services routes", () => {
     mocks.requireApiPermission.mockResolvedValue({
       session: { userId: "u1", username: "alice", roles: ["admin"], mustChangePassword: false, currentTeamId: null },
     });
-    // The route caches used ports (15 s) and docker status (45 s) per target (A6-10).
+    // The route caches used ports (15 s) and docker status (45 s) per target.
     resetQuickServiceRouteCachesForTests();
     mocks.listQuickServices.mockResolvedValue([]);
     mocks.installService.mockResolvedValue({ id: "svc1", slug: "alist", status: "installing", port: 5244 });
@@ -431,7 +428,7 @@ describe("/api/quick-services routes", () => {
     expect(mocks.installService).not.toHaveBeenCalled();
     const json = await body(response) as { credentialsPending: boolean; queued: boolean; jobId: string; taskId: string };
     expect(json).toMatchObject({ queued: true, jobId: "job_qs_1", taskId: "job:job_qs_1", credentialsPending: true });
-    // S2-P1-2: the generated password is not in the answer (no client showed it; it only reached logs and
+    // The generated password is not in the answer (no client showed it; it only reached logs and
     // tooling). It is delivered through the reveal link once the container runs.
     expect(json).not.toHaveProperty("notice");
     const queuedPassword = (mocks.enqueueQuickServiceJob.mock.calls[0]![0] as { payload: { installNoticeCredentials: Array<{ value: string }> } }).payload.installNoticeCredentials[1]!.value;

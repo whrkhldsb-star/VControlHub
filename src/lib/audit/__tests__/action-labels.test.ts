@@ -73,7 +73,8 @@ const COMPUTED: Record<string, string[]> = {
 // Actions passed through a variable: the file that passes them names them as literals.
 const THROUGH_VARIABLES: Record<string, RegExp> = {
 	[join("src", "ssh-ws-proxy.ts")]: /["'](server\.ssh\.\w+)["']/g,
-	[join("src", "lib", "rdp", "ws.ts")]: /\baudit\(["'](server\.rdp\.\w+)["']/g,
+	[join("src", "lib", "rdp", "ws-connection.ts")]: /\baudit\(["'](server\.rdp\.\w+)["']/g,
+	[join("src", "lib", "rdp", "ws-session.ts")]: /\baudit\(["'](server\.rdp\.\w+)["']/g,
 	[join("src", "lib", "playbook", "trigger-service.ts")]: /recordTriggerAudit\(["'](playbook\.trigger\.\w+)["']/g,
 	[join("src", "lib", "public-status", "mutations.ts")]: /["'](public_status\.node\.\w+)["']/g,
 };

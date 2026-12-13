@@ -57,6 +57,8 @@ export async function uploadRecoveryBackup(input: { directory: string; enabled: 
 		await client.putFile(key, filePath, "application/gzip");
 		if (!await verifyRemote()) throw new Error("Offsite recovery copy SHA-256 verification failed; local archive retained");
 	}
+	// The receipt names the key alone, unversioned: the digest in the key keeps it unique, so a version id
+	// (including the literal "null" of a bucket with versioning suspended) adds nothing to read it back.
 	const receipt = { key, sha256: digest, bytes: info.size, verifiedAt: new Date().toISOString() };
 	const temporary = `${filePath}.offsite.json.partial-${randomUUID()}`;
 	try {

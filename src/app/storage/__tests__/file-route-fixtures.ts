@@ -7,7 +7,7 @@ const { lockPaths, unlockPaths } = vi.hoisted(() => {
 });
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockPaths }));
 const operationLockMock = vi.hoisted(() => vi.fn().mockResolvedValue(async () => undefined));
-// What the recycle bin hands out to be purged when it is emptied (S3-P2-1).
+// What the recycle bin hands out to be purged when it is emptied.
 const purgeRootsMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/files/recycle-bin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/files/recycle-bin")>()),
@@ -17,7 +17,7 @@ vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
   tryAcquireAdvisoryLock: operationLockMock,
 }));
-// The subtree lock of an operation (S3-P2-2), stood in for by the lock mock the cases below already steer:
+// The subtree lock of an operation, stood in for by the lock mock the cases below already steer:
 // one that answers null is an operation still running on the same paths.
 vi.mock("@/lib/storage/operation-lock", () => ({
   STORAGE_OPERATION_WAIT_MS: 8_000,

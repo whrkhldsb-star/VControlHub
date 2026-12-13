@@ -64,7 +64,6 @@ vi.mock("@/lib/ticket/transaction", () => ({
 }));
 import {
 	expireCookieInStore,
-	readPrefixedCookieFromHeader,
 	readPrefixedCookieFromStore,
 } from "@/lib/auth/cookie-prefix";
 import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
@@ -84,12 +83,6 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 			["__Host-vcontrolhub_session", { value: "host-locked-cookie" }],
 		]);
 		expect(readPrefixedCookieFromStore(store, "vcontrolhub_session")).toBe("host-locked-cookie");
-		expect(
-			readPrefixedCookieFromHeader(
-				"vcontrolhub_session=legacy; __Host-vcontrolhub_session=host-val",
-				"vcontrolhub_session",
-			),
-		).toBe("host-val");
 
 		const setCalls: Array<{ name: string; value: string; options?: Record<string, unknown> }> = [];
 		expireCookieInStore(

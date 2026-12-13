@@ -15,7 +15,6 @@ export const zh: Record<string, string> = {
 	"error.staleDeployment.reload": "刷新页面",
 	"error.staleDeployment.title": "系统刚刚更新",
 	"error.title": "页面加载出错",
-	"error.unknown": "发生了未知错误",
 };
 
 export const en: Record<string, string> = {
@@ -28,5 +27,4 @@ export const en: Record<string, string> = {
 	"error.staleDeployment.reload": "Reload page",
 	"error.staleDeployment.title": "The app was just updated",
 	"error.title": "Page failed to load",
-	"error.unknown": "An unknown error occurred",
 };

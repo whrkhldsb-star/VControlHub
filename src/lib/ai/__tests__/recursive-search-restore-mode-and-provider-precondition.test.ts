@@ -1,29 +1,3 @@
-/**
- * Workstream W4 — Fresh Full Audit Shard 2 (+ Opus R9 P2-1) regression tests.
- *
- * R9-1  run_playbook local scope refusals are non-disclosing (later cards stay visible, /continue works).
- * P1-1  a playbook edited after its proposal never runs: definition digest compared under the queue lock.
- * P1-2  a reviewed command never runs on a repointed server: endpoint fingerprints re-read FOR SHARE.
- * P1-3  playbooks and schedule resumes honour the strictest PLAN_ONLY ceiling of their real targets.
- * P1-4  playbook risk is classified on the rendered commands, per target operating system.
- * P1-5  one action-aware predicate: remote output/previews need read AND connect.
- * P1-6  replayed history / knowledge is re-authorized before submission, persistence and release.
- * P1-7  replies record their sources; later turns and pages re-check them (legacy replies fail closed).
- * P1-8  another author's template bodies are blanked, never materialized, and re-projected on replay.
- * P1-9  recursive search prunes every protected tree and checks each file before reading it.
- * P2-1  partially visible results are rebuilt from an allowlist (no command copy, recomputed totals).
- * P2-2  a withheld action/reply withholds its call's arguments too.
- * P2-3  pre-card errors are bound to their servers (inventory vs probe facts); unbound errors become generic.
- * P2-4  another creator's schedule lastResult is withheld (and re-projected on replay).
- * P2-5  approval requires the critical acknowledgement on every branch, before any claim.
- * P2-6  the 6-mutation budget is counted durably against the real user turn.
- * P2-7  a protected file is restored with 0600, never the backup's original mode.
- * P2-8  decision/rollback responses go through the live-authorized projection (receipts for others' cards).
- * P2-9  pinned servers are disclosed only while readable; the stored set still scopes execution.
- * P2-10 a key-only provider update needs (and atomically checks) the endpoint precondition.
- * P2-11 rejecting a card settles it, and legacy rejected rows no longer block /continue.
- * P2-12 a schedule-resume card freezes the reviewed revision and approval mode.
- */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -95,8 +69,6 @@ beforeEach(() => {
   mocks.assertPlaybookCommandStepsInScope.mockResolvedValue(undefined);
 });
 
-/* ── P1-9 ───────────────────────────────────────────────────────────── */
-
 describe("P1-9 recursive search prunes protected trees and checks every file before reading", () => {
   it("prunes every SENSITIVE_SYSTEM_PATHS tree by full path and re-checks each opened descriptor", () => {
     const command = buildCommand("search_files", { path: "/", query: "password", filePattern: "*" })!;
@@ -126,8 +98,6 @@ describe("P1-9 recursive search prunes protected trees and checks every file bef
   });
 });
 
-/* ── P2-7 ───────────────────────────────────────────────────────────── */
-
 describe("P2-7 a protected file is restored with 0600", () => {
   it("passes the server-side classification and enforces 0600 for protected files", () => {
     const words = (command: string) => command.split(" ").slice(-5);
@@ -137,8 +107,6 @@ describe("P2-7 a protected file is restored with 0600", () => {
     expect(standard).toContain('0o600 if prot or meta.get("protected") is True else mode&0o7777');
   });
 });
-
-/* ── P2-10 ──────────────────────────────────────────────────────────── */
 
 describe("P2-10 a key-only provider update carries and checks its endpoint precondition", () => {
   it("rejects a missing precondition in the schema and the service, and guards the conditional write", async () => {

@@ -1,11 +1,3 @@
-/**
- * Fable UX audit, Wave 3A: alerts, ITSM, tickets, cost, notifications, backups and the release/upgrade paths.
- *
- * Each block names the finding it pins. The services run for real against a mocked database, so what is asserted
- * is the rule (who may see and acknowledge what, what a deadline is counted from, what is charged to whom), not a
- * mock's return value. The domain suites next to each service hold the longer scenarios; this file is the index
- * of what the wave changed.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,13 +88,11 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 		expect(text("Dockerfile")).toContain("/app/scripts/backup.mjs");
 	});
 
-	it("dumps the database before deploy.sh applies pending migrations", () => {
+	it("dumps the database before deploy.sh applies pending migrations, through the release migration", () => {
 		const deploy = text("deploy.sh");
-		const dump = deploy.indexOf('pre-migrate-$(date -u +%Y%m%dT%H%M%SZ).sql.gz');
-		expect(dump).toBeGreaterThan(0);
-		expect(dump).toBeLessThan(deploy.indexOf('sudo -u "$APP_USER" node scripts/release-migrate.mjs'));
-		expect(deploy).toContain('if [ "${SKIP_PRE_MIGRATE_BACKUP:-false}" = "true" ]; then');
-		expect(deploy).toContain('"$APP_DIR/deploy/backup.sh" "$pre_migrate_dump" || {');
+		const migrate = deploy.indexOf("node scripts/release-migrate.mjs --pre-migrate-backup --backup-dir \"$pre_migrate_dir\" --seed");
+		expect(migrate).toBeGreaterThan(deploy.indexOf('pre_migrate_dir="${pre_migrate_dir:-$APP_DIR/backups}"'));
+		expect(deploy).not.toContain("--cost-ledger");
 	});
 
 	it("says when an upgrade follows a branch, and can follow published releases instead", () => {
@@ -113,7 +103,8 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 		expect(upgrade).toContain("ls-remote --tags --refs --sort=-v:refname origin 'v*'");
 		expect(upgrade).toContain("Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only.");
 		expect(upgrade.indexOf("resolve_upgrade_ref\n      git_app fetch origin")).toBeGreaterThan(0);
-		// The dump before the migrations was already there; it stays.
-		expect(upgrade).toContain('output="${BACKUP_DIR}/pre-upgrade-${stamp}.sql.gz"');
+		// The dump before the migrations is the release migration's snapshot, taken only when something is pending.
+		expect(upgrade).not.toMatch(/pre-upgrade-\$|run_pre_upgrade_backup/);
+		expect(text("deploy/package.sh")).toContain("local args=(--pre-migrate-backup)");
 	});
 });

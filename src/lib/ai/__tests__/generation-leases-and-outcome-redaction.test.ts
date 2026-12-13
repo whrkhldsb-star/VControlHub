@@ -32,7 +32,6 @@ vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 
 import {
   ACTIVE_GENERATION,
-  isActiveGenerationMarker,
   makeGenerationLease,
   parseGenerationStartedAt,
 } from "../chat-generation";
@@ -52,8 +51,7 @@ describe("R19 Phase 4 review hardening", () => {
     const leaseA = makeGenerationLease(now);
     const leaseB = makeGenerationLease(now);
     expect(leaseA).not.toBe(leaseB);
-    expect(isActiveGenerationMarker(leaseA)).toBe(true);
-    expect(isActiveGenerationMarker(ACTIVE_GENERATION)).toBe(true);
+    expect(leaseA.startsWith(ACTIVE_GENERATION)).toBe(true);
     expect(parseGenerationStartedAt(leaseA, new Date(0))).toBe(now);
     expect(parseGenerationStartedAt(ACTIVE_GENERATION, new Date(12345))).toBe(12345);
   });

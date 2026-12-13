@@ -1,13 +1,4 @@
 // @vitest-environment node
-/**
- * Final closeout, half 2 (FC2): regressions for the FR2 findings.
- *
- *  - FR2-P2-2  an edited budget alerts again (also on PostgreSQL, see the last suite)
- *  - FR2-P2-3  a counted share download is continued only with the signed pass
- *  - FR2-P2-4  the pre-migration snapshot switches reach the container; deploy.sh prunes
- *  - FR2-P2-5  an empty storage root does not wipe the index
- *  - FR2 minor a failed ITSM backlog read is logged
- */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -50,12 +41,22 @@ describe("FR2-P2-2: which inbox notices may stand in for a budget alert receipt"
 		expect(legacyBudgetNoticeCutoff(editedAt)).toEqual({ gt: editedAt });
 	});
 
-	it("applies the same rule to the installer's backfill, for both stages", () => {
-		const source = repoFile("src/lib/cost/budget-deliveries.ts");
+	it("applies the same rule to the one-time backfill migration, for both stages", () => {
+		const migration = repoFile(BACKFILL_MIGRATION);
 		// One per stage: the warning and the over-limit notice.
-		expect(source.match(/AND n\."createdAt" > b\."updatedAt"/g)).toHaveLength(2);
+		expect(migration.match(/AND n\."createdAt" > b\."updatedAt"/g)).toHaveLength(2);
+		expect(migration.match(/ON CONFLICT DO NOTHING;/g)).toHaveLength(2);
 	});
 });
+
+const BACKFILL_MIGRATION = "prisma/migrations/20261213020000_backfill_cost_budget_alert_deliveries/migration.sql";
+
+/** The backfill migration's statements, as `prisma migrate deploy` runs them. */
+function backfillStatements() {
+	return repoFile(BACKFILL_MIGRATION).split(/;\s*\n/)
+		.map((statement) => statement.split("\n").filter((line) => !line.startsWith("--")).join("\n").trim())
+		.filter(Boolean);
+}
 
 describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts again", () => {
 	const teamId = `fc2-budget-${randomUUID()}`;
@@ -133,10 +134,10 @@ describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts agai
 		expect(await receipts()).toBe(2);
 		expect(await check()).toMatchObject({ told: [] });
 
-		// The installers run the backfill on every upgrade. After a threshold edit it must not rebuild the
-		// receipts from the notices of the old threshold.
+		// The backfill migration may run after an edit (an upgrade from a release before the ledger). After a
+		// threshold edit it must not rebuild the receipts from the notices of the old threshold.
 		await budgets.updateCostBudget(budget.id, { alertThresholdPercent: 70 }, session);
-		await deliveries.ensureBudgetDeliveryTable({ backfill: true });
+		for (const statement of backfillStatements()) await prisma.$executeRawUnsafe(statement);
 		expect(await receipts()).toBe(0);
 		expect(await check()).toEqual({ told: ["a:costBudgetAlert", "b:costBudgetAlert"], status: "threshold" });
 		expect(await inbox()).toBe(6);

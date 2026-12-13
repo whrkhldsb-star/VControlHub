@@ -8,9 +8,16 @@ const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 	it("P1-4: install.sh, check.sh, and upgrade.sh drop root privileges with runuser for probes and backup", () => {
-		expect(readText("deploy/install.sh")).toContain('runuser -u "${APP_USER}" -- env SSH_WS_HOST=');
-		expect(readText("deploy/check.sh")).toContain('runuser -u "${CHECK_APP_USER}" -- env SSH_WS_HOST=');
-		expect(readText("deploy/upgrade.sh")).toContain('runuser -u "${backup_user}" -- env APP_DIR=');
+		// Both run the gateway probe through the shared helper, which drops to the service account under root.
+		expect(readText("deploy/install.sh")).toContain('run_ssh_gateway_probe "${APP_DIR}" "${APP_USER:-}"');
+		expect(readText("deploy/check.sh")).toContain('run_ssh_gateway_probe "${APP_DIR}" "${CHECK_APP_USER}" "${probe_env[@]}"');
+		const common = readText("deploy/lib/common.sh");
+		expect(common).toContain('local probe=(env SSH_WS_HOST="${SSH_WS_HOST:-}" SSH_WS_PORT="${SSH_WS_PORT:-}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}"');
+		expect(common).toContain('runuser -u "${user}" -- "${probe[@]}"');
+		// The pre-migration snapshot is the release migration's, run as the release builder and moved into the backups by root.
+		expect(readText("deploy/upgrade.sh")).not.toContain("run_pre_upgrade_backup");
+		expect(readText("deploy/package.sh")).toContain('with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"');
+		expect(readText("deploy/package.sh")).toContain('chown --reference="${backups}" -- "${target}"');
 	});
 
 	it("P1-7, P2-5, P2-6, P2-7, P2-8, P2-9: Docker & Compose config, LF scripts, and bundled recovery CLIs", () => {

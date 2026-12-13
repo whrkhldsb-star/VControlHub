@@ -314,7 +314,7 @@ describe("knowledge routes", () => {
 		});
 	});
 
-	// Fable W2A (S1-P2-9): bases can be renamed and disabled, documents viewed and edited, duplicates are answered.
+	// Bases can be renamed and disabled, documents viewed and edited, duplicates are answered.
 	describe("view, edit, disable and dedupe", () => {
 		it.each([
 			["update_base", { action: "update_base", knowledgeBaseId: "kb_1", isActive: false }],

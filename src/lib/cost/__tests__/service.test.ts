@@ -1,5 +1,5 @@
 /**
- * TR-031 E01: Cost tracking — service unit tests.
+ * Cost tracking — service unit tests.
  *
  * Uses vi.mock("@/lib/db") to swap in a minimal in-memory store that
  * mimics the subset of prisma.costEntry / prisma.costSnapshot methods
@@ -290,7 +290,6 @@ import {
 	updateCostEntry,
 	deleteCostEntry,
 	getCostEntry,
-	listCostEntries,
 	summarizeMonth,
 	listRecentSnapshots,
 	syncServerMonthlyCosts,
@@ -389,50 +388,6 @@ describe("deleteCostEntry + getCostEntry", () => {
 		expect(await getCostEntry(created.id)).not.toBeNull();
 		await deleteCostEntry(created.id);
 		expect(await getCostEntry(created.id)).toBeNull();
-	});
-});
-
-describe("listCostEntries", () => {
-	it("filters by month", async () => {
-		await createCostEntry({
-			category: "vps",
-			provider: "A",
-			amount: "1",
-			effectiveDate: "2026-05-30",
-		});
-		await createCostEntry({
-			category: "vps",
-			provider: "A",
-			amount: "2",
-			effectiveDate: "2026-06-15",
-		});
-		await createCostEntry({
-			category: "vps",
-			provider: "A",
-			amount: "3",
-			effectiveDate: "2026-07-01",
-		});
-		const june = await listCostEntries({ month: "2026-06" });
-		expect(june).toHaveLength(1);
-		expect(june[0]?.amount).toBe("2.00");
-	});
-
-	it("filters by category", async () => {
-		await createCostEntry({
-			category: "vps",
-			provider: "A",
-			amount: "1",
-			effectiveDate: "2026-06-01",
-		});
-		await createCostEntry({
-			category: "storage",
-			provider: "B",
-			amount: "2",
-			effectiveDate: "2026-06-02",
-		});
-		const vps = await listCostEntries({ category: "vps" });
-		expect(vps).toHaveLength(1);
-		expect(vps[0]?.category).toBe("vps");
 	});
 });
 

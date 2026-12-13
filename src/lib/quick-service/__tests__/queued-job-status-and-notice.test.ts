@@ -1,20 +1,3 @@
-/**
- * Fable UX audit, wave 4A — regression tests for the Shard 2 findings (servers, quick services, remote
- * desktop, password, settings) and their UX polish.
- *
- *   S2-P2-1   Quick Services: a queued job was followed for 8 seconds, then forgotten; failures said nothing
- *   S2-P2-2   Add VPS / Add SSH key in the all-customers view failed only after the form was filled in
- *   S2-P2-3   the duplicate-host guard ignored the port and the kind of node
- *   S2-P2-5   Windows nodes took only a public IPv4 literal, even from a platform administrator
- *   S2-P2-6   every remote-desktop failure read "connection failed"
- *   S2-P2-7   a server transfer listed its blockers only after it was confirmed, and refused stale pages vaguely
- *   S2-P2-8   one SSH terminal per server; a connected shell closed on a misclick
- *   S2-P2-10  policy mistakes spent the five tries of the current password
- *   S2-P2-12  SMTP and Telegram could not be tested before the first real alert
- *   S2-P2-13  the approval-policy preview asked for raw server ids
- *   S2-P2-15  Turnstile could be turned on with a pair of keys that refuses every login
- *   polish    batch limit message, direct-gateway audit domain, login detail/username, 2FA paste, settings diff
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
@@ -86,8 +69,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
-/* ── S2-P2-1 Quick Services ─────────────────────────────────────── */
 
 describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
   it("reads job states within the caller's scope, with the reason only for the job's requester or an administrator", async () => {

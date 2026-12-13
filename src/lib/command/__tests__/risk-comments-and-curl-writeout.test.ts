@@ -8,8 +8,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/* ── FR1-P1-1 Shell comments ────────────────────────────────────── */
-
 describe("FR1-P1-1 · a comment never hides the lines after it from the classifier", () => {
   const high = (command: string) => expect(["high", "critical"], command).toContain(classifyCommandRisk(command, "LINUX").level);
 
@@ -39,8 +37,6 @@ describe("FR1-P1-1 · a comment never hides the lines after it from the classifi
     expect(classifyCommandRisk("grep -c '#include' main.c", "LINUX").level).toBe("low");
   });
 });
-
-/* ── FR1-P1-2 curl write-out ────────────────────────────────────── */
 
 describe("FR1-P1-2 · a curl write-out format may print, nothing else", () => {
   const level = (command: string) => classifyCommandRisk(command, "LINUX").level;

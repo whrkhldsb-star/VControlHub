@@ -41,7 +41,6 @@ const h = vi.hoisted(() => {
 		executeImport: vi.fn(),
 		createCommandRequest: vi.fn(),
 		fetchTargetOutputTails: vi.fn(),
-		csrfFetch: vi.fn(),
 		apiPost: vi.fn(),
 	};
 });
@@ -60,7 +59,6 @@ vi.mock("@/lib/auth/api-guard", () => ({
 		}
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: h.csrfFetch }));
 vi.mock("@/lib/http/api-client", async (original) => ({
 	...(await original<typeof import("@/lib/http/api-client")>()),
 	api: { post: h.apiPost },

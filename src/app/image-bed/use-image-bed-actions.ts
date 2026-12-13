@@ -7,18 +7,12 @@ import { useToast } from "@/components/toast-provider";
 import { escapeHtml } from "@/lib/sanitize/escape-html";
 import { describeFailure } from "@/lib/http/error-message";
 import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
-import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
-import { withRateLimitRetry } from "@/components/storage/rate-limit-retry";
 
-import {
-	getErrorMessage,
-	type ImageItem,
-	type ImageStats,
-	type PendingDelete,
-	type UploadProgress,
-} from "./image-bed-types";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { useImageBedNodes } from "./use-image-bed-nodes";
+import { useImageBedUpload } from "./use-image-bed-upload";
+import { type ImageItem, type ImageStats, type PendingDelete } from "./image-bed-types";
 
-type StorageNode = { id: string; name: string; driver?: string; serverName?: string | null };
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
 export type PublishForm = {
@@ -55,7 +49,6 @@ export function useImageBedActions({
 	images: ImageItem[];
 	fetchImages: (p?: number) => Promise<void> | void;
 }) {
-	const [uploading, setUploading] = useState(false);
 	const [dragOver, setDragOver] = useState(false);
 	const [previewImage, setPreviewImage] = useState<ImageItem | null>(null);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -71,20 +64,12 @@ export function useImageBedActions({
 	const [deleting, setDeleting] = useState(false);
 	const deletingRef = useRef(false);
 	const [batchBusy, setBatchBusy] = useState(false);
-	const [publishing, setPublishing] = useState(false);
+	const { run: runPublish, busyKey: publishingKey } = useAsyncAction();
+	const publishing = publishingKey !== null;
 	const [showLegacyUpload, setShowLegacyUpload] = useState(false);
-	const [storageNodes, setStorageNodes] = useState<Array<{ id: string; name: string }>>([]);
-	const [publishNodes, setPublishNodes] = useState<Array<{ id: string; name: string }>>([]);
-	const [nodeCursors, setNodeCursors] = useState<{ read?: string; write?: string }>({});
-	const loadingNodes = useRef({ read: false, write: false });
 	const [publishForm, setPublishForm] = useState<PublishForm>(EMPTY_PUBLISH_FORM);
-	const [uploadForm, setUploadForm] = useState({ storageNodeId: "", relativePath: "", album: "" });
-	const [uploadProgress, setUploadProgress] = useState<UploadProgress>(null);
 	const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
-	const fileInputRef = useRef<HTMLInputElement>(null);
 	const batchBusyRef = useRef(false);
-	const publishingRef = useRef(false);
-	const uploadingRef = useRef(false);
 	// Global toast system (root ToastProvider) — same surface every other page
 	// uses, instead of a page-local floating toast with its own timer.
 	const { addToast } = useToast();
@@ -92,6 +77,8 @@ export function useImageBedActions({
 	const showToast = useCallback((msg: string, tone: "status" | "alert" = "status") => {
 		addToast(tone === "alert" ? "error" : "success", msg);
 	}, [addToast]);
+	const { storageNodes, publishNodes, loadNodes, fetchStorageNodes, morePublishNodes, moreUploadNodes } = useImageBedNodes({ t, showToast });
+	const { uploading, uploadForm, setUploadForm, uploadProgress, handleUpload, fileInputRef } = useImageBedUpload({ t, fetchImages, showToast });
 
 	const fetchStats = useCallback(async () => {
 		try {
@@ -103,196 +90,7 @@ export function useImageBedActions({
 		}
 	}, [showToast, t]);
 
-	const loadNodes = useCallback(async (operation: "read" | "write", required: boolean, cursor?: string) => {
-		if (loadingNodes.current[operation]) return;
-		loadingNodes.current[operation] = true;
-		try {
-			const data = await api.get<StorageNode[] | { nodes: StorageNode[]; nextCursor?: string }>(`/api/storage/nodes?operation=${operation}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-			// Uploads and publish-from-storage accept LOCAL/SFTP nodes only; a WebDAV or File Agent node was offered
-			// and then refused on every attempt.
-			const nextCursor = Array.isArray(data) ? undefined : data.nextCursor;
-			const nodes = (Array.isArray(data) ? data : data.nodes)
-				.filter((n) => !n.driver || supportsLinkedStorageCopy(n.driver))
-				.map((n) => ({
-					id: n.id,
-					name: n.serverName ? `${n.name} · ${n.serverName}` : n.name,
-				}));
-			const setNodes = operation === "write" ? setStorageNodes : setPublishNodes;
-			setNodes(previous => cursor ? [...previous, ...nodes.filter(node => !previous.some(item => item.id === node.id))] : nodes);
-			setNodeCursors(previous => ({ ...previous, [operation]: nextCursor }));
-			if (required && !nodes.length && !cursor && !nextCursor) showToast(t("imageBed.toast.noPublishNodes"), "alert");
-		} catch (err) {
-			showToast(getErrorMessage(err, t("imageBed.toast.fetchNodesFailed")), "alert");
-		} finally {
-			loadingNodes.current[operation] = false;
-		}
-	}, [showToast, t]);
 
-	const fetchStorageNodes = useCallback((required = true) => loadNodes("write", required), [loadNodes]);
-
-	const handleUpload = useCallback(
-		async (files: FileList | File[]) => {
-			if (uploadingRef.current) return;
-			const uploadItems = Array.from(files);
-			if (uploadItems.length === 0) return;
-
-			uploadingRef.current = true;
-			setUploading(true);
-			setUploadProgress({
-				total: uploadItems.length,
-				current: 0,
-				success: 0,
-				failure: 0,
-				queue: uploadItems.map((file) => ({
-					name: file.name,
-					status: "pending",
-					message: t("imageBedPage.queue.pending"),
-				})),
-			});
-
-			let success = 0;
-			let failure = 0;
-			for (let index = 0; index < uploadItems.length; index++) {
-				const file = uploadItems[index]!;
-				setUploadProgress((prev) =>
-					prev
-						? {
-								...prev,
-								current: index + 1,
-								queue: prev.queue.map((item, i) =>
-									i === index
-										? {
-												...item,
-												status: "uploading",
-												message: t("imageBedPage.queue.uploadingItem", { current: index + 1, total: uploadItems.length }),
-											}
-										: item,
-								),
-							}
-						: prev,
-				);
-
-				if (!file.type.startsWith("image/")) {
-					failure++;
-					setUploadProgress((prev) =>
-						prev
-							? {
-									...prev,
-									failure,
-									queue: prev.queue.map((item, i) =>
-										i === index
-											? { ...item, status: "skipped", message: t("imageBedPage.queue.notImage") }
-											: item,
-									),
-								}
-							: prev,
-					);
-					continue;
-				}
-				if (file.size > 20 * 1024 * 1024) {
-					failure++;
-					setUploadProgress((prev) =>
-						prev
-							? {
-									...prev,
-									failure,
-									queue: prev.queue.map((item, i) =>
-										i === index
-											? { ...item, status: "error", message: t("imageBedPage.queue.tooLarge") }
-											: item,
-									),
-								}
-							: prev,
-					);
-					continue;
-				}
-
-				const formData = new FormData();
-				formData.append("file", file);
-				// Upload album comes from the dedicated album field, NOT from the
-				// search box. `search` is a substring query matched against
-				// filename/relativePath/album (see /api/images/list), so reusing it
-				// here filed uploads into an album literally named after whatever the
-				// user last typed to *find* something — e.g. searching "cover" then
-				// dropping files created an album called "cover".
-				if (uploadForm.album.trim()) formData.append("album", uploadForm.album.trim());
-				if (uploadForm.storageNodeId) formData.append("storageNodeId", uploadForm.storageNodeId);
-				if (uploadForm.relativePath) formData.append("relativePath", uploadForm.relativePath);
-				const setItemMessage = (message: string) =>
-					setUploadProgress((prev) =>
-						prev ? { ...prev, queue: prev.queue.map((item, i) => (i === index ? { ...item, message } : item)) } : prev,
-					);
-				try {
-					// A 429 is answered before the server reads the picture, so nothing was stored and the same
-					// upload can be sent again: wait as long as the server asked, then retry, instead of failing
-					// every picture past the limit.
-					await withRateLimitRetry(
-						() => api.post("/api/images/upload", formData),
-						{
-							onWait: ({ delayMs }) =>
-								setItemMessage(t("imageBedPage.queue.rateLimited", { seconds: Math.ceil(delayMs / 1000) })),
-							onResume: () =>
-								setItemMessage(t("imageBedPage.queue.uploadingItem", { current: index + 1, total: uploadItems.length })),
-						},
-					);
-					success++;
-					setUploadProgress((prev) =>
-						prev
-							? {
-									...prev,
-									success,
-									queue: prev.queue.map((item, i) =>
-										i === index
-											? { ...item, status: "success", message: t("imageBedPage.queue.success") }
-											: item,
-									),
-								}
-							: prev,
-					);
-				} catch (error) {
-					failure++;
-					const errorMessage = getErrorMessage(error, t("imageBedPage.error.upload"));
-					setUploadProgress((prev) =>
-						prev
-							? {
-									...prev,
-									failure,
-									queue: prev.queue.map((item, i) =>
-										i === index
-											? {
-													...item,
-													status: "error",
-													message: t("imageBedPage.queue.failedPrefix", { message: errorMessage }),
-												}
-											: item,
-									),
-								}
-							: prev,
-					);
-				}
-			}
-
-			uploadingRef.current = false;
-			setUploading(false);
-			if (fileInputRef.current) fileInputRef.current.value = "";
-			if (success > 0 && failure === 0) {
-				showToast(t("imageBedPage.summary.successAll", { count: success }));
-				void fetchImages(1);
-			} else if (success > 0) {
-				showToast(
-					t("imageBedPage.summary.partial", { success, total: uploadItems.length, failure }),
-					"alert",
-				);
-				void fetchImages(1);
-			} else {
-				showToast(
-					t("imageBedPage.summary.allFailed", { failure, total: uploadItems.length }),
-					"alert",
-				);
-			}
-		},
-		[fetchImages, uploadForm, showToast, t],
-	);
 
 	const requestDelete = useCallback((img: ImageItem) => {
 		setPendingDelete({ type: "single", id: img.id, filename: img.filename });
@@ -388,23 +186,13 @@ export function useImageBedActions({
 		}
 	}, [deleting, fetchImages, page, pendingDelete, runBatchAction, showToast, t]);
 
-	const handlePublishFromStorage = useCallback(async () => {
-		if (publishingRef.current) return;
-		publishingRef.current = true;
-		setPublishing(true);
-		try {
-			await api.post("/api/images/publish-from-storage", publishForm);
-			showToast(t("imageBed.toast.published"));
-			setShowPublishModal(false);
-			setPublishForm(EMPTY_PUBLISH_FORM);
-			void fetchImages(1);
-		} catch (err) {
-			showToast(getErrorMessage(err, t("imageBed.toast.publishError")), "alert");
-		} finally {
-			publishingRef.current = false;
-			setPublishing(false);
-		}
-	}, [fetchImages, publishForm, showToast, t]);
+	const handlePublishFromStorage = useCallback(() => runPublish("publish", async () => {
+		await api.post("/api/images/publish-from-storage", publishForm);
+		showToast(t("imageBed.toast.published"));
+		setShowPublishModal(false);
+		setPublishForm(EMPTY_PUBLISH_FORM);
+		void fetchImages(1);
+	}, { fallback: t("imageBed.toast.publishError"), onError: (message) => showToast(message, "alert") }), [fetchImages, publishForm, runPublish, showToast, t]);
 
 	const toggleSelect = useCallback((id: string) => {
 		setSelectedIds((prev) => {
@@ -495,8 +283,8 @@ export function useImageBedActions({
 		showToast,
 		fetchStats,
 		fetchStorageNodes,
-		morePublishNodes: nodeCursors.read ? () => loadNodes("read", false, nodeCursors.read) : undefined,
-		moreUploadNodes: nodeCursors.write ? () => loadNodes("write", false, nodeCursors.write) : undefined,
+		morePublishNodes,
+		moreUploadNodes,
 		handleUpload,
 		requestDelete,
 		requestBatchDelete,

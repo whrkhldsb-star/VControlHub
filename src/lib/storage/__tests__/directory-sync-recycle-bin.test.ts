@@ -1,16 +1,3 @@
-/**
- * Fable UX audit, wave 1A — regression tests for the storage / sync / shares / media findings.
- *
- *   S3-P0-1  a one-way MIRROR job deleted on the target with "delete orphans" unchecked
- *   S3-P1-1  an SFTP node could be saved without the server its SSH credentials come from
- *   S3-P1-2  a directory sync filled the recycle bin with files removed outside the hub, and those rows
- *            then refused every upload / new folder / move of the same name
- *   S3-P1-3  >30 small files a minute hit the per-address write limit and failed for good
- *   S3-P1-4  the Image Bed allowed 5 pictures a minute, with no retry
- *   S3-P1-5  the Shares file picker made links that never expire and have no password
- *   S3-P1-6  media scan, file search and folder shares only knew folders that had been opened
- *   S3-P1-7  a storage node could not be removed until its files were deleted
- */
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import os from "node:os";

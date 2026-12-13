@@ -1,5 +1,5 @@
 /**
- * TR-031 E01: /api/cost/entries route tests — list + create.
+ * /api/cost/entries route tests — list + create.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

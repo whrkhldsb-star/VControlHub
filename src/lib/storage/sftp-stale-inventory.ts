@@ -32,7 +32,7 @@ import {
   computeRelativePath,
   withDirectoryTimeout,
 } from "@/lib/storage/sftp-walk-utils";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 const logger = createLogger("sftp-stale-inventory");
 const DB_ENTRY_PAGE_SIZE = 2_000;
@@ -51,56 +51,10 @@ const SFTP_STALE_INVENTORY_NODE_SELECT = {
   hostKeySha256: true,
   healthStatus: true,
   lastHealthError: true,
-  server: {
-    select: {
-      id: true,
-      teamId: true,
-      // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-      origin: true,
-      agentTokenHash: true,
-      host: true,
-      port: true,
-      username: true,
-      connectionType: true,
-      managementMode: true,
-      operatingSystem: true,
-      password: true,
-      hostKeySha256: true,
-      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-    },
-  },
+  server: { select: SSH_CONNECTION_SERVER_SELECT },
 } as const;
 
-type SftpSyncNode = Prisma.StorageNodeGetPayload<{
-  select: {
-    id: true;
-    name: true;
-    driver: true;
-    basePath: true;
-    host: true;
-    port: true;
-    username: true;
-    teamId: true;
-    hostKeySha256: true;
-    server: {
-      select: {
-        id: true;
-        teamId: true;
-        origin: true;
-        agentTokenHash: true;
-        host: true;
-        port: true;
-        username: true;
-        connectionType: true;
-        managementMode: true;
-        operatingSystem: true;
-        password: true;
-        hostKeySha256: true;
-        sshKey: { select: typeof SSH_KEY_CREDENTIAL_SELECT };
-      };
-    };
-  };
-}>;
+type SftpSyncNode = Omit<Prisma.StorageNodeGetPayload<{ select: typeof SFTP_STALE_INVENTORY_NODE_SELECT }>, "healthStatus" | "lastHealthError">;
 
 export interface SftpStaleInventoryResult {
   nodeId: string;

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 import { checkSecurityChallenge } from "../security-challenge-budget";
 
 it("charges only failed proofs to one account across prompts and client addresses", async () => {

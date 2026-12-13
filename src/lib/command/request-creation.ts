@@ -54,6 +54,7 @@ export async function createCommandRequest(
     ...(session ? { where: { server: { AND: [{ teamId }, serverTeamWhere(session)] } } } : {}),
   };
 
+  // compat(remove by 2027-03-31): public idempotency keys accepted before reserved command keys existed may replay but never claim a reserved key.
   async function replay(idempotencyKey: string, legacyPublic = false) {
     const existing = await prisma.commandRequest.findFirst({
       where: { idempotencyKey, teamId, requesterId: payload.requesterId, ...(session ? { AND: commandRequestTeamWhere(session) } : {}) },

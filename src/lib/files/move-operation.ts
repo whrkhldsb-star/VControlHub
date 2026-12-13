@@ -26,7 +26,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { copyCandidateName } from "./copy-operation";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { moveSharePaths } from "@/lib/storage/share-paths";
 
 export type MoveFileActionState = {
@@ -126,7 +126,7 @@ async function moveOnce(
             teamId: true,
             hostKeySha256: true,
             webdavConfigEncrypted: true,
-            server: { select: STORAGE_SSH_SERVER_SELECT },
+            server: { select: SSH_CONNECTION_SERVER_SELECT },
           },
         },
       },

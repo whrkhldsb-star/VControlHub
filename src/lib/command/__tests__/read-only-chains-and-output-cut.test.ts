@@ -22,8 +22,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-/* ── S1-P1-3 ────────────────────────────────────────────────────────── */
-
 describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", () => {
   const level = (command: string) => classifyCommandRisk(command, "LINUX").level;
 
@@ -169,8 +167,6 @@ describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", 
     });
   });
 });
-
-/* ── S1-P2-8 ────────────────────────────────────────────────────────── */
 
 describe("S1-P2-8 a long output keeps its start and its end", () => {
   it("cuts the middle and says how much is missing", () => {

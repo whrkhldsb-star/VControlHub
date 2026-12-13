@@ -51,6 +51,8 @@ if [ -z "${ENV_FILE}" ]; then
 fi
 if [ -f "${ENV_FILE}" ] || run_systemd_checks; then
     source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
+    # shellcheck source=deploy/lib/common.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 fi
 if [ -f "${ENV_FILE}" ]; then
     # Load install-time port/origin overrides so smoke tests match customized installs.
@@ -238,19 +240,10 @@ if run_systemd_checks; then
     echo "── 2. Port Binding ──"
     check "Next.js on ${NEXT_HOST}:${NEXT_PORT}" has_listener "$NEXT_HOST" "$NEXT_PORT"
     check "SSH-WS on ${SSH_WS_HOST}:${SSH_WS_PORT}" has_listener "$SSH_WS_HOST" "$SSH_WS_PORT"
-    probe_env=(
-        SSH_WS_HOST="${SSH_WS_HOST:-}"
-        SSH_WS_PORT="${SSH_WS_PORT:-}"
-        SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}"
-        NODE_ENV="${NODE_ENV:-production}"
-    )
+    probe_env=(NODE_ENV="${NODE_ENV:-production}")
     [ -n "${SSH_GATEWAY_CHECK_URL:-}" ] && probe_env+=(SSH_GATEWAY_CHECK_URL="${SSH_GATEWAY_CHECK_URL}")
     [ -n "${SSH_GATEWAY_CHECK_WAIT_MS:-}" ] && probe_env+=(SSH_GATEWAY_CHECK_WAIT_MS="${SSH_GATEWAY_CHECK_WAIT_MS}")
-    if [[ ${EUID} == 0 && ${APP_USER:-vcontrolhub} != root ]]; then
-        check "SSH gateway WebSocket routing and authentication" runuser -u "${APP_USER:-vcontrolhub}" -- env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
-    else
-        check "SSH gateway WebSocket routing and authentication" env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
-    fi
+    check "SSH gateway WebSocket routing and authentication" run_ssh_gateway_probe "${SMOKE_APP_DIR}" "${APP_USER:-vcontrolhub}" "${probe_env[@]}"
     if run_http_checks; then
         check "${PROXY_LABEL} on *:80" ss_http_listener
     fi

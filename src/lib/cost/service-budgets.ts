@@ -192,6 +192,7 @@ export async function checkBudgetAlerts(now = new Date(), session?: TeamSession 
 						// last changed: the link is the same before and after an edit, so an older notice answered
 						// for the budget as it was. Adopted, it took the place of the receipts the edit had just
 						// cleared, and a lowered limit stayed silent for the rest of the period.
+						// compat(remove by 2027-03-31): budget notices delivered by a release from before the delivery ledger stand in for its receipts.
 						const legacy = await tx.notification.findMany({
 							where: { type: "system", actionUrl, userId: { in: users }, createdAt: legacyBudgetNoticeCutoff(row.updatedAt) },
 							select: { userId: true },

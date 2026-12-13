@@ -10,8 +10,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { t } from "@/lib/i18n/translations";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { davPermissions } from "@/lib/openapi/webdav";
-import methodCatalog from "./method-catalog.json";
-import routeCatalog from "../../../../../docs/route-catalog.json";
+import routeCatalog from "@/generated/route-catalog.json";
 
 type TFunction = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -19,6 +18,7 @@ type CatalogRoute = {
   path: string;
   methods: string[];
   guardMode: string;
+  methodPermissionGroups: Partial<Record<string, string[][]>>;
 };
 
 
@@ -112,7 +112,6 @@ function buildCatalogPaths(
   tr: TFunction,
 ): Record<string, OpenApiPathItem> {
   const paths: Record<string, OpenApiPathItem> = {};
-  const requirements: Record<string, Record<string, string[][]>> = methodCatalog;
   for (const route of routeCatalog.apiRoutes as CatalogRoute[]) {
     const path = toOpenApiPath(route.path);
     const item: OpenApiPathItem = {};
@@ -120,7 +119,7 @@ function buildCatalogPaths(
       const key = method.toLowerCase();
       const base = detailedPaths[path]?.[key] ?? generatedOperation(route, method, path, tr);
       const contract = contracts[path]?.[key];
-      const groups = requirements[route.path]?.[method] ?? [];
+      const groups = (path.startsWith("/webdav/") ? davPermissions[method] : route.methodPermissionGroups[method]) ?? [];
       const expression = groups.map((group) => group.length > 1 ? "(" + group.join(" ∨ ") + ")" : group[0]).join(" ∧ ");
       // Here the catalog's permission applies only to the list; the operation describes each branch itself.
       const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });

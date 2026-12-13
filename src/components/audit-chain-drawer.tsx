@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import Link from "next/link";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -9,9 +9,9 @@ import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
@@ -46,13 +46,6 @@ const SEVERITY_TONE: Record<string, StatusTone> = {
 	CRITICAL: "danger",
 };
 
-type FetchState = {
-	key: string;
-	chain: AuditEvidenceChainDTO | null;
-	error: string | null;
-	loading: boolean;
-};
-
 export type AuditChainDrawerProps = {
 	commandRequestId: string | null;
 	open: boolean;
@@ -71,66 +64,20 @@ export function AuditChainDrawer({
 }: AuditChainDrawerProps) {
 	const { t, locale } = useI18n();
 	const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-	const abortRef = useRef<AbortController | null>(null);
-	const [attempt, setAttempt] = useState(0);
-	const requestKey = open && commandRequestId ? `${commandRequestId}:${attempt}` : "";
-	const [state, setState] = useState<FetchState>({
-		key: "",
-		chain: null,
-		error: null,
-		loading: false,
+	// Another command starts empty: the chain of the one before must not show under this one's id.
+	const read = useApiResource<AuditEvidenceChainDTO | null>({
+		key: open && commandRequestId ? commandRequestId : null,
+		fetcher: async (signal) => (await api.get<{ chain: AuditEvidenceChainDTO }>(
+			`/api/audit/chain?commandRequestId=${encodeURIComponent(commandRequestId ?? "")}`,
+			{ signal },
+		)).chain ?? null,
+		errorFallback: t("audit.chain.loadError"),
 	});
-
-	const fetchChain = useCallback(async (id: string, key: string) => {
-		abortRef.current?.abort();
-		const controller = new AbortController();
-		abortRef.current = controller;
-		setState((prev) => ({
-			key,
-			chain: prev.key === key ? prev.chain : null,
-			error: null,
-			loading: true,
-		}));
-		try {
-			const data = await api.get<{ chain: AuditEvidenceChainDTO }>(
-				`/api/audit/chain?commandRequestId=${encodeURIComponent(id)}`,
-				{ signal: controller.signal },
-			);
-			if (controller.signal.aborted) return;
-			setState({ key, chain: data.chain ?? null, error: null, loading: false });
-		} catch (err) {
-			if (controller.signal.aborted) return;
-			setState({
-				key,
-				chain: null,
-				error: getErrorMessage(err, t("audit.chain.loadError")),
-				loading: false,
-			});
-		} finally {
-			if (abortRef.current === controller) {
-				abortRef.current = null;
-			}
-		}
-	}, [t]);
-
-	useEffect(() => {
-		if (!requestKey || !commandRequestId) return;
-		const timer = window.setTimeout(() => {
-			void fetchChain(commandRequestId, requestKey);
-		}, 0);
-		return () => {
-			window.clearTimeout(timer);
-			abortRef.current?.abort();
-			abortRef.current = null;
-		};
-	}, [commandRequestId, requestKey, fetchChain]);
+	const { loading, error } = read;
+	const chain = error ? null : read.data;
+	const retry = () => void read.reload();
 
 	if (!open || !commandRequestId) return null;
-
-	const isCurrent = state.key === requestKey;
-	const loading = !isCurrent || state.loading;
-	const chain = isCurrent ? state.chain : null;
-	const error = isCurrent ? state.error : null;
 
 	const haltReasonLabel = (reason: string) => {
 		const key = `audit.chain.haltReason.${reason}`;
@@ -155,7 +102,7 @@ export function AuditChainDrawer({
 						variant="secondary"
 						icon={<RefreshCw aria-hidden />}
 						disabled={loading}
-						onClick={() => setAttempt((n) => n + 1)}
+						onClick={retry}
 					>
 						{t("audit.refresh")}
 					</ActionButton>
@@ -169,7 +116,7 @@ export function AuditChainDrawer({
 				{error ? (
 					<Notice
 						tone="danger"
-						action={{ label: t("common.retry"), onClick: () => setAttempt((n) => n + 1) }}
+						action={{ label: t("common.retry"), onClick: retry }}
 					>
 						{error}
 					</Notice>

@@ -142,7 +142,7 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(confirm);
 		});
-		// A move says what happens to a name that is taken, as a copy does (S3-P2-8): keep both unless told otherwise.
+		// A move says what happens to a name that is taken, as a copy does: keep both unless told otherwise.
 		expect(mocks.submit).toHaveBeenCalledWith({ action: "move", fileEntryIds: ["f1", "f2"], targetDir: "docs", policy: "rename" }, expect.any(String));
 		expect(onCleared).toHaveBeenCalledOnce();
 		expect(mocks.patch).not.toHaveBeenCalled();

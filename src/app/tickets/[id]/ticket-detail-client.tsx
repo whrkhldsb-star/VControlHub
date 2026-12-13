@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -70,7 +71,8 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const [ticket, setTicket] = useState(initial);
   const [assigneeFilter, setAssigneeFilter] = useState(userSearch);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [saving, setSaving] = useState(false);
+  const { run, busyKey } = useAsyncAction();
+  const saving = busyKey !== null;
   const { addToast } = useToast();
 
   useEffect(() => {
@@ -152,44 +154,40 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const updateAssignee = async (newAssigneeId: string) => {
     const previousAssigneeId = assigneeId;
     setAssigneeId(newAssigneeId);
-    setSaving(true);
-    try {
+    await run("assignee", async () => {
       const data = await api.patch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, { assigneeId: newAssigneeId || null });
       setTicket((prev) => ({ ...prev, ...data.ticket }));
       setAssigneeId(data.ticket.assigneeId ?? "");
-    } catch (e: unknown) {
-      setAssigneeId(previousAssigneeId);
-      reportFailure(getErrorMessage(e, t("ticketsDetail.error.assignFailed")));
-    }
-    finally { setSaving(false); }
+    }, {
+      fallback: t("ticketsDetail.error.assignFailed"),
+      onError: (message) => {
+        setAssigneeId(previousAssigneeId);
+        reportFailure(message);
+      },
+    });
   };
 
   const updatePriority = async (newPriority: string) => {
     if (newPriority === ticket.priority) return;
-    setSaving(true);
-    try {
+    await run("priority", async () => {
       const data = await api.patch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, { priority: newPriority });
       // The answer carries the new SLA deadline: it restarts with the priority.
       setTicket((prev) => ({ ...prev, ...data.ticket }));
       addToast("success", t("ticketsDetail.priorityUpdated", { priority: priorityLabel(t, data.ticket.priority) }));
       await loadTimeline();
-    } catch (e: unknown) { reportFailure(getErrorMessage(e, t("ticketsDetail.error.priorityFailed"))); }
-    finally { setSaving(false); }
+    }, { fallback: t("ticketsDetail.error.priorityFailed"), onError: reportFailure });
   };
 
   const updateStatus = async (newStatus: string) => {
-    setSaving(true);
-    try {
+    await run("status", async () => {
       const data = await api.patch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, { status: newStatus });
       setTicket((prev) => ({ ...prev, ...data.ticket }));
       await loadTimeline();
-    } catch (e: unknown) { reportFailure(getErrorMessage(e, t("ticketsDetail.error.updateFailed"))); }
-    finally { setSaving(false); }
+    }, { fallback: t("ticketsDetail.error.updateFailed"), onError: reportFailure });
   };
 
   const runLink = async (body: Record<string, unknown>) => {
-    setSaving(true);
-    try {
+    await run("link", async () => {
       const data = await api.post<TimelineResponse>(`/api/tickets/${ticket.id}/timeline`, body);
       timelineVersion.current += 1;
       setTimeline(data);
@@ -200,11 +198,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
         relatedCommandId: data.related.command?.id ?? null,
         relatedServerId: data.related.server?.id ?? null,
       }));
-    } catch (e: unknown) {
-      reportFailure(getErrorMessage(e, t("ticketsDetail.error.linkFailed")));
-    } finally {
-      setSaving(false);
-    }
+    }, { fallback: t("ticketsDetail.error.linkFailed"), onError: reportFailure });
   };
 
   return (
@@ -364,7 +358,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
         ticket={ticket}
         setTicket={setTicket}
         saving={saving}
-        setSaving={setSaving}
+        runSave={run}
         loadTimeline={loadTimeline}
         reportFailure={reportFailure}
       />

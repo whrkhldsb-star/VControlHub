@@ -66,7 +66,7 @@ describe("config import preview identity", () => {
     act(() => readers[0]!.complete("current"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Preview import" })); });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
-    // S5-P1-3: the import is confirmed in a dialog first; nothing was sent by the first click.
+    // The import is confirmed in a dialog first; nothing was sent by the first click.
     expect(api.post).toHaveBeenCalledTimes(1);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Import" }));
     expect(screen.getByLabelText("Select .vch.json file")).toBeDisabled();

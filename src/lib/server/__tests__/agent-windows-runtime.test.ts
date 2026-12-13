@@ -24,6 +24,8 @@ vi.mock("@/lib/config/env", () => ({
 
 import { buildAgentPowerShell, buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "../agent-service";
 import { windowsAgentSelfRemoval } from "../agent-lifecycle-scripts";
+import { WINDOWS_HANDOVER_WAIT_SECONDS } from "../agent/windows-install";
+import { WINDOWS_AGENT_VERSION } from "../agent-version";
 import { parseMonitorScriptOutput } from "../monitor";
 
 const HUB = "https://hub.example.com";
@@ -153,6 +155,55 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
       .toMatchObject({ jobId: "fixture", stdout: "done", exitCode: 0 });
     expect(run(["if ($pending) { exit 1 }"])).toBe("");
   });
+
+  /** Runs the installer's handover wait against a hub that drains for `draining` rounds and answers `activation` to the build heartbeat. */
+  function runHandover(draining: number, activation: number, seconds: number, waitingReply = "@{ drained = $false }") {
+    const installer = buildWindowsAgentInstaller(HUB, TOKEN);
+    const wait = installer.slice(installer.indexOf("# Wait until the hub hands this credential over"), installer.indexOf("# An installed Agent keeps its old token"));
+    const file = join(dir, `handover-${draining}-${activation}.ps1`);
+    writeFileSync(file, [
+      "$ErrorActionPreference = 'Stop'",
+      "Add-Type -TypeDefinition 'public class FakeHubResponse { public int StatusCode; } public class FakeHubError : System.Exception { public FakeHubResponse Response; public FakeHubError(int code) : base(\"hub returned \" + code) { Response = new FakeHubResponse(); Response.StatusCode = code; } }'",
+      "$script:rounds = 0",
+      "$script:requests = New-Object System.Collections.Generic.List[string]",
+      "function Start-Sleep { }",
+      "function Invoke-RestMethod {",
+      "  param([switch]$UseBasicParsing, [string]$Method, [string]$Uri, [hashtable]$Headers, [string]$ContentType, [int]$TimeoutSec, [string]$Body)",
+      "  $script:requests.Add($Method + ' ' + $Uri + ' ' + $Headers.Authorization + ' ' + $Body)",
+      "  $script:rounds++",
+      `  if (${activation} -ne 200) { throw [FakeHubError]::new(${activation}) }`,
+      `  if ($script:rounds -le ${draining}) { return ${waitingReply} }`,
+      "  return @{ drained = $true }",
+      "}",
+      wait.replace(`$handoverSeconds = ${WINDOWS_HANDOVER_WAIT_SECONDS}`, `$handoverSeconds = ${seconds}`),
+      "Write-Output ('stopping the old Agent after ' + $script:rounds + ' rounds')",
+      "$script:requests | ForEach-Object { Write-Output $_ }",
+    ].join("\n"), "utf8");
+    return powershell(["-File", file]);
+  }
+
+  it.each(["@{ drained = $false }", "@{ job = $null }", "@{ drained = 'false' }"])("waits for explicit drain on replay despite HTTP 200 and %s", waitingReply => {
+    const result = runHandover(2, 200, 60, waitingReply);
+    expect(result.status, result.stderr).toBe(0);
+    const [summary, ...requests] = result.stdout.trim().split(/\r?\n/);
+    expect(summary).toBe("stopping the old Agent after 3 rounds");
+    const heartbeat = `Post ${HUB}/api/agent/v1/poll Bearer ${TOKEN} {"version":"${WINDOWS_AGENT_VERSION}","stopping":true,"installDrain":true}`;
+    expect(requests).toEqual([heartbeat, heartbeat, heartbeat]);
+  }, 30_000);
+
+  it("leaves the old Agent running while it still works on a job, and says why", () => {
+    const result = runHandover(1_000, 200, 0);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("stopping the old Agent");
+    expect(result.stderr.replace(/\s+/g, " ")).toContain("still finishing a job and was left running");
+  }, 30_000);
+
+  it("stops at once when the hub no longer accepts this install command", () => {
+    const result = runHandover(0, 401, 60);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain("stopping the old Agent");
+    expect(result.stderr.replace(/\s+/g, " ")).toContain("expired or a newer one replaced it");
+  }, 30_000);
 
   it("leaves a replacement installation and its task alone during deferred removal", () => {
     const command = windowsAgentSelfRemoval("VControlHubAgent", "previous");

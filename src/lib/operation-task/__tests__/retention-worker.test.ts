@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Tests for operation-task-retention-worker — TR-006 跨来源保留策略 worker
+ * Tests for operation-task-retention-worker — 跨来源保留策略 worker
  *
  * 覆盖：
  *   - 启动幂等 (idempotent)

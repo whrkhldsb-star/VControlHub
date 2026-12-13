@@ -51,23 +51,20 @@ describe("restore runner destination and preflight", () => {
   });
   afterEach(async () => { await rm(tmp, { recursive: true, force: true }); });
 
-  it.skipIf(process.platform !== "linux")("runs both promoted Node programs as the service account with the restored DB pinned", async () => {
+  it.skipIf(process.platform !== "linux")("runs the release migration as the service account with the restored DB pinned", async () => {
     const account = process.getuid?.() === 0 ? "nobody" : os.userInfo().username;
     const { stdout: uid } = await runFile("id", ["-u", account]);
     await chmod(tmp, 0o755);
-    for (const dir of ["node_modules/prisma/build", "prisma/migrations", "dist"]) await mkdir(path.join(target, dir), { recursive: true });
+    for (const dir of ["scripts", "prisma/migrations"]) await mkdir(path.join(target, dir), { recursive: true });
     const log = path.join(target, "child-log");
     await writeFile(log, "");
     if (process.getuid?.() === 0) await chown(log, Number(uid.trim()), -1);
-    for (const script of ["node_modules/prisma/build/index.js", "dist/seed.js"]) {
-      await writeFile(path.join(target, script), `require('node:fs').appendFileSync('child-log', JSON.stringify([process.getuid(), process.argv.slice(2), process.env.DATABASE_URL]) + '\\n');`);
-    }
+    // The preflight, migrations, seed and job detail backfill all run inside the release migration.
+    await writeFile(path.join(target, "scripts/release-migrate.mjs"), `import { appendFileSync } from "node:fs"; appendFileSync("child-log", JSON.stringify([process.getuid(), process.argv.slice(2), process.env.DATABASE_URL]) + "\\n");`);
     await writeFile(path.join(target, ".env.runtime"), "DATABASE_URL=postgresql://different/runtime\nSERVICE_PREFIX=custom-unit\nAPP_USER=wrong-user\nAPP_SLUG=root\n");
     await runFile(process.execPath, [runner, "database", path.join(source, "database.sql.gz"), target], { env: { ...env, APP_USER: undefined, FAKE_SYSTEMCTL_USER: account } });
     const db = "postgresql://tester:test-secret@127.0.0.1/audit_target";
-    expect((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line))).toEqual([
-      [Number(uid.trim()), ["migrate", "deploy"], db], [Number(uid.trim()), [], db],
-    ]);
+    expect((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line))).toEqual([[Number(uid.trim()), ["--seed"], db]]);
   });
 
   it.skipIf(process.getuid?.() !== 0).each(["database", "full"])("refuses a missing service account before %s imports anything", async (kind) => {

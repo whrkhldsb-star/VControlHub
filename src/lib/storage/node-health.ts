@@ -2,7 +2,7 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { getStorageDriver, isStorageDriverName } from "./drivers";
 import type { TeamSession } from "./node-binding";
 import { storageRootMatch } from "./node-root";
@@ -36,30 +36,6 @@ export function serializeHealthFields(node: {
   };
 }
 
-/**
- * What resolveStorageSshCredentials needs, as file operations load it
- * (sftp-node.ts): without the id, management mode and OS an Agent node was
- * probed as if it lacked an SSH key and a Windows node on its RDP port.
- */
-const HEALTH_PROBE_SERVER_SELECT = {
-  id: true,
-  teamId: true,
-  // Without these the probe dialled a customer-origin host unpinned, and an Agent-only node's probe
-  // was refused as an offline Agent (its expected token hash compared against NULL).
-  origin: true,
-  agentTokenHash: true,
-  host: true,
-  port: true,
-  username: true,
-  connectionType: true,
-  managementMode: true,
-  operatingSystem: true,
-  password: true,
-  sshKeyId: true,
-  hostKeySha256: true,
-  sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-} as const;
-
 export async function checkStorageNodeHealth(
   storageNodeId: string,
   session?: TeamSession | null,
@@ -68,13 +44,13 @@ export async function checkStorageNodeHealth(
     ? await prisma.storageNode.findFirst({
         where: { id: storageNodeId, ...teamWhere(session) },
         include: {
-          server: { select: HEALTH_PROBE_SERVER_SELECT },
+          server: { select: SSH_CONNECTION_SERVER_SELECT },
         },
       })
     : await prisma.storageNode.findUnique({
         where: { id: storageNodeId },
         include: {
-          server: { select: HEALTH_PROBE_SERVER_SELECT },
+          server: { select: SSH_CONNECTION_SERVER_SELECT },
         },
       });
 

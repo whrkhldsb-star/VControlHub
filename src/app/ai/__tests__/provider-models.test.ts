@@ -5,7 +5,7 @@ import { modelsForEditing, parseStoredModels } from "../provider-models";
 describe("provider model lists", () => {
 	it("reads the JSON array the server stores, so an edit saves it back unchanged", () => {
 		expect(modelsForEditing('["gpt-4o","gpt-4o-mini"]')).toBe("gpt-4o,gpt-4o-mini");
-		// Three round trips used to give ["[\\"gpt-4o\\"", ...] and growing.
+		// Each edit used to wrap the stored JSON array in another string.
 		let stored = '["gpt-4o","gpt-4o-mini"]';
 		for (let i = 0; i < 3; i += 1) stored = JSON.stringify(parseStoredModels(modelsForEditing(stored)));
 		expect(stored).toBe('["gpt-4o","gpt-4o-mini"]');

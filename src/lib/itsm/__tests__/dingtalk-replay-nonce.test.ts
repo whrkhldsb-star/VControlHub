@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 
 describe("Deep 4-shard Opus high audit remediation", () => {
 	beforeEach(() => {

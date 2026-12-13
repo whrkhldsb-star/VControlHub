@@ -7,6 +7,7 @@ import {
   authenticateServerAgent,
   claimNextServerAgentJob,
   completeServerAgentJob,
+  drainWindowsAgentForRestart,
   heartbeatServerAgentJob,
   updateServerAgentHeartbeat,
 } from "@/lib/server/agent-service";
@@ -24,6 +25,8 @@ const bodySchema = z.object({
   heartbeatJobId: z.string().min(1).max(128).regex(/^[^\0]+$/).optional(),
   /** The Agent is shutting down: it hands in a result and takes no new job. */
   stopping: z.boolean().optional(),
+  /** The Windows installer needs a drain acknowledgement before stopping the task. */
+  installDrain: z.boolean().optional(),
   /** A self-update version the Agent failed to install and is not retrying yet. */
   updateFailed: dbText(64).optional(),
   result: z.object({
@@ -77,7 +80,8 @@ export async function POST(request: Request) {
   const identity = { serverId: agent.id, agentTokenHash: agent.agentTokenHash };
   const current = await updateServerAgentHeartbeat({ ...parsed.data, ...identity });
   if (!current) return unauthorizedAgent();
-  if (current === "draining") return jsonResponse({ pollAfterMs: 5_000, job: null });
+  const installDrain = parsed.data.stopping && parsed.data.installDrain;
+  if (current === "draining") return jsonResponse({ pollAfterMs: 5_000, job: null, ...(installDrain ? { drained: false } : {}) });
   if (parsed.data.result) {
     const accepted = await completeServerAgentJob({ ...parsed.data.result, ...identity });
     if (!accepted) return unauthorizedAgent();
@@ -88,6 +92,11 @@ export async function POST(request: Request) {
     return jsonResponse({ pollAfterMs: 5_000, cancelled: heartbeat.cancelled, job: null });
   }
   // A job claimed now would never run: its Agent is about to exit.
+  if (installDrain) {
+    const drained = await drainWindowsAgentForRestart(agent.id, agent.agentTokenHash);
+    if (drained === null) return unauthorizedAgent();
+    return jsonResponse({ pollAfterMs: 5_000, job: null, drained });
+  }
   if (parsed.data.stopping) return jsonResponse({ pollAfterMs: 5_000, job: null });
   const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash, { includeStatus: true });
   if (claim.status === "invalid_credential") return unauthorizedAgent();

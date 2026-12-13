@@ -8,7 +8,7 @@ const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("R10 Part A & Part B regression tests", () => {
-	// ── A-P2-5: command-derived title redaction across non-audit views ─────
+	// command-derived title redaction across non-audit views
 	describe("A-P2-5 — command-derived titles withheld when body is hidden", () => {
 		it("detects first-line command-derived titles and preserves operator-written titles", () => {
 			expect(isCommandDerivedTitle("mysql -uroot -pS3cr3t -e 'SELECT 1'", "mysql -uroot -pS3cr3t -e 'SELECT 1'\necho done")).toBe(true);

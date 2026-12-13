@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getRateLimitStore, rateLimitNamespace } from "@/lib/rate-limit-store";
+import { getRateLimitStore, rateLimitNamespace } from "@/lib/rate-limit/store";
 
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT, withRateLimit } from "../rate-limit-presets";
 

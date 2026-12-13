@@ -91,7 +91,7 @@ describe("getDirectGatewayRepairAdvice", () => {
   });
 
   it("7. shows a 'safe transport' banner (loopback bind) instead of the doc note when no other advice", () => {
-    // TR-002 R3: 直连已就位 + loopback bind → risk=safe 触发 emerald secondary
+    // 直连已就位 + loopback bind → risk=safe 触发 emerald secondary
     // banner。设计取舍：安全状态下不重复追加"边界文档"secondary，避免噪音。
     const advice = getDirectGatewayRepairAdvice(t, {
       ...baseInput,
@@ -110,7 +110,7 @@ describe("getDirectGatewayRepairAdvice", () => {
   });
 
   it("omits boundary doc note when user cannot manage servers (safe banner still surfaces)", () => {
-    // TR-002 R3: 同上, 显式给 loopback bind → safe banner 仍会出现, 但无边界文档
+    // 同上, 显式给 loopback bind → safe banner 仍会出现, 但无边界文档
     const advice = getDirectGatewayRepairAdvice(t, {
       ...baseInput,
       directGateway: {
@@ -152,7 +152,7 @@ describe("getDirectGatewayHealthyNote", () => {
   });
 });
 
-// TR-002 R3: 直连已就位时按 bind + protocol 输出 risk banner
+// 直连已就位时按 bind + protocol 输出 risk banner
 describe("TR-002 R3 risk banner", () => {
   const enabledInput = {
     serverEnabled: true,

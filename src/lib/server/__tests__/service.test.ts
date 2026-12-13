@@ -1684,7 +1684,7 @@ describe("server service", () => {
         command: expect.stringContaining("/data/warn"),
       }),
     );
-    // TR-041: onboarding best-effort OS dialect probe uses server.update
+    // onboarding best-effort OS dialect probe uses server.update
     expect(prisma.server.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "srv_warn", enabled: true, host: expect.any(String) }),
@@ -2521,7 +2521,7 @@ describe("server service", () => {
     expect(result.onboardingWarnings).toEqual([
       expect.stringMatching(/connect ETIMEDOUT.*可稍后.*重试/),
     ]);
-    // TR-041: dialect probe still updates the server record even if direct gateway fails
+    // dialect probe still updates the server record even if direct gateway fails
     expect(prisma.server.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "srv_direct_fail", enabled: true, host: expect.any(String) }),

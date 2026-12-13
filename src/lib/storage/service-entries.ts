@@ -37,7 +37,7 @@ import {
 import { buildDirectAccessStrategy } from "./service-direct-access";
 import { isStorageStagingPath, storageStagingPathRegex } from "./staging-paths";
 import { createRemoteStorageClient } from "./agent-file-client";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>;
 
@@ -286,24 +286,7 @@ const restoreNodeSelect = {
   port: true,
   username: true,
   hostKeySha256: true,
-  server: {
-    select: {
-      id: true,
-      teamId: true,
-      // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-      origin: true,
-      agentTokenHash: true,
-      host: true,
-      port: true,
-      username: true,
-      connectionType: true,
-      managementMode: true,
-      operatingSystem: true,
-      password: true,
-      hostKeySha256: true,
-      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-    },
-  },
+  server: { select: SSH_CONNECTION_SERVER_SELECT },
 } as const;
 
 export type DeletedFileEntryWithNode = Prisma.FileEntryGetPayload<{

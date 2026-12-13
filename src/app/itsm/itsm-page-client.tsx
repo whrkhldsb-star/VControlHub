@@ -10,6 +10,7 @@ import { PageGuide } from "@/components/page-guide";
 import { api } from "@/lib/http/api-client";
 import type { ItsmConnectionRecord, ItsmEventRecord } from "@/lib/itsm/types";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useBrowserOrigin } from "@/lib/hooks/use-browser-origin";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useToast } from "@/components/toast-provider";
@@ -65,12 +66,15 @@ export function ItsmPageClient({
 	const [attention, setAttention] = useState(initialAttention);
 	const [editing, setEditing] = useState<ItsmConnectionRecord | null>(null);
 	const [settlingId, setSettlingId] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [testingId, setTestingId] = useState<string | null>(null);
+	// A delete or a switch at a time; a refused delete is said in the dialog that asked.
+	const rowAction = useAsyncAction();
+	const busy = rowAction.busyKey !== null;
+	const deleteError = rowAction.error;
+	const testing = useAsyncAction();
+	const testingId = testing.busyKey;
 	const [copiedId, setCopiedId] = useState<string | null>(null);
 	const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const [pendingDelete, setPendingDelete] = useState<ItsmConnectionRecord | null>(null);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
 	// The form opens from the header (or the empty list) right under it; the connections come first otherwise.
 	const [creating, setCreating] = useState(false);
 	const panelRef = useRef<HTMLDivElement>(null);
@@ -158,46 +162,25 @@ export function ItsmPageClient({
 		);
 	};
 
-	const remove = async (row: ItsmConnectionRecord) => {
-		setBusy(true);
-		setDeleteError(null);
-		try {
-			await api.delete(`/api/itsm/connections/${row.id}`);
-			setPendingDelete(null);
-			await reload();
-			addToast("success", t("itsmPage.toast.deleted"));
-		} catch (error) {
-			setDeleteError(getErrorMessage(error, t("itsmPage.toast.error")));
-		} finally {
-			setBusy(false);
-		}
-	};
+	const toastFailure = (message: string) => addToast("error", message);
+	const remove = (row: ItsmConnectionRecord) => rowAction.run("delete", async () => {
+		await api.delete(`/api/itsm/connections/${row.id}`);
+		setPendingDelete(null);
+		await reload();
+		addToast("success", t("itsmPage.toast.deleted"));
+	}, { fallback: t("itsmPage.toast.error") });
 
-	const test = async (id: string) => {
-		setTestingId(id);
-		try {
-			const result = await api.post<{ ok?: boolean; error?: string }>(`/api/itsm/connections/${id}/test`, { message: "UI connectivity test" });
-			await reload();
-			if (result.ok) addToast("success", t("itsmPage.toast.testOk"));
-			else addToast("error", result.error || t("itsmPage.toast.testFail"));
-		} catch (error) {
-			addToast("error", getErrorMessage(error, t("itsmPage.toast.testFail")));
-		} finally {
-			setTestingId(null);
-		}
-	};
+	const test = (id: string) => testing.run(id, async () => {
+		const result = await api.post<{ ok?: boolean; error?: string }>(`/api/itsm/connections/${id}/test`, { message: "UI connectivity test" });
+		await reload();
+		if (result.ok) addToast("success", t("itsmPage.toast.testOk"));
+		else addToast("error", result.error || t("itsmPage.toast.testFail"));
+	}, { fallback: t("itsmPage.toast.testFail"), onError: toastFailure });
 
-	const toggleEnabled = async (row: ItsmConnectionRecord) => {
-		setBusy(true);
-		try {
-			await api.patch(`/api/itsm/connections/${row.id}`, { enabled: !row.enabled });
-			await reload();
-		} catch (error) {
-			addToast("error", getErrorMessage(error, t("itsmPage.toast.error")));
-		} finally {
-			setBusy(false);
-		}
-	};
+	const toggleEnabled = (row: ItsmConnectionRecord) => rowAction.run("toggle", async () => {
+		await api.patch(`/api/itsm/connections/${row.id}`, { enabled: !row.enabled });
+		await reload();
+	}, { fallback: t("itsmPage.toast.error"), onError: toastFailure });
 
 	return (
 		<div className="space-y-6">
@@ -293,7 +276,7 @@ export function ItsmPageClient({
 									</ActionButton>
 									<ActionButton size="sm" variant="danger"
 										disabled={busy}
-										onClick={() => { setDeleteError(null); setPendingDelete(row); }}>
+										onClick={() => { rowAction.clearError(); setPendingDelete(row); }}>
 										{t("itsmPage.action.delete")}
 									</ActionButton>
 								</div>
@@ -404,7 +387,7 @@ export function ItsmPageClient({
 				onCancel={() => {
 					if (!busy) {
 						setPendingDelete(null);
-						setDeleteError(null);
+						rowAction.clearError();
 					}
 				}}
 				onConfirm={() => {

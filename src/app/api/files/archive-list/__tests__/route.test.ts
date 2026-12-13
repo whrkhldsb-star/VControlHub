@@ -254,7 +254,7 @@ describe("GET /api/files/archive-list", () => {
     );
 
     expect(response.status).toBe(400);
-    // Words the page can show, and a flag it can act on: download instead (S3-P2-4).
+    // Words the page can show, and a flag it can act on: download instead.
     const body = await response.json();
     expect(body.remoteArchive).toBe(true);
     expect([

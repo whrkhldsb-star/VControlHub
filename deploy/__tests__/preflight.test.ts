@@ -376,7 +376,7 @@ describeOrSkip("deploy/preflight.sh", () => {
     }
   });
 
-  it("upgrade script creates a pre-upgrade backup before delegating to install and check", async () => {
+  it("upgrade script renders an offline DESTDIR without dumping the database it does not change, then delegates to install", async () => {
     const repoRoot = path.resolve(__dirname, "../..");
     const appDir = await makeAppDir();
     const envFile = path.join(appDir, ".env.local");
@@ -503,7 +503,8 @@ describeOrSkip("deploy/preflight.sh", () => {
         },
       });
       expect(result.code, result.stdout + result.stderr).toBe(0);
-      await expect(readFile(logFile, "utf8")).resolves.toContain("backup");
+      // SKIP_DB_SETUP=1 applies no migration, so the release migration takes no snapshot either.
+      await expect(readFile(logFile, "utf8").catch(() => "")).resolves.not.toContain("backup");
       expect(result.stdout + result.stderr).not.toContain(
         "portable_initial_value",
       );

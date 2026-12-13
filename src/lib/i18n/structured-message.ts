@@ -42,7 +42,7 @@ export function localizeStructuredMessage({ code, params }: StructuredMessage, l
 	return interpolate(catalog[code]!, params);
 }
 
-// compat(remove by 2027-03-31): older events share their type with custom messages. Match both fields.
+// compat(remove by 2027-06-30): older events share their type with custom messages. Match both fields.
 const LEGACY_EVENTS = new Map([
 	["Task completed", { type: "completed", code: "jobEventsDialog.message.completed" }],
 	["Task cancelled", { type: "cancelled", code: "jobEventsDialog.message.cancelled" }],

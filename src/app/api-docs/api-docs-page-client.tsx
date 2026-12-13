@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { EmptyState, PageShell, PageHeader, Toolbar } from "@/components/page-shell";
 import { PageGuide } from "@/components/page-guide";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 
@@ -60,30 +60,13 @@ function groupEntries(spec: OpenApiSpec | null, untaggedLabel: string) {
 
 export default function ApiDocsPage() {
 	const { t } = useI18n();
-	const [spec, setSpec] = useState<OpenApiSpec | null>(null);
-	const [error, setError] = useState<string | null>(null);
 	const [query, setQuery] = useState("");
-	const [loadAttempt, setLoadAttempt] = useState(0);
-
-	useEffect(() => {
-		let cancelled = false;
-		const controller = new AbortController();
-		api.get<OpenApiSpec>("/api/docs/openapi.json", { signal: controller.signal })
-			.then((data) => {
-				if (!cancelled) {
-					setError(null);
-					setSpec(data);
-				}
-			})
-			.catch((err: unknown) => {
-				if (!cancelled) setError(getErrorMessage(err, t("apiDocsPage.loadFailed")));
-			});
-		return () => {
-			cancelled = true;
-			controller.abort();
-		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [loadAttempt]);
+	const openApi = useApiResource<OpenApiSpec>({
+		key: "openapi",
+		fetcher: (signal) => api.get<OpenApiSpec>("/api/docs/openapi.json", { signal }),
+		errorFallback: t("apiDocsPage.loadFailed"),
+	});
+	const { data: spec, error } = openApi;
 
 	const entries = useMemo(() => groupEntries(spec, t("apiDocsPage.tag.untagged")), [spec, t]);
 	const filtered = useMemo(() => {
@@ -157,7 +140,7 @@ export default function ApiDocsPage() {
 				</Toolbar>
 
 				{error ? (
-					<Notice tone="danger" action={{ label: t("common.retry"), onClick: () => { setError(null); setLoadAttempt((n) => n + 1); } }}>
+					<Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void openApi.reload() }}>
 						{error}
 					</Notice>
 				) : null}

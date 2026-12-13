@@ -22,7 +22,7 @@ describe("POST /api/itsm/inbound/[connectionId]", () => {
 		const res = await post(JSON.stringify({ title: "Disk full" }), { "x-hub-signature-256": "sha256=abc" });
 		expect(res.status).toBe(200);
 		expect(await res.json()).toMatchObject({ ok: true, action: "created", ticketId: "t_1", eventId: "ev_1" });
-		// The system user is looked up by the service only after the signature verified (A8-08).
+		// The system user is looked up by the service only after the signature verified.
 		expect(mocks.handleInboundWebhook).toHaveBeenCalledWith(expect.objectContaining({ connectionId: "conn_1", rawBody: '{"title":"Disk full"}', signatureHeader: "sha256=abc", json: { title: "Disk full" }, headers: expect.any(Headers), resolveSystemUserId: expect.any(Function) }));
 		expect(mocks.userFindFirst).not.toHaveBeenCalled();
 		const call = mocks.handleInboundWebhook.mock.calls[0]![0] as { resolveSystemUserId: () => Promise<string | null> };

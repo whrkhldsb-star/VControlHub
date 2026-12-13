@@ -184,6 +184,8 @@ async function sweepStalePartials(dirs) {
   }
 }
 
+// Only the scheduled <app>_<stamp> archives age out here. The release migration keeps its own count of
+// pre-migration snapshots (pre-migrate-*, and pre-upgrade-* from earlier upgrades) in the same directory.
 async function pruneOldBackups(currentOutput) {
   const prefix = `${APP_NAME}_`;
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

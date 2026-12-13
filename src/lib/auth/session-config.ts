@@ -1,7 +1,6 @@
 import { config } from "@/lib/config/env";
 import { createLogger } from "@/lib/logging";
 import { getAppSlug } from "@/lib/settings/app-identity";
-import { hostPrefixedCookieName } from "./cookie-prefix";
 
 const logger = createLogger("auth:session");
 
@@ -67,18 +66,8 @@ export function getSessionCookieName() {
   return config.auth.sessionCookieName || `${getAppSlug()}_session`;
 }
 
-export function getSessionCookieNameForWrite(isHttps: boolean): string {
-  const base = getSessionCookieName();
-  if (config.auth.sessionCookieName) return base;
-  return hostPrefixedCookieName(base, isHttps);
-}
-
 export function getPending2faCookieName() {
   return `${getAppSlug()}_pending_2fa`;
-}
-
-export function getPending2faCookieNameForWrite(isHttps: boolean): string {
-  return hostPrefixedCookieName(getPending2faCookieName(), isHttps);
 }
 
 export function getSessionIdentity() {

@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ActionButton } from "@/components/action-button";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { Notice } from "@/components/ui-primitives";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 
@@ -19,27 +19,20 @@ type Props = {
 export function RetryBackupRecordButton({ backupId, status }: Props) {
 	const router = useRouter();
 	const { t } = useI18n();
-	const [pending, setPending] = useState(false);
+	const retry = useAsyncAction();
+	const pending = retry.busyKey !== null;
+	const { error } = retry;
 	const [taskId, setTaskId] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(null);
 	const disabled = pending || status !== "FAILED";
 
 	const handleRetry = async () => {
 		if (disabled) return;
-		setPending(true);
 		setTaskId(null);
-		setError(null);
-		try {
+		await retry.run("retry", async () => {
 			const result = await api.post<{ taskId?: string }>(`/api/backups/${backupId}/retry`);
 			setTaskId(result?.taskId ?? null);
 			router.refresh();
-		} catch (retryError) {
-			setError(
-				getErrorMessage(retryError, t("backupsPage.retry.errorFallback")),
-			);
-		} finally {
-			setPending(false);
-		}
+		}, { fallback: t("backupsPage.retry.errorFallback") });
 	};
 
 	return (

@@ -135,7 +135,7 @@ describe("FilesBrowserSpa", () => {
 			fireEvent.drop(drive, { dataTransfer });
 		});
 		// A name the folder does not hold is queued at once, marked as new: the server refuses to replace a
-		// file that is there after all (S3-P2-3).
+		// file that is there after all.
 		await waitFor(() => expect(mocks.enqueue).toHaveBeenCalledWith([{ file: dropped, path: "photos/dropped.png", replace: false }], "node_1"));
 		expect(screen.queryByText("松开鼠标，上传到 /photos")).not.toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

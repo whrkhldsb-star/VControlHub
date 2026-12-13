@@ -1,13 +1,13 @@
 /**
  * scripts/build-route-catalog.ts
  *
- * Generates docs/route-catalog.json from real source files so the catalog
+ * Generates src/generated/route-catalog.json from real source files so the catalog
  * stays the single source of truth for "sidebar → route → permission → API".
  *
  * Run: npx tsx scripts/build-route-catalog.ts
  */
-import { existsSync, writeFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { RouteMethodAnalyzer } from './lib/route-method-permissions';
 import {
   mainNavItems,
@@ -18,7 +18,7 @@ import {
 const ROOT = process.cwd();
 const APP = join(ROOT, 'src', 'app');
 const RBAC_FILE = join(ROOT, 'src', 'lib', 'auth', 'rbac.ts');
-const OUT = join(ROOT, 'docs', 'route-catalog.json');
+const OUT = join(ROOT, 'src', 'generated', 'route-catalog.json');
 
 /** Catalog paths are always POSIX-style so output is identical on every OS. */
 function toPosix(p: string): string {
@@ -110,7 +110,7 @@ function guardMode(text: string): string {
   return 'unspecified';
 }
 
-function main() {
+function snapshot() {
   const selectNavFields = ({ href, fallbackLabel }: { href: string; fallbackLabel: string }) => ({
     href,
     fallbackLabel,
@@ -147,22 +147,19 @@ function main() {
       const text = readFileSync(f, 'utf8');
       const routeRel = toPosix(relative(join(APP, 'api'), f));
       const path = '/api/' + routeRel.slice(0, -'/route.ts'.length);
-      const methodPermissions = analyzer.methodPermissions(f) ?? {};
+      const analysis = analyzer.analyze(f);
+      if (!analysis) throw new Error(`Cannot read route ${rel}`);
       return {
         path,
         file: rel,
-        methods: Object.keys(methodPermissions).sort(),
+        methods: Object.keys(analysis.methodPermissions).sort(),
         guardMode: guardMode(text),
         declaredPermissions: declaredPerms(text),
-        methodPermissions,
+        ...analysis,
       };
     });
 
-  const rbacText = readFileSync(RBAC_FILE, 'utf8');
-  const permsMatch = rbacText.match(/export const PERMISSIONS\s*=\s*\[([\s\S]*?)\];/);
-  const permissions = permsMatch
-    ? [...permsMatch[1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!)
-    : [];
+  const permissions = [...PERMISSION_VOCAB];
 
   const catalog = {
     generatedAt: new Date().toISOString(),
@@ -200,18 +197,27 @@ function main() {
     }
   }
 
-  const checkOnly = process.argv.includes('--check');
   const nextText = JSON.stringify(outputCatalog, null, 2) + '\n';
-  if (checkOnly) {
-    if (nextText !== previousText) {
-      console.error(`stale ${OUT}: run npm run route:catalog`);
-      process.exit(1);
-    }
+  return { catalog: outputCatalog, nextText, previousText };
+}
+
+/** Compare the complete snapshot, including method guards, without writing during a build. */
+export function verifiedRouteCatalog() {
+  const { catalog, nextText, previousText } = snapshot();
+  if (nextText !== previousText) throw new Error(`stale ${OUT}: run npm run route:catalog`);
+  return catalog;
+}
+
+function main() {
+  if (process.argv.includes('--check')) {
+    const catalog = verifiedRouteCatalog();
     console.log(`up to date ${OUT} (${statSync(OUT).size} bytes)`);
     console.log('summary:', catalog.summary);
     return;
   }
+  const { catalog, nextText, previousText } = snapshot();
   if (nextText !== previousText) {
+    mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, nextText);
     console.log(`wrote ${OUT} (${statSync(OUT).size} bytes)`);
   } else {
@@ -220,4 +226,4 @@ function main() {
   console.log('summary:', catalog.summary);
 }
 
-main();
+if (resolve(process.argv[1] || '') === resolve(__filename)) main();

@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as notifications from "@/lib/notification/service";
-import { ensureBudgetDeliveryTable } from "../budget-deliveries";
 import { checkBudgetAlerts } from "../service-budgets";
 import { prisma } from "@/lib/db";
 import * as adapters from "../cloud-billing/adapters";
@@ -199,7 +200,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 	it("recovers abandoned runs and rolls back earlier rows on a database failure mid-batch", async () => {
 		const billing = await account([header, ...rows].join("\n"));
 		const interrupted = await prisma.cloudBillingSyncRun.create({ data: { accountId: billing.id, month, status: "running" } });
-		const items = adapters.parseBillingCsv([header, ...rows].join("\n"), { currency: "USD", providerLabel: "CSV" });
+		const items = adapters.parseBillingCsvRows([header, ...rows].join("\n"), { currency: "USD", providerLabel: "CSV" }).items;
 		items[1]!.amount = "10000000000.00"; // Refused by the real Decimal(12,2) after the first insert.
 		const fetch = vi.spyOn(adapters, "fetchCloudBillingItems").mockResolvedValueOnce({ items, warnings: [] });
 		try { await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toThrow(); }
@@ -224,7 +225,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 				prisma.cloudBillingAccount.update({ where: { id: billing.id },
 					data: { lastSyncStatus: "error", lastSyncError: "recovered" } }),
 			]);
-			return { items: adapters.parseBillingCsv(csv, { currency: "USD", providerLabel: "CSV" }), warnings: [] };
+			return { items: adapters.parseBillingCsvRows(csv, { currency: "USD", providerLabel: "CSV" }).items, warnings: [] };
 		});
 		try { await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toMatchObject({ status: 409 }); }
 		finally { fetch.mockRestore(); }
@@ -260,7 +261,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		const actionUrl = `/cost-summary?budget=${budget.id}&periodStart=2026-07-01`;
 		const previous = { teamId, type: "system", actionUrl, title: "existing", message: "existing" };
 		const legacy = await prisma.notification.create({ data: { ...previous, userId: ids[0]! } });
-		await ensureBudgetDeliveryTable({ backfill: true });
+		// The one-time backfill migration adopts the receipt the inbox notice stands for.
+		const backfill = readFileSync(path.resolve("prisma/migrations/20261213020000_backfill_cost_budget_alert_deliveries/migration.sql"), "utf8");
+		for (const statement of backfill.split(/;\s*\n/).map(part => part.split("\n").filter(line => !line.startsWith("--")).join("\n").trim()).filter(Boolean)) {
+			await prisma.$executeRawUnsafe(statement);
+		}
 		await prisma.notification.delete({ where: { id: legacy.id } });
 		// A previous-version process can still deliver during a rolling upgrade.
 		await prisma.notification.create({ data: { ...previous, userId: ids[1]! } });

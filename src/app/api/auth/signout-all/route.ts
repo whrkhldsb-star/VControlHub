@@ -25,7 +25,7 @@ const logger = createLogger("auth:signout-all");
  * verifying on its next request.
  *
  * CSRF applies (not in the proxy exemption list), so the caller must be the
- * authenticated account itself via csrfFetch().
+ * authenticated account itself through the browser API client.
  */
 const signoutAllBodySchema = z.undefined();
 

@@ -23,7 +23,6 @@ import type { Locale } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 
 /** What deleting one file entry did: the storage page's delete action returns it as its state. */
 export type DeleteFileResult = {
@@ -73,24 +72,8 @@ export async function executeDeleteFile(
             driver: true,
             agentFileShare: { select: { rootIdentity: true } },
             basePath: true,
-            host: true,
-            port: true,
-            username: true,
-            teamId: true,
-            hostKeySha256: true,
-            server: {
-              select: {
-                teamId: true,
-                host: true,
-                port: true,
-                username: true,
-                connectionType: true,
-                password: true,
-                hostKeySha256: true,
-                operatingSystem: true,
-                sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-              },
-            },
+            // Path case rules only: the delete never connects with the server's credentials.
+            server: { select: { operatingSystem: true } },
           },
         },
       },

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   authenticateServerAgent: vi.fn(),
   claimNextServerAgentJob: vi.fn(),
   completeServerAgentJob: vi.fn(),
+  drainWindowsAgentForRestart: vi.fn(),
   heartbeatServerAgentJob: vi.fn(),
   updateServerAgentHeartbeat: vi.fn(),
   agentSelfUpdateFor: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("@/lib/server/agent-service", () => ({
   authenticateServerAgent: mocks.authenticateServerAgent,
   claimNextServerAgentJob: mocks.claimNextServerAgentJob,
   completeServerAgentJob: mocks.completeServerAgentJob,
+  drainWindowsAgentForRestart: mocks.drainWindowsAgentForRestart,
   heartbeatServerAgentJob: mocks.heartbeatServerAgentJob,
   updateServerAgentHeartbeat: mocks.updateServerAgentHeartbeat,
   agentSelfUpdateFor: mocks.agentSelfUpdateFor,
@@ -217,6 +219,19 @@ describe("POST /api/agent/v1/poll", () => {
     expect(mocks.claimNextServerAgentJob).not.toHaveBeenCalled();
     expect(json).toMatchObject({ job: null });
     expect(json.update).toBeUndefined();
+  });
+
+  it("explicitly withholds the install acknowledgement until both the candidate and active credential drain", async () => {
+    const install = () => POST(poll({ version: "1.5.6", stopping: true, installDrain: true }));
+    mocks.updateServerAgentHeartbeat.mockResolvedValueOnce("draining");
+    expect(await (await install()).json()).toMatchObject({ drained: false, job: null });
+    expect(mocks.drainWindowsAgentForRestart).not.toHaveBeenCalled();
+    mocks.drainWindowsAgentForRestart.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(null);
+    expect(await (await install()).json()).toMatchObject({ drained: false, job: null });
+    expect(mocks.drainWindowsAgentForRestart).toHaveBeenCalledWith("srv1", "digest");
+    expect(await (await install()).json()).toMatchObject({ drained: true, job: null });
+    expect((await install()).status).toBe(401);
+    expect(mocks.claimNextServerAgentJob).not.toHaveBeenCalled();
   });
 
   it("idles at 5s when the queue is empty", async () => {

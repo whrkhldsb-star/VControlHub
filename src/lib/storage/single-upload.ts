@@ -30,7 +30,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { releaseStaleTombstones } from "@/lib/storage/recycled-backing";
 import { writeStorageFileBuffer } from "@/lib/storage/file-content";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { FileOperationUncertainError, storageResult } from "@/lib/storage/operation-result";
 
 type UploadLike = {
@@ -104,25 +104,7 @@ export async function uploadStorageFile(
       username: true,
       teamId: true,
       hostKeySha256: true,
-      server: {
-        select: {
-          id: true,
-          teamId: true,
-          // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials): without
-          // them an upload dialled a customer host unpinned and an Agent-only node's write was refused.
-          origin: true,
-          agentTokenHash: true,
-          host: true,
-          port: true,
-          username: true,
-          connectionType: true,
-          managementMode: true,
-          operatingSystem: true,
-          password: true,
-          hostKeySha256: true,
-          sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-        },
-      },
+      server: { select: SSH_CONNECTION_SERVER_SELECT },
     },
   });
 

@@ -167,7 +167,7 @@ describe("/ai page", () => {
 		expect(foreign.props.initialPinnedServerId).toBeNull();
 		expect(foreign.props.pinnedServerRejected).toBe(true);
 
-		// A reachable server beyond the first 100 rows is resolved via targeted lookup (Astra P2-3).
+		// A reachable server beyond the first 100 rows is resolved via targeted lookup.
 		mocks.findServer.mockResolvedValueOnce({ id: "srv-150", name: "web-150", host: "10.0.0.150" });
 		const beyondPage = await AiPage({ searchParams: Promise.resolve({ server: "srv-150" }) });
 		expect(beyondPage.props.initialPinnedServerId).toBe("srv-150");

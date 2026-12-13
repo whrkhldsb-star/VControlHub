@@ -59,12 +59,6 @@ export const PERMISSIONS = [
 
 export type Permission = (typeof PERMISSIONS)[number];
 export type RoleKey = "admin" | "operator" | "viewer" | "storage_manager";
-export type ApprovalActorType = "assistant" | "user";
-export type ApprovalActionType =
-	| "command.execute"
-	| "storage.delete"
-	| "server.write"
-	| "storage.write";
 
 export const ALL_PERMISSIONS = [...PERMISSIONS] satisfies Permission[];
 
@@ -143,24 +137,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
 		"user:read",
 	],
 };
-
-const ASSISTANT_APPROVAL_ACTIONS: ApprovalActionType[] = [
-	"command.execute",
-	"storage.delete",
-	"server.write",
-	"storage.write",
-];
-
-export function isProtectedByApproval(input: {
-	actorType: ApprovalActorType;
-	actionType: ApprovalActionType;
-}): boolean {
-	if (input.actorType === "user") {
-		return false;
-	}
-
-	return ASSISTANT_APPROVAL_ACTIONS.includes(input.actionType);
-}
 
 /**
  * Resolve the full set of permissions granted to a list of roles.

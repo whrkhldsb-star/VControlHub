@@ -2,7 +2,7 @@
  * Unit tests for the rbac-audit cross-reference analyzer. The audit's job
  * is to detect drift between four RBAC sources of truth:
  *   1. `src/lib/auth/rbac.ts` — the PERMISSIONS tuple + role map
- *   2. `docs/route-catalog.json` — declaredPermissions per route/page
+ *   2. `src/generated/route-catalog.json` — declaredPermissions per route/page
  *   3. `src/app/<all-ts-or-tsx>` — actual call sites (sessionHasPermission / requirePermission)
  *   4. Page-level button gating (variable assigned + downstream usage)
  *

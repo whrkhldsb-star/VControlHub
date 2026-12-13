@@ -5,8 +5,9 @@
  * (stdout up to 8 MiB per row), playbook runs, sync logs, finished upload
  * sessions, cloud-billing sync runs, and two tables anonymous traffic can
  * write to — share access logs (every public share hit) and ITSM events
- * (every rejected inbound signature). Only terminal rows older than the
- * table's retention are deleted; in-flight rows are never touched.
+ * (every rejected inbound signature). Only terminal rows (and agent jobs that
+ * can never change again) older than the table's retention are deleted;
+ * in-flight rows are never touched.
  *
  * Not here, on purpose: ExecutionLog and ScheduledTaskRun cascade from
  * CommandRequest (pruned by operation-task retention); backup records are
@@ -15,9 +16,10 @@
  *
  * LOG_RETENTION_DAYS overrides every table's default; 0 disables pruning.
  */
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
+import { AGENT_JOB_SETTLED } from "@/lib/server/agent/job-receipts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 2_000;
@@ -89,22 +91,22 @@ function mediaUploadPruner(days: number, recoveryRequired: boolean): Pruner {
 	};
 }
 
-function expiredAgentJobs(before: Date): Prisma.ServerAgentJobWhereInput {
-	return {
-		createdAt: { lt: before },
-		// Cancellation blocks transfer until the Agent confirms the remote process stopped.
-		OR: [{ status: { in: ["COMPLETED", "FAILED"] } }, { status: "CANCELLED", completedAt: { not: null } }],
-	};
+// Finished jobs, and jobs that will never change again: a pending one past its claim window, or work claimed
+// under a credential the server no longer holds. An unacknowledged cancellation the current credential can still
+// report blocks transfer until the Agent confirms the remote process stopped, so it stays.
+function settledAgentJobs(before: Date) {
+	return Prisma.sql`j."createdAt" < ${before} AND ${AGENT_JOB_SETTLED}`;
 }
 
 export const LOG_RETENTION_TABLES = {
 	serverAgentJob: {
 		days: 30,
-		find: (before, take) => prisma.serverAgentJob.findMany({
-			where: expiredAgentJobs(before),
-			orderBy: { createdAt: "asc" }, take, select: { id: true },
-		}),
-		remove: (ids, before) => prisma.serverAgentJob.deleteMany({ where: { ...expiredAgentJobs(before), id: { in: ids } } }),
+		find: (before, take) => prisma.$queryRaw<Array<{ id: string }>>`
+			SELECT j.id FROM server_agent_jobs j JOIN servers s ON s.id = j."serverId"
+			WHERE ${settledAgentJobs(before)} ORDER BY j."createdAt" ASC LIMIT ${take}`,
+		remove: async (ids, before) => ({ count: await prisma.$executeRaw`
+			DELETE FROM server_agent_jobs j USING servers s
+			WHERE s.id = j."serverId" AND j.id IN (${Prisma.join(ids)}) AND ${settledAgentJobs(before)}` }),
 	},
 	mediaUploadSession: mediaUploadPruner(30, false),
 	mediaUploadRecovery: mediaUploadPruner(90, true),

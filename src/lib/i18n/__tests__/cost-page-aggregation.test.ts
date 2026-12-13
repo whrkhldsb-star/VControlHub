@@ -1,6 +1,6 @@
 /**
  * Aggregation smoke test — guarantees that the new `costPage.*` keys
- * (TR-031 E01) are present in BOTH the zh and en dicts AND are
+ * are present in BOTH the zh and en dicts AND are
  * spread into the global `translations` map. Locks the import /
  * spread path so a future refactor that drops the cost-page dict
  * breaks the build instead of silently rendering literal keys.

@@ -245,23 +245,23 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 ### 统一发布迁移（`scripts/release-migrate.mjs`）
 
-Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh` 和 `deploy.sh` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器与原生部署升级后的数据状态一致。命令依次执行：
+Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、Windows 的 `deploy/windows/publish-release.ps1`、便携部署包的 `deploy.sh` 和恢复脚本 `scripts/restore.mjs` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器、Linux 与 Windows 部署升级后的数据状态一致。命令依次执行：
 
 1. 获取 PostgreSQL 会话级咨询锁 `pg_try_advisory_lock(45056, 0)`，最多等待 `VCH_MIGRATION_LOCK_TIMEOUT_MS` 毫秒（默认 30000，可设置为 1 至 3600000）。超时即失败退出，不会无限期排队；
 2. 在锁内重新运行迁移预检 `deploy/check-upgrade-migrations.mjs`；
 3. 指定 `--pre-migrate-backup` 时，若已有数据的数据库存在待应用迁移，先写入迁移前快照（见下文）；
-4. 执行 `prisma migrate deploy`；
-5. 指定 `--cost-ledger` 时准备预算告警投递回执表；
-6. 指定 `--seed` 时同步管理员、角色和权限；
-7. 释放迁移锁后运行下载和备份任务关联回填 `scripts/backfill-job-detail-links.mjs`，回填使用自己的锁。
+4. 执行 `prisma migrate deploy`，其中也包括数据迁移（例如一次性从收件箱补录预算告警投递回执）；
+5. 指定 `--seed` 时同步管理员、角色和权限；
+6. 释放迁移锁后运行下载和备份任务关联回填 `scripts/backfill-job-detail-links.mjs`，回填使用自己的锁。
 
 每一步都可重复执行，失败后重新运行即可继续。任一步失败时命令返回非零状态，入口脚本和安装器随即停止，不会启动半迁移的版本。
 
 | 参数 | 作用 |
 | --- | --- |
 | `--seed` | 迁移后运行 seed：构建产物 `dist/seed.js`，源码树中为 `prisma/seed.ts` |
-| `--cost-ledger` | 准备预算告警投递回执表：`dist/prepare-cost-ledger.js` 或 `deploy/prepare-cost-ledger.ts` |
 | `--pre-migrate-backup` | 已有数据且存在待应用迁移时，迁移前先写入快照 |
+| `--backup-dir <目录>` | 快照写入的目录；默认 `BACKUP_DIR`，未设置时为发布目录下的 `backups` |
+| `--snapshot-record <文件>` | 把本次快照的路径写入该文件，供安装器回滚时提示 |
 | `--skip-migrate` | 只在锁内运行 seed，需与 `--seed` 同时使用 |
 | `--strict-backfill` | 回填锁被占用时也返回失败；默认只输出警告，稍后补跑 |
 | `--allow-unreviewed` | 运维人员已人工审阅待执行 SQL 时，放行预检拒绝的未审阅迁移 |
@@ -289,11 +289,11 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh` 和 `deploy.sh` 
 | `SKIP_PRE_MIGRATE_BACKUP` | `false` | 设为 `true` 时跳过迁移前快照、直接迁移。仅在已有可用备份时使用，例如刚做过数据库卷快照，或数据库服务端版本高于镜像内置的 `pg_dump` 而导致导出失败。用完请改回 `false`。 |
 | `PRE_MIGRATE_BACKUP_KEEP` | `5` | 保留最新的若干份 `pre-migrate-*.sql.gz`，更早的在新快照写入成功后删除。非数字按 `5` 处理，最小为 `1`。 |
 
-原生部署的 `deploy.sh` 采用相同的两个变量：检测到待应用的迁移时先调用 `deploy/backup.sh` 写入快照，失败则中止部署；成功后同样只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。清理只涉及 `pre-migrate-*.sql.gz`，定时备份和 `pre-upgrade-*.sql.gz` 按各自的保留策略处理。
+原生部署的 `deploy.sh`、`deploy/install.sh`（在已有数据的主机上重装）、`deploy/upgrade.sh` 和 Windows 发布脚本都以 `--pre-migrate-backup` 调用发布迁移，采用相同的两个变量：存在待应用的迁移时先写入快照，失败则中止；成功后只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。较早版本的 `deploy/upgrade.sh` 写入的 `pre-upgrade-*.sql.gz` 按文件名中的时间戳与 `pre-migrate-*.sql.gz` 一起计数清理；定时备份按自己的保留策略处理。Linux 安装器以独立的构建账户运行发布迁移，快照先写入备份目录旁的私有目录，完成后由安装器移入备份目录并设为与该目录相同的属主、权限 600。
 
-脚本默认创建 `pre-upgrade-*.sql.gz` 备份，记录 systemd 状态，再停服务、迁移数据库并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移。成功后旧代码保存在 `$APP_DIR/dist.releases/`，可在确认版本后按主机容量清理。升级沿用已安装的 systemd 和反向代理配置。
+脚本记录 systemd 状态，再停服务、迁移数据库（存在待应用的迁移时先写入 `pre-migrate-*.sql.gz` 快照）并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移，最新的迁移前快照即为迁移前的数据库。成功后旧代码保存在 `$APP_DIR/dist.releases/`，可在确认版本后按主机容量清理。升级沿用已安装的 systemd 和反向代理配置。
 
-`SKIP_PRE_BACKUP=1` 跳过数据库备份。`SKIP_POST_CHECK=1` 跳过扩展自检，启动和本机就绪检查仍会执行。`CHECK_PUBLIC_URL=https://your.example.com` 增加公网检查。`SKIP_BUILD=1` 需要提供独立、完整的预构建版本。旧版安装首次升级可使用最新的一键菜单，菜单会从目标提交读取升级驱动。
+`SKIP_PRE_MIGRATE_BACKUP=true` 跳过迁移前快照（原变量 `SKIP_PRE_BACKUP=1` 暂时仍有同样效果）。`SKIP_POST_CHECK=1` 跳过扩展自检，启动和本机就绪检查仍会执行。`CHECK_PUBLIC_URL=https://your.example.com` 增加公网检查。`SKIP_BUILD=1` 需要提供独立、完整的预构建版本。旧版安装首次升级可使用最新的一键菜单，菜单会从目标提交读取升级驱动。
 
 ### 升级后回填下载和备份任务关联
 
@@ -477,4 +477,4 @@ FROM mixed_days ORDER BY account_id, month;
 
 如果旧版重排同步已经留下两条内容相同的费用，请先对照供应商完整月账单，确认重复条目、真实行数与总额。确认后，使用具有 `cost:manage` 权限的会话向 `POST /api/cost/billing-accounts/{id}/sync` 提交 `{"month":"YYYY-MM","confirmLegacyDuplicates":true}`。服务会在同一事务中合并匹配的旧条目并迁移调整引用。金额或币种无法匹配时仍会中止。完成后核对该月各币种总额。
 
-预算告警的投递回执保存在独立表 `cost_budget_alert_deliveries`。Linux 和 Windows 安装器在数据库迁移阶段建表，并从仍在收件箱中的旧告警补录回执。其他部署方式会在首次告警时检查并初始化。数据库区分迁移角色和运行角色时，请在同版本的源码目录用迁移角色执行 `npm exec --no -- tsx deploy/prepare-cost-ledger.ts`，并给运行角色授予该表的 SELECT、INSERT 权限。
+预算告警的投递回执保存在独立表 `cost_budget_alert_deliveries`。数据库迁移建表，并一次性从仍在收件箱中的旧告警补录回执（迁移 `20261213020000_backfill_cost_budget_alert_deliveries`），Docker、Linux 和 Windows 部署相同。数据库区分迁移角色和运行角色时，迁移以迁移角色执行；请给运行角色授予该表的 SELECT、INSERT 权限。

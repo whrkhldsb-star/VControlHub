@@ -29,7 +29,7 @@ import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { storageFileQuerySchema } from "@/lib/storage/schema";
 import { isDirectoryEntry } from "./mime-constants";
 import { NotFoundError, ValidationError } from "@/lib/errors";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { z } from "zod";
 
 const logger = createLogger("api:storage:archive-download");
@@ -61,7 +61,7 @@ async function findDirectoryEntry(
           username: true,
           teamId: true,
           hostKeySha256: true,
-          server: { select: STORAGE_SSH_SERVER_SELECT },
+          server: { select: SSH_CONNECTION_SERVER_SELECT },
         },
       },
     },

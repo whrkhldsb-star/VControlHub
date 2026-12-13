@@ -6,6 +6,7 @@ const logger = createLogger("health:alert-match-state");
 /** serverId → ISO match-start timestamp */
 export type AlertMatchState = Record<string, string>;
 
+// compat(remove by 2027-03-31): a rule last matched before per-server match state keeps its global lastMatchedAt stamp under this key for one pass.
 export const LEGACY_MATCH_KEY = "_legacy";
 
 export function parseAlertMatchState(raw: unknown): AlertMatchState {

@@ -4,7 +4,7 @@
  * Backwards compatible with the legacy `apiError(status, message)` signature
  * so existing call sites keep working while new code can opt into structured
  * errors via the object form or by throwing typed `AppError` subclasses
- * (see `lib/errors.ts`).
+ * (see `lib/errors/index.ts`).
  *
  * Recommended usage in route handlers:
  *
@@ -96,7 +96,7 @@ export function apiError(
 /**
  * Catch handler for API routes. Recognises three shapes:
  *
- *   - `AppError` subclasses (lib/errors.ts) → use their `code`, `status`, `details`.
+ *   - `AppError` subclasses (lib/errors/index.ts) → use their `code`, `status`, `details`.
  *   - Plain `Error` / unknown                → fall back to `fallbackStatus` + `fallbackMessage`.
  *
  * 5xx responses are logged. 4xx responses are not (avoid log spam from user input).

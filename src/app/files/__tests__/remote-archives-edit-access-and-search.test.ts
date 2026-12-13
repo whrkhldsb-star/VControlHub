@@ -1,11 +1,3 @@
-/**
- * Fable UX audit, Wave 3B: storage, files, downloads, shares, sync, WebDAV and the file Agent.
- *
- * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
- * process (the database, the lock connection, the network) is stood in for. The same findings are also pinned
- * where their code lives: recycle-bin.test.ts, operation-job.test.ts, move-file-action.test.ts,
- * files-browser-spa.test.tsx, the share route tests and storage/actions.test.ts.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -60,7 +52,7 @@ describe("S3-P2-4: an archive on a remote node is downloaded, not opened into an
     expect(panel).toContain('t("filesPage.preview.archiveRemoteHint")');
     const preview = source("src/app/files/preview/archive-preview-client.tsx");
     // A remote archive never asks for the listing that cannot be made.
-    expect(preview).toContain("if (remote) return;");
+    expect(preview).toContain("key: remote ? null :");
     expect(preview).toContain('t("archivePreview.remote.download")');
     expect(preview).toContain("appendDownloadFlag(buildNodeDownloadHref(driver, nodeId, relativePath))");
     const route = source("src/app/api/files/archive-list/route.ts");

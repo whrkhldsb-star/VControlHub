@@ -61,8 +61,6 @@ vi.mock("@/lib/image-bed/constants", () => ({
 vi.mock("@/lib/image/service", () => ({
   extractMetadata: extractMetadataMock,
   generateThumbnail: vi.fn().mockResolvedValue(Buffer.from("thumb")),
-  convertToWebP: vi.fn().mockResolvedValue(Buffer.from("webp")),
-  convertToAVIF: vi.fn().mockResolvedValue(Buffer.from("avif")),
   canonicalImageMime: (format?: string) =>
     format ? (format === "svg" ? "image/svg+xml" : `image/${format}`) : "application/octet-stream",
   MAX_IMAGE_PIXELS: 50_000_000,
@@ -288,7 +286,6 @@ describe("POST /api/images/upload", () => {
   it("stores the original and a thumbnail only: no WebP/AVIF copies encoded inside the web process", async () => {
     // Nothing served those copies, and decoding a 24 MP photo three times at once with a minute-long AVIF encode
     // could get the whole web process killed by its memory limit.
-    const service = await import("@/lib/image/service");
     const response = await POST(uploadRequest());
 
     expect(response.status).toBe(201);
@@ -296,8 +293,6 @@ describe("POST /api/images/upload", () => {
     expect(files).toHaveLength(2);
     expect(files.some((file) => file.endsWith("_thumb.webp"))).toBe(true);
     expect(files.some((file) => file.endsWith(".avif"))).toBe(false);
-    expect(service.convertToAVIF).not.toHaveBeenCalled();
-    expect(service.convertToWebP).not.toHaveBeenCalled();
   });
 
   it.each(["photo.webp", "photo.avif"])("preserves original bytes when a PNG is named %s", async (filename) => {

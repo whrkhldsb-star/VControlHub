@@ -14,7 +14,5 @@ export const auditFilterQuerySchema = z.object({
 	to: z.coerce.date().optional(),
 });
 
-export type AuditFilterQuery = z.infer<typeof auditFilterQuerySchema>;
-
 /** The most entries one export holds; the newest ones are kept. The page says so before and after an export. */
 export const AUDIT_EXPORT_MAX_ROWS = 50_000;

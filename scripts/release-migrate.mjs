@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// node scripts/release-migrate.mjs [--seed] [--cost-ledger] [--pre-migrate-backup]
+// node scripts/release-migrate.mjs [--seed] [--pre-migrate-backup [--backup-dir <dir>] [--snapshot-record <file>]]
 //   [--allow-unreviewed] [--strict-backfill] [--skip-migrate]
 //
 // The one release migration that the Docker entrypoint, deploy/install.sh,
-// deploy/upgrade.sh and deploy.sh run, so every installation reaches the same
-// data state. Under a bounded PostgreSQL session advisory lock it reviews the
-// pending migrations (deploy/check-upgrade-migrations.mjs), optionally
-// snapshots a database that already holds data, applies the migrations,
-// optionally prepares the budget delivery ledger and runs the seed. After
-// releasing that lock it runs the job detail backfill, which takes its own.
-// Every step is idempotent: rerunning after a failure resumes the release.
+// deploy/upgrade.sh, deploy.sh, deploy/windows/publish-release.ps1, the
+// portable deployment package and scripts/restore.mjs run, so every
+// installation reaches the same data state. Under a bounded PostgreSQL session
+// advisory lock it reviews the pending migrations
+// (deploy/check-upgrade-migrations.mjs), optionally snapshots a database that
+// already holds data, applies the migrations and optionally runs the seed.
+// After releasing that lock it runs the job detail backfill, which takes its
+// own. Every step is idempotent: rerunning after a failure resumes the release.
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -33,23 +34,34 @@ const warn = message => console.warn(`[release-migrate] ${message}`);
 
 const flags = {
   seed: "seed",
-  "cost-ledger": "costLedger",
   "pre-migrate-backup": "preMigrateBackup",
   "skip-migrate": "skipMigrate",
   "allow-unreviewed": "allowUnreviewed",
   "strict-backfill": "strictBackfill",
 };
 
+// Where the snapshot goes (BACKUP_DIR, else the release's backups directory), and a
+// file to name it in for an installer that rolls its release back.
+const snapshotPaths = { "backup-dir": "backupDir", "snapshot-record": "snapshotRecord" };
+
 export function parseOptions(argv) {
   const { values } = parseArgs({
     args: argv,
     strict: true,
-    options: Object.fromEntries(Object.keys(flags).map(flag => [flag, { type: "boolean", default: false }])),
+    options: {
+      // compat(remove by 2027-06-30): older installed deploy/package.sh passes --cost-ledger when invoking candidate release-migrate.mjs
+      "cost-ledger": { type: "boolean" },
+      ...Object.fromEntries(Object.keys(flags).map(flag => [flag, { type: "boolean", default: false }])),
+      ...Object.fromEntries(Object.keys(snapshotPaths).map(flag => [flag, { type: "string" }])),
+    },
   });
-  const options = Object.fromEntries(Object.entries(flags).map(([flag, name]) => [name, values[flag]]));
+  const options = Object.fromEntries([...Object.entries(flags), ...Object.entries(snapshotPaths)].map(([flag, name]) => [name, values[flag]]));
+  if ((options.backupDir !== undefined || options.snapshotRecord !== undefined) && !options.preMigrateBackup) {
+    throw new Error("--backup-dir and --snapshot-record describe the --pre-migrate-backup snapshot; add --pre-migrate-backup");
+  }
   if (options.skipMigrate) {
     if (!options.seed) throw new Error("--skip-migrate only runs the seed; add --seed");
-    if (options.costLedger || options.preMigrateBackup || options.allowUnreviewed || options.strictBackfill) {
+    if (options.preMigrateBackup || options.allowUnreviewed || options.strictBackfill) {
       throw new Error("--skip-migrate cannot be combined with migration options");
     }
   }
@@ -114,24 +126,29 @@ export function snapshotName(date) {
   return `pre-migrate-${stamp}.sql.gz`;
 }
 
-// Keep the newest snapshots by their UTC timestamp name. A setting that is not
-// a number means the default; never keep fewer than one. Scheduled and
-// pre-upgrade backups in the same directory have their own retention.
+// Upgrades by deploy/upgrade.sh dumped the database as pre-upgrade-<stamp>.sql.gz
+// before they took this snapshot instead, and nothing ever removed those dumps.
+const SNAPSHOT_NAME = /^pre-(?:migrate|upgrade)-(\d{8}T\d{6}Z)\.sql\.gz$/;
+
+// Keep the newest snapshots by the UTC timestamp in their names, both prefixes
+// together. A setting that is not a number means the default; never keep fewer
+// than one. Scheduled backups in the same directory have their own retention.
 export function snapshotsToPrune(names, keepSetting) {
   const keep = Math.max(1, /^\d+$/.test(keepSetting ?? "") ? Number(keepSetting) : 5);
-  return names.filter(name => /^pre-migrate-[0-9TZ]+\.sql\.gz$/.test(name)).sort().reverse().slice(keep);
+  return names.map(name => ({ name, stamp: SNAPSHOT_NAME.exec(name)?.[1] })).filter(snapshot => snapshot.stamp)
+    .sort((a, b) => b.stamp.localeCompare(a.stamp) || b.name.localeCompare(a.name)).slice(keep).map(snapshot => snapshot.name);
 }
 
 // A migration rewrites the schema in place and only an older release can be
 // started again. Dump a populated database before applying anything to it;
 // when the dump fails, nothing is applied.
-async function snapshotBeforeMigrating({ client, root, env, run, now }) {
+async function snapshotBeforeMigrating({ client, root, env, run, now, backupDir, snapshotRecord }) {
   if (env.SKIP_PRE_MIGRATE_BACKUP === "true") {
     warn("SKIP_PRE_MIGRATE_BACKUP=true, applying migrations without a pre-migration snapshot");
     return;
   }
   if (await migrationState(client, applicationSchema(env), shippedMigrations(root)) !== "pending") return;
-  const dir = env.BACKUP_DIR || path.join(root, "backups");
+  const dir = backupDir || env.BACKUP_DIR || path.join(root, "backups");
   const file = path.join(dir, snapshotName(now()));
   log(`pending migrations; writing a database snapshot to ${file} first`);
   try {
@@ -140,6 +157,8 @@ async function snapshotBeforeMigrating({ client, root, env, run, now }) {
     throw new Error(`${error.message}, so no migration was applied. Free space in ${dir} or use a pg_dump that matches the server, ` +
       "or rerun once with SKIP_PRE_MIGRATE_BACKUP=true to migrate without it", { cause: error });
   }
+  // An installer that rolls its release back names the snapshot the database can be restored from.
+  if (snapshotRecord) writeFileSync(snapshotRecord, `${file}\n`);
   for (const name of snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP)) {
     try {
       rmSync(path.join(dir, name), { force: true });
@@ -188,11 +207,10 @@ export async function releaseMigrate(options, deps) {
     log("acquired the release migration lock");
     if (!options.skipMigrate) {
       await review({ allowUnreviewed: options.allowUnreviewed });
-      if (options.preMigrateBackup) await snapshotBeforeMigrating({ client, root, env, run: step, now });
-      await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
-      if (options.costLedger) {
-        await step("budget delivery ledger", entryPoint(root, "dist/prepare-cost-ledger.js", "deploy/prepare-cost-ledger.ts", exists));
+      if (options.preMigrateBackup) {
+        await snapshotBeforeMigrating({ client, root, env, run: step, now, backupDir: options.backupDir, snapshotRecord: options.snapshotRecord });
       }
+      await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
       migrated = true;
     }
     if (options.seed) await step("seed", entryPoint(root, "dist/seed.js", "prisma/seed.ts", exists));

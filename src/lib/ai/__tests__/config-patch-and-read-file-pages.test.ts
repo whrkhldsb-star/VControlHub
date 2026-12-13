@@ -1,21 +1,3 @@
-/**
- * Fable UX audit, wave 2A — regression tests for the AI assistant findings.
- *
- *   S1-P1-1  modify_config could overwrite real secrets with the literal "[REDACTED]", and the masked diff hid it
- *   S1-P1-2  read_file returned the last 100 lines with no marker, while modify_config needs the whole file
- *   S1-P1-3  Auto mode ran almost nothing a model writes: every chain, and every curl, was high risk
- *   S1-P1-4  the model was never told what its mode permits, nor today's date and time zone
- *   S1-P1-5  a card in Auto / Full auto did not say why it was not run; a pinned server's policy ceiling was invisible
- *   S1-P1-6  answers after a tool ran did not stream (covered with the stream in ai/__tests__/chat-orchestrator.test.ts)
- *   S1-P1-7  pre-upgrade replies and replies after a server was deleted were blanked for good, with no explanation
- *   S1-P2-1  /continue answered 409 after an aborted stream left its marker (server side: chat-orchestrator.test.ts)
- *   S1-P2-2  auto-continue stopped after three steps although each had been confirmed by the user
- *   S1-P2-3  create_automation_task and deploy_docker were critical whatever they ran
- *   S1-P2-8  the model saw the start of a long output, the operator its end
- *   S1-P2-9  knowledge: duplicates, no editing, no disabling, "all customers" could not create, noisy retrieval
- *   S1-P2-10 server tools were off in every new conversation
- *   polish   null optional arguments, readable results, provider 4xx reasons, rollback by approvers, ...
- */
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,8 +54,6 @@ type Row = Record<string, unknown>;
 beforeEach(() => {
   vi.resetAllMocks();
 });
-
-/* ── S1-P1-1 ────────────────────────────────────────────────────────── */
 
 describe("S1-P1-1 a redaction placeholder is never written into a config file", () => {
   it.each(["[REDACTED]", "[REDACTED_TOKEN]", "[REDACTED PRIVATE KEY]", "[REDACTED_CONFIG_CONTENT]", "***REDACTED***", "<redacted>"])(
@@ -267,13 +247,11 @@ describe("S1-P1-1 a redaction placeholder is never written into a config file", 
   });
 });
 
-/* ── S1-P1-2 ────────────────────────────────────────────────────────── */
-
 describe("S1-P1-2 read_file returns pages that say what they are", () => {
   it("reads from the first line by default, a page from a line, or the end of the file: never a silent tail", () => {
     expect(normalizeReadFileRange({})).toEqual({ startLine: 1, limit: 1000, tail: 0 });
     expect(normalizeReadFileRange({ startLine: 401, limit: 200 })).toEqual({ startLine: 401, limit: 200, tail: 0 });
-    // The other names the finding suggested are accepted too.
+    // The range also accepts offset and head.
     expect(normalizeReadFileRange({ offset: 50, head: 10 })).toEqual({ startLine: 50, limit: 10, tail: 0 });
     expect(normalizeReadFileRange({ tail: 100 })).toEqual({ startLine: 1, limit: 1000, tail: 100 });
     expect(normalizeReadFileRange({ tail: 100, startLine: 5 })).toBeNull();

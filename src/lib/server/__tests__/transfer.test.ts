@@ -99,7 +99,7 @@ describe("transferServerToCustomer", () => {
     expect(mocks.lockRows).toHaveBeenCalledTimes(3);
     expect(mocks.lockRows.mock.invocationCallOrder[1]).toBeLessThan(mocks.revoke.mock.invocationCallOrder[0]!);
     expect(mocks.rebind).toHaveBeenCalledWith({ data: [{ serverId: "srv_1", storageNodeId: "agent_disk", teamId: "team_b" }] });
-    // Backup ownership follows the transfer (A2-03): the old customer's creator can no longer run them.
+    // Backup ownership follows the transfer: the old customer's creator can no longer run them.
     expect(mocks.vpsBackupScheduleUpdateMany).toHaveBeenCalledWith({ where: { serverId: "srv_1" }, data: { createdById: "u_admin" } });
     expect(mocks.serverUpdate).toHaveBeenCalledWith({
       where: { id: "srv_1" },

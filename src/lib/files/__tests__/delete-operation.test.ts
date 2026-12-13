@@ -27,7 +27,7 @@ vi.mock("@/lib/storage/access-control", () => ({
   getStorageAccessCapabilityKey: ({ relativePath }: { relativePath: string }) => relativePath,
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: mocks.lockPath }));
-// The operation lock of the deleted subtree (S3-P2-2).
+// The operation lock of the deleted subtree.
 vi.mock("@/lib/storage/operation-lock", () => ({ lockStorageOperation: mocks.lock }));
 vi.mock("@/lib/storage/agent-file-client", () => ({ createAgentFileClient: mocks.agent }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));

@@ -1,5 +1,5 @@
 import { encodePageCursor } from "@/lib/http/page-cursor";
-import { permissionVersion } from "../route-patch";
+import { permissionVersion } from "@/lib/user/permission-grants";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({

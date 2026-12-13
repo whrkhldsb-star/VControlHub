@@ -14,7 +14,7 @@ Platform-wide string values in `Setting`, their public allowlist, defaults, vali
 | `turnstile.ts` | Effective pair, lock-free secret check and bounded retries |
 | `offsite-schema.ts`, `offsite.ts` | Pure stored-config parsing and the separate offsite load/save operations |
 | `prime.ts`, `cached-flags.ts`, `platform-defaults.ts` | Process startup, synchronous policy flags, locale and theme defaults |
-| `command-policy.ts` | Shared approval defaults, fail-closed values, policy keys and the output-masking key |
+| `command-policy.ts` | Shared approval defaults, fail-closed values, policy keys, override scopes, the stored policy-evidence shape and the output-masking key |
 | `cache-invalidation.ts` | Process-local subscriptions for caches owned by other domains |
 | `runtime-definitions.ts`, `runtime-values.ts` | Numeric key inventory, ranges, normalization, environment defaults and summary resolution |
 | `runtime.ts`, `runtime-cache.ts`, `runtime-dto.ts` | Database reads, derived runtime configuration, synchronous cache and browser-safe summary types |

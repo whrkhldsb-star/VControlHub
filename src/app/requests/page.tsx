@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getPendingActionPage } from "@/lib/ai/hosted-service";
@@ -13,28 +11,21 @@ import { getApprovalPolicySettings } from "@/lib/command/approval-policy-setting
 import { mayCancelCommandRequest, mayReviewCommandRequest } from "@/lib/command/review-scope";
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { aiConversationHref } from "@/lib/ui/deep-links";
-import { ReviewCommandForm } from "./review-command-form";
-import { CancelCommandButton } from "./cancel-command-button";
-import { AuditChainTrigger } from "./audit-chain-trigger";
-import { BatchReviewToolbar, BatchSelectCheckbox } from "./batch-review-toolbar";
+import { BatchReviewToolbar } from "./batch-review-toolbar";
 import { PageShell, PageHeader, StatCard, StatGrid, EmptyState, ListPanel } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
-import { StatusBadge, type StatusTone } from "@/components/status-badge";
-import { Badge, TabNav, type BadgeTone } from "@/components/ui-primitives";
+import { StatusBadge } from "@/components/status-badge";
+import { TabNav } from "@/components/ui-primitives";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { ExecutionEvidence } from "@/components/execution-evidence";
-import { formatDateTime } from "@/lib/datetime/format";
-import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { PaginatedList } from "@/components/paginated-list";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
-import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
+import { AI_ORIGINS, OriginChip } from "./request-badges";
+import { ACTIVE_REQUEST_STATUSES, RequestCard, requestOrigin, type RequestCardViewer } from "./request-card";
 
 export const dynamic = "force-dynamic";
-
-const ACTIVE_REQUEST_STATUSES = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
 
 /** The views of the page, each a server filter of GET /api/commands (`?tab=` here, `?filter=` there). */
 type RequestTab = Exclude<CommandRequestListFilter, "all">;
@@ -44,7 +35,6 @@ const REQUEST_TABS: readonly RequestTab[] = ["waiting_on_me", "my_submissions", 
 const ORIGIN_FILTERS = ["USER_UI", "AI_CHAT", "AI_AUTOMATION", "DEPLOYMENT", "DEPLOYMENT_ROLLBACK", "SCHEDULED_TASK", "PLAYBOOK", "API"] as const;
 type OriginFilter = (typeof ORIGIN_FILTERS)[number];
 
-const AI_ORIGINS = new Set<string>(["AI_CHAT", "AI_AUTOMATION"]);
 const PEOPLE_ORIGINS = new Set<string>(["USER_UI", "API"]);
 
 function parseTab(value: string | undefined): RequestTab | null {
@@ -155,196 +145,9 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 		: sortedRequests;
 	const activeRequests = visibleListRequests.filter((r) => ACTIVE_REQUEST_STATUSES.has(r.status));
 	const handledRequests = visibleListRequests.filter((r) => !ACTIVE_REQUEST_STATUSES.has(r.status));
-	const requestOrigin = (request: (typeof sortedRequests)[number]): string =>
-		request.origin ?? (request.isAssistantInitiated ? "AI_CHAT" : "USER_UI");
-	const translated = (key: string, fallback: string) => {
-		const value = t(key, locale);
-		return value === key ? fallback : value;
-	};
-
-	const renderRequest = (request: (typeof sortedRequests)[number]) => {
-		const isActionable = ACTIVE_REQUEST_STATUSES.has(request.status);
-		const source = requestOrigin(request);
-		const riskReasons = Array.isArray(request.riskReasons) ? request.riskReasons : [];
-		return (
-								<article id={`command-${request.id}`} key={request.id} data-id={request.id} data-origin={source} data-card className={`p-5 transition-colors duration-150 hover:bg-[var(--surface-elevated)] ${isActionable ? "" : "bg-[var(--surface-subtle)]"} ${request.id === requestedId ? "ring-2 ring-[var(--accent)]" : ""}`}>
-								<div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-									<div className="min-w-0 flex-1">
-										<div className="flex flex-wrap items-center gap-2">
-											<BatchSelectCheckbox id={request.id} />
-											<h3 className="ui-title-section">{request.title}</h3>
-											<ApprovalBadge status={request.status} label={getRequestStatusLabel(request.status, locale)} />
-											<OriginBadge origin={source} label={translated(`requestsPage.origin.${source}`, source)} />
-											{request.canaryFirst && <Badge>{t("commandsPage.canaryFirst", locale)}</Badge>}
-											<Badge>{t("requestsPage.rollout.concurrency", locale, { count: request.maxConcurrency })}</Badge>
-											{request.stopOnFailure && <Badge>{t("commandsPage.stopOnFailure", locale)}</Badge>}
-											{request.policyEvidence?.overridden && <Badge tone="accent">{t("commandsPage.policyOverride", locale)}</Badge>}
-											{request.riskLevel ? (
-												<Badge tone={riskTone(request.riskLevel)} data-risk={request.riskLevel}>
-													{t("requestsPage.card.risk", locale, { risk: translated(`requestsPage.risk.${request.riskLevel}`, request.riskLevel) })}
-												</Badge>
-											) : null}
-										</div>
-										{/* Reviewers read every command; a submitter reads their own, which they could not see before. */}
-										{request.haltReason && <Notice tone="warning" title={t("requestsPage.rollout.halted", locale)}>
-											{t(`requestsPage.halt.${request.haltReason}`, locale)}{request.haltedAt && <> · {formatDateTime(request.haltedAt, locale)}</>}
-										</Notice>}
-										{canApprove || request.requester.id === session.userId ? (
-											request.configChangePreview ? (
-												<div data-inset="" className="mt-2.5 space-y-2 px-3 py-2.5 text-xs">
-													<div className="flex flex-wrap items-center gap-2">
-														<span className="font-medium text-[var(--text-primary)]">
-															{t(
-																request.configChangePreview.actionType === "rollback_config"
-																	? "requestsPage.configChange.rollbackTitle"
-																	: "requestsPage.configChange.modifyTitle",
-																locale,
-															)}
-														</span>
-														<code className="font-mono text-[var(--text-primary)]">{request.configChangePreview.path}</code>
-														{request.configChangePreview.protected ? (
-															<Badge tone="danger">{t("requestsPage.configChange.protectedBadge", locale)}</Badge>
-														) : null}
-														{request.configChangePreview.backupId ? (
-															<Badge>{t("requestsPage.configChange.backupId", locale, { id: request.configChangePreview.backupId })}</Badge>
-														) : null}
-													</div>
-													{request.configChangePreview.protected ? (
-														<Notice tone="warning" compact>
-															{t("requestsPage.configChange.protectedNotice", locale)}
-														</Notice>
-													) : request.configChangePreview.diff ? (
-														<pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
-															{request.configChangePreview.diff}
-														</pre>
-													) : (
-														<p className="text-[var(--text-muted)]">
-															{t("requestsPage.configChange.noDiffNotice", locale)}
-														</p>
-													)}
-													<Disclosure variant="inset" title={t("requestsPage.configChange.rawCommandToggle", locale)}>
-														<p className="break-all font-mono text-[11px] text-[var(--text-muted)]">{request.command}</p>
-													</Disclosure>
-												</div>
-											) : (
-												<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{request.command}</p>
-											)
-										) : (
-											<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-muted)]">{t("requestsPage.card.approvalOnly", locale)}</p>
-										)}
-										{request.reason && <p className="mt-2 text-sm text-[var(--text-secondary)]">{t("requestsPage.card.reason", locale)}{request.reason}</p>}
-										{request.approvalReason ? (
-											<p className="mt-1 text-xs text-[var(--text-secondary)]" data-approval-reason={request.approvalReason}>
-												{t("requestsPage.card.approvalReason", locale, { reason: translated(`requestsPage.approvalReason.${request.approvalReason}`, request.approvalReason) })}
-												{canManagePolicy && request.approvalReason !== "requested" ? (
-													<> <Link href="/settings#approval-overrides" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("requestsPage.card.approvalPolicyLink", locale)}</Link></>
-												) : null}
-											</p>
-										) : null}
-										<p className="mt-1 text-xs text-[var(--text-muted)]">{t("requestsPage.card.requester", locale)}{request.requester.displayName || request.requester.username}</p>
-										{request.decisionSource ? (
-											<p className="mt-1 text-xs text-[var(--text-muted)]" data-decision-source={request.decisionSource}>
-												{t("requestsPage.card.decisionSource", locale, { source: translated(`requestsPage.decisionSource.${request.decisionSource}`, request.decisionSource) })}
-											</p>
-										) : null}
-										{riskReasons.length > 0 ? (
-											<div className="mt-2 text-xs">
-												<p className="text-[var(--text-muted)]">{t("requestsPage.card.riskReasonsTitle", locale)}</p>
-												<ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
-													{riskReasons.map((reason) => (
-														<li key={reason} data-risk-reason={reason}>{translated(`commandsPage.riskReason.${reason}`, reason)}</li>
-													))}
-												</ul>
-											</div>
-										) : null}
-										</div>
-										<div data-tile className="shrink-0 px-3 py-2 text-xs text-[var(--text-secondary)]">
-										{t("requestsPage.card.targetCount", locale, { count: request.targetCount })}
-										</div>
-								</div>
-
-								<div className="mt-4 grid gap-3 lg:grid-cols-3">
-									<InfoSection title={t("requestsPage.card.targetNodesTitle", locale)}>
-										{request.targets.length === 0 ? (
-											<p className="text-xs text-[var(--text-muted)]">{t("requestsPage.card.noTargets", locale)}</p>
-										) : null}
-										<div className="space-y-1.5">
-											{request.targets.map((target: (typeof request.targets)[number]) => (
-												<InfoItem key={target.id}>
-													<div className="text-sm font-medium text-[var(--text-primary)]">{target.server?.name ?? target.id} {request.canaryFirst && target.dispatchOrder === 0 && <Badge tone="accent">{t("requestsPage.rollout.canary", locale)}</Badge>}</div>
-											<div className="text-xs text-[var(--text-muted)]">{target.server && `${target.server.host}:${target.server.port} · `}{target.status === "CANCELLED" && target.skipReason
-												? t("requestsPage.rollout.skipped", locale, { reason: t(`requestsPage.halt.${target.skipReason}`, locale) })
-												: getDomainStatusLabel((key) => t(key, locale), target.status)}</div>
-												{!target.skipReason && <ExecutionEvidence target={target} translate={key => t(key === "serverOverviewDetails.unknownResult" ? "requestsPage.rollout.unknown" : key, locale)} />}
-												{target.status === "COMPLETED" && !target.outcomeUnknown && target.finishedAt &&
-													<p className="text-xs text-[var(--text-muted)]">{t("serverOverviewDetails.success.command", locale)} · {formatDateTime(target.finishedAt, locale)}</p>}
-												</InfoItem>
-											))}
-										</div>
-									</InfoSection>
-
-									{request.latestApproval ? (
-										<InfoSection title={t("requestsPage.card.latestApprovalTitle", locale)}>
-											<InfoItem className="text-sm">
-												<div className={`font-medium ${request.latestApproval.approved ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
-													{t(request.latestApproval.approved ? "requestsPage.status.APPROVED" : "requestsPage.status.REJECTED", locale)}
-												</div>
-												<div className="mt-1 text-xs text-[var(--text-muted)]">
-													{request.latestApproval.approver.displayName || request.latestApproval.approver.username}
-												</div>
-												{request.latestApproval.comment && <div className="mt-1.5 text-xs text-[var(--text-secondary)]">{request.latestApproval.comment}</div>}
-											</InfoItem>
-										</InfoSection>
-									) : (
-										<Disclosure variant="inset" title={t("requestsPage.card.latestApprovalTitle", locale)}>
-											<p className="text-xs text-[var(--text-muted)]">{t("requestsPage.card.latestApprovalEmpty", locale)}</p>
-										</Disclosure>
-									)}
-
-									{request.executionLogs.length > 0 ? (
-										<InfoSection title={t("requestsPage.card.executionLogsTitle", locale)}>
-											<div className="space-y-2">
-												{request.executionLogs.map((log: (typeof request.executionLogs)[number], index: number) => (
-													<InfoItem key={log.id ?? `${request.id}-log-${index}`} className="text-xs text-[var(--text-secondary)]">
-														<div>{log.summary}</div>
-														{log.createdAt && <div className="mt-1 text-xs text-[var(--text-muted)]">{formatDateTime(log.createdAt, locale)}</div>}
-													</InfoItem>
-												))}
-											</div>
-										</InfoSection>
-									) : (
-										<Disclosure variant="inset" title={t("requestsPage.card.executionLogsTitle", locale)}>
-											<p className="text-xs text-[var(--text-muted)]">{t("requestsPage.card.executionLogsEmpty", locale)}</p>
-										</Disclosure>
-									)}
-								</div>
-
-								{/* The command's own output, here: it used to be reachable only from the task centre. */}
-								{!request.commandHidden && canReadServers && request.status !== "PENDING_APPROVAL" && request.status !== "REJECTED" ? (
-									<div className="mt-4">
-										<CommandOutputButton commandRequestId={request.id} canCreateCommands={canCreateCommands} canCancel={mayCancel(request)} showApprovalLink={false} />
-									</div>
-								) : null}
-								{awaitsThisReviewer(request) && request.requiresCriticalAck ? (
-									<p className="mt-4 text-xs text-[var(--warning)]" data-individual-review={request.riskAckKind ?? ""}>{t("requestsPage.review.individualOnly", locale)}</p>
-								) : null}
-								{awaitsThisReviewer(request) ? (
-									<ReviewCommandForm
-										commandRequestId={request.id}
-										requiresCriticalAck={Boolean(request.requiresCriticalAck)}
-										riskAckKind={request.riskAckKind ?? null}
-									/>
-								) : canApprove && !request.unattributedManualRun && request.status === "PENDING_APPROVAL" ? (
-									<p className="mt-4 text-xs text-[var(--text-muted)]">{t("requestsPage.review.ownRequest", locale)}</p>
-								) : null}
-								{mayCancel(request) && (
-									<CancelCommandButton commandRequestId={request.id} commandTitle={request.title} />
-								)}
-								{canReadAudit && (
-									<AuditChainTrigger commandRequestId={request.id} />
-								)}
-								</article>
-		);
+	const viewer: RequestCardViewer = {
+		locale, userId: session.userId, canApprove, canManagePolicy, canReadServers, canCreateCommands, canReadAudit, requestedId,
+		mayCancel, awaitsThisReviewer,
 	};
 
 	// A request that takes its own acknowledgement is reviewed on its card, never in a batch.
@@ -411,7 +214,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 								}
 								bodyClassName="bg-transparent p-3"
 							>
-								{renderRequest(focusedRequest)}
+								<RequestCard request={focusedRequest} viewer={viewer} />
 							</ListPanel>
 						) : (
 							<Notice
@@ -484,15 +287,15 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						<BatchReviewToolbar
 							pendingIds={batchReviewableIds}
 						>
-							{activeRequests.map(renderRequest)}
+							{activeRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}
 						</BatchReviewToolbar>
 						) : tab !== "history" && visibleListRequests.length > 0 ? <EmptyState text={t("requestsPage.cmd.noActive", locale)} /> : null}
 						{handledRequests.length > 0 ? (
 							tab === "history" ? (
-								<PaginatedList pageSize={20}>{handledRequests.map(renderRequest)}</PaginatedList>
+								<PaginatedList pageSize={20}>{handledRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}</PaginatedList>
 							) : (
 								<Disclosure variant="inset" title={t("requestsPage.cmd.history", locale)} count={handledRequests.length}>
-									<PaginatedList pageSize={20}>{handledRequests.map(renderRequest)}</PaginatedList>
+									<PaginatedList pageSize={20}>{handledRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}</PaginatedList>
 								</Disclosure>
 							)
 						) : null}
@@ -504,103 +307,5 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 				</section>
 			</div>
 		</PageShell>
-	);
-}
-
-function getRequestStatusLabel(status: string, locale: Parameters<typeof t>[1]) {
-	switch (status) {
-		case "PENDING_APPROVAL":
-			return t("requestsPage.status.PENDING_APPROVAL", locale);
-		case "APPROVED":
-			return t("requestsPage.status.APPROVED", locale);
-		case "REJECTED":
-			return t("requestsPage.status.REJECTED", locale);
-		case "RUNNING":
-			return t("requestsPage.status.RUNNING", locale);
-		case "COMPLETED":
-			return t("requestsPage.status.COMPLETED", locale);
-		case "FAILED":
-			return t("requestsPage.status.FAILED", locale);
-		case "CANCELLING":
-			return t("requestsPage.status.CANCELLING", locale);
-		case "CANCELLED":
-			return t("requestsPage.status.CANCELLED", locale);
-		default:
-			return status;
-	}
-}
-
-function ApprovalBadge({ status, label }: { status: string; label: string }) {
-	const toneMap: Record<string, BadgeTone> = {
-		PENDING_APPROVAL: "warning",
-		APPROVED: "success",
-		RUNNING: "accent",
-		CANCELLING: "warning",
-		COMPLETED: "success",
-		REJECTED: "danger",
-		FAILED: "danger",
-		CANCELLED: "neutral",
-	};
-	return <Badge tone={toneMap[status] ?? "neutral"}>{label}</Badge>;
-}
-
-function riskTone(risk: string): BadgeTone {
-	switch (risk) {
-		case "critical":
-			return "danger";
-		case "high":
-			return "warning";
-		case "medium":
-			return "amber";
-		default:
-			return "success";
-	}
-}
-
-/** Where a request came from, by its recorded origin: a deployment is a deployment, never "AI". */
-function OriginBadge({ origin, label }: { origin: string; label: string }) {
-	const tone: StatusTone = AI_ORIGINS.has(origin)
-		? "accent"
-		: origin === "DEPLOYMENT" || origin === "DEPLOYMENT_ROLLBACK"
-			? "info"
-			: origin === "SCHEDULED_TASK" || origin === "PLAYBOOK"
-				? "warning"
-				: "neutral";
-	return (
-		<StatusBadge tone={tone} size="sm" data-origin-badge={origin}>
-			{label}
-		</StatusBadge>
-	);
-}
-
-/** A filter chip that is a link: the filter lives in the URL, and the server renders the matching list. */
-function OriginChip({ href, selected, id, children }: { href: string; selected: boolean; id: string; children: ReactNode }) {
-	return (
-		<Link
-			href={href}
-			data-chip=""
-			data-origin-chip={id}
-			aria-current={selected ? "true" : undefined}
-			className={selected ? "!border-[var(--accent-border)] !bg-[var(--accent-bg)] !text-[var(--accent)]" : undefined}
-		>
-			{children}
-		</Link>
-	);
-}
-
-function InfoSection({ title, children }: { title: string; children: ReactNode }) {
-	return (
-		<section data-inset className="p-4">
-			<h4 className="ui-title-caption mb-3">{title}</h4>
-			{children}
-		</section>
-	);
-}
-
-function InfoItem({ children, className }: { children: ReactNode; className?: string }) {
-	return (
-		<div data-inset="" className={`px-3 py-2 ${className ?? ""}`}>
-			{children}
-		</div>
 	);
 }

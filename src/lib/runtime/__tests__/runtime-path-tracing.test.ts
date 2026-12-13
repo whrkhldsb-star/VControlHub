@@ -33,8 +33,16 @@ it("keeps host directories out of Next's trace of runtime, SSH and backup paths"
       return resolve(id.startsWith("@/") ? path.resolve("src", id.slice(2)) : id, ...args);
     },
     async readFile(file: string) {
-      // TraceEntryPointsPlugin feeds NFT transpiled modules.
-      const source = await readFile(file, "utf8");
+      // TraceEntryPointsPlugin feeds NFT transpiled modules. Like NFT's own reader, answer null for a
+      // path that is not a file (a folder module's missing package.json), so resolution can try index.
+      let source: string;
+      try {
+        source = await readFile(file, "utf8");
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "EISDIR") return null;
+        throw error;
+      }
       if (!/\.tsx?$/.test(file)) return source;
       const loader = file.endsWith(".tsx") ? "tsx" : "ts";
       return (await transform(source, { loader, format: "esm", target: "node22" })).code;

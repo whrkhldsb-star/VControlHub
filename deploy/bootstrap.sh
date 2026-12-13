@@ -155,7 +155,10 @@ checkout_repo() {
   if [ -d "${APP_DIR}/.git" ]; then
     log "Updating existing repository in ${APP_DIR}"
     # The build regenerates the route catalog in place; it must not stop the pull.
-    git -C "${APP_DIR}" checkout -q -- docs/route-catalog.json 2>/dev/null || true
+    local catalog_path
+    for catalog_path in src/generated/route-catalog.json docs/route-catalog.json; do
+      git -C "${APP_DIR}" checkout -q -- "${catalog_path}" 2>/dev/null || true
+    done
     git -C "${APP_DIR}" fetch origin "${BRANCH}" --prune
     git -C "${APP_DIR}" checkout "${BRANCH}"
     git -C "${APP_DIR}" pull --ff-only origin "${BRANCH}"

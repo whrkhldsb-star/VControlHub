@@ -18,8 +18,3 @@ export function csvCell(value: unknown): string {
 		? `"${guarded.replaceAll('"', '""')}"`
 		: guarded;
 }
-
-/** Join one row of already-raw values into a CSV line. */
-export function csvRow(values: readonly unknown[]): string {
-	return values.map(csvCell).join(",");
-}

@@ -1,5 +1,5 @@
 /**
- * TR-007 M03: runOffsiteDryRun() 测试。
+ * runOffsiteDryRun() 测试。
  *
  * 不引真 S3; mock 整个 fetch 链路, 测 4 个 case:
  *   1. enabled=false  → { ok:false, reason:"offsite_disabled" }

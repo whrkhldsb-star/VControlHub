@@ -101,7 +101,7 @@ describe("recycle-bin checks on unnormalized paths", () => {
 		findFirst.mockResolvedValueOnce({ id: "deleted-explicit-win" });
 		await expect(assertNotRecycled("node_win", "secret/file.txt", "write", "SFTP", true)).rejects.toMatchObject({ status: 409 });
 		// The explicit arguments still decide how paths compare. A refused write now asks for the node once more,
-		// for another reason: to see whether the row holding the path still has an object behind it (S3-P1-2).
+		// for another reason: to see whether the row holding the path still has an object behind it.
 		// The node is not found here, so nothing is released and the destination stays reserved.
 		expect(storageNodeFindUnique).toHaveBeenCalledTimes(1);
 		expect(storageNodeFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "node_win" } }));

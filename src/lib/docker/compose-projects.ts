@@ -48,7 +48,6 @@ export {
   type ComposeCliUnavailable,
   isComposeCliMissingError,
   isComposeConfigMissingError,
-  isComposeCliFallbackError,
 } from "./compose-execution";
 
 const PROJECT_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;

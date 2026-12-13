@@ -73,7 +73,7 @@ describe("FileOperationTasks", () => {
 	});
 
 	it("keeps watching a job that was still running when the page was reloaded", async () => {
-		// S3-2: the badge, the completion notice and the listing refresh were lost on a reload.
+		// The badge, the completion notice and the listing refresh were lost on a reload.
 		mocks.get
 			.mockResolvedValueOnce({ jobs: [job("RUNNING"), job("COMPLETED", { id: "old" })] })
 			.mockResolvedValueOnce({ jobs: [job("RUNNING"), job("COMPLETED", { id: "old" })] })

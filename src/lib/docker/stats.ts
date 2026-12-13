@@ -13,19 +13,6 @@ export type DockerContainerStats = {
 	readAt?: string;
 };
 
-export type DockerStatsTotal = {
-	containerCount: number;
-	cpuPercent: number;
-	memoryUsageBytes: number;
-	memoryLimitBytes: number;
-	memoryPercent: number;
-	networkRxBytes: number;
-	networkTxBytes: number;
-	blockReadBytes: number;
-	blockWriteBytes: number;
-	pids: number;
-};
-
 type DockerRawStats = Record<string, unknown>;
 
 function numberAt(value: unknown): number {
@@ -98,36 +85,5 @@ export function parseDockerStats(id: string, name: string, raw: DockerRawStats):
 		blockWriteBytes,
 		pids: nestedNumber(raw, ["pids_stats", "current"]),
 		readAt: typeof raw.read === "string" ? raw.read : undefined,
-	};
-}
-
-export function sumDockerStats(stats: DockerContainerStats[]): DockerStatsTotal {
-	const total = stats.reduce<DockerStatsTotal>((acc, item) => ({
-		containerCount: acc.containerCount + 1,
-		cpuPercent: acc.cpuPercent + item.cpuPercent,
-		memoryUsageBytes: acc.memoryUsageBytes + item.memoryUsageBytes,
-		memoryLimitBytes: acc.memoryLimitBytes + item.memoryLimitBytes,
-		memoryPercent: 0,
-		networkRxBytes: acc.networkRxBytes + item.networkRxBytes,
-		networkTxBytes: acc.networkTxBytes + item.networkTxBytes,
-		blockReadBytes: acc.blockReadBytes + item.blockReadBytes,
-		blockWriteBytes: acc.blockWriteBytes + item.blockWriteBytes,
-		pids: acc.pids + item.pids,
-	}), {
-		containerCount: 0,
-		cpuPercent: 0,
-		memoryUsageBytes: 0,
-		memoryLimitBytes: 0,
-		memoryPercent: 0,
-		networkRxBytes: 0,
-		networkTxBytes: 0,
-		blockReadBytes: 0,
-		blockWriteBytes: 0,
-		pids: 0,
-	});
-	return {
-		...total,
-		cpuPercent: Math.round(total.cpuPercent * 10) / 10,
-		memoryPercent: total.memoryLimitBytes > 0 ? Math.round((total.memoryUsageBytes / total.memoryLimitBytes) * 1000) / 10 : 0,
 	};
 }

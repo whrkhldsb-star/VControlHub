@@ -189,7 +189,7 @@ describe("DockerPage", () => {
 
 		expect(await screen.findByText("web")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "停止" }));
-		// S5-P1-4: stopping is confirmed first; one click sends nothing.
+		// Stopping is confirmed first; one click sends nothing.
 		expect(api.post).not.toHaveBeenCalled();
 		await user.click(await screen.findByRole("button", { name: "确认停止" }));
 

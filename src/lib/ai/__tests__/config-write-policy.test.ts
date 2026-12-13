@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isConfigPathWritable, normalizeExpectedBefore, requiresConfigExplicitAck } from "../config-write-policy";
+import { normalizeExpectedBefore, requiresConfigExplicitAck } from "../config-write-policy";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/command";
 
 describe("config-write-policy (two-tier classification)", () => {
@@ -77,8 +77,8 @@ describe("config-write-policy (two-tier classification)", () => {
       allowed: true, tier: "standard", protected: false, path: "/etc/nginx/nginx.conf",
     });
     expect(classifyConfigWritePath("//etc/./nginx//conf.d/site.conf")).toMatchObject({ allowed: true, path: "/etc/nginx/conf.d/site.conf" });
-    expect(isConfigPathWritable("/srv/app/config.yml")).toBe(true);
-    expect(isConfigPathWritable("/etc/shadow")).toBe(false);
+    expect(classifyConfigWritePath("/srv/app/config.yml").allowed).toBe(true);
+    expect(classifyConfigWritePath("/etc/shadow").allowed).toBe(false);
   });
 
   it("flags protected config actions only for config tools", () => {

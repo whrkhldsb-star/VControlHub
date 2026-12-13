@@ -6,12 +6,27 @@ import { createPsqlMetaCommandFilter } from "../lib/backup-common.mjs";
 import { acquireComposeLock, OTHER_CLIENTS_SQL, prepareRecoveryEnvironment } from "../restore.mjs";
 
 const text = (p: string) => readFile(path.resolve(p), "utf8");
-async function filter(s: string) {
+async function filter(s: string, targetSchema = "Tenant") {
   const bytes = Buffer.from(s);
   const chunks = Array.from({ length: Math.ceil(bytes.length / 3) }, (_, i) => bytes.subarray(i * 3, i * 3 + 3));
-  return Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter({ targetSchema: "Tenant", dropRestrictLines: true })(chunks))).toString();
+  return Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter({ targetSchema, dropRestrictLines: true })(chunks))).toString();
 }
 afterEach(() => vi.unstubAllEnvs());
+
+it("restores the pg_dump function and servers trigger that bind retiring Agent claims", async () => {
+  const migration = await text("prisma/migrations/20261213030000_server_agent_job_claim_credential/migration.sql");
+  const body = migration.replaceAll("\r\n", "\n").split("$$")[1];
+  const sql = `CREATE TYPE public."ServerManagementMode" AS ENUM ('DIRECT', 'AGENT');
+CREATE FUNCTION public.vch_bind_retiring_agent_claims() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$${body}$$;
+CREATE TRIGGER bind_retiring_agent_claims AFTER UPDATE OF "agentTokenHash", "managementMode" ON public.servers FOR EACH ROW WHEN (((old."agentTokenHash" IS NOT NULL) AND ((new."agentTokenHash" IS DISTINCT FROM old."agentTokenHash") OR (new."managementMode" <> 'AGENT'::public."ServerManagementMode")))) EXECUTE FUNCTION public.vch_bind_retiring_agent_claims();
+`;
+  const restored = await filter(sql, "public");
+  expect(restored).toContain("CREATE FUNCTION public.vch_bind_retiring_agent_claims()");
+  expect(restored).toContain("CREATE TRIGGER bind_retiring_agent_claims AFTER UPDATE");
+  await expect(filter(sql.replace("RETURN NULL", "RETURN NEW"), "public")).rejects.toThrow(/unsafe SQL/);
+});
 
 describe("schema-scoped btree index restore", () => {
   it.each([
@@ -27,7 +42,7 @@ describe("schema-scoped btree index restore", () => {
   it.each([
     "", "id,", "id DESC ASC", "id NULLS", "id NULLS LAST DESC", "id NULLS FIRST NULLS LAST",
     "lower(name)", "(SELECT secret FROM other.jobs)", "id::text", "id COLLATE other.c",
-    "id DESC NULLS pg_sleep(1)", "id DESC) WHERE (true", "id); SELECT pg_sleep(1); --",
+    "id DESC NULLS pg_sleep(1)", "id DESC) WHERE pg_sleep(1) IS NULL AND (true", "id); SELECT pg_sleep(1); --",
   ])("rejects malformed or executable index content %j", async columns => {
     await expect(filter(`CREATE INDEX bad ON "Tenant".jobs USING btree (${columns});\n`)).rejects.toThrow();
   });
@@ -37,10 +52,22 @@ describe("schema-scoped btree index restore", () => {
     await expect(filter('ALTER TABLE "Tenant".jobs ADD CONSTRAINT pk PRIMARY KEY (id ASC);')).rejects.toThrow();
     await expect(filter("CREATE INDEX bad ON other.jobs (id DESC);")).rejects.toThrow(/out-of-scope/);
     await expect(filter('CREATE INDEX bad ON "Tenant".jobs USING hash (id);')).rejects.toThrow();
-    await expect(filter('CREATE INDEX bad ON "Tenant".jobs (id) WHERE "isDeleted";')).rejects.toThrow();
   });
 
-  it.each(["true", '"isDeleted" OR true', "pg_sleep(1)", "(SELECT true)"])("rejects other partial predicates %s", async predicate => {
+  // Any partial index restores, not only the one the schema has today: its predicate is read with the same
+  // function-free boolean grammar as a trigger's WHEN clause.
+  it.each([
+    '"isDeleted"', '(NOT "isDeleted")', '("deletedAt" IS NULL)', '("isDeleted" OR true)',
+    '((status = \'ACTIVE\'::text) AND ("teamId" IS NOT NULL))', '(kind = ANY (ARRAY[\'a\'::text, \'b\'::text]))',
+  ])("restores a partial index on any table whose predicate is %s", async predicate => {
+    const sql = `CREATE INDEX active_jobs ON "Tenant".jobs USING btree ("teamId", id) WHERE ${predicate};\n`;
+    await expect(filter(sql)).resolves.toBe(sql);
+  });
+
+  it.each([
+    "pg_sleep(1)", "(SELECT true)", '("isDeleted" AND lower(name) = \'x\')', "(id = ANY (ARRAY(SELECT 1)))",
+    '"isDeleted"; SELECT pg_sleep(1)', '(other.secret IS NULL)', "",
+  ])("rejects a partial predicate that could run code or read elsewhere: %j", async predicate => {
     const index = 'CREATE INDEX file_entries_recycled_paths_idx ON "Tenant".file_entries USING btree ("storageNodeId", "relativePath")';
     await expect(filter(`${index} WHERE ${predicate};`)).rejects.toThrow();
   });

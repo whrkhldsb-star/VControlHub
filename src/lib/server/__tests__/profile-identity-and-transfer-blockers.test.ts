@@ -1,20 +1,3 @@
-/**
- * Fable UX audit, wave 4A — regression tests for the Shard 2 findings (servers, quick services, remote
- * desktop, password, settings) and their UX polish.
- *
- *   S2-P2-1   Quick Services: a queued job was followed for 8 seconds, then forgotten; failures said nothing
- *   S2-P2-2   Add VPS / Add SSH key in the all-customers view failed only after the form was filled in
- *   S2-P2-3   the duplicate-host guard ignored the port and the kind of node
- *   S2-P2-5   Windows nodes took only a public IPv4 literal, even from a platform administrator
- *   S2-P2-6   every remote-desktop failure read "connection failed"
- *   S2-P2-7   a server transfer listed its blockers only after it was confirmed, and refused stale pages vaguely
- *   S2-P2-8   one SSH terminal per server; a connected shell closed on a misclick
- *   S2-P2-10  policy mistakes spent the five tries of the current password
- *   S2-P2-12  SMTP and Telegram could not be tested before the first real alert
- *   S2-P2-13  the approval-policy preview asked for raw server ids
- *   S2-P2-15  Turnstile could be turned on with a pair of keys that refuses every login
- *   polish    batch limit message, direct-gateway audit domain, login detail/username, 2FA paste, settings diff
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -53,7 +36,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: mocks.requirePermission, sessionHasPermission: () => true }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
 vi.mock("@/lib/http/api-client", async (original) => ({
   ...(await original<typeof import("@/lib/http/api-client")>()),
   api: {
@@ -108,8 +90,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/* ── S2-P2-3 Duplicate host guard ───────────────────────────────── */
-
 describe("S2-P2-3 · two profiles are the same machine only on the same address, port and kind", () => {
   it("looks up host, port and operating system together", async () => {
     const { assertNoDuplicateServerHost, duplicateServerEndpointWhere } = await import("@/lib/server/service-internals");
@@ -122,8 +102,6 @@ describe("S2-P2-3 · two profiles are the same machine only on the same address,
     await expect(assertNoDuplicateServerHost({ host: "198.51.100.7", port: 2222 })).rejects.toBeInstanceOf(ConflictError);
   });
 });
-
-/* ── S2-P2-7 Server transfer ────────────────────────────────────── */
 
 describe("S2-P2-7 · a transfer lists what blocks it before anything is confirmed", () => {
   const NO_IMPACT = { storageNodes: 0, files: 0, fileVersions: 0, shares: 0, mediaItems: 0, scheduledTasks: 0, alertRules: 0, playbooks: 0, syncJobs: 0, quickServices: 0, backupSchedules: 0, backupRecords: 0, unfinishedCommands: 0, unfinishedAgentJobs: 0, unfinishedDownloads: 0 };

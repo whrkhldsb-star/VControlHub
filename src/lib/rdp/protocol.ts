@@ -43,11 +43,6 @@ export async function resolveRdpConnectAddress(host: string, origin: RdpHostOrig
  return (addresses.find(({ address }) => isIP(address) === 4) ?? addresses[0]!).address;
 }
 
-/** The same check, for callers that only need the refusal (see resolveRdpConnectAddress). */
-export async function assertRdpHostResolvesSafely(host: string, origin: RdpHostOrigin | null | undefined) {
- await resolveRdpConnectAddress(host, origin);
-}
-
 /**
  * A node reached by name is connected by the address the name was checked against, so the gateway can no longer
  * match the certificate's name: only a pinned fingerprint, or an explicit decision not to verify, says which

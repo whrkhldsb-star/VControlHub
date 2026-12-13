@@ -76,7 +76,7 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), "vch-arch-gate-"));
     mkdirSync(path.join(root, "scripts"));
-    write("src/lib/db.ts", "export const prisma = {};\n");
+    write("src/lib/db/index.ts", "export const prisma = {};\n");
     write("src/lib/servers/service.ts", 'import { prisma } from "@/lib/db";\nexport const list = () => prisma;\n');
     write("src/app/servers/page.tsx", 'import { list } from "@/lib/servers/service";\nexport default function Page() { return list(); }\n');
   });
@@ -119,9 +119,11 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
     write("deploy/task.sh", `echo "# ${finding}"\n`);
     expect(run().status).toBe(0);
     for (const extension of ["ts", "mts", "mjs", "js"]) write(`scripts/example.${extension}`, `// ${finding}`);
+    write("src/app/servers/page.test.ts", `// ${finding}`);
     write("deploy/task.sh", `echo ok # ${finding}\n`);
     const check = run();
     expect(check.status).toBe(1);
+    expect(check.stderr).toContain("hygiene.auditComments: new: src/app/servers/page.test.ts");
     expect(check.stderr).toContain("hygiene.auditComments: new: deploy/task.sh");
     for (const extension of ["ts", "mts", "mjs", "js"]) {
       expect(check.stderr).toContain(`hygiene.auditComments: new: scripts/example.${extension}`);

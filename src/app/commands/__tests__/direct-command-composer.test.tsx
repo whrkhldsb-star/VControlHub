@@ -32,7 +32,7 @@ it("preselects only available targets, confirms multi-server dispatch and uses t
 	const dialog = screen.getByRole("dialog");
 	expect(dialog).toHaveTextContent("Beta"); expect(command).not.toHaveBeenCalled();
 	fireEvent.click(within(dialog).getByRole("button", { name: "Run command" }));
-	// The receipt says the status in the reader's language, not the enum (S1 polish).
+	// The receipt shows a localized status.
 	expect(await screen.findByText("Pending approval")).toBeVisible(); expect(screen.queryByText("PENDING_APPROVAL")).toBeNull();
 	expect(screen.getByText("Targets: 1")).toBeVisible(); expect(screen.getByText("High")).toBeVisible();
 	// A blank title is a neutral label, never a copy of the (possibly secret) command line.

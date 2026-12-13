@@ -192,7 +192,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
     expect(chain.commandRequest.policyEvidence?.rules[0]?.serverTag).toBeNull();
     expect(chain.commandRequest.policyEvidence?.perTarget?.map((t) => t.serverId)).toEqual(["srv-1"]);
 
-    // INV-A1: non-creator sees metadata only, NEVER conversation messages or params
+    // non-creator sees metadata only, NEVER conversation messages or params
     expect(chain.aiOrigin?.conversationVisible).toBe(false);
     expect(chain.aiOrigin?.conversationTitle).toBeNull();
     expect(chain.aiOrigin?.messages).toEqual([]);
@@ -200,7 +200,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
     expect(chain.aiOrigin?.configChange?.backupId).toBe("chg-1");
     expect(mocks.prisma.aiMessage.findMany).not.toHaveBeenCalled();
 
-    // INV-A5: transferred server tgt-2 is hidden without leaking its serverId
+    // transferred server tgt-2 is hidden without leaking its serverId
     expect(chain.targets.totalCount).toBe(2);
     expect(chain.targets.hiddenTargetCount).toBe(1);
     expect(chain.targets.items).toHaveLength(1);

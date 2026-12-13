@@ -6,6 +6,7 @@ import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { agentDispatchDenialText } from "@/lib/ssh/agent-dispatch-denial";
 import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
 import { isAgentDraining } from "./identity";
+import { claimCredentialWhere } from "./job-receipts";
 import { AGENT_JOB_HEARTBEAT_MS, AGENT_PENDING_GRACE_MS, AGENT_STALE_PENDING_SWEEP } from "./constants";
 
 const AGENT_LEGACY_CLAIMED_STALE_MS = AGENT_FRESH_MS;
@@ -60,6 +61,8 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
       where: {
         serverId,
         status: "CLAIMED",
+        outcomeResolvedAt: null,
+        AND: claimCredentialWhere(authenticatedHash),
         OR: [
           { leaseExpiresAt: { lt: now } },
           {
@@ -136,6 +139,8 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
       data: {
         status: "CLAIMED",
         claimedAt: now,
+        // Verified above under the row lock: only this credential can report the job.
+        claimTokenHash: authenticatedHash,
         leaseExpiresAt: new Date(now.getTime() + AGENT_JOB_HEARTBEAT_MS),
       },
     });

@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField, Chip, FormField, Notice } from "@/components/ui-primitives";
 import { NumberInput } from "@/components/ui/number-input";
+import { useUserDirectory } from "@/lib/hooks/use-user-directory";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
 import { isCapacityMetric, type PlaybookOption, type ServerOption, type AlertRule } from "./alert-rule-types";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
@@ -69,32 +70,11 @@ export function CreateRuleForm({
 	const [channels, setChannels] = useState<string[]>(initialRule?.notifyChannels ?? ["in_app"]);
 	// On-call people are picked from the directory instead of pasted as ids;
 	// a directory the viewer may not read keeps the text area.
-	const [directory, setDirectory] = useState<Array<{ id: string; label: string }> | null>(null);
-	const [directoryError, setDirectoryError] = useState(false);
-	const [directoryAttempt, setDirectoryAttempt] = useState(0);
-	useEffect(() => {
-		let cancelled = false;
-		api.get<{ users?: Array<{ id: string; username: string; displayName?: string | null }> }>("/api/users?pageSize=100")
-			.then((data) => {
-				if (cancelled) return;
-				setDirectoryError(false);
-				setDirectory((data.users ?? []).map((user) => ({ id: user.id, label: user.displayName ? `${user.displayName} (@${user.username})` : `@${user.username}` })));
-			})
-			.catch((err) => {
-				if (!cancelled) {
-					setDirectory([]);
-					// 401/403 is the expected fallback when an alert manager does not have user:read;
-					// only surface a retryable error on network / 5xx failures.
-					const status = typeof err === "object" && err !== null && "status" in err ? Number((err as { status?: unknown }).status) : null;
-					setDirectoryError(status !== 401 && status !== 403);
-				}
-			});
-		return () => { cancelled = true; };
-	}, [directoryAttempt]);
+	const { users: directory, failed: directoryError, retry: retryDirectory } = useUserDirectory(true);
 	const onCallUserIds = onCallUserIdsText.split(/[\n,，]+/).map((s) => s.trim()).filter(Boolean);
 	const [webhookUrl, setWebhookUrl] = useState("");
-	const [submitting, setSubmitting] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const { run, busyKey, error, setError } = useAsyncAction();
+	const submitting = busyKey !== null;
 
 	const [dirty, setDirty] = useState(false);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({
@@ -164,13 +144,11 @@ export function CreateRuleForm({
 			setError(t("alertRulesPage.createForm.silenceWindowInvalid", { value: invalidWindow }));
 			return;
 		}
-		setSubmitting(true);
-		setError(null);
-		try {
-			if (channels.length === 0) {
-				setError(t("alertRulesPage.createForm.error"));
-				return;
-			}
+		if (channels.length === 0) {
+			setError(t("alertRulesPage.createForm.error"));
+			return;
+		}
+		await run("save", async () => {
 			const isOfflineMetric = metric === "server_offline";
 			// Offline rules compare value 1/0; hidden UI defaults (gte/85) would never fire.
 			const resolvedOperator = isOfflineMetric ? "eq" : operator;
@@ -198,11 +176,7 @@ export function CreateRuleForm({
 			else await api.post("/api/alert-rules", payload);
 			setDirty(false);
 			onClose();
-		} catch (err) {
-			setError(getErrorMessage(err, t("alertRulesPage.createForm.error")));
-		} finally {
-			setSubmitting(false);
-		}
+		}, { fallback: t("alertRulesPage.createForm.error") });
 	};
 
 	return (
@@ -468,7 +442,7 @@ export function CreateRuleForm({
 						className="mt-1.5"
 						action={{
 							label: t("alertRulesPage.createForm.directoryRetry"),
-							onClick: () => setDirectoryAttempt((attempt) => attempt + 1),
+							onClick: retryDirectory,
 						}}
 					>
 						{t("alertRulesPage.createForm.directoryFailed")}

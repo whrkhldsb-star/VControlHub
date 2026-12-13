@@ -2,6 +2,7 @@ import { WINDOWS_AGENT_VERSION } from "../agent-version";
 import { AGENT_CAPABILITIES } from "./constants";
 import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 
+// compat(remove by 2027-06-30): legacy script agent sunset
 /**
  * PowerShell 5.1 agent for Windows nodes (Windows 10 / Server 2016+). It speaks
  * the exact same poll protocol as the Linux Python agent: polls

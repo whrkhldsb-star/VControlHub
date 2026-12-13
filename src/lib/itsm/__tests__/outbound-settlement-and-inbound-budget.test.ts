@@ -1,11 +1,3 @@
-/**
- * Fable UX audit, Wave 3A: alerts, ITSM, tickets, cost, notifications, backups and the release/upgrade paths.
- *
- * Each block names the finding it pins. The services run for real against a mocked database, so what is asserted
- * is the rule (who may see and acknowledge what, what a deadline is counted from, what is charged to whom), not a
- * mock's return value. The domain suites next to each service hold the longer scenarios; this file is the index
- * of what the wave changed.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";

@@ -80,11 +80,6 @@ export function decryptSshPrivateKey(storedKey: string): string {
 	return storedKey;
 }
 
-/** Encrypt an SSH key passphrase before database storage. */
-export function encryptSshKeyPassphrase(plain: string): string {
-	return encrypt(plain);
-}
-
 /**
  * Decrypt an SSH key passphrase retrieved from the database.
  * Returns undefined if no passphrase is stored.

@@ -85,5 +85,3 @@ export function serializeTemplateForViewer(row: TemplateRow, viewer: TemplateVie
 		canEdit: sessionHasPermission(viewer, "command:create") && canMutateTemplate(row, actor),
 	};
 }
-
-export type SerializedTemplate = ReturnType<typeof serializeTemplateForViewer>;

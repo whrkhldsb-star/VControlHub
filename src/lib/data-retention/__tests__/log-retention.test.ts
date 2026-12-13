@@ -1,9 +1,9 @@
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const delegates = vi.hoisted(() => {
 	const make = () => ({ findMany: vi.fn(), deleteMany: vi.fn() });
 	return {
-		serverAgentJob: make(),
 		mediaUploadSession: make(),
 		playbookRun: make(),
 		syncLog: make(),
@@ -13,8 +13,9 @@ const delegates = vi.hoisted(() => {
 	};
 });
 const uploadCleanup = vi.hoisted(() => vi.fn());
+const raw = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn() }));
 vi.mock("@/lib/storage/upload-chunks", () => ({ cleanupMediaUploadTempDir: uploadCleanup }));
-vi.mock("@/lib/db", () => ({ prisma: { ...delegates, $executeRaw: vi.fn(), $transaction: (fn: (tx: typeof delegates) => Promise<unknown>) => fn(delegates) } }));
+vi.mock("@/lib/db", () => ({ prisma: { ...delegates, $queryRaw: raw.query, $executeRaw: raw.execute, $transaction: (fn: (tx: typeof delegates) => Promise<unknown>) => fn(delegates) } }));
 vi.mock("@/lib/config/env", () => ({ config: { retention: { logRetentionDays: null } } }));
 
 import { LOG_RETENTION_TABLES, pruneLogTables } from "../log-retention";
@@ -22,8 +23,16 @@ import { LOG_RETENTION_TABLES, pruneLogTables } from "../log-retention";
 const NOW = new Date("2026-10-05T00:00:00Z");
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
 
+/** The statement a tagged `$queryRaw` or `$executeRaw` call ran, with its nested fragments joined. */
+const statement = (call: unknown[]) => {
+	const [strings, ...values] = call as [TemplateStringsArray, ...unknown[]];
+	return Prisma.sql(strings, ...values);
+};
+
 beforeEach(() => {
 	uploadCleanup.mockReset().mockResolvedValue(undefined);
+	raw.query.mockReset().mockResolvedValue([]);
+	raw.execute.mockReset().mockResolvedValue(0);
 	for (const delegate of Object.values(delegates)) {
 		delegate.findMany.mockReset().mockResolvedValue([]);
 		delegate.deleteMany.mockReset().mockImplementation(async ({ where }) => ({ count: typeof where.id === "string" ? 1 : where.id.in.length }));
@@ -32,27 +41,33 @@ beforeEach(() => {
 
 describe("pruneLogTables", () => {
 	it("deletes only terminal rows older than each table's retention", async () => {
-		delegates.serverAgentJob.findMany.mockResolvedValueOnce([{ id: "j1" }, { id: "j2" }]);
+		raw.query.mockResolvedValueOnce([{ id: "j1" }, { id: "j2" }]);
+		raw.execute.mockResolvedValueOnce(2);
 		const result = await pruneLogTables({ now: NOW });
 		expect(result.deleted).toEqual({ serverAgentJob: 2 });
-		const agentWhere = delegates.serverAgentJob.findMany.mock.calls[0]![0].where;
-		expect(agentWhere.createdAt.lt).toEqual(daysAgo(LOG_RETENTION_TABLES.serverAgentJob.days));
+		expect(statement(raw.query.mock.calls[0]!).values).toContainEqual(daysAgo(LOG_RETENTION_TABLES.serverAgentJob.days));
 		expect(delegates.playbookRun.findMany.mock.calls[0]![0].where.status.in).not.toContain("running");
 		expect(delegates.syncLog.findMany.mock.calls[0]![0].where.status.in).not.toContain("RUNNING");
 		expect(delegates.mediaUploadSession.findMany.mock.calls[0]![0].where.status.in).not.toContain("UPLOADING");
 		expect(delegates.shareAccessLog.findMany.mock.calls[0]![0].where.accessedAt.lt).toEqual(daysAgo(180));
-		expect(delegates.serverAgentJob.deleteMany).toHaveBeenCalledWith({ where: { ...agentWhere, id: { in: ["j1", "j2"] } } });
+		const remove = statement(raw.execute.mock.calls[0]!);
+		expect(remove.text).toMatch(/^\s*DELETE FROM server_agent_jobs j USING servers s/);
+		expect(remove.values).toEqual(expect.arrayContaining(["j1", "j2", daysAgo(30)]));
 	});
 
-	it("excludes unacknowledged Agent cancellations at selection and again at deletion", async () => {
-		delegates.serverAgentJob.findMany.mockResolvedValueOnce([{ id: "job" }]);
+	it("keeps Agent work its current credential may still report, at selection and again at deletion", async () => {
+		raw.query.mockResolvedValueOnce([{ id: "job" }]);
 		await pruneLogTables({ now: NOW });
-		const terminal = [
-			{ status: { in: ["COMPLETED", "FAILED"] } },
-			{ status: "CANCELLED", completedAt: { not: null } },
-		];
-		expect(delegates.serverAgentJob.findMany.mock.calls[0]![0].where.OR).toEqual(terminal);
-		expect(delegates.serverAgentJob.deleteMany.mock.calls[0]![0].where.OR).toEqual(terminal);
+		for (const query of [statement(raw.query.mock.calls[0]!), statement(raw.execute.mock.calls[0]!)]) {
+			const text = query.text.replace(/\s+/g, " ");
+			// Finished rows, a pending job past its claim window, and a claim (or its unacknowledged cancellation)
+			// the server's credential can no longer report.
+			expect(text).toContain("j.\"createdAt\" < $");
+			expect(text).toContain("j.\"outcomeResolvedAt\" IS NOT NULL OR j.status IN ('COMPLETED', 'FAILED')");
+			expect(text).toContain("OR (j.status = 'PENDING' AND NOT j.\"createdAt\" + (j.\"timeoutMs\" + $");
+			expect(text).toContain("OR (j.status IN ('CLAIMED', 'CANCELLED') AND NOT ( j.\"completedAt\" IS NULL");
+			expect(text).toContain('s."agentTokenHash" IS NOT NULL AND (j."claimTokenHash" IS NULL OR j."claimTokenHash" = s."agentTokenHash")');
+		}
 	});
 
 	it("rechecks terminal status, completed retention and category before deleting ITSM ids", async () => {

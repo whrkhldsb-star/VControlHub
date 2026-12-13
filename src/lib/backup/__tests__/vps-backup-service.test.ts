@@ -13,6 +13,7 @@ const offsiteMocks = vi.hoisted(() => ({
   // keep skipping the best-effort offsite step.
   loadConfig: vi.fn(async (): Promise<Record<string, unknown>> => ({ enabled: false, failureAlertRecipient: null })),
   deleteObject: vi.fn(),
+  headObject: vi.fn(),
   putFile: vi.fn(),
   constructedWith: [] as Array<Record<string, unknown>>,
 }));
@@ -71,6 +72,7 @@ vi.mock("@/lib/storage/offsite/s3-client", () => ({
       offsiteMocks.constructedWith.push(clientConfig);
     }
     deleteObject = offsiteMocks.deleteObject;
+    headObject = offsiteMocks.headObject;
     putFile = offsiteMocks.putFile;
   },
 }));
@@ -426,6 +428,30 @@ describe("deleteVpsBackupRecord", () => {
     expect(mocks.delete).not.toHaveBeenCalled();
   });
 
+  it.each([null, "null"])("checks the recorded size and time and uses If-Match for stored version %j", async offsiteVersionId => {
+    const { offsiteDestination } = await import("@/lib/storage/offsite/destination");
+    const record = {
+      localPath: null, status: "COMPLETED", offsiteKey: "archive", offsiteDestination: offsiteDestination(ENABLE_OFFSITE_CONFIG),
+      offsiteVersionId, offsiteSize: "42", offsiteUploadedAt: new Date("2026-01-01T00:00:01Z"),
+    };
+    const object = { size: 42, etag: "original", lastModified: "2026-01-01T00:00:00Z" };
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    for (const changed of [{ size: 43 }, { etag: "" }, { lastModified: "2026-01-02T00:00:00Z" }]) {
+      mocks.findUnique.mockResolvedValueOnce(record);
+      offsiteMocks.loadConfig.mockResolvedValueOnce(ENABLE_OFFSITE_CONFIG);
+      offsiteMocks.headObject.mockResolvedValueOnce({ ...object, ...changed });
+      await expect(deleteVpsBackupRecord("archive")).rejects.toThrow(ConflictError);
+    }
+    expect(offsiteMocks.deleteObject).not.toHaveBeenCalled();
+    expect(mocks.deleteMany).not.toHaveBeenCalled();
+    mocks.findUnique.mockResolvedValueOnce({ ...record, status: "DELETING" });
+    offsiteMocks.loadConfig.mockResolvedValueOnce(ENABLE_OFFSITE_CONFIG);
+    offsiteMocks.headObject.mockResolvedValueOnce(object);
+    await deleteVpsBackupRecord("archive");
+    expect(offsiteMocks.headObject).toHaveBeenCalledWith("archive");
+    expect(offsiteMocks.deleteObject).toHaveBeenCalledWith("archive", null, "original");
+  });
+
   it("preserves the record after local cleanup fails and resumes after the remote deletion", async () => {
     const { offsiteDestination } = await import("@/lib/storage/offsite/destination");
     const localPath = "storage/vps-backups/srv_1/cleanup-fixture-" + process.pid + ".tar.gz";
@@ -433,7 +459,7 @@ describe("deleteVpsBackupRecord", () => {
     // A directory has a real filesystem error on unlink, including when tests run as root.
     mkdirSync(absolute, { recursive: true });
     try {
-      mocks.findUnique.mockResolvedValueOnce({ localPath, status: "COMPLETED", offsiteKey: "key", offsiteDestination: offsiteDestination(ENABLE_OFFSITE_CONFIG) });
+      mocks.findUnique.mockResolvedValueOnce({ localPath, status: "COMPLETED", offsiteKey: "key", offsiteVersionId: "v1", offsiteDestination: offsiteDestination(ENABLE_OFFSITE_CONFIG) });
       offsiteMocks.loadConfig.mockResolvedValueOnce(ENABLE_OFFSITE_CONFIG);
       mocks.updateMany.mockResolvedValue({ count: 1 });
       await expect(deleteVpsBackupRecord("cleanup")).rejects.toThrow();
@@ -442,6 +468,7 @@ describe("deleteVpsBackupRecord", () => {
       rmSync(absolute, { recursive: true });
       mocks.findUnique.mockResolvedValueOnce({ localPath, status: "DELETING", offsiteKey: null });
       await deleteVpsBackupRecord("cleanup");
+      expect(offsiteMocks.deleteObject).toHaveBeenCalledWith("key", "v1");
       expect(offsiteMocks.deleteObject).toHaveBeenCalledTimes(1);
       expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { id: "cleanup", status: "DELETING", localPath: null, offsiteKey: null } });
     } finally { rmSync(absolute, { recursive: true, force: true }); }

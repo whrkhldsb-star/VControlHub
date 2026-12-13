@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: AI ops — scan worker unit tests.
+ * AI ops — scan worker unit tests.
  *
  * Verifies the worker orchestration: enqueue → claim → collect signals →
  * write AiOpsLog → complete job. Mirrors the cost-snapshot-worker test
@@ -788,7 +788,7 @@ describe("AI ops scan requested from the page", () => {
   });
 
   it("is picked up within the queue poll, not at the next daily slot", async () => {
-    // "Scan now" queues a job from the web process (A7-04). The worker's timer was armed once for the daily
+    // "Scan now" queues a job from the web process. The worker's timer was armed once for the daily
     // hour and looked at the queue only when it was armed, so the scan ran at 02:00 the next day.
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-15T06:00:00Z"));

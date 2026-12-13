@@ -147,6 +147,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
 
     // Locate linked AiHostedAction FIRST with a lightweight query so ordinary non-AI
     // commands never load commandTarget stdout/stderr a second time.
+    // compat(remove by 2027-03-31): commands created before hosted actions were linked by commandRequestId name the action in their idempotency key.
     const legacyActionId = command.idempotencyKey?.startsWith("ai-hosted-action:")
       ? command.idempotencyKey.slice("ai-hosted-action:".length)
       : command.idempotencyKey?.startsWith("ai-automation:")

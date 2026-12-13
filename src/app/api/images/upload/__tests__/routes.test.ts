@@ -1,5 +1,5 @@
 /**
- * TR-009 55c: API route tests for chunked media upload.
+ * API route tests for chunked media upload.
  *
  * Covers:
  *   - POST /api/images/upload/init              (image:write + storage:write, init schema)
@@ -39,8 +39,6 @@ const { mocks } = vi.hoisted(() => ({
 		randomUUID: vi.fn(),
 		extractMetadata: vi.fn(),
 		generateThumbnail: vi.fn(),
-		convertToWebP: vi.fn(),
-		convertToAVIF: vi.fn(),
 	},
 }));
 
@@ -99,8 +97,6 @@ vi.mock("@/lib/image-bed/linked-storage", () => ({
 vi.mock("@/lib/image/service", () => ({
 	extractMetadata: mocks.extractMetadata,
 	generateThumbnail: mocks.generateThumbnail,
-	convertToWebP: mocks.convertToWebP,
-	convertToAVIF: mocks.convertToAVIF,
 	canonicalImageMime: (format?: string) =>
 		format ? (format === "svg" ? "image/svg+xml" : `image/${format}`) : "application/octet-stream",
 	MAX_IMAGE_PIXELS: 50_000_000,
@@ -198,8 +194,6 @@ beforeEach(async () => {
 	mocks.indexLinkedStorageImage.mockResolvedValue(undefined);
 	mocks.extractMetadata.mockResolvedValue({ width: 10, height: 10, format: "png" });
 	mocks.generateThumbnail.mockResolvedValue(Buffer.from("thumb"));
-	mocks.convertToWebP.mockResolvedValue(Buffer.from("webp"));
-	mocks.convertToAVIF.mockResolvedValue(Buffer.from("avif"));
 	await rm(TMP_UPLOAD, { recursive: true, force: true });
 });
 
@@ -504,8 +498,6 @@ describe("POST /api/images/upload/[id]/complete", () => {
 		await setStoredFile("photo.png");
 		expect((await complete()).status).toBe(200);
 		expect(mocks.generateThumbnail).toHaveBeenCalledTimes(1);
-		expect(mocks.convertToWebP).not.toHaveBeenCalled();
-		expect(mocks.convertToAVIF).not.toHaveBeenCalled();
 	});
 
 	it.each(["photo.webp", "photo.avif"])("keeps assembled PNG bytes when the filename is %s", async (filename) => {

@@ -1,5 +1,5 @@
 /**
- * Unit tests for VPS backup presets + cron parser (TR-043)
+ * Unit tests for VPS backup presets + cron parser
  */
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

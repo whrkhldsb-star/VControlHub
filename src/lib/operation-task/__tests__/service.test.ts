@@ -468,7 +468,7 @@ describe("operation task service", () => {
       canCancelCommand: true,
       canRerunCommand: true,
     });
-    // awaitingApproval skips non-approval sources and pushes PENDING_APPROVAL + q into DB where before take (Astra P2-5).
+    // awaitingApproval skips non-approval sources and pushes PENDING_APPROVAL + q into DB where before take.
     expect(mockPrisma.job.findMany).not.toHaveBeenCalled();
     expect(mockPrisma.downloadTask.findMany).not.toHaveBeenCalled();
     const cmdWhere = mockPrisma.commandRequest.findMany.mock.calls[0]?.[0]?.where;

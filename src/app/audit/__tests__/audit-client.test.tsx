@@ -157,7 +157,7 @@ describe("AuditLogClient", () => {
   });
 
   it("exports what the search box shows right after it is cleared", async () => {
-    // The export read the 350 ms debounced copy and still sent the old keyword. It is fetched now (S5-P2-4):
+    // The export read the 350 ms debounced copy and still sent the old keyword. It is fetched now:
     // window.open(…, "_self") replaced the page with a refusal's JSON.
     const actor = userEvent.setup();
     window.history.replaceState({}, "", "/audit?q=previous-keyword");

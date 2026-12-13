@@ -71,7 +71,7 @@ describe("/api/servers/monitor", () => {
 
     expect(response.status).toBe(200);
     expect(requireApiPermissionMock).toHaveBeenCalledWith("server:read");
-    // Not bound to the request signal (A12-01): one probe serves every caller for 30 s.
+    // Not bound to the request signal: one probe serves every caller for 30 s.
     expect(collectServerMetricsMock).toHaveBeenCalledWith("srv_1", undefined, expect.objectContaining({ id: "srv_1" }));
     await expect(response.json()).resolves.toMatchObject({ ok: true });
   });

@@ -44,6 +44,7 @@ export async function completeDirectDownload(
       release.assertHeld();
       // Also verify an already-published receipt again under the lock: the first probe
       // may precede a rename, cancellation, or another writer of this destination.
+      // compat(remove by 2027-03-31): a launch receipt left in /tmp by a launcher from before the private launch directory.
       const command = probe.legacy ? legacyDownloadProbe(task.id, shellQuote(toRemoteChildPath(task.targetPath, fileName))) : publishDirectDownloadCommand(task.id, task.targetPath, fileName);
       const result = await execRemoteCommand({ ...ssh, command, timeout: 10000, signal: release.signal });
       if (result.exitCode !== 0 || result.stdout.trim() !== (probe.legacy ? `LEGACY_COMPLETED\n${size}` : "PUBLISHED")) throw new Error(t("audit.chain.target.outcomeUnknown"));

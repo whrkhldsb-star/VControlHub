@@ -342,3 +342,12 @@ func TestInterruptedHandoverVerifiesBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The hub's uninstallers remove the rollback copy by this name (AGENT_SSH_CLEANUP_SCRIPT and
+// windowsAgentSelfRemoval): renaming it would leave an Agent binary behind on every host.
+func TestRollbackCopySitsBesideTheBinary(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "vch-agent")
+	if got := (Installer{Binary: binary}).backup(); got != binary+".prev" {
+		t.Fatalf("rollback copy %q, want %q", got, binary+".prev")
+	}
+}

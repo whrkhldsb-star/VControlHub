@@ -498,11 +498,6 @@ function toolsForMode(mode: AiAutomationMode = "ASSISTED") {
   return HOSTED_TOOLS.filter((tool) => !tool.internal && toolAvailableInMode(tool, mode));
 }
 
-/** The action type behind a tool name, for permission checks at the call site. */
-export function hostedToolActionType(name: string): HostedActionType | null {
-  return getToolByName(name)?.actionType ?? null;
-}
-
 export function getOpenAIToolsFormat(
   mode: AiAutomationMode = "ASSISTED",
   allow?: (tool: HostedTool) => boolean,

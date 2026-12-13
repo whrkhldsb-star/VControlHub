@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
-import catalog from "../docs/route-catalog.json";
+import catalog from "../src/generated/route-catalog.json";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
 

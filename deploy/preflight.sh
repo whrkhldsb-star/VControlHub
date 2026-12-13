@@ -18,52 +18,11 @@ log() { printf '\033[1;32m[preflight]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[preflight]\033[0m %s\n' "$*" >&2; }
 fail() { printf '\033[1;31m[preflight]\033[0m %s\n' "$*" >&2; exit 1; }
 have_cmd() { command -v "$1" >/dev/null 2>&1; }
-TAB="	"
-
-is_placeholder_value() {
-  local value="${1:-}"
-  case "${value}" in
-    ""|*REPLACE_WITH*|*CHANGE_ME*|*CHANGE_THIS*|*your-domain.example*|*example.com*|*'***'*|*\*\*\**)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
+# shellcheck source=deploy/lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 require_command() {
   have_cmd "$1" || fail "Missing required command: $1"
-}
-
-validate_env_value() {
-  local name="$1"
-  local value="${!name:-}"
-  [ -n "${value}" ] || fail "${name} is missing in ${ENV_FILE}"
-  if is_placeholder_value "${value}"; then
-    fail "${name} still contains a placeholder in ${ENV_FILE}"
-  fi
-}
-
-# Windows editors save .env files with CRLF line endings, and copy-paste
-# can drag invisible leading/trailing whitespace into a value. Both silently
-# change the secret the app derives (a "\r" becomes part of the HMAC key; a
-# trailing space breaks comparisons), so surface them by NAME without printing
-# the secret values.
-check_secret_encoding() {
-  local name="$1"
-  local value="${!name:-}"
-  [ -n "${value}" ] || return 0
-  case "${value}" in
-    *$'\r'*)
-      fail "${name} contains a carriage return (CRLF line endings in ${ENV_FILE}); re-save the file with LF endings"
-      ;;
-  esac
-  case "${value}" in
-    " "*|*" "|"${TAB}"*|*"${TAB}")
-      fail "${name} has leading or trailing whitespace in ${ENV_FILE}"
-      ;;
-  esac
 }
 
 ensure_runtime_dirs() {
@@ -91,22 +50,6 @@ check_port_available() {
   fi
 }
 
-UNSAFE_PRODUCTION_FLAGS=(
-  ENABLE_DEMO_FALLBACK
-  AUTH_DEMO_FALLBACK
-  SERVER_DEMO_FALLBACK
-  STORAGE_DEMO_FALLBACK
-  COMMAND_DEMO_FALLBACK
-  SEED_DEMO_DATA
-)
-
-reject_unsafe_production_flags() {
-  local flag
-  for flag in "${UNSAFE_PRODUCTION_FLAGS[@]}"; do
-    [ "${!flag:-false}" != "true" ] || fail "${flag}=true is unsafe for production"
-  done
-}
-
 log "APP_DIR=${APP_DIR}"
 [ -d "${APP_DIR}" ] || fail "APP_DIR does not exist: ${APP_DIR}"
 [ -f "${ENV_FILE}" ] || fail "Missing environment file: ${ENV_FILE}"
@@ -125,17 +68,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
 load_install_settings "${ENV_FILE}"
 set +a
 
-for required in DATABASE_URL AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ENCRYPTION_KEY; do
-  validate_env_value "${required}"
-done
-
-# Secret values whose encoding must match what the app derives byte for byte.
-for secret in SSH_WS_SECRET AUTH_SESSION_SECRET ENCRYPTION_KEY; do
-  check_secret_encoding "${secret}"
-done
-
-[ "${#AUTH_SESSION_SECRET}" -ge 32 ] || fail "AUTH_SESSION_SECRET is shorter than 32 characters"
-reject_unsafe_production_flags
+require_production_settings "${ENV_FILE}"
 
 ensure_runtime_dirs
 

@@ -14,7 +14,7 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { cn } from "@/lib/ui/cn";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 
 type RecoveryCodesResponse = { error?: string; recoveryCodes?: string[] };
 type Step = "idle" | "setup" | "verify" | "disable" | "regenerate" | "recovery";
@@ -59,8 +59,9 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		return () => clearTimeout(timeout);
 	}, [recoveryGraceUntil]);
 	const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState("");
+	// One request at a time; its refusal, or what was wrong before it was sent, is said above the form.
+	const { run, busyKey, error, setError } = useAsyncAction();
+	const loading = busyKey !== null;
 	// The codes are shown once: whether the copy worked has to be said, or they are dismissed uncopied.
 	const [copyOutcome, setCopyOutcome] = useState<"copied" | "failed" | null>(null);
 	// Shown once and gone for good: they are put away only once the person says they kept them, and leaving the
@@ -83,7 +84,6 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		setStep("recovery");
 	};
 
-	const messageFromError = (err: unknown, fallback: string) => getErrorMessage(err, fallback);
 	// Disable / regenerate accept an authenticator code OR a recovery code — a user
 	// whose authenticator is gone has no other way off 2FA, and no admin can reset
 	// it for them. Setup/enable stay 6-digit-only: they verify a brand-new seed.
@@ -91,9 +91,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 	const factorProof = () => recoveryGrace ? { currentPassword } : { code };
 
 	const handleSetup = async () => {
-		setLoading(true);
-		setError("");
-		try {
+		await run("setup", async () => {
 			const data = await api.post<{ error?: string; secret?: string; qrDataUrl?: string; enrollmentToken?: string }>("/api/auth/2fa/setup", { currentPassword });
 			if (data.error) { setError(data.error); return; }
 			if (
@@ -109,15 +107,12 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			setEnrollmentToken(data.enrollmentToken);
 			setCurrentPassword("");
 			setStep("setup");
-		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
-		finally { setLoading(false); }
+		}, { fallback: t("auth.2fa-error-request-failed") });
 	};
 
 	const handleVerify = async () => {
 		if (code.length !== 6) { setError(t("auth.2fa-error-code-length")); return; }
-		setLoading(true);
-		setError("");
-		try {
+		await run("verify", async () => {
 			// One call: /2fa/enable verifies the code against the seed inside the
 			// enrollment ticket. The old pre-flight PUT verified the code against a
 			// caller-supplied seed, which could not prove anything.
@@ -134,15 +129,12 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			showRecoveryCodes(enableData.recoveryCodes);
 			setEnabledOverride(true);
 			router.refresh();
-		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
-		finally { setLoading(false); }
+		}, { fallback: t("auth.2fa-error-request-failed") });
 	};
 
 	const handleRegenerateRecoveryCodes = async () => {
 		if (!secondFactorOk) { setError(t("auth.2fa-error-code-format")); return; }
-		setLoading(true);
-		setError("");
-		try {
+		await run("regenerate", async () => {
 			const data = await api.post<RecoveryCodesResponse>("/api/auth/2fa/recovery-codes", factorProof());
 			if (data.error) { setError(data.error); return; }
 			if (!Array.isArray(data.recoveryCodes) || data.recoveryCodes.some((item: unknown) => typeof item !== "string")) {
@@ -153,15 +145,12 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			setCurrentPassword("");
 			setSpentGrace(true);
 			showRecoveryCodes(data.recoveryCodes);
-		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
-		finally { setLoading(false); }
+		}, { fallback: t("auth.2fa-error-request-failed") });
 	};
 
 	const handleDisable = async () => {
 		if (!secondFactorOk) { setError(t("auth.2fa-error-code-format")); return; }
-		setLoading(true);
-		setError("");
-		try {
+		await run("disable", async () => {
 			const data = await api.post<{ error?: string }>("/api/auth/2fa/disable", factorProof());
 			if (data.error) { setError(data.error); return; }
 			setSecret("");
@@ -173,8 +162,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			setSpentGrace(true);
 			setEnabledOverride(false);
 			router.refresh();
-		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
-		finally { setLoading(false); }
+		}, { fallback: t("auth.2fa-error-request-failed") });
 	};
 
 	return (
@@ -217,10 +205,10 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 				<div>
 					{!recoveryGrace && <p className="text-xs text-[var(--text-secondary)] mb-3">{t("auth.2fa-disable-description")}</p>}
 					<div className="flex flex-wrap gap-2">
-						<ActionButton size="sm" type="button" variant="secondary" onClick={() => { setStep("regenerate"); setCode(""); setError(""); }}>
+						<ActionButton size="sm" type="button" variant="secondary" onClick={() => { setStep("regenerate"); setCode(""); setError(null); }}>
 							{t("auth.2fa-regenerate-recovery-codes")}
 						</ActionButton>
-						<ActionButton size="sm" type="button" variant="danger" onClick={() => { setStep("disable"); setCode(""); setError(""); }}>
+						<ActionButton size="sm" type="button" variant="danger" onClick={() => { setStep("disable"); setCode(""); setError(null); }}>
 							{t("auth.2fa-disable")}
 						</ActionButton>
 					</div>
@@ -271,7 +259,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 					</div>
 					<button
 						type="button"
-						onClick={() => { setStep("idle"); setCode(""); setError(""); setQrDataUrl(""); setSecret(""); setEnrollmentToken(""); }}
+						onClick={() => { setStep("idle"); setCode(""); setError(null); setQrDataUrl(""); setSecret(""); setEnrollmentToken(""); }}
 						className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition"
 					>
 						{t("auth.2fa-cancel")}
@@ -307,7 +295,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 					</div>
 					<button
 						type="button"
-						onClick={() => { setStep("idle"); setCode(""); setCurrentPassword(""); setError(""); }}
+						onClick={() => { setStep("idle"); setCode(""); setCurrentPassword(""); setError(null); }}
 						className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition"
 					>
 						{t("auth.2fa-cancel")}
@@ -336,7 +324,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 							{loading ? t("auth.2fa-verifying") : t("auth.2fa-regenerate-recovery-codes")}
 						</ActionButton>
 					</div>
-					<button type="button" onClick={() => { setStep("idle"); setCode(""); setCurrentPassword(""); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition">
+					<button type="button" onClick={() => { setStep("idle"); setCode(""); setCurrentPassword(""); setError(null); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition">
 						{t("auth.2fa-cancel")}
 					</button>
 				</div>

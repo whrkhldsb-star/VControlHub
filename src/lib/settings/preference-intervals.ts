@@ -20,8 +20,6 @@ export const AUTO_PROBE_INTERVAL_OPTIONS: ReadonlyArray<{ value: number }> = [
 ];
 
 export const DEFAULT_AUTO_PROBE_INTERVAL_SEC = 60;
-export const MIN_AUTO_PROBE_INTERVAL_SEC = 10;
-export const MAX_AUTO_PROBE_INTERVAL_SEC = 300;
 
 export const AUTO_PROBE_ALLOWED_INTERVALS = AUTO_PROBE_INTERVAL_OPTIONS.map((opt) => opt.value);
 

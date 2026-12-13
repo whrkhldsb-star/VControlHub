@@ -1,5 +1,5 @@
 /**
- * TR-018: API 回归测试基线 - 2FA enable/disable route
+ * API 回归测试基线 - 2FA enable/disable route
  *
  * 覆盖相邻 route 测试基线（权限拒绝 + 参数校验 + 成功路径）。
  */
@@ -55,7 +55,7 @@ vi.mock("@/lib/auth/api-guard", () => ({
       // Mirror the real `withApiRoute` catch: route handlers now throw
       // `AppError` subclasses instead of returning `NextResponse.json({...})`,
       // so the mock has to wrap the throw in `apiCatch` to keep test
-      // assertions stable. TR-034 R2.
+      // assertions stable.
       const { apiCatch } = await import("@/lib/http/api-error");
       return apiCatch(e, 500, opts.errorMessage);
     }
@@ -298,7 +298,7 @@ describe("POST /api/auth/2fa/disable", () => {
     const res = await disableRoute.POST(jsonRequest({ code: "654321" }));
     expect(res.status).toBe(200);
     const body = await res.json();
-    // S5-P1-1: the answer says how many API tokens went with the second factor.
+    // The answer says how many API tokens went with the second factor.
     expect(body).toEqual({ success: true, revokedApiTokens: 0 });
     expect(prismaMock.apiToken.updateMany).toHaveBeenCalledWith({ where: { createdBy: "u1", revokedAt: null }, data: { revokedAt: expect.any(Date) } });
     expect(verifyTotpMock).toHaveBeenCalledWith({ token: "654321", secret: "EXISTING_SECRET" });

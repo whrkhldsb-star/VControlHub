@@ -179,7 +179,7 @@ describe("/api/api-tokens", () => {
       body,
     });
     const res = await route.POST(req);
-    // The HTML redirect branch is gone (A1-03): the token is only ever returned once, as JSON.
+    // The HTML redirect branch is gone: the token is only ever returned once, as JSON.
     expect(res.status).toBe(201);
     expect(res.headers.get("location")).toBeNull();
     expect(mocks.createApiToken).toHaveBeenCalledWith({

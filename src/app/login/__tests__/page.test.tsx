@@ -79,7 +79,7 @@ describe("LoginPage", () => {
 		const main = container.firstElementChild;
 		expect(main).toHaveClass("relative");
 		expect(main).toHaveClass("text-[var(--text-primary)]");
-		// R2: 冗余 light: 修饰符已删, light 主题可读性由 globals.css Q 层接管
+		// 冗余 light: 修饰符已删, light 主题可读性由 globals.css Q 层接管
 		// (Q5b border-slate-* → var(--border), Q6 text-cyan-100 → var(--text-primary) 等)
 		// 此处断言 dark 默认底色未变, light 主题不依赖源码 light: 修饰符
 

@@ -169,7 +169,7 @@ describe("POST /api/itsm/inbound/[connectionId]", () => {
         resolveSystemUserId: expect.any(Function),
       }),
     );
-    // Resolved by the service after verification (A8-08), not before.
+    // Resolved by the service after verification, not before.
     expect(mocks.userFindFirst).not.toHaveBeenCalled();
     const call = mocks.handleInboundWebhook.mock.calls[0]![0] as { resolveSystemUserId: (teamId: string | null) => Promise<string | null> };
     await expect(call.resolveSystemUserId(null)).resolves.toBe("u_admin");

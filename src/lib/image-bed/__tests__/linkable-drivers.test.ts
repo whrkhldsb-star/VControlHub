@@ -1,6 +1,4 @@
 /**
- * Shard 2b (storage / files / WebDAV / uploads / media / shares) regression tests.
- *
  * Image-bed images keep their linked storage copy on LOCAL/SFTP nodes only:
  * `/api/images/upload`, the chunked `/api/images/upload/[id]/complete` and
  * `/api/images/publish-from-storage` refuse every other driver, and
@@ -26,9 +24,6 @@ const mocks = vi.hoisted(() => ({
   uploadDir: "",
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: mocks.csrfFetch,
-}));
 vi.mock("@/lib/http/csrf-token", () => ({ getCsrfTokenFromCookie: vi.fn(() => "csrf-test-token") }));
 
 vi.mock("@/lib/http/api-client", async (original) => ({

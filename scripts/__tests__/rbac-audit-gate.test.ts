@@ -20,11 +20,12 @@ function writeFixtureRoute(root: string, body: string) {
 describe.skipIf(!existsSync(tsxCli))("rbac:audit gate", () => {
   let root: string;
   let routes: RouteCatalog["apiRoutes"];
-  const save = () => writeFileSync(path.join(root, "docs", "route-catalog.json"), JSON.stringify({ pages: [], apiRoutes: routes }));
+  const save = () => writeFileSync(path.join(root, "src", "generated", "route-catalog.json"), JSON.stringify({ pages: [], apiRoutes: routes }));
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), "vch-rbac-gate-"));
     mkdirSync(path.join(root, "src", "lib", "auth"), { recursive: true });
     mkdirSync(path.join(root, "src", "components"), { recursive: true });
+    mkdirSync(path.join(root, "src", "generated"));
     mkdirSync(path.join(root, "docs"));
     copyFileSync(path.join(repo, "src", "lib", "auth", "rbac.ts"), path.join(root, "src", "lib", "auth", "rbac.ts"));
     // Only the reviewed exemptions: their sources are absent here, so nothing else could pass.
@@ -56,6 +57,38 @@ describe.skipIf(!existsSync(tsxCli))("rbac:audit gate", () => {
     expect(result.status, result.stdout + result.stderr).toBe(1);
     expect(result.stderr).toContain("[api-no-declared-perm] API route DELETE /api/fixture has no declared permissions");
     expect(result.stderr).not.toContain("GET /api/fixture");
+  });
+
+  it("rejects cleared options and a local guard even when their permission literals appear in the file", () => {
+    writeFixtureRoute(root, [
+      'import { withApiRoute } from "@/lib/auth/api-guard";',
+      'import { requirePermission } from "@/lib/auth/session";',
+      'const secureOptions = { permission: "server:read" };',
+      'export const GET = req => withApiRoute(req, { ...secureOptions, permission: undefined }, () => null);',
+      'export function DELETE() { { function requirePermission() {} return requirePermission("server:read"); } }',
+      'export const POST = req => withApiRoute(req, { ...secureOptions, permission: "server:write" }, () => null);',
+    ].join("\n"));
+    const result = run();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain("[api-no-declared-perm] API route GET, DELETE /api/fixture");
+    expect(result.stderr).toContain('[api-decl-perm-unused] API route /api/fixture declares "server:read"');
+  });
+
+  it("checks new source methods before the catalog has been regenerated", () => {
+    writeFixtureRoute(root, [
+      'export function GET() { return requirePermission("server:read"); }',
+      'export function DELETE() { return logPermission("server:read"); }',
+    ].join("\n"));
+    const result = run();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("[api-no-declared-perm] API route DELETE /api/fixture");
+  });
+
+  it("fails when a re-export cannot be analyzed", () => {
+    writeFixtureRoute(root, 'export { handle as GET } from "./missing";');
+    const result = run();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('cannot resolve exported HTTP method GET from "./missing"');
   });
 
   it("passes when the route enforces its declared permission", () => {

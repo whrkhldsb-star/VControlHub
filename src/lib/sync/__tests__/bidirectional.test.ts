@@ -22,7 +22,7 @@ describe("bidirectional sync policy", () => {
     expect(effectiveDeleteOrphans("MIRROR", true)).toBe(true);
   });
 
-  // S3-P0-1: MIRROR used to force deletion on, whatever the operator chose.
+  // MIRROR used to force deletion on, whatever the operator chose.
   it("honors an unchecked deleteOrphans for a one-way mirror", () => {
     expect(effectiveDeleteOrphans("MIRROR", false)).toBe(false);
     expect(effectiveDeleteOrphans("mirror", false)).toBe(false);

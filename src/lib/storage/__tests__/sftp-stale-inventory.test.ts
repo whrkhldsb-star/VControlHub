@@ -45,6 +45,7 @@ const baseNode = {
     username: "root",
     connectionType: "PASSWORD" as const,
     managementMode: "DIRECT" as const,
+    sshKeyId: null,
     operatingSystem: "LINUX" as const,
     password: "secret",
     hostKeySha256: "STALE-PIN",
@@ -109,7 +110,7 @@ describe("detectAndPruneSftpStaleInventory", () => {
       }),
     );
 
-    // S3-P1-2: a file removed on the remote was never deleted in the hub. Its index row is removed, not
+    // A file removed on the remote was never deleted in the hub. Its index row is removed, not
     // sent to the recycle bin (where nothing could restore it and it kept the name from being used again).
     expect(prismaFileEntryMock.updateMany).not.toHaveBeenCalled();
     expect(prismaFileEntryMock.deleteMany).toHaveBeenCalledTimes(1);

@@ -1,12 +1,3 @@
-/**
- * Fable UX audit, Wave 4B: the command palette, snippets and templates, the audit log, identity templates and
- * members, the full-secrets export, sign-in lockouts, the permission editor, the users page and the shell.
- *
- * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
- * process (the database, the browser's fetch, the router) is stood in for. Route-level behaviour is pinned beside
- * each route as well (search, snippets, command templates, audit, system export, users, docker containers), and
- * the SSH gateway's in fable-w4b-ssh-gateway.test.ts.
- */
 import { createElement } from "react";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -116,19 +107,17 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 			expect(within(rowOf("root")).queryByRole("button", { name: "Unlock sign-in" })).not.toBeInTheDocument();
 
 			await user.selectOptions(screen.getByLabelText("Filter by status"), "DISABLED");
-			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("&status=DISABLED")));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("&status=DISABLED"), { signal: expect.any(AbortSignal) }));
 			await waitFor(() => expect(screen.getByLabelText("Filter by customer")).toHaveTextContent("Acme"));
 			await user.selectOptions(screen.getByLabelText("Filter by customer"), "admins");
-			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringMatching(/&status=DISABLED&customer=admins$/)));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringMatching(/&status=DISABLED&customer=admins$/), { signal: expect.any(AbortSignal) }));
 		} finally {
 			window.history.replaceState({}, "", "/");
 		}
 	});
 });
 
-/* ── S5-P2-9 ─────────────────────────────────────────────────────────────────────────────────────────── */
-
-import { permissionsChangedError, PERMISSIONS_CHANGED } from "@/app/api/users/permissions/route-patch";
+import { permissionsChangedError, PERMISSIONS_CHANGED } from "@/lib/user/permission-grants";
 import { isPermissionsChangedError, UserPermissionPanel } from "@/app/users/user-permission-panel";
 import { ApiError } from "@/lib/http/api-client-error";
 import { ConflictError } from "@/lib/errors";

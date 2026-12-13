@@ -216,7 +216,3 @@ export const updatePlaybookSchema = z
 
 export type CreatePlaybookInput = z.infer<typeof createPlaybookSchema>;
 export type UpdatePlaybookInput = z.infer<typeof updatePlaybookSchema>;
-
-export const idQuerySchema = z.object({
-  id: z.string().trim().min(1),
-});

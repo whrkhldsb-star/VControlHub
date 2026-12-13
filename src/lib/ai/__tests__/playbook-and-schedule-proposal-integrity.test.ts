@@ -150,8 +150,6 @@ beforeEach(() => {
   mocks.assertPlaybookCommandStepsInScope.mockResolvedValue(undefined);
 });
 
-/* ── P1-1 ───────────────────────────────────────────────────────────── */
-
 describe("P1-1 a playbook edited after its proposal never runs", () => {
   const steps: PlaybookStep[] = [
     playbookStep("uptime", ["srv-1"]),
@@ -237,8 +235,6 @@ describe("P1-1 a playbook edited after its proposal never runs", () => {
   });
 });
 
-/* ── P1-3 ───────────────────────────────────────────────────────────── */
-
 describe("P1-3 playbooks and schedule resumes honour every target's PLAN_ONLY ceiling", () => {
   const steps = [playbookStep("uptime", ["srv-frozen"])];
   const playbook = { id: "pb-1", name: "deploy", enabled: true, steps, chainRetry: 0, teamId: "team-1", createdById: "u1" };
@@ -309,8 +305,6 @@ describe("P1-3 playbooks and schedule resumes honour every target's PLAN_ONLY ce
   });
 });
 
-/* ── P1-4 ───────────────────────────────────────────────────────────── */
-
 describe("P1-4 playbook risk is classified on the rendered commands, per target operating system", () => {
   async function propose(steps: PlaybookStep[], operatingSystem = "LINUX") {
     mocks.prisma.playbook.findFirst.mockResolvedValue({ id: "pb-1", name: "deploy", enabled: true, steps, chainRetry: 0, teamId: "team-1" });
@@ -347,8 +341,6 @@ describe("P1-4 playbook risk is classified on the rendered commands, per target 
     expect(JSON.parse(String(linux.params)).riskInputsSha256).not.toBe(JSON.parse(String(windows.params)).riskInputsSha256);
   });
 });
-
-/* ── P2-12 ──────────────────────────────────────────────────────────── */
 
 describe("P2-12 a schedule-resume card freezes what was reviewed", () => {
   const task = {

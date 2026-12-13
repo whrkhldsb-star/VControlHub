@@ -27,20 +27,6 @@ export async function listSshKeys(session?: TeamSession | null) {
   });
 }
 
-/** Resolve a key for binding to a server — must be in team scope (or legacy null). */
-export async function getSshKeyForSession(id: string, session?: TeamSession | null) {
-  if (!session) {
-    return prisma.sshKey.findUnique({
-      where: { id },
-      select: { id: true, name: true, fingerprint: true, description: true, teamId: true },
-    });
-  }
-  return prisma.sshKey.findFirst({
-    where: { id, ...teamWhere(session) },
-    select: { id: true, name: true, fingerprint: true, description: true, teamId: true },
-  });
-}
-
 /** Headerless DER has no filename-defined type. Try the three standard
  * private-key containers supported by OpenSSL; never decode binary as UTF-8.
  */

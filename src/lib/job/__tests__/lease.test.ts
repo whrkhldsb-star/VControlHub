@@ -65,7 +65,7 @@ describe("TR-002 R2: job lease 公式统一", () => {
 	});
 
 	it("LEASES 不退化: preset ≥ 旧 worker 硬编码值 × 1.05 (允许 5% 误差, 实际相等)", () => {
-		// 兜底检查: R2 不能让 lease 意外变短
+		// 兜底检查: 不能让 lease 意外变短
 		const oldHardcoded: Record<string, number> = {
 			backup: 30_000,
 			"alert-evaluation": 60_000,

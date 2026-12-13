@@ -108,7 +108,7 @@ describe("useDockerPage", () => {
 		});
 
 		it.each(["stop", "restart", "up"] as const)("stages a project %s for confirmation instead of running it on one click", async (action) => {
-			// S5-P1-4: these interrupt every container of the project.
+			// These interrupt every container of the project.
 			const { result } = await setup();
 			await act(async () => {});
 			mocks.post.mockClear();
@@ -160,7 +160,7 @@ describe("useDockerPage", () => {
 		});
 
 		it("tracks busy state per container", async () => {
-			// S5-P1-4: one string for all containers re-enabled a container's buttons while its own request still ran.
+			// One string for all containers re-enabled a container's buttons while its own request still ran.
 			const second = { ...(container as object), Id: "c2", Names: ["/api"] } as never;
 			const { result } = await setup();
 			await act(async () => {});

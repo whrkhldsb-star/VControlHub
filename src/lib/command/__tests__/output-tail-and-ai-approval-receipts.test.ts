@@ -9,7 +9,7 @@ const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("R10 Part A & Part B regression tests", () => {
-	// ── A-P2-4: Output-tail masking edge cases ─────────────────────────────
+	// Output-tail masking edge cases
 	describe("A-P2-4 — output-tail masking at window edges", () => {
 		it("redacts trailing private-key base64 even when END falls inside SQL lookahead (insideKey=false)", () => {
 			const key1Body = "MIIEowIBAAKCAQEAt0pS3cr3tKeyOneBodyLine1234567890ABCDEF";
@@ -48,7 +48,7 @@ describe("R10 Part A & Part B regression tests", () => {
 		});
 	});
 
-	// ── A-P1-1: reviewCommandRequest with existing AI endpoint receipts ────
+	// reviewCommandRequest with existing AI endpoint receipts
 	describe("A-P1-1 — approving AI PENDING_APPROVAL requests that already recorded endpoint receipts", () => {
 		it("checks existing approval-% receipts instead of double-inserting and refuses repointed servers", () => {
 			const src = readText("src/lib/command/request-approval.ts");
@@ -59,7 +59,6 @@ describe("R10 Part A & Part B regression tests", () => {
 	});
 });
 
-// Behavioral mock test for A-P1-1 (reviewCommandRequest) & B-P2-1 (updateItsmConnection) & A-P2-3 (automation-service)
 describe("R10 behavioral integration checks", () => {
 	it("A-P1-1: reviewCommandRequest succeeds when AI PENDING_APPROVAL receipts match and refuses when server was repointed", async () => {
 		vi.resetModules();

@@ -207,7 +207,7 @@ describe("TR-002 direct gateway TLS hardening", () => {
   });
 });
 
-// TR-002 R3: protocol derivation from publicUrl
+// Protocol derivation from publicUrl
 describe("TR-002 R3 getResolvedDirectGatewayProtocol", () => {
   it("returns https when the public url uses https scheme", () => {
     expect(

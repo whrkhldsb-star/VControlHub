@@ -34,7 +34,7 @@ type ContentSearchSession = {
 };
 
 import { execRemoteCommand } from "@/lib/ssh/client";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { resolveLocalAbsolutePath } from "@/lib/storage/service-entries";
 import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
@@ -306,7 +306,7 @@ async function searchSftpNode(
 			username: true,
 			teamId: true,
 			hostKeySha256: true,
-			server: { select: STORAGE_SSH_SERVER_SELECT },
+			server: { select: SSH_CONNECTION_SERVER_SELECT },
 		},
 	});
 

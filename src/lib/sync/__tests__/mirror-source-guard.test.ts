@@ -229,7 +229,7 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
     expect(done.ok, done.errorMessage).toBe(true); expect(readdirSync(target)).toEqual(["kept"]);
   });
 
-  // S3-P0-1: an unchecked "delete files missing from the source" must leave the target's own files alone.
+  // An unchecked "delete files missing from the source" must leave the target's own files alone.
   it("copies a MIRROR without deleting what the target already holds when deleteOrphans is off", async () => {
     mkdirSync(source);
     writeFileSync(join(source, "fresh.txt"), "new data");

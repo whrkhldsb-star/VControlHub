@@ -267,7 +267,7 @@ describe("/api/docker/compose", () => {
 			const res = await route.POST(post({ project: "app", action: "up" }));
 
 			expect(res.status).toBe(422);
-			// The failure itself is audited (A6-07); no success row is written.
+			// The failure itself is audited; no success row is written.
 			expect(mocks.auditUserAction).toHaveBeenCalledWith("u_1", "docker.compose.up.failed", expect.objectContaining({ project: "app" }), undefined, null);
 			expect(mocks.auditUserAction).not.toHaveBeenCalledWith("u_1", "docker.compose.up", expect.anything(), undefined, expect.anything());
 		});

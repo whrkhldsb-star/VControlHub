@@ -1,13 +1,3 @@
-/**
- * Round 2 Half-Swap (Gemini reviewing Half B: Shards 4, 5, 6) regression tests.
- *
- * 1. ITSM custom headers schema rejects hop-by-hop/reserved headers (`Host`, `Cookie`,
- *    `Content-Length`), CRLF injection, and >20 headers.
- * 2. ITSM outbound delivery deduplicates `authorization`, `x-vcontrolhub-signature`, and
- *    `content-type` case-insensitively and strips reserved headers even for legacy stored configs.
- * 3. Telegram outbound deliveries (both ITSM adapter and alert notification channel) enforce
- *    `redirect: "error"` and bound response reads.
- */
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,9 +8,11 @@ describe("Round 2 Half-B: ITSM & Telegram outbound hardening", () => {
 
   it("forwards non-secret SSH gateway probe env across runuser in smoke-test.sh and falls back to .env.local ports in deploy.sh", () => {
     const smoke = readFileSync("deploy/smoke-test.sh", "utf8");
-    expect(smoke).toContain('SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}"');
-    expect(smoke).toContain('runuser -u "${APP_USER:-vcontrolhub}" -- env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"');
-    expect(smoke).toContain('env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"');
+    // The shared probe passes SSH_WS_HOST, SSH_WS_PORT and SSH_WS_ALLOWED_ORIGINS explicitly, also across runuser.
+    expect(smoke).toContain('check "SSH gateway WebSocket routing and authentication" run_ssh_gateway_probe "${SMOKE_APP_DIR}" "${APP_USER:-vcontrolhub}" "${probe_env[@]}"');
+    const common = readFileSync("deploy/lib/common.sh", "utf8");
+    expect(common).toContain('SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}"');
+    expect(common).toContain('runuser -u "${user}" -- "${probe[@]}"');
     expect(smoke).not.toMatch(/runuser -u[^\n]*-- node "\$\{SMOKE_APP_DIR\}\/scripts\/check-ssh-gateway\.mjs"/);
 
     const deploy = readFileSync("deploy.sh", "utf8");

@@ -12,7 +12,7 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		expect(parseDatabaseSchema("postgresql://u:p@localhost:5432/db?schema=hub_private")).toBe("hub_private");
 		expect(parseDatabaseSchema("postgresql://u:p@localhost:5432/db")).toBe("public");
 		for (const file of [
-			"src/lib/db.ts",
+			"src/lib/db/index.ts",
 			"scripts/reset-password.ts",
 			"scripts/reset-2fa.ts",
 			"prisma/migrate-encrypt-ssh-keys.ts",

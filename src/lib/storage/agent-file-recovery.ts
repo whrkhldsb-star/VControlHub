@@ -94,6 +94,7 @@ function fenceScope(serverId: string, { share, orphaned }: Scope) {
     AND (sh.id = f."shareId" OR (f."shareId" IS NULL AND sh."tokenHash" = f."tokenHash")))`;
 }
 
+// compat(remove by 2027-03-31): fences hub processes from before the typed fence table kept in settings rows.
 function legacyFenceScope(serverId: string, { share, orphaned }: Scope) {
   const server = Prisma.sql`starts_with(key, ${fileWriteFence(serverId)})`;
   if (share) return Prisma.sql`${server} AND (value = ${share.tokenHash} OR starts_with(value, ${legacyOwner(share.id, "")}))`;

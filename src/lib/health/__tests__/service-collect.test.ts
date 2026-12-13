@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Tests for the TR-050 health collection integration: the lightweight TCP
+ * Tests for the health collection integration: the lightweight TCP
  * probe must run BEFORE the heavy SSH pull, and its result must drive
  * whether we mark a server offline (network unreachable) vs warning (host up
  * but SSH unreachable) vs healthy / critical (full metrics).

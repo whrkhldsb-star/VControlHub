@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { csvCell, csvRow } from "../csv";
+import { csvCell } from "../csv";
 
 describe("csvCell", () => {
 	it("passes plain values through untouched", () => {
@@ -32,11 +32,5 @@ describe("csvCell", () => {
 
 	it("does not touch a formula character that is not leading", () => {
 		expect(csvCell("nginx-1.2=ok")).toBe("nginx-1.2=ok");
-	});
-});
-
-describe("csvRow", () => {
-	it("joins encoded cells with commas", () => {
-		expect(csvRow(["ok", "a,b", "=1"])).toBe('ok,"a,b",\'=1');
 	});
 });

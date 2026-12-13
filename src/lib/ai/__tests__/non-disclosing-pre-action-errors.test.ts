@@ -1,5 +1,4 @@
 /**
- * Round 7 Opus (`effort: max`) Convergence Gate regression tests:
  * - Fixed-text pre-action errors from `createHostedAction` (e.g. `noServerSpecified`,
  *   `invalidActionParameters`, `multiTargetExclusive`, `windowsToolUnsupported`,
  *   `playbookNotFoundOrOutsideTeamScope`) throw `HostedNonDisclosingError` so
@@ -274,8 +273,8 @@ describe("Round 7 Opus max convergence fixes", () => {
       messages: [...recordedMessages].reverse(),
     }));
 
-    // Round 1: restart_service with unmatched serverQuery -> real createHostedAction throws noServerSpecified.
-    // Round 2: restart_service with valid serverId -> creates PENDING_APPROVAL card.
+    // The first restart_service call has an unmatched serverQuery and throws noServerSpecified.
+    // The second uses a valid serverId and creates a PENDING_APPROVAL card.
     const srv = {
       id: "srv-1",
       name: "prod-1",

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * TR-049 lazy storage health probe — unit tests.
+ * Lazy storage health probe — unit tests.
  *
  * The scheduler is fire-and-forget: the public surface is the side
  * effect of "schedule returned, work started". These tests assert:

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { validateOffsiteConfigForUse } from "../offsite/schema";
-import { OFFSITE_PROVIDER_VALUES, OffsiteConfigSchema, parseConfigFromMap } from "@/lib/settings/offsite-schema";
+import { OffsiteConfigSchema, parseConfigFromMap } from "@/lib/settings/offsite-schema";
+import { offsiteProviderSchema } from "@/lib/settings/schema";
 
 const VALID_INPUT = {
 	enabled: true,
@@ -103,7 +104,7 @@ describe("parseConfigFromMap", () => {
 	});
 
 	it("returns valid output for any of the supported providers", () => {
-		for (const provider of OFFSITE_PROVIDER_VALUES) {
+		for (const provider of offsiteProviderSchema.options) {
 			const config = parseConfigFromMap({
 				"offsite.enabled": "true",
 				"offsite.provider": provider,

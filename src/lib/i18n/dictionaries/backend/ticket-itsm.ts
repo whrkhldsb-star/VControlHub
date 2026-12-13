@@ -8,7 +8,6 @@ export const zh: Record<string, string> = {
 	"backend.ticket.ticketStatusIsInvalid": "工单状态无效",
 	"backend.ticket.ticketStatusTransitionInvalid": "工单状态不能从 {from} 变更为 {to}",
 	"backend.ticket.ticketNotFound": "工单不存在",
-	"backend.ticket.ticketStatusChangedConcurrentlyPleaseRetry": "工单状态已被他人修改，请重试",
 	"backend.ticket.ticketUpdateContentCannotBeEmpty": "工单更新内容不能为空",
 	"backend.ticket.replyContentCannotBeEmpty": "回复内容不能为空",
 	"backend.ticket.serverNotFound": "服务器不存在",
@@ -24,7 +23,6 @@ export const zh: Record<string, string> = {
 	"backend.itsm.telegramBottokenIsRequired": "Telegram botToken 不能为空",
 	"backend.itsm.telegramChatidIsRequired": "Telegram chatId 不能为空",
 	"backend.itsm.webhookurlIsRequired": "webhookUrl 不能为空",
-	"backend.itsm.inboundSecretIsRequired": "仅入站的连接需要设置 webhookSecret，否则任何人都能向它投递",
 	"backend.itsm.webhookCredentialsRequiredOnUrlChange": "修改 Webhook URL 时请重新填写访问凭证，防止已有密钥被转发到新地址",
 
 	"backend.notification.notificationNotFoundOrForbidden": "通知不存在或无权访问",
@@ -60,7 +58,6 @@ export const en: Record<string, string> = {
 	"backend.ticket.ticketStatusIsInvalid": "Ticket status is invalid",
 	"backend.ticket.ticketStatusTransitionInvalid": "Ticket status cannot change from {from} to {to}",
 	"backend.ticket.ticketNotFound": "Ticket not found",
-	"backend.ticket.ticketStatusChangedConcurrentlyPleaseRetry": "Ticket status changed concurrently; please retry",
 	"backend.ticket.ticketUpdateContentCannotBeEmpty": "Ticket update content cannot be empty",
 	"backend.ticket.replyContentCannotBeEmpty": "Reply content cannot be empty",
 	"backend.ticket.serverNotFound": "Server not found",
@@ -76,7 +73,6 @@ export const en: Record<string, string> = {
 	"backend.itsm.telegramBottokenIsRequired": "Telegram botToken is required",
 	"backend.itsm.telegramChatidIsRequired": "Telegram chatId is required",
 	"backend.itsm.webhookurlIsRequired": "webhookUrl is required",
-	"backend.itsm.inboundSecretIsRequired": "An inbound-only connection needs a webhookSecret; without one anybody can post to it",
 	"backend.itsm.webhookCredentialsRequiredOnUrlChange": "Re-enter credentials when changing the webhook URL so stored tokens are not forwarded to a new host",
 
 	"backend.notification.notificationNotFoundOrForbidden": "Notification not found or forbidden",

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { APPROVAL_OVERRIDE_CONFLICT, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -24,8 +25,15 @@ type LoadState =
 
 export function useApprovalOverrides() {
   const { t } = useI18n();
-  const [reloadToken, setReloadToken] = useState(0);
-  const [load, setLoad] = useState<LoadState>({ status: "loading" });
+  const list = useApiResource<ApprovalOverridesList>({
+    key: "approval-overrides",
+    fetcher: (signal) => api.get<ApprovalOverridesList>("/api/settings/approval-overrides", { signal }),
+    errorFallback: t("settingsPage.approvalOverrides.loadFailed"),
+  });
+  // Read again, the list shows as loading until it is back: what it said before may be what changed.
+  const load: LoadState = list.error !== null
+    ? { status: "error", message: list.error }
+    : !list.loading && list.data ? { status: "ready", data: list.data } : { status: "loading" };
   const [draft, setDraft] = useState<Draft | null>(null);
   // What the form started from: a Cancel with changes asks before throwing them away.
   const [initialDraft, setInitialDraft] = useState<Draft | null>(null);
@@ -38,23 +46,7 @@ export function useApprovalOverrides() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api.get<ApprovalOverridesList>("/api/settings/approval-overrides", { signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) setLoad({ status: "ready", data });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setLoad({ status: "error", message: getErrorMessage(error, t("settingsPage.approvalOverrides.loadFailed")) });
-      });
-    return () => controller.abort();
-  }, [reloadToken, t]);
-
-  const reload = () => {
-    setLoad({ status: "loading" });
-    setReloadToken((token) => token + 1);
-  };
+  const reload = () => void list.reload();
 
   const data = load.status === "ready" ? load.data : null;
   const platform = data?.platform ?? null;

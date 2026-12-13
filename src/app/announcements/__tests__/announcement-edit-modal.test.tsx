@@ -1,5 +1,5 @@
 /**
- * TR-054 R10G.x (drive-by): AnnouncementEditModal 标题 i18n.
+ * AnnouncementEditModal 标题 i18n.
  *
  *  - 改前: `<h3>编辑公告</h3>` 硬编码中文
  *  - 改后: `{t("announcementsPage.edit.title")}` 走字典

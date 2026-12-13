@@ -7,7 +7,6 @@ import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Trash2 } from "@/components/icons";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 /**
@@ -18,26 +17,16 @@ export function DeleteBackupRecordButton({ backupId, filePath }: { backupId: str
 	const router = useRouter();
 	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 
 	const remove = async () => {
-		setBusy(true);
-		setError(null);
-		try {
-			await api.delete(`/api/backups?id=${encodeURIComponent(backupId)}`);
-			setOpen(false);
-			router.refresh();
-		} catch (cause) {
-			setError(getErrorMessage(cause, t("backupsPage.records.deleteFailed")));
-		} finally {
-			setBusy(false);
-		}
+		await api.delete(`/api/backups?id=${encodeURIComponent(backupId)}`);
+		setOpen(false);
+		router.refresh();
 	};
 
 	return (
 		<>
-			<ActionButton size="sm" variant="ghost" icon={<Trash2 aria-hidden />} onClick={() => { setError(null); setOpen(true); }} className="w-fit hover:text-[var(--danger)]">
+			<ActionButton size="sm" variant="ghost" icon={<Trash2 aria-hidden />} onClick={() => setOpen(true)} className="w-fit hover:text-[var(--danger)]">
 				{t("backupsPage.records.delete")}
 			</ActionButton>
 			<ConfirmDialog
@@ -47,10 +36,9 @@ export function DeleteBackupRecordButton({ backupId, filePath }: { backupId: str
 				cancelLabel={t("common.cancel")}
 				confirmLabel={t("backupsPage.records.deleteConfirm")}
 				confirmVariant="danger"
-				busy={busy}
-				error={error}
-				onCancel={() => { if (!busy) setOpen(false); }}
-				onConfirm={() => void remove()}
+				errorFallback={t("backupsPage.records.deleteFailed")}
+				onCancel={() => setOpen(false)}
+				onConfirm={remove}
 			/>
 		</>
 	);

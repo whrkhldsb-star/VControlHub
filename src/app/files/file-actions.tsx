@@ -26,7 +26,8 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { ApiError } from "@/lib/http/api-client-error";
-import { ShareDialog, TagsDialog } from "./file-sharing-dialogs";
+import { ShareDialog } from "./file-sharing-dialogs";
+import { FilePreferencesDialog } from "./file-preferences-dialog";
 import { containingFolderPath } from "./file-entry-utils";
 import { FolderBrowser } from "./folder-destination-picker";
 import { submitFileOperation } from "./file-operation-controls";
@@ -155,7 +156,9 @@ export function FileActionsProvider({ children, onChanged, onCleared }: {
 			) : null}
 			{pending?.kind === "delete" ? <DeleteDialog targets={pending.targets} onClose={close} onDone={changed} onQueued={cleared} /> : null}
 			{pending?.kind === "share" ? <ShareDialog targets={pending.targets} onClose={close} /> : null}
-			{pending?.kind === "tags" ? <TagsDialog target={pending.target} onClose={close} onDone={changed} /> : null}
+			{pending?.kind === "tags" ? (
+				<FilePreferencesDialog fileEntryId={pending.target.id} name={pending.target.name} favorite={Boolean(pending.target.favorite)} onClose={close} onSaved={changed} />
+			) : null}
 		</FileActionsContext.Provider>
 	);
 }

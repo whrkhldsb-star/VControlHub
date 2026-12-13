@@ -22,8 +22,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-/* ── S1-P2-3 ────────────────────────────────────────────────────────── */
-
 describe("S1-P2-3 an automation and a deployment are as risky as what they run", () => {
   it("no longer marks every call critical", () => {
     expect(getToolByName("create_automation_task")!.riskLevel).toBe("medium");

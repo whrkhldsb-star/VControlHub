@@ -19,6 +19,7 @@
 export type PublicNodeStatus = "online" | "offline" | "unknown" | "stale" | "maintenance";
 
 export const AGENT_HEARTBEAT_FRESH_MS = 90_000;
+// compat(remove by 2027-03-31): samples and verdicts recorded before their interval was stored.
 /** Interval assumed for rows that do not say (the former fixed cadence). */
 export const LEGACY_SAMPLE_INTERVAL_SECONDS = 300;
 /** A verdict or sample stays current for this many report intervals. */

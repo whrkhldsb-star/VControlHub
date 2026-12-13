@@ -19,7 +19,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
@@ -137,7 +137,7 @@ export async function assertSyncEndpointsWithinReach(
 	const nodes = await prisma.storageNode.findMany({
 		where: { driver: { in: sshBoundDrivers }, serverId: { in: Array.from(new Set(endpoints.map((endpoint) => endpoint.serverId))) }, ...storageNodeTeamWhere(session) },
 		select: { id: true, driver: true, serverId: true, basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
-			server: { select: STORAGE_SSH_SERVER_SELECT } },
+			server: { select: SSH_CONNECTION_SERVER_SELECT } },
 	});
 	const paths: Awaited<ReturnType<typeof resolveStorageRemotePath>>[] = [];
 	for (const endpoint of endpoints) {

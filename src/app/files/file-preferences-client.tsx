@@ -1,16 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Star, Tag } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/page-shell";
 import { ActionButton } from "@/components/action-button";
-import { CheckboxField, FormField, IconButton, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
+import { IconButton, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { buildSearchHref, parseTagInput } from "./file-entry-utils";
+import { buildSearchHref } from "./file-entry-utils";
+import { FilePreferencesDialog } from "./file-preferences-dialog";
 
 type Preference = {
   fileEntryId: string;
@@ -26,6 +28,7 @@ type Preference = {
   };
 };
 type Page = { items: Preference[]; nextCursor: string | null };
+const EMPTY_PAGE: Page = { items: [], nextCursor: null };
 
 /** Opens reported per entry within this window are the same visit. */
 const OPEN_REPORT_WINDOW_MS = 5 * 60_000;
@@ -52,115 +55,22 @@ export function recordFileOpen(fileEntryId: string) {
 export function FilePreferenceButton({ fileEntryId, favorite: knownFavorite = false }: { fileEntryId: string; favorite?: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  // The dialog's draft; the star shows the saved state, so a change that was
-  // cancelled does not stay on it.
-  const [favorite, setFavorite] = useState(knownFavorite);
+  // The star shows the saved state, so a change that was cancelled does not stay on it.
   const [savedFavorite, setSavedFavorite] = useState<boolean | null>(null);
   const starred = savedFavorite ?? knownFavorite;
-  const formId = useId();
-  const [tags, setTags] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    void api.get<Page>("/api/files/preferences", {
-      params: { mode: "entry", fileEntryId },
-      signal: controller.signal,
-    })
-      .then((page) => {
-        setFavorite(page.items[0]?.favorite ?? false);
-        setSavedFavorite(page.items[0]?.favorite ?? false);
-        setTags(page.items[0]?.tags.join(", ") ?? "");
-        setLoaded(true);
-        setError("");
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) setError(error.message);
-      });
-    return () => controller.abort();
-  }, [open, fileEntryId, reload]);
   return (
     <>
       <IconButton
         label={t("filePreferences.edit")}
         tone={starred ? "accent" : "neutral"}
         className="h-8 w-8"
-        onClick={() => {
-          setLoaded(false);
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
       >
         <Star size={15} fill={starred ? "currentColor" : "none"} aria-hidden />
       </IconButton>
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        busy={busy}
-        title={t("filePreferences.edit")}
-        footer={<>
-          <ActionButton variant="secondary" disabled={busy} onClick={() => setOpen(false)}>
-            {t("common.cancel")}
-          </ActionButton>
-          <ActionButton type="submit" form={formId} loading={busy} disabled={!loaded}>
-            {t(busy ? "common.executing" : "common.save")}
-          </ActionButton>
-        </>}
-      >
-        {error ? (
-          <Notice tone="danger" className="mb-4" action={{ label: t("storageUpload.retry"), onClick: () => setReload((value) => value + 1) }}>
-            {error}
-          </Notice>
-        ) : null}
-        <form
-          id={formId}
-          className="grid gap-4"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (busy || !loaded) return;
-            setBusy(true);
-            setError("");
-            try {
-              await api.patch("/api/files/preferences", {
-                fileEntryId,
-                favorite,
-                tags: parseTagInput(tags),
-              });
-              setSavedFavorite(favorite);
-              setOpen(false);
-              window.dispatchEvent(new Event("file-preferences-changed"));
-            } catch (error) {
-              setError(
-                error instanceof Error
-                  ? error.message
-                  : t("filePreferences.failed"),
-              );
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <CheckboxField
-            label={t("filePreferences.favorite")}
-            checked={favorite}
-            disabled={busy || !loaded}
-            onChange={(event) => setFavorite(event.currentTarget.checked)}
-          />
-          <FormField label={t("filePreferences.tags")} htmlFor={`${formId}-tags`}>
-            <input
-              id={`${formId}-tags`}
-              className={UI_INPUT}
-              value={tags}
-              disabled={busy || !loaded}
-              maxLength={406}
-              placeholder={t("filePreferences.tagsPlaceholder")}
-              onChange={(event) => setTags(event.currentTarget.value)}
-            />
-          </FormField>
-        </form>
-      </Dialog>
+      {open ? (
+        <FilePreferencesDialog fileEntryId={fileEntryId} favorite={starred} onClose={() => setOpen(false)} onFavoriteKnown={setSavedFavorite} />
+      ) : null}
     </>
   );
 }
@@ -183,47 +93,32 @@ export function FileCollectionsDialog({ open, initialMode = "favorites", onClose
   const [mode, setMode] = useState<FileCollectionMode>(initialMode);
   const [tag, setTag] = useState("");
   const [filter, setFilter] = useState("");
-  const [page, setPage] = useState<Page>({ items: [], nextCursor: null });
   const [cursor, setCursor] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
+  const collection = useApiResource<Page>({
+    key: open ? JSON.stringify([mode, filter, cursor ?? ""]) : null,
+    fetcher: (signal) => api.get<Page>("/api/files/preferences", {
+      params: {
+        mode,
+        ...(filter ? { tag: filter } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+      signal,
+    }),
+    keepPreviousData: true,
+  });
+  const page = collection.data ?? EMPTY_PAGE;
+  const busy = collection.loading;
+  const error = collection.error;
+  const { reload } = collection;
   const refresh = useCallback(() => {
     setCursor(undefined);
-    setReload((value) => value + 1);
-  }, []);
+    void reload();
+  }, [reload]);
   useEffect(() => {
     window.addEventListener("file-preferences-changed", refresh);
     return () =>
       window.removeEventListener("file-preferences-changed", refresh);
   }, [refresh]);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setBusy(true);
-      setError("");
-      void api.get<Page>("/api/files/preferences", {
-        params: {
-          mode,
-          ...(filter ? { tag: filter } : {}),
-          ...(cursor ? { cursor } : {}),
-        },
-        signal: controller.signal,
-      })
-        .then(setPage)
-        .catch((error: Error) => {
-          if (!controller.signal.aborted) setError(error.message);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setBusy(false);
-        });
-    }, 0);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [open, mode, filter, cursor, reload]);
   return (
     <>
       <Dialog
@@ -249,9 +144,9 @@ export function FileCollectionsDialog({ open, initialMode = "favorites", onClose
           className="mb-4"
           value={mode}
           onChange={(value) => {
+            collection.setData(null);
             setMode(value as typeof mode);
             setCursor(undefined);
-            setPage({ items: [], nextCursor: null });
           }}
           items={(["favorites", "recent", "tags"] as const).map((value) => ({ id: value, label: t(`filePreferences.${value}`) }))}
         />

@@ -69,6 +69,7 @@ export async function reviewCommandRequest(
   // self-review in single-operator deployments.
   const policies = await getApprovalPolicySettings({ fresh: true });
   const initiator = manualRunInitiator(request.idempotencyKey);
+  // compat(remove by 2027-03-31): scheduled-task runs requested before the manual-run initiator was recorded in the idempotency key.
   const legacyManual = request.scheduledTaskRuns?.length && !initiator;
   const isSelfReview = request.requesterId === payload.approverId || initiator === payload.approverId || Boolean(legacyManual);
   if (isSelfReview && !maySelfReviewCommands(session, policies.commandSelfReview)) {

@@ -1,6 +1,5 @@
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { assertNotRecycled } from "./archive-access";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { config } from "@/lib/config/env";
 import { readPersistedRuntimeSettingNumber } from "@/lib/settings/runtime";
 
@@ -38,10 +37,9 @@ import {
   writeStorageFileBuffer,
   type StorageFileNode,
 } from "@/lib/storage/file-content";
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { defaultDataRoot } from "@/lib/runtime/platform-paths";
 import { t } from "@/lib/i18n/service-translations";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 export const DEFAULT_FILE_VERSION_DIR =
   config.fileVersion.dir ||
@@ -128,24 +126,7 @@ const versionNodeSelect = {
   teamId: true,
   hostKeySha256: true,
   serverId: true,
-  server: {
-    select: {
-      id: true,
-      teamId: true,
-      // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-      origin: true,
-      agentTokenHash: true,
-      host: true,
-      port: true,
-      username: true,
-      connectionType: true,
-      managementMode: true,
-      operatingSystem: true,
-      password: true,
-      hostKeySha256: true,
-      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-    },
-  },
+  server: { select: SSH_CONNECTION_SERVER_SELECT },
 } as const;
 
 async function resolveAccessibleFileEntry(input: {
@@ -253,55 +234,6 @@ export async function purgeFileEntryVersionDirectories(storageNodeId: string, fi
 export async function purgeStorageNodeVersionBlobs(storageNodeId: string): Promise<void> {
   if (!/^[A-Za-z0-9_-]+$/.test(storageNodeId)) return;
   await rm(blobAbsolutePath(storageNodeId), { recursive: true, force: true });
-}
-
-/**
- * Remove version blobs for EVERY entry under a directory in ONE query plus
- * bounded-concurrency unlinks, instead of one `purgeAllFileVersionBlobs`
- * round trip per descendant — a large subtree otherwise costs 1 + D queries
- * and a fully sequential unlink chain inside one server action. Covers
- * `prefix/…` descendants only; the directory's own versions (if any) are the
- * caller's business. Best-effort per blob; returns how many were removed.
- */
-export async function purgeDirectoryFileVersionBlobs(input: {
-  storageNodeId: string;
-  /** Directory relativePath (no trailing slash). */
-  prefix: string;
-  concurrency?: number;
-  caseInsensitive?: boolean;
-}): Promise<number> {
-  const caseInsensitive = input.caseInsensitive ?? isCaseInsensitiveStorageNode(
-    await prisma.storageNode.findUnique({
-      where: { id: input.storageNodeId },
-      select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } },
-    }),
-  );
-  const rows = await prisma.fileVersion.findMany({
-    where: {
-      fileEntry: {
-        storageNodeId: input.storageNodeId,
-        relativePath: { startsWith: escapeLikeLiteral(`${input.prefix}/`), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) },
-      },
-    },
-    select: { blobRelativePath: true },
-  });
-  let removed = 0;
-  const queue = [...rows];
-  const workerCount = Math.max(1, Math.min(input.concurrency ?? 8, queue.length));
-  const workers = Array.from({ length: workerCount }, async () => {
-    for (;;) {
-      const row = queue.shift();
-      if (!row) return;
-      try {
-        await rm(blobAbsolutePath(row.blobRelativePath), { force: true });
-        removed += 1;
-      } catch (err) {
-        logError("file-version:blob-purge-on-delete-failed", err);
-      }
-    }
-  });
-  await Promise.all(workers);
-  return removed;
 }
 
 /**

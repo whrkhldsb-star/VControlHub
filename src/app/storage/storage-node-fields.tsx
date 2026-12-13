@@ -52,6 +52,7 @@ export function StorageNodeFields({
   // An SFTP node has no SSH key or password of its own: it signs in with the bound server's. "Remote
   // host only" was offered as an alternative and produced nodes that could never connect.
   const bindableServers = servers.filter((server) => !server.storageNodeId || server.id === values.serverId);
+  // compat(remove by 2027-06-30): warn on unbound SFTP nodes predating server binding
   const legacyUnbound = sshBound && !values.serverId && Boolean(values.host);
 
   return (

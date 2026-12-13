@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import type { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -34,114 +35,87 @@ type Hit = {
   content: string;
 };
 
+type DocumentPage = { documents: DocumentRow[]; hasMore: boolean };
+
+const NO_BASES: KnowledgeBase[] = [];
+const NO_DOCUMENTS: DocumentRow[] = [];
+
+async function readDocuments(baseId: string, offset: number, signal?: AbortSignal): Promise<DocumentPage> {
+  const data = await api.get<{
+    knowledgeBase: { documents: DocumentRow[]; documentsHasMore?: boolean };
+  }>(`/api/knowledge/${encodeURIComponent(baseId)}${offset ? `?offset=${offset}` : ""}`, { signal });
+  return { documents: data.knowledgeBase?.documents ?? [], hasMore: Boolean(data.knowledgeBase?.documentsHasMore) };
+}
+
+/** A base named on purpose (the one just created) wins; otherwise the choice stays while it exists, else the first. */
+function pickBase(bases: KnowledgeBase[], current: string, preferred?: string): string {
+  if (preferred && bases.some((base) => base.id === preferred)) return preferred;
+  return current && bases.some((base) => base.id === current) ? current : (bases[0]?.id ?? "");
+}
+
 export function useKnowledgeLibrary({ run, setError }: ReturnType<typeof useAsyncAction>) {
   const { t } = useI18n();
-  const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
-  // The base shown now: a list loaded for another one (after an ingest or a
-  // "load more" that answered once the user had switched) must not land here.
+  // The base shown now: a list loaded for another one (a "load more" that
+  // answered once the user had switched) must not land here.
   const shownBaseRef = useRef(selectedId);
   useEffect(() => {
     shownBaseRef.current = selectedId;
   }, [selectedId]);
-  const [documents, setDocuments] = useState<DocumentRow[]>([]);
-  const [hasMoreDocuments, setHasMoreDocuments] = useState(false);
+  // Asked for by the action that reads the list again: the base it just created.
+  const preferredBaseRef = useRef<string | undefined>(undefined);
+  const reportLoadFailure = (cause: unknown) => setError(getErrorMessage(cause, t("knowledgePage.error")));
+  // Each list loads once per base: the translator settling after the first paint asked for it all again.
+  const baseList = useApiResource<KnowledgeBase[]>({
+    key: "knowledge-bases",
+    fetcher: async (signal) => (await api.get<{ knowledgeBases: KnowledgeBase[] }>("/api/knowledge", { signal })).knowledgeBases ?? [],
+    onSuccess: (next) => {
+      const preferred = preferredBaseRef.current;
+      preferredBaseRef.current = undefined;
+      setSelectedId((current) => pickBase(next, current, preferred));
+    },
+    onError: reportLoadFailure,
+  });
+  const bases = baseList.data ?? NO_BASES;
+  const documentPage = useApiResource<DocumentPage>({
+    key: selectedId || null,
+    fetcher: (signal) => readDocuments(selectedId, 0, signal),
+    onError: reportLoadFailure,
+  });
+  const documents = documentPage.data?.documents ?? NO_DOCUMENTS;
+  const hasMoreDocuments = documentPage.data?.hasMore ?? false;
   const selectedBase = bases.find((base) => base.id === selectedId) ?? null;
   const [hits, setHits] = useState<Hit[]>([]);
   // The query and base the hits on screen answer; null before the first search or after switching bases.
   const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
   const searchGenRef = useRef(0);
 
+  const { reload: reloadBases } = baseList;
   const loadBases = useCallback(async (preferredId?: string) => {
-    const data = await api.get<{ knowledgeBases: KnowledgeBase[] }>("/api/knowledge");
-    const nextBases = data.knowledgeBases ?? [];
-    setBases(nextBases);
-    setSelectedId((current) => {
-      if (preferredId && nextBases.some((base) => base.id === preferredId)) {
-        return preferredId;
-      }
-      return current && nextBases.some((base) => base.id === current)
-        ? current
-        : (nextBases[0]?.id ?? "");
-    });
-  }, []);
-
-  const loadDetail = useCallback(async (id: string) => {
-    if (!id) {
-      setDocuments([]);
-      setHasMoreDocuments(false);
-      return;
-    }
-    const data = await api.get<{
-      knowledgeBase: { documents: DocumentRow[]; documentsHasMore?: boolean };
-    }>(`/api/knowledge/${encodeURIComponent(id)}`);
-    if (shownBaseRef.current !== id) return;
-    setDocuments(data.knowledgeBase?.documents ?? []);
-    setHasMoreDocuments(Boolean(data.knowledgeBase?.documentsHasMore));
-  }, []);
+    preferredBaseRef.current = preferredId;
+    await reloadBases();
+  }, [reloadBases]);
+  const loadDetail = documentPage.reload;
+  const setDocumentPage = documentPage.setData;
 
   const loadMoreDocuments = useCallback(async () => {
     if (!selectedId) return;
     try {
-      const data = await api.get<{
-        knowledgeBase: { documents: DocumentRow[]; documentsHasMore?: boolean };
-      }>(`/api/knowledge/${encodeURIComponent(selectedId)}?offset=${documents.length}`);
+      const next = await readDocuments(selectedId, documents.length);
       if (shownBaseRef.current !== selectedId) return;
-      const next = data.knowledgeBase?.documents ?? [];
-      setDocuments((current) => [...current, ...next.filter((doc) => !current.some((existing) => existing.id === doc.id))]);
-      setHasMoreDocuments(Boolean(data.knowledgeBase?.documentsHasMore));
+      setDocumentPage((current) => ({
+        documents: [...(current?.documents ?? []), ...next.documents.filter((doc) => !current?.documents.some((existing) => existing.id === doc.id))],
+        hasMore: next.hasMore,
+      }));
     } catch (e) {
       setError(getErrorMessage(e, t("knowledgePage.error")));
     }
-  }, [documents.length, selectedId, setError, t]);
-
-  // Bootstrap the list once, even when the locale changes during the request.
-  const initialTranslate = useRef(t);
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const data = await api.get<{ knowledgeBases: KnowledgeBase[] }>("/api/knowledge");
-        if (cancelled) return;
-        setBases(data.knowledgeBases ?? []);
-        if (data.knowledgeBases?.[0]) {
-          setSelectedId((prev) => prev || data.knowledgeBases[0]!.id);
-        }
-      } catch (e) {
-        if (!cancelled) setError(getErrorMessage(e, initialTranslate.current("knowledgePage.error")));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [setError]);
-
-  useEffect(() => {
-    if (!selectedId) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const data = await api.get<{
-          knowledgeBase: { documents: DocumentRow[]; documentsHasMore?: boolean };
-        }>(`/api/knowledge/${encodeURIComponent(selectedId)}`);
-        if (!cancelled) {
-          setDocuments(data.knowledgeBase?.documents ?? []);
-          setHasMoreDocuments(Boolean(data.knowledgeBase?.documentsHasMore));
-        }
-      } catch (e) {
-        if (!cancelled) setError(getErrorMessage(e, t("knowledgePage.error")));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId, setError, t]);
+  }, [documents.length, selectedId, setDocumentPage, setError, t]);
 
   function clearBaseContent() {
     // Documents and search hits belong to the previous selection.
     searchGenRef.current += 1;
-    setDocuments([]);
-    setHasMoreDocuments(false);
+    setDocumentPage(null);
     setHits([]);
     setSearchedQuery(null);
   }
@@ -154,7 +128,7 @@ export function useKnowledgeLibrary({ run, setError }: ReturnType<typeof useAsyn
   function clearDeletedBase(target: KnowledgeBase) {
     // Only the open base's documents go: deleting another one emptied the
     // list on screen, and nothing loaded it again.
-    if (target.id === selectedId) setDocuments([]);
+    if (target.id === selectedId) setDocumentPage((current) => current && { ...current, documents: [] });
     setHits((current) =>
       current.filter((hit) => hit.knowledgeBaseName !== target.name),
     );

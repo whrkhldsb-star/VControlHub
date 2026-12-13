@@ -27,8 +27,6 @@ export const OffsiteConfigSchema = z.object({
 export type OffsiteConfig = z.infer<typeof OffsiteConfigSchema>;
 
 export type OffsiteConfigUpdate = Partial<OffsiteConfig>;
-export type OffsiteProvider = OffsiteConfig["provider"];
-export const OFFSITE_PROVIDER_VALUES = offsiteProviderSchema.options;
 
 // The config's camelCase fields map directly to public keys. The upload-only
 // offsite.compress flag belongs to the pipeline, outside this config.

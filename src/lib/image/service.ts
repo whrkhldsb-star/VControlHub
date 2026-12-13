@@ -16,8 +16,6 @@ export interface ImageMetadata {
 const THUMB_MAX_WIDTH = 400;
 const THUMB_MAX_HEIGHT = 300;
 const THUMB_QUALITY = 80;
-const WEBP_QUALITY = 80;
-const AVIF_QUALITY = 65;
 
 /**
  * Hard pixel-count ceiling for any image we decode. Guards against
@@ -80,26 +78,6 @@ export async function generateThumbnail(
 		.resize(maxWidth, maxHeight, { fit: "inside", withoutEnlargement: true })
 		.webp({ quality })
 		.toBuffer();
-}
-
-/**
- * Convert image buffer to WebP format.
- */
-export async function convertToWebP(
-	buffer: Buffer,
-	quality: number = WEBP_QUALITY,
-): Promise<Buffer> {
-	return openImage(buffer).webp({ quality }).toBuffer();
-}
-
-/**
- * Convert image buffer to AVIF format.
- */
-export async function convertToAVIF(
-	buffer: Buffer,
-	quality: number = AVIF_QUALITY,
-): Promise<Buffer> {
-	return openImage(buffer).avif({ quality }).toBuffer();
 }
 
 /**

@@ -12,9 +12,9 @@ describe("AW6 restore and retention boundaries", () => {
     const dir = compose.match(/VCH_RESTORE_LOCK_DIR: (\S+)/)?.[1];
     expect(dir).toBeDefined(); expect(compose).toContain(`app_backups:${dir}`);
   });
-  // S6-P2-3 is exercised in backup/__tests__/offsite-catch-up.integration.test.ts
-  // at the commit/S3 boundary; S6-P2-4 in backup/__tests__/vps-backup-service.test.ts
-  // aborts the immediate transfer while verifying that the local file survives.
+  // The offsite catch-up suite checks the commit/S3 boundary.
+  // The VPS backup suite cancels the immediate transfer
+  // and verifies that the local file survives.
   it("S6-P2-8: old ledger digests match only the approved candidate bytes, including CRLF", async () => {
     const name = "20260713213000_team_scope_and_ticket_links", old = "9f3fc80218bd4541cf1a158229c8846d6d0d672f51275217faae8288955d73a0";
     const sql = (await text(`prisma/migrations/${name}/migration.sql`)).replaceAll("\r\n", "\n");

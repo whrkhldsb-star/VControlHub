@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
 	createPlaybookSchema,
-	idQuerySchema,
 	updatePlaybookSchema,
 } from "../schema";
 
@@ -194,10 +193,5 @@ describe("playbook createPlaybookSchema", () => {
 		expect(updatePlaybookSchema.parse({ id: "pb1", name: "New name" })).toEqual({ id: "pb1", name: "New name" });
 		expect(updatePlaybookSchema.parse({ id: "pb1", claimOwnership: true })).toEqual({ id: "pb1", claimOwnership: true });
 		expect(updatePlaybookSchema.parse({ id: "pb1", enabled: false })).toEqual({ id: "pb1", enabled: false });
-	});
-
-	it("idQuerySchema requires non-empty id", () => {
-		expect(idQuerySchema.safeParse({ id: "" }).success).toBe(false);
-		expect(idQuerySchema.safeParse({ id: "pb1" }).success).toBe(true);
 	});
 });

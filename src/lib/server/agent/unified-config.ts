@@ -6,6 +6,13 @@ const httpsUrl = z.url({ protocol: /^https$/ }).transform(raw => new URL(raw)).r
 });
 export const agentHubOrigin = httpsUrl.refine(url => url.pathname === "/").transform(url => url.origin);
 
+/**
+ * How long the Agent waits before it offers a release whose activation failed again. It refuses a value
+ * outside this range (minRetryCooldown and maxRetryCooldown in agent-files/internal/update/check.go) and
+ * waits 24 hours when none is given.
+ */
+export const AGENT_RETRY_COOLDOWN_SECONDS = { min: 6 * 60 * 60, max: 30 * 24 * 60 * 60 } as const;
+
 /** Pins are supplied by the operator independently of the downloaded manifest. */
 export const agentUpdateSource = z.strictObject({
   manifestUrl: httpsUrl.refine(url => !url.pathname.endsWith("/")).transform(url => url.href),
@@ -13,6 +20,7 @@ export const agentUpdateSource = z.strictObject({
   publicKeys: z.record(identifier, z.base64().length(44).regex(/^[A-Za-z0-9+/]{43}=$/))
     .refine(keys => Object.keys(keys).length > 0),
   checkIntervalSeconds: z.int().positive().max(9_223_372_036).optional(),
+  retryCooldownSeconds: z.int().min(AGENT_RETRY_COOLDOWN_SECONDS.min).max(AGENT_RETRY_COOLDOWN_SECONDS.max).optional(),
 });
 
 const unifiedInput = z.strictObject({

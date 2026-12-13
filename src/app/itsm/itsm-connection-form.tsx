@@ -7,7 +7,7 @@ import { useToast } from "@/components/toast-provider";
 import { CheckboxField, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ItsmConnectionRecord, ItsmDirection, ItsmProvider } from "@/lib/itsm/types";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -92,8 +92,8 @@ export function ItsmConnectionForm({ onCreated, onClose, connection }: {
 	useEffect(() => {
 		latest.current = form;
 	}, [form]);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const { run, busyKey, error } = useAsyncAction();
+	const busy = busyKey !== null;
 	const [dirty, setDirty] = useState(false);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
 	const edit = (patch: Partial<typeof EMPTY>) => {
@@ -105,23 +105,17 @@ export function ItsmConnectionForm({ onCreated, onClose, connection }: {
 		event.preventDefault();
 		if (!form.name.trim()) return;
 		const submitted = form;
-		setBusy(true);
-		setError(null);
 		if (connection) {
-			try {
+			await run("update", async () => {
 				await api.patch(`/api/itsm/connections/${connection.id}`, buildItsmConnectionUpdate(connection, submitted));
 				addToast("success", t("itsmPage.toast.updated"));
 				await onCreated();
 				setDirty(false);
 				onClose();
-			} catch (err) {
-				setError(getErrorMessage(err, t("itsmPage.form.updateError")));
-			} finally {
-				setBusy(false);
-			}
+			}, { fallback: t("itsmPage.form.updateError") });
 			return;
 		}
-		try {
+		await run("create", async () => {
 			// Only what the chosen channel uses. A field hidden by a change of channel keeps what was typed into it:
 			// sent along, it gave a Telegram connection the webhook address typed for Slack (and listed it), and a
 			// Slack connection a bot token to store.
@@ -161,11 +155,7 @@ export function ItsmConnectionForm({ onCreated, onClose, connection }: {
 				webhookSecret: sentOrKept(current.webhookSecret, submitted.webhookSecret),
 				botToken: sentOrKept(current.botToken, submitted.botToken),
 			}));
-		} catch (err) {
-			setError(getErrorMessage(err, t("itsmPage.form.error")));
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("itsmPage.form.error") });
 	};
 
 	return (

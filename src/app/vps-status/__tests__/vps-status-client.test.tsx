@@ -143,10 +143,11 @@ describe("VpsStatusClient (split fleet surface)", () => {
 
 	it("honours the Settings refresh interval", async () => {
 		window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 60 }));
-		const setIntervalSpy = vi.spyOn(window, "setInterval");
+		// The next read is due that long after one has answered.
+		const setTimeoutSpy = vi.spyOn(window, "setTimeout");
 		renderVps();
 		expect((await screen.findAllByText("HK Prod")).length).toBeGreaterThan(0);
-		expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 60_000);
+		await waitFor(() => expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 60_000));
 	});
 
 	it("uses 44px touch targets on the refresh control", async () => {

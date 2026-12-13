@@ -21,9 +21,22 @@ async function fixture() {
   await mkdir(path.join(app, "public"));
   await writeFile(path.join(app, "public/version"), "new");
   await writeFile(path.join(app, "deploy/check-upgrade-migrations.mjs"), "process.exit(0)");
+  await mkdir(path.join(app, "scripts"));
+  await writeFile(path.join(app, "scripts/release-migrate.mjs"), RELEASE_MIGRATE_FIXTURE);
   for (const artifact of ["node_modules/version", ".next/BUILD_ID", "dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js"]) await writeFile(path.join(app, artifact), "old");
   return app;
 }
+
+// The release migration's stand-in: it records how it was started, and fails after its snapshot on request.
+const RELEASE_MIGRATE_FIXTURE = [
+  'import { appendFileSync, writeFileSync } from "node:fs";',
+  'const args = process.argv.slice(2);',
+  'appendFileSync(process.env.FIXTURE + "/migrations.log", JSON.stringify({ args, cwd: process.cwd() }) + "\\n");',
+  'if (process.env.BREAK_AT === "migration") {',
+  '  writeFileSync(args[args.indexOf("--snapshot-record") + 1], "pre-migrate-20261213T000000Z.sql.gz\\n");',
+  "  process.exit(1);",
+  "}",
+].join("\n");
 
 const roles = ["VControlHub Web", "VControlHub Worker", "VControlHub SSH WS"];
 // Exercise the real build, switching, and rollback control flow using a task
@@ -78,7 +91,6 @@ function npm.cmd {
   if ($args[0] -eq 'ci' -and $env:BREAK_AT -ne 'fresh' -and $tasks['VControlHub Web'].State -ne 'Running') { throw 'web stopped before build' }
   $global:LASTEXITCODE = 0
   if ($env:BREAK_AT -eq 'build' -and $args[1] -eq 'build') { $global:LASTEXITCODE=1 }
-  if ($env:BREAK_AT -eq 'migration' -and $args[1] -eq 'prisma:deploy') { $global:LASTEXITCODE=1 }
   if ($args[1] -eq 'build:runtime') {
     foreach ($dir in @('node_modules','.next','dist')) { New-Item -ItemType Directory $dir | Out-Null }
     foreach ($f in @('node_modules/version','.next/BUILD_ID','dist/server.js','dist/worker.js','dist/ssh-ws-proxy.js')) { [IO.File]::WriteAllText((Join-Path $PWD $f), 'new') }
@@ -114,11 +126,17 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     for (const file of ["node_modules/version", ".next/BUILD_ID", "dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js"]) {
       expect(await readFile(path.join(runtime, file), "utf8"), result.failure).toBe(committed ? "new" : "old");
     }
+    // Every phase after the build migrates through the release migration, into the installation's backups.
+    const migrations = (await readFile(path.join(app, "migrations.log"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+    expect(migrations).toEqual(phase === "build" ? [] : [{
+      args: ["--pre-migrate-backup", "--backup-dir", path.join(app, "backups"), "--snapshot-record", expect.stringMatching(/pre-migrate-snapshot\.txt$/)],
+      cwd: expect.stringContaining(".vch-upgrade-"),
+    }]);
     if (committed) {
       expect(result.failure).toBeNull();
       for (const role of roles) expect(result.tasks[role]).toMatchObject({ Xml: "new", State: "Running" });
     } else {
-      expect(result.failure).toMatch(({ build: /Next.js build failed/, migration: /Database migration failed/, register: /register failure/, start: /start failure/, health: /did not become ready/ })[phase]!);
+      expect(result.failure).toMatch(({ build: /Next.js build failed/, migration: /Release migration failed/, register: /register failure/, start: /start failure/, health: /did not become ready/ })[phase]!);
       expect(result.tasks[roles[0]!]).toMatchObject({ Xml: "old-web", State: "Running" });
       expect(result.tasks[roles[1]!]).toMatchObject({ Xml: "old-worker", State: "Ready" });
       expect(result.tasks[roles[2]!]).toBeUndefined();
@@ -132,7 +150,7 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     for (const key of [...keys, "SSH_WS_PORT", "IMAGE_UPLOAD_DIR"]) delete env[key];
     await writeFile(path.join(app, ".env.local"), ["PORT=4891", "NEXT_HOST=::1", "IMAGE_UPLOAD_DIR=./photos",
       ...keys.map(key => key + "=" + (key === "DATABASE_URL" ? "postgresql://localhost/windows_test" : "fixture-value"))].join("\n"));
-    for (const dir of ["storage", "photos", "scripts"]) await mkdir(path.join(app, dir));
+    for (const dir of ["storage", "photos", "scripts"]) await mkdir(path.join(app, dir), { recursive: true });
     await writeFile(path.join(app, "storage/item"), "data");
     await writeFile(path.join(app, "photos/image"), "original");
     const helper = "scripts/backup.mjs";
@@ -170,7 +188,7 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     const env = { ...process.env };
     for (const key of [...keys, "DATABASE_URL", "SSH_WS_PORT"]) delete env[key];
     for (const dir of [app, prior]) {
-      await mkdir(path.join(dir, "scripts"));
+      await mkdir(path.join(dir, "scripts"), { recursive: true });
       await writeFile(path.join(dir, "scripts/backup.mjs"), dir === prior ? "previous helper" : "replacement helper");
       await writeFile(path.join(dir, ".env.local"), ["PORT=4891", "NEXT_HOST=::1", "DATABASE_URL=postgresql://localhost/windows_test",
         ...keys.map(key => key + "=fixture-value")].join("\n"));

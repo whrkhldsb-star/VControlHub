@@ -375,12 +375,6 @@ export async function lockForTransaction(tx: RawExecutor, namespace: string, res
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${k1}::int, ${k2}::int)`;
 }
 
-/** Shared transaction-scoped advisory lock — blocks exclusive writers (e.g. delete/transfer) without serializing concurrent readers/workers. */
-export async function lockForTransactionShared(tx: RawExecutor, namespace: string, resourceId: string) {
-  const { k1, k2 } = getLockKeys(namespace, resourceId);
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${k1}::int, ${k2}::int)`;
-}
-
 type RawQueryExecutor = RawExecutor & {
   $queryRaw: <T = unknown>(query: TemplateStringsArray, ...values: unknown[]) => PromiseLike<T>;
 };

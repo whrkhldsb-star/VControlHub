@@ -5,7 +5,7 @@
  * Remote VPS installs go through SSH (`execRemoteCommand`) via the async
  * target-aware helpers.
  */
-import { execFile, execFileSync, spawnSync } from "child_process";
+import { execFile } from "child_process";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import { promisify } from "util";
 
@@ -67,15 +67,6 @@ export function targetFromService(svc: {
 
 function buildDockerCommand(args: string[]): string {
   return ["docker", ...args.map(shellQuote)].join(" ");
-}
-
-/** Local-only sync helper (historical API, used by unit tests). */
-export function dockerExecSync(args: string[], timeout = 30_000): string {
-  return execFileSync("docker", args, {
-    timeout,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
 }
 
 /**
@@ -238,23 +229,6 @@ export async function getRemoteUsedPorts(target: RemoteDockerTarget): Promise<nu
   return parseRemoteListeningPorts(result.stdout);
 }
 
-/** Local sync health probe (historical API). */
-export function getContainerHealth(containerName: string, timeoutMs = 10_000): string | null {
-  try {
-    const health = dockerExecSync(
-      [
-        "inspect",
-        "--format={{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",
-        containerName,
-      ],
-      timeoutMs,
-    ).trim();
-    return health || null;
-  } catch {
-    return null;
-  }
-}
-
 export async function getContainerHealthFor(
   target: DockerTarget,
   containerName: string,
@@ -356,24 +330,6 @@ export async function assertContainerStarted(target: DockerTarget, containerName
     }
     if (Date.now() >= deadline) return state.health;
     await sleep(containerHealthGate.pollMs);
-  }
-}
-
-/** Local sync log tail (historical API). */
-export function getContainerLogTail(containerName: string, timeoutMs = 10_000): string | null {
-  try {
-    // docker logs splits container stdout/stderr onto process streams; capture both.
-    const result = spawnSync("docker", ["logs", "--tail", "20", containerName], {
-      encoding: "utf8",
-      timeout: timeoutMs,
-      maxBuffer: 2 * 1024 * 1024,
-    });
-    if (result.error) return null;
-    const logs = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
-    if (!logs) return null;
-    return logs.slice(-2000);
-  } catch {
-    return null;
   }
 }
 

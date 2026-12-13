@@ -5,7 +5,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { findStorageDriverCapabilities } from "./drivers/capabilities";
 import { t } from "@/lib/i18n/service-translations";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 const SFTP_NODE_SELECT = {
 	id: true,
@@ -18,26 +18,7 @@ const SFTP_NODE_SELECT = {
 	teamId: true,
 	hostKeySha256: true,
 	serverId: true,
-	server: {
-		select: {
-			id: true,
-			teamId: true,
-			// resolveStorageSshCredentials reads both (as STORAGE_SSH_SERVER_SELECT has them). Left out, a
-			// customer-origin host was dialled without its re-validated address pin, and every Agent-only
-			// operation was refused as an offline Agent (its expected token hash compared against NULL).
-			origin: true,
-			agentTokenHash: true,
-			host: true,
-			port: true,
-			username: true,
-			connectionType: true,
-			managementMode: true,
-			operatingSystem: true,
-			password: true,
-			hostKeySha256: true,
-			sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-		},
-	},
+	server: { select: SSH_CONNECTION_SERVER_SELECT },
 } as const;
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;

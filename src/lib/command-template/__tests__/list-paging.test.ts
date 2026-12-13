@@ -81,8 +81,6 @@ afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
 
-/* ── S5-5: templates past the first page are reachable ──────────────────────────────────────────────── */
-
 describe("S5-5: the templates list says how many it shows of how many, and loads the rest", () => {
 	const session = { userId: "u1", username: "op", roles: [], permissions: ["command:read"] as Permission[], currentTeamId: "team-a" };
 	const dbRow = (id: string) => ({

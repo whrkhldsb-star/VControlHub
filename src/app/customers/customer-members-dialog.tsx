@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
@@ -45,7 +46,8 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const canManageUsers = useGateRoute().can("user:manage");
 	const [addUserId, setAddUserId] = useState("");
 	const [addTemplateId, setAddTemplateId] = useState("identity:viewer");
-	const [busy, setBusy] = useState(false);
+	const memberAction = useAsyncAction();
+	const busy = memberAction.busyKey !== null;
 	const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 	// Removing a member deletes their server and storage grants and revokes the share links they made: one
 	// click on a red button next to the template picker did all of that without a question.
@@ -78,37 +80,27 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const load = roster.refresh;
 
 	async function run(action: () => Promise<unknown>, success: string) {
-		setBusy(true);
 		setMessage(null);
-		try {
+		await memberAction.run("member", async () => {
 			await action();
 			setMessage({ tone: "success", text: success });
 			await load();
 			onChanged();
-		} catch (error) {
-			setMessage({ tone: "danger", text: getErrorMessage(error, t("customersPage.error.members")) });
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("customersPage.error.members"), onError: (text) => setMessage({ tone: "danger", text }) });
 	}
 
 	async function confirmRemove() {
 		if (!removeTarget) return;
 		const member = removeTarget;
-		setBusy(true);
 		setRemoveError(null);
-		try {
+		// A refusal stays in the confirmation, which is still open over the list.
+		await memberAction.run("remove", async () => {
 			await api.delete(`${base}/${encodeURIComponent(member.user.id)}`);
 			setRemoveTarget(null);
 			setMessage({ tone: "success", text: t("customersPage.memberRemoved", { name: member.user.username }) });
 			await load();
 			onChanged();
-		} catch (error) {
-			// Stays in the confirmation, which is still open over the list.
-			setRemoveError(getErrorMessage(error, t("customersPage.error.members")));
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("customersPage.error.members"), onError: setRemoveError });
 	}
 
 

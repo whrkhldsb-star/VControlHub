@@ -7,8 +7,9 @@ import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, FolderPlus, Home } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
 import { IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage, thrownActionMessage } from "@/lib/http/error-message";
+import { thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useSessionGate } from "@/lib/auth/session-context";
@@ -48,26 +49,21 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 		if (creating) nameRef.current?.focus();
 	}, [creating]);
 	const [page, setPage] = useState(1);
-	const [retry, setRetry] = useState(0);
-	const [state, setState] = useState<{ key: string; data: FolderPage | null; error: string }>({ key: "", data: null, error: "" });
-	const loadError = t("filesBrowserSpa.fileListRefreshFailed");
-	const requestKey = `${nodeId}\u0000${path}\u0000${page}\u0000${retry}`;
-	const loading = state.key !== requestKey;
-	const data = loading ? null : state.data;
-	const error = loading ? "" : state.error;
-
-	useEffect(() => {
-		const controller = new AbortController();
-		const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "50" });
-		if (path) params.set("path", path);
-		if (page > 1) params.set("sync", "0");
-		void api.get<FolderPage>(`/api/files/list?${params}`, { signal: controller.signal }).then((response) => {
-			if (!controller.signal.aborted) setState({ key: requestKey, data: response, error: "" });
-		}).catch((cause: unknown) => {
-			if (!controller.signal.aborted) setState({ key: requestKey, data: null, error: getErrorMessage(cause, loadError) });
-		});
-		return () => controller.abort();
-	}, [nodeId, path, page, requestKey, loadError]);
+	const folder = useApiResource<FolderPage>({
+		key: JSON.stringify([nodeId, path, page]),
+		fetcher: (signal) => {
+			const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "50" });
+			if (path) params.set("path", path);
+			if (page > 1) params.set("sync", "0");
+			return api.get<FolderPage>(`/api/files/list?${params}`, { signal });
+		},
+		errorFallback: t("filesBrowserSpa.fileListRefreshFailed"),
+	});
+	const { loading } = folder;
+	// A folder that failed shows its reason only: nothing of the one before it.
+	const error = folder.error ?? "";
+	const data = loading || error ? null : folder.data;
+	const retryFolder = () => void folder.reload();
 
 	useEffect(() => {
 		onReadyChange?.(!loading && !error && data !== null);
@@ -128,7 +124,7 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 					})}
 				</div>
 			</nav>
-			{error ? <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => setRetry((value) => value + 1) }}>{error}</Notice> : null}
+			{error ? <Notice tone="danger" action={{ label: t("common.retry"), onClick: retryFolder }}>{error}</Notice> : null}
 			{data?.syncWarning ? <Notice tone="warning">{data.syncWarning}</Notice> : null}
 			<div data-inset aria-busy={loading} className="max-h-72 min-h-40 overflow-y-auto">
 				{loading ? <InlineLoading label={t("common.loading")} className="p-3" /> : !error && data?.folders.length === 0 ?

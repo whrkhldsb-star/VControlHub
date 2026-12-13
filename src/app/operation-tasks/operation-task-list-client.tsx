@@ -7,11 +7,11 @@ import { CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { PaginatedList } from "@/components/paginated-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { OperationTask } from "@/lib/operation-task/dto";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
 import { AuditChainDrawer } from "@/components/audit-chain-drawer";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { getJobTypeLabel, getOperationTaskTitle } from "@/lib/i18n/domain-labels";
 import { JobEventsDialog } from "./job-events-dialog";
@@ -92,7 +92,8 @@ export function OperationTaskListClient({
   const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
   const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  const { run: runCancel, busyKey: cancellingKey } = useAsyncAction();
+  const cancelling = cancellingKey !== null;
 
   const eventsJobId = urlState.task ? urlState.task.replace(/^job:/, "") : null;
   const closeEventsDialog = useCallback(() => {
@@ -134,24 +135,25 @@ export function OperationTaskListClient({
   );
 
   const handleConfirmCancel = async () => {
-    if (!cancelTarget || cancelling) return;
+    if (!cancelTarget) return;
     const commandRequestId = cancelTarget.commandRequestId ?? cancelTarget.sourceId;
     const playbookRun = cancelTarget.playbookRun;
-    setCancelling(true);
     setError(null);
-    try {
+    // A refusal is said on the page; the dialog closes either way.
+    await runCancel("cancel", async () => {
       if (playbookRun) {
         // Stops the chain and the command its current step is waiting on.
         await api.post(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`);
       } else await api.patch("/api/commands", { action: "cancel", commandRequestId });
       setCancelTarget(null);
       await refresh();
-    } catch (err) {
-      setError(getErrorMessage(err, t("operationTasksPage.task.cancelFailed")));
-      setCancelTarget(null);
-    } finally {
-      setCancelling(false);
-    }
+    }, {
+      fallback: t("operationTasksPage.task.cancelFailed"),
+      onError: (message) => {
+        setError(message);
+        setCancelTarget(null);
+      },
+    });
   };
 
   const quickPills = [

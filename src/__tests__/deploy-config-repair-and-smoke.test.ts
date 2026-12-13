@@ -60,6 +60,7 @@ describe("installed smoke settings", () => {
 		const dir = fixture();
 		mkdirSync(path.join(dir, "lib"));
 		writeFileSync(path.join(dir, "lib/listen-address.sh"), script("deploy/lib/listen-address.sh"));
+		writeFileSync(path.join(dir, "lib/common.sh"), script("deploy/lib/common.sh"));
 		writeFileSync(path.join(dir, "smoke.sh"), smoke);
 		writeFileSync(path.join(dir, ".env.runtime"), "APP_SLUG=brand\nSERVICE_PREFIX=installed\nSSH_WS_SECRET=fixture\nSSH_WS_ALLOWED_ORIGINS=https://example.test\n");
 		const result = spawnSync(bash, ["-s", "--", arg], { cwd: dir, encoding: "utf8", input: `

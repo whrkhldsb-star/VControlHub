@@ -1,8 +1,6 @@
 export const zh: Record<string, string> = {
 	"backend.ai.providerUnavailable": "AI 提供商分析暂不可用，已保留基础巡检结果",
-	"backend.ai.windowsQueryNeedsAgent": "Windows 节点的运维查询需要在线 Agent。",
 	"backend.ai.agentOfflineNoSshFallback": "Agent 离线且未配置可回退的 SSH 凭据",
-	"backend.ai.windowsHostedCommandUnsupported": "Windows 节点暂不支持此 AI 托管命令。",
 	"backend.ai.providerNameIsRequired": "提供商名称不能为空",
 	"backend.ai.providerNameTaken": "已有同名的提供商，请换一个名称",
 	"backend.ai.apiKeyIsRequired": "必须填写 API Key",
@@ -13,7 +11,6 @@ export const zh: Record<string, string> = {
 	"backend.ai.providerNotFound": "提供商不存在",
 	"backend.ai.aiProviderNotFound": "AI 提供商不存在",
 	"backend.ai.conversationNotFound": "对话不存在",
-	"backend.ai.apiKeyCannotBeEmpty": "API Key 不能为空",
 	"backend.ai.providerKeyUnreadable": "无法解密这个提供商保存的 API Key（加密密钥已更换或记录损坏），请重新填写后再试",
 	"backend.ai.providerNotFoundOrDisabled": "提供商不存在或已禁用",
 	"backend.ai.invalidAiProviderUrl": "无效的 AI 提供商 URL",
@@ -53,14 +50,11 @@ export const zh: Record<string, string> = {
 	"backend.ai.permissionDenied.scheduledTaskManage":
 		"你没有定时任务管理权限（command:create）",
 	"backend.ai.permissionDenied.aiChat": "你没有 AI 对话权限",
-	"backend.ai.permissionDenied.storageRead": "你没有存储读取权限",
 	"backend.ai.permissionDenied.required": "你没有所需权限（{permission}）",
-	"backend.ai.cron.taskIdRequired": "暂停或恢复定时任务时必须提供 taskId",
 	"backend.ai.cron.alreadyPaused": "定时任务已经暂停",
 	"backend.ai.cron.cannotPauseStatus": "无法暂停状态为 {status} 的定时任务",
 	"backend.ai.cron.alreadyActive": "定时任务已经启用",
 	"backend.ai.cron.cannotResumeStatus": "无法恢复状态为 {status} 的定时任务",
-	"backend.ai.cron.operationFailed": "定时任务操作失败",
 	"backend.ai.cron.unsupportedAction":
 		"不支持该定时任务操作，请使用 list、pause 或 resume",
 	"backend.ai.runPlaybookRequiresConfirmation":
@@ -132,9 +126,7 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"backend.ai.providerUnavailable": "AI provider analysis unavailable; deterministic scan retained",
-	"backend.ai.windowsQueryNeedsAgent": "An online Agent is required for operations queries on Windows.",
 	"backend.ai.agentOfflineNoSshFallback": "The Agent is offline and no SSH fallback credential is configured",
-	"backend.ai.windowsHostedCommandUnsupported": "This AI hosted command is unavailable on Windows servers.",
 	"backend.ai.providerNameIsRequired": "Provider name is required",
 	"backend.ai.providerNameTaken": "You already have a provider with this name",
 	"backend.ai.apiKeyIsRequired": "API Key is required",
@@ -145,7 +137,6 @@ export const en: Record<string, string> = {
 	"backend.ai.providerNotFound": "Provider not found",
 	"backend.ai.aiProviderNotFound": "AI provider not found",
 	"backend.ai.conversationNotFound": "Conversation not found",
-	"backend.ai.apiKeyCannotBeEmpty": "API Key cannot be empty",
 	"backend.ai.providerKeyUnreadable": "The API key stored for this provider cannot be decrypted (the encryption key changed or the record is damaged); enter it again",
 	"backend.ai.providerNotFoundOrDisabled": "Provider not found or disabled",
 	"backend.ai.invalidAiProviderUrl": "Invalid AI provider URL",
@@ -189,19 +180,14 @@ export const en: Record<string, string> = {
 	"backend.ai.permissionDenied.scheduledTaskManage":
 		"You do not have scheduled-task manage permission (command:create)",
 	"backend.ai.permissionDenied.aiChat": "You do not have AI chat permission",
-	"backend.ai.permissionDenied.storageRead":
-		"You do not have storage read permission",
 	"backend.ai.permissionDenied.required":
 		"You do not have the required permission ({permission})",
-	"backend.ai.cron.taskIdRequired":
-		"taskId is required to pause or resume a scheduled task",
 	"backend.ai.cron.alreadyPaused": "The scheduled task is already paused",
 	"backend.ai.cron.cannotPauseStatus":
 		"Cannot pause a scheduled task in status {status}",
 	"backend.ai.cron.alreadyActive": "The scheduled task is already active",
 	"backend.ai.cron.cannotResumeStatus":
 		"Cannot resume a scheduled task in status {status}",
-	"backend.ai.cron.operationFailed": "Scheduled task operation failed",
 	"backend.ai.cron.unsupportedAction":
 		"Unsupported scheduled-task action; use list, pause, or resume",
 	"backend.ai.runPlaybookRequiresConfirmation":

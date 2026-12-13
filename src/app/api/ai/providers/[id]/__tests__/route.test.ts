@@ -52,7 +52,7 @@ describe("/api/ai/providers/[id] - ownership enforcement", () => {
   });
 
   it("PATCH calls updateProvider with session.userId (owner-scoped)", async () => {
-    // A replacement key for the stored endpoint names the endpoint the editor showed (P2-10).
+    // A replacement key for the stored endpoint names the endpoint the editor showed.
     const body: Record<string, unknown> = { name: "openai-v2", expectedEndpoint: { type: "OPENAI", baseUrl: "https://api.openai.com/v1" } };
     body[KEY_FIELD] = SECRET;
     const req = new Request("http://local/api/ai/providers/p1", {

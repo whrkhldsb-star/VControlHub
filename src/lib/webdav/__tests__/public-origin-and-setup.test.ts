@@ -1,11 +1,3 @@
-/**
- * Fable UX audit, Wave 3B: storage, files, downloads, shares, sync, WebDAV and the file Agent.
- *
- * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
- * process (the database, the lock connection, the network) is stood in for. The same findings are also pinned
- * where their code lives: recycle-bin.test.ts, operation-job.test.ts, move-file-action.test.ts,
- * files-browser-spa.test.tsx, the share route tests and storage/actions.test.ts.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

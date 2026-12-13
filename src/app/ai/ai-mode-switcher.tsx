@@ -85,6 +85,7 @@ export function AiModeSwitcher({
 				: modeHint(t, effective.effective, capabilities));
 	const downgraded = hostingEnabled && effective.downgraded && effective.reasons.length > 0;
 	// A stored PLAN_ONLY conversation (not a cap): it shows as Manual, read-only until Manual is chosen.
+	// compat(remove by 2027-06-30): display badge for pre-unification PLAN_ONLY conversations
 	const legacyPlan = hostingEnabled && !downgraded && effective.effective === "PLAN_ONLY";
 	const selectedTier = tierOf(requested);
 

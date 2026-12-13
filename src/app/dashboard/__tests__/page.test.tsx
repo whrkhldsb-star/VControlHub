@@ -130,7 +130,7 @@ vi.mock("@/lib/db", () => ({
     server: {
       count: vi.fn().mockResolvedValue(1),
     },
-    // TR-020 M02: 仪表盘拖拽重排总开关 — 默认 true (settings.service DEFAULTS)
+    // 仪表盘拖拽重排总开关 — 默认 true (settings.service DEFAULTS)
     setting: {
       findUnique: vi.fn().mockResolvedValue(null),
     },

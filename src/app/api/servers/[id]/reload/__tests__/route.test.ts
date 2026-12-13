@@ -81,7 +81,7 @@ function mockServer(overrides: Partial<{
     username: "root",
     password: null,
     sshKey: { privateKey: "PRIVATE_KEY_BLOB" },
-    osDialect: null, // TR-041: null = not detected, defaults to Debian/systemd
+    osDialect: null, // null = not detected, defaults to Debian/systemd
     teamId: null, // team scope: unassigned server visible to all
     ...overrides,
   });
@@ -119,7 +119,7 @@ describe("POST /api/servers/[id]/reload", () => {
     await expect(response.json()).resolves.toMatchObject({
       success: true,
       exitCode: 0,
-      // TR-041: dialect-aware command uses serviceCommand() — systemd reload with restart fallback
+      // dialect-aware command uses serviceCommand() — systemd reload with restart fallback
       command: expect.stringContaining("systemctl reload -- nginx"),
     });
     expect(execRemoteCommandMock).toHaveBeenCalledWith(

@@ -82,8 +82,6 @@ afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
 
-/* ── S2-9: an account's display name can be changed, by whom may manage it, and it is audited ─────────── */
-
 describe("S2-9: editing a user's display name", () => {
 	it("accepts a rename with its name, an empty one (the username is shown), and nothing longer or broken", () => {
 		expect(USER_PATCH_ACTIONS).toContain("update_display_name");

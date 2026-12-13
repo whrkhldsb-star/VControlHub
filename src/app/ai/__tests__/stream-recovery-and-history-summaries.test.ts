@@ -10,8 +10,6 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-/* ── S1-P1-6 (client half) ──────────────────────────────────────────── */
-
 describe("S1-P1-6 / polish: a failed stream keeps the steps the server saved", () => {
   const message = (id: string, role: string, content: string): Message => ({
     id, conversationId: "c", role, content, reasoningContent: null, imageUrls: "[]", model: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "",

@@ -2,6 +2,7 @@ import type { CommandHaltReason } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { verifyLockedCommandContent } from "../reviewed-content";
 import { clampRolloutConcurrency } from "../schema";
@@ -10,22 +11,9 @@ import { lockDispatchParent, TERMINAL_TARGET_STATUSES } from "./dispatch-state";
 export const TARGET_EXECUTION_INCLUDE = {
   server: {
     select: {
-      id: true,
+      ...SSH_CONNECTION_SERVER_SELECT,
       name: true,
-      host: true,
-      port: true,
-      username: true,
-      connectionType: true,
-      sshKeyId: true,
-      managementMode: true,
-      operatingSystem: true,
-      teamId: true,
-      // A customer-added host is dialled through its pinned public address (see executeTarget).
-      origin: true,
-      agentTokenHash: true,
       agentLastSeenAt: true,
-      password: true,
-      hostKeySha256: true,
       sshKey: {
         select: {
           id: true,

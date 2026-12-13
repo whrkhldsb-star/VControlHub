@@ -1,5 +1,5 @@
 /**
- * S5-P1-2 — "Remove member" deletes the account's server and storage grants and revokes its share links.
+ * "Remove member" deletes the account's server and storage grants and revokes its share links.
  * It was one click on a red button beside the template picker; it now asks first, naming the member.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";

@@ -29,7 +29,7 @@ const session = { userId: "user", username: "owner", roles: ["operator"], curren
 const nodes = [{ id: "node_1", driver: "LOCAL" }, { id: "node_2", driver: "SFTP" }];
 const complete = { directories: 3, created: 9, updated: 1, deleted: 0, errors: [], errorCount: 0, partial: false, reasons: [] };
 
-/** S3-P1-6: the on-demand "index this folder and its subfolders" trigger behind search, media and folder shares. */
+/** The on-demand "index this folder and its subfolders" trigger behind search, media and folder shares. */
 describe("POST /api/files/reindex", () => {
   beforeEach(() => {
     vi.clearAllMocks();

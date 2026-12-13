@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * FR1-P2-1 — a platform node registered by host name was checked by what its name resolved to, and guacd was then
+ * A platform node registered by host name was checked by what its name resolved to, and guacd was then
  * handed the name: it resolved it again a moment later, and that second answer (the hub itself, a metadata
  * address) was never checked. The gateway is now sent to the one address the claim of the ticket checked.
  */

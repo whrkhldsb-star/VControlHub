@@ -213,7 +213,7 @@ describe("sync-job routes", () => {
 			);
 		});
 
-		// S3-P0-1: a mirror created with the box unchecked must not be stored (and later run) as a deleting job.
+		// A mirror created with the box unchecked must not be stored (and later run) as a deleting job.
 		it("honors deleteOrphans as sent for a MIRROR job", async () => {
 			await collection.POST(req("POST", createBody({ syncType: "MIRROR", deleteOrphans: false })));
 			expect(mocks.createSyncJob).toHaveBeenLastCalledWith(expect.objectContaining({ syncType: "MIRROR", deleteOrphans: false }));

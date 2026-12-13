@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -93,67 +94,47 @@ export function CommandDetailDialog({
   showApprovalLink = true,
 }: CommandDetailDialogProps) {
   const { t } = useI18n();
-  const [detail, setDetail] = useState<CommandDetailPayload | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [cancelling, setCancelling] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const requestRef = useRef<AbortController | null>(null);
   const activeCommandIdRef = useRef<string | null>(open ? commandRequestId : null);
   useEffect(() => {
     activeCommandIdRef.current = open ? commandRequestId : null;
   }, [open, commandRequestId]);
 
-  const load = useCallback(async () => {
-    if (!commandRequestId || !open) return;
-    requestRef.current?.abort();
-    const controller = new AbortController();
-    requestRef.current = controller;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.get<{ command: CommandDetailPayload }>(
-        `/api/commands/${encodeURIComponent(commandRequestId)}`,
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted || requestRef.current !== controller) return;
-      setDetail(data.command ?? null);
-    } catch (err) {
-      if (controller.signal.aborted || requestRef.current !== controller) return;
-      setError(getErrorMessage(err, t("operationTasksPage.commandDialog.loadError")));
-    } finally {
-      if (requestRef.current === controller) {
-        requestRef.current = null;
-        setLoading(false);
-      }
-    }
-  }, [commandRequestId, open, t]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset state when switching inspected commands.
-    setDetail(null);
-    setError(null);
-    setLoading(false);
+  // Another command starts empty: the one inspected before must not show under this one's id.
+  const detailKey = open && commandRequestId ? commandRequestId : null;
+  const read = useApiResource<CommandDetailPayload | null>({
+    key: detailKey,
+    fetcher: async (signal) => (await api.get<{ command: CommandDetailPayload }>(
+      `/api/commands/${encodeURIComponent(commandRequestId ?? "")}`,
+      { signal },
+    )).command ?? null,
+    errorFallback: t("operationTasksPage.commandDialog.loadError"),
+  });
+  const { data: detail, loading, reload: load } = read;
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [shownKey, setShownKey] = useState(detailKey);
+  if (shownKey !== detailKey) {
+    setShownKey(detailKey);
     setCancelling(false);
-    if (open && commandRequestId) {
-      void load();
-    }
-    return () => {
-      requestRef.current?.abort();
-      requestRef.current = null;
-    };
-  }, [open, commandRequestId, load]);
+    setCancelError(null);
+  }
+  const error = cancelError ?? read.error;
+  const refresh = () => {
+    setCancelError(null);
+    void load();
+  };
 
   // Follow a command that is still waiting or running: the output appears without pressing refresh. It stops by
   // itself once the command is terminal, when the dialog closes, and while the tab is hidden.
   const inFlight = Boolean(open && detail && IN_FLIGHT_STATUSES.has(detail.status));
-  useVisibilityInterval(() => { if (!requestRef.current) void load(); }, inFlight ? IN_FLIGHT_POLL_MS : null);
+  useVisibilityInterval(() => { if (!loading) void load(); }, inFlight ? IN_FLIGHT_POLL_MS : null);
 
   const handleCancel = async () => {
     if (!commandRequestId || cancelling) return;
     const targetId = commandRequestId;
     setCancelling(true);
-    setError(null);
+    setCancelError(null);
     try {
       await api.patch("/api/commands", { action: "cancel", commandRequestId: targetId });
       onCancelled?.();
@@ -162,7 +143,7 @@ export function CommandDetailDialog({
       }
     } catch (err) {
       if (activeCommandIdRef.current === targetId) {
-        setError(getErrorMessage(err, t("operationTasksPage.task.cancelFailed")));
+        setCancelError(getErrorMessage(err, t("operationTasksPage.task.cancelFailed")));
       }
     } finally {
       if (activeCommandIdRef.current === targetId) {
@@ -191,7 +172,7 @@ export function CommandDetailDialog({
           <ActionButton
             variant="secondary"
             icon={<RefreshCw aria-hidden />}
-            onClick={() => void load()}
+            onClick={refresh}
             disabled={loading}
           >
             {t("jobEventsDialog.refresh")}

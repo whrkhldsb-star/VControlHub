@@ -100,6 +100,8 @@ QUICK_SERVICE_PATHS_LIB="${SCRIPT_DIR}/lib/quick-service-paths.sh"
 source "${QUICK_SERVICE_PATHS_LIB}"
 source "${SCRIPT_DIR}/lib/release-paths.sh"
 source "${SCRIPT_DIR}/lib/listen-address.sh"
+# shellcheck source=deploy/lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
 
 shell_escape_sed_replacement() {
  # Escape &, \, /, #, and | for use in sed replacement strings.
@@ -287,18 +289,6 @@ custom_data_read_write_paths() {
     listed="${listed:+${listed} }-${data_path}"
   done
   printf '%s' "${listed}"
-}
-
-is_placeholder_value() {
-  local value="${1:-}"
-  case "${value}" in
-    ""|*REPLACE_WITH*|*CHANGE_ME*|*CHANGE_THIS*|*your-domain.example*|*example.com*|*\${encoded_pw}*|*\*\*\**)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
 }
 
 install_docker() {
@@ -596,7 +586,7 @@ validate_source_target() {
 sync_source() {
   log "Syncing application to ${APP_DIR}"
   validate_source_target
-  local source_real app_real cloned=0
+  local source_real app_real catalog_path cloned=0
   source_real="$(realpath -m -- "${SOURCE_DIR}")"
   app_real="$(realpath -m -- "${APP_DIR}")"
   if [ -d "${APP_DIR}" ] && [ "${source_real}" = "${app_real}" ]; then
@@ -604,7 +594,9 @@ sync_source() {
   elif [ -n "${REPO_URL}" ]; then
     if [ -e "${APP_DIR}/.git" ]; then
       # A previous build may have regenerated the route catalog in place.
-      git -C "${APP_DIR}" checkout -q -- docs/route-catalog.json 2>/dev/null || true
+      for catalog_path in src/generated/route-catalog.json docs/route-catalog.json; do
+        git -C "${APP_DIR}" checkout -q -- "${catalog_path}" 2>/dev/null || true
+      done
       git -C "${APP_DIR}" pull --ff-only origin
     else
       git clone -- "${REPO_URL}" "${APP_DIR}"
@@ -758,44 +750,18 @@ sync_installer_env_overrides() {
  chmod 600 "${ENV_FILE}"
 }
 
-UNSAFE_PRODUCTION_FLAGS=(
-  ENABLE_DEMO_FALLBACK
-  AUTH_DEMO_FALLBACK
-  SERVER_DEMO_FALLBACK
-  STORAGE_DEMO_FALLBACK
-  COMMAND_DEMO_FALLBACK
-  SEED_DEMO_DATA
-)
-
-reject_unsafe_production_flags() {
-  local flag
-  for flag in "${UNSAFE_PRODUCTION_FLAGS[@]}"; do
-    [ "${!flag:-false}" != "true" ] || fail "${flag}=true is not allowed for this production installer. Use an isolated local setup for demos."
-  done
-}
-
 validate_env() {
  [ -f "${ENV_FILE}" ] || fail "Missing ${ENV_FILE}. Create it from deploy/env.production.example first."
  # Re-source .env.local to pick up any values written by auto_generate_env_secrets.
  # shellcheck disable=SC1090
  load_install_settings "${ENV_FILE}"
- local required
- for required in DATABASE_URL AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ENCRYPTION_KEY; do
- [ -n "${!required:-}" ] || fail "${required} is required in ${ENV_FILE}."
- if is_placeholder_value "${!required:-}"; then
- fail "${required} still contains a placeholder in ${ENV_FILE}."
- fi
- done
- if [ "${#AUTH_SESSION_SECRET}" -lt 32 ]; then
- fail "AUTH_SESSION_SECRET must be at least 32 characters. Generate one with: openssl rand -base64 48"
- fi
+ require_production_settings "${ENV_FILE}"
  if [ -n "${SSH_WS_ALLOWED_ORIGINS:-}" ] && is_placeholder_value "${SSH_WS_ALLOWED_ORIGINS}"; then
  fail "SSH_WS_ALLOWED_ORIGINS still contains a placeholder in ${ENV_FILE}."
  fi
  if [ -n "${NEXT_PUBLIC_APP_PUBLIC_LABEL:-}" ] && is_placeholder_value "${NEXT_PUBLIC_APP_PUBLIC_LABEL}"; then
  fail "NEXT_PUBLIC_APP_PUBLIC_LABEL still contains a placeholder in ${ENV_FILE}."
  fi
-  reject_unsafe_production_flags
 }
 
 auto_generate_env_secrets() {
@@ -871,35 +837,17 @@ auto_generate_env_secrets() {
  changed=1
  fi
 
- # ── SSH_WS_SECRET ────────────────────────────────────────────────
- if is_placeholder_value "${SSH_WS_SECRET:-}" || [ -z "${SSH_WS_SECRET:-}" ]; then
- local ws_secret
- ws_secret="$(openssl rand -base64 48 | tr -dc 'a-zA-Z0-9' | head -c 48)"
- set_env_var SSH_WS_SECRET "${ws_secret}"
- SSH_WS_SECRET="${ws_secret}"
- log "Auto-generated SSH_WS_SECRET"
+ # ── SSH_WS_SECRET, STORAGE_DIRECT_ACCESS_SECRET, ARIA2_RPC_SECRET, ENCRYPTION_KEY ──
+ # Signing and encryption keys (ENCRYPTION_KEY protects SSH private keys at rest).
+ local key value
+ for key in SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY; do
+ is_placeholder_value "${!key:-}" || continue
+ value="$(random_secret 48)"
+ set_env_var "${key}" "${value}"
+ printf -v "${key}" '%s' "${value}"
+ log "Auto-generated ${key}"
  changed=1
- fi
-
- # ── STORAGE_DIRECT_ACCESS_SECRET ────────────────────────────────
- if is_placeholder_value "${STORAGE_DIRECT_ACCESS_SECRET:-}" || [ -z "${STORAGE_DIRECT_ACCESS_SECRET:-}" ]; then
- local storage_secret
- storage_secret="$(openssl rand -base64 48 | tr -dc 'a-zA-Z0-9' | head -c 48)"
- set_env_var STORAGE_DIRECT_ACCESS_SECRET "${storage_secret}"
- STORAGE_DIRECT_ACCESS_SECRET="${storage_secret}"
- log "Auto-generated STORAGE_DIRECT_ACCESS_SECRET"
- changed=1
- fi
-
- # ── ARIA2_RPC_SECRET ─────────────────────────────────────────────
- if is_placeholder_value "${ARIA2_RPC_SECRET:-}" || [ -z "${ARIA2_RPC_SECRET:-}" ]; then
- local aria2_secret
- aria2_secret="$(openssl rand -base64 48 | tr -dc 'a-zA-Z0-9' | head -c 48)"
- set_env_var ARIA2_RPC_SECRET "${aria2_secret}"
- ARIA2_RPC_SECRET="${aria2_secret}"
- log "Auto-generated ARIA2_RPC_SECRET"
- changed=1
- fi
+ done
 
  # ── Public browser env guard ─────────────────────────────────────
  # SSH_WS_SECRET is a server-only signing key. Never mirror it into a
@@ -908,16 +856,6 @@ auto_generate_env_secrets() {
  warn "Removing deprecated NEXT_PUBLIC_SSH_WS_SECRET from ${ENV_FILE}; browser-exposed SSH secrets are not allowed"
  remove_env_var NEXT_PUBLIC_SSH_WS_SECRET
  unset NEXT_PUBLIC_SSH_WS_SECRET
- changed=1
- fi
-
- # ── ENCRYPTION_KEY (for SSH private key encryption at rest) ──────
- if is_placeholder_value "${ENCRYPTION_KEY:-}" || [ -z "${ENCRYPTION_KEY:-}" ]; then
- local enc_key
- enc_key="$(openssl rand -base64 48 | tr -dc 'a-zA-Z0-9' | head -c 48)"
- set_env_var ENCRYPTION_KEY "${enc_key}"
- ENCRYPTION_KEY="${enc_key}"
- log "Auto-generated ENCRYPTION_KEY"
  changed=1
  fi
 
@@ -1138,7 +1076,7 @@ build_app() {
     if [[ ${SKIP_BUILD} == 1 && ${SKIP_DB_SETUP} == 1 ]]; then exit 0; fi
     local stage_dir
     stage_dir="$(mktemp -d /var/tmp/vch-build.XXXXXXXX)"
-    trap 'rm -rf -- "${stage_dir}"' EXIT
+    trap 'cleanup_build_stage "${stage_dir}"' EXIT
     prepare_release_inputs "${APP_DIR}" "${stage_dir}"
     cd "${stage_dir}"
     unset DATABASE_URL PG_DB_PASSWORD AUTH_SESSION_SECRET ADMIN_INITIAL_PASSWORD SSH_WS_SECRET STORAGE_DIRECT_ACCESS_SECRET ARIA2_RPC_SECRET ENCRYPTION_KEY
@@ -1534,13 +1472,7 @@ restart_services() {
  fi
  # An active unit or listening TCP port cannot prove that browser SSH works.
  # Run the dependency-importing probe as APP_USER rather than root.
- if [ "${EUID}" -eq 0 ] && [ -n "${APP_USER:-}" ] && [ "${APP_USER}" != "root" ] && command -v runuser >/dev/null 2>&1; then
-   runuser -u "${APP_USER}" -- env SSH_WS_HOST="${SSH_WS_HOST}" SSH_WS_PORT="${SSH_WS_PORT}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
-     node "${APP_DIR}/scripts/check-ssh-gateway.mjs" || fail "Installation failed: SSH gateway protocol check failed."
- else
-   SSH_WS_HOST="${SSH_WS_HOST}" SSH_WS_PORT="${SSH_WS_PORT}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
-     node "${APP_DIR}/scripts/check-ssh-gateway.mjs" || fail "Installation failed: SSH gateway protocol check failed."
- fi
+ run_ssh_gateway_probe "${APP_DIR}" "${APP_USER:-}" || fail "Installation failed: SSH gateway protocol check failed."
  systemctl --no-pager --lines=20 status "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service" || true
 }
 

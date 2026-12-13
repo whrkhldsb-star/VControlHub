@@ -22,6 +22,7 @@ const scopeSchema = z.object({
   targetTeams: z.record(z.string(), teamIdSchema),
 });
 
+// compat(remove by 2027-03-31): stale-inventory job payloads enqueued by releases before the full scope was recorded.
 const legacyInventorySchema = z.object({
   teamId: z.string().min(1),
   userId: z.never().optional(),

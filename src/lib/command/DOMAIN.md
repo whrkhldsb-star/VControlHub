@@ -14,7 +14,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `request-approval.ts`, `request-cancellation.ts` | Individual and batch review checks, locked approval, rejection, withdrawal and cancellation |
 | `request-view.ts`, `request-config-review.ts` | Request DTOs, approval reasons, title redaction and masked config previews |
 | `service-execution.ts` | Enqueue, rollout reservation, per-target dispatch, request heartbeat, settlement, audit |
-| `service-recovery.ts` | Epoch-fenced recovery of stale `RUNNING` requests; re-queues stuck `APPROVED` ones |
+| `service-recovery.ts`, `staged-recovery.ts` | Recovery of stale `RUNNING` requests (archive, conservative fail, or epoch-fenced reconciliation); re-queues stuck `APPROVED` ones |
 | `reviewed-content.ts` | Canonical `execute_command` digest and verification against locked request, targets and timeout |
 | `execution-queue.ts`, `execution-worker.ts`, `worker.ts` | Job payload and enqueue; job claim loop and lease heartbeat; maintenance sweep |
 | `risk-classifier.ts`, `sensitive-paths.ts` | Pure risk classifier and sensitive-path matcher |
@@ -81,7 +81,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 ## Known debt (do not copy)
 
-- The `size.oversizedFiles` cap applies to `risk-classifier.ts` (1,381 lines), `service-execution.ts` (1,114), `service-recovery.ts` (727), `sensitive-paths.ts` (702), `approval-policy.ts` (629) and `approval-policy-overrides-service.ts` (611). `service.test.ts` is 2,035 lines.
+- The `size.oversizedFiles` cap applies to `risk-classifier.ts` (1,381 lines), `service-execution.ts` (1,114), `sensitive-paths.ts` (702), `approval-policy.ts` (629) and `approval-policy-overrides-service.ts` (611). `service.test.ts` is 2,035 lines.
 - **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
 - **Duplicates.** The mapping from key prefix to origin is written twice (`request-submission.ts`, `approval-policy.ts`).
 - **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.

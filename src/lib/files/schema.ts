@@ -1,12 +1,8 @@
 /**
  * Files API zod request schemas.
  *
- * Per-route query/body validation schemas that were previously declared
- * inline in the files API routes. Centralising them in this module lets
- * the `scripts/tr-019-dto-audit.ts` boundary audit count these routes
- * as "boundary-imported" instead of "inline-zod" gaps, and lets the
- * `__tests__/schema.test.ts` unit tests exercise the schemas without
- * spinning up the API route handlers.
+ * Keeping query and body validation here lets `__tests__/schema.test.ts`
+ * exercise the schemas without starting the route handlers.
  *
  * Pure schemas — no runtime side effects, no Prisma, no DB.
  *

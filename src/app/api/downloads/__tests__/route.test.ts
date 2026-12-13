@@ -156,7 +156,7 @@ vi.mock("fs/promises", () => ({
   stat: statMock,
 }));
 
-// TR-001 (T12): the route used to fire executeAria2RelayDownload /
+// The route used to fire executeAria2RelayDownload /
 // executeDirectDownload inline. Now it enqueues a `download.execute` job and
 // the durable worker poll loop is responsible for the actual dispatch. The
 // unit tests below still mock the aria2 + ssh + fs layers, so we mirror the
@@ -535,7 +535,7 @@ describe("/api/downloads", () => {
 
   it("records the pid and leaves the file index untouched until the direct download completes", async () => {
     prismaMock.downloadTask.create.mockResolvedValueOnce({ id: "task_direct" });
-    // TR-001 (T12): the route now enqueues a durable `download.execute` job
+    // The route now enqueues a durable `download.execute` job
     // and the test seam in this file looks the task row back up to dispatch
     // the real executeDirectDownload helper. Provide the row the seam needs
     // to record the chosen file name and pid.
@@ -1362,7 +1362,7 @@ describe("/api/downloads", () => {
   });
 
   it("cancels an aria2 task before removing it and tolerates a failing removeDownload", async () => {
-    // The CAS to CANCELLED runs first (A5-02): the relay worker polls aria2 every
+    // The CAS to CANCELLED runs first: the relay worker polls aria2 every
     // 5 s and used to see "removed" before the row changed, fail the task and
     // notify, while this request answered 409.
     prismaMock.downloadTask.findFirst.mockResolvedValueOnce({

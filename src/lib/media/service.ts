@@ -8,7 +8,7 @@ import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { NotFoundError } from "@/lib/errors";
 import { classifyMediaKind } from "@/lib/storage/mime-constants";
 import { t } from "@/lib/i18n/service-translations";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { assertNotRecycled, noRecycledAncestorSql } from "@/lib/storage/archive-access";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { indexStorageNodes, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
@@ -111,29 +111,7 @@ const mediaStreamItemSelect = {
       host: true,
       port: true,
       username: true,
-      server: {
-        select: {
-          id: true,
-          name: true,
-          teamId: true,
-          // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials):
-          // without them a customer host was dialled unpinned and Agent-only playback was refused.
-          origin: true,
-          agentTokenHash: true,
-          host: true,
-          port: true,
-          username: true,
-          connectionType: true,
-          managementMode: true,
-          operatingSystem: true,
-          password: true,
-          // Without the pin the streaming routes' enforceHostKeyPin would fail
-          // every connection — resolveStorageSshCredentials can only forward
-          // what this select returns.
-          hostKeySha256: true,
-          sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-        },
-      },
+      server: { select: { ...SSH_CONNECTION_SERVER_SELECT, name: true } },
     },
   },
 } as const;

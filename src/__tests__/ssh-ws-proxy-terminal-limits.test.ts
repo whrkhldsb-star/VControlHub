@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * Fable UX audit, Wave 4B — S5-P2-5: the SSH terminal gateway's capacity refusals and its shutdown.
- *
- * The gateway runs for real on mocked sockets (the same harness as src/__tests__/ssh-ws-proxy-session.test.ts):
- * a refusal says why before it closes, a reconnect continues its shell before the account's cap is counted, and a
- * graceful stop writes the closing audit row of every terminal, attached ones included.
- */
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
 

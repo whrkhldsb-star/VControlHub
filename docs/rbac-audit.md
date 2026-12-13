@@ -1,10 +1,10 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-12-13T04:23:06.016Z | Permissions: 54 | Roles: 4 | API routes: 229 | Pages: 59 | Drift: 0
+> Generated: 2026-12-13T15:52:20.009Z | Permissions: 54 | Roles: 4 | API routes: 229 | Pages: 59 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map
-2. `docs/route-catalog.json` — per-API-route and per-page `declaredPermissions`
+2. `src/generated/route-catalog.json` — per-API-route and per-page `declaredPermissions`
 3. `src/app/**/*.{ts,tsx}` — actual `sessionHasPermission(...)` and `requirePermission(...)` call sites
 4. Page-level permission gating (variable assignment + downstream usage)
 

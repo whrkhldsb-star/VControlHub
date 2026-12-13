@@ -8,8 +8,10 @@ describe("release workflow", () => {
     const [ci, release] = await Promise.all(["ci", "release"].map(name =>
       readFile(path.resolve(process.cwd(), ".github/workflows", name + ".yml"), "utf8"),
     ));
-    expect(ci!.match(/go-version-file: agent-files\/go.mod/g)).toHaveLength(2);
-    expect(ci).toMatch(/runs-on: windows-latest[\s\S]*?Test native Go Agents[^\n]*\n\s+shell: bash/);
+    // One pinned Go setup step, which the Windows job reuses through its YAML anchor.
+    expect(ci!.match(/go-version-file: agent-files\/go.mod/g)).toHaveLength(1);
+    expect(ci).toMatch(/- &setup-go\n\s+name: Set up Go\n\s+uses: actions\/setup-go@[0-9a-f]{40} # v\d+\n\s+with:\n\s+go-version-file: agent-files\/go.mod/);
+    expect(ci).toMatch(/runs-on: windows-latest[\s\S]*?- \*setup-go\n\s+- name: Test native Go Agents[^\n]*\n\s+shell: bash/);
     expect(release).toContain("persist-credentials: false");
     expect(release).toContain("go-version-file: agent-files/go.mod");
     expect(release).toContain('-ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}"');

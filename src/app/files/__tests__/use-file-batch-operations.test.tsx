@@ -2,8 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Tests for the batch-compress hook behind the file list toolbar (the batch
- * delete/move hooks were dead code and are gone, A4-35).
+ * Tests for the batch-compress hook behind the file list toolbar.
  *
  * The move flow had no tests of its own. The property worth pinning is what
  * happens on a *partial* failure: all three hooks return `batchAction` to

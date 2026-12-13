@@ -26,7 +26,7 @@ const {
   findInFlightScheduledRunMock,
   supersedePendingScheduledRequestsMock,
 } = vi.hoisted(() => ({
-  // One open approval per schedule (S1-P1-9): no run in flight and nothing to supersede unless a test says so.
+  // One open approval per schedule: no run in flight and nothing to supersede unless a test says so.
   findInFlightScheduledRunMock: vi.fn(),
   supersedePendingScheduledRequestsMock: vi.fn(),
   scheduledTaskFindManyMock: vi.fn(),

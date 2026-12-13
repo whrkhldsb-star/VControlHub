@@ -291,6 +291,5 @@ export const hostedConfigRollbackSchema = z
 
 // === Inferred types (re-exported so route files can `import { type X }`) ===
 
-export type UpdateProviderInputWire = z.infer<typeof updateProviderSchema>;
 export type ChatRequestBody = z.infer<typeof chatRequestSchema>;
 export type AiProviderType = z.infer<typeof aiProviderTypeSchema>;

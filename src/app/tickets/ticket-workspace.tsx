@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { BOARD_PREVIEW_SIZE } from "@/lib/ticket/workspace-dto";
+import { getSlaStatus, type SlaStatus } from "@/lib/ticket/sla-policy";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { parseTicketFilters } from "@/lib/ticket/filters";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
 import type { TicketWorkspaceBoard, TicketWorkspacePage, TicketWorkspaceTicket } from "@/lib/ticket/workspace-dto";
 
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -32,8 +33,9 @@ type Props = {
   onCreate?: () => void;
 };
 
-type SlaStatus = "ok" | "warning" | "breached" | "none";
 type ViewMode = "list" | "board";
+/** What one read of the workspace returned: a page of the list, or the board's columns. */
+type WorkspaceRead = { view: "list"; page: TicketWorkspacePage } | { view: "board"; columns: TicketWorkspaceBoard };
 
 const STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
 const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
@@ -60,14 +62,6 @@ const slaTone: Record<SlaStatus, StatusTone> = {
   breached: "danger",
   none: "neutral",
 };
-
-function getSlaStatus(ticket: TicketWorkspaceTicket, nowMs: number): SlaStatus {
-  if (!ticket.slaDueAt || ticket.status === "CLOSED" || ticket.status === "RESOLVED") return "none";
-  const remaining = new Date(ticket.slaDueAt).getTime() - nowMs;
-  if (remaining < 0) return "breached";
-  if (remaining < 60 * 60 * 1000) return "warning";
-  return "ok";
-}
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -170,21 +164,12 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
   const serverNowMs = useMemo(() => new Date(now).getTime(), [now]);
   const nowMs = loadedAtMs ?? serverNowMs;
 
-  // Filtered and paged by the server: the counts above cover every ticket,
-  // so the list must be able to reach every one of them too.
-  const [listPage, setListPage] = useState<TicketWorkspacePage | null>(initialPage);
-  const [board, setBoard] = useState<TicketWorkspaceBoard | null>(initialBoard);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const loadFailed = loadError !== null;
-  const [reloadKey, setReloadKey] = useState(0);
   // router.refresh() (after a ticket is created) renders the page again with
   // new first-page data. The lists are state, so the new ticket stayed out of
   // view until a filter changed: a new server render re-reads the current view.
-  const [serverRender, setServerRender] = useState({ initialPage, initialBoard });
+  const [serverRender, setServerRender] = useState({ initialPage, initialBoard, round: 0 });
   if (serverRender.initialPage !== initialPage || serverRender.initialBoard !== initialBoard) {
-    setServerRender({ initialPage, initialBoard });
-    setReloadKey((key) => key + 1);
+    setServerRender({ initialPage, initialBoard, round: serverRender.round + 1 });
   }
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   useEffect(() => {
@@ -204,38 +189,23 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
     if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
     return `/api/tickets?${params.toString()}`;
   }, [assigneeId, category, debouncedSearch, page, priority, slaStatus, status, view]);
-  // The server already rendered what the URL first asked for.
-  const renderedRequest = useRef(request);
-  // Only the newest request may show its answer: an older one answering
-  // late would put the previous filter's tickets back.
-  const latestRequest = useRef(0);
-  useEffect(() => {
-    if (renderedRequest.current === request && reloadKey === 0) return;
-    renderedRequest.current = "";
-    const id = ++latestRequest.current;
-    setLoading(true);
-    void (async () => {
-      try {
-        if (view === "board") {
-          const data = await api.get<{ columns: TicketWorkspaceBoard }>(request);
-          if (id !== latestRequest.current) return;
-          setBoard(data.columns);
-          setLoadedAtMs(Date.now());
-        } else {
-          const data = await api.get<TicketWorkspacePage>(request);
-          if (id !== latestRequest.current) return;
-          setListPage(data);
-          setLoadedAtMs(Date.now());
-        }
-        setLoadError(null);
-      } catch (error) {
-        // "" when there is no reason for people: the sentence then says only that it failed.
-        if (id === latestRequest.current) setLoadError(getErrorMessage(error, ""));
-      } finally {
-        if (id === latestRequest.current) setLoading(false);
-      }
-    })();
-  }, [reloadKey, request, view]);
+  // Filtered and paged by the server: the counts above cover every ticket, so the list must be able to reach
+  // every one of them too. The server already rendered what the URL first asked for, and only the newest
+  // request shows its answer: an older one answering late would put the previous filter's tickets back.
+  const { data: read, loading, error: loadError, reload } = useApiResource<WorkspaceRead>({
+    key: `${serverRender.round}:${request}`,
+    fetcher: async (signal) => view === "board"
+      ? { view: "board", columns: (await api.get<{ columns: TicketWorkspaceBoard }>(request, { signal })).columns }
+      : { view: "list", page: await api.get<TicketWorkspacePage>(request, { signal }) },
+    initialData: initialPage ? { view: "list", page: initialPage } : initialBoard ? { view: "board", columns: initialBoard } : undefined,
+    keepPreviousData: true,
+    // "" when there is no reason for people: the sentence then says only that it failed.
+    errorFallback: "",
+    onSuccess: () => setLoadedAtMs(Date.now()),
+  });
+  const listPage = read?.view === "list" ? read.page : null;
+  const board = read?.view === "board" ? read.columns : null;
+  const loadFailed = loadError !== null;
 
   const clearFilters = () => {
     setDebouncedSearch("");
@@ -316,7 +286,7 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
       {loadFailed ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-3 text-xs text-[var(--danger)]">
           <span>{loadError ? t("ticketsPage.loadFailed", { error: loadError }) : t("ticketsPage.loadFailedPlain")}</span>
-          <ActionButton size="sm" variant="ghost" onClick={() => setReloadKey((key) => key + 1)}>
+          <ActionButton size="sm" variant="ghost" onClick={() => void reload()}>
             {t("common.retry")}
           </ActionButton>
         </div>

@@ -47,7 +47,7 @@ describe("polish", () => {
       const body = JSON.stringify({ error: { message: "The model `gpt-9` does not exist or you do not have access to it.", type: "invalid_request_error" } });
       const error = new AiProviderHttpError("x", 404, body, null);
       expect(error).toMatchObject({ failureKind: "request", requestReason: "model_not_found", detail: "The model `gpt-9` does not exist or you do not have access to it." });
-      // An unknown model is told apart from other refusals (OP1 S5-#7), and the provider's own words still follow.
+      // An unknown model is told apart from other refusals, and the provider's own words still follow.
       expect(providerHttpErrorMessage(error, "en")).toBe("The AI provider does not know this model, or this API key may not use it (404): choose another model in the conversation settings, or check the model name with Fetch models in provider management. The provider said: The model `gpt-9` does not exist or you do not have access to it.");
       expect(providerHttpErrorMessage(error, "zh")).toContain("服务商返回：The model `gpt-9`");
     });

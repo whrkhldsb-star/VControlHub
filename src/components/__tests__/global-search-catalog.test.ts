@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getSearchItems, searchItemMetadata } from "../global-search";
+import { getSearchItems, searchItemMetadata } from "../global-search-catalog";
 import { mainNavItems, systemNavItems } from "../nav-items";
 import { en, zh } from "@/lib/i18n/dictionaries/search";
 import { aiProvidersHref, apiTokenCreateHref, userCreateHref } from "@/lib/ui/deep-links";

@@ -1,9 +1,3 @@
-/**
- * Fable UX audit, Wave 2B: approvals, commands, deployments, playbooks and scheduled tasks.
- *
- * Each block names the finding it pins. The services run for real against a mocked database, so what is asserted
- * is the rule (who may approve what, what is written in which order), not a mock's return value.
- */
 import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";

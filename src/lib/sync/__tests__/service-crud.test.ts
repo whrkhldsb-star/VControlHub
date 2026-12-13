@@ -142,7 +142,7 @@ describe("sync job CRUD scoping", () => {
 			const input = { ...baseInput, sourcePath: "/srv/storage/source", targetPath: "/srv/storage/dest", session };
 			try {
 				await expect(createSyncJob({ ...input, syncType: "BACKUP" })).resolves.toBeDefined();
-				// S3-P0-1: a mirror that does not delete needs no delete access on its target, and is stored as such.
+				// A mirror that does not delete needs no delete access on its target, and is stored as such.
 				await expect(createSyncJob({ ...input, syncType: "MIRROR" })).resolves.toBeDefined();
 				expect(mocks.prisma.syncJob.create).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ syncType: "MIRROR", deleteOrphans: false }) }));
 				await expect(createSyncJob({ ...input, syncType: "MIRROR", deleteOrphans: true })).rejects.toThrow();

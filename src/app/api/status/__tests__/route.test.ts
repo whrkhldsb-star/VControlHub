@@ -1,5 +1,5 @@
 /**
- * TR-018: API 回归测试基线 - status route
+ * API 回归测试基线 - status route
  *
  * /api/status 公开状态页基础。覆盖：返回值结构 + dynamic 标志。
  */

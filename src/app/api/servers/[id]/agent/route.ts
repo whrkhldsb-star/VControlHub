@@ -27,6 +27,13 @@ export async function POST(request: Request, context: ServerContext) {
         fileAgentStopped: z.boolean().optional(),
         confirmDigest: z.string().max(128).optional(),
       }),
+      // Jobs the current Agent will never report. The same two calls: count and digest first, then the
+      // confirmation that their commands no longer run, with that digest.
+      z.object({
+        operation: z.literal("resolve-unknown-outcome-agent-jobs"),
+        remoteWorkStopped: z.boolean().optional(),
+        confirmDigest: z.string().max(128).optional(),
+      }),
     ]),
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
   }, async ({ session, body }) => {
@@ -44,6 +51,12 @@ export async function POST(request: Request, context: ServerContext) {
     if (body.operation === "resolve-orphaned-file-fences") {
       const { resolveOrphanedFileWrites } = await import("@/lib/storage/agent-file-queue");
       const resolved = await resolveOrphanedFileWrites(serverId, session, body);
+      return jsonResponse(resolved, { headers: { "Cache-Control": "private, no-store" } });
+    }
+
+    if (body.operation === "resolve-unknown-outcome-agent-jobs") {
+      const { resolveUnknownOutcomeAgentJobs } = await import("@/lib/server/agent/unknown-outcome");
+      const resolved = await resolveUnknownOutcomeAgentJobs(serverId, session, body);
       return jsonResponse(resolved, { headers: { "Cache-Control": "private, no-store" } });
     }
 

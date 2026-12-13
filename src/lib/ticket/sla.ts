@@ -8,7 +8,7 @@ import type { RoleKey } from "@/lib/auth/rbac";
 import { createLogger } from "@/lib/logging";
 import { announceStoredNotifications, notificationContentData, STORED_NOTIFICATION_SELECT, type StoredNotification } from "@/lib/notification/service";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
-import { SLA_WARNING_MS, ticketQueryClauses } from "./query";
+import { ticketQueryClauses } from "./query";
 import { isTerminalTicketStatus } from "./sla-policy";
 
 const logger = createLogger("ticket-sla");
@@ -25,16 +25,6 @@ const ESCALATION_CHAIN: Record<string, string> = {
 export function isSlaBreached(ticket: { slaDueAt: Date | null; status: string }, now = new Date()): boolean {
   if (!ticket.slaDueAt || isTerminalTicketStatus(ticket.status)) return false;
   return ticket.slaDueAt.getTime() < now.getTime();
-}
-
-/** An active ticket is in "warning" for the last hour before its SLA is due. */
-
-export function getSlaStatus(ticket: { slaDueAt: Date | null; status: string }, now = new Date()): "ok" | "warning" | "breached" | "none" {
-  if (!ticket.slaDueAt || isTerminalTicketStatus(ticket.status)) return "none";
-  const remaining = ticket.slaDueAt.getTime() - now.getTime();
-  if (remaining < 0) return "breached";
-  if (remaining < SLA_WARNING_MS) return "warning";
-  return "ok";
 }
 
 /**

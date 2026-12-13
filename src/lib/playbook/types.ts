@@ -9,8 +9,6 @@
 // "manual" fires on no schedule and no metric: it runs only when someone starts it (or an alert rule names it).
 export const TRIGGER_TYPES = ["cron", "metric", "manual"] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
-/** The triggers the platform fires by itself; a manual playbook has none. */
-export type AutomaticTriggerType = Exclude<TriggerType, "manual">;
 
 export const METRICS = ["cpu_usage", "mem_usage", "disk_usage"] as const;
 export type MetricName = (typeof METRICS)[number];

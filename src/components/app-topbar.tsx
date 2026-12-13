@@ -6,14 +6,13 @@
  * appearance toggles. It also records visited pages for the command palette
  * and names the browser tab after the current page.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { api } from "@/lib/http/api-client";
+import { useTeamDirectory } from "@/lib/hooks/use-team-directory";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { CUSTOMERS_CHANGED_EVENT } from "@/lib/team/customers-changed";
 import { recordRecentPage, toggleSidebarCollapsed, useSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { cn } from "@/lib/ui/cn";
 import { useModifierKey } from "@/lib/ui/use-modifier-key";
@@ -25,43 +24,17 @@ import { ThemeToggle } from "./theme-toggle";
 import { BrandTile, IconChevronRight, IconMenu, IconPanelLeft, IconSearch } from "./nav-icons";
 import { findNavLocation } from "./nav-items";
 
-/** The customer the page was rendered for (the root layout stamps it; a switch re-renders it). */
-function subscribeScopeAttribute(onChange: () => void) {
-	if (typeof MutationObserver === "undefined") return () => {};
-	const observer = new MutationObserver(onChange);
-	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-preferences-team"] });
-	return () => observer.disconnect();
-}
-const readScopeAttribute = () => document.documentElement.dataset.preferencesTeam ?? "";
-
 /**
  * The active customer's name ("all customers" for an administrator with none chosen). The switcher sits at the
  * top of the sidebar; on a phone (the sidebar is a drawer) or with the rail collapsed it showed nowhere, and every
- * list silently followed a customer the page did not name.
+ * list silently followed a customer the page did not name. It reads the switcher's own directory, so a switch made
+ * there is the name shown here at once.
  */
-export function useActiveCustomerScope(enabled: boolean, refreshKey: unknown): { name: string | null; all: boolean } | null {
-	const [scope, setScope] = useState<{ name: string | null; all: boolean } | null>(null);
-	const renderedTeam = useSyncExternalStore(subscribeScopeAttribute, readScopeAttribute, () => "");
-	useEffect(() => {
-		if (!enabled) return;
-		let cancelled = false;
-		const load = () => {
-			void api.get<{ teams?: Array<{ id: string; name: string }>; currentTeamId?: string | null }>("/api/teams")
-				.then((data) => {
-					if (cancelled) return;
-					const current = data.currentTeamId ? data.teams?.find((team) => team.id === data.currentTeamId) : undefined;
-					setScope(data.currentTeamId ? { name: current?.name ?? null, all: false } : { name: null, all: true });
-				})
-				.catch(() => { if (!cancelled) setScope(null); });
-		};
-		load();
-		window.addEventListener(CUSTOMERS_CHANGED_EVENT, load);
-		return () => {
-			cancelled = true;
-			window.removeEventListener(CUSTOMERS_CHANGED_EVENT, load);
-		};
-	}, [enabled, renderedTeam, refreshKey]);
-	return enabled ? scope : null;
+export function useActiveCustomerScope(enabled: boolean): { name: string | null; all: boolean } | null {
+	const { data } = useTeamDirectory(enabled);
+	if (!data) return null;
+	if (!data.currentTeamId) return { name: null, all: true };
+	return { name: data.teams.find((team) => team.id === data.currentTeamId)?.name ?? null, all: false };
 }
 
 /** `group` marks the navigation group (or the account area): phones keep only the page and its sub-page. */
@@ -113,8 +86,7 @@ export function AppTopbar({ appName }: { appName: string }) {
 	const crumbs = useCrumbs(pathname);
 	const leaf = crumbs.at(-1)?.label;
 	const canSeeCustomers = useGateRoute().can("team:read");
-	// Read again when the rail collapses: a switch made in the expanded sidebar is then what the pill must name.
-	const scope = useActiveCustomerScope(canSeeCustomers, collapsed);
+	const scope = useActiveCustomerScope(canSeeCustomers);
 	const scopeName = scope ? (scope.all ? t("nav.allCustomers") : scope.name) : null;
 	const scopeLabel = scopeName ? t("nav.customerCompactTitle", { name: scopeName }) : "";
 

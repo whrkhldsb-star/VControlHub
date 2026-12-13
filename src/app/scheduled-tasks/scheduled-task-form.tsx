@@ -3,7 +3,7 @@ import { useState, useMemo, useRef } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Chip, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
@@ -70,8 +70,8 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	const [rollbackCommand, setRollbackCommand] = useState(task?.rollbackCommand ?? "");
 	const [approvalRequired, setApprovalRequired] = useState(task?.approvalRequired ?? true);
 	const [selectedServerIds, setSelectedServerIds] = useState<Set<string>>(() => new Set(task?.serverIds ?? []));
-	const [submitting, setSubmitting] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const { run, busyKey, error, setError } = useAsyncAction();
+	const submitting = busyKey !== null;
 	// Cancel asked nothing and dropped what was typed (the playbook form asks).
 	const [dirty, setDirty] = useState(false);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
@@ -106,9 +106,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 			setError(t(enabledServers.length > 0 ? "scheduledTasks.selectTarget" : "scheduledTasks.noEnabledServers"));
 			return;
 		}
-		setSubmitting(true);
-		setError(null);
-		try {
+		await run("save", async () => {
 			const values: TaskFormValues = {
 				name,
 				scheduleType,
@@ -144,11 +142,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 			addToast("success", editing ? t("scheduledTasksPage.updated", { name }) : t("scheduledTasksPage.created", { name }));
 			setDirty(false);
 			onClose();
-		} catch (err) {
-			setError(getErrorMessage(err, t(editing ? "scheduledTasks.updateFailed" : "scheduledTasks.createFailed")));
-		} finally {
-			setSubmitting(false);
-		}
+		}, { fallback: t(editing ? "scheduledTasks.updateFailed" : "scheduledTasks.createFailed") });
 	};
 
 	const presetCrons = [

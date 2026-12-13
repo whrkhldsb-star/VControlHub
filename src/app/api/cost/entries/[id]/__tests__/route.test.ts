@@ -1,5 +1,5 @@
 /**
- * TR-031 E01: /api/cost/entries/[id] route tests — get / patch / delete.
+ * /api/cost/entries/[id] route tests — get / patch / delete.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -30,7 +30,7 @@ import { SERVICE_CATALOG } from "./catalog";
 import type { ServiceTemplate } from "./types";
 import { saveServiceState, serviceWhere } from "./service-state";
 
-export { listQuickServices, listQuickServiceHistory, syncServiceStatus, checkPort } from "./service-state";
+export { listQuickServices, syncServiceStatus, checkPort } from "./service-state";
 export { type UninstallServiceOptions, type UninstallServiceResult, uninstallService } from "./service-uninstall";
 
 export { installService } from "./service-lifecycle-install";

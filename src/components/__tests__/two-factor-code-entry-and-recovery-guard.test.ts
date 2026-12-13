@@ -1,10 +1,3 @@
-/**
- * OP3 (Wave B): the Shard 2 and Shard 5 (non-AI) UX polish items still open on e73eb0b43.
- *
- * Each block names the item it pins. The code under test runs for real; only what it reaches outside the process
- * (the database, the browser's fetch, the router, the Docker engine and its CLI) is stood in for. Items that were
- * already fixed on that commit keep the tests that came with their fix.
- */
 import { createElement } from "react";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -60,8 +53,6 @@ afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
 
-/* ── S2-6 / S2-7: second-factor codes as pasted, and recovery codes not lost by a click ────────────────── */
-
 describe("S2-6: an authenticator code pasted with a space or a dash still counts", () => {
 	it("keeps the six digits of a pasted code and leaves a recovery code as typed", () => {
 		expect(normalizeSecondFactorInput("123 456")).toBe("123456");
@@ -81,7 +72,7 @@ describe("S2-7: newly generated recovery codes are guarded until the person says
 		mocks.post.mockResolvedValueOnce({ success: true, recoveryCodes: codes });
 		render(createElement(TwoFactorSettings, { enabled: true }), { locale: "en" });
 		await user.click(screen.getByRole("button", { name: authEn["auth.2fa-regenerate-recovery-codes"] }));
-		// Pasted as the authenticator shows it (S2-6): the button waits for six digits, and gets them.
+		// Pasted as the authenticator shows it: the button waits for six digits, and gets them.
 		await user.click(screen.getByLabelText(authEn["auth.2fa-code-or-recovery-label"]!));
 		await user.paste("123 456");
 		await user.click(screen.getByRole("button", { name: authEn["auth.2fa-regenerate-recovery-codes"] }));

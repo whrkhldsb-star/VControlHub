@@ -11,7 +11,7 @@ import { readCookie } from "@/lib/http/request-cookie";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 import { SharePasswordRequiredError } from "./download-accounting";
 import {
   createShareDownloadTicket,

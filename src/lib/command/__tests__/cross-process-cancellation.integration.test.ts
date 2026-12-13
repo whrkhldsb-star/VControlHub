@@ -27,7 +27,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cancels another p
     await prisma.commandRequest.create({ data: { id, title: "Cancellation fixture", command: "fixture only", requesterId: id, initiatedByType: "USER", status: "RUNNING", targets: { create: { id, serverId: id, status: "RUNNING" } } } });
     const source = path.join(process.cwd(), "src/lib");
     const workerCode = `
-      const { prisma } = require(${JSON.stringify(path.join(source, "db.ts"))});
+      const { prisma } = require(${JSON.stringify(path.join(source, "db/index.ts"))});
       const { monitorCommandCancellation } = require(${JSON.stringify(path.join(source, "command/cancellation.ts"))});
       const { runSshCommandProcess } = require(${JSON.stringify(path.join(source, "command/ssh-executor.ts"))});
       (async () => {

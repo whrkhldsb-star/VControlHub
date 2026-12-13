@@ -8,6 +8,7 @@ import { Plus } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { CUSTOMER_PERMISSIONS, identityTemplateName } from "@/lib/auth/identity-templates";
@@ -55,8 +56,9 @@ export function IdentityTemplatesSection() {
 	const [draft, setDraft] = useState<Draft | null>(null);
 	// What the dialog opened with: unsaved input is measured against it.
 	const [initialDraft, setInitialDraft] = useState<Draft | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const templateAction = useAsyncAction();
+	const { error, setError } = templateAction;
+	const busy = templateAction.busyKey !== null;
 	// Deleting a template is irreversible; ask first, like the customer delete does.
 	const [pendingDelete, setPendingDelete] = useState<IdentityTemplate | null>(null);
 	// Saving a template in use changes what every account on it may do, at once: said and asked first.
@@ -96,20 +98,20 @@ export function IdentityTemplatesSection() {
 
 	async function save() {
 		if (!draft || draft.readOnly) return;
-		setBusy(true);
-		setError(null);
-		try {
-			const payload = { name: draft.name, description: draft.description || null, permissions: draft.permissions };
-			if (draft.id) await api.patch(`/api/identity-templates/${encodeURIComponent(draft.id)}`, payload);
+		const payload = { name: draft.name, description: draft.description || null, permissions: draft.permissions };
+		const id = draft.id;
+		await templateAction.run("save", async () => {
+			if (id) await api.patch(`/api/identity-templates/${encodeURIComponent(id)}`, payload);
 			else await api.post("/api/identity-templates", payload);
 			closeDraft();
 			await load();
-		} catch (err) {
-			setConfirmingSave(false);
-			setError(getErrorMessage(err, t("identityTemplatesPage.error.save")));
-		} finally {
-			setBusy(false);
-		}
+		}, {
+			fallback: t("identityTemplatesPage.error.save"),
+			onError: (message) => {
+				setConfirmingSave(false);
+				setError(message);
+			},
+		});
 	}
 
 	/** A template accounts use changes them as soon as it is saved: ask first, saying how many. */
@@ -123,17 +125,11 @@ export function IdentityTemplatesSection() {
 	};
 
 	async function remove(template: IdentityTemplate) {
-		setBusy(true);
-		setError(null);
-		try {
+		await templateAction.run("remove", async () => {
 			await api.delete(`/api/identity-templates/${encodeURIComponent(template.id)}`);
 			setPendingDelete(null);
 			await load();
-		} catch (err) {
-			setError(getErrorMessage(err, t("identityTemplatesPage.error.delete")));
-		} finally {
-			setBusy(false);
-		}
+		}, { fallback: t("identityTemplatesPage.error.delete") });
 	}
 
 	const toggle = (permission: string) => setDraft((current) => current && {

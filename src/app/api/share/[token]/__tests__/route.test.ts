@@ -9,7 +9,7 @@ vi.mock("@/lib/storage/file-content", () => ({ streamStorageFile: vi.fn() }));
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 
 vi.mock("@/lib/share-link/service", async (importOriginal) => ({
   hashShareToken: (await importOriginal<typeof import("@/lib/share-link/service")>()).hashShareToken,
@@ -213,7 +213,7 @@ describe("share token file route", () => {
     });
     vi.mocked(post ? authorizeShareDownload : resolveShareToken).mockRejectedValueOnce(new Error("expired"));
     const store = vi.spyOn(getRateLimitStore(), "addAndGetWindow");
-    // The password budget is reserved before the password is checked and settled after (S3-P2-6).
+    // The password budget is reserved before the password is checked and settled after.
     const reserve = vi.spyOn(getRateLimitStore(), "reserveChallenge");
     const settle = vi.spyOn(getRateLimitStore(), "settleChallenge");
     try {
@@ -284,8 +284,8 @@ describe("share token file route", () => {
       undefined,
       expect.any(Object),
       // The download limit is judged by the route, which knows whether this browser was already counted.
-      // allowPreview: only an inline request may open a preview-only link (S3-4); this is a download. The
-      // ticket also names the password it was issued for (S3-5).
+      // allowPreview: only an inline request may open a preview-only link; this is a download. The
+      // ticket also names the password it was issued for.
       expect.objectContaining({ authorizedShareId: "share-password", authorizedPasswordFingerprint: null, claimDownload: false, ignoreDownloadLimit: true, allowPreview: false }),
     );
   });

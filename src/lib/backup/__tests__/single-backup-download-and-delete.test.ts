@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * OP2 low-priority polish, shards 3 (files, shares, media, storage, image bed) and 4 (alerts, tickets,
- * notifications, backups, cost, status, E2E). One block per item, named by its id; the services run against a
- * mocked database, so what is asserted is the rule. The suites next to each module hold the longer scenarios.
- */
 import { mkdtemp, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";

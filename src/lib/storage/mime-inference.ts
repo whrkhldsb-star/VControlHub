@@ -79,14 +79,6 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
 };
 
 /**
- * Return the MIME type for a file extension (with leading dot, e.g. `".png"`).
- * Falls back to `"application/octet-stream"` for unknown extensions.
- */
-export function mimeTypeFromExt(ext: string): string {
-	return EXTENSION_MIME_MAP[ext.toLowerCase()] ?? "application/octet-stream";
-}
-
-/**
  * Guess the MIME type from a full file name (e.g. `"photo.png"`).
  * Returns `null` if the file name has no extension.
  */

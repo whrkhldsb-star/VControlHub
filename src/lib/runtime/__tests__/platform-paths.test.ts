@@ -9,7 +9,6 @@ import {
   dockerEngineSocketPath,
   hubHostDockerSocketMount,
   relayTempDir,
-  runtimeHomeRoot,
   runtimeTempRoot,
   tempRoot,
 } from "@/lib/runtime/platform-paths";
@@ -20,8 +19,7 @@ describe("platform-paths", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses the running process's home and temp directories for native paths", () => {
-    expect(runtimeHomeRoot()).toBe(os.homedir());
+  it("uses the running process's temp directory for native paths", () => {
     expect(runtimeTempRoot()).toBe(os.tmpdir());
     expect(tempRoot()).toBe(IS_WINDOWS ? os.tmpdir() : "/tmp");
   });

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,14 +74,13 @@ const backfill = (strict = false) =>
   `job detail backfill: ${path.join("scripts", "backfill-job-detail-links.mjs")}${strict ? "" : " --defer-on-lock-failure"}`;
 
 describe("release-migrate orchestration", () => {
-  it("reviews, migrates, prepares the ledger and seeds under one lock, then backfills after releasing it", async () => {
+  it("reviews, migrates and seeds under one lock, then backfills after releasing it", async () => {
     const client = database();
-    await releaseMigrate(options(["--seed", "--cost-ledger"]), deps(client));
+    await releaseMigrate(options(["--seed"]), deps(client));
     expect(calls).toEqual([
       "lock",
       "review allowUnreviewed=false",
       prisma,
-      `budget delivery ledger: --import tsx ${path.join("deploy", "prepare-cost-ledger.ts")}`,
       `seed: ${path.join("dist", "seed.js")}`,
       "unlock",
       backfill(),
@@ -114,7 +113,7 @@ describe("release-migrate orchestration", () => {
       calls.push(step(label, args));
       if (label === failing) throw failure;
     });
-    await expect(releaseMigrate(options(["--seed", "--cost-ledger"]), setup)).rejects.toBe(failure);
+    await expect(releaseMigrate(options(["--seed"]), setup)).rejects.toBe(failure);
     expect(calls.at(-1)).toBe("unlock");
     expect(calls.some(call => call.startsWith("seed") || call.startsWith("job detail backfill"))).toBe(false);
   });
@@ -154,16 +153,21 @@ describe("pre-migration snapshot", () => {
     const backups = path.join(root, "backups");
     mkdirSync(backups);
     for (const stamp of ["20261101T000000Z", "20261102T000000Z", "20261103T000000Z"]) writeFileSync(path.join(backups, `pre-migrate-${stamp}.sql.gz`), "");
-    writeFileSync(path.join(backups, "pre-upgrade-20261101T000000Z.sql.gz"), "");
+    // Upgrades dumped the database under this name before the release migration took the snapshot: kept by the same count.
+    writeFileSync(path.join(backups, "pre-upgrade-20261104T000000Z.sql.gz"), "");
+    writeFileSync(path.join(backups, "vcontrolhub_20261101_000000.sql.gz"), "");
     const setup = deps(database());
     setup.env.PRE_MIGRATE_BACKUP_KEEP = "2";
-    await releaseMigrate(options(["--pre-migrate-backup"]), setup);
+    const record = path.join(root, "snapshot-record");
+    await releaseMigrate(options(["--pre-migrate-backup", "--snapshot-record", record]), setup);
     const snapshot = path.join("backups", "pre-migrate-20261212T080910Z.sql.gz");
     expect(calls.slice(0, 4)).toEqual(["lock", "review allowUnreviewed=false",
       `pre-migration snapshot: ${path.join("scripts", "backup.mjs")} ${snapshot}`, prisma]);
     expect(readdirSync(backups).sort()).toEqual([
-      "pre-migrate-20261103T000000Z.sql.gz", "pre-migrate-20261212T080910Z.sql.gz", "pre-upgrade-20261101T000000Z.sql.gz",
+      "pre-migrate-20261212T080910Z.sql.gz", "pre-upgrade-20261104T000000Z.sql.gz", "vcontrolhub_20261101_000000.sql.gz",
     ]);
+    // An installer that rolls back names the snapshot the database can be restored from.
+    expect(readFileSync(record, "utf8")).toBe(`${path.join(root, snapshot)}\n`);
   });
 
   it.each<[string, string[] | null]>([
@@ -195,11 +199,15 @@ describe("pre-migration snapshot", () => {
     expect(calls.some(call => call.includes("SKIP_PRE_MIGRATE_BACKUP=true"))).toBe(true);
   });
 
-  it("names snapshots by UTC time and prunes only its own files with the entrypoint's keep rule", () => {
+  it("names snapshots by UTC time and prunes both snapshot names by their timestamps with the entrypoint's keep rule", () => {
     expect(snapshotName(new Date("2027-01-02T03:04:05.678Z"))).toBe("pre-migrate-20270102T030405Z.sql.gz");
-    const names = ["pre-migrate-20261101T000000Z.sql.gz", "pre-migrate-20261102T000000Z.sql.gz", "pre-upgrade-20261101T000000Z.sql.gz", "notes.txt"];
-    expect(snapshotsToPrune(names, "1")).toEqual(["pre-migrate-20261101T000000Z.sql.gz"]);
-    expect(snapshotsToPrune(names, "0")).toEqual(["pre-migrate-20261101T000000Z.sql.gz"]);
+    const names = [
+      "pre-migrate-20261101T000000Z.sql.gz", "pre-migrate-20261103T000000Z.sql.gz", "pre-upgrade-20261102T000000Z.sql.gz",
+      "pre-upgrade-latest.sql.gz", "vcontrolhub_20261101_000000.sql.gz", "notes.txt",
+    ];
+    expect(snapshotsToPrune(names, "1")).toEqual(["pre-upgrade-20261102T000000Z.sql.gz", "pre-migrate-20261101T000000Z.sql.gz"]);
+    expect(snapshotsToPrune(names, "0")).toEqual(["pre-upgrade-20261102T000000Z.sql.gz", "pre-migrate-20261101T000000Z.sql.gz"]);
+    expect(snapshotsToPrune(names, "2")).toEqual(["pre-migrate-20261101T000000Z.sql.gz"]);
     expect(snapshotsToPrune(names, "many")).toEqual([]);
     expect(snapshotsToPrune(names, undefined)).toEqual([]);
   });
@@ -245,6 +253,11 @@ describe("release-migrate inputs", () => {
     expect(() => parseOptions(["--skip-migrate"])).toThrow(/add --seed/);
     expect(() => parseOptions(["--skip-migrate", "--seed", "--allow-unreviewed"])).toThrow(/cannot be combined/);
     expect(() => parseOptions(["--force"])).toThrow();
+    expect(parseOptions(["--cost-ledger"])).toEqual(parseOptions([]));
+    expect(parseOptions(["--cost-ledger", "--seed"])).toEqual(parseOptions(["--seed"]));
+    expect(parseOptions(["--pre-migrate-backup", "--backup-dir", "/srv/backups", "--snapshot-record", "/tmp/record"]))
+      .toMatchObject({ preMigrateBackup: true, backupDir: "/srv/backups", snapshotRecord: "/tmp/record" });
+    expect(() => parseOptions(["--backup-dir", "/srv/backups"])).toThrow(/add --pre-migrate-backup/);
   });
 
   it("rejects an unknown flag before connecting to any database", () => {

@@ -111,7 +111,7 @@ vi.mock("@/lib/storage/file-content", async () => {
     streamStorageFile: mocks.streamStorageFile,
     copyStorageFile: mocks.copyStorageFile,
     writeStorageFileBuffer: mocks.writeStorageFileBuffer,
-    // The PUT body streams to a temp file and lands through this (A4-16); the tests keep one fake for both.
+    // The PUT body streams to a temp file and lands through this; the tests keep one fake for both.
     writeStorageFileFromLocalPath: mocks.writeStorageFileBuffer,
     deleteStorageFileBuffer: mocks.deleteStorageFileBuffer,
   };
@@ -544,7 +544,7 @@ describe("webdav handlers", () => {
     });
 
     it("answers 413 for an oversized body and releases pre-flight access without storing", async () => {
-      // The limit is the storage upload setting (A4-16): one byte here, two in the body.
+      // The limit is the storage upload setting: one byte here, two in the body.
       mocks.readStorageUploadMaxBytes.mockResolvedValueOnce(1);
 
       const response = await handleWebDavPut(

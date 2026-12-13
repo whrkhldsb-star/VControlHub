@@ -52,7 +52,7 @@ describe("FileListClient", () => {
 		renderFileList({ files: [archiveFile, sftpArchive, imageFile], folders: [] });
 		expect(within(await openMore("archive.zip")).getByRole("menuitem", { name: /解压到文件夹/ })).toBeEnabled();
 		fireEvent.keyDown(document, { key: "Escape" });
-		// S3-3: on an SFTP node the action was missing without a word; it is shown disabled with the reason.
+		// On an SFTP node the action was missing without a word; it is shown disabled with the reason.
 		const remote = within(await openMore("remote.zip")).getByRole("menuitem", { name: /解压到文件夹/ });
 		expect(remote).toBeDisabled();
 		expect(remote).toHaveTextContent("只有本地存储节点上的压缩包可以在这里解压");
@@ -219,7 +219,7 @@ describe("FileListClient", () => {
 	});
 
 	it("offers batch compress disabled, with the reason, for writable SFTP selections (the API is LOCAL-only)", () => {
-		// S3-3: the action used to be missing without a word on any other node.
+		// The action used to be missing without a word on any other node.
 		renderFileList({ files: [{ ...sftpDirectFile, capabilities: { canRead: true, canWrite: true, canDelete: true } }], canDelete: true });
 		fireEvent.click(checkbox("movie.mp4"));
 		const bar = screen.getByRole("region", { name: "文件批量操作" });
@@ -236,7 +236,7 @@ describe("FileListClient", () => {
 		fireEvent.click(checkbox("cover.jpg"));
 		fireEvent.click(checkbox("report.pdf"));
 		fireEvent.click(screen.getByRole("button", { name: "压缩" }));
-		// The name is asked for (S3-3): a dated proposal, which can be changed.
+		// The name is asked for: a dated proposal, which can be changed.
 		const dialog = screen.getByRole("dialog", { name: "创建压缩包" });
 		const name = within(dialog).getByLabelText("压缩包名称");
 		expect((name as HTMLInputElement).value).toMatch(/^archive-\d{8}-\d{6}\.tar\.gz$/);

@@ -8,7 +8,7 @@ import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { toClientStorageError } from "@/lib/storage/remote-path";
 import { respondWithStorageThumbnail } from "@/lib/storage/thumbnail-response";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { apiError } from "@/lib/http/api-error";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -24,25 +24,7 @@ const THUMBNAIL_NODE_SELECT = {
 	host: true,
 	port: true,
 	username: true,
-	server: {
-		select: {
-			id: true,
-			name: true,
-			teamId: true,
-			// Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-			origin: true,
-			agentTokenHash: true,
-			host: true,
-			port: true,
-			username: true,
-			connectionType: true,
-			managementMode: true,
-			operatingSystem: true,
-			password: true,
-			hostKeySha256: true,
-			sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-		},
-	},
+	server: { select: { ...SSH_CONNECTION_SERVER_SELECT, name: true } },
 } as const;
 
 export async function getFileThumbnail(session: SessionPayload, id: string) {

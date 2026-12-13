@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * must never be reported as finished (or fall back to SSH) unless the Agent
  * itself reported; only a job that provably stayed PENDING may fall back.
  */
-type Job = { commandTargetId?: string; timeoutMs?: number; id: string; serverId: string; status: string; completedAt: Date | null; exitCode: number | null; stdout: string | null; stderr: string | null; leaseExpiresAt: Date | null; claimedAt: Date | null; createdAt: Date; command: string };
+type Job = { commandTargetId?: string; timeoutMs?: number; id: string; serverId: string; status: string; completedAt: Date | null; exitCode: number | null; stdout: string | null; stderr: string | null; leaseExpiresAt: Date | null; claimedAt: Date | null; claimTokenHash?: string | null; createdAt: Date; command: string };
 
 const { jobs, hooks, commandTarget, authorize } = vi.hoisted(() => ({
   jobs: new Map<string, Job>(),
@@ -18,7 +18,8 @@ const { jobs, hooks, commandTarget, authorize } = vi.hoisted(() => ({
 function matches(job: Job, where: Record<string, unknown>): boolean {
   for (const [key, expected] of Object.entries(where)) {
     if (key === "OR") { if (!(expected as Record<string, unknown>[]).some((clause) => matches(job, clause))) return false; continue; }
-    const actual = (job as unknown as Record<string, unknown>)[key];
+    if (key === "AND") { if (!matches(job, expected as Record<string, unknown>)) return false; continue; }
+    const actual = (job as unknown as Record<string, unknown>)[key] ?? null;
     if (expected && typeof expected === "object" && !(expected instanceof Date)) {
       const condition = expected as { in?: unknown[]; lt?: Date };
       if (condition.in && !condition.in.includes(actual)) return false;
@@ -117,6 +118,16 @@ describe("Agent command timeout", () => {
 });
 
 describe("Agent job lease expiry", () => {
+  it("keeps the claiming credential on the cancellation request, so only that credential's report settles it", async () => {
+    jobs.set("job7", { id: "job7", serverId: "srv1", status: "PENDING", createdAt: new Date(), timeoutMs: 60_000, claimedAt: null, completedAt: null,
+      exitCode: null, stdout: null, stderr: null, leaseExpiresAt: null, command: "long-task" });
+    expect((await claimNextServerAgentJob("srv1", "digest"))?.id).toBe("job7");
+    expect(jobs.get("job7")).toMatchObject({ status: "CLAIMED", claimTokenHash: "digest" });
+    vi.setSystemTime(Date.now() + 31_000);
+    await claimNextServerAgentJob("srv1", "digest");
+    expect(jobs.get("job7")).toMatchObject({ status: "CANCELLED", completedAt: null, claimTokenHash: "digest" });
+  });
+
   it("records a cancellation request, not a completed job, and keeps the Agent's late result", async () => {
     jobs.set("job9", { id: "job9", serverId: "srv1", status: "CLAIMED", claimedAt: new Date(Date.now() - 120_000), leaseExpiresAt: new Date(Date.now() - 1_000), completedAt: null, exitCode: null, stdout: null, stderr: null, createdAt: new Date(), command: "long-task" });
     await claimNextServerAgentJob("srv1", "digest");

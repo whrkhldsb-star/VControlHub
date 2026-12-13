@@ -1,10 +1,3 @@
-/**
- * OP3 (Wave B): the Shard 2 and Shard 5 (non-AI) UX polish items still open on e73eb0b43.
- *
- * Each block names the item it pins. The code under test runs for real; only what it reaches outside the process
- * (the database, the browser's fetch, the router, the Docker engine and its CLI) is stood in for. Items that were
- * already fixed on that commit keep the tests that came with their fix.
- */
 import { createElement } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -128,8 +121,6 @@ afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
 
-/* ── S5-1: a playbook search hit opens the list filtered to it, scrolled to it and marked ───────────────── */
-
 describe("S5-1: playbook search results link to the playbook itself", () => {
 	it("builds the link with the search and the playbook to highlight", () => {
 		expect(playbookHref("pb_1", "Nightly backup")).toBe("/playbooks?q=Nightly+backup&highlight=pb_1");
@@ -219,8 +210,6 @@ describe("S5-1: playbook search results link to the playbook itself", () => {
 		expect(mocks.prisma.playbook.findFirst).not.toHaveBeenCalled();
 	});
 });
-
-/* ── S5-13: a cron expression the form can tell is wrong is said and not sent ─────────────────────────── */
 
 describe("S5-13: playbook cron expressions are checked on create and edit", () => {
 	it("finds the field that is wrong, and leaves names and special characters to the server", () => {

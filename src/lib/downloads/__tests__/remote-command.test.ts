@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDirectDownloadCommand, toScpTarget } from "@/lib/downloads/remote-command";
+import { buildDirectDownloadCommand } from "@/lib/downloads/remote-command";
 import { shellQuote } from "@/lib/shell-quote";
 
 const sourceResolution = {
@@ -58,14 +58,5 @@ describe("download remote command helpers", () => {
     expect(buildDirectDownloadCommand({ ...base, maxSpeedKb: 512 })).toContain('${limit_rate:+--limit-rate \"$limit_rate\"}');
     expect(buildDirectDownloadCommand(base)).toContain("limit_rate=\n");
     expect(buildDirectDownloadCommand({ ...base, maxSpeedKb: 0 })).toContain("limit_rate=\n");
-  });
-
-  it("builds an scp target with brackets for IPv6 hosts", () => {
-    expect(toScpTarget("root", "2001:db8::1", "/srv/a file.txt")).toBe(
-      "root@[2001:db8::1]:/srv/a file.txt",
-    );
-    expect(toScpTarget("root", "example.com", "/srv/a file.txt")).toBe(
-      "root@example.com:/srv/a file.txt",
-    );
   });
 });

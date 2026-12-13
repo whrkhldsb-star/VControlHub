@@ -89,7 +89,7 @@ describe("capacity alert metric helpers", () => {
 describe("evaluateCapacityLinkedAlerts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // The forecast is cached for 15 min in production (A2-11); each case here brings its own.
+    // The forecast is cached for 15 min in production; each case here brings its own.
     resetCapacityForecastCache();
     teamServersMock.mockImplementation(async ({ where }) => where.AND[0].OR.map(({ id }: { id: string }) => ({ id })));
     openOrRefreshMock.mockResolvedValue({

@@ -1,4 +1,4 @@
-/** AW5 regressions. Set RUN_DATABASE_INTEGRATION_TESTS=1 and DATABASE_URL to a disposable *_test database. */
+/** Set RUN_DATABASE_INTEGRATION_TESTS=1 and DATABASE_URL to a disposable *_test database. */
 import { createHmac, randomUUID } from "node:crypto";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";

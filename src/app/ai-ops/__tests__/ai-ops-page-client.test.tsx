@@ -1,6 +1,4 @@
 /**
- * TR-030 / 56 multi-tenant (Tick 3): conditional render audit.
- *
  * Asserts that the management surfaces in `AiOpsPageClient` (trigger
  * scan button, mode/provider selects in settings, per-action
  * execute buttons) are fully removed when `canManage` is false, instead

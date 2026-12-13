@@ -112,7 +112,7 @@ describe("ShareFilePicker", () => {
 		expect(within(panel as HTMLElement).getByText(/file-token/)).toBeInTheDocument();
 	});
 
-	// S3-P1-5: the picker sent no policy at all, so every link it made never expired and had no password.
+	// The picker sent no policy at all, so every link it made never expired and had no password.
 	const oneFile = () => getMock.mockResolvedValueOnce({
 		currentPath: "", nodeIdFilter: "node_1", folders: [],
 		files: [{ id: "file_1", name: "readme.txt", entryType: "FILE", relativePath: "readme.txt", sizeLabel: "1 KB", storageNodeId: "node_1" }],
@@ -185,7 +185,7 @@ describe("ShareFilePicker", () => {
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
-	// S3-P1-6: a folder share lists indexed files; when its subfolders could not all be indexed, say so.
+	// A folder share lists indexed files; when its subfolders could not all be indexed, say so.
 	it("says when a folder share's file list may be partial", async () => {
 		const user = userEvent.setup();
 		getMock

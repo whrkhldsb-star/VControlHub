@@ -7,7 +7,7 @@ const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("R10 Part A & Part B regression tests", () => {
-	// ── B-P2-1: ITSM secretHeaders cannot be exfiltrated via URL change ────
+	// ITSM secretHeaders cannot be exfiltrated via URL change
 	describe("B-P2-1 — ITSM secretHeaders protected on webhookUrl change", () => {
 		it("requires explicit headers when webhookUrl changes and secretHeaders are stored", () => {
 			const src = readText("src/lib/itsm/service-connections.ts");
@@ -16,7 +16,7 @@ describe("R10 Part A & Part B regression tests", () => {
 		});
 	});
 
-	// ── B-P2-4: ITSM outbox repair head-only SQL ───────────────────────────
+	// ITSM outbox repair head-only SQL
 	describe("B-P2-4 — repairStrandedItsmOutboxHeads selects only true stranded heads in SQL", () => {
 		it("filters out queued tails and events with active jobs before LIMIT", () => {
 			const src = readText("src/lib/itsm/outbox.ts");
@@ -27,7 +27,6 @@ describe("R10 Part A & Part B regression tests", () => {
 	});
 });
 
-// Behavioral mock test for A-P1-1 (reviewCommandRequest) & B-P2-1 (updateItsmConnection) & A-P2-3 (automation-service)
 describe("R10 behavioral integration checks", () => {
 	it("B-P2-1: updateItsmConnection rejects webhookUrl change when secretHeaders exist and headers are omitted", async () => {
 		vi.resetModules();

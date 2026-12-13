@@ -451,7 +451,7 @@ describe("durable job service", () => {
     expect(result).toEqual({ count: 6 });
   });
 
-  // TR-001 T13b: concurrency caps. The three caps are independent and
+  // Concurrency caps. The three caps are independent and
   // configured via JOB_MAX_CONCURRENT_GLOBAL / _PER_USER / _PER_NODE; a
   // value of 0 (the default) disables the cap, so these tests explicitly
   // opt into a positive cap and verify the soft guard returns null when

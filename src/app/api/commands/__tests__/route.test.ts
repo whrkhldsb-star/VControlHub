@@ -71,7 +71,7 @@ describe("/api/commands audit coverage", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ requests: [{ id: "cmd1", title: "Restart nginx" }], nextCursor: null, pendingCount: 0 });
     expect(mocks.requireApiPermission).toHaveBeenCalledWith("command:read");
-    // The stale sweep belongs to the command worker (A6-11): a list request no longer runs it.
+    // The stale sweep belongs to the command worker: a list request no longer runs it.
     expect(mocks.recoverStaleRunningCommandRequests).not.toHaveBeenCalled();
   });
 

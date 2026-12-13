@@ -1,10 +1,3 @@
-/**
- * OP3 (Wave B): the Shard 2 and Shard 5 (non-AI) UX polish items still open on e73eb0b43.
- *
- * Each block names the item it pins. The code under test runs for real; only what it reaches outside the process
- * (the database, the browser's fetch, the router, the Docker engine and its CLI) is stood in for. Items that were
- * already fixed on that commit keep the tests that came with their fix.
- */
 import { createElement, type ComponentProps } from "react";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -73,8 +66,6 @@ afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
 
-/* ── S2-8: a half-chosen account destination counts as unsaved ─────────────────────────────────────────── */
-
 describe("S2-8: the permission editor asks before Cancel drops a destination that is only half chosen", () => {
 	const payload = () => ({
 		version: "v1",
@@ -109,8 +100,6 @@ describe("S2-8: the permission editor asks before Cancel drops a destination tha
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 });
-
-/* ── S2-9: an account's display name can be changed, by whom may manage it, and it is audited ─────────── */
 
 describe("S2-9: editing a user's display name", () => {
 	function DisplayNameDialog(props: Omit<ComponentProps<typeof UsersDisplayNameDialog>, "t">) {

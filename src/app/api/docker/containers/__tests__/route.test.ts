@@ -429,7 +429,7 @@ describe("S5-P1-4 · /api/docker/containers protects VControlHub's own container
     const response = await act({ id: OTHER, action: "stop" });
     expect(response.status).toBe(200);
     expect(lifecycleCalls()).toEqual([`/containers/${OTHER}/stop`]);
-    // The audit row names the container (S5 polish): an id alone said little afterwards.
+    // The container name makes the audit row identifiable after deletion.
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.stop",
       { containerId: OTHER, containerName: "shop-web-1", serverId: "hub-host", status: 204, ok: true }, "INFO", null);
   });

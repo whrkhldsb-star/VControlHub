@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { EmptyState, PageShell, PageHeader, SurfacePanel } from "@/components/page-shell";
 import { api } from "@/lib/http/api-client";
@@ -10,7 +10,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
-import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { TrafficChart, type TrafficSample } from "./traffic-chart";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -154,11 +154,6 @@ export function groupHistory(points: TrafficHistoryPoint[], scope: "24h" | "7d")
 
 export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?: boolean } = {}) {
   const { t, locale } = useI18n();
-  const [summary, setSummary] = useState<TrafficSummary | null>(null);
-  const [remoteServers, setRemoteServers] = useState<RemoteServerTraffic[] | null>(null);
-  const [remoteLoading, setRemoteLoading] = useState(false);
-  const [remoteError, setRemoteError] = useState("");
-  const [remoteTruncated, setRemoteTruncated] = useState(false);
   const { state: urlState, setField: setUrlField } = useUrlQueryState({
     range: "live",
     iface: "",
@@ -168,183 +163,111 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
   const setHistoryScope = (scope: HistoryScope) => setUrlField("range", scope);
   const selectedIface = urlState.iface || "";
   const setSelectedIface = (iface: string) => setUrlField("iface", iface);
-  const [loading, setLoading] = useState(showHubTraffic);
-  const [error, setError] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const refreshIntervalSeconds = useRefreshInterval(30);
+  const autoRefreshing = autoRefresh && refreshIntervalSeconds > 0;
   // Two independent series. `liveSamples` is the rolling in-memory curve fed by
-  // the summary poll; `persistedHistory` is keyed by `{scope, iface}` so switching
+  // the summary poll; the persisted history is keyed by `{scope, iface}` so switching
   // 24h -> 7d never regroups stale 24h points under the 7d range.
   const [liveSamples, setLiveSamples] = useState<TrafficSample[]>([]);
-  const [persistedHistory, setPersistedHistory] = useState<{
-    scope: Exclude<HistoryScope, "live">;
-    iface: string;
-    points: TrafficHistoryPoint[];
-  } | null>(null);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState("");
   const lastIfaceRef = useRef<string>("");
 
-  const historyRequestRef = useRef<AbortController | null>(null);
-  const summaryRequestRef = useRef<AbortController | null>(null);
-  const remoteRequestRef = useRef<AbortController | null>(null);
-
-  const fetchHistory = useCallback(async (scope: Exclude<HistoryScope, "live">, iface = selectedIface) => {
-    historyRequestRef.current?.abort();
-    const controller = new AbortController();
-    historyRequestRef.current = controller;
-    setHistoryLoading(true);
-    try {
-      const params = new URLSearchParams();
-      params.set("hours", scope === "24h" ? "24" : "168");
-      // This chart sits under the hub's own rx/tx badges, so it must only carry
-      // hub samples. Without the filter every visible server's snapshots came
-      // back too and interleaved into the curve — `eth0` is the primary
-      // interface name on the hub and on most VPS alike.
-      params.set("source", "local");
-      if (iface) params.set("iface", iface);
-      const data = await api.get<{ history?: TrafficHistoryPoint[]; error?: string }>(
-        `/api/traffic/history?${params.toString()}`,
-        { signal: controller.signal },
-      );
-      if (data.error || !Array.isArray(data.history)) {
-        setHistoryError(data.error || t("trafficPage.historyLoadFailed"));
-        return;
-      }
-      setHistoryError("");
-      setPersistedHistory({ scope, iface, points: data.history });
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      setHistoryError(getErrorMessage(cause, t("trafficPage.historyLoadFailed")));
-    } finally {
-      if (historyRequestRef.current === controller) {
-        historyRequestRef.current = null;
-        setHistoryLoading(false);
-      }
-    }
-  }, [selectedIface, t]);
-
-  const fetchSummary = useCallback(async (iface = selectedIface) => {
-    summaryRequestRef.current?.abort();
-    const controller = new AbortController();
-    summaryRequestRef.current = controller;
-    try {
-      const params = new URLSearchParams();
-      if (iface) params.set("iface", iface);
-      const data = await api.get<TrafficSummary & { error?: string }>(
-        `/api/traffic/summary${params.toString() ? `?${params}` : ""}`,
-        { signal: controller.signal },
-      );
-      if (data.error) {
-        setError(data.error);
-        return;
-      }
-      setSummary(data);
-      setError("");
-      const prim = data.currentServer?.primaryInterface;
-      if (prim) {
-        const ifaceKey = prim.iface;
-        // Without an earlier counter reading the server reports a rate of 0
-        // over 0 seconds; plotting it drew a ramp up from a zero that never was.
-        const sample = prim.intervalSeconds > 0 ? [{ t: Date.now(), rx: prim.rxRateBytesPerSecond, tx: prim.txRateBytesPerSecond }] : [];
-        if (lastIfaceRef.current !== ifaceKey) {
-          lastIfaceRef.current = ifaceKey;
-          setLiveSamples(sample);
-        } else if (sample.length) {
-          setLiveSamples((prev) => {
-            const next = [...prev, ...sample];
-            return next.length > HISTORY_LIMIT ? next.slice(-HISTORY_LIMIT) : next;
-          });
-        }
-      }
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      // With the reason: a permission taken away read the same as a server that did not answer.
-      setError(getErrorMessage(cause, t("trafficPage.error.fetch")));
-    } finally {
-      if (summaryRequestRef.current === controller) {
-        summaryRequestRef.current = null;
-        setLoading(false);
-      }
-    }
-  }, [selectedIface, t]);
-
-  const fetchRemote = useCallback(async () => {
-    // Remote sampling walks the servers five at a time and can take longer
-    // than the refresh interval. Cancelling the pending read on every tick
-    // meant none ever finished and the panel stayed "sampling"; let it
-    // finish and skip the tick instead.
-    if (remoteRequestRef.current) return;
-    const controller = new AbortController();
-    remoteRequestRef.current = controller;
-    setRemoteLoading(true);
-    try {
-      const data = await api.get<TrafficSummary & { error?: string }>(`/api/traffic/summary?include=remote`, {
-        signal: controller.signal,
+  const summaryFetcher = useCallback(async (signal: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (selectedIface) params.set("iface", selectedIface);
+    const data = await api.get<TrafficSummary & { error?: string }>(
+      `/api/traffic/summary${params.toString() ? `?${params}` : ""}`,
+      { signal },
+    );
+    if (data.error) throw new Error(data.error);
+    return data;
+  }, [selectedIface]);
+  const recordSample = useCallback((data: TrafficSummary) => {
+    const prim = data.currentServer?.primaryInterface;
+    if (!prim) return;
+    const ifaceKey = prim.iface;
+    // Without an earlier counter reading the server reports a rate of 0
+    // over 0 seconds; plotting it drew a ramp up from a zero that never was.
+    const sample = prim.intervalSeconds > 0 ? [{ t: Date.now(), rx: prim.rxRateBytesPerSecond, tx: prim.txRateBytesPerSecond }] : [];
+    if (lastIfaceRef.current !== ifaceKey) {
+      lastIfaceRef.current = ifaceKey;
+      setLiveSamples(sample);
+    } else if (sample.length) {
+      setLiveSamples((prev) => {
+        const next = [...prev, ...sample];
+        return next.length > HISTORY_LIMIT ? next.slice(-HISTORY_LIMIT) : next;
       });
-      if (data.error) {
-        setRemoteError(data.error);
-        return;
-      }
-      setRemoteError("");
-      setRemoteServers(data.remoteServers ?? []);
-      setRemoteTruncated(Boolean(data.truncated?.servers));
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      // Said in the card. Kept quiet, a first read that failed left the list empty and the card reporting
-      // that no server was enabled; a later one leaves the last readings in place under the reason.
-      setRemoteError(getErrorMessage(cause, t("trafficPage.remoteFailed")));
-    } finally {
-      if (remoteRequestRef.current === controller) {
-        remoteRequestRef.current = null;
-        setRemoteLoading(false);
-      }
     }
-  }, [t]);
-
-  useEffect(() => () => {
-      historyRequestRef.current?.abort();
-      summaryRequestRef.current?.abort();
-      remoteRequestRef.current?.abort();
   }, []);
+  const summaryPoll = useResourcePolling<TrafficSummary>({
+    fetcher: summaryFetcher,
+    enabled: showHubTraffic,
+    // A "real-time" curve fed every 30 s took a minute to show a line and moved in steps: the live tab samples
+    // every 5 s while it is on screen; the other tabs follow the page's refresh interval.
+    intervalSeconds: autoRefreshing ? (historyScope === "live" ? LIVE_POLL_MS / 1000 : refreshIntervalSeconds) : 0,
+    onSuccess: recordSample,
+    // With the reason: a permission taken away read the same as a server that did not answer.
+    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.error.fetch")),
+  });
+  const summary = summaryPoll.data;
+  const loading = summaryPoll.loading;
+  const error = summaryPoll.error ?? "";
 
-  useEffect(() => {
-    if (!showHubTraffic) return;
-    const timer = setTimeout(() => {
-      void fetchSummary();
-      if (historyScope !== "live") void fetchHistory(historyScope);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [fetchHistory, fetchSummary, historyScope, showHubTraffic]);
+  const historyFetcher = useCallback(async (signal: AbortSignal) => {
+    const scope: Exclude<HistoryScope, "live"> = historyScope === "7d" ? "7d" : "24h";
+    const params = new URLSearchParams();
+    params.set("hours", scope === "24h" ? "24" : "168");
+    // This chart sits under the hub's own rx/tx badges, so it must only carry
+    // hub samples. Without the filter every visible server's snapshots came
+    // back too and interleaved into the curve — `eth0` is the primary
+    // interface name on the hub and on most VPS alike.
+    params.set("source", "local");
+    if (selectedIface) params.set("iface", selectedIface);
+    const data = await api.get<{ history?: TrafficHistoryPoint[]; error?: string }>(
+      `/api/traffic/history?${params.toString()}`,
+      { signal },
+    );
+    if (data.error || !Array.isArray(data.history)) throw new Error(data.error ?? "");
+    return { scope, iface: selectedIface, points: data.history };
+  }, [historyScope, selectedIface]);
+  const historyPoll = useResourcePolling({
+    fetcher: historyFetcher,
+    enabled: showHubTraffic && historyScope !== "live",
+    intervalSeconds: autoRefreshing ? refreshIntervalSeconds : 0,
+    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.historyLoadFailed")),
+  });
+  const persistedHistory = historyPoll.data;
+  const historyLoading = historyPoll.loading || historyPoll.refreshing;
+  const historyError = historyPoll.error ?? "";
 
-  useEffect(() => {
-    const timer = setTimeout(() => { void fetchRemote(); }, 0);
-    return () => clearTimeout(timer);
-  }, [fetchRemote]);
-  const autoRefreshing = autoRefresh && refreshIntervalSeconds > 0;
-  useVisibilityInterval(() => {
-    // The live tab refreshes the summary on its own cadence below.
-    if (showHubTraffic && historyScope !== "live") {
-      void fetchSummary();
-      void fetchHistory(historyScope);
-    }
-    void fetchRemote();
-  }, autoRefreshing ? refreshIntervalSeconds * 1000 : null);
-  // A "real-time" curve fed every 30 s took a minute to show a line and
-  // moved in steps; the live tab samples every 5 s while it is on screen.
-  useVisibilityInterval(() => {
-    void fetchSummary();
-  }, showHubTraffic && autoRefreshing && historyScope === "live" ? LIVE_POLL_MS : null);
+  // Remote sampling walks the servers five at a time and can take longer than the refresh interval: the next
+  // read is due only once the last has answered (cancelling it on every tick meant none ever finished).
+  const remoteFetcher = useCallback(async (signal: AbortSignal) => {
+    const data = await api.get<TrafficSummary & { error?: string }>(`/api/traffic/summary?include=remote`, { signal });
+    if (data.error) throw new Error(data.error);
+    return { servers: data.remoteServers ?? [], truncated: Boolean(data.truncated?.servers) };
+  }, []);
+  const remotePoll = useResourcePolling({
+    fetcher: remoteFetcher,
+    intervalSeconds: autoRefreshing ? refreshIntervalSeconds : 0,
+    // Said in the card. Kept quiet, a first read that failed left the list empty and the card reporting
+    // that no server was enabled; a later one leaves the last readings in place under the reason.
+    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.remoteFailed")),
+  });
+  const remoteServers = remotePoll.data?.servers ?? null;
+  const remoteTruncated = remotePoll.data?.truncated ?? false;
+  const remoteLoading = remotePoll.loading || remotePoll.refreshing;
+  const remoteError = remotePoll.error ?? "";
 
   // Everything the page shows: refreshing the summary alone left the remote
   // readings and the history curve as they were (and with manual refresh
   // nothing else would update them).
   const refreshAll = () => {
     if (showHubTraffic) {
-      void fetchSummary();
-      if (historyScope !== "live") void fetchHistory(historyScope);
+      void summaryPoll.refresh();
+      if (historyScope !== "live") void historyPoll.refresh();
     }
-    void fetchRemote();
+    void remotePoll.refresh();
   };
 
   const primary = summary?.currentServer.primaryInterface ?? null;
@@ -386,10 +309,7 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
             size="sm"
             ariaLabel={t("trafficPage.historyScopeLabel")}
             value={historyScope}
-            onChange={(scope) => {
-              setHistoryScope(scope);
-              if (scope !== "live") void fetchHistory(scope);
-            }}
+            onChange={setHistoryScope}
             options={SCOPE_BUTTONS.map(({ scope, label, labelKey }) => ({ value: scope, label: labelKey ? t(labelKey) : label }))}
           />
           <span className="text-xs text-[var(--text-muted)]">{t(HISTORY_HINT_KEYS[historyScope])}</span>
@@ -433,7 +353,7 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
                         ))}
                       </div>
                     ) : historyError ? (
-                      <Notice tone="danger" compact action={{ label: t("common.retry"), onClick: () => void fetchHistory(historyScope) }}>
+                      <Notice tone="danger" compact action={{ label: t("common.retry"), onClick: () => void historyPoll.refresh() }}>
                         {historyError}
                       </Notice>
                     ) : (

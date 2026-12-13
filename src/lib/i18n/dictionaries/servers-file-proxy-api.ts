@@ -13,7 +13,6 @@ export const zh: Record<string, string> = {
 	"apiServersFileProxy.unknownStatus": "无法确认远端文件代理状态，请检查 SSH 连接后重试。",
 	"apiServersFileProxy.startFailed": "启动文件代理失败",
 	"apiServersFileProxy.startTimeout": "文件代理启动超时（未就绪）",
-	"apiServersFileProxy.operationFailed": "操作失败",
 };
 
 export const en: Record<string, string> = {
@@ -28,5 +27,4 @@ export const en: Record<string, string> = {
 	"apiServersFileProxy.unknownStatus": "Unable to confirm the remote file proxy status. Check SSH connectivity and retry.",
 	"apiServersFileProxy.startFailed": "Failed to start file proxy",
 	"apiServersFileProxy.startTimeout": "File proxy startup timed out (not ready)",
-	"apiServersFileProxy.operationFailed": "Operation failed",
 };

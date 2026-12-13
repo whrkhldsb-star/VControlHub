@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -10,7 +11,6 @@ import { CreateSnippetModal } from "./create-snippet-modal";
 import { Pencil, Trash2, Copy, Check, Search, Plus } from "@/components/icons";
 import { EmptyState, ListPanel, PageHeader, Toolbar } from "@/components/page-shell";
 import { PageGuide } from "@/components/page-guide";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { copyText } from "@/lib/ui/clipboard";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -105,8 +105,6 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
   const [items, setItems] = useState(initial);
   const [editing, setEditing] = useState<FullSnippet | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Snippet | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -116,33 +114,18 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
   // The list carries a 240-character preview only: whole-body matches come
   // from the server, so a word further down a long snippet is found too
   // (and the result no longer depends on whether it was opened before).
-  const [bodyMatches, setBodyMatches] = useState<{ q: string; ids: Set<string> } | null>(null);
-  // The query whose whole-body search failed. Swallowed, the preview-only
-  // filter was shown as the full result ("no matches") and a snippet that
-  // matched further down was hidden, with no way to try again.
-  const [searchFailedFor, setSearchFailedFor] = useState<string | null>(null);
-  const [searchAttempt, setSearchAttempt] = useState(0);
-  useEffect(() => {
-    const q = search.trim();
-    if (!canManage || !q) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      api.get<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(q)}${osDialect ? `&osDialect=${osDialect}` : ""}`)
-        .then((data) => {
-          if (cancelled) return;
-          setBodyMatches({ q, ids: new Set((data.snippets ?? []).map((row) => row.id)) });
-          setSearchFailedFor(null);
-        })
-        .catch(() => {
-          if (!cancelled) setSearchFailedFor(q);
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [search, searchAttempt, canManage, osDialect]);
-  const fullTextFailed = Boolean(search.trim()) && searchFailedFor === search.trim();
+  // A failed whole-body search is said: swallowed, the preview-only filter was shown as the full result
+  // ("no matches") and a snippet that matched further down was hidden, with no way to try again.
+  const bodyQuery = search.trim();
+  const bodySearch = useApiResource<Set<string>>({
+    key: canManage && bodyQuery ? JSON.stringify([bodyQuery, osDialect ?? ""]) : null,
+    fetcher: async (signal) => {
+      const data = await api.get<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(bodyQuery)}${osDialect ? `&osDialect=${osDialect}` : ""}`, { signal });
+      return new Set((data.snippets ?? []).map((row) => row.id));
+    },
+    debounceMs: 250,
+  });
+  const fullTextFailed = bodySearch.error !== null;
 
   useEffect(
     () => () => {
@@ -158,7 +141,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    const serverMatches = bodyMatches && bodyMatches.q === search.trim() ? bodyMatches.ids : null;
+    const serverMatches = bodySearch.data;
     return items.filter((s) => {
       if (osDialect && osDialect !== (s.osDialect ?? "ANY")) return false;
       if (langFilter !=="ALL" && s.language !== langFilter) return false;
@@ -166,22 +149,14 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
       if (q && !serverMatches?.has(s.id) && !s.title.toLowerCase().includes(q) && !searchableContent.includes(q) && !s.description?.toLowerCase().includes(q) && !s.tags.some((t) => t.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [items, search, langFilter, bodyMatches, osDialect]);
+  }, [items, search, langFilter, bodySearch.data, osDialect]);
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
-    setDeleteBusy(true);
-    setDeleteError(null);
-    try {
-      await api.delete(`/api/snippets?id=${encodeURIComponent(pendingDelete.id)}`);
-      setItems((prev) => prev.filter((s) => s.id !== pendingDelete.id));
-      setPendingDelete(null);
-      addToast("success", t("snippetsPage.toast.deleted"));
-    } catch (error) {
-      setDeleteError(getErrorMessage(error, t("snippetsPage.toast.deleteFailed")));
-    } finally {
-      setDeleteBusy(false);
-    }
+    await api.delete(`/api/snippets?id=${encodeURIComponent(pendingDelete.id)}`);
+    setItems((prev) => prev.filter((s) => s.id !== pendingDelete.id));
+    setPendingDelete(null);
+    addToast("success", t("snippetsPage.toast.deleted"));
   };
 
   const fetchFullSnippet = useCallback(async (snippet: Snippet): Promise<FullSnippet> => {
@@ -224,7 +199,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
       })
       .catch(() => addToast("error", t("snippetsPage.toast.loadFailed")));
   }, [fetchFullSnippet, addToast, t]);
-  const handleDeleteClick = useCallback((snippet: Snippet) => { setPendingDelete(snippet); setDeleteError(null); }, []);
+  const handleDeleteClick = useCallback((snippet: Snippet) => setPendingDelete(snippet), []);
 
   // Merged: what the list knew of the row (whether it may be changed) stays unless the answer says otherwise.
   const handleSaved = (updated: Snippet) => {
@@ -305,7 +280,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
       ) : null}
 
       {fullTextFailed ? (
-        <Notice tone="danger" className="mb-3" action={{ label: t("snippetsPage.searchRetry"), onClick: () => setSearchAttempt((n) => n + 1) }}>
+        <Notice tone="danger" className="mb-3" action={{ label: t("snippetsPage.searchRetry"), onClick: () => void bodySearch.reload() }}>
           {t("snippetsPage.searchFailed")}
         </Notice>
       ) : null}
@@ -364,10 +339,10 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
         title={t("snippetsPage.deleteDialog.title")}
         description={pendingDelete ? t("snippetsPage.deleteDialog.body", { title: pendingDelete.title }) : ""}
         cancelLabel={t("snippetsPage.deleteDialog.cancel")}
-        confirmLabel={deleteBusy ? t("snippetsPage.deleteDialog.deleting") : t("snippetsPage.deleteDialog.confirm")}
-        busy={deleteBusy}
-        error={deleteError}
-        onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
+        confirmLabel={t("snippetsPage.deleteDialog.confirm")}
+        busyLabel={t("snippetsPage.deleteDialog.deleting")}
+        errorFallback={t("snippetsPage.toast.deleteFailed")}
+        onCancel={() => setPendingDelete(null)}
         onConfirm={handleDelete}
       />
     </>

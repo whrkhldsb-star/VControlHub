@@ -56,7 +56,7 @@ describe("a staged upload reaching a LOCAL node", () => {
       expect(readFileSync(target, "utf8")).toBe("payload");
       expect(statSync(target).ino).toBe(inode);
       expect(existsSync(source)).toBe(false);
-      // Staged as 0600: served by another account it answered 403 (A4-01).
+      // Staged as 0600: served by another account it answered 403.
       expect(statSync(target).mode & 0o777).toBe(0o644);
       expect(readdirSync(path.join(root, "store"))).toEqual(["report.pdf"]);
     } finally {

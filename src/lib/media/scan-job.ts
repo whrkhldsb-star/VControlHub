@@ -24,6 +24,7 @@ import { MEDIA_SCAN_JOB_TYPE as TYPE } from "./job-type";
 
 export { MEDIA_SCAN_JOB_TYPE } from "./job-type";
 const ACTIVE = ["PENDING", "RUNNING"] satisfies Job["status"][];
+// compat(remove by 2027-03-31): synchronous scan callers from before durable scan requests share this global session lock.
 const LEGACY_FENCE = "legacy-request";
 const LEASE_MS = computeLeaseMs("media-scan");
 const WORKER_ID = `${hostname()}:media-scan:${process.pid}`;

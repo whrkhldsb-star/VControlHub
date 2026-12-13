@@ -53,7 +53,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("AW2 · transfers, sharing, media, and sync", () => {
   it("S4B-P2-8: a page of media is indexed and stale rows removed before either next page is fetched", async () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, name: "img.png", relativePath: `docs/${i}.png`, storageNodeId: node.id, mimeType: "image/png" }));
-    // The page is written (in one statement since S3-6) before the next one is read.
+    // The page is written in one statement before the next one is read.
     db.fileEntry.findMany.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.$queryRaw.mock.calls[0]![0].values).toEqual(expect.arrayContaining(rows.map(row => row.id))); return []; })
       .mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.mediaItem.deleteMany).toHaveBeenCalledOnce(); return []; });
     db.mediaItem.findMany.mockResolvedValue([]); db.mediaItem.deleteMany.mockResolvedValue({ count: 1000 });

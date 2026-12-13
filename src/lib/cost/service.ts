@@ -4,7 +4,6 @@ export {
 	updateCostEntry,
 	deleteCostEntry,
 	getCostEntry,
-	listCostEntries,
 	listCostEntryPage,
 	summarizeMonth,
 	listRecentSnapshots,

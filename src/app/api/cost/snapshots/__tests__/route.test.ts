@@ -1,5 +1,5 @@
 /**
- * TR-031 E01: /api/cost/snapshots route tests.
+ * /api/cost/snapshots route tests.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

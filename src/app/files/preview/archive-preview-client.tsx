@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -37,46 +38,19 @@ export function ArchivePreviewClient({
 	// The listing reads the archive from the hub's own disk, so it exists for LOCAL nodes only. Asking for it
 	// on an SFTP, WebDAV or Agent node used to end in an error: say so and offer the download.
 	const remote = !supportsLocalArchives(driver);
-	const [entries, setEntries] = useState<ArchiveEntry[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	// The listing loads as soon as the archive opens.
-	const [loading, setLoading] = useState(!remote);
+	// The listing loads as soon as the archive opens; only the newest request's outcome lands.
+	const listing = useApiResource<ArchiveEntry[]>({
+		key: remote ? null : JSON.stringify([nodeId, relativePath, driver, name]),
+		fetcher: async (signal) => {
+			const params = new URLSearchParams({ nodeId, relativePath, driver, name });
+			return (await api.get<{ entries?: ArchiveEntry[] }>(`/api/files/archive-list?${params.toString()}`, { signal })).entries ?? [];
+		},
+		errorFallback: t("archivePreview.unknownError"),
+	});
+	const { data: entries, error, loading } = listing;
 	const [extracting, startExtractTransition] = useTransition();
 	const [extractResult, setExtractResult] = useState<{ tone: "ok" | "error"; text: string; folder?: string } | null>(null);
-	const requestRef = useRef(0);
-
-	const requestContents = useCallback(() => {
-		const params = new URLSearchParams({ nodeId, relativePath, driver, name });
-		return api.get<{ entries?: ArchiveEntry[] }>(`/api/files/archive-list?${params.toString()}`);
-	}, [driver, name, nodeId, relativePath]);
-
-	/** Applies a listing request's outcome unless a newer request started meanwhile. */
-	const settle = useCallback((requestId: number, request: Promise<{ entries?: ArchiveEntry[] }>) => {
-		request.then(
-			(data) => {
-				if (requestId !== requestRef.current) return;
-				setEntries(data.entries ?? []);
-				setError(null);
-				setLoading(false);
-			},
-			(err: unknown) => {
-				if (requestId !== requestRef.current) return;
-				setError(getErrorMessage(err, t("archivePreview.unknownError")));
-				setLoading(false);
-			},
-		);
-	}, [t]);
-
-	useEffect(() => {
-		if (remote) return;
-		settle(++requestRef.current, requestContents());
-	}, [remote, requestContents, settle]);
-
-	function loadArchiveContents() {
-		setLoading(true);
-		setError(null);
-		settle(++requestRef.current, requestContents());
-	}
+	const loadArchiveContents = () => void listing.reload();
 
 	function handleExtract() {
 		startExtractTransition(async () => {

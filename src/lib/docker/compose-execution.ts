@@ -256,14 +256,6 @@ export function isComposeConfigMissingError(combinedLower: string): boolean {
 }
 
 /**
- * True when compose CLI itself is missing/miswired or no project config can be loaded —
- * safe to fall back to label-scoped Engine API ops. False for ordinary compose business errors.
- */
-export function isComposeCliFallbackError(combinedLower: string): boolean {
-  return isComposeCliMissingError(combinedLower) || isComposeConfigMissingError(combinedLower);
-}
-
-/**
  * Bulk container lifecycle through the docker CLI: `docker start|stop
  * c1 c2 ...` (or `docker rm -f` for remove) is one process / one SSH
  * round-trip instead of N serial Engine requests (the previous per-container

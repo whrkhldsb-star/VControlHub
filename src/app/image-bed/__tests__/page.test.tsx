@@ -312,7 +312,7 @@ describe("ImageBedPage", () => {
     }));
   });
 
-  // TR-022 mobile overflow guards: image grid, search input, batch bar must
+  // Mobile overflow guards: image grid, search input, batch bar must
   // expose mobile-friendly responsive structure (column counts, full-width
   // search, touch-target height). These assertions catch regressions where a
   // future edit reintroduces desktop-only widths or hover-only overlays.
@@ -487,7 +487,7 @@ describe("ImageBedPage", () => {
     expect(screen.getByText("来源： 本机图片库 · 主节点 / image-bed/2026/private-cat.png")).toBeInTheDocument();
     expect(screen.getByText("私有")).toBeInTheDocument();
     const images = screen.getAllByTestId("mock-next-image");
-    // The grid asks for the thumbnail variant (A5-07); the preview below opens the original.
+    // The grid asks for the thumbnail variant; the preview below opens the original.
     expect(images[0]).toHaveAttribute("src", "/api/images/img_private/file?thumb=1");
 
     await user.click(images[0]!);

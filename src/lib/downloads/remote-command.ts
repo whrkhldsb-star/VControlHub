@@ -7,11 +7,6 @@ export function toRemoteChildPath(parentPath: string, childName: string): string
   return `${parentPath.replace(/\/$/, "")}/${childName}`;
 }
 
-export function toScpTarget(username: string, host: string, remoteFilePath: string): string {
-  const formattedHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-  return `${username}@${formattedHost}:${remoteFilePath}`;
-}
-
 export function safeTaskFileStem(taskId: string): string {
   return taskId.replace(/[^A-Za-z0-9_-]/g, "_");
 }
@@ -21,6 +16,7 @@ export const DIRECT_CONTROL = "/proc/self/fd/9";
 const pidFile = DIRECT_CONTROL + "/pid";
 export const directExitFile = DIRECT_CONTROL + "/exit";
 
+// compat(remove by 2027-03-31): direct downloads launched before the private launch directory keep their exit and inode receipts (LEGACY_COMPLETED) in sticky /tmp.
 /** Old launchers wrote their status and inode receipt in sticky /tmp. Pin and
  * validate the files before reading; never use the old path for writes. */
 export function legacyDownloadProbe(taskId: string, output: string) {

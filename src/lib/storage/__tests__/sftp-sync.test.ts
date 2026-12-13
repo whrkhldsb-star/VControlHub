@@ -45,7 +45,7 @@ import { syncSftpDirectoryEntries } from "../sftp-sync";
 
 describe("sftp sync service", () => {
   const node = { id: "n1", name: "uploads", teamId: null, driver: "SFTP", basePath: "/data", host: null, port: null, username: null, hostKeySha256: null,
-      server: { id: "s1", teamId: null, origin: "PLATFORM", agentTokenHash: null, host: "fixture", port: 22, username: "fixture", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX", password: "secret", hostKeySha256: null, sshKey: null } } as const;
+      server: { id: "s1", teamId: null, origin: "PLATFORM", agentTokenHash: null, host: "fixture", port: 22, username: "fixture", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX", password: "secret", hostKeySha256: null, sshKeyId: null, sshKey: null } } as const;
   const boot = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", fsid = "76c289dcfa";
   const identity = "2:2026-11-01 00:00:00.000000000 +0000:3:2026-12-01 00:00:00.000000000 +0000";
   const v2 = "linked-sftp:v2:" + createHash("sha256").update(`${fsid}:${identity}`).digest("hex");
@@ -154,6 +154,7 @@ describe("sftp sync service", () => {
         operatingSystem: "LINUX" as const,
         password: "ENCRYPTED PASSWORD",
         hostKeySha256: "SERVERPIN",
+        sshKeyId: null,
         sshKey: null,
       },
     } as const;
@@ -195,6 +196,7 @@ describe("sftp sync service", () => {
         operatingSystem: "LINUX" as const,
         password: "ENCRYPTED PASSWORD",
         hostKeySha256: null,
+        sshKeyId: null,
         sshKey: null,
       },
     } as const;
@@ -254,7 +256,7 @@ describe("sftp sync service", () => {
     const node = {
       id: "node_1", name: "remote", teamId: null, driver: "SFTP", basePath: "/data/files", host: "203.0.113.20", port: 22, username: "deploy",
       hostKeySha256: null,
-      server: { teamId: null, id: "srv_1", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const, password: "ENCRYPTED PASSWORD", hostKeySha256: null, sshKey: null },
+      server: { teamId: null, id: "srv_1", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const, password: "ENCRYPTED PASSWORD", hostKeySha256: null, sshKeyId: null, sshKey: null },
     } as const;
     // Nine nested folders of 240 characters make a path of about 2200 bytes: under every name limit, over what the
     // (storageNodeId, relativePath) btree entry can take. One bad entry used to fail the createMany of its whole batch.
@@ -305,6 +307,7 @@ describe("sftp sync service", () => {
         operatingSystem: "LINUX" as const,
         password: "secret",
         hostKeySha256: null,
+        sshKeyId: null,
         sshKey: null,
       },
     } as const;
@@ -360,6 +363,7 @@ describe("sftp sync service", () => {
         operatingSystem: "LINUX" as const,
         password: "BROKEN CIPHER",
         hostKeySha256: null,
+        sshKeyId: null,
         sshKey: null,
       },
     } as const;
@@ -402,6 +406,7 @@ describe("sftp sync service", () => {
     operatingSystem: "LINUX" as const,
     password: "secret",
     hostKeySha256: null,
+    sshKeyId: null,
     sshKey: null,
     },
   } as const;
@@ -420,7 +425,7 @@ describe("sftp sync service", () => {
   expect(prismaMock.fileEntry.createMany).not.toHaveBeenCalled();
   });
 
-  // S3-P1-2: a file removed on the remote was never deleted in the hub. Its index row is removed; it used to be
+  // A file removed on the remote was never deleted in the hub. Its index row is removed; it used to be
   // sent to the recycle bin, where nothing could restore it and it kept the name from being uploaded again.
   it("removes the index rows of stale entries under the synced directory, without touching the recycle bin", async () => {
     vi.clearAllMocks();
@@ -444,6 +449,7 @@ describe("sftp sync service", () => {
         operatingSystem: "LINUX" as const,
         password: "secret",
         hostKeySha256: null,
+        sshKeyId: null,
         sshKey: null,
       },
     } as const;
@@ -510,6 +516,7 @@ describe("sftp sync service", () => {
         operatingSystem: "LINUX" as const,
         password: "secret",
         hostKeySha256: null,
+        sshKeyId: null,
         sshKey: null,
       },
     } as const;
@@ -541,10 +548,10 @@ describe("sftp sync pruning", () => {
       vi.setSystemTime(new Date("2026-10-26T01:00:00Z"));
       const node = {
         id: "node_race", name: "remote", teamId: null, driver: "SFTP", basePath: "/data/files", host: null, port: null, username: null, hostKeySha256: null,
-        server: { teamId: null, id: "srv", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const, password: "ENCRYPTED PASSWORD", hostKeySha256: null, sshKey: null },
+        server: { teamId: null, id: "srv", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const, password: "ENCRYPTED PASSWORD", hostKeySha256: null, sshKeyId: null, sshKey: null },
       } as const;
       type Row = { id: string; relativePath: string; isDeleted: boolean; updatedAt: Date };
-      // A folder below the root: the root itself is not pruned from a listing that shows nothing (FR2-P2-5).
+      // A folder below the root: the root itself is not pruned from a listing that shows nothing.
       const rows: Row[] = [{ id: "gone", relativePath: "docs/old.txt", isDeleted: false, updatedAt: new Date("2026-10-25T00:00:00Z") }];
       // The listing is read, then another user uploads "new.txt" before the
       // prune reads the index: the listing does not have it.
@@ -561,7 +568,7 @@ describe("sftp sync pruning", () => {
       prismaMock.fileEntry.findMany.mockImplementation(async ({ where }: { where: Parameters<typeof matches>[1] }) => rows.filter((row) => matches(row, where)).map(({ id, relativePath }) => ({ id, relativePath })));
       // The prune reads the directory's children as they are at that moment, the fresh upload included.
       prismaMock.$queryRaw.mockImplementationOnce(async () => rows.map((row) => ({ ...row })));
-      // The prune removes index rows (S3-P1-2); it used to mark them deleted.
+      // The prune removes index rows; it used to mark them deleted.
       prismaMock.fileEntry.deleteMany.mockImplementation(async ({ where }: { where: Parameters<typeof matches>[1] }) => {
         const hit = rows.filter((row) => matches(row, where));
         for (const row of hit) rows.splice(rows.indexOf(row), 1);
@@ -578,7 +585,7 @@ describe("sftp sync pruning", () => {
   });
 });
 
-// FR2-P2-5: an SFTP account that lands in a fresh home, or a remote mount that went away, lists the node's
+// An SFTP account that lands in a fresh home, or a remote mount that went away, lists the node's
 // root as an empty directory without any error. Pruning from that listing removed the node's whole index, and
 // with it the favourites and tags that hang on the rows by cascade.
 describe("sftp sync of a root that lists as empty", () => {
@@ -588,7 +595,7 @@ describe("sftp sync of a root that lists as empty", () => {
     server: {
       teamId: null, id: "srv_1", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22,
       username: "root", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const,
-      password: "secret", hostKeySha256: null, sshKey: null,
+      password: "secret", hostKeySha256: null, sshKeyId: null, sshKey: null,
     },
   } as const;
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);

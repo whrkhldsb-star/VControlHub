@@ -21,8 +21,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/* ── FR1-P2-1 RDP address pinning ───────────────────────────────── */
-
 describe("FR1-P2-1 · a named node is resolved once and connected by that address", () => {
   const named = {
     id: "w1", host: "win.corp.example", port: 3389, username: "Administrator", origin: "PLATFORM", operatingSystem: "WINDOWS", enabled: true,

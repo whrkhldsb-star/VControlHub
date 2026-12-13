@@ -19,7 +19,8 @@ import path, { relative as relativePath, resolve as resolvePath } from "node:pat
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { offsiteDestination } from "@/lib/storage/offsite/destination";
+import { offsiteDestination, receiptVersionId } from "@/lib/storage/offsite/destination";
+import { deleteVpsOffsiteCopy } from "./vps-offsite-receipt";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
@@ -180,7 +181,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       data: {
         offsiteKey,
         offsiteDestination: offsiteDestination(offsiteConfig),
-        offsiteVersionId: uploaded.versionId ?? null,
+        offsiteVersionId: receiptVersionId(uploaded.versionId),
         offsiteUploadedAt: new Date(),
         offsiteSize: localStat.size.toString(),
         errorMessage: null,
@@ -738,7 +739,9 @@ export async function deleteVpsBackupRecord(recordId: string): Promise<void> {
 async function removeVpsBackupArtifacts(recordId: string) {
   const record = await prisma.vpsBackupRecord.findUnique({
     where: { id: recordId },
-    select: { localPath: true, status: true, offsiteKey: true, offsiteDestination: true, offsiteVersionId: true },
+    select: {
+      localPath: true, status: true, offsiteKey: true, offsiteDestination: true, offsiteVersionId: true, offsiteUploadedAt: true, offsiteSize: true,
+    },
   });
   if (!record) {
     throw new NotFoundError(t("vpsBackupApi.errorRecordNotFound"));
@@ -750,7 +753,10 @@ async function removeVpsBackupArtifacts(recordId: string) {
   }
 
   // Claim before the first external operation. A retry resumes the two recorded paths.
-  const offsite = { offsiteKey: record.offsiteKey, offsiteDestination: record.offsiteDestination, offsiteVersionId: record.offsiteVersionId };
+  const offsite = {
+    offsiteKey: record.offsiteKey, offsiteDestination: record.offsiteDestination, offsiteVersionId: record.offsiteVersionId,
+    offsiteUploadedAt: record.offsiteUploadedAt, offsiteSize: record.offsiteSize,
+  };
   const claimed = await prisma.vpsBackupRecord.updateMany({
     where: { id: recordId, status: record.status, localPath: record.localPath, ...offsite },
     data: { status: "DELETING" },
@@ -758,13 +764,7 @@ async function removeVpsBackupArtifacts(recordId: string) {
   if (!claimed.count) throw new ConflictError(t("vpsBackupApi.errorDeleteRunningRecord"));
 
   if (record.offsiteKey) {
-    const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] = await Promise.all([import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema")]);
-    const config = await loadOffsiteConfig();
-    if (!config.enabled || validateOffsiteConfigForUse(config).length || record.offsiteDestination !== offsiteDestination(config)) {
-      throw new ConflictError(t("vpsBackupApi.errorOffsiteDestination"));
-    }
-    const { S3Client } = await import("@/lib/storage/offsite/s3-client");
-    await new S3Client(config).deleteObject(record.offsiteKey, record.offsiteVersionId);
+    await deleteVpsOffsiteCopy(record.offsiteKey, record);
     await prisma.vpsBackupRecord.update({
       where: { id: recordId, status: "DELETING", ...offsite },
       data: { offsiteKey: null, offsiteDestination: null, offsiteVersionId: null, offsiteUploadedAt: null, offsiteSize: null },

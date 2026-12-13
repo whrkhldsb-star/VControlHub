@@ -23,9 +23,7 @@ export {
 export {
   getConfiguredSessionTtlSeconds,
   getPending2faCookieName,
-  getPending2faCookieNameForWrite,
   getSessionCookieName,
-  getSessionCookieNameForWrite,
   getSessionTtlSeconds,
 } from "./session-config";
 export {

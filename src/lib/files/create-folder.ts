@@ -14,7 +14,7 @@ import {
   normalizeStorageTargetDirectory,
 } from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 
@@ -67,7 +67,7 @@ export async function createStorageFolder(session: SessionPayload, formData: For
         teamId: true,
         hostKeySha256: true,
         serverId: true,
-        server: { select: STORAGE_SSH_SERVER_SELECT },
+        server: { select: SSH_CONNECTION_SERVER_SELECT },
       },
     });
 

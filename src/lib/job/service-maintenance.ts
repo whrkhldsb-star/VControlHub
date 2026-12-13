@@ -81,18 +81,6 @@ export async function recoverStaleRunningJobs(options: {
   };
 }
 
-/** Take the retention decision and delete candidates in one snapshot of a single source and tenant. */
-export function pruneHistoryScope(
-  retained: (tx: Prisma.TransactionClient) => Promise<{ id: string }[]>,
-  remove: (tx: Prisma.TransactionClient, retainedIds: string[]) => Promise<{ count: number }>,
-) {
-  return prisma.$transaction(async tx => {
-    const ids = (await retained(tx)).map(row => row.id);
-    const { count } = await remove(tx, ids);
-    return { scanned: ids.length, deleted: count };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-}
-
 async function pruneJobsInScope(type: string, statuses: JobStatus[], keepLatest: number, olderThan?: Date) {
   const status = Prisma.sql`status IN (${Prisma.join(statuses.map(s => Prisma.sql`${s}::"JobStatus"`))})`;
   const count = await prisma.$executeRaw`WITH ranked AS (
@@ -133,8 +121,6 @@ export async function pruneTerminalJobsByType(options: PruneTerminalJobsByTypeOp
   return pruneJobsInScope(type, statuses, keepLatest, options.olderThan);
 }
 
-/** Default retention for terminal job rows, aligned with pruneJobEvents' 30d window. */
-export const TERMINAL_JOB_RETENTION_DAYS = 30;
 /** Hard cap on rows deleted per round so one sweep cannot lock the table for minutes. */
 export const TERMINAL_JOB_PRUNE_BATCH = 5_000;
 

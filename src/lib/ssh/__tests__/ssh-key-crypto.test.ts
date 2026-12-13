@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { utils } from "ssh2";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { encrypt } from "@/lib/crypto/service";
 import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
 import {
   clearUnlockedSshKeyCacheForTests,
@@ -9,7 +10,6 @@ import {
   decryptSshPrivateKey,
   decryptStoredSshKey,
   encryptServerPassword,
-  encryptSshKeyPassphrase,
   encryptSshPrivateKey,
   isEncryptedServerPassword,
 } from "@/lib/ssh/ssh-key-crypto";
@@ -63,7 +63,7 @@ describe("decryptStoredSshKey", () => {
   });
 
   it.each(legacyKeys)("unlocks a passphrase-protected %s for prompt-free clients", (_name, privateKey) => {
-    const stored = { teamId: null, privateKey: encryptSshPrivateKey(privateKey), passphrase: encryptSshKeyPassphrase(passphrase) };
+    const stored = { teamId: null, privateKey: encryptSshPrivateKey(privateKey), passphrase: encrypt(passphrase) };
     const unlocked = decryptStoredSshKey(stored, null);
 
     expect(unlocked?.passphrase).toBeUndefined();
@@ -74,7 +74,7 @@ describe("decryptStoredSshKey", () => {
   });
 
   it("hands the passphrase to ssh2 when the key cannot be unlocked here", () => {
-    const stored = { teamId: null, privateKey: encryptSshPrivateKey(openssh.private), passphrase: encryptSshKeyPassphrase("wrong") };
+    const stored = { teamId: null, privateKey: encryptSshPrivateKey(openssh.private), passphrase: encrypt("wrong") };
     expect(decryptStoredSshKey(stored, null)).toEqual({ privateKey: openssh.private, passphrase: "wrong" });
   });
 });

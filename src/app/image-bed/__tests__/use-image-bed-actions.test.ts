@@ -173,7 +173,7 @@ describe("useImageBedActions", () => {
 			expect(mocks.post.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(0);
 		});
 
-		// S3-P1-4: the sixth picture of a selection used to fail for good on the upload rate limit.
+		// The sixth picture of a selection used to fail for good on the upload rate limit.
 		it("waits out a 429 and sends the same picture again", async () => {
 			vi.useFakeTimers();
 			try {

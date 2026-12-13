@@ -1,5 +1,5 @@
 /**
- * TR-009 55c: chunked media uploader hook tests.
+ * Chunked media uploader hook tests.
  *
  * Covers the three-state happy path (init → chunks → complete), resume
  * from a partially-uploaded session, MIME validation in the service

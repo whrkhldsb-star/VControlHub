@@ -1,6 +1,4 @@
 /**
- * Shard 3 (servers / SSH / SFTP) regression tests.
- *
  * Customer-added servers are only allowed to resolve to public addresses, and
  * every connection is meant to dial the address that check vetted
  * (resolvePinnedCustomerSshHost) instead of resolving the stored hostname

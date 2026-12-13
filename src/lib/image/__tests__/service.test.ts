@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  convertToAVIF,
-  convertToWebP,
   extractMetadata,
   generateThumbnail,
 } from "@/lib/image/service";
@@ -87,26 +85,6 @@ describe("image service — generateThumbnail", () => {
   });
 });
 
-describe("image service — convertToWebP", () => {
-  it("encodes a PNG buffer as WebP", async () => {
-    const buf = await makeRedPng();
-    const out = await convertToWebP(buf);
-    const meta = await extractMetadata(out);
-    expect(meta.format).toBe("webp");
-    expect(out.length).toBeGreaterThan(0);
-  });
-});
-
-describe("image service — convertToAVIF", () => {
-  it("encodes a PNG buffer as AVIF (sharp reports the format as 'heif' which is the AVIF container)", async () => {
-    const buf = await makeRedPng();
-    const out = await convertToAVIF(buf);
-    const meta = await extractMetadata(out);
-    expect(meta).toMatchObject({ mediaType: "image/avif", format: "avif" });
-    expect(out.length).toBeGreaterThan(0);
-  });
-});
-
 describe("EXIF orientation", () => {
   // A 96×48 JPEG (left half red, right half blue) tagged orientation 6, as
   // a phone stores a portrait photo: viewers show it 48 wide, 96 tall.
@@ -134,9 +112,9 @@ describe("EXIF orientation", () => {
     expect([meta.width, meta.height]).toEqual([48, 96]);
   });
 
-  it("makes upright thumbnails and WebP copies", async () => {
+  it("makes upright thumbnails", async () => {
     const source = await makeSidewaysJpeg();
-    for (const derived of [await generateThumbnail(source), await convertToWebP(source), await convertToAVIF(source)]) {
+    for (const derived of [await generateThumbnail(source)]) {
       const result = await shape(derived);
       expect(result.width).toBeLessThan(result.height);
       expect(result.topIsRed).toBe(true);

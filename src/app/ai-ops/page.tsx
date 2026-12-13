@@ -10,7 +10,7 @@
  * The read-permission check is
  * delegated to `requirePagePermission()` so the second-line guard is
  * uniform across routes — a forbidden request throws `ForbiddenError`
- * which the root `error.tsx` (or the local one) renders as
+ * which the root `error.tsx` renders as
  * `<PermissionDenied />`. This avoids per-page "缺少权限" banners that
  * drift in copy and layout.
  */

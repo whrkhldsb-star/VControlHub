@@ -1,14 +1,3 @@
-/**
- * Round 3 (Opus Panel B, Half B adversarial re-audit) regression tests.
- *
- * 1. The ITSM custom-header schema (Round 2) and the Telegram bot token check
- *    refuse with sentences that must be in the zh schema-copy catalog, or the
- *    `schema-copy` gate fails and Chinese pages show English refusals.
- * 2. Deployment rollback eligibility: once retention prunes a run's command
- *    (DeploymentRun.commandRequest is SetNull), a settled COMPLETED run stays
- *    rollbackable; a FAILED run without its command is still refused.
- *    (Service-level coverage lives in src/lib/deployment/__tests__/service.test.ts.)
- */
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));

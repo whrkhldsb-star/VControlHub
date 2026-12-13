@@ -17,7 +17,7 @@ const db = vi.hoisted(() => ({
 const m = vi.hoisted(() => ({
   actor: null as SessionPayload | null, token: vi.fn(), tokenOwner: vi.fn(), node: vi.fn(), lock: vi.fn(),
   free: vi.fn(), shaRead: vi.fn(), stat: vi.fn(), remoteStat: vi.fn(), rename: vi.fn(), unlink: vi.fn(),
-  index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(), csrf: vi.fn(),
+  index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(),
   readable: vi.fn(), after: vi.fn(), release: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
@@ -33,7 +33,6 @@ vi.mock("@/lib/ssh/client", async original => ({ ...await original<typeof import
 vi.mock("@/lib/downloads/helpers", async original => ({ ...await original<typeof import("@/lib/downloads/helpers")>(), indexDownloadedFileEntry: m.index }));
 vi.mock("@/lib/downloads/publication-lock", () => ({ lockDownloadPublication: m.publication }));
 vi.mock("@/lib/server/inventory", () => ({ readableBoundDriveIds: m.readable }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: m.csrf }));
 vi.mock("@/lib/i18n/translations", async original => ({ ...await original<typeof import("@/lib/i18n/translations")>(), getServerLocale: async () => "en" }));
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
 import DownloadsPage from "@/app/downloads/page";

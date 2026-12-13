@@ -160,7 +160,7 @@ describe("ScheduledTaskListClient", () => {
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
-    // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
+    // Running a command on servers is confirmed first: nothing is sent until then.
     expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
 
@@ -178,7 +178,7 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
     render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
-    // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
+    // Running a command on servers is confirmed first: nothing is sent until then.
     expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
     expect(await screen.findByRole("status")).toHaveTextContent("已开始运行，结果稍后显示在最近日志中");
@@ -189,7 +189,7 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("重试无需逐次审批的任务需要命令执行权限"));
     const { container } = render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
-    // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
+    // Running a command on servers is confirmed first: nothing is sent until then.
     expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
     const alert = await screen.findByRole("alert");

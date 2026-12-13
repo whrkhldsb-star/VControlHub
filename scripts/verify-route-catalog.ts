@@ -1,7 +1,7 @@
 /**
  * scripts/verify-route-catalog.ts
  *
- * Verifies docs/route-catalog.json against the source tree.
+ * Verifies src/generated/route-catalog.json against the source tree.
  * Exits 0 when all checks pass, 1 when any violation is found.
  *
  * Checks:
@@ -15,17 +15,8 @@
  * Run: npx tsx scripts/verify-route-catalog.ts
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import {
-  mainNavItems,
-  mobileNavItems,
-  systemNavItems,
-} from '../src/components/nav-items';
-
-/** Route paths in the catalog are POSIX-style on every OS. */
-function toPosix(p: string): string {
-  return p.split('\\').join('/');
-}
+import { join } from 'node:path';
+import { verifiedRouteCatalog } from './build-route-catalog';
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -39,94 +30,11 @@ function walk(dir: string): string[] {
 }
 
 const ROOT = process.cwd();
-const CATALOG = join(ROOT, 'docs', 'route-catalog.json');
-
-type Catalog = {
-  sidebar: { main: { href: string }[]; system: { href: string }[]; mobileHrefs: string[] };
-  pages: { path: string; declaredPermissions: string[]; navigationPermissions?: string[] }[];
-  apiRoutes: {
-    path: string; methods: string[]; declaredPermissions: string[]; guardMode?: string;
-    methodPermissions?: Record<string, string[]>;
-  }[];
-  permissions: string[];
-};
-
-const catalog: Catalog = JSON.parse(readFileSync(CATALOG, 'utf8'));
-
+const catalog = verifiedRouteCatalog();
 const errors: string[] = [];
 const warn: string[] = [];
-
 const pagePaths = new Set(catalog.pages.map((p) => p.path));
 const permSet = new Set(catalog.permissions);
-
-function pagePathFor(file: string): string {
-  const rel = toPosix(relative(join(ROOT, 'src', 'app'), file));
-  return rel === 'page.tsx' ? '/' : '/' + rel.slice(0, -'/page.tsx'.length);
-}
-
-function apiPathFor(file: string): string {
-  const rel = toPosix(relative(join(ROOT, 'src', 'app', 'api'), file));
-  return '/api/' + rel.slice(0, -'/route.ts'.length);
-}
-
-function verifySourceParity(label: string, sourcePaths: Set<string>, catalogPaths: Set<string>) {
-  for (const path of sourcePaths) {
-    if (!catalogPaths.has(path)) errors.push(`${label} ${path} is missing from the catalog`);
-  }
-  for (const path of catalogPaths) {
-    if (!sourcePaths.has(path)) errors.push(`${label} catalog contains stale path ${path}`);
-  }
-}
-
-verifySourceParity(
-  'page',
-  new Set(
-    walk(join(ROOT, 'src', 'app'))
-      .filter((file) => toPosix(file).endsWith('/page.tsx'))
-      .map(pagePathFor),
-  ),
-  pagePaths,
-);
-verifySourceParity(
-  'api',
-  new Set(
-    walk(join(ROOT, 'src', 'app', 'api'))
-      .filter((file) => toPosix(file).endsWith('/route.ts'))
-      .map(apiPathFor),
-  ),
-  new Set(catalog.apiRoutes.map((route) => route.path)),
-);
-
-function verifyCurrentNavigation(
-  label: string,
-  currentHrefs: string[],
-  catalogHrefs: string[],
-) {
-  const current = new Set(currentHrefs);
-  const recorded = new Set(catalogHrefs);
-  for (const href of current) {
-    if (!recorded.has(href)) errors.push(label + ' href ' + href + ' is missing from the catalog');
-  }
-  for (const href of recorded) {
-    if (!current.has(href)) errors.push(label + ' catalog contains stale href ' + href);
-  }
-}
-
-verifyCurrentNavigation(
-  'sidebar main',
-  mainNavItems.map(({ href }) => href),
-  catalog.sidebar.main.map(({ href }) => href),
-);
-verifyCurrentNavigation(
-  'sidebar system',
-  systemNavItems.map(({ href }) => href),
-  catalog.sidebar.system.map(({ href }) => href),
-);
-verifyCurrentNavigation(
-  'sidebar mobile',
-  mobileNavItems.map(({ href }) => href),
-  catalog.sidebar.mobileHrefs,
-);
 
 for (const item of catalog.sidebar.main) {
   if (!pagePaths.has(item.href)) {
@@ -144,13 +52,11 @@ for (const href of catalog.sidebar.mobileHrefs) {
   }
 }
 
-const usedInPageOrApi = new Set<string>();
 for (const page of catalog.pages) {
   for (const p of page.declaredPermissions) {
     if (!permSet.has(p)) {
       errors.push(`page ${page.path} declares unknown permission ${p}`);
     }
-    usedInPageOrApi.add(p);
   }
   for (const p of page.navigationPermissions ?? page.declaredPermissions) {
     if (!permSet.has(p)) {
@@ -182,15 +88,17 @@ for (const route of catalog.apiRoutes) {
     if (!permSet.has(p)) {
       errors.push(`api ${route.path} declares unknown permission ${p}`);
     }
-    usedInPageOrApi.add(p);
   }
-  if (route.methodPermissions) {
-    const keyed = Object.keys(route.methodPermissions).sort().join(',');
-    if (keyed !== [...route.methods].sort().join(',')) {
-      errors.push(`api ${route.path} lists permissions for methods ${keyed || '(none)'} but exports ${route.methods.join(',')}`);
+  for (const [field, permissionsByMethod] of Object.entries({
+    methodPermissions: route.methodPermissions,
+    methodPermissionGroups: route.methodPermissionGroups,
+  })) {
+    const keyed = Object.keys(permissionsByMethod).sort().join(',');
+    if (keyed !== route.methods.join(',')) {
+      errors.push(`api ${route.path} lists ${field} for ${keyed || '(none)'} but exports ${route.methods.join(',')}`);
     }
-    for (const [method, permissions] of Object.entries(route.methodPermissions)) {
-      for (const p of permissions) {
+    for (const [method, permissions] of Object.entries(permissionsByMethod)) {
+      for (const p of permissions.flat()) {
         if (!permSet.has(p)) errors.push(`api ${method} ${route.path} enforces unknown permission ${p}`);
       }
     }

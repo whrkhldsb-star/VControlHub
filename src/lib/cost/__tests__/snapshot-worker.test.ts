@@ -1,5 +1,5 @@
 /**
- * Tests for cost-snapshot-worker — TR-031 E01 每日 01:00 聚合 worker
+ * Tests for cost-snapshot-worker — 每日 01:00 聚合 worker
  *
  * 覆盖：
  *   - 启动幂等 (idempotent)

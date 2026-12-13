@@ -15,7 +15,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { renameBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
 import { normalizeStorageEntryName } from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { moveSharePaths } from "@/lib/storage/share-paths";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
@@ -65,7 +65,7 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
             username: true,
             teamId: true,
             hostKeySha256: true,
-            server: { select: STORAGE_SSH_SERVER_SELECT },
+            server: { select: SSH_CONNECTION_SERVER_SELECT },
           },
         },
       },

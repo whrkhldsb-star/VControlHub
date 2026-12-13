@@ -579,7 +579,7 @@ describe("AI hosted action approvals", () => {
 		await createHostedAction({ conversationId: "c", messageId: "m", toolCallId: "t", tool, args: { playbookName: "Nightly cleanup" }, userId: "user_1", session });
 		expect(JSON.parse(prismaMock.aiHostedAction.create.mock.lastCall![0].data.params)).toEqual({
 			playbookName: "Nightly cleanup", playbookId: "pb_9", targetServerIds: [],
-			// What runs is bound to what was reviewed (P1-1, P1-4).
+			// What runs is bound to what was reviewed.
 			definitionSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
 			riskInputsSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
 		});
@@ -811,7 +811,7 @@ describe("AI hosted action approvals", () => {
 					nextRunAt: "2026-07-02T03:00:00.000Z",
 					lastRunAt: null,
 					lastResult: null,
-					// Recorded so a replay re-projects the last result for whoever reads it then (P2-4).
+					// Recorded so a replay re-projects the last result for whoever reads it then.
 					createdById: null,
 				},
 			],
@@ -894,7 +894,7 @@ describe("AI hosted action approvals", () => {
 
 	it("refuses, before any claim, a run_playbook card that froze no reviewed definition", async () => {
 		// A legacy card (no definition / risk digests) cannot prove the playbook it would queue is the reviewed one
-		// (P1-1): it needs a new proposal, and nothing is claimed or queued.
+		// and needs a new proposal before anything can be claimed or queued.
 		const { confirmHostedAction } = await import("../hosted-service");
 		const action = {
 			id: "action_pb",
@@ -1010,7 +1010,7 @@ describe("AI hosted action approvals", () => {
 			if (method === "confirmHostedAction") {
 				await service.confirmHostedAction(card.id, actor, { acknowledgeCritical: true });
 			} else {
-				// A critical card needs the acknowledgement on approval too (P2-5).
+				// A critical card needs the acknowledgement on approval too.
 				await service.approveHostedAction(card.id, actor, { acknowledgeCritical: true });
 			}
 			expect(prismaMock.aiHostedAction.update).toHaveBeenCalledWith(expect.objectContaining({

@@ -98,10 +98,6 @@ export function userModeCeiling(session: ModeSession, viaToken = false): AiAutom
   return "ASSISTED";
 }
 
-export function minAutomationMode(a: AiAutomationMode, b: AiAutomationMode): AiAutomationMode {
-  return RANK_TO_MODE[Math.min(MODE_RANK[a], MODE_RANK[b])] ?? "ASSISTED";
-}
-
 /**
  * Cap a mode by the target policy ceiling: `policies` is the scoped (layered, strictest-wins across all
  * targets) snapshot of the servers an action names.

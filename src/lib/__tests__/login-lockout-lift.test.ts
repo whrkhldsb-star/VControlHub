@@ -22,8 +22,6 @@ beforeEach(() => {
 	mocks.prisma.$transaction.mockImplementation(async (run: (tx: typeof mocks.prisma) => unknown) => run(mocks.prisma));
 });
 
-/* ── S5-P2-8 ─────────────────────────────────────────────────────────────────────────────────────────── */
-
 import { accountWideLockedUntilAsync, isAccountLockedAsync } from "@/lib/rate-limit";
 import { clearAccountLoginLockoutsAsync, recordLoginFailureAsync, reserveLoginAttemptAsync } from "@/lib/auth/login-lockout";
 

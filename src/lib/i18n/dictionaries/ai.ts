@@ -245,7 +245,6 @@ export const zh: Record<string, string> = {
 	"aiPage.modelsMore": "{models}，另有 {more} 个",
 
 	// client — approval
-	"aiPage.approved": "已确认，命令请求已创建并等待审批",
 	"aiPage.confirmed": "操作已确认并处理",
 	"aiPage.confirmAction": "确认执行",
 	"aiPage.rejected": "已拒绝操作",
@@ -277,7 +276,6 @@ export const zh: Record<string, string> = {
 	"aiPage.allowedType.image": "图片",
 	"aiPage.allowedType.video": "视频",
 	"aiPage.allowedType.audio": "音频",
-	"aiPage.allowedType.document": "PDF/文档",
 	"aiPage.fileTooLarge": "{name} 超过 20MB 限制",
 	"aiPage.attachmentTooLarge": "{name} 超过 {limit}MB 限制（图片和 PDF 随消息一起发送）",
 	"aiPage.fileReadFailed": "无法读取文件 {name}",
@@ -425,7 +423,6 @@ export const zh: Record<string, string> = {
 	"aiPage.live.reviewTitle": "已提交同行审批",
 	"aiPage.live.inlineReviewTitle": "命令尚未执行，可在此审批",
 	"aiPage.live.reviewBody": "这条命令还没有执行：需要另一位审批人批准后才会运行。",
-	"aiPage.live.reviewRunning": "已获批准，正在执行。",
 	"aiPage.live.sentForReviewToast": "已提交给其他审批人，批准后才会执行",
 
 	// Loop continuation (ai-continue-banner.tsx)
@@ -775,7 +772,6 @@ export const en: Record<string, string> = {
 	"aiPage.modelsMore": "{models} and {more} more",
 
 	// client — approval
-	"aiPage.approved": "Confirmed. A command request has been created and is waiting for approval",
 	"aiPage.confirmed": "The action was confirmed and processed",
 	"aiPage.confirmAction": "Approve and run",
 	"aiPage.rejected": "Operation rejected",
@@ -807,7 +803,6 @@ export const en: Record<string, string> = {
 	"aiPage.allowedType.image": "images",
 	"aiPage.allowedType.video": "video",
 	"aiPage.allowedType.audio": "audio",
-	"aiPage.allowedType.document": "PDF/documents",
 	"aiPage.fileTooLarge": "{name} exceeds the 20MB limit",
 	"aiPage.attachmentTooLarge": "{name} exceeds the {limit}MB limit (images and PDFs are sent with the message)",
 	"aiPage.fileReadFailed": "Failed to read file {name}",
@@ -955,7 +950,6 @@ export const en: Record<string, string> = {
 	"aiPage.live.reviewTitle": "Sent for peer review",
 	"aiPage.live.inlineReviewTitle": "Command awaiting your review",
 	"aiPage.live.reviewBody": "This command has not run yet: another approver must approve it first.",
-	"aiPage.live.reviewRunning": "Approved and running.",
 	"aiPage.live.sentForReviewToast": "Sent to another approver; it runs once approved",
 
 	// Loop continuation

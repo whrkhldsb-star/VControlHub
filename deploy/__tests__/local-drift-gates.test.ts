@@ -11,7 +11,7 @@ const bash = process.platform === "win32" && existsSync(gitBash) ? gitBash : "ba
 
 it("checks out every byte-compared snapshot with LF even when core.autocrlf is enabled", async () => {
   const attributes = (await readFile(".gitattributes", "utf8")).split(/\r?\n/);
-  for (const path of ["docs/route-catalog.json", "docs/accessibility-audit.json", "README.md"]) {
+  for (const path of ["src/generated/route-catalog.json", "docs/accessibility-audit.json", "README.md"]) {
     expect(attributes).toContain(`/${path} text eol=lf`);
   }
 });
@@ -24,7 +24,7 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
     return { status: result.status, output: result.stdout + result.stderr };
   };
   try {
-    for (const dir of ["docs", "scripts/lib", "prisma", "src/app/api/sample", "src/components", "src/lib/auth", "src/lib/quick-service", "src/lib/i18n/dictionaries"]) {
+    for (const dir of ["docs", "src/generated", "scripts/lib", "prisma", "src/app/api/sample", "src/components", "src/lib/auth", "src/lib/quick-service", "src/lib/i18n/dictionaries"]) {
       await mkdir(join(root, dir), { recursive: true });
     }
     await symlink(resolve("node_modules"), join(root, "node_modules"), process.platform === "win32" ? "junction" : "dir");
@@ -40,7 +40,7 @@ it("each stale snapshot stops the fast gate before regeneration and leaves the s
     await writeFile(join(root, "src/app/page.tsx"), "export default function Page() { return <p>Hello</p>; }\n");
     await writeFile(join(root, "prisma/schema.prisma"), "");
     const fixtures = [
-      ["docs/route-catalog.json", "{}\n", /stale .*route-catalog\.json/i, "build-route-catalog.ts"],
+      ["src/generated/route-catalog.json", "{}\n", /stale .*route-catalog\.json/i, "build-route-catalog.ts"],
       ["docs/accessibility-audit.json", "{}\n", /Accessibility snapshot is stale/, "accessibility-audit.ts"],
       ["README.md", "<!-- README_METRICS_START -->\nstale\n<!-- README_METRICS_END -->\n", /README metrics are stale/, null],
     ] as const;

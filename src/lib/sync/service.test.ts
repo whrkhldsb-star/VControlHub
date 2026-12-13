@@ -23,7 +23,8 @@ import { shellQuote } from "@/lib/shell-quote";
 import { utils } from "ssh2";
 
 import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
-import { encryptSshKeyPassphrase, encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
+import { encrypt } from "@/lib/crypto/service";
+import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
 import { decryptSyncTargetCredentials } from "@/lib/sync/service-credentials";
 import {
   createSyncJob,
@@ -275,7 +276,7 @@ describe("sync service command helpers", () => {
       passwordEnvPath: "/tmp/app-sync-env-job1",
     });
 
-    // The password is sourced from a 0600 file (A4-08), never written into the
+    // The password is sourced from a 0600 file, never written into the
     // script, and inside -e it would be exec'd as a program name.
     expect(command).toContain(". '/tmp/app-sync-env-job1' && export SSHPASS && rsync -avz");
     expect(command).toContain('-e "sshpass -e ssh -o StrictHostKeyChecking=accept-new');
@@ -547,7 +548,7 @@ describe("sync service command helpers", () => {
     const key = generateEd25519KeyPair({ passphrase, cipher: "aes256-cbc", rounds: 4 });
     const credentials = decryptSyncTargetCredentials({
       teamId: "team-1",
-      sshKey: { teamId: "team-1", privateKey: encryptSshPrivateKey(key.private), passphrase: encryptSshKeyPassphrase(passphrase) },
+      sshKey: { teamId: "team-1", privateKey: encryptSshPrivateKey(key.private), passphrase: encrypt(passphrase) },
     });
 
     const parsed = utils.parseKey(credentials.privateKey!);

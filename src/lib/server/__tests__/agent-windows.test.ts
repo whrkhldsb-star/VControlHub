@@ -30,6 +30,8 @@ import {
   buildWindowsAgentInstaller,
   prepareWindowsAgentInstall,
 } from "../agent-service";
+import { WINDOWS_HANDOVER_WAIT_SECONDS } from "../agent/windows-install";
+import { WINDOWS_AGENT_VERSION } from "../agent-version";
 
 const HUB = "https://hub.example.com";
 const TOKEN = "vca_win_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -112,6 +114,21 @@ describe("Windows agent script generation", () => {
     expect(Buffer.from(base64!, "base64").toString("utf8")).toBe(agentScript);
   });
 
+  it("stops the running Agent only after the hub handed its credential over, and leaves it running otherwise", () => {
+    const installer = buildWindowsAgentInstaller(HUB, TOKEN);
+    const wait = installer.indexOf("$handoverDeadline = [DateTime]::UtcNow.AddSeconds($handoverSeconds)");
+    expect(wait).toBeGreaterThanOrEqual(0);
+    expect(wait).toBeLessThan(installer.indexOf("Stop-ScheduledTask"));
+    expect(installer).toContain(`$hubPoll = ${JSON.stringify(`${HUB}/api/agent/v1/poll`)}`);
+    expect(installer).toContain(`$hubHeaders = @{ Authorization = ${JSON.stringify(`Bearer ${TOKEN}`)} }`);
+    expect(installer).toContain(`-Body '${JSON.stringify({ version: WINDOWS_AGENT_VERSION, stopping: true, installDrain: true })}'`);
+    expect(installer).toContain("$reply.drained -is [bool] -and $reply.drained");
+    expect(installer.indexOf("if (-not $drained)")).toBeLessThan(installer.indexOf("Stop-ScheduledTask"));
+    expect(installer).toContain(`$handoverSeconds = ${WINDOWS_HANDOVER_WAIT_SECONDS}`);
+    expect(installer).toContain("throw 'The running VControlHub agent is still finishing a job and was left running.");
+    expect(installer).toContain("if ($status -eq 401) { throw 'This install command expired or a newer one replaced it.");
+  });
+
   it("checks the installation identity before stopping the scheduled task", () => {
     const command = windowsAgentSelfRemoval(AGENT_WINDOWS_TASK_NAME, "original");
     expect(command).toContain("Start-Process");
@@ -139,6 +156,10 @@ describe("Windows agent script generation", () => {
       expect(script).toContain(`'${name}'`);
     }
     expect(script).not.toContain("vch-files");
+    // The updater's rollback copy goes with the binaries: an uninstall leaves no Agent executable behind.
+    for (const binary of ["vch-agent.exe", "vch-agent.exe.prev", "vch-agent-update.exe"]) {
+      expect(script).toContain(`\"$native\\${binary}\"`);
+    }
   });
 
   it("verifies the directory and a fresh script's protected DACL before writing the token", () => {

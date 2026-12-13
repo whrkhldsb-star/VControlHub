@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_ROLE_PERMISSIONS,
   ALL_PERMISSIONS,
-  isProtectedByApproval,
 } from "@/lib/auth/rbac";
 
 describe("RBAC defaults", () => {
@@ -41,37 +40,5 @@ describe("RBAC defaults", () => {
     expect(DEFAULT_ROLE_PERMISSIONS.admin).toContain("ai:ops:read");
     expect(DEFAULT_ROLE_PERMISSIONS.operator).not.toContain("ai:ops:read");
     expect(DEFAULT_ROLE_PERMISSIONS.viewer).not.toContain("ai:ops:read");
-  });
-
-  it("requires approval for assistant initiated destructive or command actions", () => {
-    expect(
-      isProtectedByApproval({
-        actorType: "assistant",
-        actionType: "command.execute",
-      }),
-    ).toBe(true);
-
-    expect(
-      isProtectedByApproval({
-        actorType: "assistant",
-        actionType: "storage.delete",
-      }),
-    ).toBe(true);
-  });
-
-  it("does not require approval for direct user initiated in-app operations", () => {
-    expect(
-      isProtectedByApproval({
-        actorType: "user",
-        actionType: "command.execute",
-      }),
-    ).toBe(false);
-
-    expect(
-      isProtectedByApproval({
-        actorType: "user",
-        actionType: "storage.delete",
-      }),
-    ).toBe(false);
   });
 });

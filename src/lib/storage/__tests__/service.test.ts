@@ -631,7 +631,7 @@ describe("storage service", () => {
     expect(prisma.storageNode.deleteMany).not.toHaveBeenCalled();
   });
 
-  // S3-P1-7: removing a node is an unmount. It used to refuse while any file was indexed, so a mounted
+  // Removing a node is an unmount. It used to refuse while any file was indexed, so a mounted
   // disk had to be emptied (its data destroyed) before the hub would forget it.
   it("unmounts a non-default node with indexed files: drops its index rows in the transaction, nothing else", async () => {
     vi.clearAllMocks();
@@ -680,7 +680,7 @@ describe("storage service", () => {
     await expect(deleteStorageNode("n")).rejects.toThrow(/默认存储节点/);
   });
 
-  // S3-P1-1: a storage node holds no SSH credential; without a bound server it can never sign in.
+  // A storage node holds no SSH credential; without a bound server it can never sign in.
   it("refuses to create an SFTP node from a remote host alone", async () => {
     vi.clearAllMocks();
     await expect(createStorageNode({ name: "Host only", driver: "SFTP", basePath: "/data", host: "203.0.113.40", username: "root" }))
@@ -868,7 +868,7 @@ describe("storage service", () => {
       isDeleted: true,
     } as any);
 
-    // Reviving silently made the recycle-bin entry vanish (A4-05); uploads and moves already answer 409 here.
+    // Reviving silently made the recycle-bin entry vanish; uploads and moves already answer 409 here.
     await expect(createFileEntry({
       storageNodeId: "node_1",
       name: "docs",
@@ -1305,7 +1305,7 @@ describe("storage service", () => {
       expect(result.healthStatus).toBe("HEALTHY");
       expect(prisma.storageNode.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          // The result is written while the node still has the root that was probed (S3-7).
+          // The result is written while the node still has the root that was probed.
           where: expect.objectContaining({ id: "node_health_expanded", driver: "LOCAL", basePath: path.join(tempParent, "${APP_SLUG:-vcontrolhub}", "storage") }),
           data: expect.objectContaining({ healthStatus: "HEALTHY" }),
         }),

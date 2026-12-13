@@ -1,5 +1,5 @@
 /**
- * TR-042: 系统配置导出/导入 — schema 验证测试
+ * 系统配置导出/导入 — schema 验证测试
  */
 import { describe, it, expect } from "vitest";
 import {
@@ -153,7 +153,7 @@ describe("config-schema", () => {
       const result = importOptionsSchema.safeParse(opts);
       expect(result.success).toBe(true);
       if (result.success) {
-        // S5-P1-3: overwriting existing records is opt-in.
+        // Overwriting existing records is opt-in.
         expect(result.data.overwriteExisting).toBe(false);
         expect(result.data.importUsers).toBe(true);
         expect(result.data.importSettings).toBe(true);

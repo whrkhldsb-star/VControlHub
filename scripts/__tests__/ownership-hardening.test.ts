@@ -1,7 +1,7 @@
 /**
  * Lightweight contract tests for ownership / deploy-lock hardening.
  * These assert the scripts still contain the anti-root-race guards without
- * requiring root to execute the full fix-ownership flow.
+ * requiring root to execute them.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,18 +21,6 @@ describe("ownership / deploy lock hardening", () => {
     expect(sh).not.toMatch(/rm -f "\$DEPLOY_LOCK"/);
     expect(sh).toMatch(/trap on_exit EXIT/);
     expect(sh).toContain('install -m 600 "$APP_DIR/$secret" "$stage_dir/$secret"');
-  });
-
-  it("fix-ownership.sh is a root-run reclaim tool with dry-run + lock clear", () => {
-    const sh = read("scripts/fix-ownership.sh");
-    expect(sh).toMatch(/APP_USER="\$\{APP_USER:-vcontrolhub\}"/);
-    expect(sh).toMatch(/--dry-run/);
-    expect(sh).toMatch(/--clear-stale-deploy-lock/);
-    expect(sh).not.toContain('rm -f "$DEPLOY_LOCK"');
-    expect(sh.indexOf("os.ftruncate(fd, 0)")).toBeLessThan(sh.indexOf("fcntl.LOCK_UN"));
-    expect(sh).toMatch(/chown -R "\$APP_USER:\$APP_USER"/);
-    expect(sh).toMatch(/storage/);
-    expect(sh).toMatch(/chmod 600/);
   });
 
   it("sandboxes the SSH WebSocket proxy without blocking outbound SSH", () => {

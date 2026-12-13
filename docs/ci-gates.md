@@ -94,12 +94,22 @@ domain and runtime import cycles in `src/lib`, undated re-export shims,
 names forwarded from another domain by non-index `src/lib` files,
 foundation back-edges, `src/app` imports of
 `@/lib/db`, audit-named test files (including a trailing round such as
-`-r20.test.ts`), audit IDs in comments (also in root shell scripts and
-`prisma/schema.prisma`), files over 500 lines, copy-pasted helpers, storage
+`-r20.test.ts`), audit IDs in source and test comments under `src/`, `scripts/`
+and `deploy/` (also in root shell scripts and `prisma/schema.prisma`),
+expired compatibility markers, production files over 500 lines and functions
+over 200 lines, copy-pasted helpers, storage
 driver branches, `csrfFetch` call sites, `error.message` matching,
 `'use server'` modules, raw `NextResponse.json`/`Response.json` calls under
-`src/app/api` and UI files that load data with `useEffect` + `api.get`, and
-compares them with `scripts/arch-check-baseline.json`. Every number may only go down:
+`src/app/api` and UI effects that call `api.get` directly or through a local
+helper. Shared resource and directory hooks are exempt.
+
+`compat(remove by YYYY-MM-DD)` remains valid through the named day in UTC.
+The expiry check includes deployment scripts and Go agent comments. Both size
+checks exclude translation dictionaries. The function count includes methods,
+arrows and React components, measured from the first token through the last
+line of the body.
+
+The gate compares each metric with `scripts/arch-check-baseline.json`.
 
 - A regression fails the gate: a number above the baseline, a new item in a
   listed metric (a new mutual import, a new oversized file), or a listed item
@@ -433,9 +443,12 @@ that fatal). Key facts:
   does not list under `environment` never reaches the container, whatever
   `.env` says. Both switches were in that state until they were added to the
   compose file; add `VCH_MIGRATION_LOCK_TIMEOUT_MS` there before relying on
-  it. The native `deploy.sh` honours the same two variables and
-  prunes with the same rule (only `pre-migrate-*.sql.gz`; scheduled and
-  `pre-upgrade-*` backups keep their own retention).
+  it. `deploy.sh`, `deploy/install.sh`, `deploy/upgrade.sh` and the Windows
+  `publish-release.ps1` run the same release migration with
+  `--pre-migrate-backup`, so they honour the same two variables. The keep count
+  covers `pre-migrate-*.sql.gz` and the `pre-upgrade-*.sql.gz` dumps earlier
+  upgrades wrote, by the timestamp in their names; scheduled backups keep their
+  own retention.
 
 ### Team soft-delete vs SetNull quarantine semantics (D-06)
 

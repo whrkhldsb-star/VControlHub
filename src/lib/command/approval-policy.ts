@@ -1,7 +1,7 @@
 /**
  * Pure command approval policy & origin decision engine.
  *
- * Replaces the legacy actor-only `isProtectedByApproval` check across:
+ * Decides approval for every command origin, not by actor alone, across:
  * - POST /api/commands & POST /api/commands/preview
  * - createCommandRequest (single server choke point)
  * - AI chat inline confirm, AUTO, and FULL_AUTO
@@ -9,9 +9,10 @@
  * - Scheduled tasks & AI automations
  */
 import type { CommandOrigin } from "@prisma/client";
-import type { ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
+import type {
+  ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode, PolicyEvidenceV1, PolicyOverrideScope,
+} from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-classifier";
-import type { PolicyEvidenceV1 } from "./policy-evidence";
 
 /** Single shared format for admin-only `Server.policyTags` and `ApprovalPolicyOverride.serverTag`. */
 export const POLICY_TAG_REGEX = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
@@ -43,8 +44,6 @@ export type OverrideField =
   | "deployApprovalPolicy"
   | "aiMaxAutomationMode"
   | "aiFullAutoAllowCritical";
-
-export type PolicyOverrideScope = "customer" | "tag" | "customer_tag";
 
 export type ApprovalPolicyOverrideRule = {
   id: string;

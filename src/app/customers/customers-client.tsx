@@ -11,6 +11,7 @@ import { EmptyState, ListPanel, ListRow, PageHeader, SurfacePanel } from "@/comp
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useSessionGate } from "@/lib/auth/session-context";
@@ -97,7 +98,8 @@ export function CustomersClient() {
 	const size = 16;
 	const clamp = (n: number, length: number) => Math.min(n, Math.max(1, Math.ceil(length / size)));
 	const current = clamp(page, matching.length), currentDeleted = clamp(deletedPage, matchingDeleted.length);
-	const [saving, setSaving] = useState(false);
+	const formAction = useAsyncAction();
+	const saving = formAction.busyKey !== null;
 	const [form, setForm] = useState<FormState | null>(null);
 	const [fields, setFields] = useState<CustomerFields>(EMPTY_FIELDS);
 	// Why the last create or edit was refused; said in the form that asked.
@@ -141,9 +143,8 @@ export function CustomersClient() {
 
 	async function createCustomer() {
 		const name = fields.name.trim();
-		setSaving(true);
 		setFormError(null);
-		try {
+		await formAction.run("create", async () => {
 			const data = await api.post<{ team?: { id?: string } }>(
 				"/api/teams",
 				{ name: fields.name, slug: fields.slug.trim() || undefined, description: fields.description || null },
@@ -152,11 +153,7 @@ export function CustomersClient() {
 			setJustCreated({ name, teamId: data?.team?.id ?? null });
 			closeForm();
 			await afterChange();
-		} catch (error) {
-			setFormError(getErrorMessage(error, t("customersPage.error.create")));
-		} finally {
-			setSaving(false);
-		}
+		}, { fallback: t("customersPage.error.create"), onError: setFormError });
 	}
 
 	async function updateCustomer(customer: Customer) {
@@ -166,18 +163,13 @@ export function CustomersClient() {
 			closeForm();
 			return;
 		}
-		setSaving(true);
 		setFormError(null);
-		try {
+		await formAction.run("update", async () => {
 			await api.patch(`/api/teams/${encodeURIComponent(customer.id)}`, changes);
 			addToast("success", t("customersPage.updated", { name: changes.name ?? customer.name }));
 			closeForm();
 			await afterChange();
-		} catch (error) {
-			setFormError(getErrorMessage(error, t("customersPage.error.update")));
-		} finally {
-			setSaving(false);
-		}
+		}, { fallback: t("customersPage.error.update"), onError: setFormError });
 	}
 
 	function submitForm(event: FormEvent<HTMLFormElement>) {

@@ -8,10 +8,13 @@ export const SSH_ENDPOINT_IDENTITY_SELECT = {
 export type SshEndpointIdentity = Prisma.ServerGetPayload<{ select: typeof SSH_ENDPOINT_IDENTITY_SELECT }>;
 
 /**
- * Everything buildSshParamsFromServer decides with: where to connect, how to
- * authenticate, whether the server is Agent-managed or Windows (no SSH
- * commands), and the saved host-key pin. A projection missing one of these
- * picked another path without a compile error.
+ * The one server projection for every path that reaches a server: SSH commands,
+ * SFTP storage nodes (resolveStorageSshCredentials), the terminal gateway and
+ * Agent dispatch. It holds everything buildSshParamsFromServer decides with:
+ * where to connect, how to authenticate, whether the server is Agent-managed or
+ * Windows (no SSH commands), customer-host pinning (`origin`) and the saved
+ * host-key pin. A projection missing one of these picked another path without a
+ * compile error, so callers spread it and add only their own extra fields.
  */
 export const SSH_CONNECTION_SERVER_SELECT = {
   id: true,

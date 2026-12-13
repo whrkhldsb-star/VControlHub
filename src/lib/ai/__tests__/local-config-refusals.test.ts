@@ -1,5 +1,4 @@
 /**
- * Round 8 Opus (`effort: max`) Convergence Gate regression tests:
  * - Local pre-transport `modify_config` refusals in `prepareConfigChange`
  *   (`configPathRefused` and `invalidActionParameters` for unnormalizable
  *   content such as `[REDACTED_CONFIG_CONTENT]`) throw `HostedNonDisclosingError`

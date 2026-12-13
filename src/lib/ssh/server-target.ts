@@ -7,7 +7,7 @@
  * builder; SFTP also supports Windows' separately configured OpenSSH endpoint.
  */
 import { sftpStorageBinding } from "./sftp-binding";
-import type { SshEndpointIdentity } from "./server-connection-select";
+import { SSH_CONNECTION_SERVER_SELECT, type SshEndpointIdentity } from "./server-connection-select";
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -19,28 +19,7 @@ import { createLogger } from "@/lib/logging";
 const logger = createLogger("ssh-server-target");
 
 /** The prisma projection every SSH-target consumer needs. */
-const SSH_SERVER_SELECT = {
-  id: true,
-  teamId: true,
-  // buildSshParamsFromServer / resolveStorageSshCredentials pin a customer-added
-  // host to its resolved public IP only when they can see origin === "CUSTOMER".
-  // Without it every SFTP/Docker/quick-service connection dialled the hostname
-  // as stored, so a customer re-pointing its DNS reached loopback/LAN targets.
-  origin: true,
-  name: true,
-  host: true,
-  port: true,
-  username: true,
-  enabled: true,
-  operatingSystem: true,
-  connectionType: true,
-  password: true,
-  managementMode: true,
-  agentTokenHash: true,
-  hostKeySha256: true,
-  sshKeyId: true,
-  sshKey: { select: { teamId: true, privateKey: true, passphrase: true } },
-} as const;
+const SSH_SERVER_SELECT = { ...SSH_CONNECTION_SERVER_SELECT, name: true, enabled: true } as const;
 
 export type SshServerRow = {
   id: string;

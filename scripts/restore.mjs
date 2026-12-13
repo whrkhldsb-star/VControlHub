@@ -29,7 +29,7 @@
  *    check runs again before files are copied.
  * A client can connect after either check. Import locks cover only tables
  * already touched and the file phase has no lock against application writes.
- * See docs/audit-verification-2026-10-12.zh-CN.md for the restore runbook.
+ * See docs/windows-development.md for cross-platform restore examples.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -581,39 +581,30 @@ async function pathExists(target) {
 /**
  * A backup made by an older version restores that version's schema and
  * migration history with it. The code about to start expects every migration
- * this installation ships, and the roles and permissions deploy.sh syncs right
- * after migrating: started on the old schema, the platform failed on each
- * missing column. Run the same two steps here, against the database just
+ * this installation ships, the roles and permissions synced after migrating,
+ * and the job detail backfill: started on the old schema, the platform failed
+ * on each missing column. Run the release migration every installer runs
+ * (preflight, migrations, seed and backfill) against the database just
  * restored. A directory without migrations is not an installation (a restore
  * into a scratch directory): say what to run instead.
  */
 async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
-  const prismaCli = path.join(appDir, "node_modules", "prisma", "build", "index.js");
+  const releaseMigrate = path.join(appDir, "scripts", "release-migrate.mjs");
   const migrations = path.join(appDir, "prisma", "migrations");
-  const manual = `run "npx prisma migrate deploy" and "node dist/seed.js" as the service user in the installation directory before starting the platform`;
-  if (!(await pathExists(prismaCli)) || !(await pathExists(migrations)) || !childEnv.DATABASE_URL) {
-    log(`No Prisma migrations or DATABASE_URL for ${appDir}; the schema was not upgraded: ${manual}.`);
+  const manual = `run "node scripts/release-migrate.mjs --seed" as the service user in the installation directory before starting the platform`;
+  if (!(await pathExists(releaseMigrate)) || !(await pathExists(migrations)) || !childEnv.DATABASE_URL) {
+    log(`No release migration or DATABASE_URL for ${appDir}; the schema was not upgraded: ${manual}.`);
     return;
   }
   try {
     const runtimeEnv = (await readEnvFile(path.join(appDir, ".env.runtime"))) ?? {};
-    const runAppNode = (args, env) => {
-      // runuser sets the account's supplementary groups too. Never retry as
-      // root if the configured account or the privilege drop is unavailable.
-      const [binary, argv] = restoreNodeInvocation(args, appUser, process.getuid?.());
-      return runBinary(binary, argv, { cwd: appDir, env });
-    };
-    log("Applying this installation's database migrations to the restored database");
-    await runAppNode([prismaCli, "migrate", "deploy"], childEnv);
-    const seed = path.join(appDir, "dist", "seed.js");
-    if (await pathExists(seed)) {
-      log("Syncing roles and permissions");
-      // The environment deploy.sh seeds with (.env.runtime when present), on
-      // the database just restored.
-      await runAppNode([seed], { ...childEnv, ...runtimeEnv, DATABASE_URL: childEnv.DATABASE_URL });
-    } else {
-      log(`No ${seed}: run the role and permission sync before starting the platform.`);
-    }
+    // runuser sets the account's supplementary groups too. Never retry as
+    // root if the configured account or the privilege drop is unavailable.
+    const [binary, argv] = restoreNodeInvocation([releaseMigrate, "--seed"], appUser, process.getuid?.());
+    log("Applying this installation's release migration to the restored database");
+    // The environment the installers migrate with (.env.runtime when present),
+    // pinned to the database just restored.
+    await runBinary(binary, argv, { cwd: appDir, env: { ...childEnv, ...runtimeEnv, DATABASE_URL: childEnv.DATABASE_URL } });
   } catch (error) {
     fail(`DATABASE RESTORED, NOT UPGRADED: ${error instanceof Error ? error.message : String(error)}. The restored schema may be older than this installation: ${manual}.`);
   }

@@ -86,7 +86,6 @@ vi.mock("node:child_process", async (importOriginal) => {
 import {
 	buildComposeCliArgs,
 	composeUnavailableMessage,
-	isComposeCliFallbackError,
 	isComposeCliMissingError,
 	isComposeConfigMissingError,
 	runComposeProjectAction,
@@ -108,8 +107,6 @@ beforeEach(() => {
 afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
-
-/* ── S5-9: a container's audit row says what it ran ───────────────────────────────────────────────────── */
 
 describe("S5-9: container actions record the container's name and image", () => {
 	it("keeps the image of a removed container in its audit row", async () => {
@@ -133,8 +130,6 @@ describe("S5-9: container actions record the container's name and image", () => 
 		}, "WARNING", "team-a");
 	});
 });
-
-/* ── S5-10: Compose on a host without the plugin ─────────────────────────────────────────────────────── */
 
 describe("S5-10: Compose runs through docker-compose where the plugin is missing, and says what to install", () => {
 	const container = (labels: Record<string, string>) => ({
@@ -162,7 +157,8 @@ describe("S5-10: Compose runs through docker-compose where the plugin is missing
 		expect(isComposeCliMissingError("no configuration file provided: not found")).toBe(false);
 		expect(isComposeConfigMissingError("no configuration file provided: not found")).toBe(true);
 		expect(isComposeConfigMissingError("docker: 'compose' is not a docker command.")).toBe(false);
-		expect(isComposeCliFallbackError("Error response from daemon: network site_default not found")).toBe(false);
+		const daemonError = "Error response from daemon: network site_default not found";
+		expect(isComposeCliMissingError(daemonError) || isComposeConfigMissingError(daemonError)).toBe(false);
 	});
 
 	it("brings a project up with docker-compose when docker compose is not there", async () => {

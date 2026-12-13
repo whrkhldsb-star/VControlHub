@@ -9,7 +9,7 @@ import { join, relative, sep } from "node:path";
 import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
 import { TRACKED_HELPERS } from "./helpers.mjs";
 import type { Metric } from "./ratchet";
-import { countLines, scanSourceFile, toolAuditComments, type FileFacts } from "./scan";
+import { countLines, OVERSIZED_FUNCTION_LOC, scanSourceFile, scanToolComments, type CommentFacts, type FileFacts } from "./scan";
 
 /** Lowest layer: these domains may import only each other and the utilities below. */
 export const FOUNDATION_DOMAINS = ["db", "errors", "http", "i18n", "crypto", "concurrency", "rate-limit", "security"];
@@ -23,8 +23,6 @@ export const OVERSIZED_LOC = 500;
 const OVERSIZED_EXEMPT = /^src\/lib\/i18n\/dictionaries\//;
 /** The only place storage driver names may be compared once the StorageDriver interface lands. */
 export const STORAGE_DRIVER_HOME = "src/lib/storage/drivers/";
-/** `csrfFetch` is defined (and calls itself) here; every other reference is a call site to migrate. */
-export const CSRF_FETCH_HOME = "src/lib/auth/csrf-client.ts";
 
 /** Test names must describe the behaviour they cover; a round number may lead or end the name. */
 export const AUDIT_TEST_NAME =
@@ -34,20 +32,22 @@ export const AUDIT_TEST_NAME =
 const INDEX_MODULE = /\/index\.[cm]?[jt]sx?$/;
 /** Shared UI and pages: data loading belongs in a resource hook, not in a hand-written effect. */
 const UI_LAYER = /^src\/(?:app|components|lib\/hooks|lib\/ui)\//;
+const RESOURCE_HOOK = /^src\/lib\/hooks\/use-(?:api-resource|team-directory|user-directory|resource-polling)\.ts$/;
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 /** Tooling held to the comment rule besides production sources: scripts, deploy, root shell scripts and the schema. */
-export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:m?[jt]s|sh)|[^/]+\.sh|prisma\/schema\.prisma)$/;
+export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:[cm]?[jt]sx?|sh)|[^/]+\.sh|prisma\/schema\.prisma)$/;
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "coverage", "tmp"]);
 
 export type ScannedFile = FileFacts & { path: string; loc: number };
+type CommentFile = CommentFacts & { path: string };
 
 export function isTestFile(path: string): boolean {
-  return SOURCE_FILE.test(path) && (/(?:^|\/)__tests__\//.test(path) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path));
+  return SOURCE_FILE.test(path) && (path.startsWith("src/test/") || /(?:^|\/)__tests__\//.test(path) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path));
 }
 
 export function isProductionSource(path: string): boolean {
-  return path.startsWith("src/") && SOURCE_FILE.test(path) && !/\.d\.[cm]?ts$/.test(path) && !path.startsWith("src/test/") && !isTestFile(path);
+  return path.startsWith("src/") && SOURCE_FILE.test(path) && !/\.d\.[cm]?ts$/.test(path) && !isTestFile(path);
 }
 
 function walk(root: string, directory: string, out: string[]): void {
@@ -78,22 +78,26 @@ export function listRepositoryFiles(root: string): string[] {
 }
 
 export function scanRepository(root: string) {
-  const allPaths = listRepositoryFiles(root);
-  const files = allPaths.filter(isProductionSource).map((path) => {
-    const text = readFileSync(join(root, path), "utf8");
-    return { path, loc: countLines(text), ...scanSourceFile(path, text) };
-  });
-  const toolComments: Record<string, number> = {};
+  return scanFiles(listRepositoryFiles(root), path => readFileSync(join(root, path), "utf8"));
+}
+
+export function scanFiles(allPaths: readonly string[], read: (path: string) => string) {
+  const files: ScannedFile[] = [];
+  const toolComments: CommentFile[] = [];
   for (const path of allPaths) {
-    if (!TOOL_COMMENT_PATHS.test(path)) continue;
-    const comments = toolAuditComments(path, readFileSync(join(root, path), "utf8"));
-    if (comments.length) toolComments[path] = comments.length;
+    if (isProductionSource(path)) {
+      const text = read(path);
+      files.push({ path, loc: countLines(text), ...scanSourceFile(path, text) });
+    } else if (TOOL_COMMENT_PATHS.test(path) || (path.startsWith("src/") && isTestFile(path)) || /^agent-files\/.*\.go$/.test(path)) {
+      const comments = scanToolComments(path, read(path));
+      if (comments.auditCommentLines.length || comments.compatDates.length) toolComments.push({ path, ...comments });
+    }
   }
   return { files, allPaths, toolComments };
 }
 
 /** `file path -> n` for every file where `n > 0`. */
-function perFile(files: readonly ScannedFile[], count: (file: ScannedFile) => number): Record<string, number> {
+function perFile<T extends { path: string }>(files: readonly T[], count: (file: T) => number): Record<string, number> {
   const items: Record<string, number> = {};
   for (const file of files) {
     const value = count(file);
@@ -113,7 +117,7 @@ function cycleDiagnostics(kind: string, groups: Record<string, number>): string[
   ];
 }
 
-export function measure(files: readonly ScannedFile[], allPaths: readonly string[], toolComments: Record<string, number> = {}): Metric[] {
+export function measure(files: readonly ScannedFile[], allPaths: readonly string[], toolComments: readonly CommentFile[] = [], now = new Date()): Metric[] {
   const known = new Set(allPaths);
   const exists = (path: string) => known.has(path);
   const importers = (scope: readonly ScannedFile[], matches: (target: string) => boolean) =>
@@ -158,16 +162,25 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     return Number(file.reexportsPrisma || exportsDb);
   });
   const auditTests = asSet(allPaths.filter((path) => isTestFile(path) && AUDIT_TEST_NAME.test(path)));
-  const auditComments = { ...perFile(files, file => file.auditCommentLines.length), ...toolComments };
+  const comments = [...files, ...toolComments];
+  const auditComments = perFile(comments, file => file.auditCommentLines.length);
+  const today = now.toISOString().slice(0, 10);
+  const expiredCompat = perFile(comments, file => file.compatDates.filter(date => date < today).length);
   const shims = perFile(files, file => Number(file.undatedReexportShim));
   const exportStars = perFile(lib, (file) => file.exportStars.length);
   const objectAssign = perFile(files, (file) => file.objectAssignCode);
   const nameChecks = perFile(files, (file) => file.errorNameChecks);
   const exactMessages = perFile(files, (file) => file.errorMessageExact);
   const activeJobHelpers = perFile(lib, (file) => file.hasActiveJobHelpers);
-  const oversized = perFile(files, (file) => (file.loc > OVERSIZED_LOC && !OVERSIZED_EXEMPT.test(file.path) ? file.loc : 0));
+  const sizeFiles = files.filter(file => !OVERSIZED_EXEMPT.test(file.path));
+  const oversized = perFile(sizeFiles, file => file.loc > OVERSIZED_LOC ? file.loc : 0);
+  const oversizedFunctions = perFile(sizeFiles, file => file.oversizedFunctions.length);
+  const longestFunctions = sizeFiles.flatMap(file => file.oversizedFunctions.map(fn => ({ ...fn, path: file.path })))
+    .sort((a, b) => b.loc - a.loc)
+    .slice(0, 10)
+    .map(fn => `${fn.loc} lines  ${fn.path}:${fn.line} ${fn.name}`);
   const driverBranches = perFile(files, (file) => (file.path.startsWith(STORAGE_DRIVER_HOME) ? 0 : file.driverBranches));
-  const csrfFetch = perFile(files, (file) => (file.path === CSRF_FETCH_HOME ? 0 : file.csrfFetchUses));
+  const csrfFetch = perFile(files, file => file.csrfFetchUses);
   const messageMatching = perFile(files, (file) => file.errorMessageMatches);
   const useServer = asSet(files.filter((file) => file.usesServerDirective).map((file) => file.path));
   const crossDomainReexports = perFile(lib.filter((file) => !INDEX_MODULE.test(file.path)), (file) => {
@@ -179,7 +192,7 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     }, 0);
   });
   const rawJson = perFile(files.filter((file) => file.path.startsWith("src/app/api/")), (file) => file.rawJsonResponses);
-  const effectFetchers = asSet(files.filter((file) => UI_LAYER.test(file.path) && file.usesEffect && file.callsApiGet).map((file) => file.path));
+  const effectFetchers = perFile(files, file => Number(file.effectCallsApiGet && UI_LAYER.test(file.path) && !RESOURCE_HOOK.test(file.path)));
 
   return [
     { id: "cycles.largestScc", title: "domains in the largest src/lib import cycle", gate: "total", value: size(largestCycle), items: largestCycle },
@@ -199,7 +212,8 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "layers.libImportsUi", title: "src/lib files importing src/app or src/components", gate: "set", value: size(libImportsUi), items: libImportsUi },
     { id: "layers.componentsImportsApp", title: "src/components files importing src/app", gate: "set", value: size(componentsImportsApp), items: componentsImportsApp },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
-    { id: "hygiene.auditComments", title: "audit references in comments of src/, scripts/, deploy/, root shell scripts and prisma/schema.prisma", gate: "capped", value: sum(auditComments), items: auditComments },
+    { id: "hygiene.auditComments", title: "audit references in source, test, tooling and Prisma schema comments", gate: "capped", value: sum(auditComments), items: auditComments },
+    { id: "hygiene.expiredCompat", title: "compatibility markers past their UTC removal date", gate: "total", value: sum(expiredCompat), items: expiredCompat },
     { id: "hygiene.undatedReexportShims", title: "pure re-export shims without a removal date", gate: "set", value: size(shims), items: shims },
     { id: "hygiene.exportStarBarrels", title: "export * re-exports in src/lib/", gate: "capped", value: sum(exportStars), items: exportStars },
     {
@@ -210,6 +224,10 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "errors.errorNameChecks", title: "name comparisons with literal error names", gate: "total", value: sum(nameChecks), items: nameChecks },
     { id: "errors.errorMessageExact", title: "exact message comparisons with string literals", gate: "total", value: sum(exactMessages), items: exactMessages },
     { id: "size.oversizedFiles", title: `production src/ files over ${OVERSIZED_LOC} lines (splits must reduce oversized LOC)`, gate: "capped", value: size(oversized), items: oversized },
+    {
+      id: "size.oversizedFunctions", title: `production src/ functions over ${OVERSIZED_FUNCTION_LOC} lines`,
+      gate: "total", value: sum(oversizedFunctions), items: oversizedFunctions, diagnostics: longestFunctions,
+    },
     { id: "dup.helperDefinitions", title: "non-canonical definitions of shared helpers", gate: "capped", value: sum(helpers), items: helpers },
     { id: "dup.hasActiveJobHelpers", title: "hasActive*Job helper definitions in src/lib/", gate: "total", value: sum(activeJobHelpers), items: activeJobHelpers },
     { id: "legacy.storageDriverBranches", title: `storage driver comparisons outside ${STORAGE_DRIVER_HOME}`, gate: "total", value: sum(driverBranches), items: driverBranches },
@@ -217,6 +235,6 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "legacy.errorMessageMatching", title: "error.message string matching (use error classes/codes)", gate: "total", value: sum(messageMatching), items: messageMatching },
     { id: "legacy.useServerModules", title: "files with a 'use server' directive (migrate to route handlers)", gate: "set", value: size(useServer), items: useServer },
     { id: "legacy.rawNextResponseJsonInRoutes", title: "raw NextResponse.json/Response.json calls in src/app/api (use jsonResponse)", gate: "total", value: sum(rawJson), items: rawJson },
-    { id: "legacy.useEffectApiGetFiles", title: "UI files loading data with useEffect + api.get (use useResourcePolling)", gate: "set", value: size(effectFetchers), items: effectFetchers },
+    { id: "legacy.useEffectApiGetFiles", title: "UI files where useEffect reaches api.get (use a resource hook)", gate: "set", value: size(effectFetchers), items: effectFetchers },
   ];
 }

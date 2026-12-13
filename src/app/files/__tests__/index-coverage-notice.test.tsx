@@ -11,7 +11,7 @@ vi.mock("@/lib/http/api-client", () => ({ api: { post: reindex } }));
 import { IndexCoverageNotice } from "../index-coverage-notice";
 
 /**
- * S3-P1-6: a filename search (like the media library and a shared folder's list) reads the file index, and
+ * A filename search (like the media library and a shared folder's list) reads the file index, and
  * the index only knows folders that were opened or indexed before. The page says so, and offers to index
  * the subfolders in place.
  */

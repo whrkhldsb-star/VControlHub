@@ -66,7 +66,7 @@ describe("/api/media", () => {
 
     expect(response.status).toBe(200);
     expect(requireApiPermissionMock).toHaveBeenCalledWith("media:manage");
-    // The scan indexes the storage folders (subfolders included) first, unless asked not to (S3-P1-6).
+    // The scan indexes the storage folders (subfolders included) first, unless asked not to.
     expect(scanMediaFromFileEntriesMock).toHaveBeenCalledWith("u_1", expect.anything(), { indexFolders: true });
     expect(body).toEqual({ scanned: 2 });
   });

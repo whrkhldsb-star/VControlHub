@@ -23,6 +23,7 @@ import { isRecord } from "@/lib/type-guards";
 export { isValidSettingKey } from "./schema";
 
 /* ── Safe decrypt helper ──────────────────────────────────── */
+// compat(remove by 2027-06-30): empty secrets older releases stored encrypted read as unset until a migration rewrites those rows.
 /**
  * What `encrypt("")` used to store for a secret left empty: salt:iv:tag with nothing after the last colon.
  * It reads back as an unset secret; otherwise it was handed out as a 75-character "password", shown on the

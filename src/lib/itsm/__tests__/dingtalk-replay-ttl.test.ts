@@ -8,7 +8,7 @@ describe("Round 3B: Tri-model adversarial fixes", () => {
   });
 
   it("P1 #2: DingTalk replay TTL covers +5m ahead clocks and fails closed when shared store throws", async () => {
-    const rateLimitStoreMod = await import("@/lib/rate-limit-store");
+    const rateLimitStoreMod = await import("@/lib/rate-limit/store");
     const capturedTtls: number[] = [];
     const okSpy = vi.spyOn(rateLimitStoreMod, "getRateLimitStore").mockReturnValue({
       claimReplayNonce: vi.fn(async (_key: string, ttlMs: number) => {

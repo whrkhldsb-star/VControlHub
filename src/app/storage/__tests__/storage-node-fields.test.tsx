@@ -41,7 +41,7 @@ describe("StorageNodeFields", () => {
     expect(screen.getByLabelText("Set as default storage node")).toBeChecked();
   });
 
-  // S3-P1-1: a node has no SSH credential of its own, so "remote host only" could never connect.
+  // A node has no SSH credential of its own, so "remote host only" could never connect.
   it("requires a bound VPS for SFTP and points at Servers to add one", () => {
     renderFields("SFTP");
 

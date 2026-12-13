@@ -73,7 +73,6 @@ export const zh: Record<string, string> = {
 
 	"imageBedPage.hero.description": "图片外链用于公开嵌入图片。若要控制文件或文件夹的访问权限，请使用分享链接。",
 	"imageBedPage.legacy.defaultNode": "默认存储",
-	"imageBedPage.legacy.loadNodes": "加载节点",
 	"imageBedPage.legacy.nodeLabel": "存储节点",
 	"imageBedPage.legacy.pathLabel": "目标路径",
 	"imageBedPage.legacy.pathPlaceholder": "目标路径（可选）",
@@ -155,7 +154,6 @@ export const en: Record<string, string> = {
 
 	"imageBedPage.hero.description": "Image links embed public images. Use Shares for controlled access to files or folders.",
 	"imageBedPage.legacy.defaultNode": "Default storage",
-	"imageBedPage.legacy.loadNodes": "Load nodes",
 	"imageBedPage.legacy.nodeLabel": "Storage node",
 	"imageBedPage.legacy.pathLabel": "Target path",
 	"imageBedPage.legacy.pathPlaceholder": "Target path (optional)",

@@ -111,7 +111,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>项目包含：59 个 <code>page.tsx</code> 页面文件、229 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
-<p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
+<p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
 <h3 id="section-1-4">1.4 总体功能设计目标</h3>
 <p>从当前功能和业务流程看，项目的总体目标是：<strong>让个人运维者或服务多个客户的平台方通过自己的控制台，持续完成多主机、多存储、多应用的日常运维，并按客户隔离资源、控制操作权限、查看执行结果、保留处理记录和恢复所需数据。</strong> 以下目标依据现有实现归纳，用于说明产品价值及功能验收方向；各目标已经实现到什么程度，以后续模块说明和能力边界为准。</p>
@@ -1763,7 +1763,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <li>启动服务。</li>
 </ol>
 <p>平台内不会执行任何恢复动作。</p>
-<p>恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的数据库迁移（<code>prisma migrate deploy</code>）和角色权限同步，与升级部署时的这两步相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 <code>DATABASE RESTORED, NOT UPGRADED</code> 报错退出。此时请先在安装目录手动执行 <code>npx prisma migrate deploy</code> 和 <code>node dist/seed.js</code>，再启动服务。</p>
+<p>恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的发布迁移（<code>scripts/release-migrate.mjs --seed</code>：迁移预检、<code>prisma migrate deploy</code>、角色权限同步和任务关联回填），与升级部署时相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 <code>DATABASE RESTORED, NOT UPGRADED</code> 报错退出。此时请先在安装目录以服务账户手动执行 <code>node scripts/release-migrate.mjs --seed</code>，再启动服务。</p>
 <p><strong>前提：从停止服务到恢复完成，所有平台实例必须一直保持停止。</strong> 恢复脚本会检查这一前提，但无法强制它：</p>
 <ul>
 <li>平台的 systemd 服务（默认 <code>vcontrolhub-next</code>、<code>vcontrolhub-worker</code>、<code>vcontrolhub-ssh-ws</code>，可用 <code>VCONTROLHUB_SERVICE_UNITS</code> 指定）必须都被确认为已停止（<code>inactive</code> 或 <code>failed</code>）。以下情况一律拒绝执行：服务在运行或处于过渡状态、状态未知、systemd 不认识该服务名（多半是服务名不同）、<code>systemctl</code> 无法给出状态、主机上没有 <code>systemctl</code>。</li>
@@ -4506,7 +4506,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 54 组，共 201 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 54 组，共 201 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4811,7 +4811,7 @@ npm run docs:check
 </tr>
 <tr>
 <td>页面／接口总目录</td>
-<td><a href="../docs/route-catalog.json">docs/route-catalog.json</a></td>
+<td><a href="../src/generated/route-catalog.json">src/generated/route-catalog.json</a></td>
 <td>可核对的完整路由及声明权限</td>
 </tr>
 <tr>

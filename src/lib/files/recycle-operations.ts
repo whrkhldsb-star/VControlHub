@@ -15,7 +15,7 @@ import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { findAffectedShareIds } from "@/lib/storage/share-paths";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 
@@ -148,7 +148,7 @@ async function purgeRecycledEntry(
               username: true,
               teamId: true,
               hostKeySha256: true,
-              server: { select: STORAGE_SSH_SERVER_SELECT },
+              server: { select: SSH_CONNECTION_SERVER_SELECT },
             },
           },
         },

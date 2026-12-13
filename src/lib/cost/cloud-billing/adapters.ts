@@ -148,10 +148,6 @@ export function csvNaturalKeyPrefix(date: string, product: string): string {
   return `csv:natural:${digest}:`;
 }
 
-export function parseBillingCsv(csv: string, defaults: BillingCsvDefaults): CloudBillingLineItem[] {
-  return parseBillingCsvRows(csv, defaults).items;
-}
-
 /** A data row the parser could not read; `row` is its 1-based record number after the header. */
 export interface RejectedBillingCsvRow {
   row: number;
@@ -188,6 +184,7 @@ export function parseBillingCsvRows(
   const productI = idx("product");
   const notesI = idx("notes");
   const externalIdI = header.includes("external_id") ? idx("external_id") : idx("id");
+  // compat(remove by 2027-03-31): cost rows imported under the earlier CSV id scheme move to the current ids on their next sync.
   const legacyIdI = Math.max(idx("external_id"), idx("id"));
   const legacyCounts = new Map<string, number>();
   const duplicateCounts = new Map<string, number>();

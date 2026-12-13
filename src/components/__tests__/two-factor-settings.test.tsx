@@ -98,7 +98,7 @@ describe("TwoFactorSettings", () => {
 		expect(api.post).toHaveBeenNthCalledWith(1, "/api/auth/2fa/setup", { currentPassword: "pw-123456" });
 		expect(api.post).toHaveBeenLastCalledWith("/api/auth/2fa/enable", { code: "123456", enrollmentToken: "ticket.sig" });
 		expect(screen.getByText("这些恢复码只会显示这一次；离开此页面后无法再次查看。")).toBeInTheDocument();
-		// Put away only on the person's word: "done" waits for the tick (S2-7).
+		// Put away only on the person's word: "done" waits for the tick.
 		expect(screen.getByRole("button", { name: "完成" })).toBeDisabled();
 		await user.click(screen.getByRole("checkbox", { name: "我已安全保存" }));
 		await user.click(screen.getByRole("button", { name: "完成" }));

@@ -17,7 +17,7 @@ vi.mock("@/lib/settings/runtime", async original => ({ ...await original<typeof 
 }));
 import { clearLoginFailureAsync, isAccountLockedAsync, settleLoginAttemptAsync } from "@/lib/rate-limit";
 import { recordLoginFailureAsync, reserveLoginAttemptAsync } from "@/lib/auth/login-lockout";
-import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { getRateLimitStore } from "@/lib/rate-limit/store";
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("TRUSTED_PROXY_HOPS", "1");

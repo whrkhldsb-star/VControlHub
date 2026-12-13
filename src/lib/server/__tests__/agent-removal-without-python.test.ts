@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { guardedLinuxAgentRemoval, linuxAgentSelfRemoval, withLinuxAgentInstallLock } from "../agent-lifecycle-scripts";
+import {
+  guardedLinuxAgentRemoval, linuxAgentSelfRemoval, LINUX_LOCK_UNOWNED_SECONDS, LINUX_LOCK_WAIT_SECONDS, withLinuxAgentInstallLock,
+} from "../agent-lifecycle-scripts";
 
 /**
  * Removing a native vch-agent read its identity with `python3 -I -c` and took the host lock through a Python
@@ -76,6 +78,28 @@ describe("Linux Agent removal scripts", () => {
     it("runs the locked script with its exit status and releases the lock", () => {
       expect(run(withLinuxAgentInstallLock("echo first; exit 3"))).toMatchObject({ status: 3, stdout: "first\n" });
       expect(run(withLinuxAgentInstallLock("echo second"))).toMatchObject({ status: 0, stdout: "second\n" });
+    });
+
+    /** The fallback a host without flock(1) takes, with shorter limits. */
+    const fallback = (script: string, limits: { unowned?: number; wait?: number }) => script
+      .replace("command -v flock ", "command -v vch-absent-flock ")
+      .replace(`unowned_limit=${LINUX_LOCK_UNOWNED_SECONDS}`, `unowned_limit=${limits.unowned ?? LINUX_LOCK_UNOWNED_SECONDS}`)
+      .replace(`wait_limit=${LINUX_LOCK_WAIT_SECONDS}`, `wait_limit=${limits.wait ?? LINUX_LOCK_WAIT_SECONDS}`);
+
+    it("clears a fallback lock whose holder crashed before writing its pid", () => {
+      rmSync(`${dir}/lock.d`, { recursive: true, force: true });
+      mkdirSync(`${dir}/lock.d`);
+      expect(run(fallback(withLinuxAgentInstallLock("echo locked"), { unowned: 2 }))).toMatchObject({ status: 0, stdout: "locked\n" });
+      expect(existsSync(`${dir}/lock.d`)).toBe(false);
+    });
+
+    it("waits for a live holder of the fallback lock only up to its bound", () => {
+      rmSync(`${dir}/lock.d`, { recursive: true, force: true });
+      const held = `mkdir "${dir}/lock.d"; sleep 5 >/dev/null 2>&1 & echo $! > "${dir}/lock.d/pid"\n`;
+      const result = run(held + fallback(withLinuxAgentInstallLock("echo locked"), { wait: 1 }));
+      expect(result).toMatchObject({ status: 1, stdout: "" });
+      expect(result.stderr).toContain("Another Agent installation or removal is in progress");
+      rmSync(`${dir}/lock.d`, { recursive: true, force: true });
     });
   });
 });

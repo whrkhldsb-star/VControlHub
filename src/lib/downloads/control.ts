@@ -235,6 +235,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           fileName: task.fileName ?? null,
           targetPath: task.targetPath,
           sshParams,
+          // compat(remove by 2027-03-31): receipt version 1 of launchers from before the private launch directory.
           legacyReceipt: (directLaunchReceipt(task.transferManifest)?.receiptVersion ?? 1) === 1,
         });
         if (probe.state === "COMPLETED" || probe.state === "READY") {

@@ -1,5 +1,5 @@
 /**
- * S2-P1-2 — initial quick-service credentials: shown as often as needed until the operator acknowledges them,
+ * Initial quick-service credentials: shown as often as needed until the operator acknowledges them,
  * and replaceable by a credential reset where a new container changes them.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

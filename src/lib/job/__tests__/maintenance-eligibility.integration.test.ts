@@ -6,7 +6,6 @@ import { abandonOrphanPendingJobs } from "@/lib/composition/maintenance-worker";
 import { completeJob, failJob, failJobTerminal } from "../service-lifecycle";
 import { updateClaimedDownload } from "@/lib/downloads/claim";
 import { listJobEvents } from "../events";
-import { pruneHistoryScope } from "../service-maintenance";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("maintenance eligibility and event cursors", () => {
@@ -49,17 +48,5 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("maintenance
     const page = await listJobEvents({ jobId: job.id, limit: 2 });
     const tail = await listJobEvents({ jobId: job.id, beforeId: page[1]!.id });
     expect([...page, ...tail].map(row => row.id)).toEqual(ids);
-  });
-  it("keeps a job that became terminal after its tenant's retention snapshot", async () => {
-    const type = prefix + "-prune";
-    const job = await prisma.job.create({ data: { title: prefix, type, payload: {}, status: "RUNNING", createdAt: old } });
-    const terminal = { type, status: "COMPLETED" as const };
-    const result = await pruneHistoryScope(async tx => {
-      const rows = await tx.job.findMany({ where: terminal, select: { id: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 10 });
-      await prisma.job.update({ where: { id: job.id }, data: { status: "COMPLETED" } });
-      return rows;
-    }, (tx, retained) => tx.job.deleteMany({ where: { ...terminal, id: { notIn: retained } } }));
-    expect(result).toEqual({ scanned: 0, deleted: 0 });
-    expect(await prisma.job.count({ where: { id: job.id } })).toBe(1);
   });
 });

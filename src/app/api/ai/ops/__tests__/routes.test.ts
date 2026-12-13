@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: /api/ai/ops/* route tests.
+ * /api/ai/ops/* route tests.
  *
  * Covers:
  *   - GET  /api/ai/ops/logs              (ai:ops:read, with filter+limit)
@@ -215,7 +215,7 @@ describe("/api/ai/ops/* routes", () => {
 	// ── POST /api/ai/ops/scan ───────────────────────────────────────────
 	describe("POST /api/ai/ops/scan", () => {
 		it("queues a manual scan, audits the action, and returns the latest log", async () => {
-			// A7-04: the scan runs in the worker; the request only queues it.
+			// The scan runs in the worker; the request only queues it.
 			mocks.requestAiOpsScan.mockResolvedValueOnce({ id: "job-1" });
 			const res = await scanRoute.POST(
 				new Request("http://local/api/ai/ops/scan", {

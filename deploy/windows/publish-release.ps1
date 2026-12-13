@@ -130,6 +130,10 @@ try {
   foreach ($property in ($envJson | ConvertFrom-Json).PSObject.Properties) {
     [Environment]::SetEnvironmentVariable($property.Name, [string]$property.Value, 'Process')
   }
+  # The release migration snapshots the database into the installation's backups, never the candidate's.
+  $backupDir = [Environment]::GetEnvironmentVariable('BACKUP_DIR')
+  $backupDir = if (!$backupDir) { Join-Path $appDir 'backups' } elseif ([IO.Path]::IsPathRooted($backupDir)) { $backupDir } else { Join-Path $appDir $backupDir }
+  $snapshotRecord = Join-Path $work 'pre-migrate-snapshot.txt'
   Push-Location $candidate
   try {
     Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue
@@ -202,14 +206,13 @@ try {
 
     $cutover = $true
     foreach ($name in $running) { Stop-RoleTask $name }
-    & npm.cmd run prisma:deploy
-    if ($LASTEXITCODE -ne 0) { throw 'Database migration failed' }
-    & npm.cmd exec --no -- tsx deploy/prepare-cost-ledger.ts
-    if ($LASTEXITCODE -ne 0) { throw 'Budget delivery ledger migration failed' }
-    if (!$SkipSeed) {
-      & $nodeExe "--env-file=$releaseEnv" --import tsx prisma/seed.ts
-      if ($LASTEXITCODE -ne 0) { throw 'Database seed failed' }
-    }
+    # The release migration every installer runs: the preflight again under its
+    # database lock, a snapshot of a database with pending migrations, migrate
+    # deploy and the seed, then the job detail backfill.
+    $migrate = @('scripts/release-migrate.mjs', '--pre-migrate-backup', '--backup-dir', $backupDir, '--snapshot-record', $snapshotRecord)
+    if (!$SkipSeed) { $migrate += '--seed' }
+    & $nodeExe @migrate
+    if ($LASTEXITCODE -ne 0) { throw 'Release migration failed' }
   } finally { Pop-Location }
 
   if ($SkipTasks) {
@@ -322,6 +325,10 @@ try {
       $keepRecovery = $true
       throw "Rollback incomplete. Recovery files retained in $work. $_"
     }
+  }
+  # The rollback restores the program only: the database keeps the migrations it received.
+  if ($snapshotRecord -and (Test-Path -LiteralPath $snapshotRecord)) {
+    Write-Warning ('Database migrations are retained. The database from before them is in ' + (Get-Content -LiteralPath $snapshotRecord -Raw).Trim())
   }
   throw
 } finally {

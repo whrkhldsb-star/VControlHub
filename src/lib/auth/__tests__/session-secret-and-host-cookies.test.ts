@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	getPending2faCookieName,
-	getPending2faCookieNameForWrite,
 	getSessionCookieName,
-	getSessionCookieNameForWrite,
 	getSessionSigningSecret,
 } from "@/lib/auth/session";
-import { getCsrfCookieName, getCsrfCookieNameForWrite } from "@/lib/auth/csrf";
+import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
+import { getCsrfCookieName } from "@/lib/auth/csrf";
 import { requestPassesCsrfCheck } from "@/lib/auth/csrf-request";
 
 afterEach(() => {
@@ -40,16 +39,16 @@ describe("P2-6: __Host- cookie prefix on HTTPS", () => {
 		vi.stubEnv("AUTH_SESSION_COOKIE_NAME", "");
 
 		expect(getSessionCookieName()).toBe("vcontrolhub_session");
-		expect(getSessionCookieNameForWrite(true)).toBe("__Host-vcontrolhub_session");
-		expect(getSessionCookieNameForWrite(false)).toBe("vcontrolhub_session");
+		expect(hostPrefixedCookieName(getSessionCookieName(), true)).toBe("__Host-vcontrolhub_session");
+		expect(hostPrefixedCookieName(getSessionCookieName(), false)).toBe("vcontrolhub_session");
 
 		expect(getPending2faCookieName()).toBe("vcontrolhub_pending_2fa");
-		expect(getPending2faCookieNameForWrite(true)).toBe("__Host-vcontrolhub_pending_2fa");
-		expect(getPending2faCookieNameForWrite(false)).toBe("vcontrolhub_pending_2fa");
+		expect(hostPrefixedCookieName(getPending2faCookieName(), true)).toBe("__Host-vcontrolhub_pending_2fa");
+		expect(hostPrefixedCookieName(getPending2faCookieName(), false)).toBe("vcontrolhub_pending_2fa");
 
 		expect(getCsrfCookieName()).toBe("csrf_token");
-		expect(getCsrfCookieNameForWrite(true)).toBe("__Host-csrf_token");
-		expect(getCsrfCookieNameForWrite(false)).toBe("csrf_token");
+		expect(hostPrefixedCookieName(getCsrfCookieName(), true)).toBe("__Host-csrf_token");
+		expect(hostPrefixedCookieName(getCsrfCookieName(), false)).toBe("csrf_token");
 	});
 
 	it("prioritizes __Host-csrf_token over a subdomain-tossed legacy csrf_token", () => {

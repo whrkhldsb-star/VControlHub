@@ -63,11 +63,11 @@ describe("offsite retention selection", () => {
     expect(mocks.vpsExpire).toHaveBeenCalledTimes(1);
   });
 
-  it("never prunes the newest offsite copy of a kind, however old", async () => {
+  it.each([null, "null"])("protects the newest offsite copy with stored version %j, however old", async versionId => {
     mocks.receipts.mockResolvedValue([{ key: `${PLATFORM_RECEIPT_PREFIX}r2`, value: JSON.stringify({
-      destination: platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" }), key: "vch/2026-01-02/b-database.gz", type: "DATABASE", versionId: null, uploadedAt: "2026-01-02T00:00:00.000Z",
+      destination: platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" }), key: "vch/2026-01-02/b-database.gz", type: "DATABASE", versionId, uploadedAt: "2026-01-02T00:00:00.000Z",
     }) }]);
-    newestVpsCopies([{ offsiteKey: "vch/srv/full-c.tar.gz", offsiteVersionId: null }]);
+    newestVpsCopies([{ offsiteKey: "vch/srv/full-c.tar.gz", offsiteVersionId: versionId }]);
     mocks.list.mockResolvedValueOnce({ objects: [
       object("vch/2026-01-01/a-database.gz"), object("vch/2026-01-02/b-database.gz"), object("vch/srv/full-c.tar.gz"),
     ] });
@@ -80,10 +80,31 @@ describe("offsite retention selection", () => {
     mocks.list.mockResolvedValueOnce({ objects: [object("vch/2026-01-01/a-database.gz")] });
     await pruneOffsiteObjects({ now: NOW });
     expect(mocks.vpsExpire).toHaveBeenCalledWith({
-      where: { offsiteKey: "vch/2026-01-01/a-database.gz", offsiteVersionId: null, offsiteDestination: DESTINATION, offsiteUploadedAt: { lt: new Date("2026-10-13T00:00:00Z") } },
-      data: { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: "42" },
+      where: { offsiteKey: "vch/2026-01-01/a-database.gz", offsiteDestination: DESTINATION, offsiteUploadedAt: { lt: new Date("2026-10-13T00:00:00Z") },
+        OR: [{ offsiteVersionId: null }, { offsiteVersionId: { in: ["null", ""] } }] },
+      data: { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: "42", offsiteVersionId: null },
     });
     expect(mocks.del).toHaveBeenCalledWith("vch/2026-01-01/a-database.gz", null, "etag-vch/2026-01-01/a-database.gz");
+  });
+
+  it("requires a listed identity for historic platform and VPS null-version receipts", async () => {
+    const platformKey = "vch/old-database.gz";
+    const vpsKey = "vch/old-vps.gz";
+    const receipts = [platformKey, "vch/newer-database.gz"].map((key, index) => ({
+      key: PLATFORM_RECEIPT_PREFIX + index,
+      value: JSON.stringify({ destination: platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" }),
+        versionId: "null", type: "DATABASE", key, uploadedAt: `2026-01-0${index + 1}T00:00:00.000Z` }),
+    }));
+    mocks.receipts.mockResolvedValue(receipts);
+    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? [{ id: "old", offsiteKey: vpsKey, offsiteVersionId: "null" }] : []);
+    mocks.list.mockResolvedValueOnce({ objects: [] }).mockResolvedValueOnce({ objects: [object(platformKey), object(vpsKey)] });
+    expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 0 });
+    expect(mocks.del).not.toHaveBeenCalled();
+    expect(mocks.receiptExpire).not.toHaveBeenCalled();
+    expect(mocks.vpsExpire).not.toHaveBeenCalled();
+    expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 2, deletedVersions: 0, errors: [] });
+    expect(mocks.receiptExpire).toHaveBeenCalledWith({ where: receipts[0] });
+    for (const key of [platformKey, vpsKey]) expect(mocks.del).toHaveBeenCalledWith(key, null, object(key).etag);
   });
 
   it("counts a delete that only hides the current object as deleted and hidden", async () => {

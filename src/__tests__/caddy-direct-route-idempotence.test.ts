@@ -1,10 +1,3 @@
-/**
- * Round 5 Opus Convergence Gate regression tests (4 P2 fixes):
- * - P2-1: Windows wildcard user names, `..` collapse, and .kube/.docker/.azure/gcloud probes
- * - P2-2: Caddy /direct repair succeeds unchanged when multiple sites already have both routes
- * - P2-3: Non-disclosing answerWithError tool replies do not poison/hide subsequent approval cards
- * - P2-4: run_playbook stamps playbook.teamId & allows all-customers admin disclosure
- */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

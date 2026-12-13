@@ -62,6 +62,7 @@ export function findMatchingTwoFactorRecoveryCode(
 ): string | null {
   const normalized = normalizeTwoFactorRecoveryCode(code);
   if (!normalized || !Array.isArray(storedHashes)) return null;
+  // compat(remove by 2027-06-30): recovery codes saved before the v2 envelope stay valid until they are regenerated or migrated.
   let legacyCandidate: Buffer | undefined;
   for (const stored of storedHashes) {
     if (typeof stored !== "string") continue;

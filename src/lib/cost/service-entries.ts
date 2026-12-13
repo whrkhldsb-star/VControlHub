@@ -141,11 +141,6 @@ function entriesWhere(options: ListCostEntriesOptions) {
 
 const entryOrder = [{ effectiveDate: "desc" }, { id: "desc" }] satisfies Prisma.CostEntryOrderByWithRelationInput[];
 
-export async function listCostEntries(options: ListCostEntriesOptions = {}): Promise<CostEntryRecord[]> {
-	const rows = (await prisma.costEntry.findMany({ where: entriesWhere(options), orderBy: entryOrder, take: options.limit ?? DEFAULT_LIST_LIMIT })).map(toRecord);
-	return projectCostEntriesForViewer(rows, options.session);
-}
-
 export async function listCostEntryPage(options: ListCostEntriesOptions & { page?: number }) {
 	const pageSize = options.limit ?? DEFAULT_LIST_LIMIT;
 	const where = entriesWhere(options);

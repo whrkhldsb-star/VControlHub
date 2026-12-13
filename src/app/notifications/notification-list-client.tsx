@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, memo, type ReactNode } from "react";
 import Link from "next/link";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { CountBadge, EmptyState, ToggleChip, PageHeader } from "@/components/page-shell";
@@ -173,7 +174,8 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	/** What the last bulk deletion did, said once. */
 	const [info, setInfo] = useState<string | null>(null);
 	const [confirmClearRead, setConfirmClearRead] = useState(false);
-	const [clearingRead, setClearingRead] = useState(false);
+	const { run: runClearRead, busyKey: clearingKey } = useAsyncAction();
+	const clearingRead = clearingKey !== null;
 	const [hasMore, setHasMore] = useState(initialNotifications.length >= 50);
 	const [loadingMore, setLoadingMore] = useState(false);
 	// Unread-only view: with hundreds of read notifications, finding the new
@@ -249,21 +251,22 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 
 	/** Delete every read notification at once: they could only go one by one. Unread ones stay. */
 	const clearRead = useCallback(async () => {
-		setClearingRead(true);
 		setError(null);
 		setInfo(null);
-		try {
+		// A refusal is said on the page; the dialog closes either way.
+		await runClearRead("clear-read", async () => {
 			const result = await api.patch<{ deleted?: number }>("/api/notifications", { action: "deleteRead" });
 			setView((view) => ({ ...view, notifications: view.notifications.filter((n) => !n.isRead) }));
 			setInfo(t("notificationsPage.clearRead.done", { count: result?.deleted ?? 0 }));
 			setConfirmClearRead(false);
-		} catch (err) {
-			setError(messageFromError(err, t("notificationsPage.error.clearReadFailed")));
-			setConfirmClearRead(false);
-		} finally {
-			setClearingRead(false);
-		}
-	}, [t]);
+		}, {
+			fallback: t("notificationsPage.error.clearReadFailed"),
+			onError: (message) => {
+				setError(message);
+				setConfirmClearRead(false);
+			},
+		});
+	}, [runClearRead, t]);
 
 	const loadMore = useCallback(async () => {
 		if (loadingMore || !hasMore) return;

@@ -7,7 +7,8 @@ import { AppError, NotFoundError } from "@/lib/errors";
 import type { Locale } from "@/lib/i18n/core";
 import { t } from "@/lib/i18n/service-translations";
 import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
-import { decryptServerPassword, decryptStoredSshKey, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
+import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { buildFileProxyScript, fileProxyProcessCommand, startFileProxyCommand, sanitizeFileProxyOrigin } from "./file-proxy-script";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
@@ -19,9 +20,8 @@ function loadProxyServer(id: string, teamId: string | null, cleanup: boolean) {
   return prisma.server.findUnique({
     where: { id, teamId, ...(cleanup ? {} : { enabled: true }) },
     select: {
-      id: true, teamId: true, origin: true, host: true, port: true, username: true, operatingSystem: true,
-      connectionType: true, password: true, hostKeySha256: true, publicUrl: true,
-      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
+      ...SSH_CONNECTION_SERVER_SELECT,
+      publicUrl: true,
       storageNode: { select: { driver: true, basePath: true, teamId: true, host: true, port: true, hostKeySha256: true } },
     },
   });

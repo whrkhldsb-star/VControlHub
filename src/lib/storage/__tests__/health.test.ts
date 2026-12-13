@@ -171,7 +171,7 @@ describe("checkStorageNodeHealth", () => {
   });
 
   it("keeps answering for a node edited while it was probed, and says not found only when it is gone", async () => {
-    // S3-7: a rename or a second probe finishing first moved updatedAt, and the probe answered "node not found".
+    // A rename or a second probe finishing first moved updatedAt, and the probe answered "node not found".
     const node = { id: "node-1", driver: "LOCAL", basePath: "/srv/storage", host: null, port: null, username: null, server: null };
     statMock.mockResolvedValue({ isDirectory: () => true });
     accessMock.mockResolvedValue(undefined);

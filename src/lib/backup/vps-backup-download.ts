@@ -1,4 +1,5 @@
 import { open } from "node:fs/promises";
+import type { VpsBackupRecord } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
@@ -6,7 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { offsiteDestination } from "@/lib/storage/offsite/destination";
+import { matchesUnversionedReceipt, openVpsOffsiteReceipt, type VpsOffsiteReceipt } from "./vps-offsite-receipt";
 import { vpsBackupArtifactExtension } from "./vps-backup-presets";
 import { resolveVpsBackupFilePath } from "./vps-backup-service";
 
@@ -14,22 +15,19 @@ const logger = createLogger("api:servers:vps-backup:download");
 
 /** Use only the recorded destination and object version if the local archive is missing. */
 async function streamOffsiteFallback(
-	record: { offsiteKey: string | null; offsiteDestination: string | null; offsiteVersionId: string | null },
+	record: VpsOffsiteReceipt & Pick<VpsBackupRecord, "offsiteKey" | "checksumSha256">,
 ) {
 	const { offsiteKey } = record;
 	if (!offsiteKey || !record.offsiteDestination) return null;
 	try {
-		const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] = await Promise.all([
-			import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema"),
-		]);
-		const { S3Client } = await import("@/lib/storage/offsite/s3-client");
-		const offsiteConfig = await loadOffsiteConfig();
-		if (!offsiteConfig.enabled || record.offsiteDestination !== offsiteDestination(offsiteConfig)) return null;
-		if (validateOffsiteConfigForUse(offsiteConfig).length > 0) return null;
-
-		const s3 = new S3Client(offsiteConfig);
-		const object = await s3.getObject(offsiteKey, record.offsiteVersionId);
+		const receipt = await openVpsOffsiteReceipt(record);
+		if (!receipt) return null;
+		const object = await receipt.client.getObject(offsiteKey, receipt.versionId);
 		if (!object) return null;
+		if (!receipt.versionId && !matchesUnversionedReceipt(record, object)) {
+			await object.body.cancel();
+			return null;
+		}
 
 		logger.info("serving VPS backup from offsite fallback", { offsiteKey });
 		return object;
@@ -45,7 +43,10 @@ async function streamOffsiteFallback(
 export async function openVpsBackupDownload(serverId: string, recordId: string) {
 	const record = await prisma.vpsBackupRecord.findFirst({
 		where: { id: recordId, serverId },
-		select: { localPath: true, backupType: true, status: true, offsiteKey: true, offsiteDestination: true, offsiteVersionId: true },
+		select: {
+			localPath: true, backupType: true, status: true, checksumSha256: true,
+			offsiteKey: true, offsiteDestination: true, offsiteVersionId: true, offsiteSize: true, offsiteUploadedAt: true,
+		},
 	});
 	if (!record) throw new NotFoundError(apiCopy("apiCopy.record.not.found.60de363f"));
 	const locale = await getServerLocale();

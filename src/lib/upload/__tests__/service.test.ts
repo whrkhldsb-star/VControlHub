@@ -1,7 +1,7 @@
 /**
- * TR-009 55c: Media resumable upload — service unit tests.
+ * Media resumable upload — service unit tests.
  *
- * Mirrors the P-NEW-AM pattern from src/lib/cost/__tests__/service.test.ts:
+ * Mock database setup:
  *   - module-level `store` closure + resetStore()
  *   - vi.mock("@/lib/db", () => ({ prisma: makePrismaMock() }))
  *   - beforeEach reset store, afterEach clearAllMocks

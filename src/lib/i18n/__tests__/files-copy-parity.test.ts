@@ -17,7 +17,7 @@ describe("Shard 3 polish", () => {
     for (const [name, copy] of Object.entries({ archivePreviewCopy, downloadsPageCopy, uploadCopy, filesPageCopy, recycleBinCopy, sharePageCopy, storageHardeningCopy, storagePageCopy })) {
       expect(Object.keys(copy.en).sort(), name).toEqual(Object.keys(copy.zh).sort());
     }
-    // The recycle bin's new sentences (S3-P2-1) and the relock notice (S3-P2-6).
+    // The recycle bin's new sentences and the relock notice.
     for (const key of ["recycleBinSection.emptyBin.action", "recycleBinSection.emptyBin.confirmNode", "recycleBinSection.contains", "recycleBinSection.filter.node"]) {
       expect(recycleBinCopy.zh[key], key).toBeTruthy();
     }

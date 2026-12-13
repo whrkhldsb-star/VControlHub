@@ -1,4 +1,4 @@
-/** Wave B, AW3: exercise the reviewed command transactions, disclosure boundaries and recovery paths. */
+/** Exercise reviewed command transactions, disclosure boundaries and recovery paths. */
 import { spawnSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";

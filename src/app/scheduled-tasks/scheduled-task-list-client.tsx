@@ -15,6 +15,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { PaginatedList } from "@/components/paginated-list";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { formatDateTime } from "@/lib/datetime/format";
 import { IconCalendarClock } from "@/components/nav-icons";
 import { Plus } from "@/components/icons";
@@ -89,8 +90,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 	// "Run now" starts a command on servers: it is confirmed first, like a playbook run.
 	const [taskPendingRun, setTaskPendingRun] = useState<Task | null>(null);
 	const runStatusLabel = (status: string) => status === "SUPERSEDED" ? t("scheduledTasksPage.runs.superseded") : getDomainStatusLabel(t, status);
-	const [deleteError, setDeleteError] = useState<string | null>(null);
-	const [busyId, setBusyId] = useState<string | null>(null);
+	// One task action at a time; only a refused delete is said in place, in the dialog that asked.
+	const { run: runTaskAction, busyKey: busyId, error: deleteError, clearError: clearDeleteError } = useAsyncAction();
 	const { addToast } = useToast();
 	const { state: filters, setField: setFilter } = useUrlQueryState({ q: "" });
 	const searchQuery = filters.q;
@@ -106,58 +107,37 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 
 	const filteredTasks = useMemo(() => tasks.filter((task) => matchesTask(task, searchQuery)), [tasks, searchQuery]);
 
-	const toggleTask = useCallback(async (id: string) => {
-		if (busyId) return;
+	// A toast: the notice these used to fill sat above the toolbar, off screen from a few tasks down.
+	const toastFailure = useCallback((message: string) => addToast("error", message), [addToast]);
+
+	const toggleTask = useCallback((id: string) => {
 		const target = tasks.find((item) => item.id === id);
-		setBusyId(id);
-		try {
+		return runTaskAction(id, async () => {
 			await api.patch("/api/scheduled-tasks", { toggleId: id });
 			if (target) {
 				addToast("success", t(target.status === "ACTIVE" ? "scheduledTasks.toggledPaused" : "scheduledTasks.toggledActive", { name: target.name }));
 			}
 			void refresh();
-		} catch (err) {
-			// A toast: the notice these used to fill sat above the toolbar, off screen from a few tasks down.
-			addToast("error", getErrorMessage(err, t("scheduledTasks.toggleFailed")));
-		} finally {
-			setBusyId(null);
-		}
-	}, [addToast, busyId, refresh, t, tasks]);
+		}, { fallback: t("scheduledTasks.toggleFailed"), onError: toastFailure });
+	}, [addToast, refresh, runTaskAction, t, tasks, toastFailure]);
 
-	const retryTask = useCallback(async (task: Task) => {
-		if (busyId) return;
-		setBusyId(task.id);
-		try {
-			await api.patch("/api/scheduled-tasks", { retryId: task.id });
-			// The request files a command request and returns: the card looked the same, with nothing to say the
-			// click had been taken. Where it goes next depends on whether each run of this task is approved.
-			addToast("success", t(task.approvalRequired === false ? "scheduledTasksPage.runNow.started" : "scheduledTasksPage.runNow.submitted"), {
-				action: { label: t("nav.requests"), href: "/requests" },
-			});
-			void refresh();
-		} catch (err) {
-			addToast("error", getErrorMessage(err, t("scheduledTasks.retryFailed")));
-		} finally {
-			setBusyId(null);
-		}
-	}, [addToast, busyId, refresh, t]);
+	const retryTask = useCallback((task: Task) => runTaskAction(task.id, async () => {
+		await api.patch("/api/scheduled-tasks", { retryId: task.id });
+		// The request files a command request and returns: the card looked the same, with nothing to say the
+		// click had been taken. Where it goes next depends on whether each run of this task is approved.
+		addToast("success", t(task.approvalRequired === false ? "scheduledTasksPage.runNow.started" : "scheduledTasksPage.runNow.submitted"), {
+			action: { label: t("nav.requests"), href: "/requests" },
+		});
+		void refresh();
+	}, { fallback: t("scheduledTasks.retryFailed"), onError: toastFailure }), [addToast, refresh, runTaskAction, t, toastFailure]);
 
-	const deleteTask = useCallback(async (task: Task) => {
-		if (busyId) return;
-		setBusyId(task.id);
-		setDeleteError(null);
-		try {
-			await api.delete(`/api/scheduled-tasks?id=${encodeURIComponent(task.id)}`);
-			setTaskPendingDelete(null);
-			addToast("success", t("scheduledTasks.deleted", { name: task.name }));
-			void refresh();
-		} catch (err) {
-			// The dialog stays open with the reason in it; it used to close first and leave the reason above the list.
-			setDeleteError(getErrorMessage(err, t("scheduledTasks.deleteFailed")));
-		} finally {
-			setBusyId(null);
-		}
-	}, [addToast, busyId, refresh, t]);
+	// The dialog stays open with the reason in it; it used to close first and leave the reason above the list.
+	const deleteTask = useCallback((task: Task) => runTaskAction(task.id, async () => {
+		await api.delete(`/api/scheduled-tasks?id=${encodeURIComponent(task.id)}`);
+		setTaskPendingDelete(null);
+		addToast("success", t("scheduledTasks.deleted", { name: task.name }));
+		void refresh();
+	}, { fallback: t("scheduledTasks.deleteFailed") }), [addToast, refresh, runTaskAction, t]);
 
 	return (
 		<div className="space-y-6">
@@ -340,7 +320,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 									)}
 									{canOperate(task) && (
 										<ActionButton size="sm" variant="danger"
-											onClick={() => { setDeleteError(null); setTaskPendingDelete(task); }} disabled={busyId !== null}>
+											onClick={() => { clearDeleteError(); setTaskPendingDelete(task); }} disabled={busyId !== null}>
 											{t("scheduledTasksPage.delete")}
 										</ActionButton>
 									)}

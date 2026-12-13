@@ -20,8 +20,6 @@ beforeEach(() => {
 	mocks.prisma.$transaction.mockImplementation(async (run: (tx: typeof mocks.prisma) => unknown) => run(mocks.prisma));
 });
 
-/* ── S2-P2-11 ────────────────────────────────────────────────────────────────────────────────────────── */
-
 import { generateStrongPassword } from "@/lib/user/generate-password";
 
 describe("S2-P2-11: a temporary password is generated, shown and copied, not typed blind", () => {

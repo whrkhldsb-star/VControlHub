@@ -275,7 +275,7 @@ describe("ticket timeline + SLA escalation routes", () => {
 		});
 
 		it("sweeps every team for a platform manager with no active customer", async () => {
-			// A8-06: the same seesAllCustomers rule as every other list route.
+			// The same seesAllCustomers rule as every other list route.
 			currentSession = { ...platformManager, currentTeamId: null };
 
 			await escalate.POST(req("POST"));

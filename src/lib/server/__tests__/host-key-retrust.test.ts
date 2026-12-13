@@ -1,12 +1,3 @@
-/**
- * Fable UX audit · Wave 1B regressions (Shard 2 + Shard 5 P1 findings).
- *
- * The service- and helper-level halves of the fixes live here. Their route and
- * component halves are next to the code they exercise:
- *   src/app/api/{users,docker,system/import,quick-services,auth}/**\/__tests__
- *   src/app/{servers,docker,settings,customers,quick-services,users}/__tests__
- *   src/components/__tests__/{customer-switcher,ssh-terminal-manager}.test.tsx
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionPayload } from "@/lib/auth/session";

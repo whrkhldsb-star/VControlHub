@@ -1,5 +1,5 @@
 /**
- * TR-017: ai-client 拆分 - useFileAttachments 纯逻辑单测
+ * ai-client 拆分 - useFileAttachments 纯逻辑单测
  */
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -20,7 +20,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { resolveRemoteContainment } from "@/lib/storage/remote-containment";
-import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { resolveDownloadTargetPath } from "./target-path";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
@@ -102,7 +102,7 @@ async function verifyRelayDestination(db: Pick<Prisma.TransactionClient, "storag
   where: { id: node.id, driver: { in: sshBoundDrivers }, serverId: server.id, teamId: server.teamId,
    server: { enabled: true, teamId: server.teamId } },
   select: { basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
-   server: { select: STORAGE_SSH_SERVER_SELECT } },
+   server: { select: SSH_CONNECTION_SERVER_SELECT } },
  });
  if (!current?.server || current.basePath !== node.basePath
   || current.server.operatingSystem !== server.operatingSystem || current.server.managementMode !== server.managementMode) {

@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, ImageIcon } from "@/components/icons";
 import { EmptyState } from "@/components/page-shell";
 import { Notice, Spinner } from "@/components/ui-primitives";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { IMAGE_EXTENSIONS } from "@/lib/storage/mime-constants";
 import { cn } from "@/lib/ui/cn";
 
@@ -51,11 +51,6 @@ export function StorageImagePicker({
 }) {
 	const [folder, setFolder] = useState("");
 	const [page, setPage] = useState(1);
-	const [listing, setListing] = useState<Listing | null>(null);
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [attempt, setAttempt] = useState(0);
-	const request = useRef<AbortController | null>(null);
 
 	// Another node starts at its root.
 	const [shownNode, setShownNode] = useState(nodeId);
@@ -63,36 +58,21 @@ export function StorageImagePicker({
 		setShownNode(nodeId);
 		setFolder("");
 		setPage(1);
-		setListing(null);
 	}
 
-	const load = useCallback(async (signal: AbortSignal) => {
-		const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "100", sort: "name" });
-		if (folder) params.set("path", folder);
-		setLoading(true);
-		setError(null);
-		try {
-			const data = await api.get<Listing>(`/api/files/list?${params}`, { signal });
-			if (!signal.aborted) setListing(data);
-		} catch (cause) {
-			if (!signal.aborted) setError(getErrorMessage(cause, t("imageBedPage.picker.loadFailed")));
-		} finally {
-			if (!signal.aborted) setLoading(false);
-		}
-	}, [folder, nodeId, page, t]);
-
-	useEffect(() => {
-		if (!nodeId) return;
-		request.current?.abort();
-		const controller = new AbortController();
-		request.current = controller;
-		// Started from a task, not the effect body: the request's own state changes follow from it.
-		const timer = window.setTimeout(() => void load(controller.signal), 0);
-		return () => {
-			window.clearTimeout(timer);
-			controller.abort();
-		};
-	}, [load, nodeId, attempt]);
+	// A page or folder of the same node keeps the last listing on screen while it loads; another node starts empty.
+	const read = useApiResource<{ nodeId: string; listing: Listing }>({
+		key: nodeId ? JSON.stringify([nodeId, folder, page]) : null,
+		fetcher: async (signal) => {
+			const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "100", sort: "name" });
+			if (folder) params.set("path", folder);
+			return { nodeId, listing: await api.get<Listing>(`/api/files/list?${params}`, { signal }) };
+		},
+		keepPreviousData: true,
+		errorFallback: t("imageBedPage.picker.loadFailed"),
+	});
+	const listing = read.data?.nodeId === nodeId ? read.data.listing : null;
+	const { loading, error } = read;
 
 	if (!nodeId) {
 		return <p className="text-xs text-[var(--text-muted)]">{t("imageBedPage.picker.chooseNode")}</p>;
@@ -123,7 +103,7 @@ export function StorageImagePicker({
 				{loading ? <Spinner size="sm" label={t("imageBedPage.picker.loading")} /> : null}
 			</nav>
 			{error ? (
-				<Notice tone="danger" compact action={{ label: t("imageBedPage.picker.retry"), onClick: () => setAttempt((value) => value + 1) }}>
+				<Notice tone="danger" compact action={{ label: t("imageBedPage.picker.retry"), onClick: () => void read.reload() }}>
 					{error}
 				</Notice>
 			) : null}

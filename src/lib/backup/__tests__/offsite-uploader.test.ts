@@ -1,5 +1,5 @@
 /**
- * TR-009 55a: offsite-uploader unit tests.
+ * Offsite-uploader unit tests.
  *
  * 覆盖 (best-effort pipeline):
  *   - offsite disabled → ok=true skipped=offsite_disabled

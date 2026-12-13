@@ -26,7 +26,9 @@ describe("post-migration backfill lock", () => {
 		const start = packaging.indexOf("apply_release_migrations() (");
 		const migrations = packaging.slice(start, packaging.indexOf("\n)\n", start));
 		expect(migrations).toContain('with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"');
-		expect(migrations).toContain("local args=(--cost-ledger)");
+		// A reinstall over a live installation is snapshotted like an upgrade; the ledger backfill is a migration.
+		expect(migrations).toContain("local args=(--pre-migrate-backup)");
+		expect(migrations).not.toContain("--cost-ledger");
 		expect(migrations).not.toMatch(/prisma:deploy|db:seed|dist\/seed\.js/);
 	});
 
@@ -213,17 +215,17 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
 		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-pull-"));
 		roots.push(root);
 		const origin = path.join(root, "origin");
-		await mkdir(path.join(origin, "docs"), { recursive: true });
+		await mkdir(path.join(origin, "src/generated"), { recursive: true });
 		await programFiles(origin);
 		git(origin, "init", "-q");
-		await writeFile(path.join(origin, "docs/route-catalog.json"), '{"generatedAt":"2026-10-21T00:00:00Z"}\n');
+		await writeFile(path.join(origin, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-21T00:00:00Z"}\n');
 		await writeFile(path.join(origin, "README.md"), "v1\n");
 		git(origin, "add", "-A");
 		git(origin, "commit", "-q", "-m", "v1");
 		const app = path.join(root, "app");
 		git(root, "clone", "-q", origin, app);
 		await writeFile(path.join(origin, "README.md"), "v2\n");
-		await writeFile(path.join(origin, "docs/route-catalog.json"), '{"generatedAt":"2026-10-26T00:00:00Z","new":true}\n');
+		await writeFile(path.join(origin, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-26T00:00:00Z","new":true}\n');
 		git(origin, "commit", "-q", "-am", "v2");
 		await writeFile(path.join(app, ".env.local"), 'SSH_WS_ALLOWED_ORIGINS="https://console.example.com"\n', { mode: 0o600 });
 		await writeFile(path.join(app, ".git/info/exclude"), ".env.local\n");
@@ -235,10 +237,10 @@ describeLinux("deploy/upgrade.sh pulling a one-click install", () => {
 	}
 
 	it("updates a checkout whose route catalog the installer's build rewrote", async () => {
-		// The build regenerates docs/route-catalog.json; every update of a
+		// A previous build may have regenerated src/generated/route-catalog.json; every update of a
 		// one-click install stopped at "Working tree has local changes".
 		const { root, app, head } = await installedClone();
-		await writeFile(path.join(app, "docs/route-catalog.json"), '{"generatedAt":"2026-10-26T09:15:12Z"}\n');
+		await writeFile(path.join(app, "src/generated/route-catalog.json"), '{"generatedAt":"2026-10-26T09:15:12Z"}\n');
 		const result = await upgrade(root, app);
 		expect(result.text).not.toContain("Working tree has local changes");
 		expect(result.code).toBe(0);

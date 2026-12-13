@@ -40,7 +40,7 @@ Search before you write a helper (`git grep -n "function <name>"`). If you find 
 | API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/auth/api-guard`, in every exported method: `rbac:audit` fails a method with no guard or reviewed exemption even when its siblings are guarded | hand-rolled session, permission or try/catch code |
 | JSON response from a route | `jsonResponse(dto)` from `@/lib/http/json-response`, which checks the DTO is JSON-safe | new `NextResponse.json` / `Response.json` calls |
 | Browser → JSON API | `api.get/post/put/patch/delete<T>()` from `@/lib/http/api-client` | `csrfFetch`; bare `fetch` for JSON APIs |
-| Loading data in a page or component | `useResourcePolling` from `@/lib/http/use-resource-polling` (`intervalSeconds: 0` loads once and on refresh) | a hand-written `useEffect` that calls `api.get` |
+| Loading data in a page or component | `useApiResource` from `@/lib/hooks/use-api-resource` for keyed reads, `useResourcePolling` from `@/lib/http/use-resource-polling` for polling, or the shared team and user directory hooks | a hand-written `useEffect` that calls `api.get` |
 | Tenant scoping | `teamWhere(session)` / `rawTeamScope(session, column)` from `@/lib/auth/team-scope` and the domain's access helpers (e.g. `assertServerTeamAccess`) | hand-written `teamId` filters |
 | Errors | `AppError` subclasses from `@/lib/errors` (`ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `BusinessError`, …), codes from `@/lib/errors/api-error-codes`; branch on `instanceof` or `code` | `new Error("…")` checked with `error.message.includes("…")` |
 | User-facing API text | `apiCopy("apiCopy.…")` from `@/lib/i18n/api-copy` | hard-coded English (`npm run api-copy:audit`) |
@@ -66,7 +66,7 @@ Expected failures inside the process are `AppError`s too; there is no second res
 - **Never patch both copies of an inconsistency.** Delete one copy and route its callers to the other.
 - **Never raise a ratchet baseline** (`scripts/arch-check-baseline.json`, `docs/api-copy-audit-baseline.json`) to get a change through. Raising one needs owner sign-off.
 - **Never compare storage driver names** (`node.driver === "SFTP"`) in new code outside `src/lib/storage/drivers/`.
-- **Never edit generated snapshots by hand** (`docs/route-catalog.json`, `docs/accessibility-audit.json`, README metrics). Regenerate them.
+- **Never edit generated snapshots by hand** (`src/generated/route-catalog.json`, `docs/accessibility-audit.json`, README metrics). Regenerate them.
 - **Never add audit or review reports to `docs/`.** Put decisions in commit messages and keep long reports outside the repository.
 
 ## 4. Size and change budgets
@@ -101,12 +101,14 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `layers.componentsImportsApp` | `src/components` never imports `src/app` | Move shared code into `src/lib` or pass a callback from the page. |
 | `hygiene.auditNamedTests` | Tests are named after behaviour, with no round prefix or suffix (`r19-…`, `…-r20.test.ts`) | Rename the file, or merge it into the behaviour's test (§3). |
 | `hygiene.undatedReexportShims` | Single-module forwarding shims need a dated removal comment | Remove the shim or document the removal date (§3). |
-| `hygiene.auditComments` | No audit IDs or model names in comments under `src/`, `scripts/` and `deploy/`, in root shell scripts or in `prisma/schema.prisma` | Delete the ID and keep the reason; put the ID in the commit trailer. |
+| `hygiene.auditComments` | Keep audit IDs and review history out of source and test comments under `src/`, `scripts/` and `deploy/`, root shell scripts and `prisma/schema.prisma` | Keep the reason in the comment and put the ID in the commit trailer. |
+| `hygiene.expiredCompat` | A dated compatibility marker expires the day after its removal date in UTC | Retire the fallback or shim by its deadline (§3). |
 | `hygiene.exportStarBarrels` | No new `export *` re-exports in `src/lib` | Name the public exports explicitly. |
 | `hygiene.crossDomainReexports` | A non-index `src/lib` file does not forward names from another domain; each forward is a second import path | Import from the owning domain's public module and delete the forward, or date it with `compat(remove by …)` (§3). |
 | `errors.objectAssignCode` | No `Object.assign(new Error(...), ...)` | Use a typed error with a code. |
 | `errors.errorNameChecks`, `errors.errorMessageExact` | No literal comparisons on `.name` for error names or `.message` for exact messages | Check `instanceof` or a stable code. |
 | `size.oversizedFiles` | Existing files over 500 lines may only shrink | Split by responsibility, as a pure move first (§4). |
+| `size.oversizedFunctions` | The number of production functions over 200 lines may only decrease | Extract a cohesive operation or child component. Use `--verbose` to find the longest functions. |
 | `dup.helperDefinitions` | Zero duplicate definitions; only the canonical `isRecord`, `formatBytes`, `formatTime` and `readCookie` are exempt | Import the canonical helper (§2). |
 | `dup.hasActiveJobHelpers` | No new `hasActive*Job` helper copies in `src/lib` | Share the active-job query in `src/lib/job`. |
 | `legacy.storageDriverBranches` | Driver names are compared only in `storage/drivers/` | Use a driver capability. |
@@ -114,7 +116,7 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `legacy.errorMessageMatching` | Errors are matched by type or code | Throw and check a typed error. |
 | `legacy.useServerModules` | Mutations are route handlers | Add a route handler and call it with `api.*`. |
 | `legacy.rawNextResponseJsonInRoutes` | API handlers return DTOs through one typed helper | Return `jsonResponse(dto)` from `@/lib/http/json-response`. |
-| `legacy.useEffectApiGetFiles` | Pages and shared UI load data through a resource hook | Use `useResourcePolling` instead of `useEffect` + `api.get`. |
+| `legacy.useEffectApiGetFiles` | UI effects must avoid `api.get` calls, including through local helpers | Load data through the shared hooks in §2. |
 
 ESLint also enforces the two zero baselines `layers.libImportsUi` and `dup.helperDefinitions` in production code. `no-restricted-imports` rejects `@/app` and `@/components` imports from `src/lib`; `no-restricted-syntax` rejects local helper copies. ESLint and the ratchet share helper names and canonical paths in `scripts/arch/helpers.mjs`.
 

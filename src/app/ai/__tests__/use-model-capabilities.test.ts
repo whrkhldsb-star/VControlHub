@@ -1,5 +1,5 @@
 /**
- * TR-017: ai-client 拆分 - useModelCapabilities 纯逻辑单测
+ * ai-client 拆分 - useModelCapabilities 纯逻辑单测
  */
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";

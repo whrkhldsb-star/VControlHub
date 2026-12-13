@@ -210,7 +210,7 @@ describe("SshTerminalManager full screen", () => {
 		expect(screen.getByRole("region").parentElement).not.toHaveAttribute("data-fullscreen");
 		expect(onTabClose).not.toHaveBeenCalled();
 
-		// A second Escape minimizes; closing a tab (which ends its shell) is an explicit click (A3-05).
+		// A second Escape minimizes; closing a tab (which ends its shell) is an explicit click.
 		fireEvent.keyDown(window, { key: "Escape" });
 		expect(onTabClose).not.toHaveBeenCalled();
 		expect(screen.getByTestId("ssh-terminal-minimized-pill")).toBeInTheDocument();

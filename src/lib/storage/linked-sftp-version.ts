@@ -10,6 +10,7 @@ type Proof = { current: string | null; legacy: string | null; birthKnown: boolea
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const timestamp = String.raw`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{9} \+0000`;
 const fields = new RegExp(`^([a-f0-9]+):(\\d+):(\\d+):(-|${timestamp}):(\\d+):(${timestamp})$`, "i");
+// compat(remove by 2027-06-30): linked SFTP copies versioned before birth-time proofs compare against the old proof until their files are rewritten.
 export const legacyLinkedSftpVersion = (version: string) => /^linked-sftp:(?:v1:)?[a-f0-9]{64}$/.test(version);
 /** Storage ACLs treat backslash as a separator, including for POSIX nodes. */
 export const isSftpChildName = (name: string) => !!name && name !== "." && name !== ".." && !name.includes("/") && !name.includes("\\") && !name.includes("\0");

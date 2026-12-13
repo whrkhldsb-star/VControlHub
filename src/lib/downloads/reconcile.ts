@@ -66,6 +66,7 @@ export async function probeDirectDownloadRemote(input: {
   targetPath: string;
   sshParams: SshParams;
   requiresReceipt?: boolean;
+  // compat(remove by 2027-03-31): receipt version 1 of launchers from before the private launch directory.
   legacyReceipt?: boolean;
 }): Promise<ProbeResult> {
   const stem = safeTaskFileStem(input.taskId);

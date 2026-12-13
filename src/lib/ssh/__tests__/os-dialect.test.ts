@@ -1,5 +1,5 @@
 /**
- * Unit tests for OS Dialect abstraction layer (TR-041)
+ * Unit tests for OS Dialect abstraction layer
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

@@ -30,7 +30,7 @@ describe.skipIf(process.platform !== "linux")("installed health endpoints", () =
     const preamble = script.slice(0, script.indexOf("PASS=0"));
     const probeScript = path.join(app, "probe.sh");
     await mkdir(path.join(app, "lib"));
-    await writeFile(path.join(app, "lib/listen-address.sh"), await readFile("deploy/lib/listen-address.sh"));
+    for (const lib of ["listen-address.sh", "common.sh"]) await writeFile(path.join(app, "lib", lib), await readFile(`deploy/lib/${lib}`));
     await writeFile(probeScript, 'ip() { echo "    inet 192.0.2.42/24"; }\n' + preamble + '\nprintf "%s" "$TARGET"');
     const output = execFileSync("bash", [probeScript], {
       encoding: "utf8", env: { ...process.env, APP_DIR: app, SMOKE_SCOPE: scope },

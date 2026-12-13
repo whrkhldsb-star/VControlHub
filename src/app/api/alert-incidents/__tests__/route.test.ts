@@ -150,7 +150,7 @@ describe("/api/alert-incidents", () => {
 		it("passes the session so incidents stay team-scoped", async () => {
 			const res = await route.GET(req("GET"));
 			expect(res.status).toBe(200);
-			// A page of 100, asked for one more to know whether another follows (S4-6).
+			// A page of 100, asked for one more to know whether another follows.
 			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: undefined, session, onCallOnly: false, cursor: null, take: 101 });
 		});
 

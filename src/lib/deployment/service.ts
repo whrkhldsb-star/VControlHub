@@ -186,6 +186,7 @@ async function createDeploymentRunFromTemplateUnlocked(
     approval?: DeploymentApprovalOptions;
   },
   session: SessionScope,
+  // compat(remove by 2027-03-31): deployment runs requested before idempotency keys were namespaced replay under their old key.
   legacyKey?: string,
 ) {
   const normalized = normalizeDeploymentInput(input);

@@ -162,6 +162,7 @@ export function historyDisclosureDependencies(conversation: ConversationForChat,
       parts.push(recorded);
       continue;
     }
+    // compat(remove by 2027-06-30): a reply saved before its sources were recorded.
     if (legacyAssistantCouldQuote(message)) {
       parts.push({ ...emptyDisclosureDependencies(), unbounded: true });
       continue;

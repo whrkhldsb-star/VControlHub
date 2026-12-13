@@ -48,35 +48,6 @@ export function readPrefixedCookieFromStore(
 	return store.get(baseName)?.value;
 }
 
-function parseSingleCookie(cookieHeader: string | null | undefined, name: string): string | null {
-	if (!cookieHeader) return null;
-	const prefix = `${name}=`;
-	for (const part of cookieHeader.split(";")) {
-		const trimmed = part.trim();
-		if (!trimmed.startsWith(prefix)) continue;
-		const raw = trimmed.slice(prefix.length);
-		try {
-			return decodeURIComponent(raw);
-		} catch {
-			return raw;
-		}
-	}
-	return null;
-}
-
-/** Read a cookie from a raw HTTP `Cookie` header, preferring `__Host-<baseName>`. */
-export function readPrefixedCookieFromHeader(
-	cookieHeader: string | null | undefined,
-	baseName: string,
-): string | null {
-	const hostName = prefixedCookieCandidate(baseName);
-	if (hostName !== baseName) {
-		const hostVal = parseSingleCookie(cookieHeader, hostName);
-		if (hostVal) return hostVal;
-	}
-	return parseSingleCookie(cookieHeader, baseName);
-}
-
 /**
  * Expire both `__Host-<baseName>` and `<baseName>` in a mutable cookie store.
  * `__Host-` cookies MUST carry `secure: true` and `path: "/"` or browsers reject

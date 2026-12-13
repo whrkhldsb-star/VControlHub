@@ -144,8 +144,6 @@ beforeEach(() => {
   mocks.assertPlaybookCommandStepsInScope.mockResolvedValue(undefined);
 });
 
-/* ── P1-2 ───────────────────────────────────────────────────────────── */
-
 describe("P1-2 a reviewed command never runs on a repointed server", () => {
   it("freezes one fingerprint per ordered target at proposal time", async () => {
     const server = endpoint("srv-1");
@@ -212,8 +210,6 @@ describe("P1-2 a reviewed command never runs on a repointed server", () => {
   });
 });
 
-/* ── P2-5 ───────────────────────────────────────────────────────────── */
-
 describe("P2-5 approval needs the critical acknowledgement on every branch", () => {
   it.each([
     ["run_playbook", { playbookId: "pb-1" }],
@@ -241,8 +237,6 @@ describe("P2-5 approval needs the critical acknowledgement on every branch", () 
     expect(mocks.prisma.aiHostedAction.updateMany).not.toHaveBeenCalled();
   });
 });
-
-/* ── P2-6 ───────────────────────────────────────────────────────────── */
 
 describe("P2-6 the automatic-mutation budget belongs to the user turn", () => {
   it("counts automatic claims since the real user message (fail closed when unknown)", async () => {

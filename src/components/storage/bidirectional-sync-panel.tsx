@@ -7,6 +7,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
@@ -19,8 +20,8 @@ import { SyncJobList } from "./bidirectional-sync/sync-job-list";
 
 export function BidirectionalSyncPanel({ servers, canManage }: { canManage: boolean; servers: ServerOption[] }) {
   const { t, endpoint } = useSyncJobLabels();
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  // One job action at a time; its refusal is said above the list (an edit's, in the edit dialog).
+  const { run, busyKey: busyId, error: actionError, setError: setActionError } = useAsyncAction();
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
   // A run that deletes on its target is confirmed against the target it names.
   const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run" | "edit"; id?: string; target: string; preview?: MirrorPreview; renew?: boolean } | null>(null);
@@ -68,8 +69,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
       setPendingDestructive({ kind: "create", target: draftTarget });
       return;
     }
-    setBusyId("create");
-    try {
+    await run("create", async () => {
       await api.post("/api/sync-jobs", {
         name: name.trim() || t("filesPage.syncJobs.defaultName"),
         sourceServerId,
@@ -85,40 +85,28 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
       // The next job starts as a plain copy again; deletion is opted into per job.
       setDeleteOrphans(false);
       await load();
-    } catch (e) {
-      setActionError(getErrorMessage(e, t("filesPage.syncJobs.createFailed")));
-    } finally {
-      setBusyId(null);
-      setPendingDestructive(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.createFailed") });
+    setPendingDestructive(null);
   };
 
   const runJob = async (id: string, preview?: MirrorPreview) => {
-    setBusyId(id);
-    setActionError(null);
-    try {
+    await run(id, async () => {
       if (preview) await api.post(`/api/sync-jobs/${id}/run`, undefined, { headers: {
         "x-mirror-revision": preview.revision, "x-mirror-high-loss": preview.highLoss ? "1" : "0",
       } });
       else await api.post(`/api/sync-jobs/${id}/run`);
       await load();
-    } catch (e) {
-      setActionError(getErrorMessage(e, t("filesPage.syncJobs.runFailed")));
-    } finally {
-      setBusyId(null);
-      setPendingDestructive(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.runFailed") });
+    setPendingDestructive(null);
   };
 
   const requestRun = async (job: SyncJobRow) => {
     // Two-way jobs never delete, whatever an older row has stored.
     if (job.deleteOrphans && job.syncType.toUpperCase() !== "BIDIRECTIONAL") {
-      setBusyId(job.id); setActionError(null);
-      try {
+      await run(job.id, async () => {
         const preview = await api.post<MirrorPreview>(`/api/sync-jobs/${job.id}/run?preview=1`);
         setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, preview.targetPath), preview });
-      } catch (cause) { setActionError(getErrorMessage(cause, t("filesPage.syncJobs.runFailed"))); }
-      finally { setBusyId(null); }
+      }, { fallback: t("filesPage.syncJobs.runFailed") });
       return;
     }
     void runJob(job.id);
@@ -126,17 +114,11 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
 
   /** Ask the run to stop. The runner ends the transfer and cleans up; the list shows it a few seconds later. */
   const cancelJob = async (id: string) => {
-    setBusyId(`cancel-${id}`);
-    setActionError(null);
-    try {
+    await run(`cancel-${id}`, async () => {
       await api.patch(`/api/sync-jobs/${id}`, { action: "cancel" });
       await load();
-    } catch (e) {
-      setActionError(getErrorMessage(e, t("filesPage.syncJobs.cancelFailed")));
-    } finally {
-      setBusyId(null);
-      setPendingCancel(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.cancelFailed") });
+    setPendingCancel(null);
   };
 
   const openEdit = (job: SyncJobRow) => {
@@ -190,62 +172,39 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
       setPendingDestructive(null);
       return;
     }
-    setBusyId(`edit-${job.id}`);
-    try {
+    await run(`edit-${job.id}`, async () => {
       await api.patch(`/api/sync-jobs/${job.id}`, body);
       setEditing(null);
       await load();
-    } catch (e) {
-      setEditError(getErrorMessage(e, t("filesPage.syncJobs.editFailed")));
-    } finally {
-      setBusyId(null);
-      setPendingDestructive(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.editFailed"), onError: setEditError });
+    setPendingDestructive(null);
   };
 
   const patchSchedule = async (id: string, next: string) => {
-    setBusyId(`sch-${id}`);
-    setActionError(null);
-    try {
+    await run(`sch-${id}`, async () => {
       await api.patch(`/api/sync-jobs/${id}`, { schedule: next === "manual" ? null : next });
       await load();
-    } catch (e) {
-      setActionError(getErrorMessage(e, t("filesPage.syncJobs.scheduleFailed")));
-    } finally {
-      setBusyId(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.scheduleFailed") });
   };
 
   const openReport = async (id: string) => {
-    setBusyId(`rep-${id}`);
-    setActionError(null);
-    try {
+    await run(`rep-${id}`, async () => {
       const data = await api.get<ReportPayload>(`/api/sync-jobs/${id}/report`);
       setReportJobId(id);
       setReport(data.report);
-    } catch (e) {
-      setActionError(getErrorMessage(e, t("filesPage.syncJobs.reportFailed")));
-    } finally {
-      setBusyId(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.reportFailed") });
   };
 
   const removeJob = async (id: string) => {
-    setBusyId(id);
-    setActionError(null);
-    try {
+    await run(id, async () => {
       await api.delete(`/api/sync-jobs/${id}`);
       if (reportJobId === id) {
         setReportJobId(null);
         setReport(null);
       }
       await load();
-    } catch (e) {
-      setActionError(getErrorMessage(e, t("filesPage.syncJobs.deleteFailed")));
-    } finally {
-      setBusyId(null);
-      setPendingDelete(null);
-    }
+    }, { fallback: t("filesPage.syncJobs.deleteFailed") });
+    setPendingDelete(null);
   };
 
   return (

@@ -1,6 +1,4 @@
 /**
- * Shard 3b regressions.
- *
  * Output masker ReDoS: maskSecretsOnly runs synchronously on the hub's event loop over remote command output that
  * a tenant controls (256 KiB per SSH target by default, 8 MiB per Agent result) — at rest on every result and again
  * on every read. Two of its patterns were quadratic: the PEM block pattern rescanned to the end of the text for each

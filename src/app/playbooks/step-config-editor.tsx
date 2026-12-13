@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
-import { api } from "@/lib/http/api-client";
+import { useUserDirectory } from "@/lib/hooks/use-user-directory";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { fieldInputClass, monoFieldInputClass } from "./playbook-types";
 import type { SerializedStep, ServerOption } from "./playbook-types";
@@ -22,18 +22,7 @@ export function StepConfigEditor({
 	const cfg = step.config;
 	// Recipients are picked from the directory instead of typed as raw user ids.
 	// A directory the viewer may not read leaves the plain input.
-	const [recipients, setRecipients] = useState<Array<{ id: string; label: string }> | null>(null);
-	useEffect(() => {
-		if (step.type !== "send_notification") return;
-		let cancelled = false;
-		api.get<{ users?: Array<{ id: string; username: string; displayName?: string | null }> }>("/api/users?pageSize=100")
-			.then((data) => {
-				if (cancelled) return;
-				setRecipients((data.users ?? []).map((user) => ({ id: user.id, label: user.displayName ? `${user.displayName} (@${user.username})` : `@${user.username}` })));
-			})
-			.catch(() => { if (!cancelled) setRecipients([]); });
-		return () => { cancelled = true; };
-	}, [step.type]);
+	const { users: recipients } = useUserDirectory(step.type === "send_notification");
 	const webhookBodyInvalid = (() => {
 		if (step.type !== "call_webhook") return false;
 		const raw = String(cfg.body ?? "").trim();

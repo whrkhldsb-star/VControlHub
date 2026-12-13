@@ -3,7 +3,7 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import {
   getStorageDriver, getStorageDriverCapabilities,
   type StorageFileNode, type StoragePublication, type StorageRange,
@@ -24,23 +24,7 @@ export const storageFileNodeSelect = {
   teamId: true,
   hostKeySha256: true,
   serverId: true,
-  server: {
-    select: {
-      id: true,
-      teamId: true,
-      origin: true,
-      host: true,
-      port: true,
-      username: true,
-      connectionType: true,
-      managementMode: true,
-      agentTokenHash: true,
-      operatingSystem: true,
-      password: true,
-      hostKeySha256: true,
-      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-    },
-  },
+  server: { select: SSH_CONNECTION_SERVER_SELECT },
 } as const;
 
 export async function readStorageFileBuffer(node: StorageFileNode, relativePath: string, maxBytes?: number) {

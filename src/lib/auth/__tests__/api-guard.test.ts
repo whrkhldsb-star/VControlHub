@@ -183,7 +183,7 @@ describe("api guard", () => {
     });
 
     expect(response.status).toBe(500);
-    // TR-034: error envelope is now {error, message, code}; 5xx must not
+    // Error envelope is now {error, message, code}; 5xx must not
     // echo raw exception text to clients.
     expect(await json(response)).toMatchObject({
       code: "INTERNAL_ERROR",
@@ -226,8 +226,6 @@ describe("api guard", () => {
     expect(await json(response)).toEqual({ error: "端口 8080 已被占用", custom: true });
   });
 
-  /* ── TR-037: zod request validation ─────────────────────────── */
-
   it("rejects a body or query holding U+0000 with a 400 instead of failing later in the database", async () => {
     const { z } = await import("zod");
     const handler = vi.fn(async () => Response.json({ ok: true }));
@@ -264,7 +262,6 @@ describe("api guard", () => {
     expect(response.status).toBe(400);
     expect(handler).not.toHaveBeenCalled();
     const payload = await json(response);
-    // TR-034 envelope shape with TR-041 code
     expect(payload).toMatchObject({ code: "VALIDATION_FAILED" });
     expect(payload.message).toEqual(expect.any(String));
     expect(payload.error).toEqual(expect.any(String));

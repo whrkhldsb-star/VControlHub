@@ -1,5 +1,5 @@
 /**
- * S2-P1-2 — the reveal panel: copyable fields, a clickable access URL, the time left, a retry that uses
+ * The reveal panel: copyable fields, a clickable access URL, the time left, a retry that uses
  * nothing up, the token out of the address bar, and deletion only on "I have saved these credentials".
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";

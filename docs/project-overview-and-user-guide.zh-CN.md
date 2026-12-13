@@ -79,7 +79,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
-依据：[README](../README.md)、[页面与接口目录](route-catalog.json)、[数据模型](../prisma/schema.prisma)、[Worker 注册表](../src/lib/composition/worker-registry.ts)。
+依据：[README](../README.md)、[页面与接口目录](../src/generated/route-catalog.json)、[数据模型](../prisma/schema.prisma)、[Worker 注册表](../src/lib/composition/worker-registry.ts)。
 
 <a id="functional-goals"></a>
 
@@ -1151,7 +1151,7 @@ AI 页面中的用户确认与命令审批可能是同一操作链的不同阶�
 
 平台内不会执行任何恢复动作。
 
-恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的数据库迁移（`prisma migrate deploy`）和角色权限同步，与升级部署时的这两步相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 `DATABASE RESTORED, NOT UPGRADED` 报错退出。此时请先在安装目录手动执行 `npx prisma migrate deploy` 和 `node dist/seed.js`，再启动服务。
+恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的发布迁移（`scripts/release-migrate.mjs --seed`：迁移预检、`prisma migrate deploy`、角色权限同步和任务关联回填），与升级部署时相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 `DATABASE RESTORED, NOT UPGRADED` 报错退出。此时请先在安装目录以服务账户手动执行 `node scripts/release-migrate.mjs --seed`，再启动服务。
 
 **前提：从停止服务到恢复完成，所有平台实例必须一直保持停止。** 恢复脚本会检查这一前提，但无法强制它：
 
@@ -2319,7 +2319,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 54 组，共 201 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 54 组，共 201 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
@@ -2386,7 +2386,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 关注内容 | 来源 | 说明 |
 | --- | --- | --- |
 | 产品导航与页面 | [src/components/nav-items.tsx](../src/components/nav-items.tsx) | 导航分组和主入口 |
-| 页面／接口总目录 | [docs/route-catalog.json](../docs/route-catalog.json) | 可核对的完整路由及声明权限 |
+| 页面／接口总目录 | [src/generated/route-catalog.json](../src/generated/route-catalog.json) | 可核对的完整路由及声明权限 |
 | 客户隔离边界 | [docs/multi-tenant.md](../docs/multi-tenant.md) | 客户、客户账号和授权规则 |
 | 角色与权限 | [src/lib/auth/rbac.ts](../src/lib/auth/rbac.ts) | 平台角色与 54 项权限 |
 | 服务器业务 | [src/lib/server](../src/lib/server) | 节点、Agent、凭据、直连和诊断 |

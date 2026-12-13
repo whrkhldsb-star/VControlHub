@@ -8,7 +8,7 @@ const RESPONSE_CONSUMER_FILES = [
 	// reads the status (422, 502) and the body of the probe's answer
 	"src/app/backups/offsite-dry-run-button.tsx",
 	// system export returns a downloadable body; must use raw:true (not auto-parsed JSON)
-	"src/app/settings/system-config-section.tsx",
+	"src/app/settings/use-config-export.ts",
 ] as const;
 
 /**
@@ -36,7 +36,7 @@ describe("csrfFetch Response consumers", () => {
 
 		expect(counts).toEqual({
 			"src/app/backups/offsite-dry-run-button.tsx": 1,
-			"src/app/settings/system-config-section.tsx": 1,
+			"src/app/settings/use-config-export.ts": 1,
 		});
 	});
 

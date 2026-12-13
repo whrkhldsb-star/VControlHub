@@ -1,20 +1,3 @@
-/**
- * Fable UX audit, wave 4A — regression tests for the Shard 2 findings (servers, quick services, remote
- * desktop, password, settings) and their UX polish.
- *
- *   S2-P2-1   Quick Services: a queued job was followed for 8 seconds, then forgotten; failures said nothing
- *   S2-P2-2   Add VPS / Add SSH key in the all-customers view failed only after the form was filled in
- *   S2-P2-3   the duplicate-host guard ignored the port and the kind of node
- *   S2-P2-5   Windows nodes took only a public IPv4 literal, even from a platform administrator
- *   S2-P2-6   every remote-desktop failure read "connection failed"
- *   S2-P2-7   a server transfer listed its blockers only after it was confirmed, and refused stale pages vaguely
- *   S2-P2-8   one SSH terminal per server; a connected shell closed on a misclick
- *   S2-P2-10  policy mistakes spent the five tries of the current password
- *   S2-P2-12  SMTP and Telegram could not be tested before the first real alert
- *   S2-P2-13  the approval-policy preview asked for raw server ids
- *   S2-P2-15  Turnstile could be turned on with a pair of keys that refuses every login
- *   polish    batch limit message, direct-gateway audit domain, login detail/username, 2FA paste, settings diff
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
@@ -78,8 +61,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/* ── S2-P2-5 Windows hosts ──────────────────────────────────────── */
-
 describe("S2-P2-5 · where a Windows node may point depends on who registered it", () => {
   it("keeps a customer's node on a public IPv4 literal", async () => {
     const { assertRdpHostAllowed } = await import("@/lib/server/rdp-profile");
@@ -104,16 +85,16 @@ describe("S2-P2-5 · where a Windows node may point depends on who registered it
   });
 
   it("checks what a platform node's host name resolves to before each connection", async () => {
-    const { assertRdpHostResolvesSafely } = await import("@/lib/rdp/protocol");
+    const { resolveRdpConnectAddress } = await import("@/lib/rdp/protocol");
     mocks.resolve.mockResolvedValueOnce([{ address: "10.1.2.3" }]);
-    await expect(assertRdpHostResolvesSafely("win.corp.example", "PLATFORM")).resolves.toBeUndefined();
+    await expect(resolveRdpConnectAddress("win.corp.example", "PLATFORM")).resolves.toBeDefined();
     mocks.resolve.mockResolvedValueOnce([{ address: "10.1.2.3" }, { address: "127.0.0.1" }]);
-    await expect(assertRdpHostResolvesSafely("win.corp.example", "PLATFORM")).rejects.toThrow(serviceT("backend.rdp.hostNotAllowed"));
+    await expect(resolveRdpConnectAddress("win.corp.example", "PLATFORM")).rejects.toThrow(serviceT("backend.rdp.hostNotAllowed"));
     mocks.resolve.mockRejectedValueOnce(new Error("ENOTFOUND"));
-    await expect(assertRdpHostResolvesSafely("nowhere.example", "PLATFORM")).rejects.toThrow(serviceT("backend.rdp.hostUnresolvable", { host: "nowhere.example" }));
+    await expect(resolveRdpConnectAddress("nowhere.example", "PLATFORM")).rejects.toThrow(serviceT("backend.rdp.hostUnresolvable", { host: "nowhere.example" }));
     // A literal is not looked up.
     mocks.resolve.mockClear();
-    await assertRdpHostResolvesSafely("10.0.0.5", "PLATFORM");
+    await resolveRdpConnectAddress("10.0.0.5", "PLATFORM");
     expect(mocks.resolve).not.toHaveBeenCalled();
   });
 
@@ -134,8 +115,6 @@ describe("S2-P2-5 · where a Windows node may point depends on who registered it
     db.server.findFirst.mockReset();
   });
 });
-
-/* ── S2-P2-6 Remote-desktop failures ────────────────────────────── */
 
 describe("S2-P2-6 · each remote-desktop failure is said for what it is", () => {
   it("passes guacd's upstream statuses on and tells a certificate failure apart", async () => {

@@ -1,12 +1,3 @@
-/**
- * Fable UX audit, Wave 4B: the command palette, snippets and templates, the audit log, identity templates and
- * members, the full-secrets export, sign-in lockouts, the permission editor, the users page and the shell.
- *
- * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
- * process (the database, the browser's fetch, the router) is stood in for. Route-level behaviour is pinned beside
- * each route as well (search, snippets, command templates, audit, system export, users, docker containers), and
- * the SSH gateway's in fable-w4b-ssh-gateway.test.ts.
- */
 import { createElement } from "react";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -51,7 +42,7 @@ describe("S5-P2-2: templates say when a command is withheld and who may change t
 		expect(screen.getByTestId("template-body-hidden")).toHaveTextContent("Command hidden: visible to its author and command approvers");
 		expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
-		// How many of how many, and the way to the rest (S5-5: the list used to stop at 200 for good).
+		// How many of how many, and the way to the rest (the list used to stop at 200 for good).
 		expect(screen.getByText(/Showing 1 of 450 templates/)).toBeInTheDocument();
 		expect(screen.getByTestId("templates-load-more")).toHaveTextContent("Load more");
 	});

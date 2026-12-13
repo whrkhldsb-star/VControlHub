@@ -10,16 +10,16 @@
  */
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
 import { formatTime } from "@/lib/datetime/format";
 import { browserT as t } from "@/lib/i18n/browser-translations";
 import { getRefreshIntervalFromStorage } from "@/lib/preferences/refresh-interval";
 import { REFRESH_PREFERENCES_STORAGE_KEY } from "@/lib/preferences/refresh-interval";
-import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 
 import type {
 	HealthOverview,
@@ -38,6 +38,8 @@ function isSystemHealthReport(value: unknown): value is SystemHealthReport {
 		Array.isArray(candidate.checks)
 	);
 }
+
+const idle = async () => {};
 
 function readRefreshInterval(storage: Storage): number {
 	return getRefreshIntervalFromStorage(storage, 30);
@@ -76,15 +78,9 @@ export function useHealthData({
 	const wantVps = mode === "all" || mode === "vps";
 	const wantSystem = mode === "all" || mode === "system";
 
-	const [overview, setOverview] = useState<HealthOverview | null>(null);
-	const [systemHealth, setSystemHealth] = useState<SystemHealthReport | null>(
-		initialSystemHealth ?? null,
-	);
-	const [loadError, setLoadError] = useState<string | null>(null);
 	const [history, setHistory] = useState<Record<string, MetricPoint[]>>({});
 	const [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
 	const [lastRefresh, setLastRefresh] = useState<string>("");
-	const [isRefreshing, setIsRefreshing] = useState(false);
 	const refreshIntervalSeconds = useBrowserStorageSnapshot(
 		REFRESH_PREFERENCES_STORAGE_KEY,
 		readRefreshInterval,
@@ -92,64 +88,38 @@ export function useHealthData({
 		"vps-preferences-updated",
 	);
 	const [autoRefresh, setAutoRefresh] = useState(true);
-	// Separate in-flight counters so fleet + system fetches do not clobber each other.
-	const vpsInFlightRef = useRef(0);
-	const systemInFlightRef = useRef(0);
-	const healthGenRef = useRef(0);
-	const systemGenRef = useRef(0);
 	const historyGenByServerRef = useRef<Record<string, number>>({});
+	// Fleet auto-refresh belongs on /vps-status only (mode "vps" | "all"); the system self-check alone is a snapshot.
+	const pollSeconds = wantVps && autoRefresh && refreshIntervalSeconds > 0 ? refreshIntervalSeconds : 0;
+	const loadStatusFailed = useCallback((error: unknown) => getErrorMessage(error, t("healthPage.error.loadStatus", locale)), [locale]);
+	const markRefreshed = useCallback(() => setLastRefresh(formatTime(new Date(), locale)), [locale]);
 
-	const syncRefreshing = useCallback(() => {
-		setIsRefreshing(vpsInFlightRef.current + systemInFlightRef.current > 0);
-	}, []);
-
-	const fetchHealth = useCallback(async () => {
-		if (!wantVps) return;
-		const gen = ++healthGenRef.current;
-		vpsInFlightRef.current += 1;
-		syncRefreshing();
-		try {
-			const data = await api.get<HealthOverview>("/api/health");
-			if (gen !== healthGenRef.current) return;
-			setOverview(data);
-			setLoadError(null);
-			setLastRefresh(formatTime(new Date(), locale));
-		} catch (error) {
-			if (gen !== healthGenRef.current) return;
-			setLoadError(getErrorMessage(error, t("healthPage.error.loadStatus", locale)));
-		} finally {
-			vpsInFlightRef.current = Math.max(0, vpsInFlightRef.current - 1);
-			syncRefreshing();
-		}
-	}, [locale, wantVps, syncRefreshing]);
-
-	const fetchSystemHealth = useCallback(async () => {
-		if (!wantSystem) return;
-		const gen = ++systemGenRef.current;
-		systemInFlightRef.current += 1;
-		syncRefreshing();
-		try {
+	const fleet = useResourcePolling<HealthOverview>({
+		fetcher: useCallback(() => api.get<HealthOverview>("/api/health"), []),
+		intervalSeconds: pollSeconds,
+		enabled: wantVps,
+		onSuccess: markRefreshed,
+		getErrorMessage: loadStatusFailed,
+	});
+	// An unexpected payload must not leave the system page looking healthy: it fails like an unanswered request.
+	const system = useResourcePolling<SystemHealthReport>({
+		fetcher: useCallback(async () => {
 			const report = await api.get("/api/system-health");
-			if (gen !== systemGenRef.current) return;
-			if (isSystemHealthReport(report)) {
-				setSystemHealth(report);
-				setLoadError(null);
-				setLastRefresh(formatTime(new Date(), locale));
-			} else if (!wantVps) {
-				// Invalid / unexpected payload must not leave the system page looking healthy with stale null.
-				setLoadError(t("healthPage.error.loadStatus", locale));
-			}
-		} catch (error) {
-			if (gen !== systemGenRef.current) return;
-			// On system-only page, surface the error; on combined/vps keep quiet.
-			if (!wantVps) {
-				setLoadError(getErrorMessage(error, t("healthPage.error.loadStatus", locale)));
-			}
-		} finally {
-			systemInFlightRef.current = Math.max(0, systemInFlightRef.current - 1);
-			syncRefreshing();
-		}
-	}, [locale, wantSystem, wantVps, syncRefreshing]);
+			if (!isSystemHealthReport(report)) throw new Error(t("healthPage.error.loadStatus", locale));
+			return report;
+		}, [locale]),
+		intervalSeconds: pollSeconds,
+		enabled: wantSystem,
+		onSuccess: markRefreshed,
+		getErrorMessage: loadStatusFailed,
+	});
+	const overview = fleet.data;
+	const systemHealth = system.data ?? initialSystemHealth ?? null;
+	// On the system-only page its own failure is the page's; beside the fleet it stays quiet.
+	const loadError = fleet.error ?? (wantVps ? null : system.error);
+	const isRefreshing = fleet.loading || fleet.refreshing || system.loading || system.refreshing;
+	const fetchHealth = wantVps ? fleet.refresh : idle;
+	const fetchSystemHealth = wantSystem ? system.refresh : idle;
 
 	const fetchHistory = useCallback(
 		async (serverId: string) => {
@@ -177,27 +147,6 @@ export function useHealthData({
 		},
 		[locale, wantVps],
 	);
-
-	// Initial fetch
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			if (wantVps) void fetchHealth();
-			if (wantSystem) void fetchSystemHealth();
-		}, 0);
-		return () => {
-			window.clearTimeout(timer);
-			// Invalidate in-flight overview/system fetches on unmount/remount.
-			healthGenRef.current += 1;
-			systemGenRef.current += 1;
-		};
-	}, [fetchHealth, fetchSystemHealth, wantSystem, wantVps]);
-
-	// System self-check is a one-shot snapshot (+ error retry). Fleet auto-refresh
-	// belongs on /vps-status only (mode "vps" | "all").
-	useVisibilityInterval(() => {
-		if (wantVps) void fetchHealth();
-		if (wantSystem && wantVps) void fetchSystemHealth();
-	}, wantVps && autoRefresh && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null);
 
 	return {
 		overview,

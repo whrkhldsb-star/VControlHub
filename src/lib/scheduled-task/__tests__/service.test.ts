@@ -553,7 +553,7 @@ describe("scheduled task service", () => {
     });
 
     it("refuses resuming or rescheduling an unattended task through the edit form without command:execute", async () => {
-      // The toggle refuses this (A6-09); PATCH with status or a schedule must not be the way around it.
+      // The toggle refuses this; PATCH with status or a schedule must not be the way around it.
       await expect(service.updateScheduledTask("task1", { status: "ACTIVE" }, createOnly)).rejects.toMatchObject({ name: "ForbiddenError" });
       await expect(service.updateScheduledTask("task1", { cronExpression: "* * * * *" }, createOnly)).rejects.toMatchObject({ name: "ForbiddenError" });
       expect(mockPrisma.scheduledTask.updateMany).not.toHaveBeenCalled();

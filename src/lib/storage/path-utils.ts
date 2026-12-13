@@ -184,13 +184,6 @@ export function joinStoragePath(directory: string | null | undefined, name: stri
   return { ok: true, path: dir.path ? `${dir.path}/${entryName.path}` : entryName.path };
 }
 
-export function getPathName(relativePath: string): string {
-  const normalized = normalizeStorageRelativePath(relativePath);
-  if (!normalized.ok) return "";
-  const parts = normalized.path.split("/");
-  return parts[parts.length - 1] ?? "";
-}
-
 export function resolveThroughExistingAncestor(absolutePath: string): string | null {
   let current = path.resolve(absolutePath);
   const missingSegments: string[] = [];

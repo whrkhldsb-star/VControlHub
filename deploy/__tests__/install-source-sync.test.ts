@@ -9,6 +9,25 @@ import { describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
 
+it.each(["bootstrap", "install"])("%s restores the dirty catalog of an older checkout before pulling", async installer => {
+	const app = await mkdtemp(path.join(os.tmpdir(), "vch-catalog-"));
+	try {
+		await run("git", ["-C", app, "init", "-q"]);
+		await mkdir(path.join(app, "docs"));
+		const catalog = path.join(app, "docs/route-catalog.json");
+		await writeFile(catalog, "original");
+		await run("git", ["-C", app, "update-index", "--add", "docs/route-catalog.json"]);
+		await writeFile(catalog, "regenerated");
+		const script = await readFile(`deploy/${installer}.sh`, "utf8");
+		const restore = script.match(/for catalog_path in [^\n]+; do[\s\S]+?\n\s*done(?=\s+git -C "\$\{APP_DIR\}" (?:fetch|pull))/);
+		expect(restore).toBeTruthy();
+		await run("bash", ["-ec", restore![0]], { cwd: app, env: { ...process.env, APP_DIR: "." } });
+		expect(await readFile(catalog, "utf8")).toBe("original");
+	} finally {
+		await rm(app, { recursive: true, force: true });
+	}
+});
+
 describe.skipIf(process.platform !== "linux")("installer destination ownership", () => {
 	it.each(["clone", "archive", "wrong origin", "nested checkout"])("refuses a nonempty %s destination before host setup", async mode => {
 		const root = await mkdtemp(path.join(os.tmpdir(), "vch-install-target-"));

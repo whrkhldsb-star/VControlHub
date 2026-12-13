@@ -482,8 +482,8 @@ describe("SFTP stale inventory durable job worker", () => {
 
       await runSftpStaleInventoryJobWorkerOnce();
 
-      // UNHEALTHY skip is by-design (P-001-A) and tracked by health monitoring —
-      // it must not trigger a noisy per-tick error log.
+      // Health monitoring already tracks UNHEALTHY nodes. Skipping one
+      // must not trigger a noisy per-tick error log.
       expect(loggerWarnMock).not.toHaveBeenCalledWith(
         expect.stringContaining("per-node scan errors"),
         expect.anything(),

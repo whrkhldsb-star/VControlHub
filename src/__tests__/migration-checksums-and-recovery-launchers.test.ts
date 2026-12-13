@@ -7,7 +7,7 @@ const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("R10 Part A & Part B regression tests", () => {
-	// ── B-P2-5: Mixed-case ?schema= in migration + compatible checksums ────
+	// Mixed-case ?schema= in migration + compatible checksums
 	describe("B-P2-5 — migration avoids regnamespace case-folding and keeps compatible checksums", () => {
 		it("uses pg_catalog.pg_namespace lookup and preserves all prior applied hashes", () => {
 			const sql = readText("prisma/migrations/20260618100000_add_media_upload_sessions_55c/migration.sql");
@@ -21,7 +21,7 @@ describe("R10 Part A & Part B regression tests", () => {
 		});
 	});
 
-	// ── B-P2-7: Windows admin recovery scripts invoke tsx/cli directly ─────
+	// Windows admin recovery scripts invoke tsx/cli directly
 	describe("B-P2-7 — recovery npm scripts avoid npx.cmd EINVAL on Windows", () => {
 		it("uses process.execPath with require.resolve('tsx/cli') for all 4 recovery scripts", () => {
 			const pkg = JSON.parse(readText("package.json")) as { scripts: Record<string, string> };

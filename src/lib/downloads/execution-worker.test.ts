@@ -613,9 +613,9 @@ describe("download execution durable job worker", () => {
     });
   });
 
-  // New-C (2026-06-15): the execute* helpers mark the downloadTask row
+  // The execute* helpers mark the downloadTask row
   // FAILED / CANCELLED on their own catch chains and return normally (no
-  // throw). With TR-001 T13b bumping maxAttempts from 1 to 3, the durable
+  // throw). With up to three attempts, the durable
   // job layer now retries transient errors, so a worker tick can come
   // back and find the business row already in a terminal state. The
   // worker must NOT re-launch the side effects; it must mirror the

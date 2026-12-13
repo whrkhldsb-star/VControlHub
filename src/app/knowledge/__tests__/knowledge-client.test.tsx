@@ -71,10 +71,27 @@ describe("KnowledgeClient", () => {
   it("loads the base list and selects the first one on mount", async () => {
     renderClient();
     await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
-    expect(api.get).toHaveBeenCalledWith("/api/knowledge");
+    expect(api.get).toHaveBeenCalledWith("/api/knowledge", { signal: expect.any(AbortSignal) });
     await waitFor(() =>
-      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1"),
+      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1", { signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it("reads each list once, also when the translator settles after the first paint", async () => {
+    // The documents were asked for again whenever the translator changed, as it does once the catalog arrives.
+    const view = renderClient();
+    await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
+    const original = i18n.t;
+    i18n.t = (key, vars) => original(key, vars);
+    try {
+      view.rerender(<KnowledgeClient canManage />);
+      await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
+      const requested = (url: string) => api.get.mock.calls.filter(([called]) => called === url).length;
+      expect(requested("/api/knowledge")).toBe(1);
+      expect(requested("/api/knowledge/kb_1")).toBe(1);
+    } finally {
+      i18n.t = original;
+    }
   });
 
   it("percent-encodes the base id in the detail request", async () => {
@@ -84,7 +101,7 @@ describe("KnowledgeClient", () => {
     });
     renderClient();
     await waitFor(() =>
-      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb%2F1%20odd"),
+      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb%2F1%20odd", { signal: expect.any(AbortSignal) }),
     );
   });
 
@@ -119,7 +136,7 @@ describe("KnowledgeClient", () => {
         expect(api.delete).toHaveBeenCalledWith("/api/knowledge?id=kb_1"),
       );
       await waitFor(() =>
-        expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_2"),
+        expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_2", { signal: expect.any(AbortSignal) }),
       );
     });
   });
@@ -236,11 +253,6 @@ describe("KnowledgeClient", () => {
   });
 });
 
-/**
- * Fable UX audit, wave 2A (S1-P2-9): a knowledge base could only be filled by pasting, never viewed, edited,
- * renamed or switched off, the same text was stored as often as it was pasted, and "all customers" could not
- * create one at all.
- */
 describe("KnowledgeClient — S1-P2-9", () => {
   const post = () => api.post.mock.calls.filter(([url]) => url === "/api/knowledge").map(([, body]) => body);
 
@@ -273,7 +285,7 @@ describe("KnowledgeClient — S1-P2-9", () => {
 
   it("reads a text file into the document form and refuses other files", async () => {
     renderClient();
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1", { signal: expect.any(AbortSignal) }));
     const input = document.querySelector("[data-knowledge-upload]") as HTMLInputElement;
     expect(input.accept).toBe(".txt,.md,.markdown,.json,.yaml,.yml");
     const file = new File(["# Restart nginx\n\nsystemctl reload nginx\n"], "restart-nginx.md", { type: "text/markdown" });
@@ -288,7 +300,7 @@ describe("KnowledgeClient — S1-P2-9", () => {
     seed();
     api.post.mockResolvedValue({ duplicate: true, chunkCount: 3, document: { id: "doc_1", title: "restart nginx" } });
     renderClient();
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1", { signal: expect.any(AbortSignal) }));
     fireEvent.change(screen.getByLabelText("knowledgePage.docTitlePlaceholder"), { target: { value: "again" } });
     fireEvent.change(screen.getByLabelText("knowledgePage.docContentLabel"), { target: { value: "same text" } });
     fireEvent.click(screen.getByRole("button", { name: "knowledgePage.ingest" }));

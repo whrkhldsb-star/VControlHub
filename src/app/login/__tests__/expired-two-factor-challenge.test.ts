@@ -1,10 +1,3 @@
-/**
- * OP3 (Wave B): the Shard 2 and Shard 5 (non-AI) UX polish items still open on e73eb0b43.
- *
- * Each block names the item it pins. The code under test runs for real; only what it reaches outside the process
- * (the database, the browser's fetch, the router, the Docker engine and its CLI) is stood in for. Items that were
- * already fixed on that commit keep the tests that came with their fix.
- */
 import { createElement } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,8 +54,6 @@ beforeEach(() => {
 afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
-
-/* ── S2-5: the two-factor step that ran out says so, with the way back in ──────────────────────────────── */
 
 describe("S2-5: an expired second-factor challenge is shown as expired, with signing in again as the one action", () => {
 	it("recognises the verification answer for a challenge that ran out", () => {

@@ -526,21 +526,25 @@ model AgentFileWriteFence {
 }
 
 model ServerAgentJob {
-  id              String               @id @default(cuid())
-  serverId        String
-  commandTargetId String?
-  command         String
-  status          ServerAgentJobStatus @default(PENDING)
-  timeoutMs       Int                  @default(60000)
-  stdout          String?
-  stderr          String?
-  exitCode        Int?
-  claimedAt       DateTime?
-  leaseExpiresAt  DateTime?
-  completedAt     DateTime?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
-  server          Server               @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  id                String               @id @default(cuid())
+  serverId          String
+  commandTargetId   String?
+  command           String
+  status            ServerAgentJobStatus @default(PENDING)
+  timeoutMs         Int                  @default(60000)
+  stdout            String?
+  stderr            String?
+  exitCode          Int?
+  claimedAt         DateTime?
+  /// Original claiming credential. A missing digest on outstanding work may come from an older writer.
+  claimTokenHash    String?
+  /// Released from waiting for a receipt. Only completedAt proves the remote outcome.
+  outcomeResolvedAt DateTime?
+  leaseExpiresAt    DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  server            Server               @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
   @@index([serverId, status, createdAt])
   @@index([commandTargetId, status])

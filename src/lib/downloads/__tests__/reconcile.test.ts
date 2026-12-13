@@ -150,7 +150,7 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
 
     expect(res.completed).toBe(0);
     expect(res.failed).toBe(0);
-    // Seen alive: only the stale-window timestamp moves (A5-05); status and errors stay.
+    // Seen alive: only the stale-window timestamp moves; status and errors stay.
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledTimes(1);
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledWith({ where: { id: "t-direct", status: "RUNNING", updatedAt: expect.any(Date) }, data: { completedBytes: "0", downloadSpeed: "0", updatedAt: expect.any(Date) } });
   });

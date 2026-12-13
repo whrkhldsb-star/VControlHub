@@ -26,12 +26,30 @@ type SharedBackGuardEntry = {
 
 const activeBackGuards: SharedBackGuardEntry[] = [];
 let sharedPopStateAttached = false;
+/**
+ * The guard stepped back over its own entry (the form went clean in place) and that popstate has not arrived
+ * yet. It is not the person pressing Back: a form that went dirty again meanwhile (a field typed back to its
+ * saved value, then on) only needs its entry back, not the question.
+ */
+let ownBackInFlight = false;
 
 function pushSharedGuardEntry() {
   window.history.pushState({ ...(window.history.state ?? {}), [GUARD_ENTRY]: true }, "", window.location.href);
 }
 
+function detachSharedPopState() {
+  if (!sharedPopStateAttached) return;
+  window.removeEventListener("popstate", handleSharedPopState);
+  sharedPopStateAttached = false;
+}
+
 function handleSharedPopState() {
+  if (ownBackInFlight) {
+    ownBackInFlight = false;
+    if (activeBackGuards.length > 0) pushSharedGuardEntry();
+    else detachSharedPopState();
+    return;
+  }
   if (isScopeSwitchReleasing() || activeBackGuards.length === 0) return;
   if (activeBackGuards.some((entry) => entry.isLeaving())) return;
   pushSharedGuardEntry();
@@ -50,15 +68,18 @@ function registerSharedBackGuard(entry: SharedBackGuardEntry) {
     const idx = activeBackGuards.findIndex((item) => item.id === entry.id);
     if (idx !== -1) activeBackGuards.splice(idx, 1);
     const remaining = releaseDirtyHistoryGuard();
-    if (activeBackGuards.length === 0 && sharedPopStateAttached) {
-      window.removeEventListener("popstate", handleSharedPopState);
-      sharedPopStateAttached = false;
-    }
     // Saved or reset while still on this page: drop the extra entry only when
     // no other dirty guard remains and no customer-scope switch is tearing down
-    // the tree (which would race `router.refresh()`).
-    if (remaining === 0 && !entry.isLeaving() && !isScopeSwitchReleasing() && window.history.state?.[GUARD_ENTRY]) {
-      if (window.location.href === entry.guardHref) {
+    // the tree (which would race `router.refresh()`). A step back still on its way
+    // drops it already: a second one would leave the page.
+    const dropEntry = remaining === 0 && !entry.isLeaving() && !isScopeSwitchReleasing() && !ownBackInFlight
+      && Boolean(window.history.state?.[GUARD_ENTRY]);
+    const stepBack = dropEntry && window.location.href === entry.guardHref;
+    // Stepping back, the listener stays until that popstate has been recognised as the guard's own.
+    if (activeBackGuards.length === 0 && !stepBack && !ownBackInFlight) detachSharedPopState();
+    if (dropEntry) {
+      if (stepBack) {
+        ownBackInFlight = true;
         window.history.back();
       } else {
         // The entry was repurposed by an in-page switch (a tab): keep it, drop only the marker.
