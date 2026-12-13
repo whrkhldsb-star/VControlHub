@@ -12,7 +12,12 @@ func replaceBinary(staged, binary string) error {
 	return state.Replace(staged, binary)
 }
 
+// The update unit runs the recovery copy, so a candidate that cannot start
+// never has to undo its own installation.
 func (s managedService) launchHelper(ctx context.Context) error {
+	if err := s.installer().RefreshRecovery(); err != nil {
+		return err
+	}
 	name := strings.TrimSuffix(s.policy.ServiceName, ".service") + "-update.service"
 	return exec.CommandContext(ctx, "systemctl", "start", "--no-block", name).Run()
 }

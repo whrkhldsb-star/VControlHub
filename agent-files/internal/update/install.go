@@ -33,7 +33,9 @@ type Installer struct {
 	Pinned               map[string]ed25519.PublicKey
 	Service              Service
 	Replace              func(staged, binary string) error
-	transport            http.RoundTripper
+	// RetryCooldown defaults to 24 hours when zero.
+	RetryCooldown time.Duration
+	transport     http.RoundTripper
 }
 
 type pending struct {
@@ -48,6 +50,21 @@ type failedRelease struct {
 	Sequence uint64    `json:"sequence"`
 	Version  string    `json:"version"`
 	FailedAt time.Time `json:"failedAt"`
+}
+
+// A failure recorded further in the future than the cooldown means the clock
+// was reset after the rollback. Treat it as expired rather than freezing the
+// release until the clock catches up.
+func (f failedRelease) coolingDown(now time.Time, cooldown time.Duration) bool {
+	elapsed := now.Sub(f.FailedAt)
+	return elapsed < cooldown && elapsed > -cooldown
+}
+
+func (i Installer) retryCooldown() time.Duration {
+	if i.RetryCooldown > 0 {
+		return i.RetryCooldown
+	}
+	return defaultRetryCooldown
 }
 
 func (i Installer) highWater() string { return filepath.Join(i.Dir, Product+"-"+i.Channel+".json") }
@@ -116,9 +133,12 @@ func (i Installer) replace(staged string) error {
 }
 
 // A failed activation changes neither the trusted keys nor the high-water
-// mark. Keep the failure separate even on the very first upgrade.
+// mark. Keep the failure separate even on the very first upgrade. The same
+// release is retried once its cooldown has passed; a newer sequence is not
+// held back by an older failure.
 func (i Installer) verifyCandidate(raw, signature []byte, current trust) (Artifact, trust, error) {
-	artifact, next, err := verify(raw, signature, i.Channel, current, time.Now())
+	now := time.Now()
+	artifact, next, err := verify(raw, signature, i.Channel, current, now)
 	if err != nil {
 		return Artifact{}, current, err
 	}
@@ -133,8 +153,8 @@ func (i Installer) verifyCandidate(raw, signature []byte, current trust) (Artifa
 	if json.Unmarshal(data, &failed) != nil || failed.Sequence == 0 || failed.FailedAt.IsZero() || !semver.IsValid(semanticVersion(failed.Version)) {
 		return Artifact{}, current, errors.New("invalid failed release record")
 	}
-	if next.Sequence <= failed.Sequence {
-		return Artifact{}, current, errRollback
+	if next.Sequence <= failed.Sequence && failed.coolingDown(now, i.retryCooldown()) {
+		return Artifact{}, current, errCoolingDown
 	}
 	return artifact, next, nil
 }

@@ -25,9 +25,20 @@ type Policy struct {
 	PublicKeys           map[string]ed25519.PublicKey `json:"publicKeys"`
 	CheckIntervalSeconds int                          `json:"checkIntervalSeconds"`
 	DrainTimeoutSeconds  int                          `json:"drainTimeoutSeconds,omitempty"`
+	RetryCooldownSeconds int                          `json:"retryCooldownSeconds,omitempty"`
 	ServiceManager       string                       `json:"serviceManager"`
 	ServiceName          string                       `json:"serviceName"`
 }
+
+// A release whose activation failed is offered again only after this pause,
+// so a hub outage during a rollout cannot strand a host on the old version.
+// The floor keeps a release that always fails from cycling the service
+// every check interval.
+const (
+	defaultRetryCooldown = 24 * time.Hour
+	minRetryCooldown     = 6 * time.Hour
+	maxRetryCooldown     = 30 * 24 * time.Hour
+)
 
 func (p *Policy) Validate() error {
 	if _, err := manifestURL(p.ManifestURL); err != nil {
@@ -52,6 +63,12 @@ func (p *Policy) Validate() error {
 	}
 	if p.DrainTimeoutSeconds < 1 || p.DrainTimeoutSeconds > 3600 {
 		return errors.New("invalid update drain timeout")
+	}
+	if p.RetryCooldownSeconds == 0 {
+		p.RetryCooldownSeconds = int(defaultRetryCooldown / time.Second)
+	}
+	if p.RetryCooldownSeconds < int(minRetryCooldown/time.Second) || p.RetryCooldownSeconds > int(maxRetryCooldown/time.Second) {
+		return errors.New("invalid update retry cooldown")
 	}
 	if runtime.GOOS == "linux" && p.ServiceManager == "systemd" ||
 		runtime.GOOS == "windows" && (p.ServiceManager == "windows-service" || p.ServiceManager == "windows-task") {

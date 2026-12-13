@@ -38,6 +38,7 @@ func main() {
 	dir := flag.String("state-dir", "", "override the private state directory")
 	show := flag.Bool("version", false, "print the agent version and exit")
 	target := flag.String("apply-update", "", "apply a queued update to this absolute service executable from an independent helper")
+	recovery := flag.String("recover-update", "", "restore the verified previous executable at this absolute path if an update helper exited mid-handover, then exit")
 	flag.Parse()
 	if *show {
 		fmt.Println(version)
@@ -46,6 +47,9 @@ func main() {
 	if *file == "" {
 		log.Fatal("pass the configuration file: vch-agent -config /path/to/agent.json")
 	}
+	if *target != "" && *recovery != "" {
+		log.Fatal("pass either -apply-update or -recover-update")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	run := func(ctx context.Context) error {
@@ -53,13 +57,16 @@ func main() {
 		if err != nil {
 			return err
 		}
-		if *target != "" {
+		switch {
+		case *target != "":
 			return applyUpdate(ctx, cfg, *target)
+		case *recovery != "":
+			return recoverUpdate(ctx, cfg, *recovery)
 		}
 		return runChannels(ctx, cfg)
 	}
 	var err error
-	if *target != "" {
+	if *target != "" || *recovery != "" {
 		err = run(ctx)
 	} else {
 		err = serve(ctx, run)
@@ -123,10 +130,16 @@ func runChannels(ctx context.Context, cfg config.Config) error {
 			return runner.Run(ctx)
 		})
 	}
+	// With a control channel, only its authenticated reply confirms an update.
+	// A share can keep answering while commands and heartbeats are broken.
+	fileReady := onPoll
+	if cfg.Control != nil {
+		fileReady = nil
+	}
 	roots := cfg.ShareRoots()
 	for _, f := range cfg.Files {
 		start("files", f.Token, func(s *state.Store) error {
-			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Writable: f.Writable, OnPoll: onPoll, Activity: &activity}
+			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Writable: f.Writable, OnPoll: fileReady, Activity: &activity}
 			err := roots.WithRoot(f, func(root *os.Root) error { return pairing.Run(ctx, root) })
 			if errors.Is(err, transport.ErrRevoked) {
 				return errors.Join(err, s.Quarantine())

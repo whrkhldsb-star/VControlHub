@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"regexp"
@@ -60,6 +61,8 @@ var (
 	errManifest  = errors.New("invalid release manifest")
 	errSignature = errors.New("untrusted release signature")
 	errRollback  = errors.New("release sequence or version would roll back the installation")
+	// Callers that skip rollbacks skip a cooling-down release the same way.
+	errCoolingDown = fmt.Errorf("%w: the release failed activation and waits for its retry cooldown", errRollback)
 )
 
 // Retire both the ID and its key material, including aliases in installer pins.

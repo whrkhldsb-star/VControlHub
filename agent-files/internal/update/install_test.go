@@ -150,9 +150,13 @@ func TestRetiredSigningKeyStaysRevokedAfterRestart(t *testing.T) {
 type supervisor struct {
 	binary      string
 	fail        string
+	crash       string
 	activations int
 	drained     bool
 }
+
+// errUpdaterKilled stands in for the updater process dying mid-handover.
+var errUpdaterKilled = errors.New("updater killed")
 
 func (s *supervisor) Drain(context.Context) error { s.drained = true; return nil }
 func (s *supervisor) Activate(context.Context) error {
@@ -164,6 +168,10 @@ func (s *supervisor) Activate(context.Context) error {
 	data, err := os.ReadFile(s.binary)
 	if err != nil {
 		return err
+	}
+	if string(data) == s.crash {
+		// Deferred cleanups still run, as the OS releases locks of a dead process.
+		panic(errUpdaterKilled)
 	}
 	if string(data) == s.fail {
 		return errors.New("health probe failed")

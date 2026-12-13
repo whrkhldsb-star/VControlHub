@@ -48,6 +48,10 @@ func TestUpdateHealthFollowsAuthenticatedFilePollAndDrains(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
+	want := readiness{Binary: binary, Generation: "activation-1"}
+	if err := state.WriteJSON(service.activation(), want); err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer vcf_test" {
 			t.Error("missing channel credential")
@@ -61,15 +65,8 @@ func TestUpdateHealthFollowsAuthenticatedFilePollAndDrains(t *testing.T) {
 	cfg.Hub = server.URL
 	done := make(chan error, 1)
 	go func() { done <- runChannels(ctx, cfg) }()
-	if err := waitFor(ctx, func() (bool, error) {
-		raw, err := os.ReadFile(service.ready())
-		if os.IsNotExist(err) {
-			return false, nil
-		}
-		var path string
-		return json.Unmarshal(raw, &path) == nil && path == binary, err
-	}); err != nil {
-		t.Fatal("agent did not acknowledge health", err)
+	if err := waitFor(ctx, func() (bool, error) { return service.confirmed(want) }); err != nil {
+		t.Fatal("a files-only agent did not confirm its activation", err)
 	}
 	if err := state.WriteJSON(service.drainRequest(), true); err != nil {
 		t.Fatal(err)

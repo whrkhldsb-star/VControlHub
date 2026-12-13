@@ -36,6 +36,7 @@
     "publicKeys": { "KEY_ID": "BASE64_PUBLIC_KEY" },
     "checkIntervalSeconds": 3600,
     "drainTimeoutSeconds": 60,
+    "retryCooldownSeconds": 86400,
     "serviceManager": "systemd",
     "serviceName": "vch-agent"
   }
@@ -46,9 +47,17 @@
 
 独立的更新进程负责停止服务、原子替换可执行文件并重新启动。服务账户需要启动更新单元的权限。更新单元使用同一账户、配置和状态目录，需要管理目标服务和写入程序目录的权限。程序目录和更新助手均应放在共享目录之外。
 
-- Linux 使用 `systemd`。为 `vch-agent.service` 配置独立的 `vch-agent-update.service`，类型为 `oneshot`，启动命令为 `/usr/local/bin/vch-agent -config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent -apply-update /usr/local/bin/vch-agent`。
-- Windows 使用 `windows-service` 或 `windows-task`，将 `serviceName` 填为服务名或计划任务名。网站模板在 `%ProgramFiles%\VControlHub` 中创建独立副本 `vch-agent-update.exe`，并注册可按需启动的 `vch-agent-update` 任务。助手的启动参数为 `-config "C:\Program Files\VControlHub\agent.json" -apply-update "C:\Program Files\VControlHub\vch-agent.exe"`。如安装目录不同，请相应调整路径。每次启动更新任务前，Agent 会用当前运行的可信程序原子替换内容不同的助手。
-- 如果主进程使用了 `-state-dir` 或 `-allow-insecure-http`，助手也需传入相同参数。更新地址始终使用 HTTPS。更新后 35 秒内至少一个通道须收到有效的认证轮询响应，否则恢复经校验的 `.prev`。回滚成功后，Agent 会记录失败的版本、序号和时间，等待同一频道发布更高序号。若机器在交接时断电，重新运行更新单元会先检查待恢复记录。
+更新单元运行的是独立保留的恢复副本，不是被替换的服务程序：Linux 为 `vch-agent` 同目录的 `vch-agent-recovery`，Windows 为 `vch-agent-update.exe`。替换服务程序时不会改动恢复副本，候选版本即使无法启动也不需要自己回滚。每次启动更新单元前，Agent 用当前运行的可信程序以改名方式替换内容不同的恢复副本，不会就地写入正在运行的副本。存在未确认的交接记录时不刷新恢复副本，此时运行的可能是候选版本，副本保持交接前的版本。
+
+- Linux 使用 `systemd`。为 `vch-agent.service` 配置独立的 `vch-agent-update.service`，类型为 `oneshot`，在 `[Unit]` 中加入 `OnFailure=vch-agent-recover.service`，启动命令为 `/usr/local/bin/vch-agent-recovery -config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent -apply-update /usr/local/bin/vch-agent`。再配置 `vch-agent-recover.service`，类型为 `oneshot`，启动命令为 `/usr/local/bin/vch-agent-recovery -config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent -recover-update /usr/local/bin/vch-agent`，在 `[Install]` 中设置 `WantedBy=multi-user.target` 并执行 `systemctl enable vch-agent-recover.service`。这样开机时和更新单元失败（包括被终止或超时）后都会检查交接记录。
+- Windows 使用 `windows-service` 或 `windows-task`，将 `serviceName` 填为服务名或计划任务名。网站模板在 `%ProgramFiles%\VControlHub` 中创建独立副本 `vch-agent-update.exe`，并注册可按需启动的 `vch-agent-update` 任务。助手的启动参数为 `-config "C:\Program Files\VControlHub\agent.json" -apply-update "C:\Program Files\VControlHub\vch-agent.exe"`。再以 SYSTEM 账户注册 `vch-agent-recover` 任务，执行同一个 `vch-agent-update.exe`，参数为 `-config "C:\Program Files\VControlHub\agent.json" -recover-update "C:\Program Files\VControlHub\vch-agent.exe"`，触发器为开机启动（`New-ScheduledTaskTrigger -AtStartup`）和每 15 分钟重复一次的触发器。如安装目录不同，请相应调整路径。
+- 如果主进程使用了 `-state-dir` 或 `-allow-insecure-http`，助手和恢复任务也需传入相同参数。更新地址始终使用 HTTPS。
+
+`-recover-update` 只处理被中断的交接，不访问网络，也不安装新版本。没有交接记录时立即退出。更新进程停止服务后若被终止、超时或遇到断电，恢复任务会核对 `.prev` 的大小和 SHA-256，停止服务，恢复交接前的程序并重新启动。若新版本的序号已提交，只清除交接记录。更新锁被仍在运行的更新进程持有时，恢复任务最多等待 2 分钟，之后交由该进程自行完成。重新运行更新单元也会先检查待恢复记录。
+
+更新后 35 秒内须收到经认证的有效轮询响应，否则恢复经校验的 `.prev`。配置了管理通道（`control`）时只认管理通道的响应，文件通道正常不能确认管理通道失效的版本；仅含文件通道的 Agent 由任一文件通道确认。更新进程每次启动服务前写入一次性的激活代号，只接受本次启动的程序在首次认证响应后带回同一代号和同一程序路径的确认，旧进程或上一轮激活的确认无效。
+
+回滚成功后，Agent 会记录失败的版本、序号和时间。同一版本在 `retryCooldownSeconds` 之后才会再次尝试，默认 86400 秒（24 小时），可设置为 21600 至 2592000 秒。一次 Hub 中断导致的失败不会让节点永久停留在旧版本，持续失败的版本最多每个冷却周期重试一次，不会每次检查都重启服务。同一频道发布更高序号时立即尝试新版本，不受冷却时间限制。
 
 ### 离线签名
 

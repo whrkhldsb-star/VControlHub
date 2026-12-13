@@ -30,7 +30,8 @@ func TestUpdateConfigRequiresExplicitTrustAndManager(t *testing.T) {
 	enabled := base + `,"update":{"enabled":true,"manifestUrl":"https://releases.example/manifest.json","publicKeys":{"root":"` + key +
 		`"},"channel":"stable","serviceName":"VControlHubAgent","serviceManager":"` + manager + `"}}`
 	cfg, err := decode([]byte(enabled), false)
-	if err != nil || cfg.Update == nil || cfg.Update.CheckIntervalSeconds != 3600 || cfg.Update.DrainTimeoutSeconds != 60 {
+	if err != nil || cfg.Update == nil || cfg.Update.CheckIntervalSeconds != 3600 || cfg.Update.DrainTimeoutSeconds != 60 ||
+		cfg.Update.RetryCooldownSeconds != 86400 {
 		t.Fatal("update defaults", err)
 	}
 	for _, raw := range []string{
@@ -41,6 +42,7 @@ func TestUpdateConfigRequiresExplicitTrustAndManager(t *testing.T) {
 		strings.Replace(enabled, `"enabled":true`, `"enabled":true,"checkIntervalSeconds":-1`, 1),
 		strings.Replace(enabled, `"enabled":true`, `"enabled":true,"drainTimeoutSeconds":-1`, 1),
 		strings.Replace(enabled, `"enabled":true`, `"enabled":true,"drainTimeoutSeconds":3601`, 1),
+		strings.Replace(enabled, `"enabled":true`, `"enabled":true,"retryCooldownSeconds":3600`, 1),
 	} {
 		if _, err := decode([]byte(raw), false); err == nil {
 			t.Fatal("invalid policy accepted")

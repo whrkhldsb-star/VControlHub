@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log"
@@ -33,24 +34,60 @@ func managedAgent(cfg config.Config, binary string) managedService {
 func (s managedService) installer() update.Installer {
 	return update.Installer{
 		Dir: s.dir, Binary: s.binary, RunningVersion: version, Channel: s.policy.Channel, Pinned: s.policy.PublicKeys,
-		Service: s, Replace: replaceBinary,
+		Service: s, Replace: replaceBinary, RetryCooldown: time.Duration(s.policy.RetryCooldownSeconds) * time.Second,
 	}
 }
 
-func applyUpdate(ctx context.Context, cfg config.Config, target string) error {
+// helper prepares the independent update process for the service executable.
+func helper(cfg config.Config, target string) (update.Installer, error) {
 	if cfg.Update == nil || !cfg.Update.Enabled || !filepath.IsAbs(target) {
-		return errors.New("enable updates and provide an absolute agent binary path")
+		return update.Installer{}, errors.New("enable updates and provide an absolute agent binary path")
 	}
 	if err := state.EnsurePrivate(cfg.StateDir); err != nil {
+		return update.Installer{}, err
+	}
+	return managedAgent(cfg, filepath.Clean(target)).installer(), nil
+}
+
+func applyUpdate(ctx context.Context, cfg config.Config, target string) error {
+	installer, err := helper(cfg, target)
+	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
-	return managedAgent(cfg, filepath.Clean(target)).installer().Apply(ctx, cfg.Update.ManifestURL)
+	return installer.Apply(ctx, cfg.Update.ManifestURL)
+}
+
+// The recovery unit runs this at boot and when the update unit fails. It
+// only finishes an interrupted handover and never downloads a release.
+func recoverUpdate(ctx context.Context, cfg config.Config, target string) error {
+	installer, err := helper(cfg, target)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
+	defer cancel()
+	err = installer.RecoverInterrupted(ctx, 2*time.Minute)
+	if errors.Is(err, state.ErrLocked) {
+		log.Print("an active update helper owns the handover and recovers it itself")
+		return nil
+	}
+	return err
 }
 
 func (s managedService) ready() string        { return filepath.Join(s.dir, "ready.json") }
 func (s managedService) drainRequest() string { return filepath.Join(s.dir, "drain.json") }
+func (s managedService) activation() string   { return filepath.Join(s.dir, "activation.json") }
+
+// readiness binds an authenticated poll to the process that one activation
+// started. The helper records a fresh generation before it starts the
+// service, and accepts only a report that carries that generation back from
+// the expected executable.
+type readiness struct {
+	Binary     string `json:"binary"`
+	Generation string `json:"generation"`
+}
 
 func (s managedService) Activate(ctx context.Context) error {
 	if err := state.Remove(s.ready()); err != nil {
@@ -59,26 +96,52 @@ func (s managedService) Activate(ctx context.Context) error {
 	if err := state.Remove(s.drainRequest()); err != nil {
 		return err
 	}
+	want := readiness{Binary: s.binary, Generation: rand.Text()}
+	if err := state.WriteJSON(s.activation(), want); err != nil {
+		return err
+	}
+	defer state.Remove(s.activation())
 	bounded, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	if err := s.start(bounded); err != nil {
 		return err
 	}
-	// Only a well-formed authenticated channel reply publishes this marker.
-	return waitFor(bounded, func() (bool, error) {
-		raw, err := os.ReadFile(s.ready())
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		var binary string
-		if json.Unmarshal(raw, &binary) != nil || binary != s.binary {
-			return false, errors.New("unexpected agent executable reported healthy")
-		}
-		return true, nil
-	})
+	return waitFor(bounded, func() (bool, error) { return s.confirmed(want) })
+}
+
+// A report from another process, carrying an older generation or the bare
+// path that earlier releases write, does not answer this activation.
+func (s managedService) confirmed(want readiness) (bool, error) {
+	raw, err := os.ReadFile(s.ready())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var got readiness
+	if json.Unmarshal(raw, &got) != nil || got.Generation != want.Generation {
+		return false, nil
+	}
+	if got.Binary != want.Binary {
+		return false, errors.New("unexpected agent executable reported healthy")
+	}
+	return true, nil
+}
+
+// report is what this process publishes after its first authenticated poll.
+// Read the activation once at startup: a process that was already running
+// when the helper recorded a new generation can never confirm it.
+func (s managedService) report() any {
+	raw, err := os.ReadFile(s.activation())
+	var started readiness
+	if err == nil && json.Unmarshal(raw, &started) == nil && started.Generation != "" {
+		return readiness{Binary: s.binary, Generation: started.Generation}
+	}
+	// compat(remove by 2027-06-30): helpers released before generation-bound
+	// readiness start the service without an activation record and wait for
+	// the bare executable path.
+	return s.binary
 }
 
 func waitFor(ctx context.Context, ready func() (bool, error)) error {
@@ -112,8 +175,9 @@ func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, 
 			})
 		})
 	}
+	report := s.report()
 	return sync.OnceFunc(func() {
-		if err := state.WriteJSON(s.ready(), s.binary); err != nil {
+		if err := state.WriteJSON(s.ready(), report); err != nil {
 			log.Print("cannot confirm update health: ", transport.Redact(err.Error()))
 		}
 	}), nil
