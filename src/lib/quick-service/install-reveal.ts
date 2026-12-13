@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
@@ -10,7 +10,7 @@ import { NotFoundError } from "@/lib/errors";
 import { serverUiT as browserT } from "@/lib/i18n/ui-catalogs.server";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import type { QuickServiceInstallNotice } from "./install-notice";
-import { HUB_HOST_INSTANCE_KEY } from "./target-identity";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 
 const PREFIX = "quick-service.reveal.";
 /**

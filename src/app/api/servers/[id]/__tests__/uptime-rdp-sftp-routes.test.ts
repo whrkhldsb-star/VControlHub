@@ -32,7 +32,7 @@ vi.mock("@/lib/server/connectivity", async (original) => ({ ...((await original(
 vi.mock("@/lib/ssh/sftp-service", () => ({ listDirectory: mocks.listDirectory, makeDirectory: mocks.makeDirectory, deleteFile: mocks.deleteFile, renameEntry: mocks.renameEntry }));
 vi.mock("@/lib/ssh/server-target", () => ({ loadEnabledServerForSftp: mocks.loadEnabledServerForSftp }));
 vi.mock("@/lib/ssh/sftp-access-control", () => ({ assertSftpPathAccess: mocks.assertSftpPathAccess }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const uptime = await import("../uptime/route");
 const rdpProbe = await import("../rdp-probe/route");

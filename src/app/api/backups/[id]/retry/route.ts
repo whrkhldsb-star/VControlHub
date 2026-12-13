@@ -1,10 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { enqueueBackupRetry } from "@/lib/backup/manual-jobs";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { id } = await params;
     const { teamId, ...result } = await enqueueBackupRetry(id, session);
     await auditUserAction(session.userId, "backup.retry", { backupId: id, jobId: result.jobId, deduped: result.deduped }, undefined, teamId ?? null);
-    return NextResponse.json({ ...result, taskId: `job:${result.jobId}` }, { status: 202 });
+    return jsonResponse({ ...result, taskId: `job:${result.jobId}` }, { status: 202 });
   });
 }

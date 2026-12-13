@@ -6,7 +6,7 @@ import { authenticateUser } from "@/lib/auth/service";
 import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
 import { createSessionToken, getSessionCookieName, createPending2faToken, getPending2faCookieName, getConfiguredSessionTtlSeconds } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
-import { auditUserAction, auditSystemAction } from "@/lib/audit/service";
+import { auditUserAction, auditSystemAction } from "@/lib/auth/audit-log";
 import { createLogger } from "@/lib/logging";
 import {
 	checkRateLimitAsync,
@@ -30,7 +30,7 @@ import {
 } from "@/lib/http/request-body";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { normalizeUserPreferencesForSession } from "@/lib/preferences/user-preferences";
+import { normalizeUserPreferencesForSession } from "@/lib/auth/user-preferences";
 import { getTurnstileConfig, TURNSTILE_RESPONSE_FIELD, verifyTurnstileToken } from "@/lib/auth/turnstile";
 
 const logger = createLogger("api:login");

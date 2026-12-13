@@ -4,13 +4,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Body: { month?: "YYYY-MM", confirmLegacyDuplicates?: boolean }
  * Permission: cost:manage
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { CsvDuplicateConfirmationRequired, syncCloudBillingAccount } from "@/lib/cost/cloud-billing/service";
 import { syncCloudBillingSchema } from "@/lib/cost/cloud-billing/schema";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export async function POST(request: Request, context: RouteContext) {
 			let result;
 			try { result = await syncCloudBillingAccount(id, body.month, session, body.confirmLegacyDuplicates); }
 			catch (error) {
-				if (error instanceof CsvDuplicateConfirmationRequired) return NextResponse.json({ code: "CONFLICT", message: error.message, error: error.message, confirmLegacyDuplicates: true }, { status: 409 });
+				if (error instanceof CsvDuplicateConfirmationRequired) return jsonResponse({ code: "CONFLICT", message: error.message, error: error.message, confirmLegacyDuplicates: true }, { status: 409 });
 				throw error;
 			}
 			await auditUserAction(session.userId, "cost.billing_account.sync", {
@@ -42,7 +42,7 @@ export async function POST(request: Request, context: RouteContext) {
 				status: result.run.status,
 				...(body.confirmLegacyDuplicates ? { confirmedLegacyDuplicates: true } : {}),
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ result });
+			return jsonResponse({ result });
 		},
 	);
 }

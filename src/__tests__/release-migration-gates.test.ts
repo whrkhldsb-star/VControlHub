@@ -79,17 +79,19 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 	it("dumps the database before the container applies pending migrations", () => {
 		const entrypoint = text("docker-entrypoint.sh");
 		const startup = entrypoint.slice(entrypoint.indexOf("run_startup_migrations() {"));
-		const snapshot = startup.indexOf("if ! pre_migrate_backup; then");
+		expect(startup).toContain("set -- --pre-migrate-backup");
+		// Refused: the start fails before any service runs.
+		expect(startup).toMatch(/if ! node scripts\/release-migrate\.mjs "\$@"; then\n[\s\S]*?return 1\n {2}fi/);
+		// The release migration snapshots under its lock, before prisma migrate deploy.
+		const migrate = text("scripts/release-migrate.mjs");
+		const snapshot = migrate.indexOf("await snapshotBeforeMigrating(");
 		expect(snapshot).toBeGreaterThan(0);
-		expect(snapshot).toBeLessThan(startup.indexOf("./node_modules/.bin/prisma migrate deploy"));
-		// Refused: the lock is given back and the start fails, before any migration.
-		expect(startup.slice(snapshot, startup.indexOf("./node_modules/.bin/prisma migrate deploy"))).toMatch(/release_migration_lock\n\s+return 1\n\s+fi/);
-		expect(entrypoint).toContain('snapshot="${backup_dir}/pre-migrate-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"');
-		expect(entrypoint).toContain('[ "${SKIP_PRE_MIGRATE_BACKUP:-false}" = "true" ]');
+		expect(snapshot).toBeLessThan(migrate.indexOf('step("prisma migrate deploy"'));
+		expect(migrate).toContain('env.SKIP_PRE_MIGRATE_BACKUP === "true"');
 		// Only when there is something to apply to a database that already holds data.
-		expect(entrypoint).toContain('[ "${state}" = "pending" ] || return 0');
+		expect(migrate).toContain('shippedMigrations(root)) !== "pending") return;');
 		// A failed dump stops the start: the migrations do not run without it.
-		expect(entrypoint).toMatch(/node scripts\/backup\.mjs "\$\{snapshot\}" \|\| \{[\s\S]*?return 1\n {2}\}/);
+		expect(migrate).toContain("so no migration was applied");
 		// What the snapshot runs is in the image.
 		expect(text("Dockerfile")).toContain("/app/scripts/backup.mjs");
 	});
@@ -98,7 +100,7 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 		const deploy = text("deploy.sh");
 		const dump = deploy.indexOf('pre-migrate-$(date -u +%Y%m%dT%H%M%SZ).sql.gz');
 		expect(dump).toBeGreaterThan(0);
-		expect(dump).toBeLessThan(deploy.indexOf('sudo -u "$APP_USER" npx prisma migrate deploy'));
+		expect(dump).toBeLessThan(deploy.indexOf('sudo -u "$APP_USER" node scripts/release-migrate.mjs'));
 		expect(deploy).toContain('if [ "${SKIP_PRE_MIGRATE_BACKUP:-false}" = "true" ]; then');
 		expect(deploy).toContain('"$APP_DIR/deploy/backup.sh" "$pre_migrate_dump" || {');
 	});

@@ -6,6 +6,7 @@ import * as locks from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 
 import { handleInboundWebhook } from "../service-inbound";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * ITSM inbound side effects and their `applied` marker on a real PostgreSQL.
@@ -22,10 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
   let connectionId: string;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: prefix, name: prefix, slug: prefix } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
     const connection = await prisma.itsmConnection.create({

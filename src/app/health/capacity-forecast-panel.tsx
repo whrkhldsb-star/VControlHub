@@ -5,9 +5,10 @@
  * Loads GET /api/health/capacity and renders risk summary + per-node table.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -97,38 +98,20 @@ export function formatProjectedPercent(value: number): string {
 
 export function CapacityForecastPanel() {
   const { t } = useI18n();
-  const [data, setData] = useState<CapacityPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [horizonDays, setHorizonDays] = useState<number | null>(null);
-  const loadGenRef = useRef(0);
-
-  const load = useCallback(async (horizon: number | null) => {
-    const gen = ++loadGenRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const payload = await api.get<CapacityPayload>(
-        `/api/health/capacity${horizon === null ? "" : `?horizonDays=${horizon}`}`,
-      );
-      // Ignore stale responses when horizon/refresh races complete out of order.
-      if (gen !== loadGenRef.current) return;
-      setData(payload);
-    } catch (err) {
-      if (gen !== loadGenRef.current) return;
-      setError(getErrorMessage(err, t("healthPage.capacity.error")));
-      setData(null);
-    } finally {
-      if (gen === loadGenRef.current) setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void load(horizonDays);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [load, horizonDays]);
+  // A new horizon supersedes the previous read: its late answer never lands.
+  const loadForecast = useCallback((signal: AbortSignal) => api.get<CapacityPayload>(
+    `/api/health/capacity${horizonDays === null ? "" : `?horizonDays=${horizonDays}`}`, { signal },
+  ), [horizonDays]);
+  const forecast = useResourcePolling({
+    fetcher: loadForecast,
+    intervalSeconds: 0,
+    getErrorMessage: (err) => getErrorMessage(err, t("healthPage.capacity.error")),
+  });
+  const loading = forecast.loading || forecast.refreshing;
+  // A forecast that failed is not shown; a new read starts without the failure.
+  const error = loading ? null : forecast.error;
+  const data = forecast.error !== null && !loading ? null : forecast.data;
 
   return (
     <section
@@ -162,7 +145,7 @@ export function CapacityForecastPanel() {
             </select>
           </label>
           <ActionButton size="sm" variant="secondary"
-            onClick={() => void load(horizonDays)}
+            onClick={() => void forecast.refresh()}
             disabled={loading}>
             {loading ? t("healthPage.capacity.refreshing") : t("healthPage.capacity.refresh")}
           </ActionButton>

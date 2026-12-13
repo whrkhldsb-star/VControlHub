@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { getAppSlug } from "../src/lib/branding";
+import { getAppSlug } from "@/lib/settings/app-identity";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
 
 test.describe("public smoke routes", () => {

@@ -32,9 +32,7 @@ vi.mock("@/lib/scheduled-task/service", () => ({
   retryScheduledTask: mocks.retryScheduledTask,
   toggleScheduledTask: mocks.toggleScheduledTask,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 // The handlers read the caller's language from the locale cookie (getServerLocale).
 const localeCookie = vi.hoisted(() => ({ value: "zh" }));
 vi.mock("next/headers", () => ({

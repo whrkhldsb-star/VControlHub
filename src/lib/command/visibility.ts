@@ -1,6 +1,5 @@
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-export { resolveCommandBodyOwners } from "@/lib/audit/command-title";
 
 export const RECENT_COMMAND_LOG_LIMIT = 3;
 

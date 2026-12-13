@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { loadServerForDirectGateway, removeDeletedServerGateway } from "./service-direct-gateway";
-import { removeDeletedServerAgent } from "./agent-service";
+import { discardInstallSlots, removeDeletedServerAgent } from "./agent-service";
 import { mayHaveManagedGateway } from "./direct-gateway-key";
 import {
   countActiveFileProxies,
@@ -49,7 +49,7 @@ export async function deleteServerProfile(
         for (const node of bindings) {
           if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "file-share") await tx.storageNode.delete({ where: { id: node.id, serverId } });
         }
-        await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
+        await discardInstallSlots(tx, serverId);
         await tx.server.delete({ where: { id: serverId } });
         return server;
       }, { isolationLevel: "Serializable" });

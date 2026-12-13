@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { findLivePendingAgentJobId } from "../agent-service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Which PENDING job an Agent may still run is decided in SQL from "createdAt",
@@ -14,10 +15,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live PENDIN
 	const prefix = `agentlive-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.server.create({ data: { id: prefix, name: prefix, host: "agentlive.test", username: "root", tags: [], managementMode: "AGENT" } });
 		await prisma.serverAgentJob.createMany({
 			data: [

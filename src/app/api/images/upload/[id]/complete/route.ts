@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
@@ -7,6 +6,7 @@ import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { t } from "@/lib/i18n/service-translations";
 import { getServerLocale } from "@/lib/i18n/translations";
 import { completeImageUpload } from "@/lib/image-bed/complete-upload";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function POST(
       if (!sessionHasPermission(session, "storage:write")) {
         throw new ForbiddenError(t("api.storage.writeDenied", locale));
       }
-      return NextResponse.json(await completeImageUpload(session, sessionId, locale));
+      return jsonResponse(await completeImageUpload(session, sessionId, locale));
     },
   );
 }

@@ -2,7 +2,7 @@ import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { findAffectedShareIds } from "@/lib/storage/share-paths";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { localPathVersion, localRootIdentity } from "@/lib/storage/local-identity";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
 import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
@@ -36,8 +36,6 @@ export type DeleteFileResult = {
   /** Nothing was changed: another operation holds this path. Worth trying again. */
   busy?: boolean;
 };
-
-export { findAffectedShareIds };
 
 export async function executeDeleteFile(
   session: SessionPayload,

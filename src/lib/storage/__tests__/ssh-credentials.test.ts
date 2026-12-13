@@ -7,7 +7,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async (importOriginal) => ({
   decryptStoredSshKey: () => ({ privateKey: "key" }),
 }));
 
-import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "../ssh-credentials";
+import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 
 const server = (overrides: Partial<NonNullable<StorageSshCredentialNode["server"]>> = {}): NonNullable<StorageSshCredentialNode["server"]> => ({
   teamId: null, id: "srv1", origin: "PLATFORM", agentTokenHash: null, managementMode: "DIRECT", operatingSystem: "LINUX", host: "203.0.113.5", port: 22, username: "root",

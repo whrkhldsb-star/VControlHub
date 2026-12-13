@@ -15,8 +15,6 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { WsMessage, WsNotification } from "@/lib/notification/publisher";
 
-export type { WsMessage, WsNotification };
-
 export type WsClientSnapshot = {
 	connected: boolean;
 	/** This socket has delivered an authoritative unread count, including zero. */

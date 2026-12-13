@@ -18,7 +18,7 @@ import { deserializeDialect } from "@/lib/ssh/os-dialect";
 import { clampRolloutConcurrency, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
 import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "./hosted-endpoint";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "@/lib/command";
 import { DEFAULT_AI_ROLLOUT_CONCURRENCY, HOSTED_TOOLS, MAX_AI_COMMAND_TARGETS, type HostedActionType, type HostedTool } from "./hosted-tools";
 
 export type HostedActionSession = Pick<SessionPayload, "userId" | "roles"> &

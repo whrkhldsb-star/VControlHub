@@ -24,10 +24,7 @@ vi.mock("@/lib/auth/api-session", () => ({
 	getApiSession: mocks.getApiSession,
 }));
 
-vi.mock("@/lib/audit/service", async (original) => ({
-	...await original<typeof import("@/lib/audit/service")>(),
-	auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/audit-log")>(), auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: async (

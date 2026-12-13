@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 /**
  * GET /api/servers/[id]/vps-backup/records/[recordId]/download — download a VPS backup archive
  *

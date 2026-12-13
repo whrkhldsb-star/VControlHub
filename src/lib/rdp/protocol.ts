@@ -4,16 +4,6 @@ import { t } from "@/lib/i18n/service-translations";
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import { assertRdpHostAllowed, isReservedRdpAddress, type RdpHostOrigin } from "@/lib/server/rdp-profile";
 
-export { assertRdpHostAllowed, type RdpHostOrigin };
-export {
-  assertPublicRdpHost,
-  customerRdpHostSchema,
-  isRdpHostSyntax,
-  rdpCertificateSha256Schema,
-  rdpHostSchema,
-  rdpProfileSchema,
-} from "@/lib/server/rdp-profile";
-
 const RDP_ADDRESS_LITERAL = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|[0-9a-f:]*:[0-9a-f:]*(?:\d{1,3}(?:\.\d{1,3}){3})?)$/i;
 
 /**

@@ -25,6 +25,7 @@ import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { collectMonitoringStats } from "@/lib/monitoring/collector";
 import { onWebDrain } from "@/lib/runtime/web-drain";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const MAX_SSE_CONNECTIONS_PER_USER = 3;
 const MAX_SSE_CONNECTION_AGE_MS = 30 * 60_000;
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
       const userId = session.userId;
       const activeCount = activeConnectionsByUser.get(userId) ?? 0;
       if (activeCount >= MAX_SSE_CONNECTIONS_PER_USER) {
-        return Response.json(
+        return jsonResponse(
           {
             code: "RATE_LIMITED",
             message: apiCopy("apiCopy.too.many.active.monitoring.streams.f2c04de1"),

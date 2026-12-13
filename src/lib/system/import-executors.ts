@@ -35,7 +35,7 @@ export {
 } from "./import-executors-helpers";
 export {
   assertImportHasActiveAdmin, importPermissions, importRolePermissions, importRoles, importUserRoles,
-  importUsers, isUsableAdministrator, projectImportedLogin, type ImportedLoginState,
+  importUsers, projectImportedLogin, type ImportedLoginState,
 } from "./import-executors-rbac";
 export {
   alignStorageNodeCustomer, importServers, importSshKeys, importStorageNodes, importUserStorageAccess,

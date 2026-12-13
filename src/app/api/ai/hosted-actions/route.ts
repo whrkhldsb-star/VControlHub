@@ -1,9 +1,9 @@
+import { NextResponse } from "next/server";
 /**
  * GET /api/ai/hosted-actions — 获取待审批的 AI 托管操作
  * POST /api/ai/hosted-actions — 创建托管操作（内部调用，AI chat route 使用）
  */
 
-import { NextResponse } from "next/server";
 
 import { getPendingActions } from "@/lib/ai/hosted-service";
 import { withApiRoute } from "@/lib/auth/api-guard";

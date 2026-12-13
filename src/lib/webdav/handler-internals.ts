@@ -1,4 +1,4 @@
-import { escapeLikeLiteral as escapeLikePrefix } from "@/lib/db/like-pattern";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { createHash } from "node:crypto";
 
 import type { SessionPayload } from "@/lib/auth/session";
@@ -158,7 +158,7 @@ export async function findEntry(storageNodeId: string, relativePath: string, cas
   return prisma.fileEntry.findFirst({
     where: {
       storageNodeId,
-      relativePath: caseInsensitive ? { equals: escapeLikePrefix(relativePath), mode: "insensitive" as const } : relativePath,
+      relativePath: caseInsensitive ? { equals: escapeLikeLiteral(relativePath), mode: "insensitive" as const } : relativePath,
       isDeleted: false,
     },
   });
@@ -193,9 +193,6 @@ export function toPropFindItem(
 
 /** Most children a single PROPFIND response will enumerate. */
 export const MAX_PROPFIND_CHILDREN = 5000;
-
-/** Escape the LIKE metacharacters in a literal path prefix. */
-export { escapeLikePrefix };
 
 type DirectChildRow = {
   id: string;
@@ -240,7 +237,7 @@ export async function listDirectChildren(
       FROM file_entries
       WHERE "storageNodeId" = ${storageNodeId}
         AND "isDeleted" = false
-        AND lower("relativePath") LIKE ${`${escapeLikePrefix(matchPrefix)}%`} ESCAPE '\\'
+        AND lower("relativePath") LIKE ${`${escapeLikeLiteral(matchPrefix)}%`} ESCAPE '\\'
         AND length(lower("relativePath")) > length(${matchPrefix}::text)
         AND position('/' in substring(lower("relativePath") from (length(${matchPrefix}::text) + 1))) = 0
         AND lower("relativePath") !~ ${storageStagingPathRegex}
@@ -253,7 +250,7 @@ export async function listDirectChildren(
       FROM file_entries
       WHERE "storageNodeId" = ${storageNodeId}
         AND "isDeleted" = false
-        AND "relativePath" LIKE ${`${escapeLikePrefix(prefix)}%`} ESCAPE '\\'
+        AND "relativePath" LIKE ${`${escapeLikeLiteral(prefix)}%`} ESCAPE '\\'
         AND length("relativePath") > length(${prefix}::text)
         AND position('/' in substring("relativePath" from (length(${prefix}::text) + 1))) = 0
         AND "relativePath" !~ ${storageStagingPathRegex}
@@ -305,7 +302,7 @@ export async function ensureDirectoryIndexAndBacking(input: {
         const indexed = await prisma.fileEntry.findFirst({
           where: {
             storageNodeId: input.storageNodeId,
-            relativePath: caseInsensitive ? { equals: escapeLikePrefix(built), mode: "insensitive" as const } : built,
+            relativePath: caseInsensitive ? { equals: escapeLikeLiteral(built), mode: "insensitive" as const } : built,
           },
           select: { id: true },
         }).catch(() => true);

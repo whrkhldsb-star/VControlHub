@@ -2,9 +2,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { hashApiToken, verifyApiToken } from "@/lib/api-token/service";
+import { hashApiToken, verifyApiToken } from "@/lib/auth/api-token-verification";
 import { createSessionToken, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { deleteTeam, restoreTeam, setCustomerMembership, updateTeamMemberTemplate, removeTeamMember } from "@/lib/team/service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const state = vi.hoisted(() => ({ hash: vi.fn(), session: null as SessionPayload | null }));
 vi.mock("@/lib/auth/password", () => ({ hashPassword: state.hash }));
@@ -25,10 +26,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("user status
   let roleId: string;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Disposable database required");
-    }
+    assertDisposableTestDatabase();
     await prisma.$transaction(async tx => {
       await tx.team.createMany({ data: [source, destination].map(key => ({ id: key, slug: key, name: key })) });
       await tx.identityTemplate.create({ data: { id, name: id, permissions: [] } });

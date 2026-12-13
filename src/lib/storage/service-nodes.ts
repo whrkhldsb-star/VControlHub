@@ -27,7 +27,7 @@ import {
   buildStorageConnectionSummary,
   type StorageNodeListRow,
 } from "./service-direct-access";
-import { resolveStorageSshPort } from "./ssh-credentials";
+import { resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
 
 export { ensureDefaultNodeState } from "./node-binding";
 export { checkStorageNodeHealth, type StorageNodeHealthStatus } from "./node-health";

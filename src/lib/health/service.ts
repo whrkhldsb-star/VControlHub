@@ -1,8 +1,7 @@
 export {
-  HEALTH_SAMPLE_INTERVAL_MINUTES,
   WARN_CPU, CRIT_CPU, WARN_MEM, CRIT_MEM, WARN_DISK, CRIT_DISK,
-  evaluateHealth, isNowInAlertSilenceWindow,
-  type HealthStatus, type ServerHealth, type HealthOverview,
+  evaluateHealth,
+  type HealthOverview,
 } from "./service-types";
 export { collectAllHealth, sumTrafficSince, summarizeHealth, visibleHealthOverview } from "./service-collect";
 export {

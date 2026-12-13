@@ -15,6 +15,7 @@ import { ForbiddenError } from "@/lib/errors";
 
 import { assertStorageAccess, releaseStorageQuotaGuard } from "../access-control";
 import { restoreFileVersion, snapshotFileVersionBeforeOverwrite } from "../file-versions";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Grant limits on a real PostgreSQL index and a real LOCAL storage directory.
@@ -35,10 +36,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage gra
   } satisfies SessionPayload;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     root = mkdtempSync(join(tmpdir(), "vch-quota-"));
     await prisma.team.create({ data: { id: prefix, name: prefix, slug: prefix } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });

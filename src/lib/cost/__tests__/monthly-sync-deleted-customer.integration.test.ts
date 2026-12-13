@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listRecentSnapshots, syncServerMonthlyCosts } from "../service-entries";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The daily background sync (no session) bills the live fleet only: a
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("monthly ser
 	const gone = `${prefix}-gone`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: live, slug: live, name: live } });
 		await prisma.team.create({ data: { id: gone, slug: gone, name: gone, deletedAt: new Date() } });
 		await prisma.server.createMany({

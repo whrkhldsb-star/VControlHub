@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import { POST as create } from "../route";
 import { POST as retry } from "../[id]/retry/route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
 vi.mock("@/lib/job/service", async (load) => ({
@@ -18,8 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic manu
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires an isolated test database");
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     vi.mocked(requireApiPermission).mockResolvedValue({ session: {
       userId: id, username: id, roles: ["admin"], currentTeamId: null, mustChangePassword: false,

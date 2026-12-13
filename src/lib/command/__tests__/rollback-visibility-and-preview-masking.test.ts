@@ -86,10 +86,10 @@ vi.mock("@/lib/notification/service", () => ({
   notifyCommandPending: vi.fn(async () => undefined), notifyCommandResult: vi.fn(async () => undefined),
   notifyTaskConsecutiveFailed: vi.fn(async () => undefined), createNotification: vi.fn(async () => undefined),
 }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ writeAuditLog: h.writeAuditLog, auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: h.writeAuditLog, auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: vi.fn(async () => ({ ok: true })) }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: vi.fn(), loadApiTokenOwnerSession: vi.fn() }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: vi.fn(), loadApiTokenOwnerSession: vi.fn() }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
   tryAcquireAdvisoryLock: vi.fn(async () => async () => undefined),
@@ -97,10 +97,11 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 }));
 vi.mock("@/lib/command/approval-policy-settings", async () => {
   const policy = await vi.importActual<typeof import("@/lib/command/approval-policy")>("@/lib/command/approval-policy");
+  const { DEFAULT_APPROVAL_POLICIES } = await vi.importActual<typeof import("@/lib/settings/command-policy")>("@/lib/settings/command-policy");
   return {
     getScopedApprovalPolicies: vi.fn(async ({ targets }: { targets: Parameters<typeof policy.resolveScopedApprovalPolicies>[2] }) =>
-      policy.resolveScopedApprovalPolicies(policy.DEFAULT_APPROVAL_POLICIES, [], targets)),
-    getApprovalPolicySettings: vi.fn(async () => policy.DEFAULT_APPROVAL_POLICIES),
+      policy.resolveScopedApprovalPolicies(DEFAULT_APPROVAL_POLICIES, [], targets)),
+    getApprovalPolicySettings: vi.fn(async () => DEFAULT_APPROVAL_POLICIES),
   };
 });
 vi.mock("../target-availability", async (importOriginal) => ({
@@ -128,7 +129,7 @@ vi.mock("@/lib/sync/service-crud", () => ({
   filterSyncHistory: vi.fn((rows: unknown[]) => rows),
 }));
 import { getCommandRequestDetailForViewer, listCommandRequestPage } from "@/lib/command/service-requests";
-import { resolveCommandBodyOwners } from "@/lib/command/visibility";
+import { resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { fetchTargetOutputTails, maskedTailFromWindow } from "@/lib/command/target-output";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
 

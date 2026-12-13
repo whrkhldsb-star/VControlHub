@@ -39,11 +39,11 @@ import { maskCommandOutput } from "@/lib/command/output-masker";
 import { sanitizePolicyEvidenceForViewer } from "@/lib/command/policy-evidence";
 import { clampRolloutConcurrency } from "@/lib/command/schema";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
+import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { isCommandDerivedTitle, withoutTitle } from "@/lib/audit/command-title";
+import { isCommandDerivedTitle, withoutTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { findAuditAction, projectAuditAction } from "./audit-action";
 
 /**

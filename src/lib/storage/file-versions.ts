@@ -1,4 +1,4 @@
-import { serializeBigInt } from "@/lib/storage/serialize-bigint";
+import { serializeBigInt } from "@/lib/format/bigint-json";
 import { assertNotRecycled } from "./archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { config } from "@/lib/config/env";

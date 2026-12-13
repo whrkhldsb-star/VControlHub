@@ -35,7 +35,7 @@ vi.mock("@/lib/auth/identity-template-service", async (original) => {
 		deleteIdentityTemplate: mocks.deleteIdentityTemplate,
 	};
 });
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const collection = await import("../route");
 const item = await import("../[id]/route");

@@ -2,7 +2,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import type { SessionPayload } from "@/lib/auth/session";
 import { z } from "zod";
 
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { getPermissionsFromRoles, type RoleKey } from "@/lib/auth/rbac";
 import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
 import { identityTemplateOptions } from "@/lib/auth/identity-template-service";

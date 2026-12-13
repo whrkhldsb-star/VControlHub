@@ -12,14 +12,11 @@ const mocks = vi.hoisted(() => ({
   updatePlaybook: vi.fn(),
   audit: vi.fn(),
 }));
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: mocks.verifyToken }));
-vi.mock("@/lib/api-token/authorization", async (original) => ({
-  ...await original<typeof import("@/lib/api-token/authorization")>(),
-  loadApiTokenOwnerSession: mocks.loadOwner,
-}));
+vi.mock("@/lib/auth/api-token-verification", () => ({ verifyApiToken: mocks.verifyToken }));
+vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: mocks.loadOwner }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requirePermission }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ lockForTransaction: vi.fn(), acquireAdvisoryLock: async () => async () => {} }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 vi.mock("@/lib/db", () => ({ prisma: {
   $queryRaw: async () => [{ id: "rule1" }],
   $transaction<T>(run: (tx: unknown) => T) { return run(this); },

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import type { SshEndpointIdentity } from "./server-connection-select";
+import { readAgentDispatchDenial } from "./agent-dispatch-denial";
 
 export const AGENT_FRESH_MS = 90_000;
 
@@ -89,9 +90,7 @@ export async function executeAgentCommand(input: AgentCommand, options: Dispatch
           stdout: current.stdout ?? "",
           stderr,
           exitCode: current.exitCode ?? 255,
-          ...(current.status === "FAILED" && current.claimedAt == null && stderr.startsWith("Command dispatch denied:")
-            ? { authzRevoked: true }
-            : {}),
+          ...(readAgentDispatchDenial(current) ? { authzRevoked: true } : {}),
         };
       }
       if (current.status === "CANCELLED" && current.completedAt) return { stdout: "", stderr: current.stderr ?? "Agent job cancelled", exitCode: current.exitCode ?? 130, cancelled: current.exitCode === 130 };

@@ -2,8 +2,6 @@ import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { rdpCertificatePinSupported, rdpCertificateSha256Schema } from "@/lib/server/rdp-profile";
 
-export { rdpCertificatePinSupported };
-
 type CertificateTarget = { rdpCertificateSha256?: string | null; rdpIgnoreCertificate?: boolean };
 
 /** Deployment attestation, not automatic detection. Never enable for stock guacd. */

@@ -16,7 +16,7 @@ import { PanelLoading } from "@/components/lazy-panel";
 import { PublicStatusSettingsLink } from "./public-status-settings-link";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { AI_POLICY_EDITABLE, DYNAMIC_SECTION_DESCRIPTIONS, EXTRA_SECTION_TITLE_KEYS, TOC_SUBTITLE_KEYS } from "./settings-toc";
-import { DEFAULT_PAGE_OPTIONS, type DefaultPageOption } from "@/lib/preferences/user-preferences";
+import { DEFAULT_PAGE_OPTIONS, type DefaultPageOption } from "@/lib/settings/user-preferences";
 import type { ServerPickerOption } from "@/lib/server/option-pages";
 import { UI_INPUT } from "@/lib/ui/classes";
 

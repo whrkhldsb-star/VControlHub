@@ -6,7 +6,8 @@ import { serviceCatalogView } from "./catalog-view";
 import { getDockerEnvironmentStatusFor, getRemoteUsedPorts } from "./docker-cli";
 import { cachedProbe, dockerStatusCache, usedPortsCache } from "./route-probe-cache";
 import { getUsedPorts, listQuickServices } from "./service";
-import { HUB_HOST_INSTANCE_KEY, quickServiceEndpointFingerprint, type quickServiceRemoteTarget } from "./target-identity";
+import { quickServiceEndpointFingerprint, type quickServiceRemoteTarget } from "./target-identity";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 
 const USED_PORTS_TTL_MS = 15_000;
 const DOCKER_STATUS_TTL_MS = 45_000;

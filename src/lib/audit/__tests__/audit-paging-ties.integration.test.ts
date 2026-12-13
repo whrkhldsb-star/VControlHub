@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listAuditLogs } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Entries written in one burst share a createdAt. Ordered by createdAt alone,
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit log p
 	const ids = Array.from({ length: 25 }, (_, index) => `${action}-${String(index).padStart(2, "0")}`);
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		const createdAt = new Date("2026-10-20T00:00:00.000Z");
 		// Inserted in a shuffled order so the physical order is not the id order.
 		const shuffled = [...ids].sort(() => Math.random() - 0.5);

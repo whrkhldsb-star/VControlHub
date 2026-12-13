@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Deleting a storage node whose recycle bin still holds files: their media
@@ -22,10 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 	let prisma: typeof import("@/lib/db").prisma;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		versionDir = await mkdtemp(path.join(tmpdir(), "vch-dn-versions-"));
 		process.env.FILE_VERSION_DIR = versionDir;
 		({ prisma } = await import("@/lib/db"));

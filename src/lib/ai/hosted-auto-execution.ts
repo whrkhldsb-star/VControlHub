@@ -1,5 +1,5 @@
 import type { AiAutomationMode } from "@prisma/client";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { teamWhere } from "@/lib/auth/team-scope";

@@ -1,7 +1,5 @@
 import { shellQuote } from "@/lib/shell-quote";
 
-export { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-templates";
-
 /**
  * Removal over SSH, for when the Agent cannot remove itself: synchronous (the
  * Agent is not the one running it), so the exit code says whether it worked.
@@ -9,7 +7,7 @@ export { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-template
 export const CLEANUP_CONFIRMED = "VCH_AGENT_REMOVED";
 export const AGENT_SSH_CLEANUP_SCRIPT = [
   "set -eu",
-  "units='vch-agent-update.service vch-agent.service vcontrolhub-agent.service'",
+  "units='vch-agent-recover.service vch-agent-update.service vch-agent.service vcontrolhub-agent.service'",
   "for unit in $units; do",
   '  if [ -e "/etc/systemd/system/$unit" ] || systemctl is-active --quiet "$unit"; then',
   '    systemctl disable --now "$unit"',
@@ -17,7 +15,7 @@ export const AGENT_SSH_CLEANUP_SCRIPT = [
   '  rm -f -- "/etc/systemd/system/$unit"',
   "done",
   "rm -rf /opt/vcontrolhub-agent",
-  "rm -f -- /etc/vcontrolhub/agent.json /usr/local/bin/vch-agent",
+  "rm -f -- /etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent-recovery",
   "rm -rf -- /var/lib/vch-agent",
   "systemctl daemon-reload",
   "for unit in $units; do",

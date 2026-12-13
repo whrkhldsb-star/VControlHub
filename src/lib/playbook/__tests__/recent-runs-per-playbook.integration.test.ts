@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listRecentPlaybookRunsForPlaybooks } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The playbooks page shows each playbook's latest runs. One busy playbook
@@ -18,10 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("recent runs
 	let quietRunId = "";
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		for (const id of [busy, quiet, idle]) {
 			await prisma.playbook.create({ data: { id, name: id, triggerType: "manual", triggerConfig: {}, steps: [] } });
 		}

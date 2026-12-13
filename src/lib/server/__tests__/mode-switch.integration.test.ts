@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { createRemoteDirectory, execRemoteCommand } from "@/lib/ssh/client";
 import { authenticateServerAgent, claimNextServerAgentJob, issueServerAgentToken, updateServerAgentHeartbeat } from "../agent-service";
 import { toggleServerEnabled, updateServerProfile } from "../service-profiles";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * An edit of the connection now asks the host for its key first (probeSshHostKey, the call that passes
@@ -30,8 +31,7 @@ vi.mock("@/lib/ssh/client", async (original) => ({
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management mode changes (PostgreSQL)", () => {
   const prefix = `mode-${randomUUID()}`;
   beforeAll(() => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires a local test database");
+    assertDisposableTestDatabase();
   });
   afterAll(async () => {
     await prisma.storageNode.deleteMany({ where: { name: { startsWith: prefix } } });
@@ -84,8 +84,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
 
     const key = "agent.install." + id;
     await prisma.setting.create({ data: { key, value: "staged" } });
+    await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.now() + 60_000) } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", password: "new credential" });
     expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
+    expect(await prisma.agentInstallSlot.count({ where: { serverId: id } })).toBe(0);
     expect(direct.agent).toMatchObject({ online: false, version: null, capabilities: [] });
     expect(await authenticateServerAgent(old)).toBeNull();
     expect(await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: queued.id } })).toMatchObject({ status: "CANCELLED", completedAt: expect.any(Date) });
@@ -134,8 +136,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     expect(await authenticateServerAgent(old)).toBeTruthy();
     const key = "agent.install." + id;
     await prisma.setting.create({ data: { key, value: "staged" } });
+    await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "windows", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.now() + 60_000) } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", rdpPassword: "new RDP fixture" });
     expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
+    expect(await prisma.agentInstallSlot.count({ where: { serverId: id } })).toBe(0);
     expect(direct.onboardingWarnings.join(" ")).toMatch(/Agent/i);
     expect(await authenticateServerAgent(old)).toBeNull();
     const agent = await updateServerProfile(id, { managementMode: "AGENT" });

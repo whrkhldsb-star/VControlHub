@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -7,6 +6,7 @@ import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { collectServerMetrics } from "@/lib/server/monitor";
 import { assertServerTeamAccess, isCurrentServerEndpoint } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -44,8 +44,8 @@ export async function GET(request: Request) {
         if (monitorCache.size > 500) monitorCache.delete(monitorCache.keys().next().value!);
       }
       const metrics = await value;
-      if (!(await isCurrentServerEndpoint(endpoint))) return NextResponse.json({ error: apiCopy("apiCopy.server.not.found.d7783f94") }, { status: 404 });
-      return NextResponse.json(metrics);
+      if (!(await isCurrentServerEndpoint(endpoint))) return jsonResponse({ error: apiCopy("apiCopy.server.not.found.d7783f94") }, { status: 404 });
+      return jsonResponse(metrics);
     },
   );
 }

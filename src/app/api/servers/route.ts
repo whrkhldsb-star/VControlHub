@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -6,6 +6,7 @@ import { serverT } from "@/lib/i18n/server-locale";
 import { createServerProfile } from "@/lib/server/service";
 import { profileFailure, refreshProfiles } from "./mutation";
 import { createTarget, newProfile, profileSchema } from "./profile-input";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function POST(request: Request) {
   return withApiRoute(request, {
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
         : created.onboardingWarnings.length > 0
           ? tr("serversPage.action.createWithWarnings", { warnings: created.onboardingWarnings.join(" ") })
           : tr("serversPage.action.createSuccess");
-      return Response.json({ success }, { status: 201 });
+      return jsonResponse({ success }, { status: 201 });
     } catch (error) {
       return profileFailure(error, tr("serversPage.action.createFailed"));
     }

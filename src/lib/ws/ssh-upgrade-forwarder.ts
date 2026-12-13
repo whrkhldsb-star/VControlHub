@@ -18,7 +18,7 @@
  * the gateway's server-side session.
  */
 import { PEER_SIGNATURE_HEADER, signUpgradePeer } from "./pre-auth-limiter";
-import { PEER_ADDRESS_HEADER } from "@/lib/http/peer-address";
+import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 import { connect } from "node:net";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";

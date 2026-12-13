@@ -38,7 +38,7 @@ export const en: Record<string, string> = {
 	"serversPage.windows.installCommandCopied": "Copied",
 	"serversPage.windows.copyCommand": "Copy command",
 	"serversPage.windows.agentLastError": "Latest Agent error",
-	"serversPage.action.agentCommandIssued": "Install command issued (previous token revoked). Run it on the Windows machine promptly.",
+	"serversPage.action.agentCommandIssued": "Install command issued. It is valid for 15 minutes, and the current token stays in use until the new Agent connects. Run it on the Windows machine promptly.",
 	"serversPage.action.agentCommandFailed": "Failed to generate the Agent install command",
 	"serversPage.inventory.search": "Search name, host or tag",
 	"serversPage.inventory.status": "Node status",

@@ -2,7 +2,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listBackupRecords, runBackupRecord } from "@/lib/backup/service";
 import { enqueueBackupCreation } from "@/lib/backup/manual-jobs";
@@ -16,13 +17,14 @@ import { deleteBackupRecord, openBackupArtifact } from "@/lib/backup/record-acti
 
 import { ValidationError, BusinessError } from "@/lib/errors";
 import { serverT } from "@/lib/i18n/server-locale";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
-import { auditUserAction } from "@/lib/audit/service";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { t } from "@/lib/i18n/service-translations";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { containsNul } from "@/lib/text/strip-nul";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const backupIdQuerySchema = z.object({ id: z.string().trim().min(1).max(128) });
@@ -34,7 +36,7 @@ export async function GET(request: Request) {
   if (new URL(request.url).searchParams.has("download")) return downloadBackup(request);
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     const backups = await listBackupRecords(session);
-    return NextResponse.json({ backups, summary: backups.policySummary });
+    return jsonResponse({ backups, summary: backups.policySummary });
   });
 }
 
@@ -79,7 +81,7 @@ export async function DELETE(request: Request) {
         filePath: result.filePath,
         file: result.outcome,
       }, undefined, result.teamId ?? null);
-      return NextResponse.json({ deleted: true, id: result.id, file: result.outcome });
+      return jsonResponse({ deleted: true, id: result.id, file: result.outcome });
     },
   );
 }
@@ -144,7 +146,7 @@ export async function POST(request: Request) {
       if ((request.headers.get("accept") || "").includes("text/html")) {
         return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
       }
-      return NextResponse.json({ backup: backupRecordDto(backup) }, { status: 201 });
+      return jsonResponse({ backup: backupRecordDto(backup) }, { status: 201 });
     }
 
     const tr = await serverT();
@@ -160,6 +162,6 @@ export async function POST(request: Request) {
     if ((request.headers.get("accept") || "").includes("text/html")) {
       return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
     }
-    return NextResponse.json({ backup, jobId, taskId: `job:${jobId}` }, { status: 202 });
+    return jsonResponse({ backup, jobId, taskId: `job:${jobId}` }, { status: 202 });
   });
 }

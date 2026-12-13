@@ -61,10 +61,10 @@ vi.mock("@/lib/downloads/remote-command", () => ({
   parseDirectDownloadStopResult: (result: { stdout: string; exitCode?: number | null }) =>
     result.exitCode === 0 && /^(STOPPED|NOT_RUNNING)$/m.test(result.stdout) ? result.stdout.trim() : null,
   getDirectDownloadLogCommand: vi.fn(() => "LOG_CMD"),
-  shellQuote: (s: string) => `'${s}'`,
   directLaunchProbeCommand: () => "PROBE_START",
   toRemoteChildPath: (base: string, f: string) => `${base}/${f}`,
 }));
+vi.mock("@/lib/shell-quote", () => ({ shellQuote: (s: string) => `'${s}'` }));
 vi.mock("@/lib/downloads/helpers", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/downloads/helpers")>(),
   deriveDownloadFileNameFromUrl: (url: string) => new URL(url).pathname.split("/").filter(Boolean).pop() ?? null,

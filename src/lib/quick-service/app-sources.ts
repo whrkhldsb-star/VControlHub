@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, ConflictError, NotFoundError } from "@/lib/errors";

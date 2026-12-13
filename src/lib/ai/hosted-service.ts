@@ -30,7 +30,6 @@ import {
 } from "./hosted-snapshot";
 import { getToolByName, type HostedTool } from "./hosted-tools";
 
-export { isProtectedConfigAction } from "./config-write-policy";
 export {
   approveHostedAction,
   confirmHostedAction,

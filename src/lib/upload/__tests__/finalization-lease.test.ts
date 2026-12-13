@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({ updateMany: vi.fn(), execute: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { mediaUploadSession: { updateMany: db.updateMany }, $executeRaw: db.execute } }));
-import { beginUploadFinalization, FINALIZATION_HEARTBEAT_MS, FINALIZATION_LEASE_MS } from "../finalization-lease";
+import { beginUploadFinalization, FINALIZATION_HEARTBEAT_MS, FINALIZATION_LEASE_MS } from "@/lib/storage/upload-lease";
 
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 describe("finalization heartbeat", () => {

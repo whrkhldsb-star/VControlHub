@@ -8,13 +8,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *
  * `limit` is clamped to [1, 200] (matches the service-layer cap).
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { countAiOpsLogs, listAiOpsLogs } from "@/lib/ai/ops/service";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
 import { aiOpsLogsQuerySchema } from "@/lib/ai/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
 				listAiOpsLogs({ ...filters, limit: requestedLimit, offset }),
 				countAiOpsLogs(filters),
 			]);
-			return NextResponse.json({
+			return jsonResponse({
 				logs,
 				total,
 				hasMore: offset + logs.length < total,

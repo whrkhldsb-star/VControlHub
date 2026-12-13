@@ -5,6 +5,7 @@ import { apiCatch, apiError } from "@/lib/http/api-error";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export type ServerContext = { params: Promise<{ id: string }> };
 
@@ -32,7 +33,7 @@ export function profileFailure(error: unknown, fallback: string, probe = false) 
       ...(error.previousHostKeySha256 ? { previousHostKeySha256: error.previousHostKeySha256 } : {}),
     };
     // Probing is the first step of re-verification. Other forms also show why they stopped.
-    if (probe) return Response.json(fingerprints);
+    if (probe) return jsonResponse(fingerprints);
     return apiError({ status: 409, code: "CONFLICT", message: error.message, details: fingerprints });
   }
   // The guard's bare CONFLICT means that another tab changed customer. A duplicate profile also

@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
@@ -6,6 +5,7 @@ import {
   createApprovalPolicyOverride,
   listApprovalPolicyOverrides,
 } from "@/lib/command/approval-policy-overrides-service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     },
     async ({ session }) => {
       const data = await listApprovalPolicyOverrides(session);
-      return NextResponse.json(data);
+      return jsonResponse(data);
     },
   );
 }
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     },
     async ({ session, body }) => {
       const override = await createApprovalPolicyOverride(body, session);
-      return NextResponse.json({ override }, { status: 201 });
+      return jsonResponse({ override }, { status: 201 });
     },
   );
 }

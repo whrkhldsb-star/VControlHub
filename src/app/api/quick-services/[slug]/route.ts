@@ -1,11 +1,10 @@
 import { quickServiceCapability, quickServiceEndpointFingerprint, quickServiceRemoteTarget } from "@/lib/quick-service/target-identity";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
-import { HUB_HOST_INSTANCE_KEY } from "@/lib/quick-service/docker-cli";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -13,6 +12,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { acknowledgeInstallReveal, readInstallReveal } from "@/lib/quick-service/install-reveal";
 import { supportsCredentialReset } from "@/lib/quick-service/credential-reset";
 import { ValidationError } from "@/lib/errors";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const serviceActionSchema = z.discriminatedUnion("action", [z.object({
 	// "reset_credentials" recreates the container with freshly generated sign-in secrets.
@@ -53,11 +53,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
 			if (action === "reveal_ack") {
 				await acknowledgeInstallReveal(body.ref, binding, session);
 				await auditUserAction(session.userId, "quick_service.credentials.acknowledged", { slug, instanceKey, serverId: serverId || null }, undefined, binding.teamId);
-				return NextResponse.json({ acknowledged: true }, noStore);
+				return jsonResponse({ acknowledged: true }, noStore);
 			}
 			const { notice, expiresAt } = await readInstallReveal(body.ref, binding, session);
 			await auditUserAction(session.userId, "quick_service.credentials.viewed", { slug, instanceKey, serverId: serverId || null }, undefined, binding.teamId);
-			return NextResponse.json({ notice, expiresAt: expiresAt.toISOString() }, noStore);
+			return jsonResponse({ notice, expiresAt: expiresAt.toISOString() }, noStore);
 		}
 		if (action === "reset_credentials" && !supportsCredentialReset(slug)) {
 			throw new ValidationError(t("backend.quickService.credentialResetUnsupported"));
@@ -72,7 +72,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
 			// The current sign-in details stop working: worth a warning in the audit trail.
 			await auditUserAction(session.userId, "quick_service.credentials.reset", { slug, instanceKey, serverId: serverId || null }, "WARNING", remote?.expectedTeamId ?? null);
 		}
-		return NextResponse.json({
+		return jsonResponse({
 			success: true,
 			queued: true,
 			reused,
@@ -102,7 +102,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
 			if (!access.ok) return access.response;
 			remote = quickServiceRemoteTarget(access.server);
 			if (deleteVolumes) {
-				return NextResponse.json({
+				return jsonResponse({
 					error: apiCopy("apiCopy.remote.data.directory.deletion.is.not.supported.because.the.host.d20afa43"),
 				}, { status: 400 });
 			}
@@ -114,7 +114,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
 			payload: { ...(remote && { endpointFingerprint: quickServiceEndpointFingerprint(remote.endpoint) }), action: "uninstall", slug, deleteVolumes, instanceKey, serverId: serverId || null },
 		});
 		await auditUserAction(session.userId, "quick_service.uninstall", { slug, instanceKey, serverId: serverId || null }, undefined, remote?.expectedTeamId ?? null);
-		return NextResponse.json({
+		return jsonResponse({
 			success: true,
 			queued: true,
 			reused,

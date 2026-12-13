@@ -13,11 +13,12 @@ import {
   toggleAlertRule,
   ensureDefaultAlertRules,
 } from "@/lib/alert/service";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
 import { evaluateAlerts } from "@/lib/health/service";
-import { requestLocale, withApiRoute, type ApiRouteOptions } from "@/lib/auth/api-guard";
+import { withApiRoute, type ApiRouteOptions } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
@@ -28,6 +29,7 @@ import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
 import { t } from "@/lib/i18n/service-translations";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const metrics = [
@@ -215,7 +217,7 @@ export async function GET(request: Request) {
       const { after } = parseSearchParams(request, z.object({ after: z.string().min(1).max(200).optional() }));
       const rows = await listAlertRules(session, { after, take: 201 });
       const rules = rows.slice(0, 200);
-      return NextResponse.json({ rules: rules.map(toAlertRuleDto), nextCursor: rows.length > 200 ? formatAlertRuleCursor(rules.at(-1)!) : null });
+      return jsonResponse({ rules: rules.map(toAlertRuleDto), nextCursor: rows.length > 200 ? formatAlertRuleCursor(rules.at(-1)!) : null });
     },
   );
 }
@@ -259,7 +261,7 @@ export async function POST(request: Request) {
           status: 303,
         });
       }
-      return NextResponse.json({ rule: toAlertRuleDto(rule) }, { status: 201 });
+      return jsonResponse({ rule: toAlertRuleDto(rule) }, { status: 201 });
     },
   );
 }
@@ -282,7 +284,7 @@ export async function PATCH(request: Request) {
           ruleId: body.toggleId,
           enabled: Boolean(result.enabled),
         }, undefined, result.teamId);
-        return NextResponse.json({ rule: toAlertRuleDto(result) });
+        return jsonResponse({ rule: toAlertRuleDto(result) });
       }
       if ("testId" in body) {
         const result = await testAlertRule(body.testId, session);
@@ -294,7 +296,7 @@ export async function PATCH(request: Request) {
           outcome: result.outcome,
         }, undefined, result.rule.teamId);
         const { teamId: _teamId, ...rule } = result.rule;
-        return NextResponse.json({ ...result, rule });
+        return jsonResponse({ ...result, rule });
       }
       if ("ensureDefaults" in body) {
         const result = await ensureDefaultAlertRules(session);
@@ -303,7 +305,7 @@ export async function PATCH(request: Request) {
           skipped: result.skipped,
         }, undefined, session.currentTeamId);
         const rules = await listAlertRules(session);
-        return NextResponse.json({ ...result, rules: rules.map(toAlertRuleDto) });
+        return jsonResponse({ ...result, rules: rules.map(toAlertRuleDto) });
       }
       const { id, ...change } = body;
       const result = await updateAlertRule(id, change, session);
@@ -311,7 +313,7 @@ export async function PATCH(request: Request) {
         session.userId,
         "alert_rule.update",
         auditRuleDetail(result), undefined, result.teamId);
-      return NextResponse.json({ rule: toAlertRuleDto(result) });
+      return jsonResponse({ rule: toAlertRuleDto(result) });
     },
   );
 }
@@ -330,7 +332,7 @@ export async function DELETE(request: Request) {
         throw new ValidationError(apiCopy("apiCopy.missing.rule.id.be309df5"));
       const deleted = await deleteAlertRule(alertRuleId, session);
       await auditUserAction(session.userId, "alert_rule.delete", { ruleId: alertRuleId }, undefined, deleted.teamId);
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }
@@ -352,7 +354,7 @@ export async function PUT(request: Request) {
       await auditUserAction(session.userId, "alert_rule.evaluate", {
         manual: true,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }

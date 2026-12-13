@@ -22,7 +22,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({ testItsmConnection: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/itsm/service", async (original) => ({ ...((await original()) as Record<string, unknown>), testItsmConnection: mocks.testItsmConnection }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../connections/[id]/test/route");
 const post = (body?: unknown) => route.POST(new Request("http://local/x", { method: "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }), { params: Promise.resolve({ id: "conn_1" }) });

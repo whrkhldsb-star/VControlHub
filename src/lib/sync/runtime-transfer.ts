@@ -2,7 +2,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { shellQuote } from "@/lib/shell-quote";
 import { buildSshParamsFromServer, execRemoteCommand, resolvePinnedCustomerSshHost, type SshConnectionParams } from "@/lib/ssh/client";
-import type { ResolvedStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import type { ResolvedStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { OneWaySyncStats } from "./bidirectional";
 import { assertSyncRemoteSucceeded, parseRsyncOutput } from "./remote-result";
 import {

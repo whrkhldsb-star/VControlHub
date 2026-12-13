@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -10,6 +9,7 @@ import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
 import { uploadImage } from "@/lib/image-bed/upload";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 const MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024;
@@ -45,7 +45,7 @@ async function handleUpload(request: Request, session: SessionPayload, locale: L
     );
     if (rejected) return rejected;
     const formData = await request.formData();
-    return NextResponse.json(await uploadImage(formData, session, locale), { status: 201 });
+    return jsonResponse(await uploadImage(formData, session, locale), { status: 201 });
   } catch (error) {
     if (isAppError(error)) {
       throw error;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -9,6 +9,7 @@ import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { CUSTOMER_PERMISSIONS, identityTemplateName } from "@/lib/auth/identity-templates";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -51,7 +52,6 @@ export function toggleGroupPermissions(current: string[], group: readonly string
 
 export function IdentityTemplatesSection() {
 	const { t } = useI18n();
-	const [templates, setTemplates] = useState<IdentityTemplate[] | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	// What the dialog opened with: unsaved input is measured against it.
 	const [initialDraft, setInitialDraft] = useState<Draft | null>(null);
@@ -62,19 +62,16 @@ export function IdentityTemplatesSection() {
 	// Saving a template in use changes what every account on it may do, at once: said and asked first.
 	const [confirmingSave, setConfirmingSave] = useState(false);
 
-	const load = useCallback(async () => {
-		try {
-			setTemplates((await api.get<{ templates: IdentityTemplate[] }>("/api/identity-templates")).templates);
-		} catch (err) {
-			setError(getErrorMessage(err, t("identityTemplatesPage.error.load")));
-			setTemplates([]);
-		}
-	}, [t]);
-
-	useEffect(() => {
-		// eslint-disable-next-line react-hooks/set-state-in-effect -- state lands in the async callback
-		void load();
-	}, [load]);
+	const fetchTemplates = useCallback((signal: AbortSignal) =>
+		api.get<{ templates: IdentityTemplate[] }>("/api/identity-templates", { signal }).then((data) => data.templates), []);
+	const listing = useResourcePolling({
+		fetcher: fetchTemplates,
+		intervalSeconds: 0,
+		onError: (err) => setError(getErrorMessage(err, t("identityTemplatesPage.error.load"))),
+	});
+	// A list that could not be read shows as empty, next to the reason.
+	const templates = listing.error !== null ? [] : listing.data;
+	const load = listing.refresh;
 
 	const closeDraft = useCallback(() => {
 		setDraft(null);

@@ -1,5 +1,3 @@
-export { toJsonDto as downloadDto } from "@/lib/format/bigint-json";
-
 /** Only download business fields belong in task responses. */
 export function publicDownloadFields<T extends { jobId: string | null; transferManifest: unknown }>(task: T) {
   const { jobId: _jobId, transferManifest: _transferManifest, ...fields } = task;

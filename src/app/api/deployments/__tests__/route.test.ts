@@ -23,9 +23,7 @@ vi.mock("@/lib/deployment/service", async original => ({
   listDeploymentRuns: mocks.listDeploymentRuns,
   listDeploymentTemplates: mocks.listDeploymentTemplates,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../route");
 

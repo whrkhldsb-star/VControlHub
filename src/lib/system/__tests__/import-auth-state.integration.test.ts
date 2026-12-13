@@ -7,13 +7,13 @@ import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { exportFileSchema } from "../config-schema";
 import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported authentication state", () => {
   const id = `auth-import-fix-${randomUUID()}`;
   const options = { dryRun: false, importUsers: true, overwriteExisting: true, importSettings: false };
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("Disposable database required");
+    assertDisposableTestDatabase();
     await createImportAdmin(`${id}-admin`);
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unchanged-hash", status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: true, twoFactorSecret: "old-seed" } });

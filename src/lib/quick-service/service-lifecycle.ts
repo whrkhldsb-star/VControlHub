@@ -8,15 +8,8 @@ import { ownedContainer } from "./container-ownership";
 import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import {
-	dockerErrorMessage,
-	dockerExec,
-	getContainerHealthFor,
-	getContainerLogTailFor,
-	isDockerNoSuchContainerError,
-	assertContainerStarted,
-	HUB_HOST_INSTANCE_KEY,
-} from "./docker-cli";
+import { dockerErrorMessage, dockerExec, getContainerHealthFor, getContainerLogTailFor, isDockerNoSuchContainerError, assertContainerStarted } from "./docker-cli";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
 	assertServiceNotBusy,
 	captureQuickServiceSnapshot,

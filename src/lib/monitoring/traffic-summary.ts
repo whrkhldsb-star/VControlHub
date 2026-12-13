@@ -4,16 +4,8 @@ import { prisma } from "@/lib/db";
 import { createSingleFlight } from "@/lib/concurrency/single-flight";
 import { isGlobalTeamManager, serverTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import {
-  calculateTrafficRate,
-  formatBytes,
-  formatBytesPerSecond,
-  persistTrafficSample,
-  selectPrimaryInterface,
-  type NetworkDeviceStats,
-  type PersistTrafficSampleInput,
-  type TrafficCounterSample,
-} from "./traffic";
+import { calculateTrafficRate, persistTrafficSample, selectPrimaryInterface, type NetworkDeviceStats, type PersistTrafficSampleInput, type TrafficCounterSample } from "./traffic";
+import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { readLocalNetworkDeviceStats } from "./local-network";
 import { sampleRemoteServersTraffic, trafficEndpointKey } from "./remote-traffic";
 import { SSH_CONNECTION_SERVER_SELECT, SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";

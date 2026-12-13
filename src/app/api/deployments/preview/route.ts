@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -6,6 +5,7 @@ import { previewDeploymentSubmission } from "@/lib/deployment/service";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       const preview = await previewDeploymentSubmission(body, session);
       // The rendered command is the template's text with the caller's values: shown to those who may read commands.
       const canReadCommand = sessionHasPermission(session, "command:read");
-      return NextResponse.json({ preview: canReadCommand ? preview : { ...preview, renderedCommand: "" } });
+      return jsonResponse({ preview: canReadCommand ? preview : { ...preview, renderedCommand: "" } });
     },
   );
 }

@@ -57,19 +57,23 @@ vi.mock("@/lib/upload/service", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/upload/service")>();
 	return {
 		...actual,
-		initMediaUploadSession: mocks.initMediaUploadSession,
 		appendMediaUploadChunk: mocks.appendMediaUploadChunk,
 		assembleMediaUploadChunks: mocks.assembleMediaUploadChunks,
-		completeMediaUploadSession: mocks.completeMediaUploadSession,
-		cleanupMediaUploadTempDir: vi.fn(async () => undefined),
-		cancelMediaUploadSession: mocks.cancelMediaUploadSession,
 		getMediaUploadSession: mocks.getMediaUploadSession,
 	};
 });
-
-vi.mock("@/lib/audit/service", () => ({
-	auditUserAction: mocks.auditUserAction,
+vi.mock("@/lib/storage/upload-session", async (importOriginal) => ({
+	...await importOriginal<typeof import("@/lib/storage/upload-session")>(),
+	initMediaUploadSession: mocks.initMediaUploadSession,
+	completeMediaUploadSession: mocks.completeMediaUploadSession,
+	cancelMediaUploadSession: mocks.cancelMediaUploadSession,
 }));
+vi.mock("@/lib/storage/upload-chunks", async (importOriginal) => ({
+	...await importOriginal<typeof import("@/lib/storage/upload-chunks")>(),
+	cleanupMediaUploadTempDir: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
 vi.mock("@/lib/db", () => {
@@ -378,7 +382,7 @@ describe("PUT /api/images/upload/[id]/chunk", () => {
 	});
 
 	it("maps service error session_not_found to 400", async () => {
-		const { MediaUploadError } = await import("@/lib/upload/service");
+		const { MediaUploadError } = await import("@/lib/storage/upload-types");
 		mocks.appendMediaUploadChunk.mockRejectedValueOnce(
 			new MediaUploadError("session_not_found", "上传会话不存在"),
 		);
@@ -593,7 +597,7 @@ describe("POST /api/images/upload/[id]/complete", () => {
 		expect(mocks.indexLinkedStorageImage).not.toHaveBeenCalled();
 	});
 	it("returns 400 when assembly reports missing chunks", async () => {
-		const { MediaUploadError } = await import("@/lib/upload/service");
+		const { MediaUploadError } = await import("@/lib/storage/upload-types");
 		mocks.assembleMediaUploadChunks.mockRejectedValueOnce(
 			new MediaUploadError("chunks_incomplete", "缺失 2 个 chunk: 0, 1"),
 		);
@@ -745,7 +749,7 @@ describe("DELETE /api/images/upload/[id]", () => {
 	});
 
 	it("returns 404 when the session is not owned by the caller", async () => {
-		const { MediaUploadError } = await import("@/lib/upload/service");
+		const { MediaUploadError } = await import("@/lib/storage/upload-types");
 		mocks.cancelMediaUploadSession.mockRejectedValueOnce(
 			new MediaUploadError("session_not_found", "上传会话不存在或不属于当前用户"),
 		);

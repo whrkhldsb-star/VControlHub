@@ -5,13 +5,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createTwoFactorRecoveryCodes } from "../two-factor-recovery";
 import { verifyTwoFactorChallenge } from "../two-factor-challenge";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable TOTP consumption", () => {
   const id = `totp-fix-${randomUUID()}`;
   const secret = generateSecret();
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("Disposable database required");
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: "not-a-login-hash", status: "ACTIVE", twoFactorEnabled: true, twoFactorSecret: secret } });
   });
   afterAll(async () => { await prisma.user.deleteMany({ where: { id } }); await prisma.$disconnect(); });

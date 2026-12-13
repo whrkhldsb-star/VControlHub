@@ -8,7 +8,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *  - import:   validate + register as COMPLETED BackupRecord (no auto-restore)
  *  - list:     list packages under BACKUP_DIR/migration-packages
  */
-import { NextResponse } from "next/server";
 
 import {
   exportMigrationPackage,
@@ -16,10 +15,11 @@ import {
   listMigrationPackages,
   validateMigrationPackage,
 } from "@/lib/backup/migration-package";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { backupMigrationBodySchema } from "@/lib/backup/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function POST(request: Request) {
   return withApiRoute(
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       if (body.action === "list") {
         const packages = await listMigrationPackages(undefined, session);
-        return NextResponse.json({ packages });
+        return jsonResponse({ packages });
       }
 
       if (body.action === "export") {
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
           packageId: result.packageId,
           type: result.manifest.backup.type,
         }, undefined, null);
-        return NextResponse.json({
+        return jsonResponse({
           success: true,
           packageId: result.packageId,
           packageRelativeDir: result.packageRelativeDir,
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
       if (body.action === "validate") {
         const result = await validateMigrationPackage(body.packageRef, undefined, session);
         if (result.cleanup) await result.cleanup();
-        return NextResponse.json({
+        return jsonResponse({
           success: result.ok,
           ok: result.ok,
           packageId: result.manifest.packageId,
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
         type: imported.type,
         fileSize: imported.fileSize,
       }, undefined, null);
-      return NextResponse.json({
+      return jsonResponse({
         success: true,
         backupId: imported.backupId,
         filePath: imported.filePath,
@@ -111,7 +111,7 @@ export async function GET(request: Request) {
     },
     async ({ session }) => {
       const packages = await listMigrationPackages(undefined, session);
-      return NextResponse.json({ packages });
+      return jsonResponse({ packages });
     },
   );
 }

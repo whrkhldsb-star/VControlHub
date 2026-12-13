@@ -8,7 +8,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { executeCommandWithAgent } from "@/lib/server/agent-service";
+import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 
 export type HostedTransportServer = Prisma.ServerGetPayload<{ include: { sshKey: true } }>;

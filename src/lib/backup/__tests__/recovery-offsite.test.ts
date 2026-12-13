@@ -5,7 +5,8 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ config: vi.fn(), putFile: vi.fn(), head: vi.fn(), get: vi.fn() }));
-vi.mock("@/lib/storage/offsite/schema", () => ({ loadOffsiteConfig: mocks.config, validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: mocks.config }));
 vi.mock("@/lib/storage/offsite/s3-client", () => ({ S3Client: class { putFile = mocks.putFile; headObject = mocks.head; getObject = mocks.get; } }));
 import { uploadRecoveryBackup } from "../recovery-offsite";
 

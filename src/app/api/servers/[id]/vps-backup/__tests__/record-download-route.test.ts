@@ -30,7 +30,8 @@ const mocks = vi.hoisted(() => ({ assertServerTeamAccess: vi.fn(), recordFindFir
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.assertServerTeamAccess }));
 vi.mock("@/lib/db", () => ({ prisma: { vpsBackupRecord: { findFirst: mocks.recordFindFirst } } }));
 vi.mock("@/lib/backup/vps-backup-service", () => ({ resolveVpsBackupFilePath: mocks.resolveVpsBackupFilePath }));
-vi.mock("@/lib/storage/offsite/schema", () => ({ loadOffsiteConfig: vi.fn(async () => ({ enabled: false })), validateOffsiteConfigForUse: vi.fn(() => []) }));
+vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: vi.fn(() => []) }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: vi.fn(async () => ({ enabled: false })) }));
 
 const route = await import("../records/[recordId]/download/route");
 const get = () => route.GET(new Request("http://local/x"), { params: Promise.resolve({ id: "srv_1", recordId: "rec_1" }) });

@@ -17,7 +17,7 @@ import {
 import type { PlaybookStep } from "@/lib/playbook/types";
 import { assertHostedActionModeInTransaction, claimPendingHostedAction } from "./hosted-action-mode";
 import { persistHostedArtifact, playbookArtifact, recordArtifactCreationError } from "./hosted-artifacts";
-import { HOSTED_ENDPOINT_SELECT } from "./hosted-endpoint";
+import { HOSTED_ENDPOINT_SELECT } from "@/lib/command";
 import {
   HostedNonDisclosingError,
   markNonDisclosingError,
@@ -143,7 +143,7 @@ type ReviewedPlaybookCard = {
  */
 async function queueReviewedPlaybook(card: ReviewedPlaybookCard, actor: HostedActionSession) {
   const { queuePlaybookRunWithClient } = await import("@/lib/playbook/run-queue");
-  const { auditUserAction } = await import("@/lib/audit/service");
+  const { auditUserAction } = await import("@/lib/auth/audit-log");
   const session = { ...actor, currentTeamId: actor.currentTeamId ?? null };
   const { playbookId, actionId } = card;
   const { run, teamId, stepCount } = await prisma.$transaction(async (tx) => {

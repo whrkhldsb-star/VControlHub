@@ -41,7 +41,7 @@ const playbookServiceMock = vi.hoisted(() => ({
 	runPlaybook: vi.fn(),
 }));
 
-const agentServiceMock = vi.hoisted(() => ({
+const agentDispatchMock = vi.hoisted(() => ({
 	executeCommandWithAgent: vi.fn(),
 }));
 
@@ -54,7 +54,7 @@ vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/command/service", async () => ({ ...commandServiceMock, ...await import("@/lib/command/reviewed-content") }));
 vi.mock("@/lib/scheduled-task/service", () => scheduledTaskServiceMock);
 vi.mock("@/lib/playbook/service", () => playbookServiceMock);
-vi.mock("@/lib/server/agent-service", () => agentServiceMock);
+vi.mock("@/lib/command/agent-dispatch", () => agentDispatchMock);
 vi.mock("@/lib/ssh/client", () => sshClientMock);
 vi.mock("ssh2", () => ({ Client: vi.fn() }));
 
@@ -299,7 +299,7 @@ describe("AI hosted action approvals", () => {
 			}, { session: { userId: "operator", roles: ["operator"], currentTeamId: "team_a" } });
 			expect(result).toMatchObject({ success: false, error: expect.stringContaining("Windows") });
 		}
-		expect(agentServiceMock.executeCommandWithAgent).not.toHaveBeenCalled();
+		expect(agentDispatchMock.executeCommandWithAgent).not.toHaveBeenCalled();
 		expect(sshClientMock.execRemoteCommand).not.toHaveBeenCalled();
 	});
 
@@ -367,7 +367,7 @@ describe("AI hosted action approvals", () => {
 			hostKeySha256: "SHA256:test",
 			osDialect: null,
 		});
-		agentServiceMock.executeCommandWithAgent.mockResolvedValue({
+		agentDispatchMock.executeCommandWithAgent.mockResolvedValue({
 			stdout: "agent status output",
 			stderr: "",
 			exitCode: 0,
@@ -382,7 +382,7 @@ describe("AI hosted action approvals", () => {
 			success: true,
 			data: { stdout: "agent status output", exitCode: 0, transport: "agent" },
 		});
-		expect(agentServiceMock.executeCommandWithAgent).toHaveBeenCalledWith(expect.objectContaining({
+		expect(agentDispatchMock.executeCommandWithAgent).toHaveBeenCalledWith(expect.objectContaining({
 			serverId: "srv_agent", expectedIdentity: {
 				tokenHash: "agent-identity", teamId: "team_a",
 				endpoint: expect.objectContaining({ host: "203.0.113.10", port: 22, username: "root", hostKeySha256: "SHA256:test" }),
@@ -398,7 +398,7 @@ describe("AI hosted action approvals", () => {
 			id: "srv", operatingSystem: "LINUX", managementMode: "AGENT", connectionType: "PASSWORD",
 			password: "fixture", hostKeySha256: "SHA256:test", agentTokenHash: "fixture", teamId: "team_a",
 		});
-		agentServiceMock.executeCommandWithAgent.mockResolvedValueOnce(null);
+		agentDispatchMock.executeCommandWithAgent.mockResolvedValueOnce(null);
 		const revalidate = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new ForbiddenError());
 		await expect(executeSafeAction(
 			{ actionType: "get_status", serverId: "srv", teamId: "team_a", params: {} },
@@ -428,7 +428,7 @@ describe("AI hosted action approvals", () => {
 			agentTokenHash: "test-identity", connectionType: "SSH_KEY", password: null,
 			sshKeyId: "key-1", sshKey: { privateKey: "fixture", updatedAt: new Date() },
 		};
-		agentServiceMock.executeCommandWithAgent.mockResolvedValue(null);
+		agentDispatchMock.executeCommandWithAgent.mockResolvedValue(null);
 		const signal = new AbortController().signal;
 		const query = () => executeSafeAction({ actionType: "get_status", teamId: "team_a", serverId: server.id, params: {} }, {
 			signal,
@@ -1023,7 +1023,8 @@ describe("AI hosted action approvals", () => {
 
 	it("leaves a committed schedule recoverable when saving its tool reply fails", async () => {
 		const { confirmHostedAction } = await import("../hosted-service");
-		const { hostedEndpointFingerprint, TARGET_ENDPOINTS_PARAM } = await import("../hosted-endpoint");
+		const { TARGET_ENDPOINTS_PARAM } = await import("../hosted-endpoint");
+		const { hostedEndpointFingerprint } = await import("@/lib/command");
 		const actor = { userId: "u1", roles: ["admin"] as RoleKey[], currentTeamId: "team_a" };
 		const serverRow = { id: "srv", name: "One", host: "localhost", teamId: "team_a" };
 		const params = {

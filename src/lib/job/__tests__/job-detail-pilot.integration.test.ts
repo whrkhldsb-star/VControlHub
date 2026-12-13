@@ -25,6 +25,7 @@ import { execRemoteCommand } from "@/lib/ssh/client";
 import { adoptOrVerifyDetailExecutor } from "../detail-query";
 import { requireJobForEvents } from "../event-access";
 import { cancelJobInTx, enqueueJob } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/aria2/service", async original => ({
   ...await original<typeof import("@/lib/aria2/service")>(),
@@ -46,10 +47,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
   let connected = false;
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-      throw new Error("Job detail tests require an isolated loopback test database");
-    }
+    const url = assertDisposableTestDatabase();
     await sql.connect();
     connected = true;
     await sql.query("SELECT set_config('search_path', format('pg_catalog, %I, pg_temp', $1::text), false)", [parseDatabaseSchema(url.href)]);
@@ -173,12 +171,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     const old = await enqueueDownloadExecutionJob({ taskId: task.id, mode: "aria2_relay", userId: id, teamId: id });
     await prisma.job.update({ where: { id: old.id }, data: { status: "COMPLETED" } });
     const resume = () => controlDownloadTask(session, { action: "resume", taskId: task.id }, "en");
-    expect(await resume()).toMatchObject({ ok: true });
+    expect(await resume()).toEqual({ success: true });
     const resumed = await prisma.downloadTask.findUniqueOrThrow({ where: { id: task.id } });
     expect(resumed.status).toBe("RUNNING");
     expect(resumed.jobId).toBeTruthy();
     expect(resumed.jobId).not.toBe(old.id);
-    expect(await resume()).toMatchObject({ ok: true });
+    expect(await resume()).toEqual({ success: true });
     expect(await prisma.job.count({ where: { ...owner, targetServerId: id } })).toBe(2);
     expect(await prisma.jobEvent.count({ where: { jobId: old.id } })).toBe(1);
     expect(await findRunnableDownloadJob(prisma, resumed)).toEqual({ id: resumed.jobId });
@@ -243,7 +241,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
       await sql.query('UPDATE download_tasks SET "jobId" = $1 WHERE id = $2', [job.id, task.id]);
       return gid;
     });
-    expect(await controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).toMatchObject({ ok: true });
+    expect(await controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).toEqual({ success: true });
     const resumed = await prisma.downloadTask.findUniqueOrThrow({ where: { id: task.id } });
     expect(resumed.status).toBe("RUNNING");
     expect(await findRunnableDownloadJob(prisma, resumed)).toEqual({ id: resumed.jobId });
@@ -261,7 +259,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
         ...(change === "receipt" && { transferManifest: { pausedUntil: Date.now() + 120_000 } }) } });
       return gid;
     });
-    expect(await controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).toMatchObject({ ok: false, code: "CONFLICT" });
+    await expect(controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
     expect(await prisma.downloadTask.findUnique({ where: { id: task.id } })).toMatchObject({ status: "PENDING" });
   });
 
@@ -275,7 +273,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
       return { stdout: "STOPPED", stderr: "", exitCode: 0 };
     });
     const replaced = scenario === "replacement";
-    expect(await cancelDownloadTask(session, task.id, false, "en")).toMatchObject({ ok: !replaced });
+    const cancel = cancelDownloadTask(session, task.id, false, "en");
+    if (replaced) await expect(cancel).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
+    else expect(await cancel).toEqual({ success: true });
     const row = await prisma.downloadTask.findUniqueOrThrow({ where: { id: task.id } });
     expect(row.status).toBe(replaced ? "RUNNING" : "CANCELLED");
     const linked = await prisma.job.findUniqueOrThrow({ where: { id: row.jobId! } });
@@ -292,7 +292,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(await findRunnableDownloadJob(prisma, task)).toEqual({ id: job.id });
     expect(await cancelDownloadAttempt(task, session, "lost", { status: "RUNNING" })).toBeNull();
     expect(await prisma.jobEvent.count({ where: { jobId: job.id } })).toBe(0);
-    expect(await cancelDownloadTask(session, task.id, false, "en")).toMatchObject({ ok: true });
+    expect(await cancelDownloadTask(session, task.id, false, "en")).toEqual({ success: true });
     const cancelled = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
     expect(cancelled).toMatchObject({ status: "CANCELLED", completedAt: expect.any(Date), cancelledAt: cancelled.completedAt,
       workerId: null, leaseExpiresAt: null, workerHeartbeatAt: null });

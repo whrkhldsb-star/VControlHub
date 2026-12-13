@@ -45,7 +45,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ prisma: h.db, isUniqueViolation: () => false }));
-vi.mock("@/lib/ws/notification-bus", () => ({ getNotificationBus: () => ({ publish: h.publish }) }));
+vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ publish: h.publish }) }));
 vi.mock("@/lib/command/service", () => ({
 	createCommandRequest: h.createCommandRequest,
 	cancelCommandRequest: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock("@/lib/command/visibility", async (original) => ({
 }));
 import { createSessionToken, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { importTeamMembers } from "@/lib/system/import-executors-tenancy";
-import { applyCustomerMembership } from "@/lib/team/service";
+import { applyCustomerMembership } from "@/lib/user";
 import { setAccountType } from "@/lib/user/account-type";
 type UserRow = {
 	id: string; username: string; status: string; mustChangePassword: boolean; passwordHash: string; sessionEpoch: number;

@@ -6,6 +6,7 @@ import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { createApiToken, listApiTokenPage, revokeApiToken } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("API token issuance during revocation (PostgreSQL)", () => {
   const id = `token-race-${randomUUID()}`;
@@ -19,10 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("API token i
   const grants = ["api-token:manage", "storage:read"];
   let ready = false;
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Token integration requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.$transaction(async tx => {
       const role = await tx.role.upsert({
         where: { key: "admin" }, update: {}, create: { id: fixtureRoleId, key: "admin", name: "Administrator" },

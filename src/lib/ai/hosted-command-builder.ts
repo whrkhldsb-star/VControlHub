@@ -24,7 +24,6 @@ export {
 } from "./hosted-command/config-commands";
 export { CONFIG_RESULT_MARKER } from "./hosted-command/config-programs";
 export {
-  isSensitiveRemotePath,
   normalizeReadFileRange,
   parseReadFileOutput,
   READ_FILE_BYTE_BUDGET,

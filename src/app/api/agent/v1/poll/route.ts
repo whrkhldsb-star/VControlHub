@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { AGENT_POLL_LIMIT, withRateLimit } from "@/lib/http/rate-limit-presets";
@@ -11,6 +10,7 @@ import {
   heartbeatServerAgentJob,
   updateServerAgentHeartbeat,
 } from "@/lib/server/agent-service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,7 @@ const bodySchema = z.object({
 const MAX_AGENT_POLL_BODY_BYTES = 10 * 1_048_576;
 
 function unauthorizedAgent() {
-  return NextResponse.json({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
+  return jsonResponse({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
 }
 
 // guardMode: bearer
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
   // agent's cadence — see AGENT_POLL_LIMIT.
   const rateLimit = await withRateLimit(request, AGENT_POLL_LIMIT);
   if (!rateLimit.allowed) {
-    return NextResponse.json(
+    return jsonResponse(
       { error: "Rate limit exceeded" }, // api-copy-audit: allow -- stable machine protocol
       {
         status: 429,
@@ -73,11 +73,11 @@ export async function POST(request: Request) {
     rawPayload = null;
   }
   const parsed = bodySchema.safeParse(rawPayload);
-  if (!parsed.success) return NextResponse.json({ error: "Invalid agent payload" }, { status: 400 }); // api-copy-audit: allow -- stable machine protocol
+  if (!parsed.success) return jsonResponse({ error: "Invalid agent payload" }, { status: 400 }); // api-copy-audit: allow -- stable machine protocol
   const identity = { serverId: agent.id, agentTokenHash: agent.agentTokenHash };
   const current = await updateServerAgentHeartbeat({ ...parsed.data, ...identity });
   if (!current) return unauthorizedAgent();
-  if (current === "draining") return NextResponse.json({ pollAfterMs: 5_000, job: null });
+  if (current === "draining") return jsonResponse({ pollAfterMs: 5_000, job: null });
   if (parsed.data.result) {
     const accepted = await completeServerAgentJob({ ...parsed.data.result, ...identity });
     if (!accepted) return unauthorizedAgent();
@@ -85,22 +85,22 @@ export async function POST(request: Request) {
   if (parsed.data.heartbeatJobId) {
     const heartbeat = await heartbeatServerAgentJob({ ...identity, jobId: parsed.data.heartbeatJobId });
     if (!heartbeat.ok) return unauthorizedAgent();
-    return NextResponse.json({ pollAfterMs: 5_000, cancelled: heartbeat.cancelled, job: null });
+    return jsonResponse({ pollAfterMs: 5_000, cancelled: heartbeat.cancelled, job: null });
   }
   // A job claimed now would never run: its Agent is about to exit.
-  if (parsed.data.stopping) return NextResponse.json({ pollAfterMs: 5_000, job: null });
+  if (parsed.data.stopping) return jsonResponse({ pollAfterMs: 5_000, job: null });
   const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash, { includeStatus: true });
   if (claim.status === "invalid_credential") return unauthorizedAgent();
-  if (claim.status === "draining") return NextResponse.json({ pollAfterMs: 5_000, job: null });
-  if (claim.status === "suspended") return NextResponse.json({ pollAfterMs: 30_000, job: null });
+  if (claim.status === "draining") return jsonResponse({ pollAfterMs: 5_000, job: null });
+  if (claim.status === "suspended") return jsonResponse({ pollAfterMs: 30_000, job: null });
   if (claim.status === "claimed") {
     const { job } = claim;
-    return NextResponse.json({ pollAfterMs: 0, job: { id: job.id, command: job.command, timeoutMs: job.timeoutMs } });
+    return jsonResponse({ pollAfterMs: 0, job: { id: job.id, command: job.command, timeoutMs: job.timeoutMs } });
   }
   // Only an idle poll carries an update, so queued work is never held up by it.
   const update = agentSelfUpdateFor({
     ...parsed.data,
     requestHost: request.headers.get("x-forwarded-host") ?? request.headers.get("host"),
   });
-  return NextResponse.json({ pollAfterMs: update ? 0 : 5_000, job: null, ...(update ? { update } : {}) });
+  return jsonResponse({ pollAfterMs: update ? 0 : 5_000, job: null, ...(update ? { update } : {}) });
 }

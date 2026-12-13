@@ -6,17 +6,17 @@
  * Returns: { preview: ImportPreview } (dryRun) | { result: ImportResult }
  */
 
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { assertImportOverrideAccess } from "@/lib/system/import-actor";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { CONFIG_IMPORT_MAX_BODY_BYTES, exportFileSchema, importOptionsSchema } from "@/lib/system/config-schema";
 import { previewImport, executeImport } from "@/lib/system/import-service";
 import { safeImportFailureReason } from "@/lib/system/import-failure";
 import { assertPlatformAdminForConfigImport } from "@/lib/system/platform-admin";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +33,7 @@ const failureCodes = new Set([...failureStages].map((stage) => "IMPORT_FAILED." 
  */
 function importFailureResponse(code: "IMPORT_PREVIEW_FAILED" | "IMPORT_FAILED", stage: string, error: unknown) {
   const reason = safeImportFailureReason(error);
-  return NextResponse.json({ error: code, failure: { stage, ...(reason ? { reason } : {}) } }, { status: 400 });
+  return jsonResponse({ error: code, failure: { stage, ...(reason ? { reason } : {}) } }, { status: 400 });
 }
 
 export async function POST(request: Request) {
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
           totalRecords: preview.totalRecords,
           schemaVersion: file.schemaVersion,
         }, undefined, null);
-        return NextResponse.json({ preview });
+        return jsonResponse({ preview });
       }
 
       await assertImportOverrideAccess(session, file, options);
@@ -99,19 +99,19 @@ export async function POST(request: Request) {
       }, result.rolledBack || result.errors.length > 0 ? "WARNING" : undefined, null);
 
       if (result.rolledBack) {
-        return NextResponse.json(
+        return jsonResponse(
           { result, error: "IMPORT_ROLLED_BACK", ...(failure ? { failure } : {}) },
           { status: 400 },
         );
       }
       if (result.errors.length > 0) {
-        return NextResponse.json(
+        return jsonResponse(
           { result, error: "IMPORT_PARTIAL_FAILURE" },
           { status: 207 },
         );
       }
 
-      return NextResponse.json({ result });
+      return jsonResponse({ result });
     },
   );
 }

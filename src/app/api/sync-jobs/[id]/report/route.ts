@@ -3,13 +3,13 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 /**
  * GET /api/sync-jobs/[id]/report — last result + logs + conflict hints
  */
-import { NextResponse } from "next/server";
 
 import { NotFoundError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { buildSyncReportView } from "@/lib/sync/report";
 import { getSyncJob } from "@/lib/sync/service-crud";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ export async function GET(
         lastSyncResult: job.lastSyncResult,
         logs,
       });
-      return NextResponse.json({
+      return jsonResponse({
         job: {
           id: job.id,
           name: job.name,

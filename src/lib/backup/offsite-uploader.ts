@@ -27,11 +27,13 @@ import { getSetting } from "@/lib/settings/service";
 import { sendEmail } from "@/lib/notification/email";
 
 import { S3Client, S3Error, type S3ClientConfig } from "@/lib/storage/offsite/s3-client";
-import { loadOffsiteConfig, validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
+import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
+import { loadOffsiteConfig } from "@/lib/settings/offsite";
 
 import { compressBuffer, compressFileToGz } from "./compress";
 import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
-import { resolveBackupPath, PLATFORM_RECEIPT_PREFIX, platformOffsiteDestination } from "./service-types";
+import { resolveBackupPath, platformOffsiteDestination } from "./service-types";
+import { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
 
 const logger = createLogger("backup-offsite-uploader");
 

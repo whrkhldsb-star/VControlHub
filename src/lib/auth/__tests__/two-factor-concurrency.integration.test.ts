@@ -13,6 +13,7 @@ import { POST as enable } from "@/app/api/auth/2fa/enable/route";
 import { POST as disable } from "@/app/api/auth/2fa/disable/route";
 import { POST as regenerate } from "@/app/api/auth/2fa/recovery-codes/route";
 import { POST as verifyLogin } from "@/app/api/auth/2fa/verify-login/route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const state = vi.hoisted(() => ({ session: null as SessionPayload | null, refuseTokenWriteFor: "", pending: "" }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === getPending2faCookieName() && state.pending ? { value: state.pending } : undefined }) }));
@@ -30,7 +31,6 @@ vi.mock("@/lib/db", async (original) => {
 // Exercise the actual route mutations, cookie minting and PostgreSQL locks here.
 vi.mock("otplib", () => ({ verify: async () => ({ valid: true, timeStep: 12345678 }) }));
 vi.mock("@/lib/auth/api-guard", () => ({
-  requestLocale: async () => "en",
   withApiRoute: async (
     request: Request,
     _options: unknown,
@@ -46,6 +46,7 @@ vi.mock("@/lib/auth/api-guard", () => ({
     }
   },
 }));
+vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: async () => "en" }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor credential mutations under PostgreSQL concurrency", () => {
   const id = `two-factor-audit-${randomUUID()}`;
@@ -57,10 +58,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
   });
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Two-factor integration requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: originalHash, sessionEpoch: 4, status: "ACTIVE", mustChangePassword: false } });
     ready = true;
   });

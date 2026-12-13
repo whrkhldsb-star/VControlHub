@@ -27,9 +27,55 @@ export const PROTECT_WINDOWS_AGENT_PATH = `function Protect-AgentPath($Path, [bo
 type AgentProgram = "vch-files" | "vch-agent";
 const configName = { "vch-files": "file-agent.json", "vch-agent": "agent.json" } as const;
 
-export function buildLinuxAgentUnit(program: AgentProgram, allowInsecureHttp = false) {
+/**
+ * The independent copy of vch-agent that the update and recovery units run. The Agent publishes it (by rename)
+ * before it starts each update, and swapping the service executable never touches it, so an interrupted swap is
+ * undone by the build that was healthy before the swap began.
+ */
+const LINUX_RECOVERY_COPY = "/usr/local/bin/vch-agent-recovery";
+const LINUX_HANDOVER_ARGS = "-config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent";
+
+/** Run in a separate unit so stopping the main service cannot kill the updater. */
+export function buildLinuxAgentUpdateUnit() {
+  return [
+    "[Unit]",
+    "Description=Apply verified VControlHub Agent update",
+    // A killed, timed-out or failed update leaves the handover journal for the recovery unit.
+    "OnFailure=vch-agent-recover.service",
+    "",
+    "[Service]",
+    "Type=oneshot",
+    "TimeoutStartSec=10min",
+    "UMask=0077",
+    "NoNewPrivileges=true",
+    `ExecStart=${LINUX_RECOVERY_COPY} ${LINUX_HANDOVER_ARGS} -apply-update /usr/local/bin/vch-agent`,
+    "",
+  ].join("\n");
+}
+
+/** Restores the verified previous executable after an interrupted handover: at boot and after a failed update unit. */
+export function buildLinuxAgentRecoveryUnit() {
+  return [
+    "[Unit]",
+    "Description=Recover an interrupted VControlHub Agent update",
+    // Until the first update publishes the recovery copy there is no handover to recover; skip instead of failing.
+    `ConditionPathExists=${LINUX_RECOVERY_COPY}`,
+    "",
+    "[Service]",
+    "Type=oneshot",
+    "TimeoutStartSec=10min",
+    "UMask=0077",
+    "NoNewPrivileges=true",
+    `ExecStart=${LINUX_RECOVERY_COPY} ${LINUX_HANDOVER_ARGS} -recover-update /usr/local/bin/vch-agent`,
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    "",
+  ].join("\n");
+}
+
+export function buildLinuxAgentUnit(program: AgentProgram, allowInsecureHttp = false, config = "/etc/vcontrolhub/" + configName[program]) {
   const unified = program === "vch-agent";
-  const config = "/etc/vcontrolhub/" + configName[program];
   const options = unified ? " -state-dir /var/lib/vch-agent" : allowInsecureHttp ? " -allow-insecure-http" : "";
   return [
     "[Unit]",
@@ -55,16 +101,24 @@ export function buildLinuxAgentUnit(program: AgentProgram, allowInsecureHttp = f
   ].join("\n");
 }
 
-/** The unified installer provisions its own files. Pairing supplies a fresh files-only config. */
-export function buildWindowsAgentTask(program: AgentProgram, updates = false, fileSetup?: { json: string; allowInsecureHttp: boolean }) {
+/**
+ * The unified installer provisions its own files. Pairing supplies a fresh files-only config; its `suffix` names
+ * one share, whose task, program copy and config are its own so a second share never touches the first.
+ */
+export function buildWindowsAgentTask(program: AgentProgram, updates = false, fileSetup?: { json: string; allowInsecureHttp: boolean; suffix?: string }) {
   const setup = program === "vch-files" ? fileSetup : undefined;
+  const suffix = setup?.suffix && /^-[a-f0-9]{8}$/.test(setup.suffix) ? setup.suffix : "";
   return [
     "$ErrorActionPreference = 'Stop'",
     PROTECT_WINDOWS_AGENT_PATH,
-    `$taskName = '${program}'`,
+    `$taskName = '${program}${suffix}'`,
     "$dir = Join-Path $env:ProgramFiles 'VControlHub'",
-    `$binary = Join-Path $dir '${program}.exe'`,
-    `$config = Join-Path $dir '${configName[program]}'`,
+    `$binary = Join-Path $dir '${program}${suffix}.exe'`,
+    `$config = Join-Path $dir '${configName[program].replace(".json", suffix + ".json")}'`,
+    ...(setup ? [
+      "# The task runs as SYSTEM so it can open the shared directory whichever account owns it. vch-files serves",
+      "# only the configured root, and its program and configuration stay readable by SYSTEM and Administrators only.",
+    ] : []),
     ...(setup ? ["New-Item -ItemType Directory -Force -Path $dir | Out-Null"] : []),
     "Protect-AgentPath $dir $true",
     ...(setup ? [
@@ -88,6 +142,11 @@ export function buildWindowsAgentTask(program: AgentProgram, updates = false, fi
       "Protect-AgentPath $helper $false",
       `$apply = New-ScheduledTaskAction -Execute $helper -Argument ($arguments + ' -apply-update "' + $binary + '"')`,
       "Register-ScheduledTask -TaskName 'vch-agent-update' -Action $apply -User 'SYSTEM' -RunLevel Highest -Force | Out-Null",
+      // At boot and every 15 minutes the same copy restores an Agent left mid-handover; with no journal it exits at once.
+      `$recover = New-ScheduledTaskAction -Execute $helper -Argument ($arguments + ' -recover-update "' + $binary + '"')`,
+      "$recoverTriggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)))",
+      "$recoverSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries",
+      "Register-ScheduledTask -TaskName 'vch-agent-recover' -Action $recover -Trigger $recoverTriggers -Settings $recoverSettings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null",
     ] : []),
     "Start-ScheduledTask -TaskName $taskName",
   ].join("\n");

@@ -116,14 +116,8 @@ vi.mock("@/lib/storage/file-content", async () => {
     deleteStorageFileBuffer: mocks.deleteStorageFileBuffer,
   };
 });
-vi.mock("@/lib/upload/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/upload/limits")>()),
-  readStorageUploadMaxBytes: mocks.readStorageUploadMaxBytes,
-}));
-vi.mock("@/lib/upload/service", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/upload/service")>()),
-  assertUploadDiskReserve: mocks.assertUploadDiskReserve,
-}));
+vi.mock("@/lib/storage/upload-limits", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/storage/upload-limits")>(), readStorageUploadMaxBytes: mocks.readStorageUploadMaxBytes }));
+vi.mock("@/lib/storage/upload-chunks", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/storage/upload-chunks")>(), assertUploadDiskReserve: mocks.assertUploadDiskReserve }));
 vi.mock("@/lib/storage/fs-backend", () => ({
   createManagedFolder: mocks.createManagedFolder,
   deleteBackingObject: mocks.deleteBackingObject,
@@ -606,7 +600,7 @@ describe("webdav handlers", () => {
       expect(mocks.assertUploadDiskReserve).not.toHaveBeenCalled();
 
       // 3. Low disk reserve -> 507 Insufficient Storage
-      const { MediaUploadError } = await import("@/lib/upload/service");
+      const { MediaUploadError } = await import("@/lib/storage/upload-types");
       mocks.assertUploadDiskReserve.mockRejectedValueOnce(
         new MediaUploadError("insufficient_storage", "Not enough free disk space"),
       );

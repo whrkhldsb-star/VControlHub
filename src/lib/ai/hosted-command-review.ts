@@ -4,7 +4,8 @@ import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { isRecord } from "@/lib/type-guards";
-import { assertFrozenHostedEndpoints, hostedEndpointChangedError } from "./hosted-endpoint";
+import { assertFrozenHostedEndpoints } from "./hosted-endpoint";
+import { hostedEndpointChangedError } from "@/lib/command";
 import { buildAssistantCommandRequestPayload } from "./hosted-helpers";
 import { getToolByActionType } from "./hosted-tools";
 

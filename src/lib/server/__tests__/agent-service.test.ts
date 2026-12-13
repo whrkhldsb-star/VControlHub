@@ -23,6 +23,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: (fn: (tx: unknown) => unknown) => fn({
       $queryRaw: mocks.liveAgentRows,
       setting: { findUnique: async () => null },
+      agentInstallSlot: { findFirst: async () => null },
       commandTarget: { findFirst: mocks.findTarget },
       serverAgentJob: { create: mocks.agentJobCreate, ...mocks.txJob },
     }),
@@ -39,14 +40,8 @@ vi.mock("../monitor", () => ({ MONITOR_SCRIPT: "echo metrics" }));
 
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
-import {
-  authenticateServerAgent,
-  claimNextServerAgentJob,
-  completeServerAgentJob,
-  executeCommandWithAgent,
-  heartbeatServerAgentJob,
-  issueServerAgentToken,
-} from "../agent-service";
+import { authenticateServerAgent, claimNextServerAgentJob, completeServerAgentJob, heartbeatServerAgentJob, issueServerAgentToken } from "../agent-service";
+import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 
 describe("server Agent authentication and routing", () => {
   beforeEach(() => vi.resetAllMocks());
@@ -250,7 +245,8 @@ describe("server Agent authentication and routing", () => {
     expect(cleanup).toContain("vch-agent-update.service vch-agent.service vcontrolhub-agent.service");
     expect(cleanup).toContain("systemctl disable --now");
     expect(cleanup).toContain("rm -rf /opt/vcontrolhub-agent");
-    expect(cleanup).toContain("/etc/vcontrolhub/agent.json /usr/local/bin/vch-agent");
+    expect(cleanup).toContain("/etc/vcontrolhub/agent.json /usr/local/bin/vch-agent /usr/local/bin/vch-agent-recovery");
+    expect(cleanup).toContain("vch-agent-recover.service vch-agent-update.service");
     expect(cleanup.indexOf("systemctl daemon-reload")).toBeLessThan(cleanup.indexOf("VCH_AGENT_REMOVED"));
   });
 

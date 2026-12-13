@@ -6,7 +6,7 @@ import { serverT } from "@/lib/i18n/server-locale";
 import { executeDeleteFile } from "@/lib/files/delete-operation";
 import { executeMoveFile } from "@/lib/files/move-operation";
 import { moveFileWithPolicy } from "@/lib/files/move-with-policy";
-import { FileOperationUncertainError } from "@/lib/files/operation-schema";
+import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { renameFileEntry } from "@/lib/files/rename-operation";
 import { entryIdFrom, fileForm, fileResponse, type EntryContext } from "../entry-mutation";
 

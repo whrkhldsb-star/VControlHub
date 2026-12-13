@@ -18,9 +18,7 @@ const {
 	getStorageAccessCapabilitiesMock: vi.fn(),
 }));
 
-vi.mock("../notification-bus", () => ({
-	getNotificationBus: () => ({ start: startBus, stop: async () => {} }),
-}));
+vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ start: startBus, stop: async () => {} }) }));
 vi.mock("@/lib/auth/session", () => ({
 	getSessionCookieName: () => "test_session",
 	verifySessionToken: verifySessionTokenMock,
@@ -40,7 +38,7 @@ import {
 	deliverOperationTasksInvalidation,
 	setupWebSocketServer,
 } from "../notification-ws";
-import { INTERNAL_OPERATION_TASK_EVENT_TYPE } from "../operation-task-events";
+import { INTERNAL_OPERATION_TASK_EVENT_TYPE } from "@/lib/notification/operation-task-events";
 
 const servers: ReturnType<typeof createServer>[] = [];
 const sockets: WebSocket[] = [];

@@ -15,9 +15,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * returns decimal-as-string amounts (P-NEW-AK) so we never ship a
  * `number` over the wire for money.
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
@@ -28,6 +27,7 @@ import {
 	costQuerySchema,
 	createCostEntrySchema,
 } from "@/lib/cost/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ export async function GET(request: Request) {
 				limit: query.limit,
 				session,
 			});
-			return NextResponse.json(result);
+			return jsonResponse(result);
 		},
 	);
 }
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
 				amount: entry.amount,
 				currency: entry.currency,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ entry });
+			return jsonResponse({ entry });
 		},
 	);
 }

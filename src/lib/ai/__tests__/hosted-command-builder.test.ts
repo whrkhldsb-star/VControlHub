@@ -3,7 +3,8 @@ import { closeSync, mkdtempSync, mkdirSync, openSync, rmSync, symlinkSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildCommand, isSensitiveRemotePath, parseReadFileOutput } from "../hosted-command-builder";
+import { buildCommand, parseReadFileOutput } from "../hosted-command-builder";
+import { isSensitiveRemotePath } from "@/lib/command/sensitive-paths";
 
 describe("hosted AI command builder", () => {
 	it("writes a config file through the atomic writer with a server-generated change id", () => {

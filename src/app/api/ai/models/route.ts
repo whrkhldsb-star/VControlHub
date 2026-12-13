@@ -1,10 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { fetchModelsFromProvider } from "@/lib/ai/service";
 import { aiModelsQuerySchema } from "@/lib/ai/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 /**
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       const { providerId } = parseSearchParams(request, aiModelsQuerySchema);
 
       const models = await fetchModelsFromProvider(providerId, session.userId);
-      return NextResponse.json({ models });
+      return jsonResponse({ models });
     },
   );
 }

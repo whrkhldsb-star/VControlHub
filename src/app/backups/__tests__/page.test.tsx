@@ -11,9 +11,7 @@ const { loadOffsiteConfigMock, coverageMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/backup/coverage", () => ({ getLocalStorageBackupCoverage: coverageMock }));
 
-vi.mock("@/lib/storage/offsite/service", () => ({
-  loadOffsiteConfig: loadOffsiteConfigMock,
-}));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: loadOffsiteConfigMock }));
 
 vi.mock("@/lib/auth/require-session", () => ({
   requireSession: vi.fn().mockResolvedValue({

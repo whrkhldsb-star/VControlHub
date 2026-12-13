@@ -1,11 +1,12 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { getTrafficSummary } from "@/lib/monitoring/traffic-summary";
+import { jsonResponse } from "@/lib/http/json-response";
 
 /**
  * The route used to inline `req.nextUrl.searchParams.get(...)`
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     async ({ session }) => {
       const { iface, include } = parseSearchParams(req, trafficSummaryQuerySchema);
       const includeRemote = (include ?? "").split(",").some(token => token.trim() === "remote");
-      return NextResponse.json(await getTrafficSummary(session, iface ?? "", includeRemote));
+      return jsonResponse(await getTrafficSummary(session, iface ?? "", includeRemote));
     },
   );
 }

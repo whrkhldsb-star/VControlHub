@@ -8,14 +8,14 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *
  * The list is ordered most-recent-first. Limit is clamped to [1, 365].
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { listRecentSnapshots, syncServerMonthlyCosts } from "@/lib/cost/service";
 import { costCurrencySchema, costMonthSchema } from "@/lib/cost/schema";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { z } from "zod";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 				query.currency,
 				query.month,
 			);
-			return NextResponse.json({ snapshots });
+			return jsonResponse({ snapshots });
 		},
 	);
 }
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
 				undefined,
 				session.currentTeamId,
 			);
-			return NextResponse.json({ result });
+			return jsonResponse({ result });
 		},
 	);
 }

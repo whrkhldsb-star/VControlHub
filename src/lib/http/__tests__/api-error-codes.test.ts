@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	ApiErrorCodeValues,
-	categoryForCode,
-	isApiErrorCode,
-	toApiErrorCode,
-} from "@/lib/http/api-error-codes";
+import { categoryForCode, isApiErrorCode, toApiErrorCode } from "@/lib/http/api-error-codes";
+import { ApiErrorCodeValues } from "@/lib/errors/api-error-codes";
 
 describe("lib/http/api-error-codes", () => {
 	describe("union", () => {

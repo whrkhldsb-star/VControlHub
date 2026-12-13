@@ -3,7 +3,8 @@ import { lstat, readdir, realpath, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { Readable } from "node:stream";
 import { sha256File } from "@/lib/crypto/sha256-file";
-import { loadOffsiteConfig, validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
+import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
+import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { S3Client } from "@/lib/storage/offsite/s3-client";
 
 /** Full recovery archives contain keys. This independent opt-in stays off by default. */

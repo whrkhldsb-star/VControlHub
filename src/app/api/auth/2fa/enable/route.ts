@@ -8,13 +8,13 @@
  * choosing, and the TOTP check was self-referential: whoever supplied the seed
  * could compute a code that matched it.
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { enableTwoFactor } from "@/lib/auth/two-factor-registration";
 import { refreshedSessionResponse } from "@/lib/auth/refreshed-session-response";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const enableSchema = z.object({
   code: z.string().min(1),
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       const result = await enableTwoFactor(session, body, locale);
       if (!result) {
-        return NextResponse.json({ error: t("api.auth.twoFactor.alreadyEnabled", locale) }, { status: 400 });
+        return jsonResponse({ error: t("api.auth.twoFactor.alreadyEnabled", locale) }, { status: 400 });
       }
       const { credentialBinding, recoveryCodes, revokedApiTokens } = result;
       return refreshedSessionResponse(session, request, { success: true, recoveryCodes, revokedApiTokens }, credentialBinding);

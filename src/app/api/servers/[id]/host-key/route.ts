@@ -5,6 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import { reverifyServerHostKey } from "@/lib/server/host-key-reverify";
 import { profileFailure, refreshProfiles, serverIdFrom, type ServerContext } from "../../mutation";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function POST(request: Request, context: ServerContext) {
   return withApiRoute(request, {
@@ -21,10 +22,10 @@ export async function POST(request: Request, context: ServerContext) {
       const approved = body.confirmHostKey ? body.approvedHostKeySha256 || undefined : undefined;
       const result = await reverifyServerHostKey(serverId, session, approved);
       if (!result.changed) {
-        return Response.json({ success: tr("serversPage.hostKey.unchanged", { fingerprint: result.hostKeySha256 }) });
+        return jsonResponse({ success: tr("serversPage.hostKey.unchanged", { fingerprint: result.hostKeySha256 }) });
       }
       refreshProfiles();
-      return Response.json({ success: tr("serversPage.hostKey.retrusted", { count: result.storageNodesUpdated }) });
+      return jsonResponse({ success: tr("serversPage.hostKey.retrusted", { count: result.storageNodesUpdated }) });
     } catch (error) {
       return profileFailure(error, tr("serversPage.hostKey.failed"), true);
     }

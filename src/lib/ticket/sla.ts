@@ -9,17 +9,11 @@ import { createLogger } from "@/lib/logging";
 import { announceStoredNotifications, notificationContentData, STORED_NOTIFICATION_SELECT, type StoredNotification } from "@/lib/notification/service";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
 import { SLA_WARNING_MS, ticketQueryClauses } from "./query";
+import { isTerminalTicketStatus } from "./sla-policy";
 
 const logger = createLogger("ticket-sla");
 
 type TicketSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null };
-
-export const SLA_DURATIONS_MS: Record<string, number> = {
-  URGENT: 2 * 60 * 60 * 1000,
-  HIGH: 8 * 60 * 60 * 1000,
-  NORMAL: 24 * 60 * 60 * 1000,
-  LOW: 72 * 60 * 60 * 1000,
-};
 
 const ESCALATION_CHAIN: Record<string, string> = {
   LOW: "NORMAL",
@@ -28,46 +22,15 @@ const ESCALATION_CHAIN: Record<string, string> = {
   URGENT: "URGENT",
 };
 
-export function computeSlaDueAt(createdAt: Date, priority: string): Date {
-  const duration = SLA_DURATIONS_MS[priority] ?? SLA_DURATIONS_MS.NORMAL ?? 24 * 60 * 60 * 1000;
-  return new Date(createdAt.getTime() + duration);
-}
-
-function isTerminalStatus(status: string) {
-  return status === "CLOSED" || status === "RESOLVED";
-}
-
-/**
- * The SLA fields to rewrite when a ticket is reopened or given another priority.
- *
- * The new deadline runs from `now`, the moment of that decision. Counted from the ticket's creation, a
- * ticket reopened a week after it was closed, or raised to URGENT a day after it was filed, was past its
- * deadline the instant it was saved: the next SLA sweep escalated it another priority step and notified
- * every ticket manager about a breach nobody had been given time to prevent.
- */
-export function ticketSlaUpdate(
-  current: { status: string; priority: string },
-  change: { status?: string; priority?: string },
-  now: Date = new Date(),
-) {
-  if (isTerminalStatus(change.status ?? current.status)) return {};
-  if ((change.priority === undefined || change.priority === current.priority) && !isTerminalStatus(current.status)) return {};
-  return {
-    slaDueAt: computeSlaDueAt(now, change.priority ?? current.priority),
-    escalatedAt: null,
-    escalatedTo: null,
-  };
-}
-
 export function isSlaBreached(ticket: { slaDueAt: Date | null; status: string }, now = new Date()): boolean {
-  if (!ticket.slaDueAt || isTerminalStatus(ticket.status)) return false;
+  if (!ticket.slaDueAt || isTerminalTicketStatus(ticket.status)) return false;
   return ticket.slaDueAt.getTime() < now.getTime();
 }
 
 /** An active ticket is in "warning" for the last hour before its SLA is due. */
 
 export function getSlaStatus(ticket: { slaDueAt: Date | null; status: string }, now = new Date()): "ok" | "warning" | "breached" | "none" {
-  if (!ticket.slaDueAt || isTerminalStatus(ticket.status)) return "none";
+  if (!ticket.slaDueAt || isTerminalTicketStatus(ticket.status)) return "none";
   const remaining = ticket.slaDueAt.getTime() - now.getTime();
   if (remaining < 0) return "breached";
   if (remaining < SLA_WARNING_MS) return "warning";

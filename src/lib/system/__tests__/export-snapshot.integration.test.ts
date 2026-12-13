@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { buildExportFile } from "../export-service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 // Commit a writer on another connection just after the exporter receives its
 // first server page, before its cursor and later customer lookup are used.
@@ -22,8 +23,7 @@ vi.mock("@/lib/db", async (load) => {
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("consistent configuration snapshot", () => {
   const teamId = randomUUID();
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires an isolated test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: teamId, slug: teamId, name: "Before" } });
     await prisma.server.createMany({ data: Array.from({ length: 501 }, (_, index) => ({
       id: teamId + index, teamId, name: String(index).padStart(3, "0"), username: "test", host: "localhost",

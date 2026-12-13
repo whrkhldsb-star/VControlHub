@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { localTarForceLocalArgs, resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
@@ -23,10 +23,11 @@ import {
 } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { createFileEntry } from "@/lib/storage/service";
-import { assertNotRecycled, normalizeIndexedPath, recycledAround } from "@/lib/storage/archive-access";
+import { assertNotRecycled, recycledAround } from "@/lib/storage/archive-access";
+import { normalizeIndexedPath } from "@/lib/storage/indexed-path";
 import { localTarExclusion } from "@/lib/storage/archive-stream";
 import { expandStorageBasePath, resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
-import { UPLOAD_DISK_RESERVE_BYTES, freeBytesOn } from "@/lib/upload/limits";
+import { UPLOAD_DISK_RESERVE_BYTES, freeBytesOn } from "@/lib/storage/upload-limits";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { z } from "zod";
 import { storageResult } from "@/lib/storage/operation-result";

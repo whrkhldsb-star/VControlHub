@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { exportServers, exportTeams } from "../export-collectors";
 import { importTeams } from "../import-executors-tenancy";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A deleted customer keeps its servers; the global export carried the
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("global expo
 	const teamId = `expdel-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId, deletedAt: new Date("2026-10-01T00:00:00Z") } });
 		await prisma.server.create({ data: { id: `${teamId}-srv`, name: `${teamId}-srv`, host: "203.0.113.30", username: "root", tags: [], teamId } });
 	});

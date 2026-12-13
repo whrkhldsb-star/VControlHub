@@ -14,6 +14,7 @@ import { getStorageAccessUsage } from "@/lib/storage/access-control";
 import { listShareDirectoryFiles } from "@/lib/share-link/service";
 import { executeDeleteFile } from "../delete-operation";
 import { getRecycleBinPage } from "../recycle-bin";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("literal path boundaries in PostgreSQL", () => {
   const id = `literal-path-audit-${randomUUID()}`;
@@ -23,10 +24,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("literal pat
   let root: string;
   let ready = false;
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Literal path integration requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused", status: "ACTIVE" } });
     await prisma.team.create({ data: { id, slug: id, name: id } });
     root = await mkdtemp(join(tmpdir(), "vch-literal-paths-"));

@@ -23,7 +23,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: async () => m.actor }));
-vi.mock("@/lib/api-token/authorization", async original => ({ ...await original<typeof import("@/lib/api-token/authorization")>(), loadApiTokenOwnerSession: m.tokenOwner }));
+vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: m.tokenOwner }));
 vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageWrite: m.lock }));
 vi.mock("@/lib/storage/fs-backend", async original => ({ ...await original<typeof import("@/lib/storage/fs-backend")>(), readBackingObject: m.shaRead, statBackingObject: m.stat, renameBackingObject: m.rename, deleteBackingObject: m.unlink }));
 vi.mock("@/lib/storage/remote-containment", () => ({ resolveStorageRemotePath: async (_node: unknown, path: string) => ({ remotePath: path }) }));
@@ -31,8 +31,9 @@ vi.mock("@/lib/storage/agent-file-queue", () => ({ getFileChannel: () => ({ id: 
 vi.mock("@/lib/ssh/client", async original => ({ ...await original<typeof import("@/lib/ssh/client")>(), execRemoteCommand: m.remote, statRemoteEntry: m.remoteStat }));
 vi.mock("@/lib/storage/upload-limits", async original => ({ ...await original<typeof import("@/lib/storage/upload-limits")>(), freeBytesOn: m.free }));
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
-import { appendMediaUploadChunk, cleanupMediaUploadTempDir, reserveUploadAssembly } from "@/lib/upload/service";
-import { UPLOAD_DISK_RESERVE_BYTES } from "@/lib/upload/limits";
+import { appendMediaUploadChunk } from "@/lib/upload/service";
+import { cleanupMediaUploadTempDir, reserveUploadAssembly } from "@/lib/storage/upload-chunks";
+import { UPLOAD_DISK_RESERVE_BYTES } from "@/lib/storage/upload-limits";
 import { uploadContentFingerprint } from "@/lib/upload/content-fingerprint";
 
 const actor: SessionPayload = { userId: "user", username: "owner", roles: ["operator"], mustChangePassword: false,

@@ -1,13 +1,5 @@
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/command";
 
-export {
-  classifyConfigWritePath,
-  isProtectedConfigAction,
-  MAX_CONFIG_PATH_LENGTH,
-  type ConfigPathClassification,
-  type ConfigRefusalReason,
-} from "@/lib/command";
-
 /**
  * True whenever a config write/rollback lacks a verified compare-and-swap baseline,
  * touches a protected credential-shaped path, or changes a line that holds a secret —

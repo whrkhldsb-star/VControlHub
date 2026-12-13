@@ -16,11 +16,3 @@ export const STORAGE_SSH_SERVER_SELECT = {
   hostKeySha256: true,
   sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
 } as const;
-
-export {
-  resolveStorageSshCredentials,
-  resolveStorageSshPort,
-  usesWindowsOpenSsh,
-  type ResolvedStorageSshCredentials,
-  type StorageSshCredentialNode,
-} from "@/lib/ssh/sftp-credentials";

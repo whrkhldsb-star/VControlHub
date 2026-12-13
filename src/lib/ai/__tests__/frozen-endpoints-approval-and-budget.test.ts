@@ -56,7 +56,7 @@ vi.mock("@/lib/playbook/service", () => ({
   reconcileTerminalPlaybookJobs: vi.fn(),
 }));
 vi.mock("@/lib/command/service", async () => ({ ...await import("@/lib/command/reviewed-content"), createCommandRequest: mocks.createCommandRequest, cancelCommandRequest: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({
   listScheduledTasks: mocks.listScheduledTasks,
   createScheduledTask: vi.fn(),
@@ -70,11 +70,9 @@ vi.mock("@/lib/job/service", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/job/service")>(),
   enqueueJob: mocks.enqueueJob,
 }));
-vi.mock("@/lib/api-token/authorization", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/api-token/authorization")>(),
-  loadJobOwnerSession: mocks.loadJobOwnerSession,
-}));
-import { assertFrozenHostedEndpoints, hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/ai/hosted-endpoint";
+vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadJobOwnerSession: mocks.loadJobOwnerSession }));
+import { assertFrozenHostedEndpoints } from "@/lib/ai/hosted-endpoint";
+import { hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/command";
 import { commandContentSha256 } from "@/lib/command/service";
 import { approveHostedAction, confirmHostedAction, createHostedAction, executeAutoHostedCommandAction } from "@/lib/ai/hosted-service";
 import { getToolByName } from "@/lib/ai/hosted-tools";

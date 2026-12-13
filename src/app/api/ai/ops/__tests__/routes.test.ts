@@ -64,9 +64,7 @@ vi.mock("@/lib/ai/ops/scan-worker", () => ({
 	requestAiOpsScan: mocks.requestAiOpsScan,
 }));
 
-vi.mock("@/lib/audit/service", () => ({
-	auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/settings/service", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/settings/service")>();

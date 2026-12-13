@@ -1,9 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listFilesQuerySchema } from "@/lib/files/schema";
 import { getFilesListing } from "@/lib/files/listing-service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
     async ({session}) => {
       const query = parseSearchParams(request,listFilesQuerySchema);
       const {listing} = await getFilesListing(session,query);
-      return NextResponse.json(listing);
+      return jsonResponse(listing);
     },
   );
 }

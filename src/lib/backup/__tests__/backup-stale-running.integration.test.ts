@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { updateBackupRecordStatus } from "../service-crud";
 import { abandonStaleRunningBackupRecords } from "../service";
 import { BACKUP_CREATE_JOB_TYPE } from "../service-types";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A platform backup may now run for two hours, and its record is touched only when the command starts and
@@ -17,10 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("stale RUNNI
 	const prefix = `bkstale-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.backupRecord.createMany({
 			data: [
 				{ id: `${prefix}-busy`, type: "FULL", status: "RUNNING", filePath: `backups/${prefix}-busy.tar.gz` },

@@ -1,5 +1,6 @@
 import type { SessionPayload } from "@/lib/auth/session";
-import { DEFAULT_APPROVAL_POLICIES, resolveScopedApprovalPolicies } from "@/lib/command/approval-policy";
+import { resolveScopedApprovalPolicies } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({

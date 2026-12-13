@@ -41,9 +41,7 @@ vi.mock("@/lib/ssh/sftp-access-control", () => ({
   assertSftpPathAccess: mocks.assertSftpPathAccess,
 }));
 
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/ssh/sftp-service", () => ({
   listDirectory: mocks.listDirectory,

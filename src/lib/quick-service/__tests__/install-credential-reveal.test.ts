@@ -31,7 +31,7 @@ const { db, ownerSession } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: ownerSession }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: ownerSession }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => true }));
 vi.mock("@/lib/crypto/service", () => ({ encrypt: (value: string) => `sealed:${value}`, decrypt: (value: string) => value.replace(/^sealed:/, "") }));
 vi.mock("@/lib/auth/session", async (original) => ({

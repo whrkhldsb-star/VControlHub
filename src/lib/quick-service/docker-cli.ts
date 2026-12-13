@@ -18,7 +18,8 @@ import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { loadEnabledServerForSsh } from "@/lib/ssh/server-target";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { execRemoteCommand } from "@/lib/ssh/client";
-import { HUB_HOST_INSTANCE_KEY, isQuickServiceTargetConsistent } from "./target-identity";
+import { isQuickServiceTargetConsistent } from "./target-identity";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 
 const execFileAsync = promisify(execFile);
 // Node's execFile failure message includes the full argv, including -e values
@@ -34,7 +35,6 @@ async function runFile(file: string, args: string[], options: { timeout: number;
 }
 const logger = createLogger("quick-service-docker");
 
-export { HUB_HOST_INSTANCE_KEY };
 
 type RemoteDockerTarget = {
   kind: "remote";

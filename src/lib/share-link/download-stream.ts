@@ -23,7 +23,7 @@ import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/op
 import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { requestedShareRange, type ByteRange } from "./byte-range";
 import type { ResolvedShare } from "./download-access";
 import { fileHeaders, fileResponse, rangeNotSatisfiable } from "./download-response";

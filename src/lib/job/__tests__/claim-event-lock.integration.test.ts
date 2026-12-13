@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { claimNextJob, enqueueJob } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Enqueuing writes the job's "enqueued" event without waiting for it, and the
@@ -22,10 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("job claim a
   });
 
   it("claims a job while one of its events is being written", async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     const job = await enqueueJob({ type, title: type, payload: {} });
     const writer = new Client({ connectionString: process.env.DATABASE_URL });
     await writer.connect();

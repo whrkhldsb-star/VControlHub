@@ -2,7 +2,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/knowledge/[id] — knowledge base detail + documents
  */
-import { NextResponse } from "next/server";
 
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { knowledgeDocumentPageSchema } from "@/lib/ai/schema";
@@ -10,6 +9,7 @@ import { getKnowledgeBase } from "@/lib/ai/knowledge";
 import { NotFoundError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function GET(
   request: Request,
@@ -27,7 +27,7 @@ export async function GET(
       const documentOffset = parseSearchParams(request, knowledgeDocumentPageSchema).offset ?? 0;
       const base = await getKnowledgeBase(id, session, documentOffset);
       if (!base) throw new NotFoundError(apiCopy("apiCopy.knowledge.base.not.found.0ac936d8"));
-      return NextResponse.json({
+      return jsonResponse({
         knowledgeBase: {
           id: base.id,
           name: base.name,

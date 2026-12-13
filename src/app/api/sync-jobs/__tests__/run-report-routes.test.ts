@@ -24,7 +24,7 @@ vi.mock("next/server", async original => ({ ...await original<typeof import("nex
 vi.mock("@/lib/sync/service-crud", () => ({ getSyncJob: mocks.getSyncJob, assertExistingSyncJobReach: vi.fn() }));
 vi.mock("@/lib/sync/service-runtime", () => ({ claimSyncJob: mocks.claim }));
 vi.mock("@/lib/sync/report", () => ({ buildSyncReportView: mocks.buildSyncReportView }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const run = await import("../[id]/run/route");
 const report = await import("../[id]/report/route");

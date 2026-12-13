@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { GET, PATCH } from "../route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const authenticate = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authenticate }));
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("versioned a
   let ready = false;
 
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-      throw new Error("Disposable database required");
-    }
+    assertDisposableTestDatabase();
     await prisma.$transaction(async tx => {
       const role = await tx.role.upsert({ where: { key: "admin" }, update: {}, create: { id: fixtureRole, key: "admin", name: "Administrator" } });
       await tx.user.create({ data: { id: admin, username: admin, passwordHash: "fixture", status: "ACTIVE", mustChangePassword: false, roles: { create: { roleId: role.id } } } });

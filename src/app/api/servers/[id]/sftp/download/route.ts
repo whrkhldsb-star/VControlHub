@@ -1,4 +1,4 @@
-import { withServerLifecycleSharedLock, holdServerLockForDownload } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleSharedLock, holdServerLockForDownload } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/servers/[id]/sftp/download?path=... — download a file from remote server
@@ -13,7 +13,7 @@ import { downloadFile } from "@/lib/ssh/sftp-service";
 import { downloadQuerySchema } from "@/lib/ssh/sftp-schema";
 import { assertSftpPathAccess } from "@/lib/ssh/sftp-access-control";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 

@@ -18,7 +18,7 @@ vi.mock("@/lib/quick-service/install-reveal", () => ({
   acknowledgeInstallReveal: mocks.acknowledgeInstallReveal,
 }));
 vi.mock("@/lib/quick-service/job-worker", () => ({ enqueueQuickServiceJob: mocks.enqueueQuickServiceJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 

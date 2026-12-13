@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET / PATCH /api/ai/hosted-actions/[id]
@@ -5,7 +6,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * - PATCH: confirm (inline execution or approval submission), approve, or reject.
  */
 
-import { NextResponse } from "next/server";
 
 import { getHostedActionDecision, getHostedActionLiveStatus, projectHostedActionForViewer } from "@/lib/ai/hosted-outcome";
 import {
@@ -18,7 +18,8 @@ import { NotFoundError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(
@@ -82,9 +83,9 @@ export async function PATCH(
         const action = await getHostedActionDecision(id, session);
         if (!action || action.status === "FAILED" || action.status === "CANCELLED" || action.status === "REJECTED") {
           const error = action?.errorMessage || apiCopy("apiCopy.operation.failed.4e1af7c7");
-          return NextResponse.json({ accepted: true, completed: false, success: false, error, action }, { status: action ? 422 : 404 });
+          return jsonResponse({ accepted: true, completed: false, success: false, error, action }, { status: action ? 422 : 404 });
         }
-        return NextResponse.json({
+        return jsonResponse({
           accepted: true,
           completed: action.status === "COMPLETED",
           executedInline: decisionResult ? decisionResult.executedInline : action.status === "EXECUTING",
@@ -108,7 +109,7 @@ export async function PATCH(
         undefined,
         session.currentTeamId,
       );
-      return NextResponse.json({ success: true, action: result });
+      return jsonResponse({ success: true, action: result });
     },
   );
 }

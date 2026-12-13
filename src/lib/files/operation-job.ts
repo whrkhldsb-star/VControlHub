@@ -1,26 +1,15 @@
 import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
-import {
-  claimNextJob,
-  heartbeatJob,
-  completeJob,
-  failJob,
-  cancelJob,
-} from "@/lib/job/service";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { cancelJob } from "@/lib/job/service";
+import { defineJob } from "@/lib/job/runner";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { moveFileWithPolicy } from "./move-with-policy";
 import { executeDeleteFile } from "./delete-operation";
 import { STORAGE_OPERATION_JOB_WAIT_MS } from "@/lib/storage/operation-lock";
 import { copyFileEntry } from "./copy-operation";
-import {
-  FILE_OPERATION_JOB_TYPE,
-  FileOperationBusyError,
-  FileOperationUncertainError,
-  fileOperationSchema,
-  type FileOperationResult,
-} from "./operation-schema";
+import { FILE_OPERATION_JOB_TYPE, FileOperationBusyError, fileOperationSchema, type FileOperationResult } from "./operation-schema";
+import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { createLogger } from "@/lib/logging";
 import type { JobEvent } from "@/lib/job/events";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -61,7 +50,6 @@ export async function projectFileOperationEvents(events: JobEvent[], session: Se
 }
 const workerId = `file-operations:${process.pid}`;
 const leaseMs = 120000;
-let timer: ReturnType<typeof setInterval> | undefined;
 /**
  * Jobs run side by side up to this many. One at a time meant a long
  * copy on one node kept every queued copy, move and delete on every other node
@@ -72,7 +60,6 @@ export const FILE_OPERATION_CONCURRENCY = 3;
 /** How long an item keeps waiting for another operation on the same paths before it is reported as busy. */
 const BUSY_RETRY_BUDGET_MS = 10 * 60_000;
 const BUSY_RETRY_PAUSE_MS = 2_000;
-let active = 0;
 
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -86,29 +73,20 @@ function pause(ms: number, signal: AbortSignal) {
   });
 }
 
-export async function runFileOperationWorkerOnce() {
-  if (active >= FILE_OPERATION_CONCURRENCY) return;
-  active++;
-  try {
-    const job = await claimNextJob({
-      workerId,
-      types: [FILE_OPERATION_JOB_TYPE],
-      leaseMs,
-    });
-    if (!job) return;
-    await withApiCopyLocale(
-      (job.payload as Record<string, unknown>)?.locale === "zh" ? "zh" : "en",
-      async () => {
-        try {
+const worker = defineJob({
+  type: FILE_OPERATION_JOB_TYPE,
+  workerId,
+  globalKey: "__vcontrolhubFileOperationWorker",
+  intervalMs: 3000,
+  leaseMs,
+  concurrency: FILE_OPERATION_CONCURRENCY,
+  run: ({ job, signal, reportProgress }) => withApiCopyLocale(
+    (job.payload as Record<string, unknown>)?.locale === "zh" ? "zh" : "en",
+    async () => {
           const input = fileOperationSchema.parse(job.payload);
           const results: FileOperationResult[] = [];
           let progress = `0/${input.fileEntryIds.length}`;
-          await runWithLeaseHeartbeat({
-            jobId: job.id,
-            leaseMs,
-            heartbeat: () =>
-              heartbeatJob(job.id, workerId, { leaseMs, progress }),
-            run: async (signal) => {
+          await (async () => {
               for (const id of input.fileEntryIds) {
                 signal.throwIfAborted();
                 const latest = await prisma.job.findUnique({
@@ -166,12 +144,7 @@ export async function runFileOperationWorkerOnce() {
                       lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
                       onProgress: async (done, total) => {
                         progress = `${results.length - 1}/${input.fileEntryIds.length} (${done}/${total})`;
-                        const heartbeat = await heartbeatJob(job.id, workerId, {
-                          leaseMs,
-                          progress,
-                        });
-                        if (!heartbeat.count)
-                          throw new Error(apiCopy("apiCopy.files.op.lease"));
+                        await reportProgress(progress);
                       },
                     });
                     result.state = copied.skipped ? "skipped" : "success";
@@ -221,50 +194,26 @@ export async function runFileOperationWorkerOnce() {
                   data: { result: { items: results }, progress },
                 });
               }
-            },
-          });
-          if (
-            results.some(
-              (item) => item.state === "error" || item.state === "running",
-            )
-          )
-            await failJob(
-              job.id,
-              workerId,
-              apiCopy("apiCopy.files.op.failedCount", {
-                v0: results.filter(
-                  (item) => item.state === "error" || item.state === "running",
-                ).length,
-              }),
-            );
-          else await completeJob(job.id, workerId, { items: results });
-        } catch (error) {
-          await failJob(
-            job.id,
-            workerId,
-            error instanceof Error ? error.message : String(error),
-          );
-        }
-      },
-    );
-  } catch (error) {
-    logger.error("File operation worker failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  } finally {
-    active--;
-  }
+          })();
+          const unsettled = results.filter((item) => item.state === "error" || item.state === "running").length;
+          // Failed and ambiguous items stay in the result for the retry dialog; the attempt is retried within its budget.
+          if (unsettled) return { retryError: apiCopy("apiCopy.files.op.failedCount", { v0: unsettled }) };
+          return { result: { items: results } };
+    },
+  ),
+  afterFailure(job, error) {
+    logger.error("File operation job failed", { jobId: job.id, error });
+  },
+});
+
+export function runFileOperationWorkerOnce(reason = "manual") {
+  return worker.runNext(reason);
 }
 
 export async function startFileOperationWorker() {
-  if (timer) return;
-  void runFileOperationWorkerOnce();
-  timer = setInterval(() => {
-    void runFileOperationWorkerOnce();
-  }, 3000);
-  timer.unref?.();
+  await worker.startWorker();
 }
+
 export function stopFileOperationWorker() {
-  clearInterval(timer);
-  timer = undefined;
+  worker.stop();
 }

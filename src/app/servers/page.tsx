@@ -1,7 +1,8 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getServerInventory } from "@/lib/server/inventory";
-import { currentCustomerLabel, listLiveCustomerOptions } from "@/lib/team/service";
+import { currentCustomerLabel } from "@/lib/team/service";
+import { listLiveCustomerOptions } from "@/lib/user";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { PageGuide } from "@/components/page-guide";
 import { PageShell, PageHeader, StatCard } from "@/components/page-shell";

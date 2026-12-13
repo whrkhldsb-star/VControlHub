@@ -5,6 +5,7 @@ import { ForbiddenError } from "@/lib/errors";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerOperationTargets } from "@/lib/server/inventory";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const targetsQuery = z.object({
   kind: z.enum(["command", "batch", "deployment"]),
@@ -29,6 +30,6 @@ export async function GET(request: Request) {
       throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
     }
     const targets = await getServerOperationTargets(session, kind === "deployment" ? "command" : kind, input);
-    return Response.json(targets, { headers: { "Cache-Control": "private, no-store" } });
+    return jsonResponse(targets, { headers: { "Cache-Control": "private, no-store" } });
   });
 }

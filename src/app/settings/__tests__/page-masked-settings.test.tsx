@@ -29,7 +29,7 @@ vi.mock("@/lib/auth/require-session", () => ({
 }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => true }));
 vi.mock("@/lib/system/platform-admin", () => ({ isPlatformAdmin: () => true }));
-vi.mock("@/lib/preferences/user-preferences", () => ({ getAvailableDefaultPageOptions: () => [] }));
+vi.mock("@/lib/settings/user-preferences", () => ({ getAvailableDefaultPageOptions: () => [] }));
 vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("../unified-settings-page-client", () => ({
   UnifiedSettingsPageClient: (props: Record<string, unknown>) => {

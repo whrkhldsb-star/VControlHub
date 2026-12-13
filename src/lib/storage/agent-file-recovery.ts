@@ -1,24 +1,55 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { BusinessError, ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 
 type Tx = Prisma.TransactionClient;
 type FileShare = { id: string; tokenHash: string | null };
+type FenceOwner = { shareId: string; tokenHash: string };
 export const readOperations = ["stat", "list", "read", "checksum"];
 
+/** The name an unresolved write is confirmed under: a confirmation digest covers these names. */
 export function fileWriteFence(serverId: string, jobId = "") {
   return `file-agent-write:${serverId}:${jobId}`;
 }
 
-export function fenceOwner(shareId: string, tokenHash: string) {
+// compat(remove by 2027-03-31): hub processes from before the typed fence table kept fences in settings rows
+// named by fileWriteFence, owned by "share:<share>:<token hash>" or, earlier, the bare token hash. A process of
+// the previous release can still write one while this release rolls out.
+function legacyOwner(shareId: string, tokenHash: string) {
   return `share:${shareId}:${tokenHash}`;
+}
+
+/** Fences a claimed write in a logged table: call rows are unlogged and cascade away with their share. */
+export function recordFileWriteFence(tx: Tx, serverId: string, callId: string, owner: FenceOwner) {
+  // Touching the server row serializes the fence with transfer and deletion, which lock it first.
+  return tx.$executeRaw`
+    WITH touched AS (UPDATE servers SET "updatedAt" = ${DB_UTC_NOW} WHERE id = ${serverId} RETURNING id)
+    INSERT INTO agent_file_write_fences (id, "serverId", "shareId", "callId", "tokenHash", "createdAt")
+    SELECT ${randomUUID()}, id, ${owner.shareId}, ${callId}, ${owner.tokenHash}, ${DB_UTC_NOW} FROM touched
+    ON CONFLICT ("serverId", "callId") DO NOTHING`;
+}
+
+/** A final receipt from the pairing that claimed the write releases its fence. */
+export async function releaseFileWriteFence(tx: Tx, serverId: string, callId: string, owner: FenceOwner) {
+  await tx.agentFileWriteFence.deleteMany({
+    where: { serverId, callId, tokenHash: owner.tokenHash, OR: [{ shareId: owner.shareId }, { shareId: null }] },
+  });
+  await tx.setting.deleteMany({ where: {
+    key: fileWriteFence(serverId, callId), value: { in: [owner.tokenHash, legacyOwner(owner.shareId, owner.tokenHash)] },
+  } });
+}
+
+/** Drops the fence of a delivery that was withheld before any executor received it. */
+export function dropFileWriteFence(tx: Tx, serverId: string, callId: string) {
+  return tx.agentFileWriteFence.deleteMany({ where: { serverId, callId } });
 }
 
 // Unknown operations are writes. Count a claimed call and its logged fence once,
@@ -29,20 +60,36 @@ function unresolvedWrite(serverId: string, share?: FileShare) {
     ${share ? Prisma.sql`AND c."shareId" = ${share.id}` : Prisma.empty}`;
 }
 
-function fenceScope(serverId: string, share?: FileShare) {
-  const server = Prisma.sql`starts_with(key, ${fileWriteFence(serverId)})`;
-  if (!share) return server;
-  // Old fences stored only the paired token hash. New fences also survive a control rotation.
-  return Prisma.sql`${server} AND (value = ${share.tokenHash} OR starts_with(value, ${fenceOwner(share.id, "")}))`;
+type Scope = { share?: FileShare; orphaned?: boolean };
+
+/** Fences of the server: of one share (fences from before shares were recorded match its token), or of none left. */
+function fenceScope(serverId: string, { share, orphaned }: Scope) {
+  const server = Prisma.sql`f."serverId" = ${serverId}`;
+  if (share) return Prisma.sql`${server} AND (f."shareId" = ${share.id} OR (f."shareId" IS NULL AND f."tokenHash" = ${share.tokenHash}))`;
+  if (!orphaned) return server;
+  return Prisma.sql`${server} AND NOT EXISTS (SELECT 1 FROM agent_file_shares sh WHERE sh."serverId" = f."serverId"
+    AND (sh.id = f."shareId" OR (f."shareId" IS NULL AND sh."tokenHash" = f."tokenHash")))`;
 }
 
-function unresolvedKeys(serverId: string, share?: FileShare) {
-  return Prisma.sql`
+function legacyFenceScope(serverId: string, { share, orphaned }: Scope) {
+  const server = Prisma.sql`starts_with(key, ${fileWriteFence(serverId)})`;
+  if (share) return Prisma.sql`${server} AND (value = ${share.tokenHash} OR starts_with(value, ${legacyOwner(share.id, "")}))`;
+  if (!orphaned) return server;
+  return Prisma.sql`${server} AND NOT EXISTS (SELECT 1 FROM agent_file_shares sh WHERE sh."serverId" = ${serverId}
+    AND (value = sh."tokenHash" OR starts_with(value, 'share:' || sh.id || ':')))`;
+}
+
+function unresolvedKeys(serverId: string, scope: Scope = {}) {
+  // A claimed call still belongs to a live share: it cascades away with it, so it is never orphaned.
+  const calls = scope.orphaned ? Prisma.empty : Prisma.sql`
     SELECT ${fileWriteFence(serverId)} || c.id AS key FROM agent_file_calls c
     JOIN agent_file_shares sh ON sh.id = c."shareId"
-    WHERE ${unresolvedWrite(serverId, share)}
+    WHERE ${unresolvedWrite(serverId, scope.share)}
+    UNION`;
+  return Prisma.sql`${calls}
+    SELECT ${fileWriteFence(serverId)} || f."callId" AS key FROM agent_file_write_fences f WHERE ${fenceScope(serverId, scope)}
     UNION
-    SELECT key FROM settings WHERE ${fenceScope(serverId, share)}`;
+    SELECT key FROM settings WHERE ${legacyFenceScope(serverId, scope)}`;
 }
 
 export async function countLostFileWrites(tx: Tx, serverId: string) {
@@ -51,15 +98,38 @@ export async function countLostFileWrites(tx: Tx, serverId: string) {
   return row!.count;
 }
 
-async function clearLostWrites(db: Tx, serverId: string, teamId: string | null, session: SessionPayload, share?: FileShare) {
+/** The unresolved writes in scope and the digest an administrator confirms after stopping the old executor. */
+async function pendingReview(tx: Tx, serverId: string, scope: Scope) {
+  const rows = await tx.$queryRaw<Array<{ key: string }>>`
+    SELECT key FROM (${unresolvedKeys(serverId, scope)}) AS unresolved ORDER BY key COLLATE "C"`;
+  const confirmDigest = createHash("sha256").update(JSON.stringify(rows.map(row => row.key))).digest("hex");
+  return { count: rows.length, confirmDigest };
+}
+
+function assertConfirmed(review: { count: number; confirmDigest: string }, options?: { fileAgentStopped?: boolean; confirmDigest?: string }) {
+  if (options?.fileAgentStopped ? options.confirmDigest !== review.confirmDigest : review.count > 0) {
+    const { count, confirmDigest } = review;
+    throw new ConflictError(t("backend.fileAgent.lostWrites", { count }), { count, confirmDigest }, "FILE_AGENT_LOST_WRITES");
+  }
+}
+
+function assertMayClearFences(session: SessionPayload) {
   if (!isGlobalTeamManager(session) && !sessionHasPermission(session, "storage:manage-node")) {
     throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
   }
-  const clearedCalls = await db.$executeRaw`
+}
+
+async function clearLostWrites(db: Tx, serverId: string, teamId: string | null, session: SessionPayload, scope: Scope = {}) {
+  assertMayClearFences(session);
+  const clearedCalls = scope.orphaned ? 0 : await db.$executeRaw`
     DELETE FROM agent_file_calls c USING agent_file_shares sh
-    WHERE sh.id = c."shareId" AND ${unresolvedWrite(serverId, share)}`;
-  const clearedFences = await db.$executeRaw`DELETE FROM settings WHERE ${fenceScope(serverId, share)}`;
-  const detail = { serverId, ...(share && { shareId: share.id }), clearedCalls, clearedFences, actorUserId: session.userId };
+    WHERE sh.id = c."shareId" AND ${unresolvedWrite(serverId, scope.share)}`;
+  const clearedFences = await db.$executeRaw`DELETE FROM agent_file_write_fences f WHERE ${fenceScope(serverId, scope)}`
+    + await db.$executeRaw`DELETE FROM settings WHERE ${legacyFenceScope(serverId, scope)}`;
+  const detail = {
+    serverId, ...(scope.share && { shareId: scope.share.id }), ...(scope.orphaned && { orphaned: true }),
+    clearedCalls, clearedFences, actorUserId: session.userId,
+  };
   await writeAuditLog({
     actorType: "USER", actorId: session.userId, action: "storage.file_agent_fences_resolved",
     severity: "CRITICAL", teamId, detail,
@@ -72,14 +142,9 @@ export async function recoverShareWrites(
   tx: Tx, serverId: string, share: FileShare & { teamId: string | null }, session: SessionPayload,
   options?: { fileAgentStopped?: boolean; confirmDigest?: string },
 ) {
-  const rows = await tx.$queryRaw<Array<{ key: string }>>`
-    SELECT key FROM (${unresolvedKeys(serverId, share)}) AS unresolved ORDER BY key COLLATE "C"`;
-  const count = rows.length;
-  const confirmDigest = createHash("sha256").update(JSON.stringify(rows.map(row => row.key))).digest("hex");
-  if (options?.fileAgentStopped ? options.confirmDigest !== confirmDigest : count > 0) {
-    throw new ConflictError(t("backend.fileAgent.lostWrites", { count }), { count, confirmDigest }, "FILE_AGENT_LOST_WRITES");
-  }
-  if (count > 0) await clearLostWrites(tx, serverId, share.teamId, session, share);
+  const review = await pendingReview(tx, serverId, { share });
+  assertConfirmed(review, options);
+  if (review.count > 0) await clearLostWrites(tx, serverId, share.teamId, session, { share });
 }
 
 /** Server-wide recovery for a stopped executor, including orphaned shares during transfer. */
@@ -97,4 +162,25 @@ export async function resolveLostFileWrites(
     return clearLostWrites(db, serverId, server.teamId, session);
   };
   return tx ? resolve(tx) : prisma.$transaction(resolve);
+}
+
+/**
+ * Fences whose share was unmounted or replaced: no pairing reaches them, yet they block deleting the server.
+ * The first call reports their count and digest; an administrator who stopped the old file Agent confirms both.
+ */
+export async function resolveOrphanedFileWrites(
+  serverId: string, session: SessionPayload, options: { fileAgentStopped?: boolean; confirmDigest?: string },
+) {
+  assertMayClearFences(session);
+  return prisma.$transaction(async tx => {
+    // The server row lock excludes a concurrent claim, pairing, transfer and deletion.
+    await tx.$queryRaw`SELECT id FROM servers WHERE id = ${serverId} FOR UPDATE`;
+    const server = await tx.server.findUnique({ where: { id: serverId, ...serverTeamWhere(session, "manage") }, select: { teamId: true } });
+    if (!server) throw new BusinessError(t("backend.fileAgent.unavailable"));
+    const review = await pendingReview(tx, serverId, { orphaned: true });
+    if (review.count === 0) return { serverId, orphaned: true, clearedCalls: 0, clearedFences: 0 };
+    assertConfirmed(review, options);
+    const { clearedCalls, clearedFences } = await clearLostWrites(tx, serverId, server.teamId, session, { orphaned: true });
+    return { serverId, orphaned: true, clearedCalls, clearedFences };
+  });
 }

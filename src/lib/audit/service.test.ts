@@ -24,7 +24,8 @@ vi.mock("@/lib/auth/authorization", () => ({
   }),
 }));
 
-const { AUDIT_DETAIL_SEARCH_KEYS, listAuditLogs, getAuditStats, prepareAuditExport, writeAuditLog } = await import("./service");
+const { AUDIT_DETAIL_SEARCH_KEYS, listAuditLogs, getAuditStats, prepareAuditExport } = await import("./service");
+const { writeAuditLog } = await import("@/lib/auth/audit-log");
 
 /** The detail fields the search box reads too (an address, a server, a file), each case-insensitively. */
 const detailMatches = (literal: string) => AUDIT_DETAIL_SEARCH_KEYS.map((key) => ({ detail: { path: [key], string_contains: literal, mode: "insensitive" } }));

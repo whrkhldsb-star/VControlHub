@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { formatBytes } from "@/lib/format/bytes";
 import { formatShortTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -63,32 +64,21 @@ function clampPercent(value: number) {
 
 export function DashboardAnalyticsPanel() {
   const { locale, t } = useI18n();
-  const [data, setData] = useState<DashboardAnalytics | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-
-    async function loadAnalytics() {
-      try {
-        setLoading(true);
-        setError("");
-        const result = await api.get<DashboardAnalytics>("/api/dashboard/analytics?type=all");
-        if (active) setData(result);
-      } catch (err) {
-        if (active) setError(getErrorMessage(err, t("dashboard.analytics.load-error")));
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    loadAnalytics();
-    return () => {
-      active = false;
-    };
+  // The series labels are worded in the request's language: a language switch reads them again.
+  const loadAnalytics = useCallback(
+    (signal: AbortSignal) => api.get<DashboardAnalytics>("/api/dashboard/analytics?type=all", { signal }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locale]);
+    [locale],
+  );
+  const analytics = useResourcePolling({
+    fetcher: loadAnalytics,
+    intervalSeconds: 0,
+    getErrorMessage: (err) => getErrorMessage(err, t("dashboard.analytics.load-error")),
+  });
+  const data = analytics.data;
+  const loading = analytics.loading || analytics.refreshing;
+  // A new read starts without the previous failure, as each load did before.
+  const error = loading ? "" : analytics.error ?? "";
 
   const latestServerMetric = data?.servers?.at(-1);
   const downloadTotals = useMemo(() => {

@@ -3,16 +3,16 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET  /api/files/[id]/versions          — list version history
  * POST /api/files/[id]/versions          — create manual snapshot
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import {
   createManualFileVersion,
   listFileVersions,
 } from "@/lib/storage/file-versions";
 import { createFileVersionBodySchema } from "@/lib/files/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET(
         fileEntryId: id,
         session,
       });
-      return NextResponse.json({ versions });
+      return jsonResponse({ versions });
     },
   );
 }
@@ -69,7 +69,7 @@ export async function POST(
         "INFO",
         session.currentTeamId,
       );
-      return NextResponse.json({ version }, { status: 201 });
+      return jsonResponse({ version }, { status: 201 });
     },
   );
 }

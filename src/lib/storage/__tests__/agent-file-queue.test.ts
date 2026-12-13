@@ -7,6 +7,8 @@ const { db, delay } = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
+    agentFileWriteFence: { deleteMany: vi.fn() },
     agentFileShare: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -167,6 +169,7 @@ describe("file Agent claim renewal", () => {
     db.agentFileCall.findFirst.mockResolvedValueOnce(null);
 
     await pollFileAgent(channel.tokenHash, "root", true, { id: "job-unknown", result: { error: "unknown" } }, 2);
+    expect(db.agentFileWriteFence.deleteMany).not.toHaveBeenCalled();
     expect(db.setting.deleteMany).not.toHaveBeenCalled();
 
     db.$queryRaw.mockResolvedValueOnce([{ ...channel, serverId: "srv-1", seenAt: new Date(), rootIdentity: "root" }]);
@@ -176,6 +179,9 @@ describe("file Agent claim renewal", () => {
     db.agentFileCall.findFirst.mockResolvedValueOnce(null);
 
     await pollFileAgent(channel.tokenHash, "root", true, { id: "job-ok", result: {} }, 2);
+    expect(db.agentFileWriteFence.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: {
+      serverId: "srv-1", callId: "job-ok", tokenHash: channel.tokenHash, OR: [{ shareId: channel.id }, { shareId: null }],
+    } });
     expect(db.setting.deleteMany).toHaveBeenCalledOnce();
   });
 

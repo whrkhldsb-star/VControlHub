@@ -18,14 +18,12 @@ import { logError } from "@/lib/logging";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import {
-  assembleMediaUploadChunks,
-  completeMediaUploadSession,
-  cleanupMediaUploadTempDir,
-  MediaUploadError,
-} from "@/lib/upload/service";
-import { auditUserAction } from "@/lib/audit/service";
-import { beginUploadFinalization, recordFinalizationFailure } from "@/lib/upload/finalization-lease";
+import { assembleMediaUploadChunks } from "@/lib/upload/service";
+import { completeMediaUploadSession } from "@/lib/storage/upload-session";
+import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
+import { MediaUploadError } from "@/lib/storage/upload-types";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { beginUploadFinalization, recordFinalizationFailure } from "@/lib/storage/upload-lease";
 import { UploadOutcomeUnknownError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";

@@ -110,8 +110,9 @@ vi.mock("@/lib/db", () => ({
     setting: {
       findMany: vi.fn().mockResolvedValue([
         { key: "platform.name", value: "VControlHub", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
-        { key: "smtp.password", value: "SMTP_SECRET", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
+        { key: "smtp.pass", value: "SMTP_SECRET", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
         { key: "telegram.botToken", value: "BOT_TOKEN_SECRET", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
+        { key: "smtp.password", value: "LEGACY_SECRET", createdAt: new Date("2025-01-01"), updatedAt: new Date("2025-01-01") },
       ]),
     },
     aiProvider: {
@@ -206,13 +207,15 @@ describe("export-service sanitization", () => {
   it("should clear sensitive Setting values", async () => {
     const result = await globalExport();
     const settings = result.tables.settings;
-    const smtpPwd = settings.find((s) => s.key === "smtp.password");
+    const smtpPwd = settings.find((s) => s.key === "smtp.pass");
     const tgToken = settings.find((s) => s.key === "telegram.botToken");
     const platformName = settings.find((s) => s.key === "platform.name");
 
     expect(smtpPwd?.value).toBe("");
     expect(tgToken?.value).toBe("");
     expect(platformName?.value).toBe("VControlHub"); // non-sensitive preserved
+    // A key outside the public registry is not exported at all, masked or not.
+    expect(settings.map((s) => s.key)).not.toContain("smtp.password");
   });
 
   it("should redact QuickService envJson/volumesJson in standard mode", async () => {

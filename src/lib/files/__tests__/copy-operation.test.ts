@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mkdtemp,
@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   lock: vi.fn(),
   snapshot: vi.fn(),
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     fileEntry: {
@@ -187,7 +187,7 @@ describe.skipIf(!process.env.VCH_TEST_SSH_CONFIG)("copyFileEntry over isolated O
     await mkdir(path.join(root, "folder"));
     mocks.first.mockResolvedValue({ id: "source", storageNodeId: "node", relativePath: "folder", name: "folder", entryType: "DIRECTORY", storageNode: await testSftpNode() });
     mocks.upsert.mockRejectedValueOnce(new Error("database unavailable"));
-    const { FileOperationUncertainError } = await import("../operation-schema");
+    const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
     await expect(copy()).rejects.toBeInstanceOf(FileOperationUncertainError);
     expect(await readdir(path.join(root,"destination"))).toEqual(["folder"]);
     expect(index.has("destination/folder")).toBe(false);
@@ -408,7 +408,7 @@ it("directory metadata failure must roll back created root or be unconfirmed", a
   await mkdir(path.join(root, "folder"));
   mocks.first.mockResolvedValue({ id: "source", storageNodeId: "node", relativePath: "folder", name: "folder", entryType: "DIRECTORY", storageNode: { id: "node", driver: "LOCAL", basePath: root } });
   mocks.upsert.mockRejectedValueOnce(new Error("database offline"));
-  const { FileOperationUncertainError } = await import("../operation-schema");
+  const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
   let failure: unknown;
   try { await copy(); } catch (error) { failure = error; }
   const remaining = await readdir(path.join(root, "destination"));
@@ -423,7 +423,7 @@ it.each(["contents", "index"])("preserves a newly created directory when %s prev
     else index.set("destination/folder", {id:"committed", relativePath:"destination/folder",name:"folder",entryType:"DIRECTORY",isDeleted:false});
     throw new Error("database response lost");
   });
-  const { FileOperationUncertainError } = await import("../operation-schema");
+  const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
   await expect(copy()).rejects.toBeInstanceOf(FileOperationUncertainError);
   expect(await readdir(path.join(root, "destination"))).toContain("folder");
   if (conflict === "contents") expect(await readFile(path.join(root, "destination/folder/new.txt"), "utf8")).toBe("preserve");

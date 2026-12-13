@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-	OFFSITE_PROVIDER_VALUES,
-	OffsiteConfigSchema,
-	parseConfigFromMap,
-	validateOffsiteConfigForUse,
-} from "../offsite/schema";
+import { validateOffsiteConfigForUse } from "../offsite/schema";
+import { OFFSITE_PROVIDER_VALUES, OffsiteConfigSchema, parseConfigFromMap } from "@/lib/settings/offsite-schema";
 
 const VALID_INPUT = {
 	enabled: true,
@@ -198,7 +194,7 @@ describe("saveOffsiteConfig key mapping + encryption", () => {
 	});
 
 	it("writes camelCase offsite.* keys (not kebab-case orphans) and encrypts secretAccessKey", async () => {
-		const { saveOffsiteConfig } = await import("../offsite/schema");
+		const { saveOffsiteConfig } = await import("@/lib/settings/offsite");
 		await saveOffsiteConfig({
 			enabled: true,
 			provider: "s3",

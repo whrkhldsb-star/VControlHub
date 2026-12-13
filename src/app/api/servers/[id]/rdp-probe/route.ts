@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 
 import { findRdpProbeTarget } from "@/lib/rdp/service";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -7,6 +6,7 @@ import { NotFoundError } from "@/lib/errors";
 import { tcpProbe } from "@/lib/server/connectivity";
 import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +45,7 @@ export async function GET(
     if (useCache) {
       const cached = rdpProbeCache.get(cacheKey);
       if (cached && cached.expiresAt > now) {
-        return NextResponse.json(cached.result);
+        return jsonResponse(cached.result);
       }
     }
 
@@ -78,6 +78,6 @@ export async function GET(
       rdpProbeInFlight.set(cacheKey, pending);
     }
 
-    return NextResponse.json(await pending);
+    return jsonResponse(await pending);
   });
 }

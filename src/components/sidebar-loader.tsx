@@ -7,7 +7,8 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { buildQuickServiceAccessUrl } from "@/lib/quick-service/access-url";
 import { listQuickServices } from "@/lib/quick-service/service";
-import { getAppName, getPublicLabel } from "@/lib/branding";
+import { getPublicLabel } from "@/lib/branding";
+import { getAppName } from "@/lib/settings/app-identity";
 import { mainNavItems, systemNavItems } from "./nav-items";
 
 import { AppSidebar } from "@/components/app-sidebar";

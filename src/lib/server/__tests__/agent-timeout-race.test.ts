@@ -53,7 +53,7 @@ vi.mock("@/lib/db", () => {
     server: { findUnique: vi.fn(async () => ({ operatingSystem: "LINUX", managementMode: "AGENT", agentLastSeenAt: new Date() })) },
     serverAgentJob,
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({
-      serverAgentJob, commandTarget, setting: { findUnique: async () => null }, $queryRaw: async () => [{ id: "srv1" }],
+      serverAgentJob, commandTarget, setting: { findUnique: async () => null }, agentInstallSlot: { findFirst: async () => null }, $queryRaw: async () => [{ id: "srv1" }],
     })),
   };
   return { prisma };
@@ -63,7 +63,8 @@ vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemo
 vi.mock("../monitor", () => ({ MONITOR_SCRIPT: "echo metrics" }));
 
 import { CommandCancellationUnconfirmedError } from "@/lib/command/cancellation-error";
-import { claimNextServerAgentJob, completeServerAgentJob, executeCommandWithAgent, heartbeatServerAgentJob } from "../agent-service";
+import { claimNextServerAgentJob, completeServerAgentJob, heartbeatServerAgentJob } from "../agent-service";
+import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 
 beforeEach(() => {
   vi.useFakeTimers();

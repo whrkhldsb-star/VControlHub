@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { ValidationError } from "@/lib/errors";
@@ -22,6 +22,7 @@ import { canReadScheduledTaskBody, projectScheduledTask } from "@/lib/scheduled-
 import { describeCron } from "@/lib/scheduled-task/describe-cron";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { zonedDateTimeToDate } from "@/lib/datetime/time-zone";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const runAtSchema = z.string().transform(value => {
   if (/(?:Z|[+-]\d\d:?\d\d)$/i.test(value)) return new Date(value);
@@ -141,7 +142,7 @@ export async function GET(request: Request) {
         createdAt: task.createdAt.toISOString(),
         creator: task.creator,
       }));
-      return NextResponse.json({ tasks: serialized });
+      return jsonResponse({ tasks: serialized });
     },
   );
 }
@@ -192,7 +193,7 @@ export async function POST(request: Request) {
         session.userId,
         "scheduled_task.create",
         auditScheduledTaskDetail(task), undefined, session.currentTeamId);
-      return NextResponse.json({ task: projectScheduledTask(task, session) });
+      return jsonResponse({ task: projectScheduledTask(task, session) });
     },
   );
 }
@@ -216,7 +217,7 @@ export async function PATCH(request: Request) {
           session.userId,
           "scheduled_task.toggle",
           auditScheduledTaskDetail(result), undefined, session.currentTeamId);
-        return NextResponse.json({ task: projectScheduledTask(result, session) });
+        return jsonResponse({ task: projectScheduledTask(result, session) });
       }
       if (data.retryId) {
         const result = await retryScheduledTask(data.retryId, session);
@@ -224,7 +225,7 @@ export async function PATCH(request: Request) {
           session.userId,
           "scheduled_task.retry",
           auditScheduledTaskDetail(result), undefined, session.currentTeamId);
-        return NextResponse.json({ task: projectScheduledTask(result, session) });
+        return jsonResponse({ task: projectScheduledTask(result, session) });
       }
     if (!data.id)
         throw new ValidationError(t("api.missingTaskId", locale));
@@ -254,7 +255,7 @@ export async function PATCH(request: Request) {
         session.userId,
         "scheduled_task.update",
         auditScheduledTaskDetail(result), undefined, session.currentTeamId);
-      return NextResponse.json({ task: projectScheduledTask(result, session) });
+      return jsonResponse({ task: projectScheduledTask(result, session) });
     },
   );
 }
@@ -279,7 +280,7 @@ export async function DELETE(request: Request) {
         "WARNING",
         session.currentTeamId,
       );
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }

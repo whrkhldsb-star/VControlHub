@@ -22,7 +22,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { deploymentExport: { findUnique: mocks.findUnique } } }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../[id]/zip/route");
 const get = (id = "exp_1") => route.GET(new Request("http://local/x"), { params: Promise.resolve({ id }) });

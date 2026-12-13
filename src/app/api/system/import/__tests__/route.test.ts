@@ -35,7 +35,7 @@ vi.mock("@/lib/auth/api-guard", () => ({
   },
 }));
 vi.mock("@/lib/system/import-service", () => importMock);
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: auditMock }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditMock }));
 
 import { POST } from "../route";
 

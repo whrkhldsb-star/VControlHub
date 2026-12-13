@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ServerHealth } from "../service-types";
+import type { ServerHealth } from "@/lib/monitoring";
 
 const createMany = vi.fn();
 const serverFindMany = vi.fn();

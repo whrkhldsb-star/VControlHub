@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { CommandHaltReason, CommandRequestStatus } from "@prisma/client";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import { readAgentDispatchDenial } from "@/lib/ssh/agent-dispatch-denial";
 import { COMMAND_EXECUTION_JOB_TYPE, enqueueCommandExecutionJob } from "./execution-queue";
 import { CommandContentChangedError } from "./reviewed-content";
 import { reportCommandOutcome } from "./outcome-hooks";
@@ -469,14 +470,7 @@ async function recoverOne(
             exitCode: job.exitCode ?? (nextStatus === "COMPLETED" ? 0 : 255),
             outcomeUnknown: false,
           });
-          if (
-            job.status === "FAILED" &&
-            job.claimedAt == null &&
-            typeof job.stderr === "string" &&
-            job.stderr.startsWith("Command dispatch denied:")
-          ) {
-            setHalt("AUTHORIZATION_REVOKED");
-          }
+          if (readAgentDispatchDenial(job)?.code === "AUTHORIZATION_REVOKED") setHalt("AUTHORIZATION_REVOKED");
           continue;
         }
         if (job.status === "PENDING") {

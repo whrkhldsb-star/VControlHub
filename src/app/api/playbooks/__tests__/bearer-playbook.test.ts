@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/owner-session", async (original) => ({
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requirePermission }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {
   playbook: { findFirst: mocks.findPlaybook, findMany: mocks.listPlaybooks, create: mocks.createPlaybook },
   server: { findMany: mocks.servers },

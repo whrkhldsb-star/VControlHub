@@ -47,7 +47,7 @@ vi.mock("@/lib/ssh/client", () => ({
   createVerifiedSshConfig: vi.fn((input: Record<string, unknown>) => { mocks.configInputs.push(input); return {}; }),
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => async () => undefined) }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
 import { GET } from "../route";
 

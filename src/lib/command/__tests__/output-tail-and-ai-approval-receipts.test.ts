@@ -143,9 +143,7 @@ describe("R10 behavioral integration checks", () => {
 			notifyCommandPending: vi.fn().mockResolvedValue(undefined),
 			notifyCommandResult: vi.fn().mockResolvedValue(undefined),
 		}));
-		vi.doMock("@/lib/ws/operation-task-events", () => ({
-			publishOperationTasksUpdated: vi.fn(),
-		}));
+		vi.doMock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 
 		const { reviewCommandRequest } = await import("@/lib/command/service-requests");
 		const { ConflictError } = await import("@/lib/errors");

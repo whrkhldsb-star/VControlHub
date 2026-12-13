@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiError } from "@/lib/http/api-error";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -12,6 +12,7 @@ import { deleteServerProfile, getBlockingServerDeletionImpact, getServerDeletion
 import { describeServerDeletionBlockers } from "@/lib/server/service-deletion-impact";
 import { profileFailure, refreshProfiles, serverIdFrom, type ServerContext } from "../mutation";
 import { profileBilling, profileChanges, profileSchema } from "../profile-input";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function PATCH(request: Request, context: ServerContext) {
   return withApiRoute(request, {
@@ -32,7 +33,7 @@ export async function PATCH(request: Request, context: ServerContext) {
       }, undefined, session.currentTeamId);
       refreshProfiles();
       const warnings = updated && "onboardingWarnings" in updated ? updated.onboardingWarnings ?? [] : [];
-      return Response.json({
+      return jsonResponse({
         success: warnings.length > 0
           ? tr("serversPage.action.updateWithWarnings", { warnings: warnings.join(" ") })
           : tr("serversPage.action.updateSuccess"),
@@ -67,7 +68,7 @@ export async function DELETE(request: Request, context: ServerContext) {
         message: tr("serversPage.action.deleteBlocked", { dependencies: describeServerDeletionBlockers(blockers, tr) }),
       });
     }
-    if (!body.confirmDelete) return Response.json({ relatedStorageCount });
+    if (!body.confirmDelete) return jsonResponse({ relatedStorageCount });
     if (body.confirmName !== current.name) {
       return apiError({
         status: 400, code: "VALIDATION_FAILED", details: { relatedStorageCount },
@@ -79,7 +80,7 @@ export async function DELETE(request: Request, context: ServerContext) {
     await auditUserAction(session.userId, "server.delete", { serverId, name: current.name }, undefined, session.currentTeamId);
     refreshProfiles(false);
     revalidatePath("/storage");
-    return Response.json({
+    return jsonResponse({
       success: tr(result.cleanupSkipped ? "serversPage.action.deleteSuccessCleanupPending" : "serversPage.action.deleteSuccess"),
     });
   });

@@ -4,7 +4,7 @@ import {
   MAX_MUTATING_STEPS_PER_TURN,
   resolveEffectiveAutomationMode,
 } from "../execution-mode";
-import { DEFAULT_APPROVAL_POLICIES } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { getPermissionsFromRoles } from "@/lib/auth/rbac";
 
 const adminSession = { userId: "admin-1", roles: ["admin" as const], permissions: getPermissionsFromRoles(["admin"]), currentTeamId: "team-1" };

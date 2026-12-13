@@ -55,9 +55,7 @@ vi.mock("@/lib/ssh/client", () => ({
   connectSsh: connectSshMock,
   readRemoteFile: readRemoteFileMock,
 }));
-vi.mock("@/lib/storage/ssh-credentials", () => ({
-  resolveStorageSshCredentials: resolveStorageSshCredentialsMock,
-}));
+vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: resolveStorageSshCredentialsMock }));
 
 const { GET } = await import("../route");
 

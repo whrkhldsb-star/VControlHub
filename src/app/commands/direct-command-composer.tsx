@@ -115,17 +115,21 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const receiptInFlight = Boolean(receipt && RECEIPT_IN_FLIGHT.has(receipt.status));
 	useEffect(() => {
 		if (!receiptId || !receiptInFlight || !canReadRequests) return;
+		const controller = new AbortController();
 		let polls = 0;
-		let stopped = false;
+		let reading = false;
 		const timer = setInterval(async () => {
-			if (document.visibilityState === "hidden") return;
+			// One read at a time: a slow answer that arrived after a newer one moved the receipt back.
+			if (reading || document.visibilityState === "hidden") return;
 			if (++polls > RECEIPT_POLL_LIMIT) return clearInterval(timer);
+			reading = true;
 			try {
-				const { command: latest } = await api.get<{ command: { status: string } }>(`/api/commands/${encodeURIComponent(receiptId)}`);
-				if (!stopped && latest?.status) setReceipt(current => current && current.id === receiptId && current.status !== latest.status ? { ...current, status: latest.status } : current);
+				const { command: latest } = await api.get<{ command: { status: string } }>(`/api/commands/${encodeURIComponent(receiptId)}`, { signal: controller.signal });
+				if (!controller.signal.aborted && latest?.status) setReceipt(current => current && current.id === receiptId && current.status !== latest.status ? { ...current, status: latest.status } : current);
 			} catch { /* The next poll tries again; the links below still lead to the request. */ }
+			finally { reading = false; }
 		}, RECEIPT_POLL_MS);
-		return () => { stopped = true; clearInterval(timer); };
+		return () => { controller.abort(); clearInterval(timer); };
 	}, [receiptId, receiptInFlight, canReadRequests]);
 	const preview = assessment?.payload === previewPayload ? assessment.data : undefined;
 	const requiresReview = !allowDirectExecution || peer || preview?.requiresApproval;

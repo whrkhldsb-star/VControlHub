@@ -1,7 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { projectTicket } from "@/lib/ticket/visible-links";
 import { requestHistoryCursor } from "@/lib/ticket/history-page";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -11,7 +10,8 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 /**
@@ -53,7 +53,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     ) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.8af29748"));
     }
-    return NextResponse.json({ ticket, nextCursor: ticket.nextCursor });
+    return jsonResponse({ ticket, nextCursor: ticket.nextCursor });
   });
 }
 
@@ -72,7 +72,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (body.priority) updates.priority = normalizeTicketPriority(body.priority);
       const ticket = await updateTicketStatus(updates);
       await auditUserAction(session.userId, "ticket.update", { ticketId: id }, undefined, session.currentTeamId);
-      return NextResponse.json({ ticket: await projectTicket(ticket, session) });
+      return jsonResponse({ ticket: await projectTicket(ticket, session) });
     },
   );
 }
@@ -95,7 +95,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         session,
       });
       await auditUserAction(session.userId, "ticket.comment", { ticketId: id }, undefined, session.currentTeamId);
-      return NextResponse.json({ comment }, { status: 201 });
+      return jsonResponse({ comment }, { status: 201 });
     },
   );
 }

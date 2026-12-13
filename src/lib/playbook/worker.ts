@@ -7,11 +7,11 @@ import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runne
 import { computeLeaseMs } from "@/lib/job/lease";
 import { claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, pruneTerminalJobsByType } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
-import { auditSystemAction } from "@/lib/audit/service";
+import { auditSystemAction } from "@/lib/auth/audit-log";
 import { createSingletonIntervalWorker, type SingletonIntervalWorkerState } from "@/lib/workers/singleton-interval-worker";
 
 import { acquireMonitoredAdvisoryLock, AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError } from "@/lib/errors";

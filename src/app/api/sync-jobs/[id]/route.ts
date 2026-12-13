@@ -6,16 +6,16 @@ import { serializeSyncJob } from "@/lib/sync/serialize-job";
  *                              or stop the job's run with { action: "cancel" }
  * DELETE /api/sync-jobs/[id] — delete team-scoped sync job
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isValidSyncSchedule, normalizeSyncSchedule } from "@/lib/sync/schedule";
 import { deleteSyncJob, updateSyncJob } from "@/lib/sync/service-crud";
 import { requestSyncJobCancel } from "@/lib/sync/service-runtime";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,7 @@ export async function PATCH(
           runId: cancelled.runId,
           cancelRequested: true,
         }, undefined, session.currentTeamId);
-        return NextResponse.json({ success: true, cancelRequested: true, jobId: id });
+        return jsonResponse({ success: true, cancelRequested: true, jobId: id });
       }
       if (body.schedule !== undefined && !isValidSyncSchedule(body.schedule)) {
         throw new ValidationError(
@@ -78,7 +78,7 @@ export async function PATCH(
         jobId: id,
         schedule: body.schedule ?? null,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true, job: serializeSyncJob(job, session) });
+      return jsonResponse({ success: true, job: serializeSyncJob(job, session) });
     },
   );
 }
@@ -101,7 +101,7 @@ export async function DELETE(
       await auditUserAction(session.userId, "sync_job.delete", {
         jobId: id,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }

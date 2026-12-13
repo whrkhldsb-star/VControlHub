@@ -5,7 +5,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Public inbound webhook (signature-verified). No session cookie required.
  * Auth is HMAC via X-VControlHub-Signature / X-Hub-Signature-256 / X-Signature.
  */
-import { NextResponse } from "next/server";
 
 import { resolveSystemUserId } from "@/lib/itsm/inbound-user";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -16,6 +15,7 @@ import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-lim
 import { getErrorMessage } from "@/lib/http/error-message";
 import { readRequestBodyBuffer, RequestBodyTooLargeError } from "@/lib/http/request-body";
 import { stripNulDeep } from "@/lib/text/strip-nul";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ class ConnectionRateLimited extends Error {
 }
 
 function tooManyRequests(retryAfterMs: number) {
-	return NextResponse.json(
+	return jsonResponse(
 		{ error: apiCopy("apiCopy.rate.limit.exceeded.95a111e3") },
 		{ status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
 	);
@@ -92,7 +92,7 @@ export async function POST(request: Request, context: RouteContext) {
 		rawBody = await readRequestBodyBuffer(request, MAX_INBOUND_BODY_BYTES);
 	} catch (error) {
 		if (error instanceof RequestBodyTooLargeError) {
-			return NextResponse.json({ error: apiCopy("apiCopy.request.body.too.large.c49c1143") }, { status: 413 });
+			return jsonResponse({ error: apiCopy("apiCopy.request.body.too.large.c49c1143") }, { status: 413 });
 		}
 		throw error;
 	}
@@ -105,7 +105,7 @@ export async function POST(request: Request, context: RouteContext) {
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
 		json = stripNulDeep(parsed as Record<string, unknown>);
 	} catch {
-		return NextResponse.json({ error: apiCopy("apiCopy.invalid.json.body.7ea5df57") }, { status: 400 });
+		return jsonResponse({ error: apiCopy("apiCopy.invalid.json.body.7ea5df57") }, { status: 400 });
 	}
 
 	try {
@@ -121,8 +121,8 @@ export async function POST(request: Request, context: RouteContext) {
 				if (!limit.allowed) throw new ConnectionRateLimited(limit.retryAfterMs);
 			},
 		});
-		if (result.challenge !== undefined) return NextResponse.json({ challenge: result.challenge });
-		return NextResponse.json({
+		if (result.challenge !== undefined) return jsonResponse({ challenge: result.challenge });
+		return jsonResponse({
 			ok: result.event.status === "ok" || result.event.status === "ignored",
 			action: result.action,
 			ticketId: result.ticketId,

@@ -44,7 +44,7 @@ vi.mock("@/lib/concurrency/advisory-lock", async importOriginal => ({
 	tryAcquireAdvisoryLock: vi.fn(async () => async () => undefined),
 	lockForTransaction: vi.fn(async () => undefined),
 }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 const { deleteBackupRecord, JOBS_READING_A_BACKUP, openBackupArtifact } = await import("@/lib/backup/record-actions");
 const { restoreRunbookFile } = await import("@/app/backups/restore-backup-button");
 

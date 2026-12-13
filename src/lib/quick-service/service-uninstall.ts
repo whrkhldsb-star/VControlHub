@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { dockerErrorMessage, dockerExec, HUB_HOST_INSTANCE_KEY } from "./docker-cli";
+import { dockerErrorMessage, dockerExec } from "./docker-cli";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
 	assertServiceNotBusy,
 	captureQuickServiceSnapshot,

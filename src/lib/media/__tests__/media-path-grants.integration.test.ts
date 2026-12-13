@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { listFileEntries } from "@/lib/storage/service-entries";
 
 import { countMediaItems, getMediaItem, getMediaNeighbors, listMediaItems, listMediaTags, listMediaTypeCounts, updateMediaTags } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A customer account narrowed by a path grant could not play or preview a
@@ -19,10 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
   const narrowed = { userId: prefix, roles: [], currentTeamId: prefix, permissions: ["storage:read" as const, "media:manage" as const] };
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "x", currentTeamId: prefix } });
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: "/nonexistent-media-fixture", teamId: prefix } });

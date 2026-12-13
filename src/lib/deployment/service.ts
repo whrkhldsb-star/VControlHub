@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Prisma } from "@prisma/client";
 import { deploymentRunTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
-import type { ApprovalDecisionReason, ApprovalPolicyMode } from "@/lib/command/approval-policy";
+import type { ApprovalDecisionReason } from "@/lib/command/approval-policy";
+import type { ApprovalPolicyMode } from "@/lib/settings/command-policy";
 import { clampRolloutConcurrency, commandRequestTitle } from "@/lib/command/schema";
 import { commandTemplateScopeWhere } from "@/lib/command-template/service";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
@@ -11,7 +12,7 @@ import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { deploymentCommandKey } from "./command-keys";
 import {
   assessDeploymentCommand,

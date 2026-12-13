@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { api, ApiError } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate } from "@/app/files/file-entry-utils";
 import { formatBytes } from "@/lib/format/bytes";
@@ -42,8 +43,6 @@ export function FileVersionHistoryPanel({
   onRestored,
 }: Props) {
   const { t, locale } = useI18n();
-  const [versions, setVersions] = useState<VersionItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [pendingRestore, setPendingRestore] = useState<{
@@ -57,40 +56,18 @@ export function FileVersionHistoryPanel({
     versionNumber: number;
     message: string;
   } | null>(null);
-  const loadGenRef = useRef(0);
-
-  const load = useCallback(async () => {
-    const gen = ++loadGenRef.current;
-    setLoading(true);
-    try {
-      const data = await api.get<{ versions: VersionItem[] }>(
-        `/api/files/${encodeURIComponent(fileEntryId)}/versions`,
-      );
-      // Drop stale list responses when fileEntryId changes or Refresh races.
-      if (gen !== loadGenRef.current) return;
-      setVersions(data.versions ?? []);
-    } catch (error) {
-      if (gen !== loadGenRef.current) return;
-      onNotify(
-        "error",
-        error instanceof Error
-          ? error.message
-          : t("fileVersionHistory.loadError"),
-      );
-    } finally {
-      if (gen === loadGenRef.current) setLoading(false);
-    }
-  }, [fileEntryId, onNotify, t]);
-
-  /* eslint-disable react-hooks/set-state-in-effect -- initial/remote list fetch on file change */
-  useEffect(() => {
-    void load();
-    return () => {
-      // Invalidate in-flight load for the previous fileEntryId/refresh.
-      loadGenRef.current += 1;
-    };
-  }, [load]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  // A new file or a refresh supersedes the previous read: its late answer never lands.
+  const loadVersions = useCallback(async (signal: AbortSignal) => (await api.get<{ versions: VersionItem[] }>(
+    `/api/files/${encodeURIComponent(fileEntryId)}/versions`, { signal },
+  )).versions ?? [], [fileEntryId]);
+  const history = useResourcePolling({
+    fetcher: loadVersions,
+    intervalSeconds: 0,
+    onError: (error) => onNotify("error", error instanceof Error ? error.message : t("fileVersionHistory.loadError")),
+  });
+  const versions = history.data ?? [];
+  const loading = history.loading || history.refreshing;
+  const load = history.refresh;
 
   async function createManual() {
     setBusyId("manual");

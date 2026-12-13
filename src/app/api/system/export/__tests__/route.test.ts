@@ -30,10 +30,9 @@ vi.mock("@/lib/system/export-service", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/auth/api-guard", () => ({
-	requestLocale: async () => "en",
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);
 		let body: unknown = undefined;
@@ -51,6 +50,7 @@ vi.mock("@/lib/auth/api-guard", () => ({
 		}
 	}),
 }));
+vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: async () => "en" }));
 
 const session = {
 	userId: "u_1",

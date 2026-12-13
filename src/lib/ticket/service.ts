@@ -7,15 +7,14 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { lockTicket, withTicketTransaction } from "./transaction";
 import { enqueueTicketEvent } from "./outbox";
 import type { Prisma } from "@prisma/client";
-import { serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
-import type { Permission, RoleKey } from "@/lib/auth/rbac";
+import { serverTeamWhere, teamCreateData, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { ticketListWhere, ticketTeamFilter, type TicketListInput } from "./list-scope";
+import { computeSlaDueAt, ticketSlaUpdate } from "./sla-policy";
 import { t } from "@/lib/i18n/service-translations";
 import type { StoredNotification } from "@/lib/notification/service";
 import { announceTicketNotices, storeTicketNotices, ticketNoticeRecipients } from "./notify";
 
 const STATUSES = new Set(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]);
-
-type TeamSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null; permissions?: Permission[] };
 
 /**
  * Valid status transitions. Mirrors the TRANSITIONS map in
@@ -35,10 +34,6 @@ const TRANSITIONS: Record<string, Set<string>> = {
   RESOLVED: new Set(["CLOSED", "IN_PROGRESS"]),
   CLOSED: new Set(["OPEN"]),
 };
-
-function ticketTeamFilter(session?: TeamSession | null): Record<string, unknown> {
-  return session ? teamWhere(session) : {};
-}
 
 /**
  * Validate optional related server/command ids under the caller's team boundary.
@@ -128,7 +123,6 @@ export async function createTicket(input: {
 }) {
   if (!input.title.trim() || !input.description.trim()) throw new ValidationError(t("backend.ticket.ticketTitleAndDescriptionCannotBeEmpty"));
   const priority = input.priority ?? "NORMAL";
-  const { computeSlaDueAt } = await import("./sla");
   const slaDueAt = input.slaDueAt ?? computeSlaDueAt(new Date(), priority);
 
   // Prefer full team session (roles + team) when available so related links are scoped.
@@ -155,32 +149,6 @@ export async function createTicket(input: {
     if (!input.skipItsmFanOut) await enqueueTicketEvent(tx, ticket, "ticket.created");
     return ticket;
   });
-}
-
-export type TicketListInput =
-  | {
-      userId?: string;
-      includeAll?: boolean;
-      session?: { userId: string; roles: RoleKey[]; currentTeamId: string | null };
-    }
-  | string;
-
-/** Which tickets the caller's list covers (participant and customer filters). */
-export function ticketListWhere(input?: TicketListInput): Prisma.TicketWhereInput {
-  const userId = typeof input === "string" ? input : input?.userId;
-  const includeAll = typeof input === "object" ? input.includeAll === true : false;
-  const session = typeof input === "object" ? input.session : undefined;
-  // Combine participant + team filters with AND. Spreading/Object.assign would
-  // overwrite one OR clause with the other when both are present.
-  const clauses: Prisma.TicketWhereInput[] = [];
-  if (!includeAll && userId) {
-    clauses.push({ OR: [{ createdBy: userId }, { assigneeId: userId }] });
-  }
-  if (session) {
-    const teamFilter = ticketTeamFilter(session);
-    if (Object.keys(teamFilter).length > 0) clauses.push(teamFilter);
-  }
-  return clauses.length === 0 ? {} : clauses.length === 1 ? clauses[0]! : { AND: clauses };
 }
 
 const TICKET_LIST_INCLUDE = {
@@ -314,7 +282,6 @@ export async function updateTicketStatus(input: {
       throw new ValidationError(t("backend.ticket.ticketStatusTransitionInvalid", { from: current.status, to: input.status }));
     }
     await assertAssigneeInTeamScope(tx, input.assigneeId, input.session, current.teamId);
-    const { ticketSlaUpdate } = await import("./sla");
     const updated = await tx.ticket.update({
       where,
       data: {

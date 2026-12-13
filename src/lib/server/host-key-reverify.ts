@@ -2,13 +2,13 @@ import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilitie
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { auditSystemAction, auditUserAction } from "@/lib/audit/service";
+import { auditSystemAction, auditUserAction } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { canonicalHostKeyFingerprint } from "@/lib/ssh/fingerprint";
 import { probeSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
-import { withServerLifecycleLock } from "./lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { findServerProfileForSession, probeEndpointWhere, type ServerProfileRecord } from "./service-profile-includes";
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;

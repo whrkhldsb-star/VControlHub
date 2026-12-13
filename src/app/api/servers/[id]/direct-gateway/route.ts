@@ -3,9 +3,10 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { setServerDirectGatewayEnabled } from "@/lib/server/service";
 import { refreshProfiles, serverIdFrom, type ServerContext } from "../../mutation";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const gateway = z.object({
   enabled: z.boolean(),
@@ -34,7 +35,7 @@ export async function PATCH(request: Request, context: ServerContext) {
       serverId, enabled, protocol, publicDomain,
     }, undefined, session.currentTeamId);
     refreshProfiles();
-    return Response.json({
+    return jsonResponse({
       success: tr(enabled ? "serversPage.action.directGatewayEnabled" : "serversPage.action.directGatewayDisabled"),
     });
   });

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { Notice } from "@/components/ui-primitives";
 import { StatusBadge } from "@/components/status-badge";
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { markdownExcerpt } from "@/lib/markdown/render-markdown";
@@ -23,33 +24,21 @@ const INCIDENT_LEVELS = new Set(["urgent", "warning"]);
 
 export function ActiveIncidentsBanner() {
 	const { t, locale } = useI18n();
-	const [incidents, setIncidents] = useState<ActiveAnnouncement[]>([]);
 	const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-	const [loadFailed, setLoadFailed] = useState(false);
-
-	const fetchIncidents = useCallback(async () => {
-		try {
-			const result = await api.get<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health");
-			const now = new Date();
-			const active = (result.announcements ?? []).filter(
-				(a) =>
-					INCIDENT_LEVELS.has(a.level) &&
-					new Date(a.startsAt) <= now &&
-					(!a.expiresAt || new Date(a.expiresAt) > now),
-			);
-			setIncidents(active);
-			setLoadFailed(false);
-		} catch {
-			setLoadFailed(true);
-		}
+	const loadIncidents = useCallback(async (signal: AbortSignal) => {
+		const result = await api.get<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health", { signal });
+		const now = new Date();
+		return (result.announcements ?? []).filter(
+			(a) =>
+				INCIDENT_LEVELS.has(a.level) &&
+				new Date(a.startsAt) <= now &&
+				(!a.expiresAt || new Date(a.expiresAt) > now),
+		);
 	}, []);
-
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			void fetchIncidents();
-		}, 0);
-		return () => window.clearTimeout(timer);
-	}, [fetchIncidents]);
+	const announcements = useResourcePolling({ fetcher: loadIncidents, intervalSeconds: 0 });
+	const incidents = announcements.data ?? [];
+	const loadFailed = announcements.error !== null;
+	const fetchIncidents = announcements.refresh;
 
 	const visible = incidents.filter((i) => !dismissed.has(i.id));
 	if (visible.length === 0 && !loadFailed) return null;

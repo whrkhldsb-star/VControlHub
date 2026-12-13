@@ -22,7 +22,7 @@ vi.mock("@/lib/ssh/client", () => ({
 }));
 // Credential decryption needs the real key material; the breaker behaviour under
 // test starts after credentials resolve.
-vi.mock("@/lib/storage/ssh-credentials", () => ({
+vi.mock("@/lib/ssh/sftp-credentials", () => ({
   resolveStorageSshCredentials: () => ({
     host: "10.0.0.9",
     port: 22,

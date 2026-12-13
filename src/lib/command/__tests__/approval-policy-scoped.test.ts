@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildApprovalOverrideScopeKey,
-  buildPolicyEvidenceV1,
-  DEFAULT_APPROVAL_POLICIES,
-  overrideRelaxes,
-  resolveScopedApprovalPolicies,
-  type ApprovalPolicyOverrideRule,
-  type ApprovalPolicySnapshot,
-} from "../approval-policy";
+import { buildApprovalOverrideScopeKey, buildPolicyEvidenceV1, overrideRelaxes, resolveScopedApprovalPolicies, type ApprovalPolicyOverrideRule } from "../approval-policy";
+import { DEFAULT_APPROVAL_POLICIES, type ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import { sanitizePolicyEvidenceForViewer } from "../policy-evidence";
 
 const basePlatform: ApprovalPolicySnapshot = {

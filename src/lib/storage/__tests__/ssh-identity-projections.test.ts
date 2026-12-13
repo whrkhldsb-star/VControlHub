@@ -34,7 +34,7 @@ vi.mock("@/lib/storage/remote-containment", () => ({
 
 import { getSftpNodeConnection } from "@/lib/storage/sftp-node";
 import { getSftpSyncNode } from "@/lib/storage/sftp-sync";
-import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 
 /** Apply a Prisma `select` to a full row, as the database would. */
 function project(row: unknown, select: unknown): unknown {

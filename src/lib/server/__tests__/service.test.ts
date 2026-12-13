@@ -140,6 +140,7 @@ vi.mock("@/lib/db", () => ({
     serverAgentJob: { count: vi.fn(async () => 0) },
     downloadTask: { count: vi.fn(async () => 0) },
     setting: { deleteMany: vi.fn() },
+    agentInstallSlot: { deleteMany: vi.fn() },
     $transaction: vi.fn(async (arg: unknown) => {
       const { prisma: p } = await import("@/lib/db");
       if (Array.isArray(arg)) {

@@ -13,7 +13,7 @@
  */
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
-import { indexedAncestors } from "@/lib/storage/archive-access";
+import { indexedAncestors } from "@/lib/storage/indexed-path";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import path from "node:path";
 
@@ -34,7 +34,8 @@ type ContentSearchSession = {
 };
 
 import { execRemoteCommand } from "@/lib/ssh/client";
-import { resolveStorageSshCredentials, STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { resolveLocalAbsolutePath } from "@/lib/storage/service-entries";
 import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
 import { isStorageStagingPath, storageStagingPatterns } from "@/lib/storage/staging-paths";
@@ -42,7 +43,6 @@ import { expandStorageBasePath, hasCaseInsensitiveLocalPaths } from "@/lib/stora
 import { normalizeRemotePath, normalizeRemoteRelativePath } from "@/lib/storage/remote-path";
 
 import { shellQuote } from "@/lib/shell-quote";
-
 
 const logger = createLogger("files:content-search");
 

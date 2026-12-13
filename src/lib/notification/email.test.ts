@@ -13,7 +13,8 @@ vi.mock("nodemailer", () => ({
 	},
 }));
 
-const { parseAlertEmailRecipients, sendAlertEmail, sendEmail } = await import("./email");
+const { sendAlertEmail, sendEmail } = await import("./email");
+const { parseChannelTargets: parseAlertEmailRecipients } = await import("@/lib/settings/channel-values");
 
 describe("email notification delivery", () => {
 	beforeEach(() => {

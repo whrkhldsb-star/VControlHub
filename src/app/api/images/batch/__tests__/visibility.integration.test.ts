@@ -3,19 +3,19 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { POST } from "../route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const actor = vi.hoisted(() => ({ userId: "", currentTeamId: "", roles: [], permissions: ["image:write"] }));
 vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (req: Request, _options: unknown, run: (ctx: unknown) => Promise<Response>) => run({ session: actor, body: await req.json() }),
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic image visibility toggles", () => {
   const prefix = "image-toggle-" + randomUUID();
   const ids = ["private", "public", "other"].map(name => prefix + name);
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("Requires an isolated test database");
+    assertDisposableTestDatabase();
     actor.userId = actor.currentTeamId = prefix;
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.user.createMany({ data: [prefix, prefix + "other"].map(id => ({ id, username: id, passwordHash: "fixture" })) });

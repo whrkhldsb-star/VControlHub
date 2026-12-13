@@ -31,9 +31,7 @@ vi.mock("@/lib/alert/service", () => ({
 vi.mock("@/lib/health/service", () => ({
   evaluateAlerts: mocks.evaluateAlerts,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/settings/platform-defaults", () => ({
   getPlatformDefaults: mocks.getPlatformDefaults,
 }));

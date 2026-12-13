@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  decideCommandApproval,
-  DEFAULT_APPROVAL_POLICIES,
-  FAIL_CLOSED_APPROVAL_POLICIES,
-  inferCommandOrigin,
-} from "../approval-policy";
+import { decideCommandApproval, inferCommandOrigin } from "../approval-policy";
+import { DEFAULT_APPROVAL_POLICIES, FAIL_CLOSED_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 
 describe("decideCommandApproval", () => {
   it("always requires approval when submitter lacks command:execute", () => {

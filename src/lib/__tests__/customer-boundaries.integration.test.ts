@@ -10,6 +10,7 @@ import { getVisibleNotificationForPush } from "@/lib/notification/inbox";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { browserT } from "@/lib/i18n/browser-translations";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const io = vi.hoisted(() => ({ webhook: vi.fn(), email: vi.fn(), network: vi.fn(), permission: vi.fn(), session: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async load => ({ ...await load<typeof import("@/lib/security/webhook-url")>(), fetchWebhookSafely: io.webhook }));
@@ -49,8 +50,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	const settingKeys: string[] = [];
 	let ready = false;
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(db.hostname) || !/test|audit|_ci/.test(db.pathname)) throw new Error("AW5 requires a disposable loopback test database");
+		assertDisposableTestDatabase();
 		ready = true;
 		await prisma.team.createMany({ data: [team, other].map(id => ({ id, name: id, slug: id })) });
 		await prisma.identityTemplate.create({ data: { id: key("template"), name: prefix, permissions: session.permissions! } });

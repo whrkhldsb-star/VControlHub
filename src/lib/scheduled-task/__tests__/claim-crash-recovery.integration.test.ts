@@ -26,6 +26,7 @@ vi.mock("../service", async (importOriginal) => ({
 import { prisma } from "@/lib/db";
 import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { dispatchDueScheduledTasks } from "../worker";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-task claim survives a worker crash", () => {
   // Another file's dispatch, without this file's mocks or clock, would run the task this one left claimed.
@@ -34,10 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
   const serverIds = [`${prefix}-crash`, `${prefix}-link`] as const;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
     await prisma.server.createMany({ data: serverIds.map(id => ({ id, name: id, host: "fixture.invalid", username: "test", operatingSystem: "LINUX", enabled: true })) });
   });

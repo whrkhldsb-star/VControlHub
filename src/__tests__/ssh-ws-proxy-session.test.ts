@@ -52,7 +52,7 @@ vi.mock("ssh2", async () => {
   } };
 });
 vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: state.server, findUnique: async () => ({ teamId: "audit-team" }) }, $disconnect: vi.fn() } }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: state.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: state.audit }));
 vi.mock("@/lib/auth/session", () => ({ getSessionCookieName: () => "audit_session", verifySessionToken: state.verify, sessionTokenExpiresAt: (token: string) => (token.startsWith("forged") ? null : Date.now() + 3_600_000) }));
 vi.mock("@/lib/auth/ssh-ws-token", () => ({ verifySshWsHandshakeToken: () => (state.handshakeUserId === null ? null : { userId: state.handshakeUserId }) }));
 vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: () => ({ teamId: "audit-team" }) }));

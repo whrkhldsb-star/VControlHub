@@ -7,7 +7,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Both are for `notification:manage`, and for the accounts a rule names on call: they are paged for its
  * incidents, so they may read and acknowledge those (and only those) without managing alert rules.
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
@@ -19,7 +18,7 @@ import {
   resolveAlertIncidentManually,
 } from "@/lib/alert/incidents";
 import { canSeeIncidentDelivery, incidentOwnership } from "@/lib/alert/incident-visibility";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
@@ -27,6 +26,7 @@ import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const listQuerySchema = z.object({
   status: z.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]).optional(),
@@ -75,7 +75,7 @@ export async function GET(request: Request) {
       const rows = await listAlertIncidents({ status, session, onCallOnly: !canManage, cursor, take: INCIDENT_PAGE_SIZE + 1 });
       const incidents = rows.slice(0, INCIDENT_PAGE_SIZE);
       const last = incidents.at(-1);
-      return NextResponse.json({
+      return jsonResponse({
         nextCursor: rows.length > INCIDENT_PAGE_SIZE && last ? encodeAlertIncidentCursor(last) : null,
         incidents: incidents.map((i) => {
           // Only an open incident is waiting for its channels: once a person acknowledged or resolved it,
@@ -154,14 +154,14 @@ export async function POST(request: Request) {
           status: result.status,
           manual: true,
         }, undefined, result.teamId);
-        return NextResponse.json({ success: true, incident: result });
+        return jsonResponse({ success: true, incident: result });
       }
       const result = await acknowledgeAlertIncident(input);
       await auditUserAction(session.userId, "alert_incident.acknowledge", {
         incidentId: result.id,
         status: result.status,
       }, undefined, result.teamId);
-      return NextResponse.json({ success: true, incident: result });
+      return jsonResponse({ success: true, incident: result });
     },
   );
 }

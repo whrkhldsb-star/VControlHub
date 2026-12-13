@@ -23,7 +23,7 @@ import { Download } from "@/components/icons";
 import { OffsiteDryRunButton } from "./offsite-dry-run-button";
 import { BackupDrillButton } from "./backup-drill-button";
 import { MigrationWizardPanel } from "./migration-wizard-panel";
-import { loadOffsiteConfig } from "@/lib/storage/offsite/service";
+import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { PaginatedList } from "@/components/paginated-list";

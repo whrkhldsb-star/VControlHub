@@ -2,7 +2,7 @@
 
 import { Pagination } from "@/components/pagination";
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -12,6 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import {
@@ -76,8 +77,18 @@ export function CustomersClient() {
 	const { currentTeamId } = useSessionGate();
 	// The next step after a new customer is an account for it, made on the users page by those who may.
 	const canManageUsers = can("user:manage");
-	const [customers, setCustomers] = useState<Customer[] | null>(null);
-	const [deletedCustomers, setDeletedCustomers] = useState<Customer[]>([]);
+	const fetchDirectory = useCallback((signal: AbortSignal) =>
+		api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams", { signal }), []);
+	// A failed load is not an empty list: the last directory stays on screen with a retry.
+	const directory = useResourcePolling({
+		fetcher: fetchDirectory,
+		intervalSeconds: 0,
+		getErrorMessage: (error) => getErrorMessage(error, t("customersPage.error.load")),
+	});
+	const customers = directory.data?.teams ?? null;
+	const deletedCustomers = directory.data?.deletedTeams ?? [];
+	const loadError = directory.error;
+	const load = directory.refresh;
 	const [search, setSearch] = useState("");
 	const [page, setPage] = useState(1);
 	const [deletedPage, setDeletedPage] = useState(1);
@@ -86,7 +97,6 @@ export function CustomersClient() {
 	const size = 16;
 	const clamp = (n: number, length: number) => Math.min(n, Math.max(1, Math.ceil(length / size)));
 	const current = clamp(page, matching.length), currentDeleted = clamp(deletedPage, matchingDeleted.length);
-	const [loadError, setLoadError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [form, setForm] = useState<FormState | null>(null);
 	const [fields, setFields] = useState<CustomerFields>(EMPTY_FIELDS);
@@ -110,23 +120,6 @@ export function CustomersClient() {
 		setFormError(null);
 	}, []);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty: formDirty, onDiscard: closeForm });
-
-	const load = useCallback(async () => {
-		try {
-			const data = await api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams");
-			setCustomers(data.teams);
-			setDeletedCustomers(data.deletedTeams);
-			setLoadError(null);
-		} catch (error) {
-			// A failed load is not an empty list: keep what was shown and offer a retry.
-			setLoadError(getErrorMessage(error, t("customersPage.error.load")));
-		}
-	}, [t]);
-
-	useEffect(() => {
-		// eslint-disable-next-line react-hooks/set-state-in-effect -- state lands in the async callback
-		void load();
-	}, [load]);
 
 	function openCreate() {
 		setForm({ mode: "create" });

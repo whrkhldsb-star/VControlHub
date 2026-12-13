@@ -1,9 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { extractFilesBodySchema } from "@/lib/files/schema";
 import { extractFiles } from "@/lib/files/archive-extract";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
     },
     async ({ session, body }) => {
       const result = await extractFiles(session, body, request.signal);
-      return NextResponse.json(result.body, { status: result.status });
+      return jsonResponse(result.body, { status: result.status });
     },
   );
 }

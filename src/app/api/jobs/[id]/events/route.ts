@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -7,6 +6,7 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listVisibleJobEvents } from "@/lib/composition/job-events";
 import { requireJobForEvents } from "@/lib/job/event-access";
 import { ValidationError } from "@/lib/errors";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +43,7 @@ export async function GET(
       }
       const job = await requireJobForEvents(id, session);
       const { limit, beforeId } = parseSearchParams(request, eventsQuerySchema);
-      return NextResponse.json(await listVisibleJobEvents(job, session, { limit, beforeId }));
+      return jsonResponse(await listVisibleJobEvents(job, session, { limit, beforeId }));
     },
   );
 }

@@ -20,7 +20,7 @@ vi.mock("@/lib/command-template/service", () => ({
   updateTemplate: mocks.updateTemplate,
   deleteTemplate: mocks.deleteTemplate,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../route");
 

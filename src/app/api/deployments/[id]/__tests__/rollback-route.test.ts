@@ -21,7 +21,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({ createDeploymentRollbackRun: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/deployment/service", () => ({ createDeploymentRollbackRun: mocks.createDeploymentRollbackRun }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../rollback/route");
 const params = Promise.resolve({ id: "run_1" });

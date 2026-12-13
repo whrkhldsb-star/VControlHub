@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { deleteIdentityTemplate } from "@/lib/auth/identity-template-service";
 import { removeTeamMember, updateTeamMemberTemplate } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("removeTeamMember versus a concurrent transfer (PostgreSQL)", () => {
   const prefix = `r2-member-${randomUUID().slice(0, 8)}`;
@@ -22,10 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("removeTeamM
   };
 
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     const role = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "Admin" } });
     await prisma.user.create({ data: { id: admin.userId, username: admin.userId, status: "ACTIVE", mustChangePassword: false, passwordHash: "fixture", roles: { create: { roleId: role.id } } } });
     admin = await verifySessionToken(await createSessionToken(admin));

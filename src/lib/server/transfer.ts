@@ -15,14 +15,14 @@ import { resolveLostFileWrites } from "@/lib/storage/agent-file-queue";
 import { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { transferMonthlyCost } from "@/lib/cost/service-entries";
-import { resetAgentForModeChange } from "./agent-service";
+import { discardInstallSlots, resetAgentForModeChange } from "./agent-service";
 import { hasPublishedGateway } from "./storage-endpoint";
 import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
 import { countActiveFileProxies, getServerDeletionImpact, listServerStorageNodes } from "./service-deletion-impact";
@@ -169,7 +169,7 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
       } });
       await tx.storageNode.updateMany({ where: { serverId, driver: { in: sshBoundDrivers } }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
       await Promise.all([
-        tx.setting.deleteMany({ where: { key: "agent.install." + serverId } }),
+        discardInstallSlots(tx, serverId),
         tx.storageNode.updateMany({ where: { id: { in: storageNodeIds } }, data: { teamId: target.id, ...(existingDefault ? { isDefault: false } : {}) } }),
         transferMonthlyCost(tx, serverId, appTimeZoneDateKey().slice(0, 7), target.id),
         tx.metricSnapshot.updateMany({ where: { serverId }, data: { teamId: target.id } }),

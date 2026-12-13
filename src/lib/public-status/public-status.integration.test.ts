@@ -21,6 +21,7 @@ import { savePublicSite } from "./site";
 import * as siteService from "./site";
 import { DEFAULT_BOARD_QUERY } from "./query";
 import type { NormalizedMetrics } from "./normalize";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/storage/health", async (importOriginal) => ({
 	...await importOriginal<typeof import("@/lib/storage/health")>(),
@@ -57,10 +58,7 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 	const publicIdOf = new Map<string, string>();
 
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-			throw new Error("The status board integration test requires an isolated database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.createMany({ data: [
 			{ id: teamA, name: `${prefix} A`, slug: `${prefix}-a` },
 			{ id: teamB, name: `${prefix} B`, slug: `${prefix}-b` },

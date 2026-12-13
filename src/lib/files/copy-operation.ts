@@ -4,7 +4,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { copyWorkspace } from "./copy-workspace";
 import { LocalExistenceIndex } from "./local-existence-index";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
@@ -37,16 +37,13 @@ import {
 } from "@/lib/storage/path-utils";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { lockStorageOperation } from "@/lib/storage/operation-lock";
-import { FileOperationBusyError, FileOperationUncertainError } from "./operation-schema";
+import { FileOperationBusyError } from "./operation-schema";
+import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 
 export type ConflictPolicy = "skip" | "rename" | "overwrite";
 type CopyItem = { path: string; directory: boolean };
 
-export function copyCandidateName(
-  name: string,
-  index: number,
-  directory: boolean,
-) {
+export function copyCandidateName(name: string, index: number, directory: boolean) {
   if (!index) return name;
   const ext = directory ? "" : path.posix.extname(name);
   return `${ext ? name.slice(0, -ext.length) : name} (${index})${ext}`;

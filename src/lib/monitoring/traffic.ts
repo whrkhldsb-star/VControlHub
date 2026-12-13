@@ -134,5 +134,3 @@ export function evictStaleTrafficSamples(samples: Map<string, TrafficCounterSamp
 		}
 	}
 }
-
-export { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";

@@ -4,12 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { dispatchDueSchedule, updateBackupSchedule } from "../schedule-service";
 import { updateVpsBackupSchedule } from "../vps-backup-schedule-service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("concurrent VPS schedule edits", () => {
   const id = randomUUID();
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires an isolated test database");
+    assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, username: "test", host: "localhost" } });
     await prisma.vpsBackupSchedule.create({ data: { id, serverId: id, name: id, status: "PAUSED",
       cronExpression: "0 2 * * *", backupType: "website-files", paths: ["/srv/www"] } });

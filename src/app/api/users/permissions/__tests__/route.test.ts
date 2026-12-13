@@ -26,7 +26,7 @@ const { mocks } = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/auth/api-session", () => ({ requireApiSession: mocks.requireApiSession, isSessionPayload: (value: unknown) => !(value instanceof Response) }));
-vi.mock("@/lib/audit/service", () => ({ writeAuditLog: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: mocks.auditUserAction }));
 vi.mock("@/lib/user/account-type", () => ({ withAccountPermissionChange: mocks.withAccountPermissionChange }));
 vi.mock("@/lib/auth/identity-template-service", () => ({ identityTemplateOptions: mocks.listIdentityTemplates }));
 vi.mock("@/lib/storage/access-control", () => ({

@@ -1,10 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { WEB_VITALS_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { recordWebVital, type WebVitalName } from "@/lib/logging/runtime-metrics";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
 				path: body.path,
 				navigationType: body.navigationType,
 			});
-			return NextResponse.json({ ok: true });
+			return jsonResponse({ ok: true });
 		},
 	);
 }

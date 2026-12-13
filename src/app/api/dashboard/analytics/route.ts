@@ -1,11 +1,12 @@
+import { NextResponse } from "next/server";
 /**
  * Dashboard analytics API — chart data for the main dashboard.
  * GET /api/dashboard/analytics?type=servers|downloads|audit|image-bed
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { dailyAuditActivity, hourlyServerUsage } from "@/lib/dashboard/analytics-queries";

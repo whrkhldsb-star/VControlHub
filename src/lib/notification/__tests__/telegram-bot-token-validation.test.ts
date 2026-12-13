@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTING_VALUE_SCHEMAS } from "@/lib/settings/schema";
 import { itsmCredentialsSchema } from "@/lib/itsm/schema";
-import { sendTelegramMessage } from "@/lib/notification/telegram";
+import { sendTelegramMessage } from "@/lib/settings/telegram-transport";
 import { deliverOutbound } from "@/lib/itsm/adapters";
 
 afterEach(() => {

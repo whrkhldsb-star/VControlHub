@@ -7,6 +7,7 @@ import {
   clearConversationMessages, createConversation, deleteConversation,
   getConversationById, listConversations, updateConversation,
 } from "../service-crud";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversation customer binding", () => {
   const owner = randomUUID();
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversa
   let providerId: string;
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: owner, username: owner, passwordHash: "test" } });
     const provider = await prisma.aiProvider.create({ data: { name: "test", apiKey: "fixture", createdBy: owner } });
     providerId = provider.id;

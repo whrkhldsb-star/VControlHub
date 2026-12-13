@@ -5,14 +5,7 @@
  */
 "use client";
 
-import {
-	useWsClientSnapshot,
-	type WsClientSnapshot,
-	type WsMessage,
-	type WsNotification,
-} from "./ws-client-store";
-
-export type { WsMessage, WsNotification };
+import { useWsClientSnapshot, type WsClientSnapshot } from "./ws-client-store";
 
 export function useWsNotifications(): WsClientSnapshot {
 	return useWsClientSnapshot();

@@ -1,10 +1,10 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { patchPermissionsSchema } from "@/lib/user/permission-grants";
 import { getUserPermissions, permissionQuerySchema, updateUserPermissions } from "@/lib/user/permissions";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ const PERMISSION_CONFIG_BODY_LIMIT = 4 * 1024 * 1024;
 export async function GET(request: Request) {
   return withApiRoute(request, { permission: "user:manage" }, async () => {
     const query = parseSearchParams(request, permissionQuerySchema);
-    return NextResponse.json(await getUserPermissions(query));
+    return jsonResponse(await getUserPermissions(query));
   });
 }
 
@@ -37,10 +37,10 @@ export async function PATCH(request: Request) {
     async ({ session, body }) => {
       // An administrator cannot demote itself or edit its own resource scope.
       if (body.userId === session.userId) {
-        return NextResponse.json({ error: apiCopy("apiCopy.cannot.modify.your.own.permissions.4a69d473") }, { status: 403 });
+        return jsonResponse({ error: apiCopy("apiCopy.cannot.modify.your.own.permissions.4a69d473") }, { status: 403 });
       }
       const version = await updateUserPermissions(session, body);
-      return NextResponse.json({ success: true, version });
+      return jsonResponse({ success: true, version });
     },
   );
 }

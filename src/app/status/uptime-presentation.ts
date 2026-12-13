@@ -1,4 +1,4 @@
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/health/service-types";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
 
 export type UptimeSample = {
   uptimePercent: number;

@@ -50,7 +50,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: mocks.requirePermission, sessionHasPermission: () => true }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
   lockForTransaction: vi.fn(async () => undefined),
@@ -62,10 +62,7 @@ vi.mock("@/lib/notification/email", async (original) => ({
   ...(await original<typeof import("@/lib/notification/email")>()),
   sendEmail: mocks.sendEmail,
 }));
-vi.mock("@/lib/notification/telegram", async (original) => ({
-  ...(await original<typeof import("@/lib/notification/telegram")>()),
-  sendTelegramMessage: mocks.sendTelegram,
-}));
+vi.mock("@/lib/settings/telegram-transport", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/settings/telegram-transport")>(), sendTelegramMessage: mocks.sendTelegram }));
 import { t as serviceT } from "@/lib/i18n/service-translations";
 import { browserT } from "@/lib/i18n/browser-translations";
 
@@ -85,7 +82,7 @@ afterEach(() => {
 
 describe("S2-P2-5 · where a Windows node may point depends on who registered it", () => {
   it("keeps a customer's node on a public IPv4 literal", async () => {
-    const { assertRdpHostAllowed } = await import("@/lib/rdp/protocol");
+    const { assertRdpHostAllowed } = await import("@/lib/server/rdp-profile");
     expect(() => assertRdpHostAllowed("203.0.113.79", "CUSTOMER")).not.toThrow();
     for (const host of ["10.0.0.5", "192.168.1.20", "2001:db8::1", "win.example.com", "100.64.0.9"]) {
       expect(() => assertRdpHostAllowed(host, "CUSTOMER")).toThrow(serviceT("backend.rdp.publicHost"));
@@ -93,7 +90,7 @@ describe("S2-P2-5 · where a Windows node may point depends on who registered it
   });
 
   it("lets a platform node be private, VPN, IPv6 or a name — never the hub itself or a metadata address", async () => {
-    const { assertRdpHostAllowed, rdpProfileSchema } = await import("@/lib/rdp/protocol");
+    const { assertRdpHostAllowed, rdpProfileSchema } = await import("@/lib/server/rdp-profile");
     for (const host of ["10.0.0.5", "192.168.1.20", "100.64.0.9", "fd12:3456::10", "2606:4700::1111", "[2606:4700::1111]", "win-01.corp.example", "203.0.113.79"]) {
       expect(() => assertRdpHostAllowed(host, "PLATFORM")).not.toThrow();
     }

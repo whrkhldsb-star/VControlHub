@@ -4,7 +4,7 @@ Read this before changing settings, numeric runtime controls, configuration impo
 
 ## What it owns
 
-Platform-wide string values in `Setting`, their public allowlist, defaults, validation, secret handling and process-local cache updates. Other components also store private records in this table. A row's existence does not make it a public setting.
+Platform-wide string values in `Setting`, their public allowlist, defaults, validation, secret handling and process-local cache updates. Other components also store private records in this table, registered by prefix in `internal-keys.ts`. A row's existence does not make it a public setting: a configuration export carries and an import writes only `PORTABLE_SETTING_KEYS` (`portable-keys.ts`), the public registry minus private keys. Operational state with its own lifecycle belongs in a typed table, not in this one.
 
 | File | Owns |
 |---|---|

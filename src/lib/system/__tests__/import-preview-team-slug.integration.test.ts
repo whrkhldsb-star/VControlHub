@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { previewTeams } from "../import-preview-tables";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Customer A was exported, then renamed here, and B took A's old slug. The
@@ -14,10 +15,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("customer im
 	const prefix = `ips-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.createMany({
 			data: [
 				{ id: `${prefix}-a`, slug: `${prefix}-a-renamed`, name: "A" },

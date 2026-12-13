@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { indexDownloadedFileEntry } from "@/lib/downloads/helpers";
 import { syncLocalDirectoryEntries } from "../local-sync";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A file entry's checksum is recorded by the paths that hash the content (a chunked upload, a version restore, the
@@ -21,10 +22,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file entry 
 	let root = "";
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		root = await mkdtemp(path.join(tmpdir(), "vch-checksum-"));
 		await prisma.storageNode.create({ data: { id: nodeId, name: nodeId, driver: "LOCAL", basePath: root } });
 	}, 30_000);

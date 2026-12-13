@@ -34,7 +34,7 @@ vi.mock("@/lib/ai/knowledge", () => ({ buildKnowledgeContextForPrompt: retrieval
 vi.mock("@/lib/command/service-execution", () => ({ enqueueApprovedCommandExecution: vi.fn(async () => {}), cancelActiveCommandChild: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), createNotification: vi.fn() }));
 vi.mock("@/lib/command/target-output", () => ({ fetchTargetOutputTails: tails, COMMAND_DETAIL_OUTPUT_TAIL_CHARS: 8_000 }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/job/events", () => ({ recordJobEvent: vi.fn() }));
 vi.mock("@/lib/playbook/service", () => ({ assertPlaybookCommandStepsInScope: vi.fn() }));
 

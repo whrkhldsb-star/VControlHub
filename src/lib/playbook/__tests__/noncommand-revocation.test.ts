@@ -38,9 +38,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 vi.mock("../executor", () => ({
   executePlaybookChain: mocks.executePlaybookChain,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditSystemAction: mocks.auditSystemAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: mocks.auditSystemAction }));
 vi.mock("@/lib/job/service", () => ({
   claimNextJob: vi.fn(),
   completeJob: vi.fn(),
@@ -51,9 +49,8 @@ vi.mock("@/lib/job/service", () => ({
 vi.mock("@/lib/job/heartbeat-runner", () => ({
   runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: () => Promise<unknown> }) => run()),
 }));
-vi.mock("@/lib/api-token/authorization", () => ({
+vi.mock("@/lib/auth/owner-session", () => ({
   loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession,
-  // Composes the loader as the real one does (covered against PostgreSQL elsewhere).
   loadJobOwnerSession: async (userId: string, teamId: string | null | undefined) => {
     if (teamId) return mocks.loadApiTokenOwnerSession(userId, teamId);
     const account = await mocks.loadApiTokenOwnerSession(userId);

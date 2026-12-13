@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { getMediaItem } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The media library is re-indexed only by a scan. Opening an item used its
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media items
 	let mediaId = "";
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.storageNode.create({ data: { id: nodeId, name: nodeId, driver: "LOCAL", basePath: "/tmp/vch-media-resolution", isDefault: false } });
 		await prisma.fileEntry.create({ data: { id: entryId, storageNodeId: nodeId, name: "a.jpg", relativePath: "photos/a.jpg", entryType: "FILE" } });
 		mediaId = (await prisma.mediaItem.create({ data: { storageNodeId: nodeId, fileEntryId: entryId, name: "a.jpg", relativePath: "photos/a.jpg", mimeType: "image/jpeg", mediaType: "image" } })).id;

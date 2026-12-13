@@ -3,7 +3,7 @@ import { commandRequestTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import type { CommandSessionScope } from "./request-submission";

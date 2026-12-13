@@ -78,7 +78,7 @@ vi.mock("@/lib/storage/access-control", () => ({
 	releaseStorageQuotaGuard: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/storage/ssh-credentials", () => ({
+vi.mock("@/lib/ssh/sftp-credentials", () => ({
 	resolveStorageSshCredentials: vi.fn(() => ({
 		host: "203.0.113.20",
 		port: 2222,
@@ -141,7 +141,7 @@ describe("/api/storage/sftp-download", () => {
 	});
 
 	it.each([false, true])("checks recycled ancestors before opening SSH (Windows OpenSSH: %s)", async windowsOpenSsh => {
-		const { resolveStorageSshCredentials } = await import("@/lib/storage/ssh-credentials");
+		const { resolveStorageSshCredentials } = await import("@/lib/ssh/sftp-credentials");
 		vi.mocked(resolveStorageSshCredentials).mockReturnValueOnce({ ...resolveStorageSshCredentials(sftpNode as never), windowsOpenSsh });
 		prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ id: "deleted-path" });
 		const response = await GET(
@@ -159,7 +159,7 @@ describe("/api/storage/sftp-download", () => {
 	});
 
 	it("rejects a password node without a pin before realpath or any SSH authentication", async () => {
-		const { resolveStorageSshCredentials } = await import("@/lib/storage/ssh-credentials");
+		const { resolveStorageSshCredentials } = await import("@/lib/ssh/sftp-credentials");
 		const { resolveRemoteRealPath } = await import("@/lib/ssh/client");
 		vi.mocked(resolveStorageSshCredentials).mockReturnValueOnce({ ...resolveStorageSshCredentials(sftpNode as never), hostKeySha256: null });
 		const response = await GET(new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=test.txt"));

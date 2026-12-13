@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_APPROVAL_POLICIES, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES, type ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 
 import {
   applyTargetPolicyCeiling,
@@ -28,7 +28,7 @@ function decide(overrides: Partial<Parameters<typeof decideAiAutoExecution>[0]> 
   });
 }
 
-describe("target_policy_ceiling (R20 Item 1)", () => {
+describe("target_policy_ceiling", () => {
   it("caps the effective mode by the targets' layered ceiling and says so", () => {
     const result = resolveEffectiveAutomationMode({
       requestedMode: "FULL_AUTO",
@@ -81,7 +81,7 @@ describe("target_policy_ceiling (R20 Item 1)", () => {
   });
 });
 
-describe("multi-target auto-execution rules (R20 Item 3)", () => {
+describe("multi-target auto-execution rules", () => {
   const ids = ["s1", "s2", "s3"];
 
   it("requires every target to be pinned (all or nothing)", () => {

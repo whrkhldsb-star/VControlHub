@@ -5,6 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { checkStorageNodeHealth } from "@/lib/storage/service";
 import { nodeFailure, storageNodeId, type NodeContext } from "../../node-mutation";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function POST(request: Request, context: NodeContext) {
   return withApiRoute(request, {
@@ -22,7 +23,7 @@ export async function POST(request: Request, context: NodeContext) {
         ? t("storagePage.action.healthCheckCompletedHealthy")
         : t("storagePage.action.healthCheckCompletedError");
       const status = health.transport ? `${label} · ${health.transport}` : label;
-      return Response.json({ success: t("storagePage.action.healthCheckCompleted", { status }), health });
+      return jsonResponse({ success: t("storagePage.action.healthCheckCompleted", { status }), health });
     } catch (error) {
       return nodeFailure(error, t("storagePage.action.healthCheckFailed"));
     }

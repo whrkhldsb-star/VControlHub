@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
 
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
-import { ticketListWhere, type TicketListInput } from "./service";
+import { ticketListWhere, type TicketListInput } from "./list-scope";
 
 export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];

@@ -14,12 +14,8 @@ import { configRiskFloor, withProtectedReason } from "./hosted-command-evidence"
 import { freezeCommandReview } from "./hosted-command-review";
 import { prepareConfigChange } from "./hosted-config-change";
 import { scheduledTaskRevisionSha256 } from "./hosted-cron";
-import {
-  HOSTED_ENDPOINT_SELECT,
-  hostedEndpointFingerprint,
-  type HostedEndpointRow,
-  TARGET_ENDPOINTS_PARAM,
-} from "./hosted-endpoint";
+import { TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/command";
 import {
   buildAssistantCommandRequestPayload,
   HostedNonDisclosingError,

@@ -7,7 +7,7 @@ const s = vi.hoisted(() => ({
 vi.mock("@/lib/auth/password", () => ({ hashPassword: s.hash }));
 vi.mock("@/lib/auth/password-policy", () => ({ validatePasswordPolicy: async () => null }));
 vi.mock("@/lib/auth/team-scope", () => ({ assertUserInActorScope: async () => {}, userDirectoryWhere: () => ({}) }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: async () => {}, writeAuditLog: s.writeAudit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: async () => {}, writeAuditLog: s.writeAudit }));
 vi.mock("@/lib/user/row-lock", () => ({ lockManagedAccount: vi.fn() }));
 vi.mock("@/lib/user/admin-invariant", async original => ({ ...await original<typeof import("@/lib/user/admin-invariant")>(), assertAdminAccessMayBeRemoved: async () => {}, withAdminInvariantLock: async (run: (db: unknown) => Promise<unknown>) => run((await import("@/lib/db")).prisma) }));
 vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (r: Request, _o: unknown, f: (ctx: unknown) => Promise<Response>) => f({ session: { userId: "admin", roles: ["admin"] }, body: await r.json() }) }));

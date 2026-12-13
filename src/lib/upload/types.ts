@@ -1,24 +1,3 @@
-/**
- * Media resumable upload — types.
- *
- * Lifecycle of a MediaUploadSession:
- *   PENDING (init) → UPLOADING (first chunk) → FINALIZING → COMPLETED
- *   PENDING/UPLOADING → CANCELLED (client / server TTL)
- *   FINALIZING → FAILED (pre-write failure or retained outcome requiring review)
- *
- * Chunk storage lives in uploadTmpDir()/<sessionId>/chunk-N (@/lib/runtime/work-dirs).
- * On COMPLETED, chunks are concatenated into the final image buffer and
- * handed off to the existing image pipeline; on CANCELLED/expired, the temp
- * dir is removed.
- */
-
-export {
-	DEFAULT_CHUNK_SIZE,
-	DEFAULT_SESSION_TTL_MS,
-	type InitMediaUploadInput,
-	type MediaUploadSessionView,
-} from "@/lib/storage/upload-types";
-
 /** Hard cap on total upload size: 200 MiB. Above this we require the
  *  admin to use direct storage node upload instead. */
 /** Default storage upload cap; the server reads STORAGE_UPLOAD_MAX_BYTES (getStorageUploadMaxBytes). */

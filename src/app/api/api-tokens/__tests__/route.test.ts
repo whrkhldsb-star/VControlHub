@@ -27,7 +27,7 @@ vi.mock("@/lib/api-token/service", async (importOriginal) => {
     revokeApiToken: mocks.revokeApiToken,
   };
 });
-vi.mock("@/lib/audit/service", () => ({
+vi.mock("@/lib/auth/audit-log", () => ({
   accountSecurityAuditTeam: (s: { roles?: readonly string[]; currentTeamId?: string | null }) =>
     s.roles?.includes("admin") ? null : s.currentTeamId,
   auditUserAction: mocks.auditUserAction,

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { getAppName } from "@/lib/branding";
+import { getAppName } from "@/lib/settings/app-identity";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { type Permission } from "@/lib/auth/rbac";
 import { filterByHrefPermissions } from "@/lib/auth/filter-by-href-permissions";

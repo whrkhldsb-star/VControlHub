@@ -10,7 +10,7 @@ import {
 import { hashPassword } from "../src/lib/auth/password";
 import { tenantStorageBasePath } from "../src/lib/storage/path-utils";
 import { syncBuiltinIdentityTemplates } from "../src/lib/auth/identity-template-service";
-import { lockUserRow } from "../src/lib/user/row-lock";
+import { lockUserRow } from "@/lib/auth/user-lock";
 
 function seedLog(message: string) {
   if (process.env.SEED_DEBUG === "1") {

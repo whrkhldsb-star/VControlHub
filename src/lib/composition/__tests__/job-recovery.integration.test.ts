@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { recoverStaleRunningJobs } from "@/lib/job/service";
 import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { staleJobHandlers } from "../job-recovery";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("expired job reconciliation", () => {
   oneFileAtATime("stale-job-recovery");
@@ -13,10 +14,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("expired job
   const secret = { installNoticeCredentials: [{ label: "test", value: "private" }] };
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Requires a disposable loopback test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.playbook.create({
       data: {
         id, name: id, triggerType: "manual", triggerConfig: {}, steps: [],

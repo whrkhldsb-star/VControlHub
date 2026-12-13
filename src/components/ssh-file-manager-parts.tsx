@@ -3,7 +3,7 @@
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/core";
 import type { RefObject } from "react";
-import { getCsrfTokenFromCookie } from "@/lib/auth/csrf-client";
+import { getCsrfTokenFromCookie } from "@/lib/http/csrf-token";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import { cn } from "@/lib/ui/cn";

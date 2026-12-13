@@ -27,7 +27,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: mocks.requirePermission, sessionHasPermission: () => true }));
 vi.mock("@/lib/auth/team-scope", () => ({ isGlobalTeamManager: () => true, serverProfileTeamWhere: () => ({}) }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/server/service", () => ({
   createServerProfile: mocks.createServerProfile,
   createSshKey: mocks.createSshKey,

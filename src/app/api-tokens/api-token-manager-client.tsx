@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import type { TokenStatus } from "@/lib/api-token/service";
 import { replaceBrowserUrl } from "@/lib/browser-history";
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -195,24 +196,23 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
 export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName }: Props) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState<TokenQuery | null>(null);
-  const [result, setResult] = useState<{ query: TokenQuery | null; page: TokenPage; error?: unknown }>({ query: null, page: initialPage });
-  const { page } = result;
-  const loading = result.query !== query;
   const status = query?.status ?? "all";
   const cursors = query?.cursors ?? [];
-
-  useEffect(() => {
-    if (!query) return;
-    const controller = new AbortController();
-    const cursor = query.cursors.at(-1);
-    const params = { status: query.status, pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
-    api.get<TokenPage>("/api/api-tokens", { params, signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) setResult({ query, page: data });
-    }).catch(error => {
-      if (!controller.signal.aborted) setResult(previous => ({ ...previous, query, error }));
-    });
-    return () => controller.abort();
+  // The server rendered the first page. A filter, a page change or a mutation sets a new query: the read for
+  // it supersedes any earlier one, whose late answer never lands.
+  const loadTokens = useCallback((signal: AbortSignal) => {
+    const cursor = query?.cursors.at(-1);
+    const params = { status: query?.status ?? "all", pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
+    return api.get<TokenPage>("/api/api-tokens", { params, signal });
   }, [query, pageSize]);
+  const tokens = useResourcePolling({
+    fetcher: loadTokens,
+    intervalSeconds: 0,
+    enabled: query !== null,
+    getErrorMessage: (error) => getErrorMessage(error, t("apiTokensPage.list.failed")),
+  });
+  const page = tokens.data ?? initialPage;
+  const loading = tokens.loading || tokens.refreshing;
   // Mutations can move rows across both filters and cursor boundaries.
   const refresh = useCallback(() => setQuery(current => ({ status: current?.status ?? "all", cursors: [] })), []);
 
@@ -272,14 +272,14 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     }
   };
 
-  const listReady = !loading && !result.error;
+  const listReady = !loading && !tokens.error;
   let empty;
   if (loading) {
     empty = <InlineLoading label={t("common.loading")} className="p-4" />;
-  } else if (result.error) {
+  } else if (tokens.error) {
     empty = (
       <Notice tone="danger" compact>
-        {getErrorMessage(result.error, t("apiTokensPage.list.failed"))}
+        {tokens.error}
         <ActionButton size="sm" variant="secondary" onClick={() => setQuery({ status, cursors })}>{t("common.retry")}</ActionButton>
       </Notice>
     );

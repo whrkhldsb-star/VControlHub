@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ dir: vi.fn(), stream: vi.fn(), remoteStat: vi.
 vi.mock("@/lib/runtime/work-dirs", () => ({ uploadTmpDir: mocks.dir }));
 vi.mock("@/lib/storage/file-content", () => ({ streamStorageFile: mocks.stream }));
 vi.mock("@/lib/storage/agent-file-client", () => ({ createRemoteStorageClient: () => ({ stat: mocks.remoteStat }) }));
-vi.mock("@/lib/upload/service", () => ({ assertUploadDiskReserve: vi.fn() }));
+vi.mock("@/lib/storage/upload-chunks", () => ({ assertUploadDiskReserve: vi.fn() }));
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "webdav-reserve-")); mocks.dir.mockReturnValue(dir); });

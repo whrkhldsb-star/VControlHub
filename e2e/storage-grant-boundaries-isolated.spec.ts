@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { prisma } from "../src/lib/db";
 import { installDirectSession } from "./helpers/direct-session";
-import { applyCustomerMembership } from "../src/lib/team/service";
+import { applyCustomerMembership } from "@/lib/user";
 import { childPath, privateRoots } from "./helpers/test-database";
 
 test("audit remediation HTTP blocks metadata leaks, admits COPY, enforces MOVE quota and revokes transferred images", async ({ browser, baseURL }) => {

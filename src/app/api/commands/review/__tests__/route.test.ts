@@ -7,7 +7,7 @@ const { authorize, audit } = vi.hoisted(() => ({
   audit: vi.fn(),
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authorize }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit }));
 const reviewCommandRequest = vi.fn();
 // Requests that take their own risk acknowledgement and so are never batch-approved.
 const listRequestsRequiringIndividualReview = vi.fn(async (..._args: unknown[]) => new Set<string>());

@@ -3,13 +3,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET  /api/itsm/connections — list ITSM/IM connections (ticket:manage)
  * POST /api/itsm/connections — create connection (ticket:manage)
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createItsmConnectionSchema } from "@/lib/itsm/schema";
 import { createItsmConnection, listItsmConnections } from "@/lib/itsm/service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 		},
 		async ({ session }) => {
 			const connections = await listItsmConnections(session);
-			return NextResponse.json({ connections });
+			return jsonResponse({ connections });
 		},
 	);
 }
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
 				provider: connection.provider,
 				name: connection.name,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ connection }, { status: 201 });
+			return jsonResponse({ connection }, { status: 201 });
 		},
 	);
 }

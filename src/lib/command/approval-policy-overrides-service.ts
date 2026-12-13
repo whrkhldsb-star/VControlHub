@@ -11,7 +11,7 @@
  *   defaults or deleting/disabling a tightening rule.
  */
 import { z } from "zod";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
@@ -20,17 +20,8 @@ import { prisma } from "@/lib/db";
 import { prismaErrorCode } from "@/lib/errors/adapters";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import {
-  APPROVAL_OVERRIDE_CONFLICT,
-  buildApprovalOverrideScopeKey,
-  overrideRelaxes,
-  POLICY_TAG_REGEX,
-  type ApprovalPolicyMode,
-  type ApprovalPolicyOverrideRule,
-  type ApprovalPolicySnapshot,
-  type MaxAiAutomationMode,
-  type OverrideField,
-} from "./approval-policy";
+import { APPROVAL_OVERRIDE_CONFLICT, buildApprovalOverrideScopeKey, overrideRelaxes, POLICY_TAG_REGEX, type ApprovalPolicyOverrideRule, type OverrideField } from "./approval-policy";
+import { type ApprovalPolicyMode, type ApprovalPolicySnapshot, type MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import {
   getApprovalPolicySettings,
   getScopedApprovalPolicies,

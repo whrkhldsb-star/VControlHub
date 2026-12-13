@@ -2,7 +2,7 @@ import { deploymentRunTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { deploymentCommandKey, rollbackCommandKey } from "./command-keys";
 import { withVisibleDeploymentTargets, type SessionScope } from "./run-scope";
 

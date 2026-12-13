@@ -18,9 +18,9 @@ const { db, enqueue, notify } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: enqueue }));
-vi.mock("@/lib/audit/service", () => ({ auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: notify }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("../output-masker-settings", () => ({ maskOutputAtRestFor: (value: unknown) => value }));
 
 const content = { command: "hostname\n", serverIds: ["b", "a"], requesterId: "operator", teamId: "team",

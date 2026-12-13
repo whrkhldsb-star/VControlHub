@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { updateNodePublication, type NodePublicationInput } from "./nodes-admin";
 import { publicSiteFields } from "./site";
 import { siteConfigFromRow, type PublicSiteUpdate } from "./site-config";

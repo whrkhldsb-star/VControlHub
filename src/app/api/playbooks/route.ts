@@ -1,7 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { NextResponse } from "next/server";
 
 import {
   createPlaybook,
@@ -11,6 +10,7 @@ import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { PLAYBOOK_APPROVAL_PERMISSION, PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
       const { after } = parseSearchParams(request, z.object({ after: z.string().min(1).max(200).optional() }));
       const rows = await listPlaybooks(ctx.session, { after, take: 501 });
       const playbooks = rows.slice(0, 500);
-      return NextResponse.json({ playbooks, nextCursor: rows.length > 500 ? playbooks.at(-1)!.id : null });
+      return jsonResponse({ playbooks, nextCursor: rows.length > 500 ? playbooks.at(-1)!.id : null });
     },
   );
 }
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       const createdById = session.userId;
       // createPlaybook already audits playbook.create — do not double-audit here.
       const playbook = await createPlaybook(body, createdById, session);
-      return NextResponse.json({ playbook });
+      return jsonResponse({ playbook });
     },
   );
 }

@@ -2,12 +2,12 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * POST /api/files/[id]/versions/[versionId]/restore — restore a historical version
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { restoreFileVersion } from "@/lib/storage/file-versions";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,7 @@ export async function POST(
         "WARNING",
         session.currentTeamId,
       );
-      return NextResponse.json({
+      return jsonResponse({
         success: true,
         restored: result.restored,
         restorePoint: result.newRestorePoint,

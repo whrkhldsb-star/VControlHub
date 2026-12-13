@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, seesAllCustomers, shareLinkTeamWhere, type TeamSession } from "@/lib/auth/team-scope";

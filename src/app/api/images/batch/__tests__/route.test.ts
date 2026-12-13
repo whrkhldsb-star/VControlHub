@@ -46,7 +46,7 @@ vi.mock("@/lib/auth/api-session", () => ({
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: sessionHasPermissionMock,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockStorageFileOverwriteMock }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true }) }));
 vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));

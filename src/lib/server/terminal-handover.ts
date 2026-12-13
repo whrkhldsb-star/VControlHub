@@ -3,7 +3,7 @@ import { config } from "@/lib/config/env";
 import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { withServerLifecycleLock } from "./lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 
 const channel = "vch_terminal_handover";
 const namespace = "server-terminal-session";

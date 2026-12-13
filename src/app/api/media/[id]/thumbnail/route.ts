@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import { getMediaItem } from "@/lib/media/service";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -13,6 +12,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { apiError } from "@/lib/http/api-error";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const SUPPORTED_IMAGE_MIME_PREFIX = "image/";
@@ -58,7 +58,7 @@ export async function GET(
       // node/grant lookup per request.
       const normalizedRelative = normalizeStorageRelativePath(item.relativePath);
       if (!normalizedRelative.ok) {
-        return NextResponse.json(
+        return jsonResponse(
           toClientStorageError(
             apiCopy("apiCopy.requested.path.exceeds.storage.node.root.directory.d786fee2"),
           ),

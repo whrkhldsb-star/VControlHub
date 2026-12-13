@@ -92,9 +92,7 @@ vi.mock("@/lib/storage/remote-path", async (importOriginal) => ({
   normalizeRemoteTargetPath: normalizeRemoteTargetPathMock,
 }));
 
-vi.mock("@/lib/storage/ssh-credentials", () => ({
-  resolveStorageSshCredentials: resolveStorageSshCredentialsMock,
-}));
+vi.mock("@/lib/ssh/sftp-credentials", () => ({ resolveStorageSshCredentials: resolveStorageSshCredentialsMock }));
 
 vi.mock("@/lib/storage/open-local-file", async () => {
   const { resolveStoragePathWithinBase } = await import("@/lib/storage/path-utils");

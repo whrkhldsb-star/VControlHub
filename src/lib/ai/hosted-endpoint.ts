@@ -1,14 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { assertReviewedEndpoints, parseEndpointFingerprints } from "@/lib/command";
 
-export {
-  HOSTED_ENDPOINT_SELECT,
-  hostedEndpointChangedError,
-  hostedEndpointFingerprint,
-  hostedEndpointMatches,
-  type HostedEndpointRow,
-} from "@/lib/command";
-
 /** Params key holding one fingerprint per ordered target (parallel to the card's targets). */
 export const TARGET_ENDPOINTS_PARAM = "targetEndpointFingerprints";
 

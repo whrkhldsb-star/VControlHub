@@ -20,9 +20,18 @@ it("catches the bigint serialization failures at compile time", () => {
   expect(() => jsonResponse({ rows: [aggregate] })).toThrow(/BigInt/i);
 });
 
-it("requires explicit conversion of dates, symbols and functions in nested DTOs", () => {
-  type Unsafe = { createdAt: Date; rows: readonly [{ callback: () => number; key: symbol }] };
+it("sends dates as their ISO-8601 strings, nested or nullable", async () => {
+  const createdAt = new Date("2026-12-01T08:30:00.000Z");
+  const response = jsonResponse({ createdAt, rows: [{ completedAt: null as Date | null, startedAt: createdAt }] });
+  expect(await response.json()).toEqual({
+    createdAt: "2026-12-01T08:30:00.000Z", rows: [{ completedAt: null, startedAt: "2026-12-01T08:30:00.000Z" }],
+  });
+});
+
+it("requires explicit conversion of symbols and functions in nested DTOs", () => {
+  type Unsafe = { createdAt: Date; rows: readonly [{ callback: () => number; key: symbol; at: Date | null }] };
   expectTypeOf<JsonSafe<Unsafe>>().toEqualTypeOf<{
-    createdAt: never; rows: readonly [{ callback: never; key: never }];
+    createdAt: Date; rows: readonly [{ callback: never; key: never; at: Date | null }];
   }>();
+  expectTypeOf<JsonSafe<{ id: bigint }>>().toEqualTypeOf<{ id: never }>();
 });

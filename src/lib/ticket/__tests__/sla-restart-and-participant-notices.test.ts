@@ -3,7 +3,7 @@ import * as notificationCopy from "@/lib/i18n/dictionaries/notification-messages
 import * as ticketCopy from "@/lib/i18n/dictionaries/tickets-detail";
 import { localizeNotification, type NotificationMessageCode } from "@/lib/notification/message";
 import { ticketNoticeRecipients } from "@/lib/ticket/notify";
-import { SLA_DURATIONS_MS, ticketSlaUpdate } from "@/lib/ticket/sla";
+import { SLA_DURATIONS_MS, ticketSlaUpdate } from "@/lib/ticket/sla-policy";
 
 const { db, outbox, guard, audit } = vi.hoisted(() => {
 	const fn = () => vi.fn();
@@ -42,7 +42,7 @@ vi.mock("@/lib/notification/service", () => ({
 }));
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: vi.fn() }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit }));
 
 const operator = { userId: "u_ops", username: "ops", roles: ["operator" as const], mustChangePassword: false, currentTeamId: "team_a" };
 

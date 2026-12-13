@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { getAuditStats } from "@/lib/audit/service";
 import { getSettingUpdateMetadata, setManySettings } from "@/lib/settings/service";
 import { listOperationTaskResult } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Summaries computed from capped candidate sets, on a real PostgreSQL: the
@@ -17,10 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capped summ
 	const platform = { userId: prefix, roles: ["admin" as const], currentTeamId: null };
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
 		await prisma.user.createMany({
 			data: [

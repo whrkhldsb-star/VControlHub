@@ -7,14 +7,13 @@ const { getAllSettingsMock } = vi.hoisted(() => ({
 vi.mock("@/lib/settings/service", () => ({ getAllSettings: getAllSettingsMock }));
 
 const {
-	__setTelegramFetch,
 	assertTelegramReady,
 	buildAlertTelegramBody,
 	getTelegramConfig,
-	parseAlertTelegramChatIds,
 	sendAlertTelegram,
-	sendTelegramMessage,
 } = await import("./telegram");
+const { __setTelegramFetch, sendTelegramMessage } = await import("@/lib/settings/telegram-transport");
+const { parseChannelTargets: parseAlertTelegramChatIds } = await import("@/lib/settings/channel-values");
 
 const ENABLED_SETTINGS = {
 	"telegram.enabled": "true",

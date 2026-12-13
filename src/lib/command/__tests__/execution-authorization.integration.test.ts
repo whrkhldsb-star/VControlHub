@@ -10,7 +10,7 @@ vi.mock("@/lib/command/service-ssh", () => ({
   setPasswordExecutorMode: vi.fn(), shouldUseSsh2PasswordExecutor: () => false,
 }));
 vi.mock("../agent-dispatch", () => ({ executeCommandWithAgent: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: async () => undefined }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({ decryptServerPassword: (v: string) => v, decryptSshPrivateKey: (v: string) => v }));
 
@@ -18,6 +18,7 @@ import { prisma } from "@/lib/db";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 import { syncBuiltinIdentityTemplates } from "@/lib/auth/identity-template-service";
 import { COMMAND_WORKER_ID, executeTargets } from "../service-execution";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued command execution revocation", () => {
   const created: Array<{ user: string; team: string; server: string; request: string }> = [];
@@ -36,10 +37,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
   afterAll(async () => { await prisma.$disconnect(); });
 
   it.each(["disabled-user", "removed-membership", "disabled-node"])("refuses dispatch after %s", async (revocation) => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("This regression requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     const prefix = `vch-authz-audit-${randomUUID()}`;
     const fixture = { user: prefix, team: prefix, server: prefix, request: prefix };
     created.push(fixture);

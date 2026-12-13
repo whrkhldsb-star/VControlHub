@@ -7,8 +7,11 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
-import { appendMediaUploadChunk, assembleMediaUploadChunks, cleanupMediaUploadTempDir, initMediaUploadSession, readSessionTempDir } from "../service";
+import { appendMediaUploadChunk, assembleMediaUploadChunks, readSessionTempDir } from "../service";
+import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
+import { initMediaUploadSession } from "@/lib/storage/upload-session";
 import { POST } from "@/app/api/images/upload/[id]/complete/route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const fixture = vi.hoisted(() => ({
   userId: "", failAfterCompletion: false,
@@ -25,9 +28,9 @@ vi.mock("@/lib/auth/api-guard", () => ({
   },
 }));
 vi.mock("@/lib/i18n/translations", () => ({ getServerLocale: async () => "en", t: (key: string) => key }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
-vi.mock("@/lib/upload/service", async (original) => {
-  const actual = await original<typeof import("../service")>();
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/storage/upload-session", async (original) => {
+  const actual = await original<typeof import("@/lib/storage/upload-session")>();
   return { ...actual, completeMediaUploadSession: async (params: Parameters<typeof actual.completeMediaUploadSession>[0]) => {
     const result = await actual.completeMediaUploadSession(params);
     if (fixture.failAfterCompletion) throw new Error("injected failure after completion update");
@@ -40,10 +43,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("image final
   const sessions: string[] = [];
   let ready = false;
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Upload integration requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     fixture.userId = id;
     fixture.directory = join(tmpdir(), id);
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture-not-a-login-hash" } });

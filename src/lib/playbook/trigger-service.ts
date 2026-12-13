@@ -8,7 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { auditSystemAction } from "@/lib/audit/service";
+import { auditSystemAction } from "@/lib/auth/audit-log";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";

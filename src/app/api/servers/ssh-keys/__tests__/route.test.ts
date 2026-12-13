@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ save: vi.fn(), audit: vi.fn(), revalidate: vi.
 const session = { userId: "admin", currentTeamId: "tenant", roles: ["admin"] };
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: async () => ({ session }) }));
 vi.mock("@/lib/server/service", () => ({ createSshKey: mocks.save }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 
 beforeEach(() => { vi.clearAllMocks(); });

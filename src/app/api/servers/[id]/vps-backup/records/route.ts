@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 /**
  * GET  /api/servers/[id]/vps-backup/records — list VPS backup records
  * POST /api/servers/[id]/vps-backup/records — trigger a manual backup
@@ -8,7 +8,7 @@ import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
 
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -17,6 +17,7 @@ import { listVpsBackupRecords } from "@/lib/backup/vps-backup-service";
 import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,7 @@ export async function GET(
 				&& (await assertServerTeamAccess(session, serverId, "fileRead")).ok;
 			const records = await listVpsBackupRecords(serverId);
 			// Why a run failed is often a sentence the worker stored; it is said in the reader's language.
-			return Response.json({
+			return jsonResponse({
 				canDownload,
 				records: records.map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
 			});
@@ -70,7 +71,7 @@ export async function POST(
 				{ serverId, recordId, backupType: body.backupType },
 				undefined, session.currentTeamId);
 
-			return Response.json({ recordId, status: "PENDING" }, { status: 202 });
+			return jsonResponse({ recordId, status: "PENDING" }, { status: 202 });
 		}),
 	);
 }

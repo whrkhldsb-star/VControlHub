@@ -2,10 +2,9 @@
  * Node publication list and batch actions — platform administrators only.
  * Every server is private until published here with an explicit public name.
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -13,6 +12,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { applyNodeBatch, listAdminNodes, nodeBatchSchema } from "@/lib/public-status/nodes-admin";
 import { invalidatePublicStatusCache } from "@/lib/public-status/projection";
 import { clearPublicHistoryCache } from "@/lib/public-status/read";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 		async ({ session, query }) => {
 			assertPlatformAdmin(session);
 			const result = await listAdminNodes(query);
-			return NextResponse.json({ ...result, page: query.page, pageSize: query.pageSize });
+			return jsonResponse({ ...result, page: query.page, pageSize: query.pageSize });
 		},
 	);
 }
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
 				changed: result.changed,
 				skipped: result.skipped.slice(0, 200),
 			}, body.action === "publish" || body.action === "publish_named" ? "WARNING" : "INFO");
-			return NextResponse.json(result);
+			return jsonResponse(result);
 		},
 	);
 }

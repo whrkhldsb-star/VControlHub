@@ -37,7 +37,7 @@ vi.mock("@/lib/public-status/nodes-admin", async (original) => ({
 }));
 vi.mock("@/lib/public-status/projection", () => ({ invalidatePublicStatusCache: mocks.invalidate }));
 vi.mock("@/lib/public-status/read", () => ({ clearPublicHistoryCache: mocks.clearHistory }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 
 const site = await import("../site/route");
 const nodes = await import("../nodes/route");

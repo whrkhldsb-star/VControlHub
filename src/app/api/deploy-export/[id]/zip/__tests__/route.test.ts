@@ -14,9 +14,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.audit,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: vi.fn(() => false),

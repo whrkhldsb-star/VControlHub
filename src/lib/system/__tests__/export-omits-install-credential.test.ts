@@ -12,7 +12,7 @@ const { db, ownerSession } = vi.hoisted(() => ({
   }, ownerSession: vi.fn(), executeAuth: vi.fn(), enqueue: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: ownerSession }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: ownerSession }));
 beforeEach(() => { vi.resetAllMocks(); db.setting.findMany.mockResolvedValue([]); });
 
 it.each(["standard", "full"] as const)("%s exports omit even an unconsumed install credential", async mode => {
@@ -24,5 +24,5 @@ it.each(["standard", "full"] as const)("%s exports omit even an unconsumed insta
   const ordinary = { key: "platform.name", value: "hub" };
   db.setting.findMany.mockResolvedValue([row, ordinary]);
   expect(await exportSettings(mode, "global")).toEqual([ordinary]);
-  expect(db.setting.findMany.mock.lastCall![0].where.NOT).toContainEqual({ key: { startsWith: "quick-service.reveal." } });
+  expect(db.setting.findMany.mock.lastCall![0].where.key.in).not.toContain(row.key);
 });

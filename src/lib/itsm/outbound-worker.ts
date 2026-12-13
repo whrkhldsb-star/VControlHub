@@ -4,9 +4,8 @@ import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { isRecord } from "@/lib/type-guards";
 import { deliverQueuedEvent } from "./service-outbound";
-import { adoptLegacyTicketJobs, ITSM_OUTBOUND_JOB_TYPE, readTicketSnapshot } from "./outbox";
+import { adoptLegacyTicketJobs, ITSM_OUTBOUND_JOB_TYPE, readTicketSnapshot } from "@/lib/ticket";
 
-export { ITSM_OUTBOUND_JOB_TYPE };
 const logger = createLogger("itsm-outbound-worker");
 
 const worker = defineJob({

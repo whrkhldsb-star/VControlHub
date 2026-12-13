@@ -5,8 +5,8 @@ const mocks = vi.hoisted(() => ({recycled:vi.fn(),nodes:vi.fn(),entries:vi.fn(),
 vi.mock("@/lib/db",() => ({prisma:{fileEntry:{findFirst:mocks.recycled},filePreference:{findMany:mocks.preferences}}}));
 vi.mock("@/lib/storage/service-nodes",() => ({listStorageNodes:mocks.nodes}));
 vi.mock("@/lib/storage/service-entries",() => ({listFileEntries:mocks.entries}));
-vi.mock("@/lib/storage/service-statistics",() => ({getFileIndexStatistics:mocks.stats,getFileIndexStatisticsCached:mocks.stats}));
-vi.mock("../listing-query",() => ({queryFileListing:mocks.query,queryFolderCounts:mocks.counts}));
+vi.mock("@/lib/storage/service-statistics",() => ({getFileIndexStatistics:mocks.stats,getFileIndexStatisticsCached:mocks.stats,queryFolderCounts:mocks.counts}));
+vi.mock("../listing-query",() => ({queryFileListing:mocks.query}));
 vi.mock("@/lib/auth/authorization",() => ({sessionHasPermission:mocks.permission}));
 vi.mock("@/lib/storage/access-control",() => ({getStorageAccessCapabilities:mocks.capabilities,
   getStorageAccessCapabilityKey:({storageNodeId,relativePath}:{storageNodeId:string;relativePath:string}) => `${storageNodeId}:${relativePath}`}));

@@ -8,6 +8,7 @@ import { rollupServerUptimeForDay } from "@/lib/uptime/rollup";
 import { sumTrafficSince } from "../service-collect";
 import { getMetricHistory } from "../service-metrics";
 import { queryCoverage } from "@/lib/public-status/history";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Health history, monthly traffic and the uptime rollup on a real
@@ -19,10 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("health hist
 	const MiB = 1024 * 1024;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.server.createMany({
 			data: ["traffic", "steady", "history", "uptime"].map((suffix) => ({ id: server(suffix), name: server(suffix), host: `${suffix}.test`, username: "root", tags: [] })),
 		});

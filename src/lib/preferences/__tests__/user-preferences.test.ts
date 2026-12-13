@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  DASHBOARD_WIDGET_IDS,
-  getAvailableDefaultPageOptions,
-  normalizeUserPreferences,
-  normalizeUserPreferencesForAllowedDefaultPages,
-  normalizeUserPreferencesForRoles,
-} from "../user-preferences";
+import { DASHBOARD_WIDGET_IDS, getAvailableDefaultPageOptions, normalizeUserPreferences, normalizeUserPreferencesForAllowedDefaultPages } from "@/lib/settings/user-preferences";
+import { normalizeUserPreferencesForRoles } from "@/lib/auth/user-preferences";
 
 describe("role-aware default page preferences", () => {
   it("keeps only routes granted by the current role", () => {

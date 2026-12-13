@@ -6,9 +6,19 @@ import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
+import { isScriptAgentVersion } from "../agent-version";
+import { consumeInstallSlot, findInstallSlot, hasLiveInstallSlot, stageInstallSlot, type InstallSlotKind } from "./install-slots";
 
 export function tokenHash(token: string) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+/** A pending credential's token names its installer; the server's platform tells a script install apart. */
+function candidateKind(secret: string, operatingSystem: string): InstallSlotKind | null {
+  if (secret.startsWith("unified-")) return "unified";
+  if (secret.startsWith("install-")) return operatingSystem === "WINDOWS" ? "windows" : "linux";
+  return null;
 }
 
 export async function authenticateServerAgent(token: string) {
@@ -17,12 +27,12 @@ export async function authenticateServerAgent(token: string) {
   const server = await prisma.server.findUnique({ where: { id: match[1] }, select: { id: true, managementMode: true, operatingSystem: true, agentTokenHash: true } });
   if (!server || server.managementMode !== "AGENT") return null;
   const hash = tokenHash(token);
-  if (match[2]!.startsWith("install-") && server.agentTokenHash !== hash)
-    return authenticatePendingInstallation(server.id, token);
-  if (match[2]!.startsWith("unified-") && server.agentTokenHash !== hash) {
-    // Authenticate the bearer before reading the request body. Only a valid
-    // unified heartbeat may consume this proof and start receiving work.
-    if (!await unifiedProof(prisma, server.id, hash)) return null;
+  const kind = candidateKind(match[2]!, server.operatingSystem);
+  if (kind && server.agentTokenHash !== hash) {
+    // Authenticate the bearer before reading the request body. Only a valid heartbeat
+    // of the candidate consumes this proof and starts receiving work.
+    const proof = await pendingProof(prisma, server.id, hash);
+    if (!proof || (proof.pending && proof.pending.kind !== kind)) return null;
     return { id: server.id, operatingSystem: server.operatingSystem, agentTokenHash: hash };
   }
   if (!server.agentTokenHash) return null;
@@ -43,97 +53,112 @@ export function installProof(server: InstallBinding, token: string, expires: num
   return createHmac("sha256", config.auth.secret).update(JSON.stringify(["linux-agent-install", expires, token, ...fields.map(field => server[field])])).digest("hex");
 }
 
-export async function stageUnifiedAgentToken(tx: Prisma.TransactionClient, serverId: string, scope: Prisma.ServerWhereInput) {
+/** Stages `token` as the host's pending control credential, bound to its installer and the server as it is now. */
+export function stagePendingAgentToken(db: Prisma.TransactionClient, server: InstallBinding, kind: InstallSlotKind, token: string, expires: number) {
+  return stageInstallSlot(db, server.id, kind, installProof(server, kind + ":" + tokenHash(token), expires), new Date(expires));
+}
+
+/** Stages a script install over SSH under the server row lock, so a claim racing it sees the drain. */
+export function stageLinuxAgentToken(server: InstallBinding, token: string, expires: number) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM servers WHERE id = ${server.id} FOR UPDATE`;
+    return stagePendingAgentToken(tx, server, "linux", token, expires);
+  });
+}
+
+/** Locks the server and stages a candidate credential for a manual installation on the host. */
+async function stageCandidateToken(
+  tx: Prisma.TransactionClient, serverId: string, scope: Prisma.ServerWhereInput, kind: "unified" | "windows", ttlMs: number,
+) {
   await tx.$queryRaw`SELECT id FROM servers WHERE id = ${serverId} FOR UPDATE`;
   const server = await tx.server.findUnique({ where: { ...scope, id: serverId }, select: installBindingSelect });
-  if (!server || server.managementMode !== "AGENT") throw new BusinessError(t("backend.server.agentModeRequired"));
+  if (!server) return null;
+  if (kind === "windows" && server.operatingSystem !== "WINDOWS") throw new BusinessError(t("backend.server.agentManualInstall"));
+  if (server.managementMode !== "AGENT") throw new BusinessError(t("backend.server.agentModeRequired"));
   if (!server.enabled) throw new BusinessError(t("backend.server.monitor.disabled"));
   if (server.teamId) await lockLiveCustomer(tx, server.teamId);
-  const token = `vca_${serverId}_unified-${randomBytes(32).toString("base64url")}`;
-  const expires = Date.now() + 15 * 60_000;
+  const token = `vca_${serverId}_${kind === "unified" ? "unified" : "install"}-${randomBytes(32).toString("base64url")}`;
+  const expires = Date.now() + ttlMs;
   // One install slot per host. Reissuance supersedes every older candidate,
   // including a pending script install, while the live token still works.
-  const key = "agent.install." + serverId;
-  const value = expires + "." + installProof(server, "unified:" + tokenHash(token), expires) + ".unified";
-  await tx.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+  await stagePendingAgentToken(tx, server, kind, token, expires);
   return { token, expiresAt: new Date(expires).toISOString(), teamId: server.teamId, operatingSystem: server.operatingSystem };
 }
 
-// Read after acquiring the server lock so a claim waiting behind staging sees
-// the committed proof. Older installations share the same untagged slot.
-export async function isAgentDraining(tx: Prisma.TransactionClient, serverId: string) {
-  const pending = await tx.setting.findUnique({ where: { key: "agent.install." + serverId }, select: { value: true } });
-  if (!pending) return false;
-  const [timestamp, signature, kind] = pending.value.split(".");
-  return kind !== "linux" && Number(timestamp) > Date.now() && /^[a-f0-9]{64}$/.test(signature ?? "");
+export async function stageUnifiedAgentToken(tx: Prisma.TransactionClient, serverId: string, scope: Prisma.ServerWhereInput) {
+  const staged = await stageCandidateToken(tx, serverId, scope, "unified", 15 * 60_000);
+  if (!staged) throw new BusinessError(t("backend.server.agentModeRequired"));
+  return staged;
 }
 
-async function unifiedProof(tx: Prisma.TransactionClient, id: string, hash: string) {
-  const key = "agent.install." + id;
+/**
+ * The operator runs the Windows installer afterwards: the live Agent keeps its credential until the new one
+ * connects. Like a unified handover the slot drains it meanwhile, so the window stays as short.
+ */
+export function stageWindowsAgentToken(tx: Prisma.TransactionClient, serverId: string, scope: Prisma.ServerWhereInput) {
+  return stageCandidateToken(tx, serverId, scope, "windows", 15 * 60_000);
+}
+
+// Read after acquiring the server lock so a claim waiting behind staging sees
+// the committed proof. Every installer drains the current Agent, script installs included.
+export function isAgentDraining(tx: Prisma.TransactionClient, serverId: string) {
+  return hasLiveInstallSlot(tx, serverId);
+}
+
+async function pendingProof(tx: Prisma.TransactionClient, id: string, hash: string) {
+  // Read the slot first: activation consumes it in the transaction that switches the credential,
+  // so a reader that finds it gone also finds the candidate already active.
+  const pending = await findInstallSlot(tx, id);
   const server = await tx.server.findUnique({
     where: { id, managementMode: "AGENT", enabled: true, ...liveCustomerRowsWhere() }, select: installBindingSelect,
   });
   if (!server) return null;
   if (server.agentTokenHash === hash) return { server, pending: null };
-  const pending = await tx.setting.findUnique({ where: { key }, select: { key: true, value: true } });
-  if (!pending) return null;
-  const [timestamp, signature] = pending.value.split(".");
-  const expires = Number(timestamp);
-  if (!Number.isSafeInteger(expires) || expires <= Date.now()) return null;
-  const expected = installProof(server, "unified:" + hash, expires);
-  if (!signature || !/^[a-f0-9]{64}$/.test(signature) || !timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) return null;
+  if (!pending || pending.expiresAt.getTime() <= Date.now()) return null;
+  const expected = installProof(server, pending.kind + ":" + hash, pending.expiresAt.getTime());
+  if (!timingSafeEqual(Buffer.from(expected), Buffer.from(pending.proof))) return null;
   return { server, pending };
 }
 
-export async function activateUnifiedAgent(id: string, agentTokenHash: string, version: string) {
-  if (!/^vch-agent\/\S+$/.test(version)) return false;
+/**
+ * Whether the current Agent still owes a receipt it can deliver: a claimed job or an unacknowledged
+ * cancellation while it keeps polling. One silent for the freshness window was stopped by its installer
+ * or lost, and its jobs keep an unknown outcome.
+ */
+export async function previousAgentBusy(db: Prisma.TransactionClient, serverId: string) {
+  const executing = await db.serverAgentJob.findFirst({
+    where: { serverId, OR: [{ status: "CLAIMED" }, { status: "CANCELLED", completedAt: null }] },
+    select: { id: true },
+  });
+  if (!executing) return false;
+  const server = await db.server.findUnique({ where: { id: serverId }, select: { agentLastSeenAt: true } });
+  return Boolean(server?.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < AGENT_FRESH_MS);
+}
+
+/** Switches to the candidate on its first valid heartbeat, once the previous Agent has drained. */
+export async function activatePendingAgent(id: string, agentTokenHash: string, version: string) {
   return prisma.$transaction(async tx => {
     // Recheck the owner, endpoint and old credential after the body was parsed.
     // Concurrent first polls serialize here and see the same active identity.
     await tx.$queryRaw`SELECT id FROM servers WHERE id = ${id} FOR UPDATE`;
-    const proof = await unifiedProof(tx, id, agentTokenHash);
+    const proof = await pendingProof(tx, id, agentTokenHash);
     if (!proof) return false;
     if (!proof.pending) return true;
+    const unified = /^vch-agent\/\S+$/.test(version);
+    if (proof.pending.kind === "unified" ? !unified : !isScriptAgentVersion(version)) return false;
     if (proof.server.teamId) {
       const live = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM teams WHERE id = ${proof.server.teamId} AND "deletedAt" IS NULL FOR SHARE`;
       if (!live.length) return false;
     }
-    const executing = await tx.serverAgentJob.findFirst({
-      where: { serverId: id, OR: [{ status: "CLAIMED" }, { status: "CANCELLED", completedAt: null }] },
-      select: { id: true },
-    });
-    if (executing) return "draining" as const;
-    if (!(await tx.setting.deleteMany({ where: proof.pending })).count) return false;
+    if (await previousAgentBusy(tx, id)) return "draining" as const;
+    if (!await consumeInstallSlot(tx, id, proof.pending)) return false;
     await tx.server.update({
       where: proof.server,
       data: { ...resetAgentForModeChange(), agentTokenHash, agentVersion: version, agentLastSeenAt: new Date() },
       select: { id: true },
     });
     return true;
-  });
-}
-
-// The running candidate proves possession over HTTPS. The pending proof is
-// single-use, short-lived and bound to the old owner, endpoint and identity.
-async function authenticatePendingInstallation(id: string, token: string) {
-  const key = "agent.install." + id;
-  return prisma.$transaction(async tx => {
-    const server = await tx.server.findUnique({ where: { id, managementMode: "AGENT", operatingSystem: "LINUX" }, select: installBindingSelect });
-    const pending = await tx.setting.findUnique({ where: { key } });
-    if (!server) return null;
-    const agentTokenHash = tokenHash(token);
-    const activated = async () => {
-      const row = await tx.server.findUnique({ where: { id, managementMode: "AGENT", agentTokenHash }, select: { id: true, operatingSystem: true } });
-      return row && { ...row, agentTokenHash };
-    };
-    if (!pending) return activated();
-    const [timestamp, signature] = pending.value.split(".");
-    const expires = Number(timestamp);
-    if (!Number.isSafeInteger(expires) || expires <= Date.now() || signature !== installProof(server, token, expires)) return null;
-    if (!(await tx.setting.deleteMany({ where: { key, value: pending.value } })).count) return activated();
-    await tx.server.update({ where: server, data: { ...resetAgentForModeChange(), agentTokenHash }, select: { id: true, operatingSystem: true, agentTokenHash: true } });
-    return { id: server.id, operatingSystem: server.operatingSystem, agentTokenHash };
   });
 }
 

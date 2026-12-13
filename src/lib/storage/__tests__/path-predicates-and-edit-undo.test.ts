@@ -3,17 +3,20 @@ import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), head: vi.fn(), del: vi.fn(), settings: vi.fn(), retire: vi.fn(), read: vi.fn(), stat: vi.fn() }));
 vi.mock("@/lib/storage/fs-backend", () => ({ readBackingObject: mocks.read, statBackingObject: mocks.stat }));
 vi.mock("@/lib/db", () => ({ prisma: { setting: { findMany: mocks.settings, deleteMany: mocks.retire }, backupRecord: { findMany: async () => [] }, vpsBackupRecord: { findMany: async () => [] } } }));
-vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [], loadOffsiteConfig: () => ({ enabled: true, retentionDays: 30, pathPrefix: "backup/", provider: "s3", endpoint: "https://s3.test", region: "us-east-1", bucket: "b" }) }));
+vi.mock("@/lib/storage/offsite/schema", () => ({ validateOffsiteConfigForUse: () => [] }));
+vi.mock("@/lib/settings/offsite", () => ({
+  loadOffsiteConfig: () => ({ enabled: true, retentionDays: 30, pathPrefix: "backup/", provider: "s3", endpoint: "https://s3.test", region: "us-east-1", bucket: "b" }),
+}));
 vi.mock("@/lib/storage/offsite/s3-client", async load => ({ ...await load<typeof import("@/lib/storage/offsite/s3-client")>(), S3Client: class { headObject = mocks.head; listObjects = mocks.list; deleteObject = mocks.del; } }));
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("never mutates punctuation siblings with WebDAV's exact or subtree predicates (Prisma/PostgreSQL)", async () => {
-  const db = new URL(process.env.DATABASE_URL!);
-  if (db.hostname !== "127.0.0.1" || !db.pathname.endsWith("_test")) throw Error("Requires loopback test database");
+  assertDisposableTestDatabase();
   const { prisma } = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
   const { id } = await prisma.storageNode.create({ data: { name: "CF2", driver: "SFTP", basePath: "C:/files" } });
   try {

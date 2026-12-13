@@ -42,7 +42,7 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/backup/vps-backup-service", async (original) => ({ ...((await original()) as Record<string, unknown>), deleteVpsBackupRecord: mocks.deleteVpsBackupRecord, createVpsBackupRecord: mocks.createVpsBackupRecord }));
 vi.mock("@/lib/backup/vps-backup-schedule-service", async (original) => ({ ...((await original()) as Record<string, unknown>), updateVpsBackupSchedule: mocks.updateVpsBackupSchedule, deleteVpsBackupSchedule: mocks.deleteVpsBackupSchedule }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const record = await import("../records/[recordId]/route");
 const retry = await import("../records/[recordId]/retry/route");

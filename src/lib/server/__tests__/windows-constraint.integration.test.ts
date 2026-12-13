@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The migrated schema must accept what the Windows services write: Agent
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Windows ser
 	const prefix = `win-check-${randomUUID()}`;
 	let migrated = false;
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci|_migrate/.test(database.pathname)) {
-			throw new Error("Windows constraint integration requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		const constraint = await prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_constraint WHERE conname = 'servers_windows_isolation_check'`;
 		migrated = constraint.length > 0;
 		await prisma.sshKey.create({ data: { id: prefix, name: prefix, fingerprint: prefix, publicKey: "unused" } });

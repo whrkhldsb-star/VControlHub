@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A model list asked from the old endpoint came back after the provider was
@@ -21,10 +22,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("model disco
 	const prefix = `disc-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
 		await prisma.aiProvider.create({ data: { id: prefix, name: prefix, baseUrl: "http://old.test/v1", apiKey: "not-a-key", defaultModel: "old-model", availableModels: '["old-model"]', createdBy: prefix } });
 	});

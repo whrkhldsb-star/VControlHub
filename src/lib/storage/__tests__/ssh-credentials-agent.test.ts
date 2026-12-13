@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 import { describe, expect, it } from "vitest";
-import { resolveStorageSshCredentials, resolveStorageSshPort } from "../ssh-credentials";
+import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
 
 describe("Agent-only storage credentials", () => {
   it("uses the linked Agent when no password or private key remains", () => {

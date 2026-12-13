@@ -18,7 +18,7 @@
  */
 import type { AiHostedAction } from "@prisma/client";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
@@ -29,8 +29,9 @@ import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { t } from "@/lib/i18n/service-translations";
 
-import { classifyConfigWritePath, CONFIG_CHANGE_ID_REGEX, SHA256_HEX_REGEX } from "./config-write-policy";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
+import { CONFIG_CHANGE_ID_REGEX, SHA256_HEX_REGEX } from "./config-write-policy";
+import { classifyConfigWritePath, HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "@/lib/command";
+import { TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
 import { buildAssistantCommandRequestPayload, missingHostedPermission, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
 import { projectHostedActionForViewer } from "./hosted-outcome";
 import { createPageHostedAction } from "./hosted-service";

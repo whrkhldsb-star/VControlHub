@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { apiOk, withApiRoute } from "@/lib/auth/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { jsonResponse } from "@/lib/http/json-response";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiError } from "@/lib/http/api-error";
 import { revalidatePath } from "next/cache";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
@@ -19,6 +20,13 @@ export async function POST(request: Request, context: ServerContext) {
     bodySchema: z.discriminatedUnion("operation", [
       z.object({ operation: z.enum(["reinstall", "install-command"]) }),
       z.object({ operation: z.literal("unified-config"), update: agentUpdateSource.optional() }),
+      // Write fences left by an unmounted or replaced share. The first call answers 409 with their count and
+      // digest; the second confirms that the old file Agent stopped, with that digest.
+      z.object({
+        operation: z.literal("resolve-orphaned-file-fences"),
+        fileAgentStopped: z.boolean().optional(),
+        confirmDigest: z.string().max(128).optional(),
+      }),
     ]),
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
   }, async ({ session, body }) => {
@@ -30,7 +38,13 @@ export async function POST(request: Request, context: ServerContext) {
     if (body.operation === "unified-config") {
       const { prepareUnifiedAgentInstall } = await import("@/lib/server/agent-service");
       const installation = await prepareUnifiedAgentInstall(serverId, session, body.update);
-      return apiOk(installation, { headers: { "Cache-Control": "private, no-store" } });
+      return jsonResponse(installation, { headers: { "Cache-Control": "private, no-store" } });
+    }
+
+    if (body.operation === "resolve-orphaned-file-fences") {
+      const { resolveOrphanedFileWrites } = await import("@/lib/storage/agent-file-queue");
+      const resolved = await resolveOrphanedFileWrites(serverId, session, body);
+      return jsonResponse(resolved, { headers: { "Cache-Control": "private, no-store" } });
     }
 
     if (body.operation === "install-command") {
@@ -38,7 +52,7 @@ export async function POST(request: Request, context: ServerContext) {
       const { installCommand } = await prepareWindowsAgentInstall(serverId, current.teamId, serverProfileTeamWhere(session));
       await auditUserAction(session.userId, "server.agent_install_command", { serverId }, undefined, session.currentTeamId);
       // The one-time command contains the newly issued token.
-      return Response.json({ success: tr("serversPage.action.agentCommandIssued"), installCommand }, {
+      return jsonResponse({ success: tr("serversPage.action.agentCommandIssued"), installCommand }, {
         headers: { "Cache-Control": "private, no-store" },
       });
     }
@@ -51,6 +65,6 @@ export async function POST(request: Request, context: ServerContext) {
     await installServerAgent(serverId, current.teamId, serverProfileTeamWhere(session));
     await auditUserAction(session.userId, "server.agent_reinstall", { serverId }, undefined, session.currentTeamId);
     revalidatePath("/servers");
-    return Response.json({ success: tr("serversPage.agent.reinstalled") });
+    return jsonResponse({ success: tr("serversPage.agent.reinstalled") });
   });
 }

@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -7,7 +7,8 @@ import { getRemoteApps, normalizedAppToTemplate } from "./app-source-sync";
 import { SERVICE_CATALOG } from "./catalog";
 import { prepareInstallSecrets } from "./install-notice";
 import { enqueueQuickServiceJob } from "./job-worker";
-import { HUB_HOST_INSTANCE_KEY, quickServiceEndpointFingerprint, type quickServiceRemoteTarget } from "./target-identity";
+import { quickServiceEndpointFingerprint, type quickServiceRemoteTarget } from "./target-identity";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import { ReviewChangedError, templateRevision } from "./template-revision";
 import type { ServiceTemplate } from "./types";
 

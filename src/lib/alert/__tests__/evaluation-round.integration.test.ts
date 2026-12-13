@@ -6,6 +6,7 @@ import { configurationDigest } from "../channel-grants";
 import { currentDeliveryChannels, intentPrefix } from "../delivery-intent";
 import { acknowledgeAlertIncident, escalateOverdueAlertIncidents, openOrRefreshAlertIncident, resolveAlertIncident } from "../incidents";
 import { updateAlertRule } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { webhook } = vi.hoisted(() => ({ webhook: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (original) => ({
@@ -24,8 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
   };
   const session = { userId: id, roles: [], currentTeamId: id };
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("requires an isolated loopback test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "test" } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "localhost", port: 1, username: "test", tags: [] } });

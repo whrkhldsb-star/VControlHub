@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 
-import { getAppDescription, getAppName, getSiteName } from "@/lib/branding";
+import { getAppDescription, getSiteName } from "@/lib/branding";
+import { getAppName } from "@/lib/settings/app-identity";
 
 /**
  * Dynamic web app manifest for VControlHub (PWA support).

@@ -16,7 +16,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * `SettingKey` zod union and the `DEFAULTS` map for the schema-side
  * definitions.
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { ForbiddenError } from "@/lib/errors";
@@ -26,8 +25,9 @@ import { AI_OPS_DEFAULT_SCHEDULE_HOUR } from "@/lib/ai/ops/types";
 import { aiOpsModeSettingSchema } from "@/lib/ai/ops/schema";
 import { setManySettings } from "@/lib/settings/service";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { prepareAiOpsProviderBinding, readAiOpsSettings } from "@/lib/ai/ops/provider-binding";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
 		async ({ session }) => {
 			assertAiOpsPlatformReader(session);
 			const { mode, providerId } = await readAiOpsSettings();
-			return NextResponse.json({
+			return jsonResponse({
 				mode: mode === "autonomous" ? "autonomous" : "recommendation",
 				providerId: providerId.trim() ? providerId : null,
 				scanScheduleHour: AI_OPS_DEFAULT_SCHEDULE_HOUR,
@@ -80,7 +80,7 @@ export async function PATCH(request: Request) {
 				body.providerId !== undefined &&
 				!VALID_PROVIDER_PATTERN.test(body.providerId)
 			) {
-				return NextResponse.json(
+				return jsonResponse(
 					{
 						error:
 							apiCopy("apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd"),
@@ -123,7 +123,7 @@ export async function PATCH(request: Request) {
 				},
 			undefined, null);
 
-			return NextResponse.json({
+			return jsonResponse({
 				mode: body.mode,
 				providerId: nextProviderId,
 				scanScheduleHour: AI_OPS_DEFAULT_SCHEDULE_HOUR,

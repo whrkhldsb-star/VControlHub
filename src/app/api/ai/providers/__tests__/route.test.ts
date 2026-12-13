@@ -17,7 +17,7 @@ vi.mock("@/lib/ai/service", () => ({
   createProvider: mocks.createProvider,
   serializeProvider: mocks.serializeProvider,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
 const route = await import("../route");
 

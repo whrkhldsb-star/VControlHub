@@ -53,9 +53,7 @@ vi.mock("@/lib/concurrency/advisory-lock", async (original) => ({
 vi.mock("../executor", () => ({
   executePlaybookChain: mocks.executePlaybookChain,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditSystemAction: mocks.auditSystemAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: mocks.auditSystemAction }));
 vi.mock("@/lib/job/service", () => ({
   claimNextJob: mocks.claimNextJob,
   completeJob: mocks.completeJob,
@@ -67,7 +65,7 @@ vi.mock("@/lib/job/heartbeat-runner", async (original) => ({
   ...await original<typeof import("@/lib/job/heartbeat-runner")>(),
   runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: () => Promise<unknown> }) => run()),
 }));
-vi.mock("@/lib/api-token/authorization", () => ({
+vi.mock("@/lib/auth/owner-session", () => ({
   loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession,
   loadJobOwnerSession: mocks.loadApiTokenOwnerSession,
 }));

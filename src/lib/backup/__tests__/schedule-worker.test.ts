@@ -12,7 +12,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: io.lock }));
 vi.mock("@/lib/job/service", () => io);
-vi.mock("@/lib/storage/offsite/schema", () => ({ loadOffsiteConfig: async () => ({ enabled: false }) }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: async () => ({ enabled: false }) }));
 vi.mock("../schedule-service", () => ({ dispatchDueSchedule: io.dispatch }));
 
 const type = "backup-schedule.tick";

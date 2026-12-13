@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { sendTelegramMessage } from "@/lib/notification/telegram";
+import { sendTelegramMessage } from "@/lib/settings/telegram-transport";
 
 describe("Round 2 Half-B: ITSM & Telegram outbound hardening", () => {
   beforeEach(() => {

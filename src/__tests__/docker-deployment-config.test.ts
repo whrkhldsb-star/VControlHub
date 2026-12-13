@@ -22,7 +22,11 @@ describe("Docker deployment configuration", () => {
     expect(entrypoint).toContain("node dist/server.js");
     expect(entrypoint).toContain("node dist/ssh-ws-proxy.js");
     expect(entrypoint).toContain("node dist/worker.js");
-    expect(entrypoint).toContain("./node_modules/.bin/prisma migrate deploy");
+    // Migrations run through the release migration the native installers share.
+    expect(entrypoint).toContain('node scripts/release-migrate.mjs "$@"');
+    for (const file of ["scripts/release-migrate.mjs", "scripts/backfill-job-detail-links.mjs", "deploy/check-upgrade-migrations.mjs"]) {
+      expect(dockerfile).toContain(`/app/${file}`);
+    }
     expect(entrypoint).not.toContain("wait -n");
   });
 

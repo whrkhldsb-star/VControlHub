@@ -1,0 +1,40 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { agentDispatchDenialText, readAgentDispatchDenial } from "../agent-dispatch-denial";
+
+const refused = (stderr: string | null, overrides: Partial<{ status: string; claimedAt: Date | null }> = {}) =>
+  ({ status: "FAILED", claimedAt: null, stderr, ...overrides });
+
+describe("Agent dispatch denial", () => {
+  it("round-trips the reason through the stored stderr users see", () => {
+    const stderr = agentDispatchDenialText("server access revoked");
+    expect(stderr).toBe("Command dispatch denied: server access revoked");
+    expect(readAgentDispatchDenial(refused(stderr))).toEqual({ code: "AUTHORIZATION_REVOKED", reason: "server access revoked" });
+  });
+
+  it("decodes rows an earlier hub wrote with the same text", () => {
+    expect(readAgentDispatchDenial(refused("Command dispatch denied: missing command:execute"))).toEqual({
+      code: "AUTHORIZATION_REVOKED", reason: "missing command:execute",
+    });
+  });
+
+  it.each([
+    ["an Agent's own failure", refused(agentDispatchDenialText("x"), { claimedAt: new Date() })],
+    ["a completed job", refused(agentDispatchDenialText("x"), { status: "COMPLETED" })],
+    ["an expired or cancelled job", refused("Agent job expired before an Agent claimed it", { status: "CANCELLED" })],
+    ["an unclaimed failure with other output", refused("Permission denied (publickey)")],
+    ["an unclaimed failure without output", refused(null)],
+  ])("ignores %s", (_case, job) => {
+    expect(readAgentDispatchDenial(job)).toBeNull();
+  });
+
+  it("is the only failure the hub writes on a job no Agent claimed", () => {
+    // Every other FAILED write completes a job an Agent claimed; a new unclaimed failure would be misread here.
+    const claim = readFileSync(path.join(__dirname, "../../server/agent/job-claim.ts"), "utf8");
+    const results = readFileSync(path.join(__dirname, "../../server/agent/job-results.ts"), "utf8");
+    expect(claim.match(/"FAILED"/g)).toHaveLength(1);
+    expect(claim).toContain("agentDispatchDenialText(authorization.reason)");
+    expect(results).toMatch(/status: "CLAIMED" },\s*data: {\s*status: input\.exitCode === 0 \? "COMPLETED" : "FAILED"/);
+  });
+});

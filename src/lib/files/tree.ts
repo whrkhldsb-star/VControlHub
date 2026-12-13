@@ -1,8 +1,6 @@
 import { isDirectoryEntry } from "@/lib/storage/mime-constants";
 import type { SerializedTreeNodeDto, StorageDirectoryForTreeDto, StorageEntryForTreeDto } from "./dto";
 
-export { isDirectoryEntry };
-
 export type FileTreeNode = {
 	name: string;
 	path: string;

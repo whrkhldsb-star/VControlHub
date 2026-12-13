@@ -8,12 +8,12 @@
  * - linked command request lifecycle (created, approvals, execution logs, target finish)
  * - reverse: other tickets that point at the same command
  */
-import { isCommandDerivedTitle } from "@/lib/audit/command-title";
-import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
-import type { Permission, RoleKey } from "@/lib/auth/rbac";
+import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
+import { canReadCommandBody } from "@/lib/command/visibility";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { Prisma } from "@prisma/client";
-import { commandRequestTeamWhere, rawTeamScope, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { commandRequestTeamWhere, rawTeamScope, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { ticketTeamFilter } from "./list-scope";
 import { lockTicket } from "./transaction";
 import { historyPage, historyQuery, type HistoryCursor } from "./history-page";
 import { prisma } from "@/lib/db";
@@ -22,12 +22,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { rollbackCommandKey } from "@/lib/deployment/command-keys";
-
-type TeamSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null; permissions?: Permission[] };
-
-function ticketTeamFilter(session?: TeamSession | null): Record<string, unknown> {
-  return session ? teamWhere(session) : {};
-}
 
 /**
  * Which tickets the caller may see besides the customer boundary: everyone's with ticket:manage, otherwise only

@@ -31,14 +31,13 @@ vi.mock("@/lib/settings/schema", async (importOriginal) => {
     MASKED_VALUE: "***",
   };
 });
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/settings/turnstile-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/settings/turnstile-client")>()),
   checkTurnstileSecret: mocks.checkTurnstileSecret,
 }));
 vi.mock("@/lib/auth/turnstile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/turnstile")>()),
-  checkTurnstileSecret: mocks.checkTurnstileSecret,
   verifyTurnstileProbe: mocks.verifyTurnstileProbe,
 }));
 vi.mock("@/lib/http/rate-limit-presets", async (original) => ({ ...await original<typeof import("@/lib/http/rate-limit-presets")>(), withRateLimit: async () => ({ allowed: true }) }));

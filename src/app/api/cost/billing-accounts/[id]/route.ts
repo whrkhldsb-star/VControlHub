@@ -4,9 +4,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * PATCH  /api/cost/billing-accounts/[id]
  * DELETE /api/cost/billing-accounts/[id]
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import {
 	deleteCloudBillingAccount,
 	getCloudBillingAccount,
@@ -16,6 +15,7 @@ import { updateCloudBillingAccountSchema } from "@/lib/cost/cloud-billing/schema
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { redactCloudBillingAccountForReader } from "@/lib/cost/cloud-billing/redact";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +33,7 @@ export async function GET(request: Request, context: RouteContext) {
 		},
 		async ({ session }) => {
 			const account = redactCloudBillingAccountForReader(await getCloudBillingAccount(id, session), session);
-			return NextResponse.json({ account });
+			return jsonResponse({ account });
 		},
 	);
 }
@@ -56,7 +56,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 				provider: account.provider,
 				teamId: account.teamId,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ account });
+			return jsonResponse({ account });
 		},
 	);
 }
@@ -76,7 +76,7 @@ export async function DELETE(request: Request, context: RouteContext) {
 			await auditUserAction(session.userId, "cost.billing_account.delete", {
 				accountId: id,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ ok: true });
+			return jsonResponse({ ok: true });
 		},
 	);
 }

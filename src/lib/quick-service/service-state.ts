@@ -6,14 +6,8 @@ import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { t } from "@/lib/i18n/service-translations";
-import {
-	dockerErrorMessage,
-	dockerExec,
-	isDockerNoSuchContainerError,
-	assertContainerStarted,
-	HUB_HOST_INSTANCE_KEY,
-	type DockerTarget,
-} from "./docker-cli";
+import { dockerErrorMessage, dockerExec, isDockerNoSuchContainerError, assertContainerStarted, type DockerTarget } from "./docker-cli";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import {
 	captureQuickServiceSnapshot,
 	findPortLine,

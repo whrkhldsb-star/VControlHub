@@ -1,13 +1,13 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { listTemplatePage, createTemplate, updateTemplate, deleteTemplate } from "@/lib/command-template/service";
 import { TEMPLATE_LIST_MAX_OFFSET } from "@/lib/command-template/list-limits";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, teamCreateData } from "@/lib/auth/team-scope";
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { createCommandTemplateSchema, updateCommandTemplateSchema } from "@/lib/command/schema";
@@ -16,6 +16,7 @@ import { ValidationError } from "@/lib/errors";
 import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
 import { serializeTemplateForViewer, type TemplateActor } from "@/lib/command-template/visibility";
 import { t as translate } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 function auditTemplateDetail(template: { id: string; name?: string | null; isBuiltin?: boolean | null; tags?: string[] | null; variables?: string[] | null }) {
@@ -54,7 +55,7 @@ export async function GET(request: Request) {
 		// also says so, and whether this reader may change it.
 		const actor = templateActor(session);
 		const serialized = templates.map((row) => serializeTemplateForViewer(row, session, actor));
-		return NextResponse.json({ templates: serialized, truncated: page.truncated, limit: page.limit, offset: page.offset, total: page.total });
+		return jsonResponse({ templates: serialized, truncated: page.truncated, limit: page.limit, offset: page.offset, total: page.total });
 	});
 }
 
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
 			variables: body.variables, tags: body.tags, createdById: session.userId || undefined, teamId: teamId ?? null,
 		});
 		await auditUserAction(session.userId, "command_template.create", auditTemplateDetail(template), undefined, session.currentTeamId);
-		return NextResponse.json({ template });
+		return jsonResponse({ template });
 	});
 }
 
@@ -77,7 +78,7 @@ export async function PATCH(request: Request) {
 		const { id, ...updates } = body;
 		const result = await updateTemplate(id, updates, templateActor(session), session);
 		await auditUserAction(session.userId, "command_template.update", auditTemplateDetail(result), undefined, session.currentTeamId);
-		return NextResponse.json({ template: result });
+		return jsonResponse({ template: result });
 	});
 }
 
@@ -87,6 +88,6 @@ export async function DELETE(request: Request) {
 		if (!id) throw new ValidationError(apiCopy("apiCopy.missing.template.id.14620eb3"));
 		const deleted = await deleteTemplate(id, templateActor(session), session);
 		await auditUserAction(session.userId, "command_template.delete", auditTemplateDetail(deleted), undefined, session.currentTeamId);
-		return NextResponse.json({ success: true });
+		return jsonResponse({ success: true });
 	});
 }

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 
 import { countMediaItems, listMediaTags, listMediaPage, getMediaNeighbors, listMediaItems, mediaListFiltersFromHref } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * 450 media items of one customer, all sharing one updatedAt (a scan writes
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
   const session = { userId: prefix, roles: ["operator" as const], currentTeamId: prefix };
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: "/nonexistent-media-fixture", teamId: prefix } });
     await prisma.mediaItem.createMany({

@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => true })
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: mocks.serverFindUnique } } }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn(async () => undefined) }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(async () => undefined) }));
 vi.mock("@/lib/backup/vps-backup-service", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/backup/vps-backup-service")>()),
 	createVpsBackupRecord: mocks.createVpsBackupRecord,

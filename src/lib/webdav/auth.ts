@@ -6,8 +6,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Permission } from "@/lib/auth/rbac";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { loadApiTokenOwnerSession } from "@/lib/api-token/authorization";
-import { verifyApiToken } from "@/lib/api-token/service";
+import { loadApiTokenOwnerSession } from "@/lib/auth/owner-session";
+import { verifyApiToken } from "@/lib/auth/api-token-verification";
 import { AuthError } from "@/lib/errors";
 
 export type WebDavAuth = {

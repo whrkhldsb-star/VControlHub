@@ -11,15 +11,15 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * scan is already queued or running, nothing is added and `triggered` is
  * false.
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { triggerAiOpsScanSchema } from "@/lib/ai/ops/schema";
 import { listAiOpsLogs } from "@/lib/ai/ops/service";
 import { requestAiOpsScan } from "@/lib/ai/ops/scan-worker";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
 					notes: body.notes ?? null,
 				},
 			undefined, null);
-			return NextResponse.json({ triggered: job !== null, queued: job !== null, jobId: job?.id ?? null, latestLog: latest[0] ?? null }, { status: job ? 202 : 200 });
+			return jsonResponse({ triggered: job !== null, queued: job !== null, jobId: job?.id ?? null, latestLog: latest[0] ?? null }, { status: job ? 202 : 200 });
 		},
 	);
 }

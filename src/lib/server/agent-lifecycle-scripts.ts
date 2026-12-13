@@ -2,17 +2,28 @@ import { randomUUID } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
 import { AGENT_SSH_CLEANUP_SCRIPT } from "./agent/host-scripts";
 
-/** The lock is outside the installation directory so replacing it cannot split the lock. */
+/**
+ * The lock is outside the installation directory so replacing it cannot split the lock. flock(1) takes the
+ * same flock(2) lock as earlier releases; a host without util-linux falls back to an atomic directory whose
+ * holder pid lets a later run clear it after a crash. Neither needs a script interpreter on the host.
+ */
 export function withLinuxAgentInstallLock(script: string) {
-  const lock = [
-    "import fcntl, os, sys",
-    "lock = open('/run/vcontrolhub-agent-lifecycle.lock', 'a')",
-    "fcntl.flock(lock, fcntl.LOCK_EX)",
-    "os.set_inheritable(lock.fileno(), True)",
-    "os.execl('/bin/sh', 'sh', '-c', sys.argv[1])",
+  const run = `/bin/sh -c ${shellQuote(script)}`;
+  return [
+    "lock=/run/vcontrolhub-agent-lifecycle.lock",
+    `if command -v flock >/dev/null 2>&1; then exec flock "$lock" ${run}; fi`,
+    'until mkdir "$lock.d" 2>/dev/null; do',
+    '  holder=$(cat "$lock.d/pid" 2>/dev/null) || holder=',
+    '  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock.d"; else sleep 1; fi',
+    "done",
+    'echo $$ > "$lock.d/pid"',
+    `trap 'rm -rf "$lock.d"' EXIT`,
+    run,
   ].join("\n");
-  return `python3 -c ${shellQuote(lock)} ${shellQuote(script)}`;
 }
+
+/** The native Agent identifies itself by the SHA-256 of its control token, read without a JSON interpreter. */
+const CONTROL_TOKEN = 's/.*"token"[[:space:]]*:[[:space:]]*"\\(vca_[A-Za-z0-9_-]*\\)".*/\\1/p';
 
 export function withWindowsAgentInstallLock(script: string) {
   return [
@@ -32,13 +43,16 @@ export function withWindowsAgentInstallLock(script: string) {
 // A handover leaves the older script's stamp behind. Verify the active generation
 // and refuse a newer installation of either generation before removing both.
 export function guardedLinuxAgentRemoval(identity: string | null, cleanup: string, unified = false) {
-  const hashConfig = 'import hashlib,json,sys; print(hashlib.sha256(json.load(open(sys.argv[1]))["control"]["token"].encode()).hexdigest())';
   return withLinuxAgentInstallLock([
     'stamp=/opt/vcontrolhub-agent/install-id',
     'config=/etc/vcontrolhub/agent.json',
     `expected=${shellQuote(identity ?? "unregistered")}`,
     ...(unified ? [
-      `installed=$(python3 -I -c ${shellQuote(hashConfig)} "$config") || exit 1`,
+      `installed=$(sed -n ${shellQuote(CONTROL_TOKEN)} "$config" | head -n 1)`,
+      '[ -n "$installed" ] || exit 1',
+      'if command -v sha256sum >/dev/null 2>&1; then installed=$(printf %s "$installed" | sha256sum) || exit 1',
+      'else installed=$(printf %s "$installed" | openssl dgst -sha256 -r) || exit 1; fi',
+      'installed=${installed%% *}',
       '[ "$installed" = "$expected" ] && [ ! "$stamp" -nt "$config" ] || exit 1',
     ] : [
       'if [ -e "$stamp" ]; then installed=$(cat "$stamp") || exit 1; [ "$installed" = "$expected" ] || exit 1; fi',
@@ -74,7 +88,7 @@ export function windowsAgentSelfRemoval(taskName: string, identity: string, unif
       `if ($old -and (Get-Content -LiteralPath $stamp -Raw).Trim() -ne ${literal(identity)}) { return }`,
       "if ($new -and (!$old -or $new.LastWriteTimeUtc -ge $old.LastWriteTimeUtc)) { return }",
     ]),
-    `foreach ($name in @('vch-agent-update','VControlHub-Agent-Update','vch-agent','VControlHub-Agent',${literal(taskName)})) {`,
+    `foreach ($name in @('vch-agent-recover','vch-agent-update','VControlHub-Agent-Update','vch-agent','VControlHub-Agent',${literal(taskName)})) {`,
     "  if (Get-ScheduledTask -TaskName $name -TaskPath '\\' -ErrorAction SilentlyContinue) {",
     "    Stop-ScheduledTask -TaskName $name -TaskPath '\\'",
     "    Unregister-ScheduledTask -TaskName $name -TaskPath '\\' -Confirm:$false",

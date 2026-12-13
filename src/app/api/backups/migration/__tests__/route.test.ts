@@ -19,7 +19,7 @@ vi.mock("@/lib/backup/migration-package", () => ({
   validateMigrationPackage: validateMock,
 }));
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 import { GET, POST } from "../route";
 
 describe("GET /api/backups/migration", () => {

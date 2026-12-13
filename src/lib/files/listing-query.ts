@@ -89,5 +89,3 @@ export async function queryFileListing(input: {
     page: result?.page ?? 1,
   };
 }
-
-export { queryFolderCounts } from "@/lib/storage/service-statistics";

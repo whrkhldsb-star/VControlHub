@@ -9,7 +9,7 @@ import { logError } from "@/lib/logging";
 import { removeOwnedLinkedCopies } from "@/lib/image-bed/linked-copy";
 import { deleteImageVariants } from "@/lib/image/service";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { storageResult } from "@/lib/storage/operation-result";
 
 function canDeleteImage(input: {

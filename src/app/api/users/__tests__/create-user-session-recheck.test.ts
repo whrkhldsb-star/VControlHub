@@ -16,8 +16,8 @@ vi.mock("@/lib/db", () => ({ prisma: io.db, isUniqueViolation: () => false }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => io.jar.has(name) ? { value: io.jar.get(name) } : undefined, delete: (name: string) => io.jar.delete(name) }) }));
 vi.mock("next/navigation", async original => ({ ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/auth/session", async original => ({ ...await original<typeof import("@/lib/auth/session")>(), revokeSessionToken: io.revoke }));
-vi.mock("@/lib/audit/service", async original => ({ ...await original<typeof import("@/lib/audit/service")>(), auditUserAction: io.audit, auditSystemAction: io.audit }));
-vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: io.checkSecret }));
+vi.mock("@/lib/auth/audit-log", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/audit-log")>(), auditUserAction: io.audit, auditSystemAction: io.audit }));
+vi.mock("@/lib/settings/turnstile-client", () => ({ checkTurnstileSecret: io.checkSecret }));
 vi.mock("@/lib/settings/runtime", async original => ({ ...await original<typeof import("@/lib/settings/runtime")>(),
   getRuntimeSettingNumbers: () => ({ "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 15 }),
   getRuntimeSettingNumber: async () => 2592000,

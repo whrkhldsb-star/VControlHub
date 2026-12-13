@@ -16,7 +16,7 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
-import type { ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/command/approval-policy";
+import type { ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import type { HostedActionType } from "./hosted-tools";
 import { MAX_AUTO_MULTI_TARGETS, maxMutatingStepsForMode } from "./execution-mode-limits";

@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { cancelDownloadTask } from "@/lib/downloads/cancel";
+import { toJsonDto } from "@/lib/format/bigint-json";
+import { jsonResponse } from "@/lib/http/json-response";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { downloadResponse } from "./result";
+import { downloadFailure } from "./result";
 
 export async function DELETE(request: Request) {
   const locale = await getServerLocale();
@@ -27,7 +29,11 @@ export async function DELETE(request: Request) {
             .transform((value) => value === "1"),
         }),
       );
-      return downloadResponse(await cancelDownloadTask(session, taskId, purge, locale));
+      try {
+        return jsonResponse(toJsonDto(await cancelDownloadTask(session, taskId, purge, locale)));
+      } catch (error) {
+        return downloadFailure(error);
+      }
     },
   );
 }

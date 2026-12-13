@@ -53,7 +53,7 @@ vi.mock("@/lib/job/service-maintenance", () => ({
 vi.mock("@/lib/job/events", () => ({
   pruneJobEvents: vi.fn(async () => ({ count: 0 })),
 }));
-vi.mock("@/lib/quick-service/payload-scrub", () => ({ scrubQuickServiceJobPayloadSecrets: mocks.scrubPayload }));
+vi.mock("@/lib/job/terminal-payload", () => ({ scrubQuickServiceJobPayloadSecrets: mocks.scrubPayload }));
 
 vi.mock("@/lib/files/extraction-journal", () => ({
   pruneExpiredExtractionIntents: vi.fn(async () => ({ count: 0 })),

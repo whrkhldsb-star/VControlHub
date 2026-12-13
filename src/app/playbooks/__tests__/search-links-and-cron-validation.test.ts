@@ -49,7 +49,7 @@ vi.mock("@/lib/auth/api-session", () => ({
 	isSessionPayload: (value: unknown) => !(value instanceof Response),
 }));
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: mocks.requirePagePermission }));
-vi.mock("@/lib/audit/service", () => ({
+vi.mock("@/lib/auth/audit-log", () => ({
 	writeAuditLog: mocks.writeAuditLog,
 	auditUserAction: mocks.auditUserAction,
 	auditSystemAction: mocks.auditSystemAction,

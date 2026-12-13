@@ -1,11 +1,11 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { updateMediaTags } from "@/lib/media/service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ export async function PATCH(
         favorite: body.favorite ?? null,
         tagsUpdated: body.tags !== undefined,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ item: updated });
+      return jsonResponse({ item: updated });
     },
   );
 }

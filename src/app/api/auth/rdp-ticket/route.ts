@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -6,9 +6,10 @@ import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mintRdpTicket, rdpOriginAllowed } from "@/lib/rdp/tickets";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { WS_ORIGIN_REFUSAL } from "@/lib/auth/ws-origin";
 import { t } from "@/lib/i18n/service-translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 /** Cookie-authenticated only. Send the ticket as the first /rdp WS frame, never a URL. */
 export async function POST(request: NextRequest) {
@@ -30,10 +31,10 @@ export async function POST(request: NextRequest) {
   if (cookieSession.mustChangePassword || !sessionHasPermission(cookieSession, "server:ssh") || cookieSession.userId !== session.userId || cookieSession.currentTeamId !== session.currentTeamId) throw new ForbiddenError();
   if (!rdpOriginAllowed(origin)) {
     const message = t("api.auth.gatewayOriginNotConfigured");
-    return NextResponse.json({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
+    return jsonResponse({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
   }
   const token = await mintRdpTicket(body.serverId, cookieSession, cookie, origin);
   await auditUserAction(session.userId, "server.rdp.ticket", { serverId: body.serverId }, undefined, session.currentTeamId ?? null);
-  return NextResponse.json({token, expiresIn: 30, path: "/rdp", protocol: "guacamole"}, {headers: {"Cache-Control":"no-store", "Pragma":"no-cache"}});
+  return jsonResponse({token, expiresIn: 30, path: "/rdp", protocol: "guacamole"}, {headers: {"Cache-Control":"no-store", "Pragma":"no-cache"}});
  });
 }

@@ -10,8 +10,3 @@ function resolveUploadDir() {
 
 /** Directory where uploaded image files are stored on disk. */
 export const UPLOAD_DIR = resolveUploadDir();
-
-/** Recognized image file extensions — single source in mime-constants. */
-export { IMAGE_EXTENSIONS } from "@/lib/storage/mime-constants";
-
-export { guessMimeType, mimeTypeFromExt } from "@/lib/storage/mime-inference";

@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { JobStatus, type Prisma } from "@prisma/client";
@@ -7,13 +7,12 @@ import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { quickServiceJobServerId } from "@/lib/job/quick-service-target";
+import { quickServiceJobServerId, QUICK_SERVICE_JOB_TYPE, HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
 import { ConflictError } from "@/lib/errors";
 import { type QuickServiceCredential } from "@/lib/quick-service/install-notice";
-import { QUICK_SERVICE_JOB_TYPE } from "./job-status-query";
 import type { ServiceTemplate } from "@/lib/quick-service/types";
 import { ReviewChangedError } from "./template-revision";
 import {
@@ -26,15 +25,12 @@ import {
 	updateService,
 	type UninstallServiceOptions,
 } from "./service";
-import { HUB_HOST_INSTANCE_KEY } from "./docker-cli";
 import { assertQuickServiceExecutionAuthorized } from "./execution-authorization";
 import type { QuickServiceLease } from "./lease";
 import { toJsonValue } from "@/lib/db/json";
 import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("quick-service-job-worker");
-
-export { QUICK_SERVICE_JOB_TYPE };
 
 const QUICK_SERVICE_WORKER_INTERVAL_MS = 5_000;
 // 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= QUICK_SERVICE_WORKER_LEASE_MS 等同原值)。

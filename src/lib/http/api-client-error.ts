@@ -3,13 +3,8 @@
  * Carries API error envelope fields (code, category, details) for front-end dispatch.
  */
 
-import {
-	categoryForCode,
-	isApiErrorCode,
-	toApiErrorCode,
-	type ApiErrorCategory,
-	type ApiErrorCode,
-} from "@/lib/http/api-error-codes";
+import { categoryForCode, isApiErrorCode, toApiErrorCode, type ApiErrorCategory } from "@/lib/http/api-error-codes";
+import { type ApiErrorCode } from "@/lib/errors/api-error-codes";
 
 /**
  * Thrown by the client for every non-2xx response. The original response body

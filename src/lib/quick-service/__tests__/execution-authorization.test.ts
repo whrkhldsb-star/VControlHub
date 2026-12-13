@@ -6,7 +6,7 @@ const { jobOwner } = vi.hoisted(() => ({ jobOwner: (load: (userId: string, teamI
     const account = await load(userId);
     return account && account.roles.includes("admin") ? { ...account, currentTeamId: null } : account;
   } }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadApiTokenOwnerSession: state.load, loadJobOwnerSession: jobOwner(state.load) }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: state.load, loadJobOwnerSession: jobOwner(state.load) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: state.server } } }));
 import { assertQuickServiceExecutionAuthorized } from "../execution-authorization";
 import { t } from "@/lib/i18n/service-translations";

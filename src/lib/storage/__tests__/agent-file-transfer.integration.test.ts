@@ -9,7 +9,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createSessionToken, getSessionCookieName, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
-import { initMediaUploadSession, appendMediaUploadChunk, cleanupMediaUploadTempDir } from "@/lib/upload/service";
+import { appendMediaUploadChunk } from "@/lib/upload/service";
+import { initMediaUploadSession } from "@/lib/storage/upload-session";
+import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
 import { createApiToken } from "@/lib/api-token/service";
 import { GET as download } from "@/app/api/storage/webdav-download/route";
 import { POST } from "@/app/api/agent/v1/files/route";
@@ -19,6 +21,7 @@ import { completeStorageFileUpload } from "../resumable-upload";
 import { createAgentFileClient } from "../agent-file-client";
 
 import { checkDriveWorkflows, checkDriveOwnership } from "./agent-drive-workflows";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const sessionCookieState = vi.hoisted(() => ({ name: "", value: "" }));
 vi.mock("next/headers", () => ({
@@ -85,9 +88,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       throw new Error(`file Agent timed out before pairing: ${stderr}`);
     }
     beforeAll(async () => {
-      const database = new URL(process.env.DATABASE_URL!);
-      if (!["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) || !/test|_ci/.test(database.pathname))
-        throw new Error("requires isolated test PostgreSQL");
+      assertDisposableTestDatabase();
       dir = await mkdtemp(join(tmpdir(), "vch-agent-files-"));
       await mkdir(join(dir, "shared"));
       execFileSync(

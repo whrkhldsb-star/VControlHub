@@ -30,9 +30,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-vi.mock("@/lib/health/service-types", () => ({
-  isNowInAlertSilenceWindow: () => false,
-}));
+vi.mock("@/lib/alert/silence-window", () => ({ isNowInAlertSilenceWindow: () => false }));
 
 import {
   capacityMetricKeyFromAlertMetric,

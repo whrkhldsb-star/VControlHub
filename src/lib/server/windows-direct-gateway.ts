@@ -1,7 +1,6 @@
 import { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE } from "@/lib/ssh/windows-path";
 import { DIRECT_GATEWAY_DEFAULT_PORT } from "./direct-gateway";
 
-export { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE };
 export const WINDOWS_ROOT_PROTOCOL = "vch-windows-root-v1";
 
 const TASK_NAME = "VControlHub Direct Gateway";

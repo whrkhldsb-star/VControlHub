@@ -5,15 +5,13 @@ import { prisma } from "@/lib/db";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
 import { abandonStaleRunningBackupRecords } from "../service-crud";
 import { abandonStalePendingVpsBackupRecords, abandonStaleRunningVpsBackupRecords } from "../vps-backup-service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("orphan scans behind a full live queue", () => {
   const serverId = randomUUID();
   const where = { id: { startsWith: serverId } };
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-      throw new Error("isolated loopback test database required");
-    }
+    assertDisposableTestDatabase();
     await prisma.server.create({ data: { id: serverId, name: "fixture", host: "127.0.0.1", username: "fixture", tags: [] } });
   });
   afterAll(async () => {

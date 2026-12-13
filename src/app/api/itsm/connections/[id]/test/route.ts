@@ -1,11 +1,11 @@
+import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * POST /api/itsm/connections/[id]/test — outbound connectivity probe
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { testItsmConnection } from "@/lib/itsm/service";

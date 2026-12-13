@@ -1,6 +1,5 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -8,6 +7,7 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { imageListQuerySchema } from "@/lib/image-bed/schema";
 import { listImages } from "@/lib/image-bed/list";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
         sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage")
       );
       const result = await listImages(session, query, canListAll);
-      return withCacheHeaders(NextResponse.json(result), CachePresets.noStore);
+      return withCacheHeaders(jsonResponse(result), CachePresets.noStore);
     },
   );
 }

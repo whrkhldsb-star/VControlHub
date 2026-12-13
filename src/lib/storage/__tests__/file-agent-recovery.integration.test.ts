@@ -8,6 +8,7 @@ import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { deleteServerProfile } from "@/lib/server/service-profile-deletion";
 import { countLostFileWrites, fileWriteFence, parseFileCredential, resolveLostFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
 
@@ -20,10 +21,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
     method: "POST", body: JSON.stringify(body),
   }), { params: Promise.resolve({ id }) });
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|_ci/.test(url.pathname)) {
-      throw new Error("requires an isolated loopback test database");
-    }
+    assertDisposableTestDatabase();
     vi.mocked(requireApiPermission).mockResolvedValue({ session });
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });

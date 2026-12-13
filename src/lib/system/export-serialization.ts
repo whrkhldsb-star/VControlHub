@@ -1,8 +1,6 @@
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import type { ExportMode } from "./export-types";
 
-export { stringifyWithBigInt as stringifyExportJson } from "@/lib/format/bigint-json";
-
 /** Keep nullable database dates distinct from the required manifest timestamps. */
 export function dateToISO(date: Date): string;
 export function dateToISO(date: Date | null | undefined): string | null;

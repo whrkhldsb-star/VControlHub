@@ -54,9 +54,7 @@ vi.mock("@/lib/ssh/os-dialect", async () => {
   };
 });
 
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: auditUserActionMock,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
 
 vi.mock("@/lib/server/team-access", () => ({
   assertServerTeamAccess: assertServerTeamAccessMock,

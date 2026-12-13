@@ -24,7 +24,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 const mocks = vi.hoisted(() => ({ find: vi.fn(), list: vi.fn(), detect: vi.fn(), enqueue: vi.fn(), audit: vi.fn() }));
 vi.mock("@/lib/storage/sftp-stale-inventory", () => ({ findSftpNodeForStaleInventory: mocks.find, listSftpNodesForStaleInventory: mocks.list, detectAndPruneSftpStaleInventory: mocks.detect }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueue }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 
 const route = await import("../route");
 const post = (body: unknown, query = "") => route.POST(new Request(`http://local/api/storage/sftp-stale-inventory${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }) as never);

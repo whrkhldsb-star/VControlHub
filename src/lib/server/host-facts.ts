@@ -12,8 +12,6 @@
  */
 import type { HostFacts } from "@/lib/monitoring";
 
-export type { HostFacts };
-
 /**
  * POSIX sh, BusyBox-compatible; each line fails soft to an empty value.
  * Socket counts are rows of /proc/net/{tcp,udp}{,6} minus their headers.

@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
-import { cancelMediaUploadSession, getMediaUploadSession } from "@/lib/upload/service";
+import { getMediaUploadSession } from "@/lib/upload/service";
+import { cancelMediaUploadSession } from "@/lib/storage/upload-session";
 
 describe("Wave A W1 — Shard 4 fixes", () => {
   beforeEach(() => {

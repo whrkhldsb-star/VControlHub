@@ -1,6 +1,5 @@
 import { gatewayMetricsAuthorization, gatewayMetricsUrl } from "@/lib/monitoring/gateway-metrics";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -11,6 +10,7 @@ import {
 	setWsActive,
 } from "@/lib/logging/runtime-metrics";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
 			// role's, whatever audit:read a customer identity template grants.
 			assertPlatformAdmin(session);
 			const metrics = await mergeSshWsMetrics(getObservabilitySnapshot());
-			return NextResponse.json({ metrics });
+			return jsonResponse({ metrics });
 		},
 	);
 }

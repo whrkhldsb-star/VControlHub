@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -7,6 +6,7 @@ import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { searchGlobal, type SearchHit } from "@/lib/search/service";
 import { playbookHref } from "@/lib/ui/deep-links";
 import { quickServiceSearchHref } from "./quick-service-href";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +34,6 @@ export async function GET(request: Request) {
 			playbooks: sessionHasPermission(session, "playbook:read"),
 			quickServices: sessionHasPermission(session, "docker:manage"),
 		});
-		return NextResponse.json({ results: hits.map(searchResult) });
+		return jsonResponse({ results: hits.map(searchResult) });
 	});
 }

@@ -58,10 +58,7 @@ vi.mock("@/lib/security/outbound-dns", () => ({
 	resolveOutboundAddresses: mocks.resolveOutboundAddresses,
 }));
 
-vi.mock("@/lib/audit/service", () => ({
-	auditUserAction: mocks.auditUserAction,
-	auditSystemAction: vi.fn(),
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
 
 vi.mock("@/lib/auth/session", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/auth/session")>();
@@ -75,8 +72,8 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
 
 vi.mock("@/lib/user/row-lock", () => ({
 	lockManagedAccount: mocks.lockManagedAccount,
-	lockUserRow: vi.fn(),
 }));
+vi.mock("@/lib/auth/user-lock", () => ({ lockUserRow: vi.fn() }));
 
 vi.mock("@/lib/user/admin-invariant", () => ({
 	withAccountTransaction: mocks.withAccountTransaction,

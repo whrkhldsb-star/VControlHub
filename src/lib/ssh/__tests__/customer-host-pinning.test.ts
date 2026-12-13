@@ -40,7 +40,8 @@ vi.mock("@/lib/db", () => ({
 import { buildSshParamsFromServer, createVerifiedSshConfig } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { storageFileNodeSelect } from "@/lib/storage/file-content";
-import { resolveStorageSshCredentials, STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
 describe("Deep 4-shard Opus high audit remediation", () => {
 	beforeEach(() => {

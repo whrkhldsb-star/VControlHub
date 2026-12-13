@@ -22,7 +22,7 @@ import {
   createRemoteDirectory,
   writeRemoteFile,
 } from "@/lib/ssh/client";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { ConflictError, ValidationError } from "@/lib/errors";

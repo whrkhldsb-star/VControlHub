@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 
 import { createShareLinkFromFileEntry, hashShareToken, listShareLinkPage, resolveShareToken, revokeShareLink } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * 205 shares in one customer: the oldest is still active. It used to fall off
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
   const session = { userId: prefix, roles: ["operator" as const], currentTeamId: prefix };
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.identityTemplate.create({ data: { id: prefix, name: prefix, permissions: ["storage:read", "share:create"] } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", mustChangePassword: false,

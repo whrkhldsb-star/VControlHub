@@ -21,7 +21,7 @@ const tree = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: db }));
 import { createStorageNodeSchema } from "@/lib/storage/schema";
 import { deleteStorageNode } from "@/lib/storage/service-nodes";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
 beforeEach(() => {
   vi.clearAllMocks();

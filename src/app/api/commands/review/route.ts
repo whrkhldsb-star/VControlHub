@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import type { SessionPayload } from "@/lib/auth/session";
 import { listRequestsRequiringIndividualReview, reviewCommandRequest } from "@/lib/command/service";
@@ -11,6 +11,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import type { TFn } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const reviewFields = {
   decision: z.string().optional(),
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
       session.currentTeamId,
     );
     refreshReviews();
-    return Response.json({ success: tr(approved ? "requestsPage.action.approved" : "requestsPage.action.rejected") });
+    return jsonResponse({ success: tr(approved ? "requestsPage.action.approved" : "requestsPage.action.rejected") });
   });
 }
 
@@ -122,24 +123,24 @@ async function reviewBatch(session: SessionPayload, ids: string[], approved: boo
   const verb = approved ? tr("requestsPage.batch.verbApprove") : tr("requestsPage.batch.verbReject");
   if (individualOnly.size > 0 && okCount === 0 && failCount === individualOnly.size) {
     // Nothing failed: everything selected simply has to be opened and acknowledged on its own card.
-    return Response.json({
+    return jsonResponse({
       error: tr("requestsPage.batch.errorIndividualOnly", { count: individualOnly.size }),
       results,
     });
   }
   if (failCount === 0) {
-    return Response.json({
+    return jsonResponse({
       success: tr("requestsPage.batch.successAll", { verb, count: okCount }),
       results,
     });
   }
   if (okCount === 0) {
-    return Response.json({
+    return jsonResponse({
       error: tr("requestsPage.batch.errorAllFailed", { verb, count: failCount }),
       results,
     });
   }
-  return Response.json({
+  return jsonResponse({
     success: tr("requestsPage.batch.successPartial", { verb, okCount, failCount }),
     results,
   });

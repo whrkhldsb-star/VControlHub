@@ -5,9 +5,8 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 	acquireAdvisoryLock: vi.fn(async () => async () => {}),
 }));
 
-import { withServerLifecycleSharedLock as withSshSharedLock } from "@/lib/ssh/lifecycle-lock";
+import { withServerLifecycleSharedLock as withSshSharedLock, withServerLifecycleLock, withServerLifecycleSharedLock } from "@/lib/ssh/lifecycle-lock";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { withServerLifecycleLock, withServerLifecycleSharedLock } from "@/lib/server/lifecycle-lock";
 
 describe("R13 deep remediation regressions", () => {
 	it("hardens python direct gateway canonical root comparison and hex signature validation", () => {

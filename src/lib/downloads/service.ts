@@ -7,7 +7,8 @@ import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { resolveTaskDrive, downloadDriveSelect } from "./destination";
-import { downloadDto, publicDownloadFields, storedByteCount } from "./dto";
+import { publicDownloadFields, storedByteCount } from "./dto";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
 import { canAccessDownloadTask, taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
@@ -234,5 +235,5 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
       logError("[DownloadAPI] globalStat fetch failed:", err);
     }
   }
-  return downloadDto({ tasks: safe, globalStat, nextCursor });
+  return toJsonDto({ tasks: safe, globalStat, nextCursor });
 }

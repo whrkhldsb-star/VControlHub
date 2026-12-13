@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { executeSyncJob, reclaimStaleRunningSyncJobs } from "../service-runtime";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 // Only the cleanup of the abandoned transfer would need remote hosts.
 vi.mock("@/lib/ssh/client", () => ({
@@ -12,8 +13,7 @@ vi.mock("@/lib/ssh/client", () => ({
 }));
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a late owner cannot finish or renew the successor's sync", async () => {
-  const database = new URL(process.env.DATABASE_URL!);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) throw new Error("isolated database required");
+  assertDisposableTestDatabase();
   const id = randomUUID();
   await prisma.server.createMany({ data: ["a", "b"].map(x => ({ id: id+x, name: x, host: x + ".old.invalid", hostKeySha256: "fixture-pin", username: "fixture", tags: [] })) });
   const job = await prisma.syncJob.create({ data: { name: id, sourceServerId: id+"a", targetServerId: id+"b", sourcePath: "/fixture", targetPath: "/fixture" } });

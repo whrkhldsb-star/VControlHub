@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { createStorageNode, updateStorageNode } from "../service-nodes";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Each customer keeps exactly one default storage node. Two concurrent
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("default sto
 	const node = (name: string, isDefault: boolean) => ({ name, driver: "LOCAL" as const, basePath: `/srv/vch-test/${teamId}/${name}`, isDefault });
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
 		await prisma.storageNode.create({ data: { ...node("original", true), teamId } });
 	});

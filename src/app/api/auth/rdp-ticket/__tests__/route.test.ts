@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({ verifySessionToken: vi.fn(), mintRdpTicket: vi
 vi.mock("@/lib/auth/bearer-token", async (original) => ({ ...((await original()) as Record<string, unknown>), authenticateBearerForPermissions: mocks.authenticateBearerForPermissions }));
 vi.mock("@/lib/auth/session", async (original) => ({ ...((await original()) as Record<string, unknown>), getSessionCookieName: () => "vch_session", verifySessionToken: mocks.verifySessionToken }));
 vi.mock("@/lib/rdp/tickets", () => ({ mintRdpTicket: mocks.mintRdpTicket, rdpOriginAllowed: mocks.rdpOriginAllowed }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../route");
 const post = (headers: Record<string, string>, body: unknown = { serverId: "srv_1" }) =>

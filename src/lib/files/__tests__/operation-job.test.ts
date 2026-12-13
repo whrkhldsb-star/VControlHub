@@ -27,9 +27,7 @@ vi.mock("@/lib/job/service", () => ({
   failJob: mocks.fail,
   cancelJob: mocks.cancel,
 }));
-vi.mock("@/lib/api-token/authorization", () => ({
-  loadJobOwnerSession: mocks.user,
-}));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: mocks.user }));
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: mocks.permission,
 }));
@@ -37,7 +35,8 @@ vi.mock("../copy-operation", () => ({ copyFileEntry: mocks.copy }));
 vi.mock("../move-operation", () => ({ executeMoveFile: mocks.move }));
 vi.mock("../delete-operation", () => ({ executeDeleteFile: mocks.remove }));
 import { FILE_OPERATION_CONCURRENCY, runFileOperationWorkerOnce } from "../operation-job";
-import { FileOperationBusyError, FileOperationUncertainError } from "../operation-schema";
+import { FileOperationBusyError } from "../operation-schema";
+import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 const payload = {
   requestId: "89d25d27-5d36-4f9d-9350-c43fdd125114",
   action: "copy",
@@ -63,8 +62,13 @@ beforeEach(() => {
   mocks.permission.mockReturnValue(true);
   mocks.checkpoint.mockResolvedValue({ count: 1 });
   mocks.heartbeat.mockResolvedValue({ count: 1 });
+  mocks.complete.mockResolvedValue({ count: 1 });
+  mocks.fail.mockResolvedValue({ count: 1 });
   mocks.copy.mockResolvedValue({ path: "destination/a", skipped: false });
 });
+/** The runner also passes the claimed attempt; these tests pin the job, worker and outcome. */
+const settledWith = (mock: ReturnType<typeof vi.fn>) => (...args: unknown[]) =>
+  expect(mock.mock.calls.map((call) => call.slice(0, args.length))).toContainEqual(args);
 describe("durable file operation worker", () => {
   it("keeps ambiguous copy outcomes unconfirmed and excluded from safe retries", async () => {
     const checkpoints: unknown[] = [];
@@ -113,7 +117,7 @@ describe("durable file operation worker", () => {
       },
       progress: "2/2",
     });
-    expect(mocks.fail).toHaveBeenCalledWith(
+    settledWith(mocks.fail)(
       "job",
       expect.any(String),
       "1 item failed",
@@ -185,10 +189,15 @@ describe("several jobs and a busy path (S3-P2-2)", () => {
     mocks.claim.mockImplementation(async () => ({ id: `job-${mocks.claim.mock.calls.length}`, payload: single, createdBy: "user", teamId: "original-team" }));
     mocks.latest.mockResolvedValue({ status: "RUNNING", payload: single });
     mocks.copy.mockImplementation(() => new Promise((resolve) => finish.push(() => resolve({ path: "destination/a", skipped: false }))));
-    const runs = [runFileOperationWorkerOnce(), runFileOperationWorkerOnce(), runFileOperationWorkerOnce(), runFileOperationWorkerOnce()];
-    await vi.waitFor(() => expect(mocks.copy).toHaveBeenCalledTimes(3));
+    // Ticks claim one job at a time; admitted jobs then run side by side.
+    const runs: Array<Promise<boolean>> = [];
+    for (let place = 1; place <= 3; place++) {
+      runs.push(runFileOperationWorkerOnce());
+      await vi.waitFor(() => expect(mocks.copy).toHaveBeenCalledTimes(place));
+    }
     expect(FILE_OPERATION_CONCURRENCY).toBe(3);
     // The fourth tick found every place taken and claimed nothing.
+    expect(await runFileOperationWorkerOnce()).toBe(false);
     expect(mocks.claim).toHaveBeenCalledTimes(3);
     for (const done of finish) done();
     await Promise.all(runs);
@@ -212,7 +221,7 @@ describe("several jobs and a busy path (S3-P2-2)", () => {
       expect(mocks.copy).toHaveBeenCalledTimes(2);
       // A queued job waits longer for the lock than a person in front of a dialog does.
       expect(mocks.copy.mock.calls[0]![0].lockWaitMs).toBe(30_000);
-      expect(mocks.complete).toHaveBeenCalledWith("job", expect.any(String), { items: [expect.objectContaining({ id: "a", state: "success" })] });
+      settledWith(mocks.complete)("job", expect.any(String), { items: [expect.objectContaining({ id: "a", state: "success" })] });
       expect(mocks.fail).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -243,7 +252,7 @@ describe("several jobs and a busy path (S3-P2-2)", () => {
     await runFileOperationWorkerOnce();
     const form = mocks.move.mock.calls[0]![1] as FormData;
     expect([form.get("fileEntryId"), form.get("targetDir"), form.get("conflictPolicy")]).toEqual(["a", "destination", "skip"]);
-    expect(mocks.complete).toHaveBeenCalledWith("job", expect.any(String), {
+    settledWith(mocks.complete)("job", expect.any(String), {
       items: [expect.objectContaining({ id: "a", state: "skipped" }), expect.objectContaining({ id: "b", state: "success" })],
     });
   });

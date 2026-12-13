@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { streamArchiveHandle } from "@/lib/storage/tar-reader";
 import { openManagedLocalFile } from "@/lib/storage/open-local-file";
@@ -16,7 +16,8 @@ import fs from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
-import { assertNotRecycled, normalizeIndexedPath } from "@/lib/storage/archive-access";
+import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { normalizeIndexedPath } from "@/lib/storage/indexed-path";
 import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { teamWhere } from "@/lib/auth/team-scope";

@@ -12,6 +12,7 @@ import { DIRECT_GATEWAY_LINUX_FILE_PROTOCOL } from "@/lib/server/direct-gateway"
 import { DIRECT_GATEWAY_KEY_PER_SERVER, DIRECT_GATEWAY_KEY_WINDOWS, directGatewaySigningKey } from "@/lib/server/direct-gateway-key";
 import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
 import { resolveDirectAccessPayload } from "@/lib/storage/direct-download";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
     async ({ session }) => {
       const parsed = parseDirectAccessQuery(request);
       if (!parsed.success)
-        return NextResponse.json(
+        return jsonResponse(
           { error: apiCopy("apiCopy.missing.nodeid.or.relativepath.3659e972") },
           { status: 400 },
         );
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
         ...parsed.data,
         session,
       });
-      if ("status" in payload) return NextResponse.json(payload.body, { status: payload.status });
+      if ("status" in payload) return jsonResponse(payload.body, { status: payload.status });
 
       const shouldForceDownload = parseSearchParams(
         request,
@@ -92,8 +93,8 @@ export async function POST(request: Request) {
         ...body,
         session,
       });
-      if ("status" in payload) return NextResponse.json(payload.body, { status: payload.status });
-      return NextResponse.json(payload);
+      if ("status" in payload) return jsonResponse(payload.body, { status: payload.status });
+      return jsonResponse(payload);
     },
   );
 }
@@ -107,7 +108,7 @@ export async function DELETE(request: Request) {
       // per-storage-node setting managed through the node endpoints). It must
       // not write an audit entry: "storage.direct-access.stop" events for a
       // stop that never happened poison the compliance trail.
-      return NextResponse.json({ stopped: true, mode: "managed-download" });
+      return jsonResponse({ stopped: true, mode: "managed-download" });
     },
   );
 }

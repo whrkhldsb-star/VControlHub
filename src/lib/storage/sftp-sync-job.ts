@@ -2,13 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
-import {
-  claimNextJob,
-  completeJob,
-  failJob,
-  failJobTerminal,
-  heartbeatJob,
-} from "@/lib/job/service";
+import { defineJob, type JobContext } from "@/lib/job/runner";
 import { ForbiddenError } from "@/lib/errors";
 import { assertStorageAccess } from "./access-control";
 import { storageDirectoryListing } from "./drivers/capabilities";
@@ -18,8 +12,6 @@ import { createLogger } from "@/lib/logging";
 import { getSftpSyncNode, syncSftpDirectoryEntries, type SftpSyncResult } from "./sftp-sync";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { toJsonValue } from "@/lib/db/json";
 import { isRecord } from "@/lib/type-guards";
 
@@ -37,20 +29,6 @@ type SftpSyncJobPayload = {
   recursive?: boolean;
   maxDepth?: number;
 };
-
-const sftpSyncWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubSftpSyncWorker",
-  resolveIntervalMs: () => SFTP_SYNC_WORKER_INTERVAL_MS,
-  tick: (state, reason) => {
-    void runSftpSyncJobWorkerOnce(state, reason);
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("SFTP sync job worker started", {
-      intervalMs,
-      workerId: SFTP_SYNC_WORKER_ID,
-    });
-  },
-});
 
 export function parseSftpSyncJobPayload(
   payload: Prisma.JsonValue,
@@ -100,12 +78,10 @@ export function formatSftpSyncFailure(result: SftpSyncResult): string {
   return `${summary}: ${detail}`.slice(0, 2000);
 }
 
-async function executeSftpSyncJob(job: SftpJob) {
+/** The runner renews the lease while the directory sync runs. */
+async function executeSftpSyncJob(job: SftpJob, reportProgress: JobContext["reportProgress"]) {
   const payload = parseSftpSyncJobPayload(job.payload);
-  await heartbeatJob(job.id, SFTP_SYNC_WORKER_ID, {
-    leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
-    progress: "Loading SFTP nodes",
-  });
+  await reportProgress("Loading SFTP nodes");
 
   const scope = readSftpJobScope(job, [payload.nodeId], "storage:write");
   const actor = await requireSftpJobActor(scope);
@@ -118,88 +94,55 @@ async function executeSftpSyncJob(job: SftpJob) {
   const remotePath = normalizeRemoteRelativePath(payload.remotePath);
   const access = await assertStorageAccess({ session: actor, storageNodeId: node.id, relativePath: remotePath, operation: "write" });
   if (!access.allowed) throw new ForbiddenError(t("backend.execution.storageRevoked"));
-  await heartbeatJob(job.id, SFTP_SYNC_WORKER_ID, {
-    leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
-    progress: `Syncing ${node.name}`,
-  });
-  const result = await runWithLeaseHeartbeat({
-    jobId: job.id,
-    leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
-    heartbeat: () =>
-      heartbeatJob(job.id, SFTP_SYNC_WORKER_ID, {
-        leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
-        progress: `Syncing ${node.name}`,
-      }),
-    run: () =>
-      syncSftpDirectoryEntries({
-        node,
-        remotePath,
-        recursive: payload.recursive,
-        maxDepth: payload.maxDepth,
-      }),
+  await reportProgress(`Syncing ${node.name}`);
+  const result = await syncSftpDirectoryEntries({
+    node,
+    remotePath,
+    recursive: payload.recursive,
+    maxDepth: payload.maxDepth,
   });
 
   if (result.errors.length > 0) {
     throw new Error(formatSftpSyncFailure(result));
   }
-
-  await completeJob(
-    job.id,
-    SFTP_SYNC_WORKER_ID,
-    toJsonValue(result),
-  );
+  return toJsonValue(result);
 }
 
-export async function runSftpSyncJobWorkerOnce(
-  state = sftpSyncWorker.getState(),
-  reason = "manual",
-) {
-  if (state.running) {
-    logger.warn(
-      "Skipping SFTP sync job tick because a previous tick is still running",
-      { reason },
-    );
-    return;
-  }
-
-  state.running = true;
-  try {
-    const job = await claimNextJob({
-      workerId: SFTP_SYNC_WORKER_ID,
-      types: [SFTP_SYNC_JOB_TYPE],
-      leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
-    });
-    if (!job) return;
-
+const worker = defineJob({
+  type: SFTP_SYNC_JOB_TYPE,
+  workerId: SFTP_SYNC_WORKER_ID,
+  globalKey: "__vcontrolhubSftpSyncWorker",
+  intervalMs: SFTP_SYNC_WORKER_INTERVAL_MS,
+  leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
+  retryAfterMs: 60_000,
+  async run({ job, reason, reportProgress }) {
     try {
-      await executeSftpSyncJob(job);
+      return { result: await executeSftpSyncJob(job, reportProgress) };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error("SFTP sync job failed", {
-        reason,
-        jobId: job.id,
-        error: message,
-      });
-      if (error instanceof ForbiddenError) {
-        await failJobTerminal(job.id, SFTP_SYNC_WORKER_ID, message);
-      } else {
-        await failJob(job.id, SFTP_SYNC_WORKER_ID, message, { retryAfterMs: 60_000 });
-      }
+      // A revoked actor or a node that changed hands will not come back on a retry.
+      if (!(error instanceof ForbiddenError)) throw error;
+      logger.error("SFTP sync job failed", { reason, jobId: job.id, error: error.message });
+      return { terminalError: error.message };
     }
-  } catch (error) {
-    logger.error("SFTP sync job tick failed", {
-      reason,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  } finally {
-    state.running = false;
-  }
+  },
+  afterFailure(job, error, reason) {
+    logger.error("SFTP sync job failed", { reason, jobId: job.id, error });
+  },
+  onBusy(reason) {
+    logger.warn("Skipping SFTP sync job tick because a previous tick is still running", { reason });
+  },
+  onStarted(intervalMs) {
+    logger.info("SFTP sync job worker started", { intervalMs, workerId: SFTP_SYNC_WORKER_ID });
+  },
+});
+
+/** Whether a job was claimed, including one that then failed. */
+export function runSftpSyncJobWorkerOnce(reason = "manual") {
+  return worker.runNext(reason);
 }
 
 export async function startSftpSyncJobWorker() {
-  return (await sftpSyncWorker.start()).state;
+  return (await worker.startWorker()).state;
 }
 
-export function stopSftpSyncJobWorkerForTests() {
-  sftpSyncWorker.stopForTests();
-}
+export const stopSftpSyncJobWorkerForTests = worker.stop;

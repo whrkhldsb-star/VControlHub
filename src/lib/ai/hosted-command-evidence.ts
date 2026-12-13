@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
-import { isProtectedConfigAction } from "./config-write-policy";
+import { isProtectedConfigAction } from "@/lib/command";
 
 /** Risk floor a config change carries beyond its classified command (protected files are critical). */
 export function configRiskFloor(actionType: string, params: Record<string, unknown>, risk: CommandRiskLevel): CommandRiskLevel {

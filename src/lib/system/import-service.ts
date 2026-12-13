@@ -5,7 +5,7 @@ export {
   importApprovalPolicyOverrides, importCommandTemplates, importIdentityTemplates, importPermissions,
   importPlaybooks, importQuickServices, importRolePermissions, importRoles, importServers, importSettings,
   importSnippets, importSshKeys, importStorageNodes, importTeamMembers, importTeams, importUserRoles,
-  importUserServerAccess, importUsers, importUserStorageAccess, isUsableAdministrator, parseBigInt,
+  importUserServerAccess, importUsers, importUserStorageAccess, parseBigInt,
   parseDate, plannedTurnstileSettings, planSettings, playbookStepReferences, projectImportedLogin,
   safeImportFailureReason, scopedPlaybooks, upsertById, upsertByIdWithSecondaryUnique, writableCommandTemplates,
   type Counts, type ImportedLoginState, type ImportResult, type Tx,

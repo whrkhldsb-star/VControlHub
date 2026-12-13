@@ -28,7 +28,7 @@ vi.mock("@/lib/command/service", () => ({
   recoverStaleRunningCommandRequests: mocks.recoverStaleRunningCommandRequests,
   cancelCommandRequest: mocks.cancelCommandRequest,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 // Avoid cross-test 429 from shared COMMAND_LIMIT (5/min) when suite grows.
 vi.mock("@/lib/http/rate-limit-presets", async () => {
   const actual = await vi.importActual<typeof import("@/lib/http/rate-limit-presets")>(

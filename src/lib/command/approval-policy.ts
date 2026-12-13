@@ -13,16 +13,6 @@ import type { ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode } 
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-classifier";
 import type { PolicyEvidenceV1 } from "./policy-evidence";
 
-export {
-  DEFAULT_APPROVAL_POLICIES,
-  FAIL_CLOSED_APPROVAL_POLICIES,
-  type ApprovalPolicyMode,
-  type ApprovalPolicySnapshot,
-  type MaxAiAutomationMode,
-  type ScopedApprovalPolicyMode,
-  type SelfReviewPolicy,
-} from "@/lib/settings/command-policy";
-
 /** Single shared format for admin-only `Server.policyTags` and `ApprovalPolicyOverride.serverTag`. */
 export const POLICY_TAG_REGEX = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
 export const MAX_SERVER_POLICY_TAGS = 10;

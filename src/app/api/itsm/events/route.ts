@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/itsm/events — recent ITSM event log (ticket:manage); `?attention=1` lists the outbound
@@ -5,15 +6,15 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * POST /api/itsm/events — settle one of those: { eventId, received } (received: the receiver has it, do
  *      not send again; otherwise queue it once more)
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { reconcileDelivery } from "@/lib/itsm/service-outbound";
 import { listItsmEvents } from "@/lib/itsm/service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,6 @@ export async function POST(request: Request) {
 			reconciled: body.received ? "received" : "resend",
 			status: result.status,
 		}, undefined, session.currentTeamId);
-		return NextResponse.json(result);
+		return jsonResponse(result);
 	});
 }

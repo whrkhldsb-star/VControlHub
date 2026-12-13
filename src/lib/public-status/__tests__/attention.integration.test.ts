@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listAdminNodes } from "../nodes-admin";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * "Needs attention" (published but hidden from visitors) is filtered and
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("public-stat
 	const COUNT = 5001;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		const id = (i: number) => `${prefix}-${String(i).padStart(4, "0")}`;
 		await prisma.server.createMany({
 			data: Array.from({ length: COUNT }, (_, i) => ({ id: id(i), name: id(i), host: `${id(i)}.test`, username: "root", tags: [], enabled: i !== COUNT - 1 })),

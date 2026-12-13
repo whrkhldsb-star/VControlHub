@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
-import { err as failure, ok } from "@/lib/action-result";
 import { removeDownload } from "@/lib/aria2/service";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
@@ -9,6 +8,7 @@ import { logError } from "@/lib/logging";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
+import { DownloadOutcomeError } from "./outcome-error";
 import { cleanupTemp } from "./execution";
 import { deriveDownloadFileNameFromUrl } from "./helpers";
 import { cancelDownloadAttempt, captureDownloadAttempt } from "./job-link";
@@ -24,25 +24,25 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
 
   if (purge) {
     if (task.status === "RUNNING" || task.status === "PENDING") {
-      return failure("CONFLICT", t("apiDownloads.cancelActiveFirst", locale));
+      throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.cancelActiveFirst", locale));
     }
     if ((task.relayMode || task.aria2Gid || task.agentStorageNodeId || task.transferManifest) && !relayCleanupConfirmed(task.transferManifest)) {
-      if (!await reconcileTerminalRelay(taskId)) return failure("CONFLICT", t("apiDownloads.finishingTransfer", locale));
+      if (!await reconcileTerminalRelay(taskId)) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
     }
     const purged = await prisma.downloadTask.deleteMany({ where: { id: taskId, status: task.status, ...downloadHistoryRemovable } });
-    if (!purged.count) return failure("CONFLICT", t("apiDownloads.finishingTransfer", locale));
+    if (!purged.count) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
     await auditUserAction(session.userId, "download.purge", {
       taskId,
       url: task.url,
     }, undefined, session.currentTeamId);
-    return ok({ success: true, purged: true });
+    return { success: true, purged: true };
   }
 
   if (task.status === "CANCELLED") {
-    return ok({ success: true });
+    return { success: true };
   }
   if (task.status !== "PENDING" && task.status !== "RUNNING") {
-    return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
+    throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
   }
 
   const reason = t("apiDownloads.userCancelled", locale);
@@ -51,19 +51,19 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
       taskId,
       url: task.url,
     }, undefined, session.currentTeamId);
-    return ok({ success: true });
+    return { success: true };
   };
 
   // Once the immutable manifest is committed, the verified files are being
   // published. Cancellation and journaling compete on this same row.
   if (task.relayMode || task.agentStorageNodeId || task.aria2Gid) {
     if (parseTransferManifest(task.transferManifest)) {
-      return failure("CONFLICT", t("apiDownloads.finishingTransfer", locale));
+      throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
     }
     const cancelled = await cancelDownloadAttempt(task, session, reason, {
       transferManifest: { equals: task.transferManifest ?? Prisma.DbNull }, status: { in: ["PENDING", "RUNNING"] },
     });
-    if (!cancelled) return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
+    if (!cancelled) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
     if (cancelled.aria2Gid) {
       let gid = cancelled.aria2Gid;
       if (task.url.startsWith("magnet:?")) {
@@ -92,10 +92,10 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     // The worker claimed it meanwhile: it may already be starting the
     // remote process, so cancel it as a running task.
     const current = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, relayMode: true, transferManifest: true } });
-    if (current?.relayMode) return failure("CONFLICT", t("apiDownloads.finishingTransfer", locale));
-    if (current?.status === "CANCELLED") return ok({ success: true });
+    if (current?.relayMode) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
+    if (current?.status === "CANCELLED") return { success: true };
     if (current?.status !== "RUNNING") {
-      return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
+      throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
     }
     status = "RUNNING";
     launch = current.transferManifest;
@@ -103,9 +103,9 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
 
   if (status === "RUNNING") {
     if (task.directStorageNodeId && !task.server.storageNode) {
-      return failure("CONFLICT", t("backend.downloads.taskStorageMissing", locale));
+      throw new DownloadOutcomeError("CONFLICT", t("backend.downloads.taskStorageMissing", locale));
     }
-    if (directEndpointChanged({ server: task.server, transferManifest: launch })) return failure("CONFLICT", t("backend.downloads.storageEndpointMismatch", locale));
+    if (directEndpointChanged({ server: task.server, transferManifest: launch })) throw new DownloadOutcomeError("CONFLICT", t("backend.downloads.storageEndpointMismatch", locale));
     // Always ask the server, with or without a stored pid: the remote
     // process records its own identity and may be running even when the
     // controller never stored the pid. Only a confirmed stop (no download
@@ -130,10 +130,10 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
       const result = await reconcileDirectTask(task);
       const finalStatus = result === "completed" ? "COMPLETED"
         : (await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true } }))?.status;
-      return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), { status: finalStatus });
+      throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), { status: finalStatus });
     }
     if (!stopped || (stopped === "NOT_RUNNING" && !directLaunchReceipt(launch))) {
-      return failure("EXTERNAL_SERVICE_ERROR", t("apiDownloads.remoteProcessCancelFailed", locale));
+      throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.remoteProcessCancelFailed", locale));
     }
   }
 
@@ -142,7 +142,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     ...(launch != null && { transferManifest: { equals: launch } }),
   }, attempt);
   if (!cancelled) {
-    return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
+    throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
   }
   return finishCancel();
 }

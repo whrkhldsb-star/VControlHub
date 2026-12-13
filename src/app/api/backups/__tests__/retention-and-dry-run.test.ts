@@ -22,7 +22,7 @@ vi.mock("@/lib/backup/service", () => ({
 	getBackupPolicySummary: mocks.getBackupPolicySummary,
 }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/storage/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOffsiteDryRun }));
 
 let currentSession: Record<string, unknown> | null = null;

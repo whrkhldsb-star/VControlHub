@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -28,10 +29,10 @@ type DirectoryUser = UnassignedAccount & { accountType: string; customer: unknow
 type DirectoryPage = { users: DirectoryUser[]; totalPages: number };
 
 /** Accounts without a customer, filtered server-side; paged at 100 only for the rare huge directory. */
-async function loadDirectory(): Promise<DirectoryUser[]> {
+async function loadDirectory(signal: AbortSignal): Promise<DirectoryUser[]> {
 	const users: DirectoryUser[] = [];
 	for (let page = 1, totalPages = 1; page <= totalPages && page <= 50; page++) {
-		const data = await api.get<DirectoryPage>(`/api/users?unassigned=1&page=${page}&pageSize=100`);
+		const data = await api.get<DirectoryPage>(`/api/users?unassigned=1&page=${page}&pageSize=100`, { signal });
 		users.push(...data.users);
 		totalPages = data.totalPages ?? 1;
 	}
@@ -42,9 +43,6 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const { t } = useI18n();
 	// A new account for this customer is made on the users page, by those who may: the form opens with it chosen.
 	const canManageUsers = useGateRoute().can("user:manage");
-	const [members, setMembers] = useState<Member[] | null>(null);
-	const [templates, setTemplates] = useState<TemplateOption[]>([]);
-	const [unassigned, setUnassigned] = useState<UnassignedAccount[]>([]);
 	const [addUserId, setAddUserId] = useState("");
 	const [addTemplateId, setAddTemplateId] = useState("identity:viewer");
 	const [busy, setBusy] = useState(false);
@@ -58,28 +56,26 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const [pendingTemplates, setPendingTemplates] = useState<Record<string, string>>({});
 	const base = `/api/teams/${encodeURIComponent(customer.id)}/members`;
 
-	const load = useCallback(async () => {
-		try {
-			const [memberData, templateData, directory] = await Promise.all([
-				api.get<{ members: Member[] }>(base),
-				api.get<{ templates: TemplateOption[] }>("/api/identity-templates"),
-				loadDirectory(),
-			]);
-			setMembers(memberData.members);
-			setTemplates(templateData.templates);
-			const free = directory.filter((user) => user.accountType === "customer" && !user.customer);
-			setUnassigned(free);
-			setAddUserId((current) => free.some((user) => user.id === current) ? current : (free[0]?.id ?? ""));
-		} catch (error) {
-			setMessage({ tone: "danger", text: getErrorMessage(error, t("customersPage.error.members")) });
-			setMembers([]);
-		}
-	}, [base, t]);
-
-	useEffect(() => {
-		// eslint-disable-next-line react-hooks/set-state-in-effect -- state lands in the async callback
-		void load();
-	}, [load]);
+	const loadRoster = useCallback(async (signal: AbortSignal) => {
+		const [memberData, templateData, directory] = await Promise.all([
+			api.get<{ members: Member[] }>(base, { signal }),
+			api.get<{ templates: TemplateOption[] }>("/api/identity-templates", { signal }),
+			loadDirectory(signal),
+		]);
+		const free: UnassignedAccount[] = directory.filter((user) => user.accountType === "customer" && !user.customer);
+		return { members: memberData.members, templates: templateData.templates, unassigned: free };
+	}, [base]);
+	const roster = useResourcePolling({
+		fetcher: loadRoster,
+		intervalSeconds: 0,
+		onSuccess: ({ unassigned: free }) => setAddUserId((current) => free.some((user) => user.id === current) ? current : (free[0]?.id ?? "")),
+		onError: (error) => setMessage({ tone: "danger", text: getErrorMessage(error, t("customersPage.error.members")) }),
+	});
+	// A roster that could not be read shows no members, next to the reason.
+	const members = roster.error !== null ? [] : roster.data?.members ?? null;
+	const templates = roster.data?.templates ?? [];
+	const unassigned = roster.data?.unassigned ?? [];
+	const load = roster.refresh;
 
 	async function run(action: () => Promise<unknown>, success: string) {
 		setBusy(true);

@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	AUTO_PROBE_ALLOWED_INTERVALS,
-	AUTO_PROBE_INTERVAL_OPTIONS,
-	DEFAULT_AUTO_PROBE_INTERVAL_SEC,
-	MAX_AUTO_PROBE_INTERVAL_SEC,
-	MIN_AUTO_PROBE_INTERVAL_SEC,
-	normalizeAutoProbeIntervalSec,
-} from "../auto-probe";
+import { AUTO_PROBE_ALLOWED_INTERVALS, AUTO_PROBE_INTERVAL_OPTIONS, DEFAULT_AUTO_PROBE_INTERVAL_SEC, MAX_AUTO_PROBE_INTERVAL_SEC, MIN_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec } from "@/lib/settings/preference-intervals";
 
 describe("auto-probe interval constants", () => {
 	it("exposes the documented five preset options", () => {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRequest } from "@/lib/command/service-requests";
 import { maskOutputAtRestFor } from "@/lib/command/output-masker-settings";
 import { maskCommandOutput } from "@/lib/command/output-masker";
-import { DEFAULT_APPROVAL_POLICIES } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { decideAiAutoExecution } from "@/lib/ai/execution-mode";
 import { serverCommandCounts } from "@/lib/server/service-profile-includes";
 import { agentAttemptEpoch, agentAttemptId } from "@/lib/command/agent-attempt";
@@ -19,9 +19,11 @@ vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/command/service-execution", () => ({ enqueueApprovedCommandExecution: enqueue, cancelActiveCommandChild: vi.fn(), COMMAND_WORKER_ID: "test", getCommandRuntimeConfigValues: async () => ({ staleRunningAfterMs: 1000 }) }));
 vi.mock("@/lib/command/approval-policy-settings", () => ({ getScopedApprovalPolicies: scoped }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: async () => ({ ok: true }) }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: async () => ({ userId: "editor", roles: [], permissions: ["command:execute"] }) }));
+vi.mock("@/lib/auth/owner-session", () => ({
+  loadJobOwnerSession: async () => ({ userId: "editor", roles: [], permissions: ["command:execute"] }),
+}));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandPending: vi.fn(async () => {}), notifyCommandResult: vi.fn(async () => {}) }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 const now = new Date();
 beforeEach(() => {
   vi.resetAllMocks();

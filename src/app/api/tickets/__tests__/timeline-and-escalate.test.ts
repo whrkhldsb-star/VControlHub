@@ -30,7 +30,7 @@ vi.mock("@/lib/ticket/timeline", () => ({
 	linkTicketServer: mocks.linkTicketServer,
 }));
 vi.mock("@/lib/ticket/sla", () => ({ escalateBreachedTickets: mocks.escalateBreachedTickets }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 let currentSession: Record<string, unknown> = {};
 

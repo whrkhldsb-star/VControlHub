@@ -3,12 +3,12 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * POST /api/storage/upload/[id]/complete — finalize a storage file
  * chunked upload session into LOCAL/SFTP storage + FileEntry index.
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { completeStorageFileUpload } from "@/lib/storage/resumable-upload";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,7 @@ export async function POST(
         session.currentTeamId,
       );
 
-      return NextResponse.json({
+      return jsonResponse({
         session: result.session,
         relativePath: result.relativePath,
         size: result.size,

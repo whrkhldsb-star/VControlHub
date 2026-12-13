@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { collectSystemHealthSignals, latestSnapshotPerServer } from "../scan-worker";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The scan judges servers in service. Samples outlive a disabled server and
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI ops scan
 	const goneTeam = `${prefix}-gone`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: liveTeam, slug: liveTeam, name: liveTeam } });
 		await prisma.team.create({ data: { id: goneTeam, slug: goneTeam, name: goneTeam, deletedAt: new Date() } });
 		const servers = [

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { getCapacityForecast } from "../capacity-service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The fleet forecast against a real PostgreSQL: every server in scope is
@@ -19,10 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capacity fo
 	const SERVERS = 201;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("Capacity forecast integration requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
 		// The full disk sorts last by name: a first page of 200 never saw it.
 		const ids = Array.from({ length: SERVERS }, (_, i) => `${prefix}-${String(i).padStart(3, "0")}`);

@@ -31,7 +31,7 @@ vi.mock("@/lib/share-link/service", () => ({
   revokeShareLink: revokeShareLinkMock,
 }));
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: auditUserActionMock }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
 
 import { DELETE, GET, POST } from "../route";
 

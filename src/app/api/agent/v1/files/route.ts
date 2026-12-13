@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hasFileAgentCredential } from "@/lib/server/agent-file-access";
 import { withRateLimit, FILE_AGENT_POLL_LIMIT } from "@/lib/http/rate-limit-presets";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";
 import { parseFileCredential, pollFileAgent } from "@/lib/storage/agent-file-queue";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 const entry = z.object({
@@ -49,5 +49,5 @@ export async function POST(request: Request) {
   }
   const reply = await pollFileAgent(hash, body.rootIdentity, body.writable, body.receipt, body.deliveryVersion);
   if (reply === null) return new Response(null, { status: 401 });
-  return NextResponse.json(reply, { headers: { "Cache-Control": "no-store" } });
+  return jsonResponse(reply, { headers: { "Cache-Control": "no-store" } });
 }

@@ -109,11 +109,9 @@ vi.mock("@/lib/ssh/client", () => ({
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: acquireLockMock,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: vi.fn(),
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { buildFileProxyScript } from "@/lib/server/file-proxy-script";
 import { DELETE, GET, POST } from "../route";
 

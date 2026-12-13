@@ -18,7 +18,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * 租户边界: 所有用户触发路径均经 teamWhere 约束；
  * 系统 worker 周期任务仍可走无 session 全量列表。
  */
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -36,8 +36,9 @@ import {
   sftpWaitQuerySchema,
   type SftpStaleInventoryBody as SharedSftpStaleInventoryBody,
 } from "@/lib/storage/schema";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sftpJobScope } from "@/lib/storage/sftp-job-scope";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
           results.push(await detectAndPruneSftpStaleInventory({ node, maxDepth: data.maxDepth, dryRun: data.dryRun }));
         }
         await auditUserAction(session.userId, "storage.sftp-stale-cleanup", { nodeId: data.nodeId ?? "all", dryRun: data.dryRun ?? false }, undefined, session.currentTeamId);
-        return NextResponse.json({
+        return jsonResponse({
           success: true,
           queued: false,
           ...summarize(results),
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
         maxAttempts: 2,
         targetStorageNodeId: data.nodeId ?? null,
       });
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: true,
           queued: true,

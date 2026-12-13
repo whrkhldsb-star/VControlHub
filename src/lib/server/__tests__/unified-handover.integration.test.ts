@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as bootstrap } from "@/app/api/agent/v1/bootstrap/route";
 import { POST as poll } from "@/app/api/agent/v1/poll/route";
 import { POST as install } from "@/app/api/servers/[id]/agent/route";
@@ -8,13 +8,15 @@ import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import type { SessionPayload } from "@/lib/auth/session";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { issueServerAgentToken, tokenHash } from "../agent/identity";
+import { issueServerAgentToken, stageLinuxAgentToken, tokenHash } from "../agent/identity";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Agent control handover", () => {
   const id = randomUUID();
   const key = "agent.install." + id;
+  const slot = () => prisma.agentInstallSlot.findFirst({ where: { serverId: id } });
   const hub = "https://hub.example";
   const session: SessionPayload = {
     userId: id, username: id, currentTeamId: id, roles: ["admin"], permissions: ["server:write"], mustChangePassword: false,
@@ -37,16 +39,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     return config.control.token as string;
   }
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|_ci/.test(url.pathname)) {
-      throw new Error("requires an isolated loopback test database");
-    }
+    assertDisposableTestDatabase();
     vi.stubEnv("NEXT_PUBLIC_APP_URL", hub);
     vi.stubEnv("AUTH_SECRET", randomUUID());
     vi.mocked(requireApiPermission).mockResolvedValue({ session });
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.server.create({ data: { id, name: id, teamId: id, host: "agent.invalid", username: "fixture", managementMode: "AGENT" } });
+  });
+  // Each case starts without a staged candidate or leftover jobs: an unacknowledged
+  // cancellation from an earlier case would keep a fresh previous Agent draining.
+  beforeEach(async () => {
+    await prisma.agentInstallSlot.deleteMany({ where: { serverId: id } });
+    await prisma.setting.deleteMany({ where: { key } });
+    await prisma.serverAgentJob.deleteMany({ where: { serverId: id } });
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
@@ -70,7 +76,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
       }));
       expect(installer.status).toBe(401);
     }
-    expect(await prisma.setting.findUniqueOrThrow({ where: { key } })).not.toHaveProperty("value", expect.stringContaining(candidate));
+    expect(await slot()).toMatchObject({ purpose: "unified" });
+    expect(JSON.stringify((await slot())!.payload)).not.toContain(candidate);
     expect((await request(superseded, "vch-agent/2.0")).status).toBe(401);
     expect((await request(candidate, 2)).status).toBe(400);
     expect((await request(candidate, "1.5.8")).status).toBe(401);
@@ -80,7 +87,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     expect(replies.map(reply => reply.status)).toEqual([200, 200]);
     expect((await request(old, "1.5.8")).status).toBe(401);
     expect((await request(candidate, "vch-agent/2.0")).status).toBe(200);
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
+    expect(await slot()).toBeNull();
     expect(await prisma.server.findUniqueOrThrow({ where: { id } })).toMatchObject({
       agentTokenHash: tokenHash(candidate), agentVersion: "vch-agent/2.0",
     });
@@ -99,7 +106,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     expect(await (await request(old, "1.5.6")).json()).toEqual(idle);
     expect(await (await request(candidate, "vch-agent/2.0")).json()).toEqual(idle);
     expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(old));
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeTruthy();
+    expect(await slot()).toBeTruthy();
     const heartbeat = await request(old, "1.5.6", { heartbeatJobId: running.id });
     expect(await heartbeat.json()).toEqual({ ...idle, cancelled });
     const result = { jobId: running.id, exitCode: cancelled ? 130 : 0, stdout: "received" };
@@ -109,21 +116,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     });
     expect((await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: queued.id } })).status).toBe("PENDING");
     expect((await request(candidate, "vch-agent/2.0")).status).toBe(200);
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
+    expect(await slot()).toBeNull();
     expect((await request(old, "1.5.6")).status).toBe(401);
   });
 
   it.each(["disabled", "archived"])("rejects staging and activation when the owner or host is %s", async reason => {
     const old = await issueServerAgentToken(id);
     const candidate = await stage();
-    const proof = await prisma.setting.findUniqueOrThrow({ where: { key } });
+    const proof = await slot();
+    expect(proof).toBeTruthy();
     if (reason === "disabled") await prisma.server.update({ where: { id }, data: { enabled: false } });
     else await prisma.team.update({ where: { id }, data: { deletedAt: new Date() } });
     try {
       expect((await stageRequest()).status).toBe(reason === "disabled" ? 422 : 404);
       expect((await request(candidate, "vch-agent/2.0")).status).toBe(401);
       expect(await (await request(old, "1.5.6")).json()).toEqual({ job: null, pollAfterMs: 30_000 });
-      expect(await prisma.setting.findUnique({ where: { key } })).toEqual(proof);
+      expect(await slot()).toEqual(proof);
       expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(old));
     } finally {
       await prisma.server.update({ where: { id }, data: { enabled: true } });
@@ -146,5 +154,68 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("drains the current Agent for a script install and switches once its work is reported", async () => {
+    await prisma.server.update({ where: { id }, data: { operatingSystem: "LINUX" } });
+    const old = await issueServerAgentToken(id);
+    const running = await prisma.serverAgentJob.create({ data: { serverId: id, command: "first" } });
+    expect(await (await request(old, "1.5.8")).json()).toMatchObject({ job: { id: running.id } });
+    const candidate = `vca_${id}_install-${"a".repeat(43)}`;
+    await stageLinuxAgentToken(await prisma.server.findUniqueOrThrow({ where: { id } }), candidate, Date.now() + 100_000);
+    await prisma.serverAgentJob.create({ data: { serverId: id, command: "second" } });
+    const idle = { job: null, pollAfterMs: 5_000 };
+    expect(await (await request(old, "1.5.8")).json()).toEqual(idle);
+    expect(await (await request(candidate, "vch-agent/2.0")).json()).toEqual({ error: "Unauthorized agent" });
+    expect(await (await request(candidate, "1.5.8")).json()).toEqual(idle);
+    expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(old));
+    expect(await (await request(old, "1.5.8", { result: { jobId: running.id, exitCode: 0, stdout: "done" } })).json()).toEqual(idle);
+    expect((await request(candidate, "1.5.8")).status).toBe(200);
+    expect(await slot()).toBeNull();
+    expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(candidate));
+    expect((await request(old, "1.5.8")).status).toBe(401);
+  });
+
+  it("does not wait for work a silent previous Agent can no longer report", async () => {
+    const old = await issueServerAgentToken(id);
+    const running = await prisma.serverAgentJob.create({ data: { serverId: id, command: "stuck" } });
+    expect(await (await request(old, "1.5.6")).json()).toMatchObject({ job: { id: running.id } });
+    const candidate = await stage();
+    await prisma.server.update({ where: { id }, data: { agentLastSeenAt: new Date(Date.now() - 10 * 60_000) } });
+    expect((await request(candidate, "vch-agent/2.0")).status).toBe(200);
+    expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(candidate));
+    expect(await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: running.id } })).toMatchObject({ status: "CANCELLED", completedAt: null });
+  });
+
+  it("keeps a Windows Agent working until the staged installation connects", async () => {
+    await prisma.server.update({ where: { id }, data: { operatingSystem: "WINDOWS" } });
+    const old = await issueServerAgentToken(id);
+    const issued = await install(new Request(`${hub}/api/servers/${id}/agent`, {
+      method: "POST", body: JSON.stringify({ operation: "install-command" }),
+    }), { params: Promise.resolve({ id }) });
+    expect(issued.status).toBe(200);
+    const candidate = /Bearer (vca_[^'\s]+)/.exec((await issued.json()).installCommand)![1]!;
+    expect(await slot()).toMatchObject({ purpose: "windows" });
+    expect((await request(old, "1.5.6")).status).toBe(200);
+    const installer = await bootstrap(new Request(hub + "/api/agent/v1/bootstrap", { headers: { authorization: "Bearer " + candidate } }));
+    expect(installer.status).toBe(200);
+    expect(await installer.text()).toContain(tokenHash(candidate));
+    // Downloading the installer is not the switch: the installed Agent's first poll is.
+    expect((await request(old, "1.5.6")).status).toBe(200);
+    expect((await request(candidate, "1.5.6")).status).toBe(200);
+    expect(await slot()).toBeNull();
+    expect((await request(old, "1.5.6")).status).toBe(401);
+  });
+
+  it("honours a handover that an older hub process staged in settings", async () => {
+    await prisma.server.update({ where: { id }, data: { operatingSystem: "LINUX" } });
+    const old = await issueServerAgentToken(id);
+    const candidate = await stage();
+    const staged = (await slot())!;
+    await prisma.agentInstallSlot.deleteMany({ where: { serverId: id } });
+    await prisma.setting.create({ data: { key, value: `${staged.expiresAt.getTime()}.${(staged.payload as { proof: string }).proof}.unified` } });
+    expect(await (await request(old, "1.5.6")).json()).toEqual({ job: null, pollAfterMs: 5_000 });
+    expect((await request(candidate, "vch-agent/2.0")).status).toBe(200);
+    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
+    expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(candidate));
   });
 });

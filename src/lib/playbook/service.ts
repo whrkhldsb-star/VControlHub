@@ -8,7 +8,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import {
   activeCustomerTeamWhere,

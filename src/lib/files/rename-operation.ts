@@ -1,10 +1,9 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { Prisma } from "@prisma/client";
 import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { rewriteIndexedSubtree } from "./indexed-subtree";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { guessContentType } from "@/lib/http/mime-types";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { moveMeasurement } from "@/lib/storage/move-capacity";
@@ -213,23 +212,8 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
         // index/disk mismatch. This mirrors moveFileAction's atomic DB update.
         await prisma.$transaction(async (tx) => {
           if (entry.entryType === "DIRECTORY" && directoryChildren.length > 0) {
-            const oldPrefix = entry.relativePath + "/";
-            const newPrefix = newRelativePath + "/";
-            // One UPDATE for the subtree: a row per child inside the
-            // interactive transaction tripped the 5 s transaction timeout on big
-            // directories and the rename rolled back every time.
-            // Recycle-bin rows move too (see the preload above): their bytes moved with the rename. Leaving them at
-            // the old prefix resurrected trashed files under the new name and made "delete permanently" a no-op.
-            // A plain concatenation: the new prefix is taken as it is (it holds no "\": storage paths refuse it).
-            await tx.$executeRaw`
-              UPDATE file_entries
-              SET "relativePath" = ${newPrefix} || substring("relativePath" from length(${oldPrefix}::text) + 1),
-                  "updatedAt" = (now() AT TIME ZONE 'UTC')
-              WHERE "storageNodeId" = ${entry.storageNodeId}
-                AND ${caseInsensitive
-                  ? Prisma.sql`lower("relativePath") LIKE ${`${escapeLikeLiteral(oldPrefix.toLowerCase())}%`} ESCAPE '\\'`
-                  : Prisma.sql`"relativePath" LIKE ${`${escapeLikeLiteral(oldPrefix)}%`} ESCAPE '\\'`}
-            `;
+            // Recycle-bin rows move too (see the preload above).
+            await rewriteIndexedSubtree(tx, { storageNodeId: entry.storageNodeId, oldPath: entry.relativePath, newPath: newRelativePath, caseInsensitive });
           }
 
           // A changed extension changes the type the previews and icons go by.

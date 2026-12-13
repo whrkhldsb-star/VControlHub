@@ -1,18 +1,18 @@
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { t } from "@/lib/i18n/service-translations";
 import { createStorageNodeSchema } from "@/lib/storage/schema";
 import { createStorageNode, listStorageNodes } from "@/lib/storage/service";
 import { nodeFailure, refreshStorage } from "./node-mutation";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
             : {}),
         }));
 
-      return NextResponse.json({ nodes, ...(page.length > limit ? { nextCursor: storageNodes.at(-1)!.id } : {}) });
+      return jsonResponse({ nodes, ...(page.length > limit ? { nextCursor: storageNodes.at(-1)!.id } : {}) });
     },
   );
 }
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
         storageNodeId: node.id, name: node.name, driver: node.driver,
       }, undefined, session.currentTeamId);
       refreshStorage();
-      return Response.json({ success: t("storagePage.action.createNodeSuccess") }, { status: 201 });
+      return jsonResponse({ success: t("storagePage.action.createNodeSuccess") }, { status: 201 });
     } catch (error) {
       return nodeFailure(error, t("storagePage.action.createNodeFailed"));
     }

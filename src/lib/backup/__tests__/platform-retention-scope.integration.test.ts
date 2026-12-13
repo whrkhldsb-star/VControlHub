@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { enqueueJob } from "@/lib/job/service";
 import { BACKUP_RETENTION_JOB_TYPE, runBackupJobWorkerOnce } from "../job-worker";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A schedule's retention ran over every backup of its customer: a daily
@@ -18,10 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 	const projectRoot = path.join(os.tmpdir(), prefix);
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		const admin = await prisma.role.upsert({ where: { key: "admin" }, create: { key: "admin", name: "Admin" }, update: {} });
 		await prisma.user.create({ data: {
 			id: prefix, username: prefix, passwordHash: "not-a-login-hash", status: "ACTIVE", mustChangePassword: false,

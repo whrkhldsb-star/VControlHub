@@ -1,12 +1,10 @@
-export { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
-export { withServerLifecycleLock } from "./lifecycle-lock";
 export { AGENT_JOB_HEARTBEAT_MS, AGENT_METRICS_INTERVAL_SECONDS, AGENT_WINDOWS_TASK_NAME } from "./agent/constants";
 export { AGENT_SSH_CLEANUP_SCRIPT } from "./agent/host-scripts";
 export { authenticateServerAgent, issueServerAgentToken, resetAgentForModeChange } from "./agent/identity";
+export { discardInstallSlots } from "./agent/install-slots";
 export { updateServerAgentHeartbeat } from "./agent/heartbeat";
 export { completeServerAgentJob, heartbeatServerAgentJob } from "./agent/job-results";
 export { claimNextServerAgentJob, findLivePendingAgentJobId } from "./agent/job-claim";
-export { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 export { buildAgentPython } from "./agent/python";
 export { buildAgentPowerShell } from "./agent/powershell";
 export { AGENT_TOKEN_PLACEHOLDER, agentSelfUpdateFor } from "./agent/self-update";
@@ -14,5 +12,4 @@ export { buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "./agent/
 export { installServerAgent, installServerAgentUnderLock } from "./agent/linux-install";
 export { prepareUnifiedAgentInstall } from "./agent/unified-install";
 export { buildUnifiedAgentConfig } from "./agent/unified-config";
-export { buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask } from "./agent/service-templates";
 export { removeAgentFromHost, removeDeletedServerAgent, uninstallServerAgent } from "./agent/removal";

@@ -28,7 +28,7 @@ import { pruneAuditLogs } from "@/lib/audit/retention";
 import { pruneExpiredRevokedSessions } from "@/lib/auth/session-revocation";
 import { pruneExpiredExtractionIntents } from "@/lib/files/extraction-journal";
 import { pruneInstallReveals } from "@/lib/quick-service/install-reveal";
-import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
+import { scrubQuickServiceJobPayloadSecrets } from "@/lib/job/terminal-payload";
 import { pruneLogTables } from "@/lib/data-retention/log-retention";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
 import { recoverInterruptedFinalizations } from "@/lib/upload/finalization-lease";

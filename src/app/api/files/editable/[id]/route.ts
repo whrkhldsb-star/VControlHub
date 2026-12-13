@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -8,7 +7,8 @@ import {
   getLocalEditableFileDraft,
   saveLocalEditableFileDraft,
 } from "@/lib/storage/service";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export async function GET(
     async ({ session }) => {
       const { id } = await params;
       const draft = await getLocalEditableFileDraft({ fileEntryId: id, session });
-      return NextResponse.json({ draft });
+      return jsonResponse({ draft });
     },
   );
 }
@@ -51,7 +51,7 @@ export async function PUT(
         expectedLastModifiedMs: body.expectedLastModifiedMs,
       });
       await auditUserAction(session.userId, "file.edit", { fileId: id }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true, file: result });
+      return jsonResponse({ success: true, file: result });
     },
   );
 }

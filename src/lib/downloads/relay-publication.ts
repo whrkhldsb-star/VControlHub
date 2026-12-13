@@ -12,18 +12,16 @@ import { completedDownloadBytes } from "./dto";
 import { downloadWriteCapacity } from "./write-capacity";
 import fs from "fs/promises";
 import path from "path";
-import { shellQuote, toRemoteChildPath } from "@/lib/downloads/remote-command";
+import { toRemoteChildPath } from "@/lib/downloads/remote-command";
+import { shellQuote } from "@/lib/shell-quote";
 import { relativePathFromDownloadTarget, indexDownloadedFileEntry } from "@/lib/downloads/helpers";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { resolveRemoteContainment } from "@/lib/storage/remote-containment";
-import {
-  resolveStorageSshCredentials,
-  STORAGE_SSH_SERVER_SELECT,
-  type StorageSshCredentialNode,
-} from "@/lib/storage/ssh-credentials";
+import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { resolveDownloadTargetPath } from "./target-path";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";

@@ -4,7 +4,7 @@ import { execRemoteCommand } from "@/lib/ssh/client";
 import { shellQuote } from "@/lib/shell-quote";
 import { t } from "@/lib/i18n/service-translations";
 import { resolveStorageRemotePath } from "./remote-containment";
-import type { ResolvedStorageSshCredentials, StorageSshCredentialNode } from "./ssh-credentials";
+import type { ResolvedStorageSshCredentials, StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 
 type Proof = { current: string | null; legacy: string | null; birthKnown: boolean };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");

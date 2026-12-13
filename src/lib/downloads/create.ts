@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { err, ok } from "@/lib/action-result";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamCreateData } from "@/lib/auth/team-scope";
@@ -13,6 +12,7 @@ import { STORAGE_ACCESS_DENIED_REASONS, assertStorageAccess, largestAllowedWrite
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
+import { DownloadOutcomeError } from "./outcome-error";
 import { deriveDownloadFileNameFromUrl, isMagnetLink, normalizeDownloadFileName } from "./helpers";
 import { assertDownloadSourceUrlSafe, type DownloadSourceResolution } from "./source-url";
 import { getDownloadTargetRelativePath, resolveDownloadTargetPath } from "./target-path";
@@ -59,7 +59,7 @@ export async function createDownloadTasks(
   for (const url of urls) {
     const validation = await assertDownloadSourceUrlSafe(url);
     if (!validation.ok) {
-      return err("INVALID_INPUT", validation.reason);
+      throw new DownloadOutcomeError("INVALID_INPUT", validation.reason);
     }
     if (validation.resolution) {
       sourceResolutions.set(url, validation.resolution);
@@ -80,11 +80,11 @@ export async function createDownloadTasks(
     ? [server.storageNode, ...agentDrives].find(node => node?.id === body.storageNodeId)
     : server.storageNode ?? (agentDrives.length === 1 ? agentDrives[0] : null);
   if (!storageNode) {
-    return err("INVALID_INPUT", t(agentDrives.length ? "apiDownloads.selectDrive" : "apiDownloads.serverMissingStorage", locale));
+    throw new DownloadOutcomeError("INVALID_INPUT", t(agentDrives.length ? "apiDownloads.selectDrive" : "apiDownloads.serverMissingStorage", locale));
   }
   const isFileShare = storageDriverCapabilities[storageNode.driver].serverBinding === "file-share";
   if (!isFileShare && !server.sshKey && !server.password && (server.managementMode !== "AGENT" || hasMagnet))
-    return err("INVALID_INPUT", t("apiDownloads.serverMissingCredentials", locale));
+    throw new DownloadOutcomeError("INVALID_INPUT", t("apiDownloads.serverMissingCredentials", locale));
 
   let resolvedTargetPath: string;
   let targetRelativePath: string;
@@ -100,7 +100,7 @@ export async function createDownloadTasks(
       resolvedTargetPath,
     );
   } catch (error) {
-    return err("INVALID_INPUT", getErrorMessage(error, t("apiDownloads.invalidTargetPath", locale)));
+    throw new DownloadOutcomeError("INVALID_INPUT", getErrorMessage(error, t("apiDownloads.invalidTargetPath", locale)));
   }
 
   const accessDecision = await assertStorageAccess({
@@ -110,13 +110,13 @@ export async function createDownloadTasks(
     operation: "write",
   });
   if (!accessDecision.allowed) {
-    return err("FORBIDDEN", storageAccessDeniedCopy(accessDecision.reason, locale));
+    throw new DownloadOutcomeError("FORBIDDEN", storageAccessDeniedCopy(accessDecision.reason, locale));
   }
   let safeFileName: string | null;
   try {
     safeFileName = normalizeDownloadFileName(fileName);
   } catch (error) {
-    return err("INVALID_INPUT", getErrorMessage(error, t("apiDownloads.invalidFileName", locale)));
+    throw new DownloadOutcomeError("INVALID_INPUT", getErrorMessage(error, t("apiDownloads.invalidFileName", locale)));
   }
 
   const relayMode = hasMagnet || isFileShare;
@@ -131,7 +131,7 @@ export async function createDownloadTasks(
       relativePath: targetRelativePath,
     }, name);
     if (largestAllowedWrite(capacity) === BigInt(0) && !("replacing" in capacity)) {
-      return err("FORBIDDEN", storageAccessDeniedCopy(STORAGE_ACCESS_DENIED_REASONS.quotaExceeded, locale));
+      throw new DownloadOutcomeError("FORBIDDEN", storageAccessDeniedCopy(STORAGE_ACCESS_DENIED_REASONS.quotaExceeded, locale));
     }
   }
   // A download lands on exactly one server, so in the all-customers view it is recorded under that
@@ -141,7 +141,7 @@ export async function createDownloadTasks(
 
   const agentRootIdentity = server.agentFileShares?.find(share => share.node.id === storageNode.id)?.rootIdentity;
   if (isFileShare && !agentRootIdentity?.startsWith("v2:")) {
-    return err("CONFLICT", t("backend.fileAgent.unavailable", locale));
+    throw new DownloadOutcomeError("CONFLICT", t("backend.fileAgent.unavailable", locale));
   }
   const createdTaskIds: string[] = [];
   // Each URL commits its task and executor together. Earlier batch items keep their own jobs.
@@ -180,7 +180,7 @@ export async function createDownloadTasks(
         return row;
       });
       createdTaskIds.push(task.id);
-      const { publishOperationTasksUpdated } = await import("@/lib/ws/operation-task-events");
+      const { publishOperationTasksUpdated } = await import("@/lib/notification/operation-task-events");
       publishOperationTasksUpdated({
         source: "download",
         teamId: downloadTeamId,
@@ -215,7 +215,7 @@ export async function createDownloadTasks(
       isBatch: isBatch ?? false,
     }, undefined, downloadTeamId);
     const message = t("apiDownloads.createFailedWithMessage", locale, { message: dispatchError });
-    return err("INTERNAL_ERROR", message, {
+    throw new DownloadOutcomeError("INTERNAL_ERROR", message, {
       error: message,
       code: "DOWNLOAD_DISPATCH_FAILED",
       taskIds: [],
@@ -224,11 +224,11 @@ export async function createDownloadTasks(
     });
   }
 
-  return ok({
+  return {
     success: true,
     taskId: createdTaskIds[0],
     taskIds: createdTaskIds,
     count: createdTaskIds.length,
     relayMode,
-  });
+  };
 }

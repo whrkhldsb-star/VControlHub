@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 
 import { handleWebDavCopy, handleWebDavGetHead, handleWebDavDelete, handleWebDavMove, handleWebDavPropFind, handleWebDavPut } from "../handler";
 import { buildWebDavHref } from "../handler-internals";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * WebDAV MOVE / COPY / PUT against a real LOCAL storage directory and a real
@@ -24,10 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
   const session = { userId: prefix, username: prefix, roles: ["admin" as const], mustChangePassword: false, currentTeamId: null };
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
   });
   beforeEach(async () => {

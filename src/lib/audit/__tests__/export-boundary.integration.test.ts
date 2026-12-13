@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { AUDIT_EXPORT_MAX_ROWS, prepareAuditExport } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit export boundaries in PostgreSQL", () => {
   const action = "test.audit.export." + randomUUID();
@@ -10,10 +11,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit expor
   let ready = false;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Disposable database required");
-    }
+    assertDisposableTestDatabase();
     // Equal timestamps deliberately span every batch boundary.
     await prisma.$executeRaw`INSERT INTO audit_logs (id, "actorType", action, severity, detail, "createdAt")
       SELECT ${action} || lpad(n::text, 6, '0'), 'SYSTEM', ${action}, 'INFO', '{}', ${timestamp}

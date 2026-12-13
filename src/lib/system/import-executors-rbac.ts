@@ -155,7 +155,6 @@ function importedFactorSeed(row: ExportFile["tables"]["users"][number]) {
 
 /** The columns that decide whether an account can sign in. */
 export type ImportedLoginState = AdministratorLogin;
-export { isUsableAdministrator };
 
 /**
  * The sign-in columns an imported user row leaves behind: what importUsers

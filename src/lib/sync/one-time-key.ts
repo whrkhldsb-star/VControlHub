@@ -23,7 +23,8 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { gzipSync } from "node:zlib";
 
-import { safeFileStem, shellQuote } from "./service-commands";
+import { safeFileStem } from "./service-commands";
+import { shellQuote } from "@/lib/shell-quote";
 
 /** Comment of every one-time key line: `vch-sync-ephemeral:<job>:<run>:<expires epoch s>`. */
 export const ONE_TIME_KEY_MARKER = "vch-sync-ephemeral";

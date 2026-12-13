@@ -8,5 +8,3 @@ import { storageDriverNames, supportsLinkedStorageCopy } from "@/lib/storage/dri
  * offered (and pre-selected) for an upload that is then always refused.
  */
 export const IMAGE_LINKABLE_STORAGE_DRIVERS = storageDriverNames.filter(supportsLinkedStorageCopy);
-
-export { supportsLinkedStorageCopy as isImageLinkableStorageDriver };

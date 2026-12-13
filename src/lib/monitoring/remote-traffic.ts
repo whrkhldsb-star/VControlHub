@@ -24,16 +24,8 @@
  *    whole /traffic page.
  */
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
-import {
-	calculateTrafficRate,
-	evictStaleTrafficSamples,
-	formatBytes,
-	formatBytesPerSecond,
-	parseNetworkDeviceStats,
-	selectPrimaryInterface,
-	type NetworkDeviceStats,
-	type TrafficCounterSample,
-} from "@/lib/monitoring/traffic";
+import { calculateTrafficRate, evictStaleTrafficSamples, parseNetworkDeviceStats, selectPrimaryInterface, type NetworkDeviceStats, type TrafficCounterSample } from "@/lib/monitoring/traffic";
+import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { t } from "@/lib/i18n/service-translations";
 import type { StoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 

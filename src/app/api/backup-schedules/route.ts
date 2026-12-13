@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -10,8 +9,9 @@ import {
   updateBackupSchedule,
 } from "@/lib/backup/schedule-service";
 import { createBackupScheduleSchema, patchBackupScheduleSchema } from "@/lib/backup/schedule-schema";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     // The last result is a sentence the scheduler stored; it is said in the reader's language.
     const schedules = await listBackupSchedules(200, session);
-    return NextResponse.json({ schedules: schedules.map((schedule) => ({ ...schedule, lastResult: localizeStoredText(schedule.lastResult) })) });
+    return jsonResponse({ schedules: schedules.map((schedule) => ({ ...schedule, lastResult: localizeStoredText(schedule.lastResult) })) });
   });
 }
 
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
         teamId: null,
       });
       await auditUserAction(session.userId ?? "", "backup-schedule.create", { scheduleId: schedule.id }, undefined, null);
-      return NextResponse.json({ schedule }, { status: 201 });
+      return jsonResponse({ schedule }, { status: 201 });
     },
   );
 }
@@ -72,7 +72,7 @@ export async function PATCH(request: Request) {
           undefined,
           result.teamId ?? null,
         );
-        return NextResponse.json({ schedule: result });
+        return jsonResponse({ schedule: result });
       }
       const { id, ...updates } = body;
       const result = await updateBackupSchedule(id, updates, session);
@@ -87,7 +87,7 @@ export async function PATCH(request: Request) {
         undefined,
         result.teamId ?? null,
       );
-      return NextResponse.json({ schedule: result });
+      return jsonResponse({ schedule: result });
     },
   );
 }

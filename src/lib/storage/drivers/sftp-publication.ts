@@ -11,7 +11,7 @@ import { createLogger } from "@/lib/logging";
 import { AGENT_FILE_MAX_BYTES, createRemoteDirectory, deleteRemoteFile, renameRemoteFile, writeRemoteFile } from "@/lib/ssh/client";
 import { sftpRequest } from "@/lib/ssh/sftp-operations";
 import { isRecord } from "@/lib/type-guards";
-import type { ResolvedStorageSshCredentials } from "../ssh-credentials";
+import type { ResolvedStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { StoragePublication, StorageStat } from "./types";
 
 type PublicationTarget = {

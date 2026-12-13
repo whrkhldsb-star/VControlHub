@@ -1,5 +1,5 @@
-import { after, NextResponse } from "next/server";
-import { auditUserAction } from "@/lib/audit/service";
+import { after } from "next/server";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -7,6 +7,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getSyncJob, assertExistingSyncJobReach } from "@/lib/sync/service-crud";
 import { claimSyncJob, previewMirrorRun } from "@/lib/sync/service-runtime";
 import { effectiveDeleteOrphans } from "@/lib/sync/bidirectional";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!job) throw new NotFoundError(t("api.syncJobNotFound", locale));
     await assertExistingSyncJobReach(job, session);
     const preview = new URL(request.url).searchParams.get("preview") === "1";
-    if (preview) return NextResponse.json(await previewMirrorRun(id, session, job.updatedAt));
+    if (preview) return jsonResponse(await previewMirrorRun(id, session, job.updatedAt));
     let mirrorConsent;
     if (effectiveDeleteOrphans(job.syncType, job.deleteOrphans)) {
       const revision = request.headers.get("x-mirror-revision") ?? "";
@@ -37,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       await auditUserAction(session.userId, "sync_job.run", { jobId: id, runId: run.runId, syncType: job.syncType,
         status: result.status, lastSyncResult: result.lastSyncResult, ok: result.ok }, undefined, session.currentTeamId);
     });
-    return NextResponse.json({ success: true, jobId: id, runId: run.runId, job: {
+    return jsonResponse({ success: true, jobId: id, runId: run.runId, job: {
       id, status: "RUNNING", lastSyncAt: job.lastSyncAt?.toISOString() ?? null, lastSyncResult: job.lastSyncResult, syncType: job.syncType,
     } }, { status: 202 });
   });

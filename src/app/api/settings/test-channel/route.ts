@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { NOTIFICATION_TEST_KEYS, testNotificationChannel } from "@/lib/settings/service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 		async ({ session, body }) => {
 			const allowed = new Set(NOTIFICATION_TEST_KEYS[body.channel]);
 			const values = Object.fromEntries(Object.entries(body.values).filter(([key]) => allowed.has(key)));
-			return NextResponse.json(await testNotificationChannel(body.channel, values, { username: session.username }));
+			return jsonResponse(await testNotificationChannel(body.channel, values, { username: session.username }));
 		},
 	);
 }

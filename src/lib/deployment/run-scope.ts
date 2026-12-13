@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
+import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/command/target-availability";
 import type { DeploymentShell } from "./variables";
 
 export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>;

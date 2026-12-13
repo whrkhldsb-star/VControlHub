@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getServerTargetAvailability } from "../availability";
+import { getServerTargetAvailability } from "@/lib/command/target-availability";
 
 describe("getServerTargetAvailability", () => {
   const now = new Date("2026-08-09T05:00:00.000Z").getTime();

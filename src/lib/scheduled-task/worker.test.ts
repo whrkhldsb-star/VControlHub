@@ -77,7 +77,7 @@ vi.mock("@/lib/command/service", () => ({
 vi.mock("@/lib/auth/command-execution-authz", () => ({
   assertRequesterMayExecuteCommand: assertRequesterMayExecuteCommandMock,
 }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: ownerSessionMock }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: ownerSessionMock }));
 
 vi.mock("./service", () => ({
   reconcileScheduledTaskRuns: reconcileScheduledTaskRunsMock,

@@ -23,12 +23,10 @@ const mocks = vi.hoisted(() => ({
 	guardCalls: [] as Record<string, unknown>[],
 }));
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
-vi.mock("@/lib/upload/service", () => ({
-	initMediaUploadSession: mocks.initMediaUploadSession,
-	// The route branches on `instanceof MediaUploadError`; a stand-in class keeps
-	// the test hermetic while preserving the (code, message) shape it reads.
+vi.mock("@/lib/storage/upload-session", () => ({ initMediaUploadSession: mocks.initMediaUploadSession }));
+vi.mock("@/lib/storage/upload-types", () => ({
 	MediaUploadError: class MediaUploadError extends Error {
 		constructor(
 			readonly code: string,
@@ -248,7 +246,7 @@ describe("storage chunked upload routes", () => {
 		});
 
 		it("turns a MediaUploadError into a 400 that keeps the service code", async () => {
-			const { MediaUploadError } = await import("@/lib/upload/service");
+			const { MediaUploadError } = await import("@/lib/storage/upload-types");
 			mocks.initMediaUploadSession.mockRejectedValue(
 				new MediaUploadError("storage_access_denied", "Quota exceeded for this node"),
 			);

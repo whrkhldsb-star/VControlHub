@@ -1,10 +1,9 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * POST /api/servers/[id]/sftp/list — list directory contents on remote server
  */
 
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { listDirectory } from "@/lib/ssh/sftp-service";
@@ -12,6 +11,7 @@ import { listDirSchema } from "@/lib/ssh/sftp-schema";
 import { assertSftpPathAccess } from "@/lib/ssh/sftp-access-control";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { loadEnabledServerForSftp } from "@/lib/ssh/server-target";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ export async function POST(
         const directory = body.path ?? target.rootPath;
         const root = await assertSftpPathAccess({ session, serverId: id, paths: [directory], target, signal: request.signal });
         const listing = await listDirectory(id, directory, { ssh: target.ssh, root, signal: request.signal });
-        return NextResponse.json({ path: directory, ...listing });
+        return jsonResponse({ path: directory, ...listing });
       });
     },
   );

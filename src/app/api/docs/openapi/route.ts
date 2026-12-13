@@ -1,10 +1,10 @@
+import { NextResponse } from "next/server";
 /**
  * OpenAPI/Swagger spec generator — produces locale-aware spec.
  * GET /api/docs/openapi
  */
 import { getSessionCookieName } from "@/lib/auth/session";
 import { backupDownloadParameter, backupGetContent, backupPostContract, machineContracts } from "@/lib/openapi/contracts";
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { t } from "@/lib/i18n/translations";

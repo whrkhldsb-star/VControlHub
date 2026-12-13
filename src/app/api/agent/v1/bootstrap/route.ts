@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { config } from "@/lib/config/env";
 import { AGENT_POLL_LIMIT, withRateLimit } from "@/lib/http/rate-limit-presets";
 import { authenticateServerAgent, buildWindowsAgentInstaller } from "@/lib/server/agent-service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   // is verified.
   const rateLimit = await withRateLimit(request, AGENT_POLL_LIMIT);
   if (!rateLimit.allowed) {
-    return NextResponse.json(
+    return jsonResponse(
       { error: "Rate limit exceeded" }, // api-copy-audit: allow -- stable machine protocol
       {
         status: 429,
@@ -32,12 +33,12 @@ export async function GET(request: Request) {
   }
   const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   const agent = /^vca_[^_]+_unified-/.test(token) ? null : await authenticateServerAgent(token);
-  if (!agent) return NextResponse.json({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
+  if (!agent) return jsonResponse({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
   if (agent.operatingSystem !== "WINDOWS") {
-    return NextResponse.json({ error: "Bootstrap is only available for Windows agents" }, { status: 404 }); // api-copy-audit: allow -- stable machine protocol
+    return jsonResponse({ error: "Bootstrap is only available for Windows agents" }, { status: 404 }); // api-copy-audit: allow -- stable machine protocol
   }
   const hubUrl = config.app.baseUrl;
-  if (!hubUrl) return NextResponse.json({ error: "Agent hub URL is not configured" }, { status: 503 }); // api-copy-audit: allow -- stable machine protocol
+  if (!hubUrl) return jsonResponse({ error: "Agent hub URL is not configured" }, { status: 503 }); // api-copy-audit: allow -- stable machine protocol
   const installer = buildWindowsAgentInstaller(hubUrl, token);
   return new NextResponse(installer, {
     status: 200,

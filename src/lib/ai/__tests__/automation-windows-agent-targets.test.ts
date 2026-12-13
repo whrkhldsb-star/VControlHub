@@ -31,7 +31,7 @@ const plan = {
   targetScope: "all", command: "hostname", approvalMode: "every_run",
 };
 
-describe("AI automations on Windows Agent targets (R20 Item 2)", () => {
+describe("AI automations on Windows Agent targets", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     settingFindMany.mockResolvedValue([]);

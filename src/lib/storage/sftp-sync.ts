@@ -14,7 +14,7 @@ import { listRemoteDirectory, type SftpListEntry } from "@/lib/ssh/client";
 import { normalizeRemotePath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { readDirectoryIndex } from "@/lib/storage/directory-index";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { comparableLinkedSftpVersion, isSftpChildName, legacyLinkedSftpVersion, probeLinkedSftpVersions } from "./linked-sftp-version";
 import { getSftpSyncDirectoryTimeoutMs } from "@/lib/settings/runtime";
 import { t } from "@/lib/i18n/service-translations";

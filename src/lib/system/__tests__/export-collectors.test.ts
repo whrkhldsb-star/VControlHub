@@ -311,22 +311,11 @@ describe("exportSettings internal runtime rows", () => {
 
     const exported = await exportSettings("full", "global");
     expect(exported).toEqual([{ key: "platform.name", value: "VControlHub" }]);
-    expect(model("setting").findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          NOT: expect.arrayContaining([
-            { key: { in: ["ai.ops.providerBinding", "ai.ops.lastScheduledDay"] } },
-            { key: { startsWith: "backup.offsiteReceipt." } },
-            { key: { startsWith: "playbook.lock." } },
-            { key: { startsWith: "alerts.platformChannels." } },
-            { key: { startsWith: "alerts.intent." } },
-            { key: { startsWith: "alerts.defaultRulesSeeded" } },
-            { key: { startsWith: "alerts.scan." } },
-            { key: { startsWith: "agent.install." } },
-            { key: { startsWith: "file-agent-write:" } },
-          ]),
-        },
-      }),
-    );
+    // The query names the public keys it may return: a private row is never even read.
+    const allowed: string[] = model("setting").findMany.mock.lastCall![0].where.key.in;
+    expect(allowed).toContain("platform.name");
+    for (const key of ["backup.offsiteReceipt.rec1", "playbook.lock.pb1", "ai.ops.providerBinding", "agent.install.srv1"]) {
+      expect(allowed).not.toContain(key);
+    }
   });
 });

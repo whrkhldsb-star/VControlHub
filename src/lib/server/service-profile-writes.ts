@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { normalizeServerBilling } from "./billing";
-import { withServerLifecycleLock } from "./lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { createServerSchema } from "./schema";
 import type { ProfileSession } from "./service-internals";
 import { findServerProfileForSession } from "./service-profile-includes";

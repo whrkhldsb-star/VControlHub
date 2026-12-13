@@ -14,12 +14,13 @@ import { prisma } from "@/lib/db";
 import { assertStorageAccess, releaseStorageQuotaGuard, getStorageAccessUsage } from "../access-control";
 import { localRootIdentity, localPathVersion } from "../local-identity";
 import { restoreRecycledEntry } from "@/lib/files/recycle-operations";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
 const id=`audit-r2-quota-${randomUUID()}`;
 let dir:string;
 const actor=(u:string):SessionPayload=>({userId:u,username:u,roles:[],permissions:["storage:read","storage:write","storage:delete"],currentTeamId:id,mustChangePassword:false});
 beforeAll(async()=>{
- const db=new URL(process.env.DATABASE_URL!);if(!["localhost","127.0.0.1","[::1]"].includes(db.hostname)||!/audit|test|_ci/.test(db.pathname))throw new Error("dedicated audit DB only");
+ assertDisposableTestDatabase();
  dir=await mkdtemp(join(tmpdir(),"vch-audit-r2-quota-"));
  await prisma.team.create({data:{id,name:id,slug:id}});
  await prisma.user.createMany({data:[id,`${id}-peer`].map(id=>({id,username:id,passwordHash:"not-a-login"}))});

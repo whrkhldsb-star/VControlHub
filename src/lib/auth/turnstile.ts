@@ -1,8 +1,6 @@
 import { createLogger } from "@/lib/logging";
 import { siteverify, type SiteverifyResult, type TurnstileConfig } from "@/lib/settings/turnstile-client";
 
-export { checkTurnstileSecret, TURNSTILE_SITEVERIFY_URL, type TurnstileConfig } from "@/lib/settings/turnstile-client";
-
 /**
  * Cloudflare Turnstile on the login form. On when both keys are set in
  * Settings → security policy; TURNSTILE_DISABLED=true in the environment turns

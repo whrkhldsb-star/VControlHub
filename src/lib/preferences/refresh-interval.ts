@@ -1,9 +1,6 @@
 import { activePreferencesStorageKey } from "./cache-scope";
 import { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds } from "@/lib/settings/preference-intervals";
 
-export { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds };
-export { MIN_REFRESH_INTERVAL_SECONDS, MAX_REFRESH_INTERVAL_SECONDS } from "@/lib/settings/preference-intervals";
-
 /** The intervals the preferences offer; each is named by `preferencesPage.interval.<seconds>`. */
 export const REFRESH_INTERVAL_OPTIONS: ReadonlyArray<{ value: number }> = [
 	{ value: 0 },

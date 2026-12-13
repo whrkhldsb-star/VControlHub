@@ -25,8 +25,8 @@ import { rateLimitIpKey } from "@/lib/rate-limit";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 import { visibleSyncPaths } from "@/lib/sync/service-crud";
 import type { WsMessage } from "@/lib/notification/publisher";
-import { getNotificationBus } from "./notification-bus";
-import { isOperationTaskInvalidationPayload, type OperationTaskInvalidationPayload } from "./operation-task-events";
+import { getNotificationBus } from "@/lib/notification/bus";
+import { isOperationTaskInvalidationPayload, type OperationTaskInvalidationPayload } from "@/lib/notification/operation-task-events";
 import { PreAuthLimiter, upgradeClientAddress } from "./pre-auth-limiter";
 import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
 import { readCookieFromHeader } from "@/lib/http/request-cookie";
@@ -93,8 +93,6 @@ function countActiveConnections() {
 	return total;
 }
 
-/* ── Broadcast ───────────────────────────────────────────── */
-export type { WsMessage };
 
 function broadcast(conns: Iterable<WebSocket>, message: WsMessage) {
 	const payload = stringifyWithBigInt(message);

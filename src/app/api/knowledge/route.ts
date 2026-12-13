@@ -5,7 +5,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * DELETE /api/knowledge?id=             — delete base
  * DELETE /api/knowledge?documentId=     — delete document
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
@@ -19,12 +18,13 @@ import {
   updateKnowledgeBase,
   updateKnowledgeDocument,
 } from "@/lib/ai/knowledge";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { ValidationError } from "@/lib/errors";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const postSchema = z.discriminatedUnion("action", [
   z.object({
@@ -76,7 +76,7 @@ export async function GET(request: Request) {
     },
     async ({ session }) => {
       const bases = await listKnowledgeBases(session);
-      return NextResponse.json({
+      return jsonResponse({
         knowledgeBases: bases.map((b) => ({
           id: b.id,
           name: b.name,
@@ -107,7 +107,7 @@ export async function POST(request: Request) {
       // Every write requires ai:manage; searching and reading a document only need ai:chat.
       if (body.action === "create_base" || body.action === "ingest" || body.action === "update_base" || body.action === "update_document") {
         if (!sessionHasPermission(session, "ai:manage")) {
-          return NextResponse.json(
+          return jsonResponse(
             { error: apiCopy("apiCopy.insufficient.permissions.to.manage.knowledge.base.c0a425b3") },
             { status: 403 },
           );
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
           knowledgeBaseId: base.id,
           name: base.name,
         }, undefined, base.teamId ?? session.currentTeamId);
-        return NextResponse.json({ knowledgeBase: base }, { status: 201 });
+        return jsonResponse({ knowledgeBase: base }, { status: 201 });
       }
 
       if (body.action === "update_base") {
@@ -138,12 +138,12 @@ export async function POST(request: Request) {
           name: base.name,
           isActive: base.isActive,
         }, undefined, session.currentTeamId);
-        return NextResponse.json({ knowledgeBase: base });
+        return jsonResponse({ knowledgeBase: base });
       }
 
       if (body.action === "get_document") {
         const document = await getKnowledgeDocument(body.documentId, session);
-        return NextResponse.json({ document });
+        return jsonResponse({ document });
       }
 
       if (body.action === "update_document") {
@@ -157,7 +157,7 @@ export async function POST(request: Request) {
         }
         // The content is not echoed back: the editor has it.
         const { content: _content, ...document } = result.document;
-        return NextResponse.json({ document, chunkCount: result.chunkCount, changed: result.changed });
+        return jsonResponse({ document, chunkCount: result.chunkCount, changed: result.changed });
       }
 
       if (body.action === "ingest") {
@@ -170,14 +170,14 @@ export async function POST(request: Request) {
         });
         // The same text already in this base: nothing was written, and the answer says which document holds it.
         if (result.duplicate) {
-          return NextResponse.json({ document: result.document, chunkCount: result.chunkCount, duplicate: true });
+          return jsonResponse({ document: result.document, chunkCount: result.chunkCount, duplicate: true });
         }
         await auditUserAction(session.userId, "knowledge.document.ingest", {
           knowledgeBaseId: body.knowledgeBaseId,
           documentId: result.document.id,
           chunkCount: result.chunkCount,
         }, undefined, session.currentTeamId);
-        return NextResponse.json(
+        return jsonResponse(
           {
             document: result.document,
             chunkCount: result.chunkCount,
@@ -193,7 +193,7 @@ export async function POST(request: Request) {
         limit: body.limit,
         session: session,
       });
-      return NextResponse.json({ hits, count: hits.length });
+      return jsonResponse({ hits, count: hits.length });
     },
   );
 }
@@ -219,14 +219,14 @@ export async function DELETE(request: Request) {
         await auditUserAction(session.userId, "knowledge.document.delete", {
           documentId: result.id,
         }, undefined, session.currentTeamId);
-        return NextResponse.json({ success: true, documentId: result.id });
+        return jsonResponse({ success: true, documentId: result.id });
       }
       if (!id) throw new ValidationError(apiCopy("apiCopy.id.or.documentid.is.required.f3d0d22b"));
       const result = await deleteKnowledgeBase(id, session);
       await auditUserAction(session.userId, "knowledge.base.delete", {
         knowledgeBaseId: result.id,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true, id: result.id });
+      return jsonResponse({ success: true, id: result.id });
     },
   );
 }

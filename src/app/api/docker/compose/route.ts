@@ -5,10 +5,9 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *
  * Permission: docker:manage
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import {
   listComposeProjects,
   runComposeProjectAction,
@@ -16,10 +15,9 @@ import {
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
-import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { authorizeDockerTarget } from "../target";
 import { ControlPlaneTargetError } from "@/lib/docker/self-protection";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const listQuerySchema = z.object({
   serverId: z.string().trim().min(1).optional(),
@@ -45,21 +43,13 @@ export async function GET(request: Request) {
     },
     async ({ session }) => {
       const { serverId } = parseSearchParams(request, listQuerySchema);
-      let expectedTeamId: string | null | undefined;
-      let expectedEndpoint: SshEndpointIdentity | undefined;
-      if (serverId) {
-        const teamAccess = await assertServerTeamAccess(session, serverId, "connect");
-        if (!teamAccess.ok) return teamAccess.response;
-        expectedTeamId = teamAccess.server.teamId;
-        expectedEndpoint = teamAccess.server;
-      } else {
-        // No serverId means the hub host's own daemon — shared platform
-        // infrastructure, not this tenant's.
-        const hubAccess = assertHubHostDockerAccess(session);
-        if (!hubAccess.ok) return hubAccess.response;
-      }
+      // No serverId means the hub host's own daemon — shared platform
+      // infrastructure, not this tenant's.
+      const access = await authorizeDockerTarget(session, serverId, "connect");
+      if (!access.ok) return access.response;
+      const { expectedTeamId, expectedEndpoint } = access.target;
       const result = await listComposeProjects(serverId, expectedTeamId, expectedEndpoint);
-      return NextResponse.json({
+      return jsonResponse({
         projects: result.projects,
         dockerScope: result.scope,
         dockerAvailable: result.dockerAvailable,
@@ -80,18 +70,10 @@ export async function POST(request: Request) {
     },
     async ({ session, body }) => {
       const serverId = body.serverId?.trim() || undefined;
-      let expectedTeamId: string | null | undefined;
-      let expectedEndpoint: SshEndpointIdentity | undefined;
-      if (serverId) {
-        const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
-        if (!teamAccess.ok) return teamAccess.response;
-        expectedTeamId = teamAccess.server.teamId;
-        expectedEndpoint = teamAccess.server;
-      } else {
-        // `down` on a hub-host project can stop the platform itself.
-        const hubAccess = assertHubHostDockerAccess(session);
-        if (!hubAccess.ok) return hubAccess.response;
-      }
+      // `down` on a hub-host project can stop the platform itself.
+      const access = await authorizeDockerTarget(session, serverId, "manage");
+      if (!access.ok) return access.response;
+      const { expectedTeamId, expectedEndpoint } = access.target;
       let result: Awaited<ReturnType<typeof runComposeProjectAction>>;
       try {
         result = await runComposeProjectAction({
@@ -130,7 +112,7 @@ export async function POST(request: Request) {
         }, result.selfTarget ? "WARNING" : undefined, expectedTeamId ?? null);
       }
 
-      return NextResponse.json({
+      return jsonResponse({
         success: true,
         ...result,
       });

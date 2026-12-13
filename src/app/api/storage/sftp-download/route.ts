@@ -4,7 +4,6 @@ import { Readable } from "node:stream";
 import { guessContentType } from "@/lib/http/mime-types";
 
 import { Client } from "ssh2";
-import { NextResponse } from "next/server";
 import { connectSsh, readRemoteFile } from "@/lib/ssh/client";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -25,6 +24,7 @@ import { parseStorageRange, storageStreamResponse, type StorageByteRange } from 
 
 import { ValidationError, isAppError } from "@/lib/errors";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 const logger = createLogger("api:storage:sftp-download");
 
 export const dynamic = "force-dynamic";
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
       );
 
       if (!nodeId) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: t("api.storage.missingNodeId", locale) },
           { status: 400 },
         );
@@ -95,7 +95,7 @@ export async function GET(request: Request) {
         operation: "read",
       });
       if (!accessDecision.allowed) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: storageAccessDeniedCopy(accessDecision.reason, locale) },
           { status: 403 },
         );
@@ -162,7 +162,7 @@ export async function GET(request: Request) {
         // tell the user the node is unreachable when it answered just fine.
         if (isAppError(error)) throw error;
         logger.error("read remote file for download failed", error, { nodeId });
-        return NextResponse.json(
+        return jsonResponse(
           toClientStorageError(
             t("api.storage.sftp.downloadFailed", locale),
           ),

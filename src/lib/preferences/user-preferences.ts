@@ -1,13 +1,5 @@
 import type { DashboardWidgetId } from "@/lib/settings/user-preferences";
 
-export {
-  DASHBOARD_WIDGET_IDS, DEFAULT_PAGE_OPTIONS, DEFAULT_PAGE_REQUIRED_PERMISSION,
-  defaultUserPreferences, normalizeDefaultPage, normalizeUserPreferences,
-  getAvailableDefaultPageOptions, normalizeUserPreferencesForAllowedDefaultPages,
-  type DashboardWidgetId, type DefaultPageOption, type UserPreferences,
-} from "@/lib/settings/user-preferences";
-export { normalizeUserPreferencesForRoles, normalizeUserPreferencesForSession } from "@/lib/auth/user-preferences";
-
 /**
  * Widget display labels (zh) — used by the customize toolbar.
  * Keep in sync with `DASHBOARD_WIDGET_IDS`. These are intentionally

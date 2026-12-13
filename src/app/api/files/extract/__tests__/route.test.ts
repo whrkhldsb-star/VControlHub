@@ -23,8 +23,8 @@ const {
   syncLocalDirectoryEntriesMock: vi.fn(async (_input: { relativePath?: string }) => ({ synced: 0, created: 0, updated: 0, deleted: 0, errors: [] as string[] })),
 }));
 
-import { auditUserAction } from "@/lib/audit/service";
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+import { auditUserAction } from "@/lib/auth/audit-log";
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));

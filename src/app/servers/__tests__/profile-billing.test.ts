@@ -29,7 +29,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
   },
 }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission, sessionHasPermission: () => false }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),

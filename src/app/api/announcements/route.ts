@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -15,15 +14,16 @@ import {
   deleteAnnouncementQuerySchema,
   updateAnnouncementSchema,
 } from "@/lib/announcement/schema";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return withApiRoute(request, { requireAuth: true }, async ({ session }) => {
     const manage = sessionHasPermission(session, "announcement:manage");
-    if (new URL(request.url).searchParams.get("view") === "health") return NextResponse.json({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });
-    return NextResponse.json({ announcements: manage ? await listAnnouncements() : await listActiveAnnouncements() });
+    if (new URL(request.url).searchParams.get("view") === "health") return jsonResponse({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });
+    return jsonResponse({ announcements: manage ? await listAnnouncements() : await listActiveAnnouncements() });
   });
 }
 
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
         expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
       });
       await auditUserAction(session.userId, "announcement.create", { announcementId: created.id }, undefined, null);
-      return NextResponse.json({ announcement: created }, { status: 201 });
+      return jsonResponse({ announcement: created }, { status: 201 });
     },
   );
 }
@@ -81,7 +81,7 @@ export async function PATCH(request: Request) {
         undefined,
         null,
       );
-      return NextResponse.json({ announcement: result });
+      return jsonResponse({ announcement: result });
     },
   );
 }
@@ -97,7 +97,7 @@ export async function DELETE(request: Request) {
     async ({ query, session }) => {
       await deleteAnnouncement(query.id);
       await auditUserAction(session.userId, "announcement.delete", { announcementId: query.id }, undefined, null);
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }

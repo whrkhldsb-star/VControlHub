@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 import { serializeProvider } from "../service-serialize";
 import { providerConfigurationVersion } from "../ops/provider-binding";
 import { createProvider, getProviderById, listChatProviders, listProviders, updateProvider } from "../service-crud";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Moving the default flag and the write it belongs to are one transaction:
@@ -23,10 +24,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI provider
   let defaultId = "";
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "x" } });
     const provider = await createProvider({ name: "Main", apiKey: "sk-main", isDefault: true, createdBy: userId });
     defaultId = provider.id;

@@ -3,9 +3,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET  /api/cost/billing-accounts — list cloud billing accounts (cost:read)
  * POST /api/cost/billing-accounts — create account (cost:manage)
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import {
 	createCloudBillingAccount,
 	listCloudBillingAccounts,
@@ -14,6 +13,7 @@ import { createCloudBillingAccountSchema } from "@/lib/cost/cloud-billing/schema
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { redactCloudBillingAccountForReader } from "@/lib/cost/cloud-billing/redact";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 		},
 		async ({ session }) => {
 			const accounts = (await listCloudBillingAccounts(session)).map((account) => redactCloudBillingAccountForReader(account, session));
-			return NextResponse.json({ accounts });
+			return jsonResponse({ accounts });
 		},
 	);
 }
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
 				name: account.name,
 				teamId: account.teamId,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ account }, { status: 201 });
+			return jsonResponse({ account }, { status: 201 });
 		},
 	);
 }

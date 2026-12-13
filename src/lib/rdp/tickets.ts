@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { registerTerminalSession } from "@/lib/server/terminal-handover";
 import { rdpCertificateOptions } from "./certificate";
 import { createHash, randomBytes } from "node:crypto";
@@ -10,7 +10,8 @@ import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { config } from "@/lib/config/env";
 import { wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
-import { assertRdpHostAllowed, assertRdpNameCertificatePolicy, resolveRdpConnectAddress } from "./protocol";
+import { assertRdpNameCertificatePolicy, resolveRdpConnectAddress } from "./protocol";
+import { assertRdpHostAllowed } from "@/lib/server/rdp-profile";
 import { t } from "@/lib/i18n/service-translations";
 
 export const hashRdpValue = (value: string) => createHash("sha256").update(value).digest("hex");

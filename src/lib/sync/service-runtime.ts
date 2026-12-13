@@ -25,6 +25,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { formatBytes } from "@/lib/format/bytes";
 import { t } from "@/lib/i18n/service-translations";
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { logError } from "@/lib/logging";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import {
@@ -38,7 +39,7 @@ import {
 import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "./cancel";
 import { cleanupEndpoint, encodeSyncRun, type SyncRunReceipt } from "./run-receipt";
 import { authorizeLeg, endpointIdentity, mirrorBinding, type MirrorConsent } from "./runtime-preflight";
-import { CLEANUP_PREFIX } from "./runtime-recovery";
+import { CLEANUP_PREFIX, STALE_SYNC_RUNNING_MS } from "./runtime-recovery";
 import { runOneWayRsync } from "./runtime-transfer";
 import { assertExistingSyncJobReach, getSyncJob, getSyncJobForExecution } from "./service-crud";
 import { resolveSyncTargetAuth, SYNC_TARGET_AUTH_SETTING } from "./target-auth";
@@ -48,6 +49,14 @@ export { previewMirrorRun } from "./runtime-preflight";
 export { reclaimStaleRunningSyncJobs } from "./runtime-recovery";
 
 const SYNC_HEARTBEAT_MS = 5 * 60 * 1000;
+
+/** Another process reclaimed the job, or it is no longer RUNNING under this run. */
+class SyncRunLostError extends LeaseLostError {
+	constructor(jobId: string) {
+		super(jobId);
+		this.message = "Sync run no longer owns this job";
+	}
+}
 
 /** Runs of this process, to stop one at once instead of at its next look at the job row. */
 const activeSyncCancels = new Map<string, AbortController>();
@@ -159,14 +168,26 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 	// lost its job: a cancelled run still removes its keys and leases from both servers.
 	const cancel = new AbortController();
 	activeSyncCancels.set(jobId, cancel);
+	// The lease is the job row's `updatedAt`, which recovery reclaims once it is older than STALE_SYNC_RUNNING_MS.
+	const renew = async () => {
+		if (!(await prisma.syncJob.updateMany({ where: owner, data: { updatedAt: new Date() } })).count) throw new SyncRunLostError(jobId);
+	};
+	// Checked by the transfer before each step it cannot take back.
 	const refresh = async () => {
 		controller.signal.throwIfAborted();
 		cancel.signal.throwIfAborted();
-		const result = await prisma.syncJob.updateMany({ where: owner, data: { updatedAt: new Date() } });
-		if (!result.count) throw new Error("Sync run no longer owns this job");
+		await renew();
 	};
-	const heartbeat = setInterval(() => { void refresh().catch(error => { if (!cancel.signal.aborted) controller.abort(error); }); }, SYNC_HEARTBEAT_MS);
-	heartbeat.unref?.();
+	// A lost, failed or expired renewal ends the run unless a person already asked it to stop.
+	const runDone = Promise.withResolvers<void>();
+	const heartbeat = runWithLeaseHeartbeat({
+		jobId,
+		leaseMs: STALE_SYNC_RUNNING_MS,
+		intervalMs: SYNC_HEARTBEAT_MS,
+		heartbeat: renew,
+		onHeartbeatFailure: (error) => { if (!cancel.signal.aborted) controller.abort(error); },
+		run: () => runDone.promise,
+	}).catch((error: unknown) => { if (!cancel.signal.aborted && !controller.signal.aborted) controller.abort(error); });
 	// The request may have reached another process: it leaves a mark on the job row.
 	const cancelPoll = setInterval(() => {
 		void prisma.syncJob.findFirst({ where: owner, select: { lastSyncResult: true } }).then(row => {
@@ -336,7 +357,8 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 			errorMessage: errMsg.slice(0, 2000),
 		};
 	} finally {
-		clearInterval(heartbeat);
+		runDone.resolve();
+		await heartbeat;
 		clearInterval(cancelPoll);
 		if (activeSyncCancels.get(jobId) === cancel) activeSyncCancels.delete(jobId);
 	}

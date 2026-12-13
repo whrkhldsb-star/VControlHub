@@ -55,9 +55,7 @@ vi.mock("@/lib/auth/api-session", () => ({ requireApiSession: mocks.requireApiSe
 vi.mock("@/lib/auth/password", () => ({
   hashPassword: mocks.hashPassword,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction, writeAuditLog: mocks.writeAuditLog,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/lib/user/row-lock", () => ({ assertCurrentUserManager: mocks.assertCurrentUserManager, lockManagedAccount: vi.fn() }));
 vi.mock("@/lib/user/admin-invariant", () => ({
   assertAdminAccessMayBeRemoved: mocks.assertAdminAccessMayBeRemoved,

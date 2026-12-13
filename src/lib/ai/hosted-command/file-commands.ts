@@ -10,8 +10,6 @@ import {
 import { MAX_READ_FILE_LINES } from "../hosted-tools";
 import { compactPython, normalizeTail } from "./command-text";
 
-export { isSensitiveRemotePath };
-
 function normalizeLogPath(value: unknown): string | null {
   const path = typeof value === "string" && value.trim() ? value.trim() : "/var/log/syslog";
   if (!path.startsWith("/")) return null;

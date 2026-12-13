@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
-import { enqueueQuickServiceJob, QUICK_SERVICE_JOB_TYPE } from "../job-worker";
+import { enqueueQuickServiceJob } from "../job-worker";
+import { QUICK_SERVICE_JOB_TYPE } from "@/lib/job/quick-service-target";
 import { readQuickServiceJobStates } from "../job-status-query";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * One app, many hosts. The active-job check read the app's first 20 jobs
@@ -16,10 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick servi
 	const slug = `qsdedup-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.job.createMany({
 			data: Array.from({ length: 21 }, (_, i) => ({
 				type: QUICK_SERVICE_JOB_TYPE,

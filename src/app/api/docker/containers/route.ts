@@ -12,20 +12,20 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { dockerReadStatus, dockerRequest, type DockerEngineResult } from "@/lib/docker/engine-client";
 import { parseDockerStats } from "@/lib/docker/stats";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { authorizeDockerTarget, type DockerTarget } from "../target";
 import {
   annotateControlPlane, assertControlPlaneActionAllowed, classifyControlPlane, findAddressedContainer, HubTargetUnverifiedError,
   resolveHubHostTarget, type SelfProtectionContainer,
 } from "@/lib/docker/self-protection";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const containerActionSchema = z.object({
   id: z.string().min(1),
@@ -64,7 +64,7 @@ function textOrNull(value: unknown): string | null {
  */
 async function addressedContainer(
   id: string,
-  target: { serverId?: string; expectedTeamId?: string | null; expectedEndpoint?: SshEndpointIdentity },
+  target: DockerTarget,
   listed: SelfProtectionContainer[] | null,
 ): Promise<AddressedContainer> {
   // The daemon's own list, read a moment ago, is the answer when there is one: no second request.
@@ -114,19 +114,19 @@ export async function GET(req: NextRequest) {
 
       // Validate container IDs to prevent path traversal
       if (id && !isValidDockerId(id)) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: apiCopy("apiCopy.invalid.container.id.format.380f636e") },
           { status: 400 },
         );
       }
       if (logs && !isValidDockerId(logs)) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: apiCopy("apiCopy.invalid.container.id.format.380f636e") },
           { status: 400 },
         );
       }
       if (stats && !isValidDockerId(stats)) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: apiCopy("apiCopy.invalid.container.id.format.380f636e") },
           { status: 400 },
         );
@@ -134,17 +134,9 @@ export async function GET(req: NextRequest) {
 
       // Remote VPS Docker must stay inside the caller's team (same as SFTP/SSH);
       // the hub host belongs to no team, so it needs platform-manager rights.
-      let expectedTeamId: string | null | undefined;
-      let expectedEndpoint: SshEndpointIdentity | undefined;
-      if (serverId) {
-        const teamAccess = await assertServerTeamAccess(session, serverId, "connect");
-        if (!teamAccess.ok) return teamAccess.response;
-        expectedTeamId = teamAccess.server.teamId;
-        expectedEndpoint = teamAccess.server;
-      } else {
-        const hubAccess = assertHubHostDockerAccess(session);
-        if (!hubAccess.ok) return hubAccess.response;
-      }
+      const access = await authorizeDockerTarget(session, serverId, "connect");
+      if (!access.ok) return access.response;
+      const { expectedTeamId, expectedEndpoint } = access.target;
 
       if (stats) {
         const { result: statsResult } = await dockerRequest(
@@ -156,7 +148,7 @@ export async function GET(req: NextRequest) {
         // empty data; surfacing that as a parsed stats object shows fabricated
         // 0% CPU/mem instead of an honest "Docker unavailable" signal.
         if (statsResult.dockerAvailable === false) {
-          return NextResponse.json(
+          return jsonResponse(
             {
               ok: false,
               status: 503,
@@ -176,7 +168,7 @@ export async function GET(req: NextRequest) {
             ? (detailResult.data as { Name?: string })
             : {};
         const name = detailData.Name?.replace(/^\//, "") || stats.slice(0, 12);
-        return NextResponse.json({
+        return jsonResponse({
           ok: true,
           status: statsResult.status,
           data: parseDockerStats(
@@ -249,24 +241,16 @@ export async function POST(req: NextRequest) {
 
       // Validate container ID to prevent path traversal
       if (!isValidDockerId(id)) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: apiCopy("apiCopy.invalid.container.id.format.380f636e") },
           { status: 400 },
         );
       }
 
-      let expectedTeamId: string | null | undefined;
-      let expectedEndpoint: SshEndpointIdentity | undefined;
-      if (serverId) {
-        const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
-        if (!teamAccess.ok) return teamAccess.response;
-        expectedTeamId = teamAccess.server.teamId;
-        expectedEndpoint = teamAccess.server;
-      } else {
-        // stop/remove against the hub host hits the platform's own containers.
-        const hubAccess = assertHubHostDockerAccess(session);
-        if (!hubAccess.ok) return hubAccess.response;
-      }
+      // stop/remove against the hub host hits the platform's own containers.
+      const access = await authorizeDockerTarget(session, serverId, "manage");
+      if (!access.ok) return access.response;
+      const { expectedTeamId, expectedEndpoint } = access.target;
 
       // The hub host runs VControlHub itself. Stopping or removing the container this API answers from cannot
       // be undone from here, and the database and the other services need a typed confirmation.
@@ -339,7 +323,7 @@ export async function POST(req: NextRequest) {
           action === "remove" ? "WARNING" : "INFO",
           expectedTeamId ?? null,
         );
-        return NextResponse.json(
+        return jsonResponse(
           {
             ok: false,
             status: 503,

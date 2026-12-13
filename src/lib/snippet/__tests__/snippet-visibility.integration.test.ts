@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { createSnippet, getSnippet, listSnippets, updateSnippet, deleteSnippet, type SnippetViewer } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A snippet not marked "visible only to me" is shared within its creator's
@@ -18,10 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("shared snip
   const viewer = (userId: string, currentTeamId: string | null, platformAdmin = false): SnippetViewer => ({ userId, currentTeamId, platformAdmin });
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     const adminRole = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "admin" } });
     await prisma.identityTemplate.create({ data: { id: ids.template, name: prefix, permissions: ["snippet:manage"] } });
     for (const team of [ids.teamA, ids.teamB]) await prisma.team.create({ data: { id: team, slug: team, name: team } });

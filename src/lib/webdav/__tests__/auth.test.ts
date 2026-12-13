@@ -15,10 +15,8 @@ const mocks = vi.hoisted(() => ({
   sessionHasPermission: vi.fn(),
 }));
 
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: mocks.verifyApiToken }));
-vi.mock("@/lib/api-token/authorization", () => ({
-  loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession,
-}));
+vi.mock("@/lib/auth/api-token-verification", () => ({ verifyApiToken: mocks.verifyApiToken }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession }));
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: mocks.sessionHasPermission,
 }));

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const { serverFindUnique, writeAuditLogMock } = vi.hoisted(() => ({ serverFindUnique: vi.fn(), writeAuditLogMock: vi.fn(async (_entry: Record<string, unknown>) => undefined) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: serverFindUnique } } }));
-vi.mock("@/lib/audit/service", () => ({ writeAuditLog: writeAuditLogMock }));
+vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: writeAuditLogMock }));
 
 const { templateFromStoredService } = await import("../service-lifecycle");
 const { SERVICE_CATALOG } = await import("../catalog");

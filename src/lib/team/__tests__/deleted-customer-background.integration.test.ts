@@ -14,6 +14,7 @@ import { collectAllHealth } from "@/lib/health/service-collect";
 import { escalateBreachedTickets } from "@/lib/ticket/sla";
 import { hashShareToken, peekShareToken } from "@/lib/share-link/service";
 import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 // This integration exercises the real fleet query across customers. Parallel
 // test files can add hosts to that fleet, so keep network I/O at the boundary.
@@ -35,10 +36,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a deleted c
   const due = new Date(Date.now() - 60_000);
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     // A platform administrator: holds ticket:manage for every customer.
     const adminRole = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "admin" } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash",

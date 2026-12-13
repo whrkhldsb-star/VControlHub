@@ -7,7 +7,8 @@
  *   - 网络 / 凭据 / 桶权限 失败: 抛 S3Error (caller 自己捕获并返回 502)
  *   - 成功: 返回 { ok: true, probeKey, latencyMs, bucket, region, endpoint }
  */
-import { loadOffsiteConfig, validateOffsiteConfigForUse } from "./schema";
+import { validateOffsiteConfigForUse } from "./schema";
+import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { S3Client, S3Error, randomProbeKey } from "./s3-client";
 
 export type OffsiteDryRunResult =

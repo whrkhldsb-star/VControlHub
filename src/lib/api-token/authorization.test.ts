@@ -7,12 +7,9 @@ vi.mock("@/lib/db", () => ({
 	prisma: { user: { findUnique: findUniqueMock }, team: { findUnique: teamFindUniqueMock } },
 }));
 
-import {
-	apiTokenScopeAllowedForSession,
-	loadApiTokenOwnerSession,
-	loadJobOwnerSession,
-	tokenAllowsPermission,
-} from "./authorization";
+import { apiTokenScopeAllowedForSession } from "./authorization";
+import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/auth/owner-session";
+import { tokenAllowsPermission } from "@/lib/auth/api-token-verification";
 
 const viewerSession: SessionPayload = {
 	userId: "user-1",

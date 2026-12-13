@@ -1,18 +1,18 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * POST /api/servers/[id]/sftp/rename — rename a file/directory on remote server
  */
 
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { renameEntry } from "@/lib/ssh/sftp-service";
 import { renameSchema } from "@/lib/ssh/sftp-schema";
 import { loadEnabledServerForSftp } from "@/lib/ssh/server-target";
 import { assertSftpPathAccess } from "@/lib/ssh/sftp-access-control";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ export async function POST(
         await assertSftpPathAccess({ session, serverId: id, paths: [body.oldPath, body.newPath], mutation: true, target, signal: request.signal });
         await renameEntry(id, body.oldPath, body.newPath, target.ssh);
         await auditUserAction(session.userId, "sftp.rename", { serverId: id, oldPath: body.oldPath, newPath: body.newPath }, undefined, session.currentTeamId);
-        return NextResponse.json({ success: true, oldPath: body.oldPath, newPath: body.newPath });
+        return jsonResponse({ success: true, oldPath: body.oldPath, newPath: body.newPath });
       });
     },
   );

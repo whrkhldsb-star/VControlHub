@@ -6,7 +6,7 @@ import { normalizeServerMetrics } from "@/lib/public-status/normalize";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { isUsableMonitorOutput, parseMonitorScriptOutput } from "../monitor";
 import { AGENT_CAPABILITIES, AGENT_HEARTBEAT_WRITE_INTERVAL_MS, AGENT_METRICS_INTERVAL_SECONDS } from "./constants";
-import { activateUnifiedAgent } from "./identity";
+import { activatePendingAgent } from "./identity";
 
 const logger = createLogger("server-agent");
 
@@ -31,7 +31,7 @@ export async function updateServerAgentHeartbeat(input: {
   });
   let current = await readCurrent();
   if (!current && version) {
-    const activation = await activateUnifiedAgent(input.serverId, input.agentTokenHash, version);
+    const activation = await activatePendingAgent(input.serverId, input.agentTokenHash, version);
     if (activation === "draining") return activation;
     if (activation) current = await readCurrent();
   }

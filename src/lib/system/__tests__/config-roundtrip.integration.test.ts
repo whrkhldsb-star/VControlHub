@@ -12,6 +12,7 @@ import { decrypt, encrypt } from "@/lib/crypto/service";
 import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 import { getAiMaxFullAutoTtlMinutes } from "@/lib/settings/service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A full export taken on one instance and imported into another that was
@@ -43,10 +44,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 	};
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("Config round-trip integration requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await syncBuiltinIdentityTemplates();
 		// ── The source instance ──
 		await prisma.role.create({ data: { id: `${p}-role-src`, key: `${p}-ops`, name: "Ops" } });

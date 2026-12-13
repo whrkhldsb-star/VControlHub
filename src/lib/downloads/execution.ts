@@ -17,7 +17,7 @@ import {
   ensureAria2Daemon, addUri, changeOption, tellStatus, removeDownload,
   getPublicAria2Error,
 } from "@/lib/aria2/service";
-import { downloadDto } from "./dto";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -367,7 +367,7 @@ export async function executeAria2RelayDownload(
   const manifest = parseTransferManifest({ version: 1, files, metadataGid, agentRootIdentity: server.agentRootIdentity })!;
   const journaled = await update({
    where: { id: taskId, status: "RUNNING" },
-   data: { transferManifest: downloadDto(manifest) },
+   data: { transferManifest: toJsonDto(manifest) },
   });
   if (!journaled.count) return;
   preparedManifest = manifest;

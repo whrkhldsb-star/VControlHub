@@ -68,11 +68,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma, isUniqueViolation: () => false }));
 vi.mock("@/lib/ai/hosted-transport", () => ({ runHostedServerCommand: mocks.runHostedServerCommand }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
-vi.mock("@/lib/api-token/authorization", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/api-token/authorization")>(),
-  loadJobOwnerSession: mocks.loadJobOwnerSession,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadJobOwnerSession: mocks.loadJobOwnerSession }));
 import { buildCommand } from "@/lib/ai/hosted-command-builder";
 import { updateProviderSchema } from "@/lib/ai/schema";
 import { updateProvider } from "@/lib/ai/service-crud";

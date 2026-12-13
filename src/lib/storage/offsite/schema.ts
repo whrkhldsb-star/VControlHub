@@ -4,12 +4,6 @@ import { isSettingsEmail } from "@/lib/settings/field-predicates";
 import { OffsiteConfigSchema, type OffsiteConfig } from "@/lib/settings/offsite-schema";
 import { normalizeEndpoint } from "./s3-client";
 
-export {
-	OFFSITE_PROVIDER_VALUES, OFFSITE_SETTING_KEYS, OffsiteConfigSchema, parseConfigFromMap,
-	type OffsiteConfig, type OffsiteConfigUpdate, type OffsiteProvider,
-} from "@/lib/settings/offsite-schema";
-export { loadOffsiteConfig, saveOffsiteConfig } from "@/lib/settings/offsite";
-
 export const offsiteConfigUpdateApiSchema = z
 	.object({
 		enabled: z.boolean().optional(),

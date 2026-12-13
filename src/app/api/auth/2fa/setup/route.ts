@@ -17,11 +17,11 @@
  * checking codes against arbitrary seeds. `enable` verifies the code itself, so
  * the extra round trip bought nothing either.
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prepareTwoFactorEnrollment } from "@/lib/auth/two-factor-registration";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const setupBodySchema = z.object({ currentPassword: z.string().min(1).max(128) });
 
@@ -39,12 +39,12 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       const result = await prepareTwoFactorEnrollment(session, body.currentPassword, locale);
       if (result.status === "incorrect-password") {
-        return NextResponse.json({ error: t("api.auth.twoFactor.passwordIncorrect", locale) }, { status: 403 });
+        return jsonResponse({ error: t("api.auth.twoFactor.passwordIncorrect", locale) }, { status: 403 });
       }
       if (result.status === "already-enabled") {
-        return NextResponse.json({ error: t("api.auth.twoFactor.alreadyEnabled", locale) }, { status: 400 });
+        return jsonResponse({ error: t("api.auth.twoFactor.alreadyEnabled", locale) }, { status: 400 });
       }
-      return NextResponse.json(result.enrollment);
+      return jsonResponse(result.enrollment);
     },
   );
 }

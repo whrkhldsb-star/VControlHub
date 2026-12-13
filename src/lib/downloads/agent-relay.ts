@@ -17,7 +17,8 @@ import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { agentPublishGuard } from "@/lib/storage/agent-file-queue";
 import { lockDownloadPublication } from "./publication-lock";
-import { completedDownloadBytes, downloadDto } from "./dto";
+import { completedDownloadBytes } from "./dto";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { downloadWriteCapacity } from "./write-capacity";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, getPublicDownloadError, indexDownloadedFileEntry, normalizeDownloadFileName } from "./helpers";
@@ -181,7 +182,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
       await link(localPath, path.join(root, file.sha256)).catch(error => {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       });
-      const transferManifest = downloadDto({
+      const transferManifest = toJsonDto({
         version: 1, files: [file], ...(task.agentRootIdentity ? { agentRootIdentity: task.agentRootIdentity } : {}),
       });
       const journalUpdate = await updateClaimedDownload(input.claim, active, {

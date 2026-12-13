@@ -30,7 +30,7 @@ vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: 
 // The operation lock of the deleted subtree (S3-P2-2).
 vi.mock("@/lib/storage/operation-lock", () => ({ lockStorageOperation: mocks.lock }));
 vi.mock("@/lib/storage/agent-file-client", () => ({ createAgentFileClient: mocks.agent }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 import { executeDeleteFile } from "../delete-operation";
 it("delete must reauthorize the path changed before acquiring lock", async () => {
   const current = {

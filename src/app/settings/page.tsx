@@ -3,7 +3,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getAllSettingsMasked, getSettingUpdateMetadata } from "@/lib/settings/service";
 import { VALID_SETTING_KEYS } from "@/lib/settings/schema";
 import { getRuntimeSettingSummaries } from "@/lib/settings/runtime";
-import { getAvailableDefaultPageOptions } from "@/lib/preferences/user-preferences";
+import { getAvailableDefaultPageOptions } from "@/lib/settings/user-preferences";
 import { isPlatformAdmin as checkPlatformAdmin } from "@/lib/system/platform-admin";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { listAllServerPickerOptions } from "@/lib/server/option-pages";

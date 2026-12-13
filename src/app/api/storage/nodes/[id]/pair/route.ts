@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { auditUserAction } from "@/lib/audit/service";
-import { apiOk, withApiRoute } from "@/lib/auth/api-guard";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { jsonResponse } from "@/lib/http/json-response";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { pairFileShare } from "@/lib/storage/agent-file-queue";
@@ -17,6 +18,6 @@ export async function POST(request: Request, context: NodeContext) {
     const id = await storageNodeId(context);
     const token = await pairFileShare(id, session, body);
     await auditUserAction(session.userId, "storage.agent.pair", { storageNodeId: id }, undefined, session.currentTeamId);
-    return apiOk({ token }, { headers: { "Cache-Control": "no-store" } });
+    return jsonResponse({ token }, { headers: { "Cache-Control": "no-store" } });
   });
 }

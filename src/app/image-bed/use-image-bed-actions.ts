@@ -7,7 +7,7 @@ import { useToast } from "@/components/toast-provider";
 import { escapeHtml } from "@/lib/sanitize/escape-html";
 import { describeFailure } from "@/lib/http/error-message";
 import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
-import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
+import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
 import { withRateLimitRetry } from "@/components/storage/rate-limit-retry";
 
 import {
@@ -112,7 +112,7 @@ export function useImageBedActions({
 			// and then refused on every attempt.
 			const nextCursor = Array.isArray(data) ? undefined : data.nextCursor;
 			const nodes = (Array.isArray(data) ? data : data.nodes)
-				.filter((n) => !n.driver || isImageLinkableStorageDriver(n.driver))
+				.filter((n) => !n.driver || supportsLinkedStorageCopy(n.driver))
 				.map((n) => ({
 					id: n.id,
 					name: n.serverName ? `${n.name} · ${n.serverName}` : n.name,

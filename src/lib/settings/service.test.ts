@@ -51,7 +51,7 @@ describe("empty secrets", () => {
 	});
 
 	it("keeps credential rotation independent of a concurrent offsite region edit", async () => {
-		const { saveOffsiteConfig } = await import("@/lib/storage/offsite/schema");
+		const { saveOffsiteConfig } = await import("@/lib/settings/offsite");
 		prismaMock.setting.findMany.mockResolvedValue([{ key: "offsite.secretAccessKey", value: "original" }]);
 		await Promise.all([saveOffsiteConfig({ region: "west", secretAccessKey: "***" }), saveOffsiteConfig({ secretAccessKey: "rotated" })]);
 		expect(prismaMock.setting.upsert.mock.calls.map(([call]) => [call.where.key, call.update.value]).sort()).toEqual([

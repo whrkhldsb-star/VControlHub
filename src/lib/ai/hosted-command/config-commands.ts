@@ -1,12 +1,8 @@
 import { deflateSync } from "node:zlib";
 
 import { shellQuote } from "@/lib/shell-quote";
-import {
-  classifyConfigWritePath,
-  CONFIG_CHANGE_ID_REGEX,
-  normalizeExpectedBefore,
-  SHA256_HEX_REGEX,
-} from "../config-write-policy";
+import { CONFIG_CHANGE_ID_REGEX, normalizeExpectedBefore, SHA256_HEX_REGEX } from "../config-write-policy";
+import { classifyConfigWritePath } from "@/lib/command";
 import { MAX_CONFIG_PATCH_EDITS } from "../hosted-tools";
 import { compactPython, normalizeShellLiteral } from "./command-text";
 import { CONFIG_PATCH_PROGRAM, CONFIG_RESTORE_PROGRAM, CONFIG_WRITE_PROGRAM } from "./config-programs";

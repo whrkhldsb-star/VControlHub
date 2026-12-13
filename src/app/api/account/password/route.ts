@@ -18,6 +18,7 @@ import {
 } from "@/lib/auth/session";
 import { changePassword, precheckPasswordChange, reservePasswordChangeAttempt } from "@/lib/auth/service";
 import { isRequestHttps } from "@/lib/http/request-https";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const passwordInput = z.object({
   currentPassword: z.string(),
@@ -104,7 +105,7 @@ async function rotatePassword(request: Request, session: SessionPayload, input: 
     revalidatePath("/");
     revalidatePath("/account/password");
 
-    return Response.json({ success: tr("accountPasswordPage.action.success") });
+    return jsonResponse({ success: tr("accountPasswordPage.action.success") });
   } catch (error) {
     // A failure that is not about the current password (a revoked session, a database fault) costs no attempt.
     await attempt?.settle(false);

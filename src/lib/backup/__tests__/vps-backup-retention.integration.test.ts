@@ -6,6 +6,7 @@ import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { pruneOldVpsBackupRecords } from "../vps-backup-service";
 import { pruneAfterBackup } from "../vps-backup-job-worker";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Retention never removes a server's last good backup of a type. With backups
@@ -17,10 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup 
 	const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.server.create({ data: { id: prefix, name: prefix, host: "vbr.test", username: "root", tags: [] } });
 		await prisma.vpsBackupRecord.createMany({
 			data: [

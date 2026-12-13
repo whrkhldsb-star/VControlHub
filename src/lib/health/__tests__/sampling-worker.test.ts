@@ -82,6 +82,8 @@ describe("fleet health background sampling", () => {
     mocks.pruneMetricSnapshots.mockResolvedValue({ count: 4 });
     mocks.rollupRecentServerUptime.mockResolvedValue({ upserted: 3 });
     mocks.pruneCompletedJobsByType.mockResolvedValue({ count: 0 });
+    mocks.completeJob.mockResolvedValue({ count: 1 });
+    mocks.failJob.mockResolvedValue({ count: 1 });
   });
 
   it("finishes sampling without pruning when the retention policy is unavailable", async () => {

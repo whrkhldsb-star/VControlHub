@@ -26,7 +26,8 @@ vi.mock("@/lib/notification/service", async (importOriginal) => ({
 }));
 
 import { enqueueTicketEvent } from "@/lib/ticket/outbox";
-import { computeSlaDueAt, escalateBreachedTickets, isSlaBreached, getSlaStatus, SLA_DURATIONS_MS } from "../sla";
+import { escalateBreachedTickets, isSlaBreached, getSlaStatus } from "../sla";
+import { computeSlaDueAt, SLA_DURATIONS_MS } from "../sla-policy";
 
 describe("ticket SLA service", () => {
 	beforeEach(() => {

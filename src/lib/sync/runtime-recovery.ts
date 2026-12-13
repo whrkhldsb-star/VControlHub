@@ -14,7 +14,7 @@ import { getSyncJobForExecution } from "./service-crud";
 export const CLEANUP_PREFIX = "cleanup:";
 
 /** RUNNING without completion after this age is treated as abandoned (OOM/kill). */
-const STALE_SYNC_RUNNING_MS = 30 * 60 * 1000;
+export const STALE_SYNC_RUNNING_MS = 30 * 60 * 1000;
 
 /**
  * Reclaim SyncJob rows stuck in RUNNING after process death.

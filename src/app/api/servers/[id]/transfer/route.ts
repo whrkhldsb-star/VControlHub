@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { previewServerTransfer, transferServerToCustomer } from "@/lib/server/transfer";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 		{ permission: "team:manage", rateLimit: GENERAL_READ_LIMIT },
 		async ({ session }) => {
 			const { id } = await params;
-			return NextResponse.json(await previewServerTransfer(id, session));
+			return jsonResponse(await previewServerTransfer(id, session));
 		},
 	);
 }
@@ -31,7 +31,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 		{ permission: "team:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: transferServerSchema },
 		async ({ session, body }) => {
 			const { id } = await params;
-			return NextResponse.json({ success: true, ...(await transferServerToCustomer(id, body.teamId, session, body)) });
+			return jsonResponse({ success: true, ...(await transferServerToCustomer(id, body.teamId, session, body)) });
 		},
 	);
 }

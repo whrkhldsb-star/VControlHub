@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import {
   deletePlaybook,
@@ -12,6 +11,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiError } from "@/lib/http/api-error";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { requirePlaybookId } from "@/lib/playbook/route-params";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: PlaybookRouteContext) {
       if (!playbook) {
         return apiError({ status: 404, code: "NOT_FOUND", message: apiCopy("apiCopy.playbook.not.found.1243e47f") });
       }
-      return NextResponse.json({ playbook });
+      return jsonResponse({ playbook });
     },
   );
 }
@@ -44,7 +44,7 @@ export async function PATCH(request: Request, { params }: PlaybookRouteContext) 
       const updatedById = session.userId;
       // updatePlaybook already audits playbook.update
       const playbook = await updatePlaybook({ ...(body as object), id }, updatedById, session);
-      return NextResponse.json({ playbook });
+      return jsonResponse({ playbook });
     },
   );
 }
@@ -57,7 +57,7 @@ export async function DELETE(request: Request, { params }: PlaybookRouteContext)
       const id = await requirePlaybookId(params);
       // deletePlaybook already audits playbook.delete
       await deletePlaybook(id, session.userId, session);
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }

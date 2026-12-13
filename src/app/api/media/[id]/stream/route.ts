@@ -3,7 +3,6 @@ import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/translations";
 import { Readable } from "node:stream";
-import { NextResponse } from "next/server";
 import { Client } from "ssh2";
 import { z } from "zod";
 
@@ -25,13 +24,14 @@ import {
   type StorageByteRange,
 } from "@/lib/storage/streaming";
 import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isAppError, ValidationError } from "@/lib/errors";
 
 import { apiError } from "@/lib/http/api-error";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const logger = createLogger("api:media:stream");
@@ -125,7 +125,7 @@ export async function GET(
       // authorizing the pre-normalization path in the first pass).
       const normalizedRelative = normalizeStorageRelativePath(item.relativePath);
       if (!normalizedRelative.ok) {
-        return NextResponse.json(
+        return jsonResponse(
           toClientStorageError(
             apiCopy("apiCopy.requested.path.exceeds.storage.node.root.directory.d786fee2"),
           ),
@@ -224,7 +224,7 @@ export async function GET(
           normalizedRelative.path,
         );
       } catch {
-        return NextResponse.json(
+        return jsonResponse(
           toClientStorageError(
             apiCopy("apiCopy.requested.path.exceeds.storage.node.root.directory.d786fee2"),
           ),
@@ -254,7 +254,7 @@ export async function GET(
         normalizedRemotePath = await assertRemotePathContained(connectionCredentials, node.basePath, normalizedRemotePath);
       } catch (error) {
         if (error instanceof ValidationError) {
-          return NextResponse.json(toClientStorageError(error.message), { status: 400 });
+          return jsonResponse(toClientStorageError(error.message), { status: 400 });
         }
         throw error;
       }
@@ -354,7 +354,7 @@ export async function GET(
           id,
           nodeId: node.id,
         });
-        return NextResponse.json(
+        return jsonResponse(
           toClientStorageError(
             "Failed to fetch remote media, please check if the file exists or the node can be connected",
           ),

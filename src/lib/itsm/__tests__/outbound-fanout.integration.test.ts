@@ -12,11 +12,11 @@ vi.mock("../adapters", async (importOriginal) => ({
 }));
 
 import { prisma } from "@/lib/db";
-import { enqueueTicketEvent } from "../outbox";
+import { adoptLegacyTicketJobs, enqueueTicketEvent } from "@/lib/ticket";
 import { createTicket, addTicketComment, updateTicketStatus } from "@/lib/ticket/service";
 import { deliverOutbound } from "../adapters";
-import { adoptLegacyTicketJobs } from "../outbox";
 import { deliverQueuedEvent, reconcileDelivery } from "../service-outbound";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A ticket event reaches every outbound connection of its customer. One page
@@ -29,10 +29,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 	const prefix = `itsm-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "test" } });
 		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
 		await prisma.itsmConnection.createMany({

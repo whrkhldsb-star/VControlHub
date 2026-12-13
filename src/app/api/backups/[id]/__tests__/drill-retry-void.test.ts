@@ -35,7 +35,7 @@ vi.mock("@/lib/db", () => ({ prisma: {
 	backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })) },
 	$transaction(work: (tx: unknown) => unknown) { return work(this); },
 } }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const drill = await import("../drill/route");
 const retry = await import("../retry/route");

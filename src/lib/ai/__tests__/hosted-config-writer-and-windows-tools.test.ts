@@ -58,7 +58,7 @@ function decodePowerShell(command: string): string {
   return Buffer.from(encoded, "base64").toString("utf16le");
 }
 
-describe("modify_config atomic writer (R20 Item 5)", () => {
+describe("modify_config atomic writer", () => {
   const write = (params: Record<string, unknown>) =>
     buildCommand("modify_config", { configPath: "/etc/nginx/nginx.conf", content: "worker_processes 2;", changeId: CHANGE_ID, ...params });
 
@@ -262,7 +262,7 @@ print("OK")`;
   });
 });
 
-describe("Windows Agent hosted tools (R20 Item 2)", () => {
+describe("Windows Agent hosted tools", () => {
   it("runs a fixed non-interactive PowerShell status summary with no request value in it", () => {
     const command = buildCommand("get_status", { serverId: "x'; Remove-Item C:\\ -Recurse" }, undefined, "WINDOWS")!;
     expect(command).toMatch(/^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [A-Za-z0-9+/=]+$/);

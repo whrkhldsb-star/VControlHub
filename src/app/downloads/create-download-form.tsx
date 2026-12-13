@@ -20,7 +20,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
 import { Chip, Notice } from "@/components/ui-primitives";
-import { getCategories, urlTypeLabel } from "./downloads-shared";
+import { getCategories, urlTypeLabel, type ServerOption } from "./downloads-shared";
 
 export interface DownloadFormState {
 	url: string;
@@ -40,20 +40,7 @@ export interface CreateDownloadFormProps {
 	batchModeError: string | null;
 	/** Why the last submit was not accepted (a local check or the server's refusal). */
 	error?: string | null;
-	servers: Array<{
-		id: string;
-		name: string;
-		host: string;
-		storagePath: string;
-		/** The save path is written from the storage node's root (its place on the server is not shown to this user). */
-		nodeRelativePaths?: boolean;
-		storageDriver: "LOCAL" | "SFTP" | "WEBDAV" | "AGENT";
-		directAccessMode: "PROXY" | "DIRECT" | "AUTO";
-		directAccessAvailable: boolean;
-		accessTransport: "direct" | "relay";
-		accessStatusLabel: string;
-		accessDescription: string;
-	}>;
+	servers: ServerOption[];
 	selectedServerId: string;
 	onFormChange: (next: DownloadFormState) => void;
 	onServerChange: (serverId: string) => void;

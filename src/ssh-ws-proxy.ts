@@ -7,7 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { WebSocket } from "ws";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { getSessionCookieName, sessionTokenExpiresAt, type SessionPayload, verifySessionToken } from "./lib/auth/session";
 import { canUseSshTerminal } from "./lib/auth/ssh-access";
 import { serverTeamWhere } from "./lib/auth/team-scope";

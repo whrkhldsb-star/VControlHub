@@ -1,6 +1,6 @@
 import { serverProfileTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { withServerLifecycleLock } from "./lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 
 export async function findProfileCustomer(id: string) {
   if (id.length > 64) return null;

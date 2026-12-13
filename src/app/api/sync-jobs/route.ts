@@ -3,10 +3,9 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET  /api/sync-jobs — list team-scoped sync jobs
  * POST /api/sync-jobs — create (MIRROR | BACKUP | INCREMENTAL | BIDIRECTIONAL)
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { serializeSyncJob } from "@/lib/sync/serialize-job";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -16,6 +15,7 @@ import { effectiveDeleteOrphans } from "@/lib/sync/bidirectional";
 import { isValidSyncSchedule, normalizeSyncSchedule } from "@/lib/sync/schedule";
 import { ValidationError } from "@/lib/errors";
 import { syncEndpointPathSchema } from "@/lib/sync/path-schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     async ({ session }) => {
       const page = parseSearchParams(request, z.object({ cursor: z.string().min(1).max(200).optional(), limit: z.coerce.number().int().min(1).max(200).optional() }));
       const { jobs, nextCursor } = await listSyncJobs(session, page);
-      return NextResponse.json({ jobs: jobs.map(job => serializeSyncJob(job, session)), nextCursor });
+      return jsonResponse({ jobs: jobs.map(job => serializeSyncJob(job, session)), nextCursor });
     },
   );
 }
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
         sourceServerId: job.sourceServerId,
         targetServerId: job.targetServerId,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ job: serializeSyncJob(job, session) }, { status: 201 });
+      return jsonResponse({ job: serializeSyncJob(job, session) }, { status: 201 });
     },
   );
 }

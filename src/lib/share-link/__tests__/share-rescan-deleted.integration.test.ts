@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { listShareDirectoryFiles } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Soft delete only marks the index: a file in the recycle bin is still on
@@ -19,10 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("directory s
 	let basePath = "";
 	let ready = false;
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("Share rescan integration requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		basePath = await mkdtemp(path.join(tmpdir(), "vch-share-rescan-"));
 		await mkdir(path.join(basePath, "shared"));
 		await writeFile(path.join(basePath, "shared", "binned.txt"), "deleted but still on disk");

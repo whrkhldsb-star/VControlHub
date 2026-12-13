@@ -36,7 +36,7 @@ vi.mock("@/lib/ai/knowledge", () => ({
 	updateKnowledgeBase: mocks.updateKnowledgeBase,
 	updateKnowledgeDocument: mocks.updateKnowledgeDocument,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 let currentSession: Record<string, unknown> = {};
 

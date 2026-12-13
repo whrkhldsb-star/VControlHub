@@ -27,7 +27,7 @@ import { currentDetailAttempt } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 
 export type BackupJobClaim = { id: string; workerId: string; attempts: number };
 

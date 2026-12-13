@@ -5,7 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import {
   createDeploymentRunFromTemplate,
   getDeploymentTemplate,
@@ -14,7 +14,8 @@ import {
   listDeploymentTemplates,
 } from "@/lib/deployment/service";
 import { rolloutConcurrencySchema } from "@/lib/command/schema";
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
@@ -25,6 +26,7 @@ import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { t } from "@/lib/i18n/service-translations";
 import { t as translatePage } from "@/lib/i18n/translations";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const deploymentKey = z.string().trim().min(1).max(300);
@@ -59,13 +61,13 @@ export async function GET(request: Request) {
         const { id } = parseSearchParams(request, templateLookup);
         const locale = await requestLocale(request);
         const template = await getDeploymentTemplate(id, session, key => translatePage(key, locale));
-        return NextResponse.json({ template });
+        return jsonResponse({ template });
       }
       if (query.get("view") === "templates") {
         const after = query.get("after");
         if (after !== null && (!after || after.length > 128)) throw new ValidationError(apiCopy("apiCopy.alertIncident.invalidCursor"));
         const locale = await requestLocale(request);
-        return NextResponse.json(await listDeploymentTemplatePage(session, key => translatePage(key, locale), after ?? undefined));
+        return jsonResponse(await listDeploymentTemplatePage(session, key => translatePage(key, locale), after ?? undefined));
       }
       const [deployments, templates] = await Promise.all([
         listDeploymentRuns(session),
@@ -76,7 +78,7 @@ export async function GET(request: Request) {
       const visible = (owner: string | null) => canRead && canReadCommandBody(session.userId, owner, canApprove);
       const projectTemplate = (template: (typeof templates)[number]) => (template.isBuiltin || visible(template.createdById)) ? template
         : { ...template, command: "", rollbackCommand: null };
-      return NextResponse.json({
+      return jsonResponse({
         templates: templates.map(projectTemplate),
         deployments: deployments.map(run => ({
           ...run,
@@ -200,7 +202,7 @@ export async function POST(request: Request) {
         if (wantsHtmlResponse(request)) {
           return redirectToDeployments(request, { success: true });
         }
-        return NextResponse.json({ deployment }, { status: 201 });
+        return jsonResponse({ deployment }, { status: 201 });
       } catch (error) {
         // Re-throw typed AppErrors (e.g. ValidationError) so `withApiRoute`'s
         // `apiCatch` envelope preserves their `code` / `status` / `details`.

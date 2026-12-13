@@ -1,4 +1,4 @@
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval, type CommandDecisionSource } from "@/lib/command/approval-policy";
@@ -13,7 +13,7 @@ import { createCommandRequest } from "@/lib/command/service";
 import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { isProtectedConfigAction } from "./config-write-policy";
+import { isProtectedConfigAction } from "@/lib/command";
 import { claimPendingHostedAction } from "./hosted-action-mode";
 import { commandArtifact, persistHostedArtifact, recordArtifactCreationError, storedRecord } from "./hosted-artifacts";
 import { executeConfirmedAutomationAction, executeConfirmedCronAction } from "./hosted-automation-approval";

@@ -24,7 +24,7 @@ vi.mock("@/lib/auth/api-session", () => ({
   isSessionPayload: (value: unknown) => Boolean(value),
 }));
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction }));
 
 vi.mock("@/lib/notification/service", () => ({
   listUserNotifications: listUserNotificationsMock,

@@ -22,15 +22,15 @@ const prismaMock = vi.hoisted(() => ({
   commandTarget: { findMany: vi.fn() },
 }));
 const commandServiceMock = vi.hoisted(() => ({ createCommandRequest: vi.fn() }));
-const agentServiceMock = vi.hoisted(() => ({ executeCommandWithAgent: vi.fn() }));
+const agentDispatchMock = vi.hoisted(() => ({ executeCommandWithAgent: vi.fn() }));
 const sshClientMock = vi.hoisted(() => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 const auditMock = vi.hoisted(() => ({ auditUserAction: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/command/service", async () => ({ ...commandServiceMock, ...await import("@/lib/command/reviewed-content") }));
-vi.mock("@/lib/server/agent-service", () => agentServiceMock);
+vi.mock("@/lib/command/agent-dispatch", () => agentDispatchMock);
 vi.mock("@/lib/ssh/client", () => sshClientMock);
-vi.mock("@/lib/audit/service", () => auditMock);
+vi.mock("@/lib/auth/audit-log", () => auditMock);
 vi.mock("ssh2", () => ({ Client: vi.fn() }));
 
 type ServerRow = {
@@ -257,7 +257,7 @@ describe("R20 hosted service", () => {
         const properties = Object.keys((definition.parameters as { properties: Record<string, unknown> }).properties);
         await expect(propose(name, Object.fromEntries(Object.entries(args).filter(([key]) => properties.includes(key)))))
           .rejects.toThrow(/Windows.*(get_status|execute_command)|execute_command/);
-        expect(agentServiceMock.executeCommandWithAgent).not.toHaveBeenCalled();
+        expect(agentDispatchMock.executeCommandWithAgent).not.toHaveBeenCalled();
       },
     );
 
@@ -267,18 +267,18 @@ describe("R20 hosted service", () => {
 
     it("runs get_server_status through the Agent with the fixed PowerShell program", async () => {
       const { executeSafeAction } = await import("../hosted-service");
-      agentServiceMock.executeCommandWithAgent.mockResolvedValue({ stdout: "=== OS ===", stderr: "", exitCode: 0 });
+      agentDispatchMock.executeCommandWithAgent.mockResolvedValue({ stdout: "=== OS ===", stderr: "", exitCode: 0 });
       const result = await executeSafeAction(
         { actionType: "get_status", serverId: "win_agent", teamId: "team_a", params: {} },
         { session: admin },
       );
       expect(result).toMatchObject({ success: true, data: expect.objectContaining({ transport: "agent" }) });
-      expect(agentServiceMock.executeCommandWithAgent.mock.calls[0]![0].command).toMatch(/^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand /);
+      expect(agentDispatchMock.executeCommandWithAgent.mock.calls[0]![0].command).toMatch(/^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand /);
     });
 
     it("never falls back to SSH when the Windows Agent is offline, even with SSH credentials", async () => {
       const { executeSafeAction } = await import("../hosted-service");
-      agentServiceMock.executeCommandWithAgent.mockResolvedValue(null);
+      agentDispatchMock.executeCommandWithAgent.mockResolvedValue(null);
       const result = await executeSafeAction(
         { actionType: "check_service_status", serverId: "win_agent", teamId: "team_a", params: { serviceName: "W3SVC" } },
         { session: admin },
@@ -295,7 +295,7 @@ describe("R20 hosted service", () => {
         { session: admin },
       );
       expect(result).toMatchObject({ success: false, error: expect.stringMatching(/Agent/) });
-      expect(agentServiceMock.executeCommandWithAgent).not.toHaveBeenCalled();
+      expect(agentDispatchMock.executeCommandWithAgent).not.toHaveBeenCalled();
       expect(sshClientMock.execRemoteCommand).not.toHaveBeenCalled();
     });
 
@@ -306,7 +306,7 @@ describe("R20 hosted service", () => {
         { session: admin },
       );
       expect(result).toMatchObject({ success: false, error: expect.stringMatching(/get_status.*execute_command|execute_command/) });
-      expect(agentServiceMock.executeCommandWithAgent).not.toHaveBeenCalled();
+      expect(agentDispatchMock.executeCommandWithAgent).not.toHaveBeenCalled();
     });
 
     it("passes a reviewed Windows command to the command request verbatim", async () => {
@@ -326,7 +326,7 @@ describe("R20 hosted service", () => {
     });
 
     it("stores a masked diff and the compare-and-swap digest on the card, never in the model's tool message", async () => {
-      agentServiceMock.executeCommandWithAgent.mockResolvedValue(probe(oldContent));
+      agentDispatchMock.executeCommandWithAgent.mockResolvedValue(probe(oldContent));
       await propose("modify_config", { serverId: "srv_a", configPath: "/etc/nginx/nginx.conf", content: "worker_processes 2;\nevents {}\n", reason: "tune" });
       expect(commandServiceMock.createCommandRequest).not.toHaveBeenCalled();
       const data = createdData();
@@ -344,7 +344,7 @@ describe("R20 hosted service", () => {
 
     it("never reads a protected file, forces critical risk and marks the sensitive path", async () => {
       await propose("modify_config", { serverId: "srv_a", configPath: "/srv/app/.env", content: "TOKEN=x", reason: "rotate" });
-      expect(agentServiceMock.executeCommandWithAgent).not.toHaveBeenCalled();
+      expect(agentDispatchMock.executeCommandWithAgent).not.toHaveBeenCalled();
       const data = createdData();
       expect(data.effectiveRisk).toBe("critical");
       expect(data.riskReasons).toContain("high.sensitive_path");
@@ -355,20 +355,20 @@ describe("R20 hosted service", () => {
       for (const configPath of ["/var/backups/vcontrolhub-config/cfg_x/meta.json", "/root/.ssh/authorized_keys", "/etc/shadow", "/proc/1/environ"]) {
         await expect(propose("modify_config", { serverId: "srv_a", configPath, content: "x", reason: "r" }), configPath).rejects.toThrow();
       }
-      expect(agentServiceMock.executeCommandWithAgent).not.toHaveBeenCalled();
+      expect(agentDispatchMock.executeCommandWithAgent).not.toHaveBeenCalled();
       expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
     });
 
     it("refuses a symlinked directory or a non-regular file found by the probe", async () => {
-      agentServiceMock.executeCommandWithAgent.mockResolvedValue({ stdout: 'VCH_CONFIG_PROBE {"ok":false,"error":"symlinked_path"}\n', stderr: "", exitCode: 0 });
+      agentDispatchMock.executeCommandWithAgent.mockResolvedValue({ stdout: 'VCH_CONFIG_PROBE {"ok":false,"error":"symlinked_path"}\n', stderr: "", exitCode: 0 });
       await expect(propose("modify_config", { serverId: "srv_a", configPath: "/etc/nginx/sites-enabled/site", content: "x", reason: "r" })).rejects.toThrow(/link|链接/);
       expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
     });
 
     it("never auto-runs a protected config change, even in FULL_AUTO with critical actions allowed", async () => {
       const { decideAiAutoExecution } = await import("../execution-mode");
-      const { isProtectedConfigAction } = await import("../config-write-policy");
-      const { DEFAULT_APPROVAL_POLICIES } = await import("@/lib/command/approval-policy");
+      const { isProtectedConfigAction } = await import("@/lib/command");
+      const { DEFAULT_APPROVAL_POLICIES } = await import("@/lib/settings/command-policy");
       expect(decideAiAutoExecution({
         effectiveMode: "FULL_AUTO", actionType: "modify_config", effectiveRisk: "critical", denylisted: false,
         policies: { ...DEFAULT_APPROVAL_POLICIES, aiFullAutoAllowCritical: true, aiCommandApprovalPolicy: "never" },

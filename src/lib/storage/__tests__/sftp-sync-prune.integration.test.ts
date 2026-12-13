@@ -16,6 +16,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
 import { prisma } from "@/lib/db";
 import { getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { syncSftpDirectoryEntries } from "../sftp-sync";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The prune after a directory listing, against the real index: it reads the directory's own children (it used to
@@ -34,10 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("SFTP sync p
 	});
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.storageNode.create({ data: { id: nodeId, name: nodeId, teamId: null, driver: "SFTP", basePath: "/data/files", host: "203.0.113.20", port: 22, username: "deploy" } });
 		await prisma.fileEntry.createMany({
 			data: [

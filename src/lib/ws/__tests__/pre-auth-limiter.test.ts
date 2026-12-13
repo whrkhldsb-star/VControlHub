@@ -1,4 +1,4 @@
-import { PEER_ADDRESS_HEADER } from "@/lib/http/peer-address";
+import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 import { describe, expect, it, vi } from "vitest";
 import { config } from "@/lib/config/env";
 import { PreAuthLimiter, upgradeClientAddress, PEER_SIGNATURE_HEADER, signUpgradePeer } from "../pre-auth-limiter";

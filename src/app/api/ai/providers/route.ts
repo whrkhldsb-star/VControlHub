@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 import {
   createProvider,
@@ -9,13 +8,14 @@ import {
 import { createProviderSchema, PROVIDER_REQUEST_MAX_BODY_BYTES } from "@/lib/ai/schema";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return withApiRoute(request, { permission: "ai:manage" }, async ({ session }) => {
     const providers = await listProviders(session.userId);
-    return NextResponse.json({ providers: providers.map(serializeProvider) });
+    return jsonResponse({ providers: providers.map(serializeProvider) });
   });
 }
 
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
         createdBy: session.userId,
       });
       await auditUserAction(session.userId, "ai.provider.create", { providerId: provider.id }, undefined, session.roles?.includes("admin") ? null : session.currentTeamId);
-      return NextResponse.json(
+      return jsonResponse(
         { provider: serializeProvider(provider) },
         { status: 201 },
       );

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { IncomingMessage } from "node:http";
 
-import { PEER_ADDRESS_HEADER, stampPeerAddress } from "../http/peer-address";
+import { stampPeerAddress } from "../http/peer-address";
+import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 import { getClientIp } from "../rate-limit";
 
 /**

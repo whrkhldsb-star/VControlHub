@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
-const statusIntegration = "src/lib/status/service.integration.test.ts";
+const statusIntegration = "src/lib/public-status/__tests__/platform.integration.test.ts";
 
 export default defineConfig({
   plugins: [react()],
@@ -75,7 +75,6 @@ export default defineConfig({
         "src/lib/i18n/dictionaries/**",
         // Pure re-export barrels (R28 god-file splits) — no executable code.
         "src/lib/storage/service.ts",
-        "src/lib/storage/offsite/service.ts",
         "src/lib/sync/service.ts",
         "src/lib/health/service.ts",
         "src/lib/backup/service.ts",

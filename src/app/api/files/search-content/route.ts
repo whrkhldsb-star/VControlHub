@@ -7,13 +7,14 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Searches file *contents* across LOCAL and SFTP storage nodes.
  * Returns matching files with line snippets.
  */
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { searchFileContents } from "@/lib/files/content-search";
 import { searchFileContentQuerySchema } from "@/lib/files/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
 				session,
 			});
 
-			return NextResponse.json(response);
+			return jsonResponse(response);
 		},
 	);
 }

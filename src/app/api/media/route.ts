@@ -1,7 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -11,8 +10,9 @@ import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { indexMediaSourceFolders, listMediaPage, MEDIA_MAX_PAGE_SIZE, scanMediaFromFileEntries } from "@/lib/media/service";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { admitLegacyMediaScan, enqueueMediaScan, mediaScanStatus } from "@/lib/media/scan-job";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
         const expected = decodeExpectedTeam(scope);
         if (expected === undefined || expected !== (session.currentTeamId ?? null)) throw new ConflictError(t("api.auth.customerContextChanged"));
       }
-      return NextResponse.json({ job: await mediaScanStatus(session, id) }, { headers: { "Cache-Control": "private, no-store" } });
+      return jsonResponse({ job: await mediaScanStatus(session, id) }, { headers: { "Cache-Control": "private, no-store" } });
     });
   }
   return withApiRoute(
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
       );
 
       const filters = { mediaType: type, q, favorite: favorite ? true : undefined, tag, session };
-      return NextResponse.json(await listMediaPage({ ...filters, page, pageSize }));
+      return jsonResponse(await listMediaPage({ ...filters, page, pageSize }));
     },
   );
 }
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       const search = new URL(request.url).searchParams;
       if (search.get("job") === "1") {
         const { nodeId, requestKey } = parseSearchParams(request, z.object({ nodeId: z.string().min(1).max(128).optional(), requestKey: z.uuid().optional() }));
-        return NextResponse.json({ job: await enqueueMediaScan(session, nodeId ?? null, requestKey ?? null) }, { status: 202 });
+        return jsonResponse({ job: await enqueueMediaScan(session, nodeId ?? null, requestKey ?? null) }, { status: 202 });
       }
       const release = await admitLegacyMediaScan();
       // Keep the split-stage and combined synchronous contracts for existing callers.
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
           indexPartial: indexing.partial,
           indexErrors: indexing.errorCount,
         }, undefined, session.currentTeamId);
-        return NextResponse.json({ stage: "index", indexing });
+        return jsonResponse({ stage: "index", indexing });
       }
       let result: Awaited<ReturnType<typeof scanMediaFromFileEntries>>;
       try {
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
           ? { indexedDirectories: result.indexing.directories, indexPartial: result.indexing.partial, indexErrors: result.indexing.errorCount }
           : {}),
       }, undefined, session.currentTeamId);
-      return NextResponse.json(result);
+      return jsonResponse(result);
     },
   );
 }

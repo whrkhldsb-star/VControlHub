@@ -24,6 +24,7 @@ import { countServerDownloadDependencies, reconcileTerminalRelay, sweepTerminalR
 import { lockDownloadPublication } from "../publication-lock";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { downloadHistoryRemovable } from "../transfer-manifest";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("terminal relay receipts", () => {
   const id = "relay-" + randomUUID();
@@ -31,8 +32,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("terminal re
   const metadataGid = "0000000000000002";
   const sha256 = "a".repeat(64);
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires isolated test database");
+    assertDisposableTestDatabase();
     io.directory = await mkdtemp(join(tmpdir(), "receipt-"));
     await mkdir(join(io.directory, id));
     await writeFile(join(io.directory, id, "staged"), "data");

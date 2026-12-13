@@ -18,10 +18,7 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
     getPending2faCookieName: () => "test_pending_2fa",
   };
 });
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: vi.fn(),
-  auditSystemAction: vi.fn(),
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimitAsync: vi.fn(async () => ({ allowed: true, retryAfterMs: 0 })),
   getClientIp: vi.fn(() => "127.0.0.1"),
@@ -124,7 +121,7 @@ describe("POST /api/login", () => {
   describe("account name handling", () => {
     it("answers an over-long name like any wrong login without keeping state for it", async () => {
       const rate = await import("@/lib/rate-limit");
-      const audit = await import("@/lib/audit/service");
+      const audit = await import("@/lib/auth/audit-log");
       for (const length of [41, 300_000]) {
         const response = await POST(makeLoginRequest({ username: "x".repeat(length), password: "secret-pass" }));
         expect(response.status).toBe(303);
@@ -153,7 +150,7 @@ describe("POST /api/login", () => {
 
     it("keys the lockout and the audit row on the trimmed name while authenticating the typed one", async () => {
       const rate = await import("@/lib/rate-limit");
-      const audit = await import("@/lib/audit/service");
+      const audit = await import("@/lib/auth/audit-log");
       authenticateUserMock.mockResolvedValueOnce(null);
       await POST(makeLoginRequest({ username: "  admin ", password: "wrong-pass" }));
       expect(rate.isAccountLockedAsync).toHaveBeenCalledWith("admin", "127.0.0.1");
@@ -163,7 +160,7 @@ describe("POST /api/login", () => {
   });
 
   it("files a platform administrator's sign-in outside any customer's audit log, but a customer account's inside its own", async () => {
-    const audit = await import("@/lib/audit/service");
+    const audit = await import("@/lib/auth/audit-log");
     const preferences = { defaultPage: "/", dashboardWidgets: ["server-status"], notificationsEnabled: true, notificationSound: true, autoRefreshInterval: 30 };
     authenticateUserMock.mockResolvedValueOnce({ id: "u_a", username: "admin", roles: ["admin"], currentTeamId: "team_last_selected", mustChangePassword: false, preferences, twoFactorEnabled: false, hasTwoFactorSecret: false, credentialBinding });
     await POST(makeLoginRequest({ username: "admin", password: "right-pass-1" }));
@@ -183,7 +180,7 @@ describe("POST /api/login", () => {
 
   it("reports the longer of the rejecting login windows in the response and audit", async () => {
     const { checkRateLimitAsync } = await import("@/lib/rate-limit");
-    const { auditSystemAction } = await import("@/lib/audit/service");
+    const { auditSystemAction } = await import("@/lib/auth/audit-log");
     vi.mocked(checkRateLimitAsync).mockResolvedValueOnce({ allowed: false, retryAfterMs: 1_000, remaining: 0 })
       .mockResolvedValueOnce({ allowed: false, retryAfterMs: 8_020, remaining: 0 });
     const res = await POST(makeLoginRequest({ username: "admin", password: "secret" }));

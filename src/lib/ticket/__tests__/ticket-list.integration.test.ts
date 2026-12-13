@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { countTickets, listTickets } from "../service";
 import { getTicketKanban, listTicketsAdvanced } from "../sla";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * 200 recently updated closed tickets and one older open ticket due in half an
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket list
 	const prefix = `tk-${randomUUID().slice(0, 8)}`;
 	const session = { userId: prefix, roles: ["admin" as const], currentTeamId: prefix };
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("Ticket list integration requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "unused" } });
 		const now = Date.now();

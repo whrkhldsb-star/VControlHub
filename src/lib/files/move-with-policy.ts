@@ -1,5 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import type { Locale } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { copyFileEntry } from "./copy-operation";

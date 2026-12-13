@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createServerSchema } from "@/lib/server/schema";
-import { assertRdpHostAllowed } from "@/lib/rdp/protocol";
+import { assertRdpHostAllowed } from "@/lib/server/rdp-profile";
 
 describe("unified server profile validation", () => {
  const windows = { operatingSystem: "WINDOWS", name: "Windows VPS", host: "8.8.8.8", username: "DOMAIN\\Administrator", rdpPassword: "  exact password  " };

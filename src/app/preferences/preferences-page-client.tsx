@@ -9,16 +9,9 @@ import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { preferencesStorageKey } from "@/lib/preferences/cache-scope";
 import { getRefreshIntervalLabel, REFRESH_INTERVAL_OPTIONS } from "@/lib/preferences/refresh-interval";
-import { AUTO_PROBE_INTERVAL_OPTIONS } from "@/lib/preferences/auto-probe";
+import { AUTO_PROBE_INTERVAL_OPTIONS } from "@/lib/settings/preference-intervals";
 import { useI18n } from "@/lib/i18n/use-locale";
-import {
-	DEFAULT_PAGE_OPTIONS,
-	defaultUserPreferences,
-	normalizeUserPreferencesForAllowedDefaultPages,
-	type DashboardWidgetId,
-	type DefaultPageOption,
-	type UserPreferences,
-} from "@/lib/preferences/user-preferences";
+import { DEFAULT_PAGE_OPTIONS, defaultUserPreferences, normalizeUserPreferencesForAllowedDefaultPages, type DashboardWidgetId, type DefaultPageOption, type UserPreferences } from "@/lib/settings/user-preferences";
 import {
 	readUserPreferencesCache,
 	writeUserPreferencesCache,

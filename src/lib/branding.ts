@@ -1,5 +1,4 @@
 import { getAppName, getAppSlug } from "./settings/app-identity";
-export { getAppName, getAppSlug };
 
 const DEFAULT_SITE_NAME = "VPS Unified Control Platform";
 const DEFAULT_PUBLIC_LABEL = "VPS Management & Distributed Cloud Drive";

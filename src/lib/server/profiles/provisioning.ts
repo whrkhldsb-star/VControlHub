@@ -6,7 +6,7 @@ import { buildSshParamsFromServer, createRemoteDirectory } from "@/lib/ssh/clien
 import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { installServerAgent } from "../agent-service";
 import { applyServerDirectGatewayState, applyServerDirectGatewayStateUnderLock } from "../service-direct-gateway";
 import { getErrorMessage, isLocalHostLiteral, sessionForTeamWhere, type ProfileSession } from "../service-internals";

@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { emptyDisclosureDependencies, encodeAssistantDisclosure, type DisclosureDependencies } from "@/lib/ai/hosted-disclosure";
-import { hostedEndpointFingerprint } from "@/lib/ai/hosted-endpoint";
+import { hostedEndpointFingerprint } from "@/lib/command";
 import { executeAutomationProposal, materializeAutomationProposal } from "@/lib/ai/automation-service";
 import { approvalReceiptId } from "@/lib/command/approval-identity";
 import { createCommandRequest } from "@/lib/command/service-requests";
@@ -26,7 +26,7 @@ vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/command/service-execution", () => ({ enqueueApprovedCommandExecution: vi.fn(async () => {}), cancelActiveCommandChild: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), createNotification: vi.fn() }));
 vi.mock("@/lib/command/target-output", () => ({ fetchTargetOutputTails: tails, COMMAND_DETAIL_OUTPUT_TAIL_CHARS: 8_000 }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/job/events", () => ({ recordJobEvent: vi.fn() }));
 vi.mock("@/lib/playbook/service", () => ({ assertPlaybookCommandStepsInScope: vi.fn() }));
 

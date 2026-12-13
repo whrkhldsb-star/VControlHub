@@ -1,12 +1,12 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { createAppSource, deleteAppSource, listAppSources, setAppSourceEnabled, syncAppSources } from "@/lib/quick-service/app-sources";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 /* ── GET /api/app-sources — list sources + remote apps ────────── */
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
         }),
       );
 
-      return NextResponse.json(await listAppSources(includeApps, cursor));
+      return jsonResponse(await listAppSources(includeApps, cursor));
     },
   );
 }
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     async ({ body, session }) => {
       const source = await createAppSource(body);
       await auditUserAction(session.userId, "app-source.create", { sourceId: source.id }, undefined, null);
-      return NextResponse.json({ source }, { status: 201 });
+      return jsonResponse({ source }, { status: 201 });
     },
   );
 }
@@ -90,13 +90,13 @@ export async function PATCH(request: Request) {
       bodySchema: updateSchema,
     },
     async ({ session, body }) => {
-      if (body.action === "sync") return NextResponse.json(await syncAppSources(session.userId, body.sourceId));
+      if (body.action === "sync") return jsonResponse(await syncAppSources(session.userId, body.sourceId));
       await setAppSourceEnabled(body.sourceId, body.enabled);
       await auditUserAction(session.userId, "app-source.toggle", {
         sourceId: body.sourceId,
         enabled: body.enabled,
       }, undefined, null);
-      return NextResponse.json({ ok: true });
+      return jsonResponse({ ok: true });
     },
   );
 }
@@ -127,7 +127,7 @@ export async function DELETE(request: Request) {
       const sourceId = (parsed.id ?? parsed.sourceId)!.trim();
       await deleteAppSource(sourceId);
       await auditUserAction(session.userId, "app-source.delete", { sourceId }, undefined, null);
-      return NextResponse.json({ ok: true });
+      return jsonResponse({ ok: true });
     },
   );
 }

@@ -12,6 +12,7 @@ import { projectPlaybookAuditEntry } from "@/lib/audit/playbook-messages";
 import { deletePlaybook, getPlaybook, getPlaybookRun, listPlaybooks, listRecentPlaybookRunsForPlaybooks, reconcileTerminalPlaybookJobs, updatePlaybook } from "../service";
 import { canReceivePlaybookNotification } from "../notification-recipient";
 import { projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "../legacy-messages";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook customer lifecycle (PostgreSQL)", () => {
   const id = `pbl-${randomUUID()}`;
@@ -24,8 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook cu
   const admin: TeamSession = { userId: id, roles: ["admin"], currentTeamId: null };
   const reader: TeamSession = { userId: id, roles: [], currentTeamId: id, permissions: ["playbook:read"] };
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("requires an isolated loopback test database");
+    assertDisposableTestDatabase();
     await prisma.team.createMany({ data: [id, other].map((key) => ({ id: key, name: key, slug: key })) });
     await prisma.user.create({ data: { id, username: id, passwordHash: "test", status: "ACTIVE", mustChangePassword: false } });
     await prisma.identityTemplate.create({ data: { id, name: id, permissions: ["playbook:run"] } });

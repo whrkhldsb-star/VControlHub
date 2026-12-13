@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { acquireAdvisoryLock, getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createServerProfile, updateServerProfile } from "../service-profiles";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/ssh/client", async original => ({
@@ -31,8 +32,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server prof
   const prefix = "profile-" + randomUUID().slice(0, 8);
   const teams = [prefix + "-a", prefix + "-b"];
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires a local test database");
+    assertDisposableTestDatabase();
     await prisma.team.createMany({ data: teams.map(id => ({ id, name: id, slug: id })) });
   });
   afterAll(async () => {

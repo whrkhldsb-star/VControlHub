@@ -4,6 +4,7 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { agentDispatchDenialText } from "@/lib/ssh/agent-dispatch-denial";
 import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 import { executeCommandWithAgent } from "../agent-dispatch";
@@ -129,7 +130,7 @@ export async function executeTarget(
   );
   const authorization = await authorizeDispatch();
   if (!authorization.ok) {
-    return failTarget(commandRequestId, target, `Command dispatch denied: ${authorization.reason}`, true);
+    return failTarget(commandRequestId, target, agentDispatchDenialText(authorization.reason), true);
   }
 
   // Removing an approver can cascade the approval row. The endpoint receipt still fences dispatch.
@@ -167,7 +168,7 @@ export async function executeTarget(
         };
       });
       if (agentResult && "authzRevoked" in agentResult && agentResult.authzRevoked) {
-        return failTarget(commandRequestId, target, agentResult.stderr || "Command dispatch denied", true);
+        return failTarget(commandRequestId, target, agentResult.stderr, true);
       }
       result = agentResult;
       if (result) await writeExecutionLog({
@@ -234,7 +235,7 @@ export async function executeTarget(
       // Waiting for an unclaimed Agent job can outlive the requester's grant.
       const fallbackAuthorization = await authorizeDispatch();
       if (!fallbackAuthorization.ok) {
-        return failTarget(commandRequestId, target, `Command dispatch denied: ${fallbackAuthorization.reason}`, true);
+        return failTarget(commandRequestId, target, agentDispatchDenialText(fallbackAuthorization.reason), true);
       }
     }
     let sshMarked = false;

@@ -4,14 +4,6 @@ import { isTruthySetting, parseChannelTargets as parseAlertTelegramChatIds } fro
 import { getAllSettings } from "@/lib/settings/service";
 import { sendTelegramMessage, type TelegramDeliveryResult } from "@/lib/settings/telegram-transport";
 
-export { parseAlertTelegramChatIds, sendTelegramMessage, type TelegramDeliveryResult };
-export {
-	__setTelegramFetch,
-	TELEGRAM_BOT_TOKEN_PATTERN,
-	isValidTelegramBotToken,
-	type TelegramFetch,
-} from "@/lib/settings/telegram-transport";
-
 export type TelegramConfig = {
 	enabled: boolean;
 	botToken: string;

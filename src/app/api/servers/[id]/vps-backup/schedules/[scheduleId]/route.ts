@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 /**
  * PATCH  /api/servers/[id]/vps-backup/schedules/[scheduleId] — update schedule
  * DELETE /api/servers/[id]/vps-backup/schedules/[scheduleId] — delete schedule
@@ -8,12 +8,13 @@ import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
 
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { changeServerBackupSchedule, removeServerBackupSchedule } from "@/lib/backup/vps-backup-actions";
 import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export async function PATCH(
 
 			const updated = await changeServerBackupSchedule(serverId, scheduleId, body, session.userId);
 			await auditUserAction(session.userId, "vps-backup.schedule.update", { serverId, scheduleId }, undefined, session.currentTeamId);
-			return Response.json({ schedule: updated });
+			return jsonResponse({ schedule: updated });
 		}),
 	);
 }
@@ -61,7 +62,7 @@ export async function DELETE(
 
 			await removeServerBackupSchedule(serverId, scheduleId);
 			await auditUserAction(session.userId, "vps-backup.schedule.delete", { serverId, scheduleId }, undefined, session.currentTeamId);
-			return Response.json({ success: true });
+			return jsonResponse({ success: true });
 		}),
 	);
 }

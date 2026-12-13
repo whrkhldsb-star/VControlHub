@@ -22,15 +22,8 @@ import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
-import {
-  assertFrozenHostedEndpoints,
-  frozenEndpointFingerprints,
-  HOSTED_ENDPOINT_SELECT,
-  hostedEndpointFingerprint,
-  hostedEndpointMatches,
-  TARGET_ENDPOINTS_PARAM,
-  type HostedEndpointRow,
-} from "./hosted-endpoint";
+import { assertFrozenHostedEndpoints, frozenEndpointFingerprints, TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, hostedEndpointMatches, type HostedEndpointRow } from "@/lib/command";
 import { HostedNonDisclosingError, HostedServerDisclosureError, markNonDisclosingError, type HostedActionSession } from "./hosted-helpers";
 
 const automationProposalSchema = z.object({

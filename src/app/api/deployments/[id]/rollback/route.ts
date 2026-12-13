@@ -1,14 +1,14 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { createDeploymentRollbackRun } from "@/lib/deployment/service";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiCatch } from "@/lib/http/api-error";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
               ...(rollback.snapshot ? { snapshot: { ...rollback.snapshot, deployCommand: "", rollbackCommand: null, variables: {} } } : {}),
             }
           : rollback;
-        return NextResponse.json({ rollback: projected }, { status: 201 });
+        return jsonResponse({ rollback: projected }, { status: 201 });
       } catch (error) {
         return apiCatch(error);
       }

@@ -45,7 +45,7 @@ function setup() {
 const approval = { toolCallId: "tc-1", actionId: "act-1", actionName: "Execute command", actionType: "execute_command", riskLevel: "critical", params: { command: "rm -rf /tmp/x" } };
 const patchBody = () => api.patch.mock.calls.find(([url]) => String(url).startsWith("/api/ai/hosted-actions/"))![1];
 
-describe("useAiChatStream (R19)", () => {
+describe("useAiChatStream cards, timeline and continuation", () => {
 	beforeEach(() => {
 		apiRequest.mockReset();
 		api.patch.mockReset();

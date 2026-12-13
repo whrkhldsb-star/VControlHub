@@ -42,7 +42,6 @@ vi.mock("@/lib/quick-service/service", () => ({
   updateService: mocks.updateService,
 }));
 vi.mock("@/lib/quick-service/docker-cli", () => ({
-  HUB_HOST_INSTANCE_KEY: "hub-host",
   getDockerEnvironmentStatusFor: vi.fn(async () => ({ available: true, running: true, version: "Docker", message: null, installHint: null, scope: "hub-host" })),
   getDockerEnvironmentStatus: mocks.getDockerEnvironmentStatus,
   isRemotePortAvailable: mocks.isRemotePortAvailable,

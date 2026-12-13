@@ -8,7 +8,7 @@ import { createAgentFileClient } from "./agent-file-client";
 import { deleteBackingObject, isMissingBackingObjectError, resolveManagedLocalEntryPath, statBackingObject, type StorageNodeWithCredentials } from "./fs-backend";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { indexedAncestors, normalizeIndexedPath } from "./archive-access";
+import { indexedAncestors, normalizeIndexedPath } from "./indexed-path";
 import { isUnboundTombstone } from "./sync-reconcile";
 import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "./path-utils";
 import { STORAGE_SSH_SERVER_SELECT } from "./ssh-credentials";

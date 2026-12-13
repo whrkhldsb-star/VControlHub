@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 /**
@@ -24,7 +24,7 @@ import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
 import { backupRecordDto } from "./record-dto";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -137,8 +137,8 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
 
   let alertRecipient: string | null = null;
   try {
-    const { loadOffsiteConfig, validateOffsiteConfigForUse } =
-      await import("@/lib/storage/offsite/schema");
+    const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] =
+      await Promise.all([import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema")]);
     const offsiteConfig = await loadOffsiteConfig();
     alertRecipient = offsiteConfig.failureAlertRecipient;
     if (!offsiteConfig.enabled) {
@@ -758,7 +758,7 @@ async function removeVpsBackupArtifacts(recordId: string) {
   if (!claimed.count) throw new ConflictError(t("vpsBackupApi.errorDeleteRunningRecord"));
 
   if (record.offsiteKey) {
-    const { loadOffsiteConfig, validateOffsiteConfigForUse } = await import("@/lib/storage/offsite/schema");
+    const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] = await Promise.all([import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema")]);
     const config = await loadOffsiteConfig();
     if (!config.enabled || validateOffsiteConfigForUse(config).length || record.offsiteDestination !== offsiteDestination(config)) {
       throw new ConflictError(t("vpsBackupApi.errorOffsiteDestination"));

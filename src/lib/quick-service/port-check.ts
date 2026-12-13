@@ -4,7 +4,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { getRemoteUsedPorts, isRemotePortAvailable } from "./docker-cli";
 import { persistedPortOwners } from "./port-inventory";
 import { allocatePort, checkPort, getUsedPorts, releasePortReservation } from "./service";
-import { HUB_HOST_INSTANCE_KEY, type quickServiceRemoteTarget } from "./target-identity";
+import { type quickServiceRemoteTarget } from "./target-identity";
+import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 
 type PortQuery = {
 	action: "check" | "allocate" | "used-ports";

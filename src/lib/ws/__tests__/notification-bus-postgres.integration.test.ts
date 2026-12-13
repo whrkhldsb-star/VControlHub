@@ -7,7 +7,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
  * worker's in-process delivery had no sockets and the notice never arrived
  * until a page reload.
  */
-import { getNotificationBus, resetNotificationBusForTests } from "../notification-bus";
+import { getNotificationBus, resetNotificationBusForTests } from "@/lib/notification/bus";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || Boolean(process.env.REDIS_URL))("notification bus over PostgreSQL LISTEN/NOTIFY", () => {
 	afterAll(async () => {
@@ -18,10 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || Boolean(pr
 	});
 
 	it("delivers a notice published by another process", async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		const bus = getNotificationBus();
 		expect(bus.mode).toBe("postgres");
 		const delivered: Array<{ userId: string; message: unknown }> = [];

@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval } from "@/lib/command/approval-policy";

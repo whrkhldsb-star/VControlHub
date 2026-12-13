@@ -9,6 +9,7 @@ import * as adapters from "../cloud-billing/adapters";
 import { syncCloudBillingAccount, updateCloudBillingAccount } from "../cloud-billing/service";
 import { createCostEntry, deleteCostEntry, listCostEntryPage, listRecentSnapshots, transferMonthlyCost, updateCostEntry } from "../service-entries";
 import { upsertDailySnapshot } from "../service-snapshots";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const afterBudgetRead = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/db", async load => {
@@ -34,10 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		} });
 	}
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
 	});
 	afterAll(async () => {

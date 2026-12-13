@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const state = vi.hoisted(() => ({ userId: "", tries: 0 }));
 vi.mock("@/lib/db", async original => {
@@ -14,14 +15,13 @@ vi.mock("@/lib/db", async original => {
 });
 vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (request: Request, _options: unknown, handler: (ctx: unknown) => unknown) =>
   handler({ body: await request.json(), session: { userId: state.userId, currentTeamId: state.userId, roles: ["admin"] } }) }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: async () => ({ ok: true }) }));
 vi.mock("@/lib/downloads/source-url", () => ({ assertDownloadSourceUrlSafe: async () => ({ ok: true }) }));
 vi.mock("@/lib/i18n/translations", () => ({ t: (key: string) => key, getServerLocale: async () => "en" }));
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("commits each batch item and its job together when a later enqueue fails", async () => {
-  const db = new URL(process.env.DATABASE_URL!);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("isolated database required");
+  assertDisposableTestDatabase();
   // The fault-injecting $extends mock initializes Prisma as soon as the module is imported.
   const { prisma } = await import("@/lib/db");
   const { POST } = await import("../route-post");

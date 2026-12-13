@@ -7,16 +7,16 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *
  * 权限: backup:read (GET), backup:create (POST, 与 retention / create 一致)
  */
-import { NextResponse } from "next/server";
 
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { loadOffsiteConfig, saveOffsiteConfig } from "@/lib/storage/offsite/service";
+import { loadOffsiteConfig, saveOffsiteConfig } from "@/lib/settings/offsite";
 import { publicOffsiteEndpoint } from "@/lib/settings/bindings";
 import { MASKED_VALUE } from "@/lib/settings/schema";
 import { offsiteConfigUpdateApiSchema } from "@/lib/storage/offsite/schema";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 	return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
 		assertPlatformAdmin(session);
 		const config = await loadOffsiteConfig();
-		return NextResponse.json({ config: maskConfig(config) });
+		return jsonResponse({ config: maskConfig(config) });
 	});
 }
 
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
 				hasAccessKeyId: Boolean(next.accessKeyId),
 				hasSecretAccessKey: Boolean(next.secretAccessKey),
 			}, undefined, null);
-			return NextResponse.json({ config: maskConfig(next) });
+			return jsonResponse({ config: maskConfig(next) });
 		},
 	);
 }

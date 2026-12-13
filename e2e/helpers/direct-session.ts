@@ -4,7 +4,7 @@ import type { BrowserContext } from "@playwright/test";
 import bcrypt from "bcrypt";
 import { Client } from "pg";
 import type { RoleKey } from "../../src/lib/auth/rbac";
-import { getAppSlug } from "../../src/lib/branding";
+import { getAppSlug } from "@/lib/settings/app-identity";
 
 function loadOptionalEnvLocal() {
 	// CI injects DATABASE_URL / AUTH_* via the workflow; local runs use .env.local.

@@ -6,16 +6,19 @@ import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { beginUploadFinalization, recoverInterruptedFinalizations, type FinalizationLease } from "../finalization-lease";
-import { appendMediaUploadChunk, cleanupMediaUploadTempDir, completeMediaUploadSession, initMediaUploadSession, readSessionTempDir } from "../service";
+import { recoverInterruptedFinalizations } from "../finalization-lease";
+import { beginUploadFinalization, type FinalizationLease } from "@/lib/storage/upload-lease";
+import { appendMediaUploadChunk, readSessionTempDir } from "../service";
+import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
+import { completeMediaUploadSession, initMediaUploadSession } from "@/lib/storage/upload-session";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("upload recovery fencing with PostgreSQL", () => {
   const userId = `upload-lease-${randomUUID()}`;
   const ids: string[] = [];
   const leases: FinalizationLease[] = [];
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|audit|_ci/.test(url.pathname)) throw new Error("Isolated test database required");
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "not-a-login-hash" } });
   });
   afterEach(async () => {

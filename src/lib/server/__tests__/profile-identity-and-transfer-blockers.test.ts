@@ -52,7 +52,7 @@ vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: mocks.requirePermission, sessionHasPermission: () => true }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
 vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
 vi.mock("@/lib/http/api-client", async (original) => ({
   ...(await original<typeof import("@/lib/http/api-client")>()),
@@ -89,10 +89,7 @@ vi.mock("@/lib/notification/email", async (original) => ({
   ...(await original<typeof import("@/lib/notification/email")>()),
   sendEmail: mocks.sendEmail,
 }));
-vi.mock("@/lib/notification/telegram", async (original) => ({
-  ...(await original<typeof import("@/lib/notification/telegram")>()),
-  sendTelegramMessage: mocks.sendTelegram,
-}));
+vi.mock("@/lib/settings/telegram-transport", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/settings/telegram-transport")>(), sendTelegramMessage: mocks.sendTelegram }));
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { ConflictError } from "@/lib/errors";

@@ -12,7 +12,8 @@ import type { CommandSessionScope } from "./request-submission";
 import { mapCommandRequest } from "./request-view";
 import { maySelfReviewCommands } from "./review-scope";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "./visibility";
+import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "./visibility";
+import { resolveCommandBodyOwners } from "@/lib/audit/command-title";
 
 export { listRequestsRequiringIndividualReview, reviewCommandRequest } from "./request-approval";
 export { cancelCommandRequest } from "./request-cancellation";

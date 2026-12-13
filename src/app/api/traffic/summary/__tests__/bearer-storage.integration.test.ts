@@ -6,6 +6,7 @@ import { createApiToken } from "@/lib/api-token/service";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { GET } from "../route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/monitoring/local-network", () => ({ readLocalNetworkDeviceStats: async () => [] }));
 
@@ -13,8 +14,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("traffic sum
   const id = "traffic-bearer-" + randomUUID();
   const where = { id };
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("requires an isolated loopback test database");
+    assertDisposableTestDatabase();
     await prisma.$transaction(async (tx) => {
       await tx.team.create({ data: { id, name: id, slug: id } });
       await tx.identityTemplate.create({ data: { id, name: id, permissions: ["api-token:manage", "server:read", "storage:read"] } });

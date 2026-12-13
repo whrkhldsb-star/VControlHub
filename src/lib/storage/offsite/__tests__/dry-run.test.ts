@@ -15,13 +15,10 @@ const { mocks } = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock("../schema", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../schema")>();
-	return {
-		...actual,
-		loadOffsiteConfig: mocks.loadOffsiteConfig,
-	};
-});
+vi.mock("@/lib/settings/offsite", async (importOriginal) => ({
+	...await importOriginal<typeof import("@/lib/settings/offsite")>(),
+	loadOffsiteConfig: mocks.loadOffsiteConfig,
+}));
 vi.mock("@/lib/security/pinned-fetch", () => ({
 	fetchWithPinnedDns: (url: string, init: RequestInit) => globalThis.fetch(url, init),
 }));

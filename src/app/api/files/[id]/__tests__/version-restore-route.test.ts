@@ -21,7 +21,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({ restoreFileVersion: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/storage/file-versions", () => ({ restoreFileVersion: mocks.restoreFileVersion }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../versions/[versionId]/restore/route");
 const params = Promise.resolve({ id: "file_1", versionId: "v_3" });

@@ -6,8 +6,7 @@ import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, r
 import { prisma } from "@/lib/db";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { readableDownloadTargets } from "./download-summary";
-import { canViewerReadCommandBody, isCommandDerivedTitle } from "@/lib/audit/command-title";
-import { resolveCommandBodyOwners } from "@/lib/command/visibility";
+import { canViewerReadCommandBody, isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { inferCommandOrigin } from "@/lib/command/approval-policy";

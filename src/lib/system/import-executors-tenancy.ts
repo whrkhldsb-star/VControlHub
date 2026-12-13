@@ -8,7 +8,7 @@
 import { BUILTIN_IDENTITY_TEMPLATES, normalizeIdentityPermissions } from "@/lib/auth/identity-templates";
 import { ValidationError } from "@/lib/errors";
 import { t as translate } from "@/lib/i18n/service-translations";
-import { applyCustomerMembership } from "@/lib/team/service";
+import { applyCustomerMembership } from "@/lib/user";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
 import { byId, loadGrantUserScopes, loadImportReferences } from "./import-reference-scope";
 import { loadServerGrants, planServerGrantImport } from "./import-resource-grants";

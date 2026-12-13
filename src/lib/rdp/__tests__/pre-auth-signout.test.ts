@@ -22,7 +22,7 @@ vi.mock("@/lib/auth/session", () => ({
   sessionTokenExpiresAt: (token: string) => (token.startsWith("forged") ? null : Date.now() + 3_600_000),
 }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => true }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: async () => undefined }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: async () => undefined }));
 vi.mock("@/lib/crypto/service", () => ({ decrypt: () => "isolated-password" }));
 vi.mock("@/lib/rdp/certificate", () => ({ rdpCertificateOptions: () => ({}) }));
 vi.mock("@/lib/rdp/tickets", () => ({

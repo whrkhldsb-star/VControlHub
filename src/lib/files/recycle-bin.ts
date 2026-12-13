@@ -6,8 +6,6 @@ import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth
 import { prisma } from "@/lib/db";
 import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, type ReadableStorageScope } from "@/lib/storage/readable-scope";
 
-export { outsideDeleteBatchWhere } from "@/lib/storage/path-filter";
-
 const optionalNodeId = z.preprocess(
   (value) => (Array.isArray(value) ? value[0] : value),
   z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional().catch(undefined),

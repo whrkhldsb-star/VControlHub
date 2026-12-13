@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ServerFileProxy } from "@prisma/client";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { AppError, NotFoundError } from "@/lib/errors";
@@ -10,7 +10,7 @@ import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh
 import { decryptServerPassword, decryptStoredSshKey, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { buildFileProxyScript, fileProxyProcessCommand, startFileProxyCommand, sanitizeFileProxyOrigin } from "./file-proxy-script";
-import { withServerLifecycleLock } from "./lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { isServerStorageEndpoint } from "./storage-endpoint";
 
 const FILE_PROXY_TTL_MS = 2 * 60 * 60 * 1000;

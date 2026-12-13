@@ -17,7 +17,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionPayload } from "@/lib/auth/session";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { isGlobalTeamManager, lockLiveCustomer } from "@/lib/auth/team-scope";
-import { auditUserAction, writeAuditLog } from "@/lib/audit/service";
+import { auditUserAction, writeAuditLog } from "@/lib/auth/audit-log";
 import { t } from "@/lib/i18n/service-translations";
 import { tenantStorageBasePath } from "@/lib/storage/path-utils";
 import {
@@ -29,10 +29,6 @@ import {
 } from "@/lib/user";
 
 import type { CreateTeamInput, UpdateTeamInput } from "./schema";
-
-export { lockLiveCustomer } from "@/lib/auth/team-scope";
-export { applyCustomerMembership, resolveCustomerMembershipTarget };
-export { listLiveCustomerOptions } from "@/lib/user";
 
 async function findLiveCustomer(teamId: string, db: Prisma.TransactionClient = prisma) {
   const team = await db.team.findUnique({ where: { id: teamId }, select: { id: true, slug: true, name: true, deletedAt: true } });

@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-import { getAppSlug } from "@/lib/branding";
+import { getAppSlug } from "@/lib/settings/app-identity";
 import { getSessionSigningSecret } from "@/lib/auth/session";
 
 /**

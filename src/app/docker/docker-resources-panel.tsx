@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
-import { isAbortError } from "@/lib/errors/adapters";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ActionButton } from "@/components/action-button";
@@ -49,13 +49,10 @@ export function DockerResourcesPanel(props: HostProps) {
 
 function HostResources({ serverId, serverLabel }: HostProps) {
   const { t } = useI18n();
-  const [networks, setNetworks] = useState<DockerNetwork[]>([]);
-  const [volumes, setVolumes] = useState<DockerVolume[]>([]);
   const [activeType, setActiveType] = useState<ResourceType>("networks");
   const [name, setName] = useState("");
   const [driver, setDriver] = useState("");
   const defaultDriver = activeType === "networks" ? "bridge" : "local";
-  const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<DetailState>(null);
@@ -63,8 +60,6 @@ function HostResources({ serverId, serverLabel }: HostProps) {
   /** Shown in the confirmation dialog: the card's own notice is behind it. */
   const [deleteError, setDeleteError] = useState("");
 
-  const fetchGenRef = useRef(0);
-  const fetchAbortRef = useRef<AbortController | null>(null);
   const currentServerIdRef = useRef<string | null | undefined>(serverId);
   useEffect(() => {
     currentServerIdRef.current = serverId;
@@ -79,55 +74,34 @@ function HostResources({ serverId, serverLabel }: HostProps) {
       ),
     [t],
   );
-  const fetchResources = useCallback(async () => {
-    fetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    fetchAbortRef.current = controller;
-    const gen = ++fetchGenRef.current;
-    const serverAtFetch = serverId;
-    setLoading(true);
-    setError("");
-    try {
-      const [networkData, volumeData] = await Promise.all([
-        api.get<ResourceResponse<DockerNetwork[]>>(
-          `/api/docker/resources?type=networks${serverAtFetch ? `&serverId=${serverAtFetch}` : ""}`,
-          { signal: controller.signal },
-        ),
-        api.get<ResourceResponse<{ Volumes?: DockerVolume[] } | DockerVolume[]>>(
-          `/api/docker/resources?type=volumes${serverAtFetch ? `&serverId=${serverAtFetch}` : ""}`,
-          { signal: controller.signal },
-        ),
-      ]);
-      if (gen !== fetchGenRef.current) return;
-      if (networkData.error) throw new Error(networkData.error);
-      if (volumeData.error) throw new Error(volumeData.error);
-      setNetworks(Array.isArray(networkData.data) ? networkData.data : []);
-      const volumePayload = volumeData.data;
-      setVolumes(
-        Array.isArray(volumePayload)
-          ? volumePayload
-          : (volumePayload?.Volumes ?? []),
-      );
-    } catch (err) {
-      if (gen !== fetchGenRef.current) return;
-      if (isAbortError(err)) return;
-      setError(
-        getErrorMessage(err, t("dockerResources.error.load")),
-      );
-    } finally {
-      if (gen === fetchGenRef.current) setLoading(false);
-    }
-  }, [t, serverId]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void fetchResources();
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      fetchGenRef.current += 1;
-      fetchAbortRef.current?.abort();
+  const loadResources = useCallback(async (signal: AbortSignal) => {
+    const scope = serverId ? `&serverId=${serverId}` : "";
+    const [networkData, volumeData] = await Promise.all([
+      api.get<ResourceResponse<DockerNetwork[]>>(`/api/docker/resources?type=networks${scope}`, { signal }),
+      api.get<ResourceResponse<{ Volumes?: DockerVolume[] } | DockerVolume[]>>(`/api/docker/resources?type=volumes${scope}`, { signal }),
+    ]);
+    if (networkData.error) throw new Error(networkData.error);
+    if (volumeData.error) throw new Error(volumeData.error);
+    const volumePayload = volumeData.data;
+    return {
+      networks: Array.isArray(networkData.data) ? networkData.data : [],
+      volumes: Array.isArray(volumePayload) ? volumePayload : (volumePayload?.Volumes ?? []),
     };
-  }, [fetchResources]);
+  }, [serverId]);
+  const { data: resources, error: resourceError, loading: firstLoad, refreshing, refresh: reloadResources } = useResourcePolling({
+    fetcher: loadResources,
+    intervalSeconds: 0,
+    getErrorMessage: (err) => getErrorMessage(err, t("dockerResources.error.load")),
+  });
+  const networks = resources?.networks ?? [];
+  const volumes = resources?.volumes ?? [];
+  const loading = firstLoad || refreshing;
+  // A new read starts clean: the reason a previous action failed is no longer the state shown.
+  const fetchResources = useCallback(() => {
+    setError("");
+    return reloadResources();
+  }, [reloadResources]);
+  const loadError = resourceError ?? "";
   async function createResource() {
     const cleanName = name.trim();
     if (!cleanName) return;
@@ -297,13 +271,13 @@ function HostResources({ serverId, serverLabel }: HostProps) {
         </ActionButton>
       }
     >
-      {error ? (
+      {error || loadError ? (
         <Notice
           tone="danger"
           className="mb-4"
           action={{ label: t("dockerResources.refresh"), onClick: () => void fetchResources(), disabled: loading }}
         >
-          {error}
+          {error || loadError}
         </Notice>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">

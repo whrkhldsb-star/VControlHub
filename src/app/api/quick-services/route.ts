@@ -3,8 +3,8 @@ import { ReviewChangedError } from "@/lib/quick-service/template-revision";
 import { getQuickServiceCatalog, getQuickServiceInstallTargets } from "@/lib/quick-service/catalog-service";
 import { queueQuickServiceInstall, resolveInstallTemplate } from "@/lib/quick-service/install-request";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const installSchema = z.object({
 	slug: z.string().min(1),
@@ -45,10 +45,10 @@ export async function GET(request: Request) {
 				// A customer operator arrives here on the page's first load, before
 				// any node is picked. Hand back only the nodes they may install on so
 				// the page can move to one of them; nothing about the hub host leaves.
-				return NextResponse.json(await getQuickServiceInstallTargets(session));
+				return jsonResponse(await getQuickServiceInstallTargets(session));
 			}
 		}
-		return NextResponse.json(await getQuickServiceCatalog(session, remote));
+		return jsonResponse(await getQuickServiceCatalog(session, remote));
 	});
 }
 
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
 		bodySchema: installSchema,
 		onError(error: unknown) {
 			if (error instanceof ReviewChangedError) {
-				return NextResponse.json({ error: error.message, reviewChanged: true }, { status: 409 });
+				return jsonResponse({ error: error.message, reviewChanged: true }, { status: 409 });
 			}
 			const message = getErrorMessage(error, "installedFailed");
 			const isPortError =
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
 				(message.includes("port") && message.includes("in use"));
 			const status =
 				error instanceof AppError ? error.status : isPortError ? 409 : 500;
-			return NextResponse.json(
+			return jsonResponse(
 				{ error: message, portConflict: isPortError },
 				{ status },
 			);
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
 			if (!serverId) {
 				const check = await checkPort(customPort);
 				if (!check.available) {
-					return NextResponse.json(
+					return jsonResponse(
 						{ error: apiCopy("apiCopy.port.is.already.in.use.please.change.port.and.retry.07290591", { v0: String(customPort), v1: String(check.usedBy) }), portConflict: true, usedBy: check.usedBy },
 						{ status: 409 },
 					);
@@ -113,6 +113,6 @@ export async function POST(request: Request) {
 		const result = await queueQuickServiceInstall({
 			userId: session.userId, template, customPort, revision: body.revision, remote,
 		});
-		return NextResponse.json(result, { status: 202 });
+		return jsonResponse(result, { status: 202 });
 	});
 }

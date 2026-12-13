@@ -51,12 +51,8 @@ vi.mock("@/lib/db", () => ({
   prisma: mocks.prisma,
   isUniqueViolation: () => false,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction,
-}));
-vi.mock("@/lib/ws/operation-task-events", () => ({
-  publishOperationTasksUpdated: mocks.publishOperationTasksUpdated,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: mocks.publishOperationTasksUpdated }));
 vi.mock("@/lib/notification/service", () => ({
   notifyCommandPending: vi.fn().mockResolvedValue(undefined),
   notifyCommandResult: mocks.notifyCommandResult,

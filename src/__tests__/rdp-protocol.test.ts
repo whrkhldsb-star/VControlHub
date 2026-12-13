@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GuacParser, instruction, validateClientInstruction, rdpProfileSchema, assertPublicRdpHost } from "@/lib/rdp/protocol";
+import { GuacParser, instruction, validateClientInstruction } from "@/lib/rdp/protocol";
+import { rdpProfileSchema, assertPublicRdpHost } from "@/lib/server/rdp-profile";
 
 describe("RDP protocol security", () => {
  it("frames fragmented unicode instructions", () => {

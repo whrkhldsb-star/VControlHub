@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isServerStorageEndpoint } from "./storage-endpoint";
-import { withServerLifecycleLock } from "./agent-service";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";

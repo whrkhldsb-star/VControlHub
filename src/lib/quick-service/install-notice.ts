@@ -124,8 +124,6 @@ function secretLabelFromEnvKey(key: string) {
 	return key;
 }
 
-export { isSecretEnvKey };
-
 function collectStaticEnvCredentials(envJson: Record<string, string>, alreadyReportedKeys: Set<string>) {
 	const credentials: QuickServiceCredential[] = [];
 	for (const [key, value] of Object.entries(envJson)) {

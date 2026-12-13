@@ -6,7 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 import { WebSocketServer, WebSocket } from "ws";
 import { getSessionCookieName, sessionTokenExpiresAt, verifySessionToken } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { decrypt } from "@/lib/crypto/service";
 import { checkGuacd, consumeRdpTicket, getRdpServer, guacdPort, rdpEndpointHash, rdpOriginAllowed } from "./tickets";
 import { GuacParser, instruction, rdpAddressLiteral, validateClientInstruction } from "./protocol";

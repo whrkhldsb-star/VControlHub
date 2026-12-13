@@ -25,12 +25,11 @@ vi.mock("@/lib/auth/session", async original => ({
 	assertSessionStillLive: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock, isUniqueViolation: (e: unknown) => (e as { code?: string })?.code === "P2002" }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: auditUserActionMock, writeAuditLog }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock, writeAuditLog }));
 
 const {
 	createTeam,
 	deleteTeam,
-	listLiveCustomerOptions,
 	listTeamsForSession,
 	removeTeamMember,
 	restoreTeam,
@@ -39,6 +38,7 @@ const {
 	updateTeam,
 	updateTeamMemberTemplate,
 } = await import("../service");
+const { listLiveCustomerOptions } = await import("@/lib/user");
 
 const admin: SessionPayload = { userId: "u_admin", username: "admin", roles: ["admin"], mustChangePassword: false, currentTeamId: null };
 const customerAccount: SessionPayload = { userId: "u_c", username: "carol", roles: [], permissions: ["team:read"], mustChangePassword: false, currentTeamId: "team_a" };

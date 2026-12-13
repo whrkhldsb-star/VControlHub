@@ -8,13 +8,13 @@ import { prisma } from "@/lib/db";
 import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { runVpsBackupJobWorkerOnce } from "../vps-backup-job-worker";
 import { dispatchDueVpsBackupSchedules } from "../vps-backup-schedule-service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
 // Other files dispatch every due VPS backup schedule too: not while this one parks theirs.
 oneFileAtATime("vps-backup-schedules");
 const id=`audit-r2-backup-${randomUUID()}`;
 beforeAll(async()=>{
- const db=new URL(process.env.DATABASE_URL!);
- if(!["localhost","127.0.0.1","[::1]"].includes(db.hostname)||!/audit|test|_ci/.test(db.pathname))throw new Error("dedicated audit DB only");
+ assertDisposableTestDatabase();
  await prisma.team.create({data:{id,name:id,slug:id}});
  await prisma.user.create({data:{id,username:id,passwordHash:"not-a-login",status:"DISABLED",mustChangePassword:false}});
  await prisma.identityTemplate.create({data:{id,name:id,permissions:["server:write"]}});

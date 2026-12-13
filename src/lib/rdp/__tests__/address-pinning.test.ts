@@ -22,7 +22,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async (
 vi.mock("node:net", async (original) => ({ ...(await original<typeof import("node:net")>()), createConnection: () => mocks.tunnel() }));
 vi.mock("@/lib/auth/session", () => ({ getSessionCookieName: () => "session", verifySessionToken: mocks.verify, sessionTokenExpiresAt: () => Date.now() + 3_600_000 }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => true }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 vi.mock("@/lib/crypto/service", () => ({ decrypt: () => "isolated-password" }));
 vi.mock("@/lib/rdp/certificate", () => ({ rdpCertificateOptions: () => ({ "ignore-cert": "true" }) }));
 vi.mock("@/lib/rdp/tickets", () => ({

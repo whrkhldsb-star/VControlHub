@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { GET } from "@/app/api/search/route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const auth = vi.hoisted(() => ({ session: vi.fn() }));
 vi.mock("@/lib/auth/api-session", () => ({ requireApiSession: auth.session, isSessionPayload: () => true }));
@@ -12,8 +13,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("installed s
   const teamId = "search-" + randomUUID();
   const earlier = teamId + "-first", later = teamId + "-last";
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/test|audit|_ci/.test(db.pathname)) throw new Error("requires a local test database");
+    assertDisposableTestDatabase();
     auth.session.mockResolvedValue({ userId: teamId, roles: ["operator"], permissions: ["docker:manage"], currentTeamId: teamId });
     await prisma.team.create({ data: { id: teamId, name: teamId, slug: teamId } });
     await prisma.server.createMany({ data: [earlier, later].map(id => ({ id, teamId, name: id, host: id + ".test", username: "ops" })) });

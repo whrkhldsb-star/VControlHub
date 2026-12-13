@@ -6,17 +6,17 @@ import { prisma } from "@/lib/db";
 const auth = vi.hoisted(() => ({ require: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: auth.require }));
 vi.mock("@/lib/image/service", () => ({ deleteImageVariants: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
 import { deleteImageVariants } from "@/lib/image/service";
 import { POST } from "../route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("all-customer batch deletion", () => {
   const id = "batch-image-" + randomUUID();
   const teams = [id + "-active", id + "-archived"];
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires a loopback test database");
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.team.createMany({ data: teams.map((team, i) => ({ id: team, name: team, slug: team, deletedAt: i ? new Date() : null })) });
     await prisma.imageUpload.createMany({ data: teams.map(team => ({ id: team, filename: "test.png", storageKey: team + ".png", mimeType: "image/png", sizeBytes: 1, userId: id, teamId: team })) });

@@ -367,8 +367,8 @@ model Server {
   targetSyncs                  SyncJob[]              @relation("TargetSyncs")
   publicUrl                    String? // 目标服务器公网访问地址（直连模式）
   fileProxyPort                Int                    @default(0) // 文件代理端口（0=未启用）
-  osDialect                    String? // TR-041: JSON 序列化的 OsDialect（包管理器/服务管理器/路径等）
-  osInfo                       String? // TR-041: /etc/os-release 原始摘要（distro name + version）
+  osDialect                    String? // JSON 序列化的 OsDialect（包管理器/服务管理器/路径等）
+  osInfo                       String? // /etc/os-release 原始摘要（distro name + version）
   hostKeySha256                String? // SHA256 SSH host key fingerprint used for strict host verification
   /// How a sync job's source logs in to this server when it is the target: "credential" (this server's own
   /// key or password is copied to the source for the run), "one-time-key" (a key made for the run, limited to
@@ -381,18 +381,18 @@ model Server {
   directGatewayDesiredProtocol DirectGatewayProtocol  @default(HTTP)
   directGatewayDesiredDomain   String?
   directGatewayKeyVersion      Int                    @default(1) // 1 = shared hub secret (older installs), 2 = key derived for this server
-  costAutoSync                 Boolean                @default(false) // TR-031: 是否自动同步 VPS 月费到成本条目
-  costMonthlyAmount            Decimal?               @db.Decimal(12, 2) // TR-031: VPS 月费
-  costCurrency                 String                 @default("CNY") // TR-031: VPS 月费币种
-  costProvider                 String? // TR-031: 账单提供方（为空时使用节点名称）
-  costLastSyncedAt             DateTime? // TR-031: 最近一次自动同步时间
+  costAutoSync                 Boolean                @default(false) // 是否自动同步 VPS 月费到成本条目
+  costMonthlyAmount            Decimal?               @db.Decimal(12, 2) // VPS 月费
+  costCurrency                 String                 @default("CNY") // VPS 月费币种
+  costProvider                 String? // 账单提供方（为空时使用节点名称）
+  costLastSyncedAt             DateTime? // 最近一次自动同步时间
   /// When the VPS rental ends (renewal or expiry date); null when unknown or not rented.
   expiresAt                    DateTime?
   /// Monthly traffic allowance in bytes; null when unlimited or unknown.
   trafficQuotaBytes            BigInt?
   /// Which direction counts against the allowance: sum, max, out (upload) or in (download).
   trafficQuotaMode             String                 @default("sum")
-  teamId                       String? // TR-030: 多租户资源隔离
+  teamId                       String? // 多租户资源隔离
   team                         Team?                  @relation("TeamServers", fields: [teamId], references: [id], onDelete: SetNull)
   hostedActions                AiHostedAction[]
   fileProxies                  ServerFileProxy[]
@@ -403,6 +403,8 @@ model Server {
   userAccess                   UserServerAccess[]
   agentFileShares              AgentFileShare[]
   agentJobs                    ServerAgentJob[]
+  agentInstallSlots            AgentInstallSlot[]
+  agentFileWriteFences         AgentFileWriteFence[]
   targetedJobs                 Job[]
   publicStatusNode             PublicStatusNode?
   metricLatest                 ServerMetricLatest?
@@ -489,6 +491,40 @@ model AgentFileCall {
   @@map("agent_file_calls")
 }
 
+/// A pending Agent control credential. Staging a new candidate supersedes every older one, so a host has at most
+/// one: `purpose` names the installer ("linux", "unified" or "windows") and `payload` holds its signed proof.
+model AgentInstallSlot {
+  id        String   @id @default(cuid())
+  serverId  String
+  purpose   String
+  payload   Json
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, purpose])
+  @@index([expiresAt])
+  @@map("agent_install_slots")
+}
+
+/// A file write a file Agent claimed and has not confirmed. Call rows are unlogged and cascade away with their share,
+/// so the fence is kept here until a final receipt arrives or an administrator confirms the old Agent stopped. The
+/// share id has no foreign key: a fence outlives the share it was claimed through.
+model AgentFileWriteFence {
+  id        String   @id @default(cuid())
+  serverId  String
+  shareId   String?
+  callId    String
+  tokenHash String
+  createdAt DateTime @default(now())
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, callId])
+  @@index([serverId, shareId])
+  @@map("agent_file_write_fences")
+}
+
 model ServerAgentJob {
   id              String               @id @default(cuid())
   serverId        String
@@ -545,7 +581,7 @@ model CommandRequest {
   deploymentRollbackRuns DeploymentRollbackRun[]
   scheduledTaskRuns      ScheduledTaskRun[]
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamCommandRequests", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
@@ -649,7 +685,7 @@ model StorageNode {
   mediaUploadSessions        MediaUploadSession[]
   fileVersions               FileVersion[]
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamStorageNodes", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([teamId])
@@ -770,7 +806,7 @@ model AuditLog {
   createdAt DateTime      @default(now())
   actor     User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamAuditLogs", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
@@ -870,7 +906,7 @@ model Job {
   downloadTask DownloadTask?
   backupRecord BackupRecord?
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamJobs", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([status, availableAt, priority, createdAt])
@@ -884,7 +920,7 @@ model Job {
   @@map("jobs")
 }
 
-// TR-001 T13a: append-only event stream for the durable job workers so the
+// Append-only event stream for the durable job workers so the
 // operation-tasks center can show a "view events" timeline (claim, heartbeat,
 // progress, completion, failure, recovery). The events are scoped to a single
 // jobId and ordered by createdAt so a worker crash mid-dispatch still leaves a
@@ -941,7 +977,7 @@ model ScheduledTask {
   runs                         ScheduledTaskRun[]
   template                     CommandTemplate?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamScheduledTasks", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([status, nextRunAt])
@@ -968,7 +1004,7 @@ model ScheduledTaskRun {
   @@map("scheduled_task_runs")
 }
 
-// TR-023 M04: Playbook = durable chain of steps (run_command | send_notification
+// Playbook = durable chain of steps (run_command | send_notification
 // | call_webhook) triggered by a scheduler. The trigger config, step chain, and
 // runtime state are stored in dedicated fields rather than in the generic
 // `scheduled_tasks` table so we can model multi-step runbooks with retries
@@ -1008,7 +1044,7 @@ model Playbook {
   creator User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
   runs    PlaybookRun[]
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamPlaybooks", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([enabled, createdAt])
@@ -1054,7 +1090,7 @@ model PlaybookRun {
   playbook Playbook @relation(fields: [playbookId], references: [id], onDelete: Cascade)
   creator  User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamPlaybookRuns", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@unique([playbookId, triggerKey])
@@ -1133,7 +1169,7 @@ model AlertRule {
   serverIds         String[] // empty = all servers
   notifyChannels    String[] // ["in_app", "email", "webhook"]
   webhookUrl        String?
-  playbookIds       String[]        @default([]) // TR-023: playbooks to run when this alert triggers
+  playbookIds       String[]        @default([]) // playbooks to run when this alert triggers
   cooldownMinutes   Int             @default(30)
   silenceWindows    String[]        @default([]) // HH:mm-HH:mm windows in the application time zone (APP_TIME_ZONE), not the server's
   /// Minutes without acknowledgement before escalating to on-call / L2 notify
@@ -1260,7 +1296,7 @@ model Notification {
   createdAt     DateTime @default(now())
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamNotifications", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([userId, isRead])
@@ -1294,7 +1330,7 @@ model SyncJob {
   creator      User?     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
   syncLogs     SyncLog[]
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamSyncJobs", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([teamId])
@@ -1372,7 +1408,7 @@ model DownloadTask {
   server  Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
   creator User?  @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamDownloadTasks", fields: [teamId], references: [id], onDelete: SetNull)
 
   jobId String? @unique
@@ -1408,7 +1444,7 @@ model ShareLink {
   creator     User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
   accessLogs  ShareAccessLog[]
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamShareLinks", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([storageNodeId, path])
@@ -1451,14 +1487,14 @@ model BackupRecord {
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
   completedAt       DateTime?
-  // TR-009 55a: 异地 S3 备份上传状态 (best-effort; null 表示未上传或已禁用)
+  // 异地 S3 备份上传状态 (best-effort; null 表示未上传或已禁用)
   offsiteKey        String?
   offsiteUploadedAt DateTime?
   offsiteSize       String?
 
   creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
-  teamId String? // TR-030: 多租户资源隔离
+  teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamBackupRecords", fields: [teamId], references: [id], onDelete: SetNull)
 
   jobId String? @unique
@@ -1476,7 +1512,28 @@ model BackupRecord {
   @@map("backup_records")
 }
 
-// TR-038: First-class backup schedules. Previously the only way to "schedule"
+/// An offsite object whose references were expired before it was deleted, so a lost S3 acknowledgement or an
+/// interrupted run retries the deletion instead of leaving the object behind. `destination` is the SHA-256 of the
+/// offsite destination identity: an intent never applies to another bucket or endpoint. `intentKey` identifies one
+/// object version per destination, an unversioned object included. Size, ETag and modification time identify the
+/// unversioned object that may still be deleted.
+model OffsiteBackupPendingDeletion {
+  id             String    @id @default(cuid())
+  destination    String
+  intentKey      String    @unique
+  backupRecordId String?
+  objectKey      String
+  versionId      String?
+  sizeBytes      BigInt?
+  etag           String?
+  lastModified   DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([destination, versionId])
+  @@map("offsite_backup_pending_deletions")
+}
+
+// First-class backup schedules. Previously the only way to "schedule"
 // a backup was to wrap the local backup shell command in a generic
 // ScheduledTask row — but ScheduledTask dispatches via createCommandRequest
 // (remote SSH to VPS targets), while `deploy/backup.sh` only exists on the
@@ -1520,7 +1577,7 @@ model BackupSchedule {
   @@map("backup_schedules")
 }
 
-// TR-043: VPS remote backup — schedules and records for backing up
+// VPS remote backup — schedules and records for backing up
 // remote VPS nodes via SSH exec (tar/mysqldump/pg_dump/docker) + SFTP
 // download. Distinct from BackupSchedule/BackupRecord which are
 // host-local (VControlHub self-backup via deploy/backup.sh).
@@ -1580,7 +1637,7 @@ model VpsBackupRecord {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
   completedAt        DateTime?
-  // TR-009: best-effort offsite S3 upload status
+  // best-effort offsite S3 upload status
   offsiteDestination String?
   offsiteVersionId   String?
   offsiteKey         String?
@@ -1622,7 +1679,7 @@ model DeploymentRun {
   rollbackRuns     DeploymentRun[]         @relation("deploymentRollbackRuns")
   rollbackAttempts DeploymentRollbackRun[] @relation("deploymentRollbackSource")
 
-  teamId           String? // TR-030: 多租户资源隔离
+  teamId           String? // 多租户资源隔离
   team             Team?               @relation("TeamDeploymentRuns", fields: [teamId], references: [id], onDelete: SetNull)
   capturedSnapshot DeploymentSnapshot? @relation("deploymentSnapshotCapturedFrom")
 
@@ -1780,7 +1837,7 @@ model Ticket {
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   closedAt    DateTime?
-  // FEAT-P1-1: SLA management
+  // SLA management
   slaDueAt    DateTime?
   escalatedAt DateTime?
   escalatedTo String?
@@ -1789,9 +1846,9 @@ model Ticket {
   escalations TicketEscalation[]
   comments    TicketComment[]
 
-  teamId           String? // TR-030: 多租户资源隔离
+  teamId           String? // 多租户资源隔离
   team             Team?   @relation("TeamTickets", fields: [teamId], references: [id], onDelete: SetNull)
-  // P1: Ticket ↔ VPS/命令关联
+  // Ticket ↔ VPS/命令关联
   relatedServerId  String? // 关联的 VPS（可选）
   relatedCommandId String? // 关联的命令请求（可选）
 
@@ -1807,7 +1864,7 @@ model Ticket {
   @@map("tickets")
 }
 
-/// FEAT-P1-1: Ticket escalation audit trail
+/// Ticket escalation audit trail
 model TicketEscalation {
   id           String   @id @default(cuid())
   ticketId     String
@@ -2082,7 +2139,7 @@ model ServerFileProxy {
 
 // ── App Store: External Catalog Sources ──────────────────────────────
 
-// ── Cost Tracking (TR-031 E01) ──────────────────────────────
+// ── Cost Tracking ──────────────────────────────
 
 model CostEntry {
   id            String   @id @default(cuid())
@@ -2124,7 +2181,7 @@ model CostSnapshot {
   @@map("cost_snapshots")
 }
 
-// FEAT-P1-4: 成本预算告警
+// 成本预算告警
 model CostBudget {
   id                    String   @id @default(cuid())
   category              String // vps | bandwidth | storage | other
@@ -2212,7 +2269,7 @@ model CloudBillingSyncRun {
   @@map("cloud_billing_sync_runs")
 }
 
-// TR-032 E02: Smart AI ops (recommendation + autonomous modes).
+// Smart AI ops (recommendation + autonomous modes).
 //
 // AiOpsLog records the outcome of every scan / recommendation / autonomous
 // action. Source of truth for the /ai-ops UI page and the audit trail.
@@ -2317,7 +2374,7 @@ model AppSourceApp {
   @@map("app_source_apps")
 }
 
-// ── 55c (TR-009): Media resumable upload sessions ────────────────
+// ── Media resumable upload sessions ────────────────
 //
 // Tracks a chunked / resumable upload to /api/images/upload. The client
 // initialises a session, uploads chunks one at a time, then asks the server
@@ -2514,7 +2571,7 @@ model PublicStatusNode {
   @@map("public_status_nodes")
 }
 
-/// FEAT-P1-7: Position role template
+/// Position role template
 /// Platform-defined permission set assigned to customer accounts.
 model IdentityTemplate {
   id          String       @id @default(cuid())
@@ -2645,7 +2702,7 @@ model ItsmEvent {
   @@map("itsm_events")
 }
 
-/// R15 A-02: Persisted single-device session revocations (FK-less for automatic upgrades).
+/// Persisted single-device session revocations (FK-less for automatic upgrades).
 /// Rows are purged once their token's `expiresAt` passes.
 model RevokedSession {
   sid       String   @id
@@ -2658,7 +2715,7 @@ model RevokedSession {
   @@map("revoked_session_ids")
 }
 
-/// R20: Layered per-customer & per-policy-tag approval/AI policy overrides.
+/// Layered per-customer & per-policy-tag approval/AI policy overrides.
 /// Deliberately FK-less (`teamId` is a plain indexed column) so bare-metal
 /// upgrades stay auto-approved without blocking locks on `teams`.
 model ApprovalPolicyOverride {

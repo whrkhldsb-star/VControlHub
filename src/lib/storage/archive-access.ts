@@ -2,6 +2,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import type { Readable } from "node:stream";
 import path from "node:path";
 import { isStorageStagingPath } from "./staging-paths";
+import { indexedAncestors, normalizeIndexedPath } from "./indexed-path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -11,15 +12,6 @@ import { hasCaseInsensitiveLocalPaths, isCaseInsensitiveStorageNode } from "./pa
 import { findStorageDriverCapabilities, sshBoundDrivers, storageDriverNames } from "./drivers/capabilities";
 
 /** A relative path in the form the file index stores: no leading, trailing or doubled slashes, no "." segments. */
-export function normalizeIndexedPath(relativePath: string): string {
-  return path.posix.normalize(relativePath).replace(/^\/+|\/+$/g, "").replace(/^\.$/, "");
-}
-
-export function indexedAncestors(relativePath: string) {
-  const parts = relativePath.split("/");
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
-}
-
 /**
  * The recycle bin's part of `relativePath`: whether the path itself, or a folder above it, is in the bin
  * (`onPath`), and the binned entries below it (`below`). Soft delete only changes the index; the bytes stay on
@@ -146,7 +138,7 @@ async function resolveCaseInsensitiveRecycle(
  */
 export async function releaseStaleRecycleHold(storageNodeId: string, relativePath: string, caseInsensitive?: boolean, assertHeld?: () => void): Promise<boolean> {
   try {
-    // Loaded on demand: recycled-backing reaches the storage drivers, which import this module.
+    // Loaded on demand: only this path needs the SFTP, WebDAV and file Agent clients recycled-backing brings in.
     const { releaseStaleTombstonesOnNode } = await import("./recycled-backing");
     return (await releaseStaleTombstonesOnNode(storageNodeId, relativePath, caseInsensitive, assertHeld)) > 0;
   } catch {

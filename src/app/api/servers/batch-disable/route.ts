@@ -3,10 +3,11 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiError } from "@/lib/http/api-error";
 import { disableServerProfiles } from "@/lib/server/profile-management";
 import { refreshProfiles } from "../mutation";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const MAX_SERVERS = 200;
 const batch = z.object({ serverIds: z.array(z.string().trim().max(128)), enabled: z.boolean().default(false) });
@@ -33,6 +34,6 @@ export async function POST(request: Request) {
       }, undefined, session.currentTeamId);
       refreshProfiles(false);
     });
-    return Response.json({ success: tr("serversPage.action.batchDisabled", { count }) });
+    return jsonResponse({ success: tr("serversPage.action.batchDisabled", { count }) });
   });
 }

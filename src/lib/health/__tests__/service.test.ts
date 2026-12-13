@@ -58,7 +58,8 @@ vi.mock("@/lib/alert/remediation", () => ({ queueIncidentRemediation: runPlayboo
 vi.mock("@/lib/health/capacity-service", () => ({ getCapacityForecast: async () => ({ servers: [] }) }));
 
 import { configurationDigest } from "@/lib/alert/channel-grants";
-import { evaluateAlerts, isNowInAlertSilenceWindow } from "../service";
+import { evaluateAlerts } from "../service";
+import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 
 function cpuMetrics(cpu: number) {
 	return {

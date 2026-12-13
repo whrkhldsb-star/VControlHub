@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRequest } from "@/lib/command/service-requests";
-import { DEFAULT_APPROVAL_POLICIES } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { createScheduledTask, recordTaskRun, updateScheduledTask } from "@/lib/scheduled-task/service";
 import { dispatchDueScheduledTasks } from "@/lib/scheduled-task/worker";
 
@@ -14,9 +14,11 @@ vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/command/service-execution", () => ({ enqueueApprovedCommandExecution: enqueue, cancelActiveCommandChild: vi.fn(), COMMAND_WORKER_ID: "test", getCommandRuntimeConfigValues: async () => ({ staleRunningAfterMs: 1000 }) }));
 vi.mock("@/lib/command/approval-policy-settings", () => ({ getScopedApprovalPolicies: scoped }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: async () => ({ ok: true }) }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: async () => ({ userId: "editor", roles: [], permissions: ["command:execute"] }) }));
+vi.mock("@/lib/auth/owner-session", () => ({
+  loadJobOwnerSession: async () => ({ userId: "editor", roles: [], permissions: ["command:execute"] }),
+}));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandPending: vi.fn(async () => {}), notifyCommandResult: vi.fn(async () => {}) }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 
 const session = { userId: "editor", currentTeamId: "team", roles: [], permissions: ["command:create", "command:approve"] as ("command:create" | "command:approve")[] };
 const input = { id: "task", name: "check", command: "uptime", cronExpression: "* * * * *", serverIds: ["s"], approvalRequired: false };

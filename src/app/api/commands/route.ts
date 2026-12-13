@@ -1,5 +1,5 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter, type CommandRequestListOptions } from "@/lib/command/service";
@@ -7,8 +7,9 @@ import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/s
 import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
         targets,
         requiresApproval,
       } = command;
-      return NextResponse.json({ command: {
+      return jsonResponse({ command: {
         id, title, command: command.command, reason, status, requesterId, initiatedByType,
         origin, riskLevel, riskReasons, decisionSource,
         canaryFirst, maxConcurrency, stopOnFailure, haltReason, haltedAt,
@@ -136,7 +137,7 @@ export async function PATCH(request: Request) {
         commandRequestId: command.id,
         status: command.status,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ command });
+      return jsonResponse({ command });
     },
   );
 }

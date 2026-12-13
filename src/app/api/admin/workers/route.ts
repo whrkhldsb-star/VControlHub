@@ -12,12 +12,12 @@
  * the platform's, not a customer's, and task:read is part of every customer
  * identity template. The endpoint performs one small indexed database read.
  */
-import { NextResponse } from "next/server";
 
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { getWorkerRuntimeHealth } from "@/lib/workers/runtime-health";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
       const startedCount = workers.filter((w) => w.started).length;
       const totalCount = workers.length;
       const healthy = startedCount === totalCount;
-      return NextResponse.json(
+      return jsonResponse(
         {
           healthy,
           startedCount,

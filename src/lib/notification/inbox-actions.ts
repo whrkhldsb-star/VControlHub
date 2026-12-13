@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { deleteReadNotifications } from "./inbox";
 import { deleteNotification, getUnreadCount, listUserNotifications, markAllAsRead, markAsRead } from "./service";

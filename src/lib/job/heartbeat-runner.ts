@@ -22,6 +22,8 @@ function isLeaseLostResult(result: unknown): boolean {
 export async function runWithLeaseHeartbeat<T>(input: {
   jobId: string;
   leaseMs: number;
+  /** Renewal cadence when the domain sets its own; it must leave room for a renewal inside `leaseMs`. */
+  intervalMs?: number;
   /** Captured at claim time for workers that pass the job between contexts. */
   attempts?: number;
   /** Confirm ownership before dispatch, bounded by the original claim's expiry. */
@@ -39,7 +41,7 @@ export async function runWithLeaseHeartbeat<T>(input: {
   /** Optional cancellation hook when the lease can no longer be renewed. */
   onHeartbeatFailure?: (error: unknown) => void;
 }): Promise<T> {
-  const intervalMs = Math.max(
+  const intervalMs = input.intervalMs ?? Math.max(
     10_000,
     Math.min(5 * 60_000, Math.floor(input.leaseMs / 3)),
   );

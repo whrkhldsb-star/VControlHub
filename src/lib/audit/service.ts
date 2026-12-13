@@ -9,8 +9,6 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { redactHiddenCommandTitles } from "./command-title";
 import { AUDIT_EXPORT_MAX_ROWS } from "./filters";
 
-export { accountSecurityAuditTeam, auditSystemAction, auditUserAction, writeAuditLog } from "@/lib/auth/audit-log";
-
 const ACTOR_TYPE_VALUES = new Set<ActorType>(["USER", "ASSISTANT", "SYSTEM"]);
 
 function normalizeActorTypeSearch(search: string): ActorType | null {

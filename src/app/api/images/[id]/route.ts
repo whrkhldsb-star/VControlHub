@@ -1,9 +1,9 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { deleteImage } from "@/lib/image-bed/delete";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +25,7 @@ export async function DELETE(
         sessionHasPermission(session, "team:manage") ||
         sessionHasPermission(session, "role:manage");
       const result = await deleteImage(session, (await params).id, canManageImages);
-      return NextResponse.json(result.body, { status: result.status });
+      return jsonResponse(result.body, { status: result.status });
     },
   );
 }

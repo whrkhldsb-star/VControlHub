@@ -11,7 +11,7 @@ import { listRemoteDirectory } from "@/lib/ssh/client";
 import { isHostKeyReplacement, requireApprovedSshHostKey } from "@/lib/ssh/host-key";
 import { auditHostKeyRetrust } from "./host-key-reverify";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
-import { removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
+import { discardInstallSlots, removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
 import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
 import { assertRdpHostAllowed, rdpCertificatePinSupported, rdpProfileSchema } from "./rdp-profile";
 import { createServerSchema, type CreateServerInput } from "./schema";
@@ -238,7 +238,7 @@ export async function updateWindowsServerProfile(
       costProvider: input.costProvider !== undefined ? input.costProvider || null : current.costProvider,
       ...(input.enabled !== undefined && { enabled: input.enabled }),
     } });
-    if (reconfigureAgent) await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
+    if (reconfigureAgent) await discardInstallSlots(tx, serverId);
     if (nextSftp) {
       if (existingSftp) {
         const rootChanged = nextSftp.basePath !== existingSftp.basePath || nextSftp.port !== existingSftp.port

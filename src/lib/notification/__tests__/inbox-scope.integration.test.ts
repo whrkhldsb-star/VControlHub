@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { createNotification, deleteNotification, getUnreadCount, listUserNotifications, markAllAsRead, markAsRead, readUnreadCount } from "../service";
 
 import { getVisibleNotificationForPush } from "../inbox";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/notification/publisher", () => ({ pushUnreadCount: vi.fn(), pushNotification: vi.fn() }));
 
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("transferred
 	const session = { userId, currentTeamId: teamB, roles: [] };
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) || !/test|audit|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.$transaction(async tx => {
 			await tx.team.createMany({ data: [teamA, teamB].map(id => ({ id, name: id, slug: id })) });
 			await tx.identityTemplate.create({ data: { id: userId, name: userId, permissions: [] } });

@@ -6,7 +6,7 @@ import { getPublicStatus } from "@/lib/public-status/platform";
 import { createLogger } from "@/lib/logging";
 import { getAllUptimeDataInternal, type UptimeDay } from "@/lib/uptime/internal";
 import type { SessionPayload } from "@/lib/auth/session";
-import { canReadInternalStatus } from "@/lib/public-status/access";
+import { canReadInternalStatus } from "@/lib/uptime/access";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import type { SystemHealthCheck } from "@/lib/system-health/service";
 import {

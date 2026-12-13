@@ -6,17 +6,17 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Reuses MediaUploadSession + chunk endpoints; finalize via
  * POST /api/storage/upload/[id]/complete.
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { initStorageUploadSchema } from "@/lib/upload/schema";
-import { MediaUploadError } from "@/lib/upload/service";
+import { MediaUploadError } from "@/lib/storage/upload-types";
 import { initStorageFileUpload } from "@/lib/storage/resumable-upload";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { ValidationError } from "@/lib/errors";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
           "INFO",
           session.currentTeamId,
         );
-        return NextResponse.json({ session: view }, { status: 201 });
+        return jsonResponse({ session: view }, { status: 201 });
       } catch (err) {
         if (err instanceof MediaUploadError) {
           throw new ValidationError(err.message, { code: err.code });

@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { persistServerTrafficFromMetrics } from "@/lib/monitoring/server-traffic-snapshot";
-import type { ServerMetrics } from "@/lib/server/monitor";
+import type { ServerMetrics } from "@/lib/monitoring";
 import { getMetricHistory, snapshotHealthOverview } from "../service-metrics";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("sampling claim and report time (PostgreSQL)", () => {
   const id = `sample-${randomUUID()}`;
@@ -17,8 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("sampling cl
   };
   const claim = (jobId: string) => ({ jobId, workerId: "sampler", attempts: 1, signal: new AbortController().signal });
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("requires an isolated loopback test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "localhost", port: 1, username: "test", tags: [] } });
     await prisma.job.createMany({ data: jobIds.map((jobId) => ({ id: jobId, title: "sampling", type: "health.sample", payload: {}, workerId: "sampler", attempts: 1, status: "RUNNING" as const, leaseExpiresAt: new Date(Date.now() + 120_000) })) });

@@ -4,12 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import {
-	DASHBOARD_WIDGET_IDS,
-	normalizeUserPreferences,
-	type DashboardWidgetId,
-	type UserPreferences,
-} from "@/lib/preferences/user-preferences";
+import { DASHBOARD_WIDGET_IDS, normalizeUserPreferences, type DashboardWidgetId, type UserPreferences } from "@/lib/settings/user-preferences";
 import {
 	mergeUserPreferencesCache,
 	readUserPreferencesCache,

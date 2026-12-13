@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { acknowledgeAlertIncident, buildAlertFingerprint, escalateOverdueAlertIncidents, listAlertIncidents, resolveOrphanedAlertIncidents } = await import("../incidents");
 
@@ -39,10 +40,7 @@ describe.skipIf(!RUN)("alert incidents left behind by a changed rule (PostgreSQL
 		(await prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint: buildAlertFingerprint(ruleId, serverId, metric) } })).status;
 
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-			throw new Error("The alert orphan integration test requires an isolated database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.createMany({ data: [team, otherTeam].map((id) => ({ id, name: id, slug: id })) });
 		await prisma.server.createMany({
 			data: [

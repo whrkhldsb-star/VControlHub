@@ -1,5 +1,5 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
+import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";

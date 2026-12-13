@@ -7,13 +7,13 @@ import { completeJob, failJob, failJobTerminal } from "../service-lifecycle";
 import { updateClaimedDownload } from "@/lib/downloads/claim";
 import { listJobEvents } from "../events";
 import { pruneHistoryScope } from "../service-maintenance";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("maintenance eligibility and event cursors", () => {
   const prefix = randomUUID();
   const old = new Date("2001-01-01");
   beforeAll(() => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires isolated test database");
+    assertDisposableTestDatabase();
   });
   afterAll(async () => { await prisma.job.deleteMany({ where: { title: prefix } }); await prisma.$disconnect(); });
   it("skips claimed, recently active and future jobs before applying the candidate limit", async () => {

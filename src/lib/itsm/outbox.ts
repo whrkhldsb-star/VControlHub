@@ -5,8 +5,6 @@ import { ITSM_OUTBOUND_JOB_TYPE, lockOutboundStream, readTicketSnapshot, schedul
 import type { ItsmOutboundTicketPayload } from "./types";
 
 export type TicketSnapshot = ItsmOutboundTicketPayload & { teamId: string | null };
-export { ITSM_OUTBOUND_JOB_TYPE, lockOutboundStream, readTicketSnapshot, scheduleDelivery };
-export { adoptLegacyTicketJobs, enqueueTicketEvent } from "@/lib/ticket";
 
 /** Platform review binds a legacy failed destination to the verified ticket owner. */
 export async function reconcileLegacyDestination(tx: Prisma.TransactionClient, event: {

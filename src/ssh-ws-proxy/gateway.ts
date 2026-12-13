@@ -9,7 +9,7 @@ import { rateLimitIpKey } from "@/lib/rate-limit";
 import { setupRdpWebSocket } from "@/lib/rdp/ws";
 import { closeTerminalRegistry } from "@/lib/server/terminal-handover";
 import { startBackgroundCopyLocaleSync } from "@/lib/settings/background-locale";
-import { getNotificationBus } from "@/lib/ws/notification-bus";
+import { getNotificationBus } from "@/lib/notification/bus";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
 import { deliverSessionSignout } from "@/lib/ws/session-signout";
 import { SSH_MAX_MESSAGE_BYTES } from "./frames";

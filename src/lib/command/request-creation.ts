@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { commandRequestTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { notifyCommandPending, notifyCommandResult } from "@/lib/notification/service";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { approvalEndpointSelect, approvalReceiptId } from "./approval-identity";
 import {
   buildPolicyEvidenceV1, decideCommandApproval, inferCommandOrigin,

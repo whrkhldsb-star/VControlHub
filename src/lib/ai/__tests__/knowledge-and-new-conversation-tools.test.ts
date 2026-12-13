@@ -18,7 +18,7 @@ const transport = vi.hoisted(() => ({ run: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/ai/hosted-transport", () => ({ runHostedServerCommand: transport.run }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
 import { isKnowledgeUploadName } from "@/app/knowledge/knowledge-client";
 import type { SessionPayload } from "@/lib/auth/session";
 import {

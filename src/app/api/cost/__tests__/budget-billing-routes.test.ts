@@ -23,7 +23,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 const mocks = vi.hoisted(() => ({ updateCostBudget: vi.fn(), deleteCostBudget: vi.fn(), checkBudgetAlerts: vi.fn(), syncCloudBillingAccount: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/cost/service", () => ({ updateCostBudget: mocks.updateCostBudget, deleteCostBudget: mocks.deleteCostBudget, checkBudgetAlerts: mocks.checkBudgetAlerts }));
 vi.mock("@/lib/cost/cloud-billing/service", () => ({ syncCloudBillingAccount: mocks.syncCloudBillingAccount }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const budget = await import("../budgets/[id]/route");
 const check = await import("../budgets/check/route");

@@ -3,16 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { saveAuditedPublication } from "@/lib/public-status/mutations";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("publication audit on PostgreSQL", () => {
 	const id = "publication-" + randomUUID();
 	let ready = false;
 
 	beforeAll(async () => {
-		const url = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-			throw new Error("Disposable database required");
-		}
+		assertDisposableTestDatabase();
 		await prisma.$transaction([
 			prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } }),
 			prisma.server.create({ data: { id, name: id, host: "example.invalid", username: "fixture" } }),

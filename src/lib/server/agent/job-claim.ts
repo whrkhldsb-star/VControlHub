@@ -3,6 +3,7 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { agentAttemptEpoch } from "@/lib/command/agent-attempt";
 import { prisma } from "@/lib/db";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
+import { agentDispatchDenialText } from "@/lib/ssh/agent-dispatch-denial";
 import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
 import { isAgentDraining } from "./identity";
 import { AGENT_JOB_HEARTBEAT_MS, AGENT_PENDING_GRACE_MS, AGENT_STALE_PENDING_SWEEP } from "./constants";
@@ -122,7 +123,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
         requireExecutePermission: request.approvals.length === 0, db: tx,
       });
       if (!authorization?.ok) {
-        const stderr = authorization ? `Command dispatch denied: ${authorization.reason}` : "Command target is no longer runnable";
+        const stderr = authorization ? agentDispatchDenialText(authorization.reason) : "Command target is no longer runnable";
         await tx.serverAgentJob.updateMany({
           where: { id: next.id, status: "PENDING" },
           data: { status: request ? "FAILED" : "CANCELLED", exitCode: request ? 255 : 130, stderr, completedAt: now },

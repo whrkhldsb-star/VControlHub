@@ -1,12 +1,13 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
-import { NextResponse } from "next/server";
 import { cancelFileOperationSchema } from "@/lib/files/schema";
-import { withApiRoute, requestLocale } from "@/lib/auth/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { fileOperationSchema } from "@/lib/files/operation-schema";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { enqueueFileOperation, listFileOperations, cancelFileOperation } from "@/lib/files/operation-requests";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 // Its own words: the fallback was the preferences route's "Failed to save preferences".
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
           : sessionHasPermission(session, "storage:write");
       if (!allowed)
         throw new ForbiddenError(apiCopy("apiCopy.files.op.denied"));
-      return NextResponse.json(await enqueueFileOperation(session, body, await requestLocale(request)), { status: 202 });
+      return jsonResponse(await enqueueFileOperation(session, body, await requestLocale(request)), { status: 202 });
     },
   );
 }
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
     request,
     { permission: "storage:read", errorMessage: errorMessage() },
     async ({ session }) => {
-      return NextResponse.json(await listFileOperations(session), { headers: { "Cache-Control": "private, no-store" } });
+      return jsonResponse(await listFileOperations(session), { headers: { "Cache-Control": "private, no-store" } });
     },
   );
 }
@@ -54,7 +55,7 @@ export async function PATCH(request: Request) {
       errorMessage: errorMessage(),
     },
     async ({ session, body }) => {
-      return NextResponse.json(await cancelFileOperation(session, body.id));
+      return jsonResponse(await cancelFileOperation(session, body.id));
     },
   );
 }

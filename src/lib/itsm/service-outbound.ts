@@ -7,7 +7,8 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { lockOutboundStream, readTicketSnapshot, reconcileLegacyDestination, scheduleDelivery } from "./outbox";
+import { reconcileLegacyDestination } from "./outbox";
+import { lockOutboundStream, readTicketSnapshot, scheduleDelivery } from "@/lib/ticket";
 import type { ItsmEvent, Prisma } from "@prisma/client";
 
 import { assertOutboundReady, deliverOutbound } from "./adapters";

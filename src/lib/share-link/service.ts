@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";

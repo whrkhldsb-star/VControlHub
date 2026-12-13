@@ -2,17 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getApiSession } from "@/lib/auth/api-session";
-import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
-import { bumpUserSessionEpoch, getPending2faCookieName, getSessionCookieName } from "@/lib/auth/session";
-import { getCsrfCookieName } from "@/lib/auth/csrf";
-import { config } from "@/lib/config/env";
-import { auditUserAction } from "@/lib/audit/service";
+import { bumpUserSessionEpoch } from "@/lib/auth/session";
+import { clearAuthCookies } from "@/lib/auth/login-cookies";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { createLogger } from "@/lib/logging";
 import { getClientIp } from "@/lib/rate-limit";
 import { publishUserSignoutAll } from "@/lib/ws/session-signout";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const logger = createLogger("auth:signout-all");
 
@@ -37,7 +36,7 @@ export async function POST(request: Request) {
     async () => {
       const session = await getApiSession();
       if (!session?.userId) {
-        return NextResponse.json({ success: false }, { status: 401 });
+        return jsonResponse({ success: false }, { status: 401 });
       }
 
       // The account's API tokens are revoked with its sessions; the number is reported, not swallowed.
@@ -56,65 +55,10 @@ export async function POST(request: Request) {
         session.roles?.includes("admin") ? null : session.currentTeamId,
       );
 
-      // Clear this browser's cookies too (same attributes as /api/auth/signout)
-      // so the acting device lands on the login screen instead of riding its
-      // now-invalid token into a 401 on the next navigation.
+      // Clear this browser's cookies too, so the acting device lands on the login
+      // screen instead of riding its now-invalid token into a 401 on the next navigation.
       const response = NextResponse.json({ success: true, revokedApiTokens });
-      const cookieSecure = isRequestHttps(request);
-      const baseSessionName = getSessionCookieName();
-      const hostSessionName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
-      const baseCsrfName = getCsrfCookieName();
-      const hostCsrfName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
-      const basePendingName = getPending2faCookieName();
-      const hostPendingName = hostPrefixedCookieName(basePendingName, cookieSecure);
-      response.cookies.set(baseSessionName, "", {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: cookieSecure,
-        path: "/",
-        maxAge: 0,
-      });
-      if (cookieSecure && hostSessionName !== baseSessionName) {
-        response.cookies.set(hostSessionName, "", {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: true,
-          path: "/",
-          maxAge: 0,
-        });
-      }
-      response.cookies.set(baseCsrfName, "", {
-        httpOnly: false,
-        sameSite: "lax",
-        secure: cookieSecure,
-        path: "/",
-        maxAge: 0,
-      });
-      if (cookieSecure && hostCsrfName !== baseCsrfName) {
-        response.cookies.set(hostCsrfName, "", {
-          httpOnly: false,
-          sameSite: "lax",
-          secure: true,
-          path: "/",
-          maxAge: 0,
-        });
-      }
-      response.cookies.set(basePendingName, "", {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: cookieSecure,
-        path: "/",
-        maxAge: 0,
-      });
-      if (cookieSecure && hostPendingName !== basePendingName) {
-        response.cookies.set(hostPendingName, "", {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: true,
-          path: "/",
-          maxAge: 0,
-        });
-      }
+      clearAuthCookies(response, isRequestHttps(request));
       return response;
     },
   );

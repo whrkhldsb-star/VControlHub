@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { getAppMetadataTitle, getAppName, getAppSlug, getPublicLabel, getSiteName } from "../branding";
+import { getAppMetadataTitle, getPublicLabel, getSiteName } from "../branding";
+import { getAppName, getAppSlug } from "@/lib/settings/app-identity";
 
 describe("branding helpers", () => {
 	it("uses stable defaults when env is empty", () => {

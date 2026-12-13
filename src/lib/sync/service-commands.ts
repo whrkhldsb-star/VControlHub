@@ -49,8 +49,6 @@ export {
 	buildSyncTargetPrepareCommand,
 } from "./receiver-commands";
 
-export { shellQuote };
-
 /**
  * One-time key mode: the remote side is the gate ({@link buildSyncGateScript}):
  * it runs `rsync --server` into the directory the hub fixed when it installed

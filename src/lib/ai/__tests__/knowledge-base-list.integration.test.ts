@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { createKnowledgeBase, getKnowledgeBase, ingestKnowledgeDocument, listKnowledgeBases, recoverPendingKnowledgeDocuments, searchKnowledge } from "../knowledge";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /** Past 100 bases the oldest one dropped out of the page, with no way to reach it. */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge base list (PostgreSQL)", () => {
@@ -11,10 +12,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 	const session = { userId: teamId, roles: ["operator"] as never, currentTeamId: teamId };
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
 		const base = Date.now() - 86_400_000;
 		await prisma.knowledgeBase.createMany({

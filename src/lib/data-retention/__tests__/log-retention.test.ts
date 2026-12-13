@@ -13,7 +13,7 @@ const delegates = vi.hoisted(() => {
 	};
 });
 const uploadCleanup = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/upload/service", () => ({ cleanupMediaUploadTempDir: uploadCleanup }));
+vi.mock("@/lib/storage/upload-chunks", () => ({ cleanupMediaUploadTempDir: uploadCleanup }));
 vi.mock("@/lib/db", () => ({ prisma: { ...delegates, $executeRaw: vi.fn(), $transaction: (fn: (tx: typeof delegates) => Promise<unknown>) => fn(delegates) } }));
 vi.mock("@/lib/config/env", () => ({ config: { retention: { logRetentionDays: null } } }));
 

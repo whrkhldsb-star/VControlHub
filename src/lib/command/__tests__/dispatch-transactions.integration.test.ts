@@ -24,13 +24,13 @@ import { enqueueApprovedCommandExecution, markCommandExecutionFailed } from "../
 import { cancelCommandRequest, listCommandRequestPage, reviewCommandRequest } from "../service-requests";
 import { retryScheduledTask, updateScheduledTask } from "@/lib/scheduled-task/service";
 import { createTemplate, updateTemplate } from "@/lib/command-template/service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command and schedule transaction boundaries", () => {
   const id = "dispatch-" + randomUUID();
   const session = { userId: id, currentTeamId: id, roles: ["admin" as const] };
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires isolated test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });
     await prisma.server.create({ data: { id, teamId: id, host: "fixture.invalid", name: id, username: "fixture", onboardingStatus: "READY", tags: [] } });

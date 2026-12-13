@@ -1,10 +1,5 @@
-import {
-  overrideRelaxes,
-  type ApprovalPolicyMode,
-  type ApprovalPolicySnapshot,
-  type MaxAiAutomationMode,
-  type OverrideField,
-} from "@/lib/command/approval-policy";
+import { overrideRelaxes, type OverrideField } from "@/lib/command/approval-policy";
+import { type ApprovalPolicyMode, type ApprovalPolicySnapshot, type MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import type { TFn } from "@/lib/i18n/core";
 
 export type Scope = "customer" | "tag" | "customer_tag";

@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getUserPreferences, saveUserPreferences, preferencesSchema } from "@/lib/preferences/service";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function GET(request: Request) {
   return withApiRoute(
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
       // Preferences mutate via PUT and are read immediately after save (multi-tab /
       // AutoProbe). shortLived would serve stale widgets/probe settings for up to
       // max-age+swr; use no-store so GET always reflects the latest DB row.
-      return withCacheHeaders(NextResponse.json(prefs, { headers: { "X-Preferences-User": encodeURIComponent(session.userId) } }), CachePresets.noStore);
+      return withCacheHeaders(jsonResponse(prefs, { headers: { "X-Preferences-User": encodeURIComponent(session.userId) } }), CachePresets.noStore);
     },
   );
 }
@@ -31,7 +31,7 @@ export async function PUT(request: Request) {
     },
     async ({ session, body }) => {
       const prefs = await saveUserPreferences(session, body);
-      return NextResponse.json(prefs);
+      return jsonResponse(prefs);
     },
   );
 }

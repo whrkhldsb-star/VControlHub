@@ -7,7 +7,8 @@ const logger = createLogger("job-poll");
 export type PollOptions = {
   type: string;
   workerId: string;
-  intervalMs: number;
+  /** A resolver reads a runtime setting at start; it is awaited before the worker counts as started. */
+  intervalMs: number | (() => Promise<number>);
   delayFirstTick?: boolean;
   globalKey?: string;
   concurrency?: number;
@@ -30,7 +31,7 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
   let active = 0;
   const worker = createSingletonIntervalWorker({
     globalKey: options.globalKey ?? `__vcontrolhubJob:${options.workerId}:${options.type}`,
-    resolveIntervalMs: () => options.intervalMs,
+    resolveIntervalMs: typeof options.intervalMs === "number" ? () => options.intervalMs as number : options.intervalMs,
     delayFirstTick: options.delayFirstTick,
     onStarted: (_, intervalMs) => options.onStarted?.(intervalMs),
     tick(_, reason) {

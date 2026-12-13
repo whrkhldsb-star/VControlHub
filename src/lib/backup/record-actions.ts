@@ -17,7 +17,7 @@ import { BusinessError, ConflictError, ForbiddenError, NotFoundError, Validation
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 
 import { backupArtifactKey, canCreatePlatformBackup, getBackupRecord, hasBackupArtifactReference } from "./service-crud";
 import { getBackupStorageRoot, resolveBackupPath } from "./service-types";

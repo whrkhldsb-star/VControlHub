@@ -1,11 +1,10 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { Prisma } from "@prisma/client";
 import { moveMeasurement } from "@/lib/storage/move-capacity";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { rewriteIndexedSubtree } from "./indexed-subtree";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import type { SessionPayload } from "@/lib/auth/session";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { lockStorageMove } from "@/lib/storage/mutation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { teamWhere } from "@/lib/auth/team-scope";
@@ -24,7 +23,7 @@ import {
   normalizeStorageTargetDirectory,
 } from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { FileOperationUncertainError } from "./operation-schema";
+import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { copyCandidateName } from "./copy-operation";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
@@ -340,23 +339,7 @@ async function moveOnce(
         });
 
         if (entry.entryType === "DIRECTORY") {
-          const oldPrefix = entry.relativePath + "/";
-          const newPrefix = newRelativePath + "/";
-          // Their bytes move with the parent, including recycle-bin entries.
-          // One UPDATE for the whole subtree, as the WebDAV MOVE does: a row per
-          // descendant inside the interactive transaction hit Prisma's 5 s
-          // transaction timeout from a few thousand entries. The prefix
-          // length is counted by PostgreSQL (code points, not UTF-16 units).
-          // A plain concatenation: the new prefix is taken as it is (it holds no "\": storage paths refuse it).
-          await tx.$executeRaw`
-            UPDATE file_entries
-            SET "relativePath" = ${newPrefix} || substring("relativePath" from length(${oldPrefix}::text) + 1),
-                "updatedAt" = (now() AT TIME ZONE 'UTC')
-            WHERE "storageNodeId" = ${entry.storageNodeId}
-              AND ${caseInsensitive
-                ? Prisma.sql`lower("relativePath") LIKE ${`${escapeLikeLiteral(oldPrefix.toLowerCase())}%`} ESCAPE '\\'`
-                : Prisma.sql`"relativePath" LIKE ${`${escapeLikeLiteral(oldPrefix)}%`} ESCAPE '\\'`}
-          `;
+          await rewriteIndexedSubtree(tx, { storageNodeId: entry.storageNodeId, oldPath: entry.relativePath, newPath: newRelativePath, caseInsensitive });
         }
         await moveSharePaths(tx, {
           storageNodeId: entry.storageNodeId,

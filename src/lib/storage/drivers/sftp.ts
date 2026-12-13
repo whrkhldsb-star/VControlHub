@@ -13,7 +13,7 @@ import {
 import { sftpRequest, uploadStageName } from "@/lib/ssh/sftp-operations";
 import { resolveStorageRemotePath } from "../remote-containment";
 import { normalizeRemotePath, normalizeRemoteRelativePath, normalizeRemoteTargetPath } from "../remote-path";
-import { resolveStorageSshCredentials } from "../ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { sftpAgentCapabilities, storageDriverCapabilities } from "./capabilities";
 import { publishByCommandAgent, publishBySftp } from "./sftp-publication";
 import type { StorageDriver, StorageNodeWithCredentials } from "./types";

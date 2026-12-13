@@ -7,13 +7,13 @@
  * by the proxy; the guard checks the session (or token) permissions and the route rate limit, and the service
  * scopes the source action to the caller and the selected customer.
  */
-import { NextResponse } from "next/server";
 
 import { requestConfigRollback } from "@/lib/ai/hosted-config-rollback";
 import { hostedConfigRollbackSchema } from "@/lib/ai/schema";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ export async function POST(
     async ({ session, body }) => {
       const { id } = await params;
       const result = await requestConfigRollback(id, session, { force: body.force, reason: body.reason });
-      return NextResponse.json(
+      return jsonResponse(
         { success: true, created: result.created, action: result.action },
         { status: result.created ? 201 : 200 },
       );

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { importPlaybooks } from "../import-executors-automation";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Overwriting a playbook from an export recomputes what its trigger
@@ -17,10 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook im
 	const steps = [{ id: "notify", name: "Notify", type: "send_notification", config: { recipientUserId: id, subject: "Schedule", body: "Due" } }];
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.user.create({ data: {
 			id, username: id, passwordHash: "fixture",
 			teamMembership: { create: {

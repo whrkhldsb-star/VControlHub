@@ -5,13 +5,13 @@ import { prisma } from "@/lib/db";
 import { getFilesListing } from "../listing-service";
 import { listFilesQuerySchema } from "../schema";
 import type { SessionPayload } from "@/lib/auth/session";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file listing grant boundary", () => {
   const id = `listing-grant-${randomUUID()}`;
   const session: SessionPayload = { userId: id, username: id, roles: [], permissions: ["storage:read"], currentTeamId: id, mustChangePassword: false };
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!/audit|test|_ci/.test(db.pathname) || !["localhost", "127.0.0.1", "[::1]"].includes(db.hostname)) throw new Error("Disposable DB required");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "test-no-login" } });
     await prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: "/nonexistent-audit-root", teamId: id } });

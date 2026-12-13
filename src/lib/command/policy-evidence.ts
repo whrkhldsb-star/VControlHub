@@ -7,11 +7,8 @@
  * viewers, and invisible server IDs are stripped.
  */
 import type { CommandOrigin } from "@prisma/client";
-import type {
-  ApprovalPolicyMode,
-  MaxAiAutomationMode,
-  PolicyOverrideScope,
-} from "./approval-policy";
+import type { PolicyOverrideScope } from "./approval-policy";
+import type { ApprovalPolicyMode, MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import { isRecord } from "@/lib/type-guards";
 
 export type PolicyEvidenceRuleV1 = {

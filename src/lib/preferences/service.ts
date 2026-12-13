@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { SessionPayload } from "@/lib/auth/session";
 import { lockUserRow } from "@/lib/auth/user-lock";
 import { prisma } from "@/lib/db";
-import { normalizeUserPreferences, normalizeUserPreferencesForSession } from "./user-preferences";
+import { normalizeUserPreferences } from "@/lib/settings/user-preferences";
+import { normalizeUserPreferencesForSession } from "@/lib/auth/user-preferences";
 
 export const preferencesSchema = z.object({
   defaultPage: z.string().optional(),

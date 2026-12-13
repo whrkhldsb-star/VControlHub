@@ -32,8 +32,9 @@ import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
 import { parseStorageRange } from "@/lib/storage/streaming";
 import { WebDavHttpError } from "@/lib/storage/webdav-client";
-import { readStorageUploadMaxBytes } from "@/lib/upload/limits";
-import { assertUploadDiskReserve, MediaUploadError } from "@/lib/upload/service";
+import { readStorageUploadMaxBytes } from "@/lib/storage/upload-limits";
+import { assertUploadDiskReserve } from "@/lib/storage/upload-chunks";
+import { MediaUploadError } from "@/lib/storage/upload-types";
 import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
 import {
   buildWebDavHref,

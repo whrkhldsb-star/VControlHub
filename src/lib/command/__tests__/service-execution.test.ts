@@ -53,7 +53,7 @@ vi.mock("../ssh-executor", () => ({
   markCommandTargetCancelled: mocks.markCommandTargetCancelled,
 }));
 vi.mock("@/lib/ssh/client", () => ({ resolvePinnedCustomerSshHost: mocks.resolvePinnedCustomerSshHost }));
-vi.mock("@/lib/audit/service", () => ({ auditSystemAction: mocks.auditSystemAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: mocks.auditSystemAction }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: mocks.notifyCommandResult }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({
   decryptSshPrivateKey: mocks.decryptSshPrivateKey,

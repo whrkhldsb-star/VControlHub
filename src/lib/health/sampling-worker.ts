@@ -3,20 +3,14 @@ import { JobStatus } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  heartbeatJob,
-  pruneCompletedJobsByType,
-} from "@/lib/job/service";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { defineJob } from "@/lib/job/runner";
+import { enqueueJob } from "@/lib/job/service";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { createLogger } from "@/lib/logging";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { collectAllHealth } from "./service-collect";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "./service-types";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
 import { getRuntimeSettingNumber, getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import {
   pruneMetricSnapshots,
@@ -24,10 +18,6 @@ import {
 } from "./service-metrics";
 import { rollupRecentServerUptime } from "@/lib/uptime/rollup";
 import { dispatchMetricPlaybooksForHealthOverview } from "@/lib/playbook/trigger-service";
-import {
-  createSingletonIntervalWorker,
-  type SingletonIntervalWorkerState,
-} from "@/lib/workers/singleton-interval-worker";
 
 export const HEALTH_SAMPLING_JOB_TYPE = "health.sample";
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:health-sampling:${process.pid}`;
@@ -37,37 +27,8 @@ const DAY_MS = 24 * 60 * 60_000;
 const HEALTH_SAMPLE_JOB_KEEP_LATEST = 50;
 const logger = createLogger("health-sampling-worker");
 
-type State = SingletonIntervalWorkerState;
-
 /** Cadence of the running timer; each sample row records it (see uptime rollup). */
 let activeIntervalMs = DEFAULT_INTERVAL_MS;
-
-const healthSamplingWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubHealthSamplingWorker",
-  resolveIntervalMs: () =>
-    getRuntimeSettingNumber("monitoring.healthSampleIntervalMinutes")
-      .then((minutes) => minutes * 60_000)
-      .catch(() => DEFAULT_INTERVAL_MS),
-  tick: (_state, reason) => {
-    void runHealthSamplingWorkerOnce(reason).catch((error) =>
-      logger.error(
-        reason === "startup" ? "health sampling startup failed" : "health sampling tick failed",
-        error,
-      ),
-    );
-  },
-  onStarted: (_state, intervalMs) => {
-    activeIntervalMs = intervalMs;
-    logger.info("health sampling worker started", {
-      workerId: WORKER_ID,
-      intervalMs,
-    });
-  },
-});
-
-function getState(): State {
-  return healthSamplingWorker.getState();
-}
 
 export async function enqueueHealthSampleIfIdle(
   reason: string,
@@ -95,13 +56,7 @@ export async function enqueueHealthSampleIfIdle(
 }
 
 async function processSample(claim: SamplingClaim) {
-  const { jobId, attempts, signal } = claim;
-  signal.throwIfAborted();
-  const renewed = await heartbeatJob(jobId, WORKER_ID, {
-    attempts, leaseMs: LEASE_MS,
-    progress: "Collecting fleet metrics",
-  });
-  if (renewed.count !== 1) throw new LeaseLostError(jobId);
+  const { signal } = claim;
   signal.throwIfAborted();
   // This is the one caller on the intended 5-min cadence, so it is the only
   // path that persists durable per-server TrafficSnapshot rows (dashboard
@@ -145,68 +100,43 @@ async function processSample(claim: SamplingClaim) {
   };
 }
 
-export async function runHealthSamplingWorkerOnce(
-  reason = "interval",
-): Promise<boolean> {
-  const state = getState();
-  if (state.running) return false;
-  state.running = true;
-  try {
-    await enqueueHealthSampleIfIdle(reason);
-    const job = await claimNextJob({
-      workerId: WORKER_ID,
-      types: [HEALTH_SAMPLING_JOB_TYPE],
-      leaseMs: LEASE_MS,
-    });
-    if (!job) return false;
+const worker = defineJob({
+  type: HEALTH_SAMPLING_JOB_TYPE,
+  workerId: WORKER_ID,
+  globalKey: "__vcontrolhubHealthSamplingWorker",
+  intervalMs: () => getRuntimeSettingNumber("monitoring.healthSampleIntervalMinutes")
+    .then((minutes) => minutes * 60_000)
+    .catch(() => DEFAULT_INTERVAL_MS),
+  leaseMs: LEASE_MS,
+  progress: "Collecting fleet metrics",
+  retryAfterMs: 60_000,
+  keepLatest: HEALTH_SAMPLE_JOB_KEEP_LATEST,
+  beforePoll: (reason) => enqueueHealthSampleIfIdle(reason),
+  async run({ claim, signal }) {
     try {
-      const result = await runWithLeaseHeartbeat({
-        jobId: job.id,
-        leaseMs: LEASE_MS,
-        heartbeat: () => heartbeatJob(job.id, WORKER_ID, {
-          attempts: job.attempts,
-          leaseMs: LEASE_MS,
-          progress: "Collecting fleet metrics",
-        }),
-        run: (signal) => processSample({ jobId: job.id, workerId: WORKER_ID, attempts: job.attempts, signal }),
-      });
-      await completeJob(job.id, WORKER_ID, result, job.attempts);
-      try {
-        await pruneCompletedJobsByType({
-          type: HEALTH_SAMPLING_JOB_TYPE,
-          keepLatest: HEALTH_SAMPLE_JOB_KEEP_LATEST,
-        });
-      } catch (pruneError) {
-        logger.warn("Failed to prune health.sample jobs", {
-          error:
-            pruneError instanceof Error
-              ? pruneError.message
-              : String(pruneError),
-        });
-      }
+      return { result: await processSample({ jobId: claim.id, workerId: claim.workerId, attempts: claim.attempts, signal }) };
     } catch (error) {
-      if (error instanceof LeaseLostError) return true;
-      const message = error instanceof Error ? error.message : String(error);
-      await failJob(job.id, WORKER_ID, message.slice(0, 2000), {
-        attempts: job.attempts, retryAfterMs: 60_000,
-      });
-      logger.error("fleet health sample failed", {
-        jobId: job.id,
-        error: message,
-      });
+      if (error instanceof LeaseLostError || signal.aborted) throw error;
+      // The stored failure reason is bounded; the sample is retried within the job's attempts.
+      return { retryError: (error instanceof Error ? error.message : String(error)).slice(0, 2000) };
     }
-    return true;
-  } finally {
-    state.running = false;
-  }
+  },
+  afterFailure(job, error) {
+    logger.error("fleet health sample failed", { jobId: job.id, error });
+  },
+  onStarted(intervalMs) {
+    activeIntervalMs = intervalMs;
+    logger.info("health sampling worker started", { workerId: WORKER_ID, intervalMs });
+  },
+});
+
+/** Whether a sample job was claimed, including one that then failed or lost its lease. */
+export function runHealthSamplingWorkerOnce(reason = "interval"): Promise<boolean> {
+  return worker.runNext(reason);
 }
 
-export async function startHealthSamplingWorker(
-  options: { intervalMs?: number } = {},
-): Promise<State> {
-  return (await healthSamplingWorker.start(options)).state;
+export async function startHealthSamplingWorker(options: { intervalMs?: number } = {}) {
+  return (await worker.startWorker(options)).state;
 }
 
-export function stopHealthSamplingWorkerForTests(): void {
-  healthSamplingWorker.stopForTests();
-}
+export const stopHealthSamplingWorkerForTests = worker.stop;

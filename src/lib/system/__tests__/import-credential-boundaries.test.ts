@@ -204,7 +204,7 @@ describe("settings import and historical secret masking", () => {
     await db.write({ "smtp.host": "new.example" });
     expect(db.update).toHaveBeenCalledWith({ where: { key: "smtp.host" }, data: { value: "new.example", updatedBy: null } });
   });
-  it("masks plaintext legacy names in the settings API and blanks them in standard exports", async () => {
+  it("masks plaintext legacy names in the settings API and never exports them", async () => {
     const keys = ["offsite.secret-access-key", "offsite.access-key-id", "service.api-token", "service.next-password", "service.signing-secret"];
     const rows = keys.map((key) => ({ key, value: "legacy-plaintext" }));
     prisma.setting.findMany.mockResolvedValue(rows);
@@ -212,7 +212,8 @@ describe("settings import and historical secret masking", () => {
     expect(isSensitiveKey("password.minLength")).toBe(false);
     const masked = await getAllSettingsMasked();
     expect(keys.map((key) => masked[key])).toEqual(keys.map(() => "***"));
-    expect(await exportSettings("standard", "global")).toEqual(keys.map((key) => ({ key, value: "" })));
-    expect(await exportSettings("full", "global")).toEqual(rows);
+    // They are not public settings: an import could never write them back, so no export carries them.
+    expect(await exportSettings("standard", "global")).toEqual([]);
+    expect(await exportSettings("full", "global")).toEqual([]);
   });
 });

@@ -28,8 +28,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/csrf-client", () => ({
   csrfFetch: mocks.csrfFetch,
-  getCsrfTokenFromCookie: vi.fn(() => "csrf-test-token"),
 }));
+vi.mock("@/lib/http/csrf-token", () => ({ getCsrfTokenFromCookie: vi.fn(() => "csrf-test-token") }));
 
 vi.mock("@/lib/http/api-client", async (original) => ({
   ...(await original<typeof import("@/lib/http/api-client")>()),
@@ -72,8 +72,8 @@ vi.mock("@/lib/runtime/work-dirs", async (importOriginal) => ({
 }));
 
 import { renderHookWithI18n, renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
-import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
-import { initMediaUploadSession } from "@/lib/upload/service";
+import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
+import { initMediaUploadSession } from "@/lib/storage/upload-session";
 import { MediaImageUploadPanel } from "@/app/media/media-image-upload-panel";
 import { useImageBedActions } from "@/app/image-bed/use-image-bed-actions";
 
@@ -112,9 +112,9 @@ describe("image-bed storage linking only offers and admits LOCAL/SFTP nodes", ()
   });
 
   it("classifies only LOCAL and SFTP as linkable", () => {
-    expect(NODES.filter((node) => isImageLinkableStorageDriver(node.driver)).map((node) => node.id))
+    expect(NODES.filter((node) => supportsLinkedStorageCopy(node.driver)).map((node) => node.id))
       .toEqual(["node_local", "node_sftp"]);
-    expect(isImageLinkableStorageDriver(undefined)).toBe(false);
+    expect(supportsLinkedStorageCopy(undefined)).toBe(false);
   });
 
   it("refuses a chunked image session for a WebDAV or File Agent node before any chunk is sent", async () => {

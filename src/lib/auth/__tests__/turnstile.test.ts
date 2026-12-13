@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const getSetting = vi.hoisted(() => vi.fn<(key: string) => Promise<string>>());
 vi.mock("@/lib/settings/service", () => ({ getSetting }));
 
-import { checkTurnstileSecret, getTurnstileConfig, verifyTurnstileToken } from "@/lib/auth/turnstile";
+import { getTurnstileConfig, verifyTurnstileToken } from "@/lib/auth/turnstile";
+import { checkTurnstileSecret } from "@/lib/settings/turnstile-client";
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 

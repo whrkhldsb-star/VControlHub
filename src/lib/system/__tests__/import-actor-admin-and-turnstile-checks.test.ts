@@ -53,7 +53,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ prisma: h.db, isUniqueViolation: () => false }));
-vi.mock("@/lib/ws/notification-bus", () => ({ getNotificationBus: () => ({ publish: h.publish }) }));
+vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ publish: h.publish }) }));
 vi.mock("@/lib/auth/api-session", () => ({ getApiSession: h.getApiSession }));
 vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: async (request: Request, _options: unknown, handler: (ctx: { session: unknown; body: unknown }) => Promise<Response>) => {
@@ -79,7 +79,7 @@ vi.mock("@/lib/command/visibility", async (original) => ({
 }));
 import { POST as importRoute } from "@/app/api/system/import/route";
 import { createSessionToken, revokeSessionToken, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
-import { isTurnstileSecretRejected, turnstileConfigRejected } from "@/lib/auth/turnstile-preflight";
+import { isTurnstileSecretRejected, turnstileConfigRejected } from "@/lib/settings/turnstile-preflight";
 import { createTwoFactorRecoveryCodes } from "@/lib/auth/two-factor-recovery";
 import { openTwoFactorSecret } from "@/lib/auth/two-factor-secret";
 import { canPassSecondFactor, twoFactorSeedUsable, usableRecoveryCodeCount } from "@/lib/auth/two-factor-usability";
@@ -88,7 +88,8 @@ import { AuthError, ConflictError, ForbiddenError, ValidationError } from "@/lib
 import type { ExportFile } from "@/lib/system/config-schema";
 import { assertImportActor } from "@/lib/system/import-actor";
 import { assertImportedTurnstileAccepted, plannedTurnstileSettings } from "@/lib/system/import-executors-config";
-import { assertImportHasActiveAdmin, importUsers, isUsableAdministrator, projectImportedLogin } from "@/lib/system/import-executors-rbac";
+import { assertImportHasActiveAdmin, importUsers, projectImportedLogin } from "@/lib/system/import-executors-rbac";
+import { isUsableAdministrator } from "@/lib/auth/administrator-usability";
 import { previewKeepsUsableAdministrator } from "@/lib/system/import-preview-admins";
 
 type Row = Record<string, unknown>;

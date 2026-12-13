@@ -7,7 +7,7 @@ import { findStorageDriverCapabilities, storageDirectoryListing } from "@/lib/st
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { hasCaseInsensitiveLocalPaths, isWindowsStorageBasePath } from "@/lib/storage/path-utils";
 import { syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
-import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
+import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { isStorageStagingPath, storageStagingPathRegex } from "@/lib/storage/staging-paths";
 
 export const SHARE_STORAGE_NODE_INCLUDE = {

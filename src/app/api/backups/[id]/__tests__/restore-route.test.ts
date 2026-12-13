@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/backup/service", () => ({ prepareOfflineRestore: mocks.prepareOfflineRestore }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../restore/route");
 const params = Promise.resolve({ id: "bk_1" });

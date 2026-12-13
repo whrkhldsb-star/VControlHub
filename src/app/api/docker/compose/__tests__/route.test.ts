@@ -21,7 +21,7 @@ vi.mock("@/lib/docker/compose-projects", () => ({
 	listComposeProjects: mocks.listComposeProjects,
 	runComposeProjectAction: mocks.runComposeProjectAction,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.teamAccess }));
 vi.mock("@/lib/i18n/service-translations", () => ({ t: (key: string) => key }));
 

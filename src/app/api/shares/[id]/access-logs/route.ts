@@ -1,8 +1,8 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { listShareAccessLogs } from "@/lib/share-link/service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export async function GET(
     async ({ session }) => {
       const { id } = await params;
       const logs = await listShareAccessLogs(id, session);
-      return NextResponse.json({ logs });
+      return jsonResponse({ logs });
     },
   );
 }

@@ -1,10 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getServerLocale } from "@/lib/i18n/translations";
 import { publishImageSchema } from "@/lib/image-bed/schema";
 import { publishImageFromStorage } from "@/lib/image-bed/publish-from-storage";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     },
     async ({ session, body }) => {
       const result = await publishImageFromStorage(session, body, locale);
-      return NextResponse.json(result.body, { status: result.status });
+      return jsonResponse(result.body, { status: result.status });
     },
   );
 }

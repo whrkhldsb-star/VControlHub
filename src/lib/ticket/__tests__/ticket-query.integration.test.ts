@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listTicketBoard, listTicketPage } from "../query";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { afterCount, beforeRows } = vi.hoisted(() => ({ afterCount: vi.fn(), beforeRows: vi.fn() }));
 vi.mock("@/lib/db", async load => {
@@ -26,10 +27,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket work
 	const scope = { userId: prefix, includeAll: true, session };
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "unused" } });
 		await prisma.ticket.create({ data: { id: `${prefix}-needle`, title: "old needle", description: "x", status: "RESOLVED", category: "incident", createdBy: prefix, teamId: prefix } });

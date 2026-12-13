@@ -51,8 +51,8 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/image-bed/constants", () => ({
   UPLOAD_DIR: "/tmp/vcontrolhub-image-publish-test",
-  mimeTypeFromExt: (ext: string) => ext === ".png" ? "image/png" : "image/jpeg",
 }));
+vi.mock("@/lib/storage/mime-inference", () => ({ mimeTypeFromExt: (ext: string) => ext === ".png" ? "image/png" : "image/jpeg" }));
 vi.mock("@/lib/image/service", () => ({
   canonicalImageMime: (format: string) => `image/${format === "jpg" ? "jpeg" : format}`,
   extractMetadata: vi.fn(async () => ({ width: 2, height: 2, format: "png", sizeBytes: 3 })),

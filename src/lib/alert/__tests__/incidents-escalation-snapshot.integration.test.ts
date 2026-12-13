@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { webhookMock } = vi.hoisted(() => ({ webhookMock: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
@@ -45,10 +46,7 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 	const makeRetryDue = () => prisma.alertIncident.update({ where: { fingerprint }, data: { nextNotifyAt: new Date(Date.now() - 1_000) } });
 
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-			throw new Error("The alert escalation integration test requires an isolated database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.alertRule.create({
 			data: {
 				id: ruleId, name: "Snapshot rule", metric: "cpu_usage", operator: "gte", threshold: 90, serverIds: [],

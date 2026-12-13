@@ -1,7 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db";
-import { resolveCommandBodyOwners, canReadCommandBody } from "@/lib/command/visibility";
-import { isCommandDerivedTitle } from "@/lib/audit/command-title";
+import { canReadCommandBody } from "@/lib/command/visibility";
+import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Prisma, Server } from "@prisma/client";

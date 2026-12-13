@@ -30,14 +30,11 @@ const { prismaMock, execFileSyncMock, execFileMock, spawnSyncMock, mkdirSyncMock
 	busyPorts: new Set<number>(),
 }));
 
-vi.mock("@/lib/api-token/authorization", () => ({
-	loadApiTokenOwnerSession: loadOwnerMock,
-	loadJobOwnerSession: loadOwnerMock,
-}));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: loadOwnerMock, loadJobOwnerSession: loadOwnerMock }));
 vi.mock("@/lib/ssh/server-target", () => ({ loadEnabledServerForSsh: remoteLoader }));
 vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: remoteCommandMock }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/audit/service", () => ({ writeAuditLog: writeAuditLogMock }));
+vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: writeAuditLogMock }));
 // Host data directories this process sees (device/inode as statDockerHostPaths reports them for
 // the daemon). rmSync removes from it, so the post-deletion check sees the directory gone.
 const { hostDirs, lstatSyncMock } = vi.hoisted(() => {

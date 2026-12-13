@@ -10,6 +10,7 @@ import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
 import { readQuickServiceJobStates } from "@/lib/quick-service/job-status-query";
 import { requireJobForEvents } from "../event-access";
 import { QUICK_SERVICE_JOB_TYPE } from "../quick-service-target";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live access to server-targeted jobs", () => {
   const id = randomUUID();
@@ -19,10 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live access
   const owner = { teamId: id, createdBy: id };
   const list = () => listOperationTaskResult({ limit: 20 }, session);
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|_ci/.test(url.pathname)) {
-      throw new Error("requires an isolated loopback test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "visibility.invalid", username: "fixture" } });

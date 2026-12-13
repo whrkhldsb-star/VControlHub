@@ -12,14 +12,17 @@ vi.mock("@/lib/storage/file-content",async(importOriginal)=>{
  return {...real,writeStorageFileFromLocalPath:async(...args:Parameters<typeof real.writeStorageFileFromLocalPath>)=>{if(control.pause){control.entered();await control.wait;}return real.writeStorageFileFromLocalPath(...args);}};
 });
 import {prisma} from "@/lib/db";
-import {initMediaUploadSession,appendMediaUploadChunk,cleanupMediaUploadTempDir} from "@/lib/upload/service";
+import { appendMediaUploadChunk } from "@/lib/upload/service";
+import { initMediaUploadSession } from "@/lib/storage/upload-session";
+import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
 import {completeStorageFileUpload} from "../resumable-upload";
 import {saveLocalEditableFileDraft,getLocalEditableFileDraft} from "../service-editable";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit remediation integration", () => {
 const id=`audit-r2-overwrite-${randomUUID()}`;let dir:string;const sessions:string[]=[];
 const actor:SessionPayload={userId:id,username:id,roles:[],permissions:["storage:read","storage:write"],currentTeamId:id,mustChangePassword:false};
 beforeAll(async()=>{
- const db=new URL(process.env.DATABASE_URL!);if(!["localhost","127.0.0.1","[::1]"].includes(db.hostname)||!/audit|test|_ci/.test(db.pathname))throw new Error("dedicated audit DB only");
+ assertDisposableTestDatabase();
 
  dir=await mkdtemp(join(tmpdir(),"vch-audit-r2-overwrite-"));
  await prisma.team.create({data:{id,name:id,slug:id}});await prisma.user.create({data:{id,username:id,passwordHash:"not-a-login"}});

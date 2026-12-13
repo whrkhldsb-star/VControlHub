@@ -7,7 +7,8 @@ import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { lockDirectResultBinding } from "./direct-identity";
 import { indexDownloadedFileEntry, relativePathFromDownloadTarget } from "./helpers";
 import { lockDownloadPublication } from "./publication-lock";
-import { buildDirectDownloadStopCommand, legacyDownloadProbe, publishDirectDownloadCommand, shellQuote, toRemoteChildPath } from "./remote-command";
+import { buildDirectDownloadStopCommand, legacyDownloadProbe, publishDirectDownloadCommand, toRemoteChildPath } from "./remote-command";
+import { shellQuote } from "@/lib/shell-quote";
 
 /** READY is only a transfer receipt. Reconciliation and refresh take the same deletion-compatible
  * lock, recheck the recycle bin and keep the task and endpoint bound through rename and indexing. */

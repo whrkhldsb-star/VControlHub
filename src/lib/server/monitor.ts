@@ -8,9 +8,6 @@ import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { HOST_FACTS_SCRIPT, parseHostFacts } from "./host-facts";
 
-/* ── Types ────────────────────────────────────────────────── */
-
-export type { ServerMetrics };
 export type MonitorError = { error: string; serverId: string };
 
 /** One statement per line; joined by "; " into the single line the remote shell runs. */

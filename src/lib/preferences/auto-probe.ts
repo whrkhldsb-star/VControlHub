@@ -1,4 +1,0 @@
-export {
-  AUTO_PROBE_INTERVAL_OPTIONS, AUTO_PROBE_ALLOWED_INTERVALS, DEFAULT_AUTO_PROBE_INTERVAL_SEC,
-  MIN_AUTO_PROBE_INTERVAL_SEC, MAX_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec,
-} from "@/lib/settings/preference-intervals";

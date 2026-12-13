@@ -14,7 +14,7 @@ import { ConflictError } from "@/lib/errors";
 import { listItsmEvents } from "@/lib/itsm/service-connections";
 import { reconcileDelivery } from "@/lib/itsm/service-outbound";
 
-const { db, outbox, guard, audit } = vi.hoisted(() => {
+const { db, outbox, ticket, guard, audit } = vi.hoisted(() => {
 	const fn = () => vi.fn();
 	return {
 		db: {
@@ -27,17 +27,18 @@ const { db, outbox, guard, audit } = vi.hoisted(() => {
 			server: { findMany: fn() },
 			userServerAccess: { findFirst: fn() },
 		},
-		outbox: {
-			scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(), reconcileLegacyDestination: vi.fn(),
-			enqueueTicketEvent: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn(),
-		},
+		outbox: { reconcileLegacyDestination: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn() },
+		ticket: { scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(), enqueueTicketEvent: vi.fn() },
 		guard: { session: null as unknown },
 		audit: vi.fn(),
 	};
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/itsm/outbox", () => ({ ...outbox, ITSM_OUTBOUND_JOB_TYPE: "itsm.outbound" }));
+vi.mock("@/lib/itsm/outbox", () => outbox);
+vi.mock("@/lib/ticket", async (importOriginal) => ({
+	...await importOriginal<typeof import("@/lib/ticket")>(), ...ticket, ITSM_OUTBOUND_JOB_TYPE: "itsm.outbound",
+}));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 	lockForTransaction: vi.fn(async () => undefined),
@@ -51,7 +52,7 @@ vi.mock("@/lib/notification/service", () => ({
 }));
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: vi.fn() }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit }));
 
 const root = path.resolve(__dirname, "../../../..");
 const text = (file: string) => readFileSync(path.join(root, file), "utf8");
@@ -101,7 +102,7 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 			data: expect.objectContaining({ status: "ok", errorMessage: null, payload: expect.objectContaining({ reconciledBy: "u_ops" }) }),
 		}));
 		// The stream moves on with the event behind it.
-		expect(outbox.scheduleDelivery).toHaveBeenCalledWith(db, queued);
+		expect(ticket.scheduleDelivery).toHaveBeenCalledWith(db, queued);
 	});
 
 	it("queues an unknown event again when the receiver does not have it", async () => {
@@ -110,7 +111,7 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 			.mockResolvedValueOnce({ ...head, status: "unknown" });
 
 		await expect(reconcileDelivery(session as never, "evt_1", false)).resolves.toEqual({ id: "evt_1", status: "pending" });
-		expect(outbox.scheduleDelivery).toHaveBeenCalledWith(db, expect.objectContaining({ id: "evt_1", status: "pending" }));
+		expect(ticket.scheduleDelivery).toHaveBeenCalledWith(db, expect.objectContaining({ id: "evt_1", status: "pending" }));
 	});
 
 	it("still refuses an event that is already settled", async () => {

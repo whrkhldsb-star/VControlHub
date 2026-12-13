@@ -19,9 +19,9 @@ const authzMock = vi.hoisted(() => ({ assertRequesterMayExecuteCommand: vi.fn() 
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/command/service", () => commandServiceMock);
-vi.mock("@/lib/audit/service", () => auditMock);
+vi.mock("@/lib/auth/audit-log", () => auditMock);
 vi.mock("@/lib/auth/command-execution-authz", () => authzMock);
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: vi.fn() }));
+vi.mock("@/lib/command/agent-dispatch", () => ({ executeCommandWithAgent: vi.fn() }));
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 vi.mock("ssh2", () => ({ Client: vi.fn() }));
 

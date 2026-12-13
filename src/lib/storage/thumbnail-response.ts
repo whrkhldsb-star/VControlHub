@@ -26,10 +26,7 @@ import {
 import { AppError, ValidationError } from "@/lib/errors";
 import { findStorageDriverCapabilities } from "./drivers/capabilities";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import {
-  resolveStorageSshCredentials,
-  type StorageSshCredentialNode,
-} from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { apiError } from "@/lib/http/api-error";
 
 const logger = createLogger("storage:thumbnail");

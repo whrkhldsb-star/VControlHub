@@ -40,7 +40,7 @@ vi.mock("@/lib/auth/api-session", () => ({
 	requireApiSession: mocks.requireApiSession,
 	isSessionPayload: (value: unknown) => !(value instanceof Response),
 }));
-vi.mock("@/lib/audit/service", () => ({
+vi.mock("@/lib/auth/audit-log", () => ({
 	writeAuditLog: mocks.writeAuditLog,
 	auditUserAction: mocks.auditUserAction,
 	auditSystemAction: mocks.auditSystemAction,

@@ -1,7 +1,7 @@
 import type { Server } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
-import { resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
 
 type WindowsTerminalServer = Pick<Server,
 	"id" | "teamId" | "host" | "port" | "operatingSystem" | "password" | "hostKeySha256"

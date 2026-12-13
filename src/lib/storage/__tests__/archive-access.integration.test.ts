@@ -8,6 +8,7 @@ import {
   tryAcquireAdvisoryLock,
 } from "@/lib/concurrency/advisory-lock";
 import { openManagedArchive } from "../archive-access";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
   "archive access PostgreSQL integration",
@@ -15,14 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
     const nodeId = `archive-test-${randomUUID()}`;
     let created = false;
     beforeAll(async () => {
-      const database = new URL(process.env.DATABASE_URL!);
-      if (
-        !["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) ||
-        !/audit|test|_ci/.test(database.pathname)
-      )
-        throw new Error(
-          "Archive integration requires a loopback test database",
-        );
+      assertDisposableTestDatabase();
       await prisma.storageNode.create({
         data: {
           id: nodeId,

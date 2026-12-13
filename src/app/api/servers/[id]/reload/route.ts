@@ -24,7 +24,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { loadCommandEndpoint } from "@/lib/server/command-endpoint";
@@ -44,6 +44,7 @@ import { getStorageFileNode } from "@/lib/storage/file-content";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
 import { shellQuote } from "@/lib/shell-quote";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 const logger = createLogger("api:servers:reload");
@@ -132,11 +133,11 @@ export async function POST(
 
       const server = await loadCommandEndpoint(teamAccess.server);
       if (!server) {
-        return Response.json({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
+        return jsonResponse({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
       }
       // systemctl and docker compose are sent as written; a Windows node has neither (detect-os refuses alike).
       if (server.operatingSystem === "WINDOWS") {
-        return Response.json({ error: t("backend.server.linuxOnly", locale) }, { status: 400 });
+        return jsonResponse({ error: t("backend.server.linuxOnly", locale) }, { status: 400 });
       }
 
       let composeProjectDir = "";
@@ -146,17 +147,17 @@ export async function POST(
           const node = await getStorageFileNode(body.composeFile.storageNodeId, session);
           if (!node || node.serverId !== id || findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh" || !isServerStorageEndpoint(server, node) ||
               (node.username ?? server.username) !== server.username || (node.host && node.hostKeySha256 && node.hostKeySha256 !== server.hostKeySha256)) {
-            return Response.json({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
+            return jsonResponse({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
           }
           try {
             const file = normalizeRemoteTargetPath(node.basePath, body.composeFile.relativePath);
             composeFile = file;
             composeProjectDir = path.posix.dirname(file);
           } catch {
-            return Response.json({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
+            return jsonResponse({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
           }
           if (/[\u0000-\u001f\u007f]/.test(composeFile)) {
-            return Response.json({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
+            return jsonResponse({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
           }
           // The node is team-visible; per-user storage path grants must also let narrowed callers write the project.
           if (!isGlobalTeamManager(session) && !sessionHasPermission(session, "storage:manage-node")) {
@@ -167,7 +168,7 @@ export async function POST(
               operation: "write",
             });
             if (!access.allowed) {
-              return Response.json({ error: storageAccessDeniedCopy(access.reason) }, { status: 403 });
+              return jsonResponse({ error: storageAccessDeniedCopy(access.reason) }, { status: 403 });
             }
           }
         } else if (body.projectDir) {
@@ -176,11 +177,11 @@ export async function POST(
             throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "server:sftp:unrestricted" }));
           }
           if (body.projectDir.split("/").some((segment) => segment === "..")) {
-            return Response.json({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
+            return jsonResponse({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
           }
           composeProjectDir = body.projectDir;
         } else {
-          return Response.json({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
+          return jsonResponse({ error: t("apiServersReload.projectDirPatternError", locale) }, { status: 400 });
         }
       }
 
@@ -215,7 +216,7 @@ export async function POST(
           session.currentTeamId,
         );
 
-        return Response.json({
+        return jsonResponse({
           success,
           exitCode,
           stdout,
@@ -232,7 +233,7 @@ export async function POST(
           "CRITICAL",
           session.currentTeamId,
         );
-        return Response.json(
+        return jsonResponse(
           { error: t("apiServersReload.reloadFailedWithMessage", locale, { message }), command },
           { status: 502 },
         );

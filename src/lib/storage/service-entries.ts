@@ -1,4 +1,5 @@
-import { serializeBigInt, serializeEntrySize } from "@/lib/storage/serialize-bigint";
+import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
+import { serializeBigInt } from "@/lib/format/bigint-json";
 import { isCaseInsensitiveStorageNode, resolveStoragePathWithinBase } from "./path-utils";
 import { storageDriverCapabilities } from "./drivers/capabilities";
 import { isMissingBackingObjectError } from "./fs-backend";
@@ -10,7 +11,6 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 
 import { Prisma } from "@prisma/client";
-
 import type { SessionPayload } from "@/lib/auth/session";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey, lockStorageWriteAccess, releaseStorageQuotaGuard, STORAGE_ACCESS_DENIED_REASONS } from "./access-control";
 import { storageAccessDeniedCopy } from "./access-denied";
@@ -21,7 +21,7 @@ import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { statRemoteEntry } from "@/lib/ssh/client";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
-import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
 import {
   EDITABLE_TEXT_EXTENSIONS,
   EDITABLE_TEXT_MIME_PREFIXES,

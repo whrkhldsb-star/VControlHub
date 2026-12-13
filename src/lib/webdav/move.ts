@@ -26,17 +26,7 @@ import {
 import { moveMeasurement } from "@/lib/storage/move-capacity";
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
-import {
-  buildWebDavHref,
-  entryName,
-  escapeLikePrefix,
-  findEntry,
-  loadNode,
-  normalizeWebDavRelativePath,
-  parentRelativePath,
-  requireAccess,
-  type WebDavContext,
-} from "./handler-internals";
+import { buildWebDavHref, entryName, findEntry, loadNode, normalizeWebDavRelativePath, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import {
   assertRecycledBytesSafe,
   destinationRelativePath,
@@ -279,8 +269,8 @@ export async function handleWebDavMove(
               "updatedAt" = (now() AT TIME ZONE 'UTC')
           WHERE "storageNodeId" = ${ctx.storageNodeId}
             AND ${caseInsensitive
-              ? Prisma.sql`lower("relativePath") LIKE ${`${escapeLikePrefix(`${oldPrefix.toLowerCase()}/`)}%`} ESCAPE '\\'`
-              : Prisma.sql`"relativePath" LIKE ${`${escapeLikePrefix(`${oldPrefix}/`)}%`} ESCAPE '\\'`}
+              ? Prisma.sql`lower("relativePath") LIKE ${`${escapeLikeLiteral(`${oldPrefix.toLowerCase()}/`)}%`} ESCAPE '\\'`
+              : Prisma.sql`"relativePath" LIKE ${`${escapeLikeLiteral(`${oldPrefix}/`)}%`} ESCAPE '\\'`}
         `;
         // Recycle-bin descendants included: their bytes moved with the directory.
       });

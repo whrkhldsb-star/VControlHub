@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { prisma } from "@/lib/db";
 import { ADMIN_BOOTSTRAP } from "../bootstrap";
 import { seedBootstrapAdmin } from "../../../../prisma/seed";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("../bootstrap", async original => {
   const auth = await original<typeof import("../bootstrap")>();
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("bootstrap g
   let ready = false;
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-      throw new Error("Disposable database required");
-    }
+    assertDisposableTestDatabase();
     await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { id, key: "admin", name: "Administrator" } });
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.identityTemplate.create({ data: { id, name: id, permissions: [] } });

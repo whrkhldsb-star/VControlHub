@@ -27,7 +27,8 @@ import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
-import { dateToISO, stringifyExportJson } from "@/lib/system/export-serialization";
+import { dateToISO } from "@/lib/system/export-serialization";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { isPlatformAdmin } from "@/lib/system/platform-admin";
 import { sha256File } from "@/lib/crypto/sha256-file";
 
@@ -250,7 +251,7 @@ export async function exportMigrationPackage(input: {
       },
     };
     await verifyBackupPayload(record.type, payload);
-    await writeFile(join(staging, "manifest.json"), `${stringifyExportJson(manifest, 2)}\n`, "utf8");
+    await writeFile(join(staging, "manifest.json"), `${stringifyWithBigInt(manifest, 2)}\n`, "utf8");
     await rename(staging, absoluteDir);
   } finally {
     await rm(staging, { recursive: true, force: true });

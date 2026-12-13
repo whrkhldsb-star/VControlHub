@@ -11,7 +11,7 @@ import {
 import { api, ApiError } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { DEFAULT_CHUNK_SIZE, type MediaUploadSessionView } from "@/lib/upload/types";
+import { DEFAULT_CHUNK_SIZE, type MediaUploadSessionView } from "@/lib/storage/upload-types";
 
 export type { ChunkedUploadProgress } from "@/components/upload/chunked-upload-transport";
 export const CHUNKED_THRESHOLD_BYTES = DEFAULT_CHUNK_SIZE;

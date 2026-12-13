@@ -9,14 +9,7 @@ vi.mock("@/lib/config/env", () => ({ config: configMock }));
 // Never let a test touch the real optional redis package.
 vi.mock("redis", () => ({ createClient: createClientMock }));
 
-import {
-	getNotificationBus,
-	pgPayload,
-	resetNotificationBusForTests,
-	setNotificationBusClientsForTests,
-	NOTIFICATION_BUS_CHANNEL,
-	type LocalDelivery,
-} from "../notification-bus";
+import { getNotificationBus, pgPayload, resetNotificationBusForTests, setNotificationBusClientsForTests, NOTIFICATION_BUS_CHANNEL, type LocalDelivery } from "@/lib/notification/bus";
 
 type Listener = (message: string, channel: string) => void;
 

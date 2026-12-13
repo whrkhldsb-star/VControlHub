@@ -4,14 +4,12 @@ import { Prisma } from "@prisma/client";
 import { afterAll, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { imageTeamWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "../team-scope";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 afterAll(async () => { await prisma.$disconnect(); });
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("excludes archived images and playbooks in both global and customer scopes", async () => {
-  const url = new URL(process.env.DATABASE_URL!);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-    throw new Error("Disposable database required");
-  }
+  assertDisposableTestDatabase();
   const userId = randomUUID();
   const live = randomUUID(), archived = randomUUID(), legacy = randomUUID();
   await prisma.$transaction(async tx => {

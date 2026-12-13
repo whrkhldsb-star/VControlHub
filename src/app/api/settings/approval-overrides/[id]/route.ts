@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
@@ -7,6 +6,7 @@ import {
   deleteApprovalPolicyOverride,
   updateApprovalPolicyOverride,
 } from "@/lib/command/approval-policy-overrides-service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +25,7 @@ export async function PATCH(
     async ({ session, body }) => {
       const { id } = await context.params;
       const override = await updateApprovalPolicyOverride(id, body, session);
-      return NextResponse.json({ override });
+      return jsonResponse({ override });
     },
   );
 }
@@ -45,7 +45,7 @@ export async function DELETE(
     async ({ session, body }) => {
       const { id } = await context.params;
       const result = await deleteApprovalPolicyOverride(id, body.expectedVersion, session);
-      return NextResponse.json(result);
+      return jsonResponse(result);
     },
   );
 }

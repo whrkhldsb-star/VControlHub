@@ -20,9 +20,7 @@ const { mocks, httpRequestMock, loggerMock } = vi.hoisted(() => ({
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: mocks.auditUserAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/server/team-access", () => ({
   assertServerTeamAccess: mocks.assertServerTeamAccess,
 }));

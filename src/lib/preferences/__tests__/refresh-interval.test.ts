@@ -2,12 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { browserT } from "@/lib/i18n/browser-translations";
 
-import {
-	DEFAULT_REFRESH_INTERVAL_SECONDS,
-	getRefreshIntervalFromStorage,
-	getRefreshIntervalLabel,
-	normalizeRefreshIntervalSeconds,
-} from "../refresh-interval";
+import { getRefreshIntervalFromStorage, getRefreshIntervalLabel } from "../refresh-interval";
+import { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds } from "@/lib/settings/preference-intervals";
 
 describe("refresh interval preferences", () => {
 	it("normalizes disabled, bounded, and invalid values", () => {

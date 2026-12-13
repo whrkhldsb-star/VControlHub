@@ -10,22 +10,23 @@ import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
  * the SFTP write stream for zero-buffer-copy efficiency.
  */
 
-import { NextResponse } from "next/server";
 import { Readable } from "node:stream";
-import { enforceApiGuard, requestLocale } from "@/lib/auth/api-guard";
+import { enforceApiGuard } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { CSRF_FAILURE_MESSAGE, requestPassesCsrfCheck } from "@/lib/auth/csrf-request";
 import type { SessionPayload } from "@/lib/auth/session";
 import { GENERAL_WRITE_LIMIT, withRateLimit, rateLimitResponse } from "@/lib/http/rate-limit-presets";
 import { uploadFile, sanitizeRemotePath, sanitizeFileName } from "@/lib/ssh/sftp-service";
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { loadEnabledServerForSftp } from "@/lib/ssh/server-target";
 import { assertSftpPathAccess } from "@/lib/ssh/sftp-access-control";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiCatch, apiError } from "@/lib/http/api-error";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { withBaseSecurityHeaders } from "@/lib/http/security-headers";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 // guardMode: manual
@@ -142,7 +143,7 @@ async function handleUpload(
       session.currentTeamId,
     );
 
-    return NextResponse.json({
+    return jsonResponse({
       success: true,
       path: fullPath,
       size: bytesWritten,

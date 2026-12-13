@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { beginUploadFinalization } from "../../finalization-lease";
+import { beginUploadFinalization } from "@/lib/storage/upload-lease";
 
 async function main() {
   const lease = await beginUploadFinalization(process.env.UPLOAD_TEST_ID!, process.env.UPLOAD_TEST_USER!);

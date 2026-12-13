@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { previewInactiveSharePurge, purgeInactiveShareLinks } from "../service";
 import type { TeamSession } from "@/lib/auth/team-scope";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("revision-bound inactive share purge", () => {
   const userId = randomUUID(), teams = [randomUUID(), randomUUID(), randomUUID()];
@@ -12,8 +13,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("revision-bo
   const at = new Date("2020-01-01");
   const share = (teamId: string, suffix: string) => `${teamId}-${suffix}`;
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname) || !url.pathname.endsWith("_test")) throw new Error("requires a disposable local test database");
+    assertDisposableTestDatabase();
     await prisma.team.createMany({ data: teams.map(id => ({ id, name: id, slug: id, deletedAt: id === archived ? at : null })) });
     await prisma.storageNode.createMany({ data: teams.map(teamId => ({ id: teamId, teamId, name: "fixture", driver: "LOCAL", basePath: "/fixture" })) });
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "fixture" } });

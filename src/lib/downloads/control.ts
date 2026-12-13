@@ -1,6 +1,5 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { err as failure, ok } from "@/lib/action-result";
 import { changeGlobalOption, changeOption, ensureAria2Daemon, pauseDownload, unpauseDownload } from "@/lib/aria2/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -11,6 +10,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
+import { DownloadOutcomeError } from "./outcome-error";
 import { completeDirectDownload } from "./direct-publication";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
 import { captureDownloadAttempt, findRunnableDownloadJob } from "./job-link";
@@ -42,10 +42,10 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       await changeGlobalOption({
         "max-overall-download-limit": `${globalMaxSpeedKb}K`,
       });
-      return ok({ success: true });
+      return { success: true };
     } catch (err) {
       logError("[DownloadAPI] Global speed limit failed:", err);
-      return failure("INTERNAL_ERROR", t("apiDownloads.setGlobalSpeedFailed", locale));
+      throw new DownloadOutcomeError("INTERNAL_ERROR", t("apiDownloads.setGlobalSpeedFailed", locale));
     }
   }
 
@@ -59,7 +59,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   // Per-task speed limit
   if (maxSpeedKb !== undefined && task.aria2Gid) {
     if (!active) {
-      return failure("CONFLICT", t("apiDownloads.taskNotActive", locale));
+      throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
     }
     try {
       await ensureAria2Daemon();
@@ -73,7 +73,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         where: whileActive,
         data: { maxSpeedKb },
       });
-      return ok({ success: true });
+      return { success: true };
     } catch (err) {
       logError("[DownloadAPI] Per-task speed limit failed:", err);
       throw new AppError({ code: "INTERNAL_ERROR", message: t("apiDownloads.setSpeedFailed", locale), status: 500 });
@@ -86,20 +86,21 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   // cancelled one into FAILED. Each write is also conditional, so a task
   // that finishes between the read above and the write keeps its outcome.
   if ((action === "pause" || action === "resume") && task.aria2Gid && !active) {
-    return failure("CONFLICT", t("apiDownloads.taskNotActive", locale));
+    throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
   }
 
   const currentOutcome = async (conflict = false) => {
     const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
     if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
-    return conflict ? failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), row) : ok(row);
+    if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), row);
+    return row;
   };
   const relaySnapshot = {
     id: taskId, status: task.status, aria2Gid: task.aria2Gid,
     transferManifest: { equals: task.transferManifest ?? Prisma.DbNull },
   };
   if (action === "pause" && task.aria2Gid) {
-    if (parseTransferManifest(task.transferManifest)) return failure("CONFLICT", t("apiDownloads.finishingTransfer", locale));
+    if (parseTransferManifest(task.transferManifest)) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
     if (task.status === "PENDING") return currentOutcome();
     let contentGid = task.aria2Gid;
     try {
@@ -107,7 +108,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       await pauseDownload(contentGid);
     } catch (err) {
       logError("[DownloadAPI] Failed to pause aria2 download:", err);
-      return failure("EXTERNAL_SERVICE_ERROR", t("apiDownloads.pauseFailed", locale));
+      throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.pauseFailed", locale));
     }
     const pausedUntil = Date.now() + RELAY_PAUSE_MS;
     const pause = (previous: typeof task.transferManifest, previousGid: string) => prisma.downloadTask.updateMany({
@@ -124,7 +125,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         && !parseTransferManifest(live.transferManifest)) changed = await pause(live.transferManifest, contentGid);
     }
     if (!changed.count) return currentOutcome(true);
-    return ok({ success: true });
+    return { success: true };
   }
 
   if (action === "resume" && task.aria2Gid) {
@@ -137,7 +138,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       // A preceding resume may have reached the daemon but lost its DB transaction.
       const live = await relayContentStatus(task.aria2Gid).catch(() => null);
       if (!live || !["active", "waiting", "complete"].includes(live.status.status)) {
-        return failure("EXTERNAL_SERVICE_ERROR", t("apiDownloads.unpauseFailed", locale));
+        throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.unpauseFailed", locale));
       }
     }
     const receipt = relayState(task.transferManifest);
@@ -158,17 +159,17 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       return true;
     });
     if (!resumed) return currentOutcome(true);
-    return ok({ success: true });
+    return { success: true };
   }
 
   // Refresh: re-fetch aria2 status and return
   const viewConnection = sessionHasPermission(session, "storage:manage-node");
   if (action === "refresh" && task.aria2Gid && !active) {
-    return ok({
+    return {
       status: task.status,
       progress: task.progress,
       downloadAccess: taskDownloadAccess({ ...task, locale, viewConnection, status: task.status, fileName: task.fileName ?? null, relayMode: task.relayMode ?? null }),
-    });
+    };
   }
 
   if (action === "refresh" && task.aria2Gid) {
@@ -203,14 +204,14 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         fileName: task.fileName ?? null,
         relayMode: task.relayMode ?? null,
       });
-      return ok({
+      return {
         status,
         progress,
         completedBytes: st.completedLength,
         totalBytes: st.totalLength,
         downloadSpeed: st.downloadSpeed,
         downloadAccess,
-      });
+      };
     } catch (err) {
       logError("[DownloadAPI] aria2 refresh failed:", err);
       return currentOutcome();
@@ -251,7 +252,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
             fileName: resolvedFileName,
             relayMode: task.relayMode ?? null,
           });
-          return ok({
+          return {
             status: "COMPLETED",
             progress,
             ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
@@ -259,21 +260,21 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
               ? { fileSize: size, totalBytes: size, completedBytes: size }
               : {}),
             downloadAccess,
-          });
+          };
         }
         if (probe.state === "RUNNING") {
           const progress = directProgress(probe, task);
           const stored = await prisma.downloadTask.updateMany({
             where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: progress,
           });
-          return stored.count ? ok({ status: "RUNNING", ...progress }) : currentOutcome();
+          return stored.count ? { status: "RUNNING", ...progress } : currentOutcome();
         }
         if (probe.state === "UNVERIFIED") {
           const progress = t("apiDownloads.statusUnconfirmed", locale);
           const stored = await prisma.downloadTask.updateMany({
             where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: { progress },
           });
-          return stored.count ? ok({ status: "RUNNING", progress }) : currentOutcome();
+          return stored.count ? { status: "RUNNING", progress } : currentOutcome();
         }
         if (probe.state === "FAILED") {
           const data = {
@@ -283,16 +284,16 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           };
           const won = await prisma.downloadTask.updateMany({ where: whileActive, data });
           if (won.count === 0) return currentOutcome();
-          return ok({ status: data.status, progress: data.progress });
+          return { status: data.status, progress: data.progress };
         }
       } catch (err) {
         logError("[DownloadAPI] direct download refresh failed:", err);
       }
     }
-    return ok({
+    return {
       status: task.status,
       progress: task.progress,
-    });
+    };
   }
 
   if (action === "pause" || action === "resume") {

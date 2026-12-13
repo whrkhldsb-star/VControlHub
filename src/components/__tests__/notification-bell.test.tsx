@@ -11,7 +11,7 @@ import { api } from "@/lib/http/api-client";
 const ws = vi.hoisted(() => ({ state: {
   connected: false,
   hasInitialCount: false,
-  lastNotification: null as import("@/lib/ws/use-ws-notifications").WsNotification | null,
+  lastNotification: null as import("@/lib/notification/publisher").WsNotification | null,
   unreadCount: 0,
 } }));
 

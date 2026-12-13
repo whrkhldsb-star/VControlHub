@@ -3,10 +3,8 @@
 import { PREFERENCES_EVENT, preferencesStorageKey } from "./cache-scope";
 import { useCallback } from "react";
 
-import {
-	DEFAULT_REFRESH_INTERVAL_SECONDS,
-	getRefreshIntervalFromStorage,
-} from "@/lib/preferences/refresh-interval";
+import { getRefreshIntervalFromStorage } from "@/lib/preferences/refresh-interval";
+import { DEFAULT_REFRESH_INTERVAL_SECONDS } from "@/lib/settings/preference-intervals";
 import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
 
 /**

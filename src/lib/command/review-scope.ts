@@ -1,5 +1,5 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import type { SelfReviewPolicy } from "./approval-policy";
+import type { SelfReviewPolicy } from "@/lib/settings/command-policy";
 
 type PermissionSession = Parameters<typeof sessionHasPermission>[0];
 

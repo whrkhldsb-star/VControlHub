@@ -19,7 +19,7 @@ const transport = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/ai/hosted-transport", () => ({ runHostedServerCommand: transport.run }));
 vi.mock("@/lib/command/service", () => ({ createCommandRequest: vi.fn(), cancelCommandRequest: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
 vi.mock("@/lib/playbook/service", () => ({ assertPlaybookCommandStepsInScope: vi.fn(), runPlaybook: vi.fn(), reconcileTerminalPlaybookJobs: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), createScheduledTask: vi.fn(), computeNextRun: vi.fn() }));
 import { providerHttpErrorMessage } from "@/lib/ai/chat-orchestrator";

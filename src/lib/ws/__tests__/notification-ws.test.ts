@@ -11,9 +11,7 @@ const { verifySessionTokenMock, readUnreadCount, getVisibleNotificationForPush, 
 	getVisibleNotificationForPush: vi.fn(),
 	startBus: vi.fn<(deliver: (userId: string, message: unknown) => void) => Promise<void>>(),
 }));
-vi.mock("../notification-bus", () => ({
-	getNotificationBus: () => ({ start: startBus, stop: async () => {} }),
-}));
+vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ start: startBus, stop: async () => {} }) }));
 vi.mock("@/lib/auth/session", () => ({
 	getSessionCookieName: () => "test_session",
 	verifySessionToken: verifySessionTokenMock,

@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
-import { assertUploadDiskReserve } from "@/lib/upload/service";
+import { assertUploadDiskReserve } from "@/lib/storage/upload-chunks";
 import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { localObjectVersion } from "@/lib/storage/local-identity";

@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import type { SessionPayload } from "@/lib/auth/session";
 import { rateLimitResponse, STORAGE_SMALL_UPLOAD_IP_CEILING, STORAGE_SMALL_UPLOAD_LIMIT, withUserRateLimit } from "@/lib/http/rate-limit-presets";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -9,6 +8,7 @@ import { requestContentLengthExceeds } from "@/lib/http/request-body";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { handleLocalStorageGet } from "./route-get";
 import { uploadStorageFile } from "@/lib/storage/single-upload";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 const MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024;
@@ -25,7 +25,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   // chunked upload (/api/storage/upload/init) takes files up to the storage
   // limit and is what the file manager uses from 5 MiB.
   if (requestContentLengthExceeds(request, PROXY_CLIENT_MAX_BODY_BYTES)) {
-    return NextResponse.json(
+    return jsonResponse(
       {
         error: t("api.storage.singleRequestUploadTooLarge", locale, {
           max: Math.floor((PROXY_CLIENT_MAX_BODY_BYTES - MAX_MULTIPART_OVERHEAD_BYTES) / (1024 * 1024)),
@@ -46,7 +46,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   if (rejected) return rejected;
   const formData = await request.formData();
   const result = await uploadStorageFile(formData, session, locale, maxUploadBytes);
-  return NextResponse.json(result.body, { status: result.status });
+  return jsonResponse(result.body, { status: result.status });
 }
 
 export async function GET(request: Request) {

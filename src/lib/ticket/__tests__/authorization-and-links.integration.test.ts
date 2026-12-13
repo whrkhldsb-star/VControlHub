@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { addTicketComment, getTicketById, listTickets, updateTicketStatus } from "../service";
 import { getTicketTimeline, linkTicketCommand, linkTicketServer, listTicketLinkCandidates } from "../timeline";
 import { escalateBreachedTickets } from "../sla";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row ownership at commit (PostgreSQL)", () => {
   const id = "ticket-b8-" + randomUUID();
@@ -14,8 +15,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row 
   const trigger = "ticket_history_" + randomUUID().replaceAll("-", "");
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|audit|_ci/.test(url.pathname)) throw new Error("Requires a loopback test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.user.createMany({ data: [id, viewer.userId].map((key) => ({ id: key, username: key, passwordHash: "unused" })) });
     await prisma.server.createMany({ data: ["a", "b", "c", "reject"].map((key) => ({ id: server(key), name: key, host: "host.invalid", teamId: id, username: "test" })) });

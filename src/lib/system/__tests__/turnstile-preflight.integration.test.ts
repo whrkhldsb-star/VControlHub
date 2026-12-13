@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { TURNSTILE_SECRET_KEY_SETTING as secretKey, TURNSTILE_SITE_KEY_SETTING as siteKey } from "@/lib/auth/turnstile-preflight";
+import { TURNSTILE_SECRET_KEY_SETTING as secretKey, TURNSTILE_SITE_KEY_SETTING as siteKey } from "@/lib/settings/turnstile-preflight";
 import { closeAdvisoryLockPoolForTests, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
@@ -11,6 +11,7 @@ import { getSetting, setManySettings } from "@/lib/settings/service";
 import { exportFileSchema } from "../config-schema";
 import { executeImport } from "../import-executors";
 import { createImportAdmin, importActor } from "./import-admin-fixture";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const providerKey = "ai.ops.provider";
 const where = { key: { in: [siteKey, secretKey, providerKey] } };
@@ -22,10 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Turnstile p
   let original: Awaited<ReturnType<typeof originalSettings>> | undefined;
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|_ci|audit/.test(url.pathname)) {
-      throw new Error("Disposable local test database required");
-    }
+    assertDisposableTestDatabase();
     original = await originalSettings();
     await createImportAdmin(admin);
   });

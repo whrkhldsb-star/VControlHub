@@ -21,6 +21,7 @@ vi.mock("@/lib/ssh/client", async (importOriginal) => ({
 
 import { prisma } from "@/lib/db";
 import { executeMoveFile } from "../move-operation";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A storage node bound to a Windows server is reached over OpenSSH on port 22,
@@ -33,10 +34,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("moving a fi
 	let entryId = "";
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "unused" } });
 		await prisma.server.create({
 			data: { id: prefix, name: prefix, host: "198.51.100.40", port: 48163, username: "Administrator", operatingSystem: "WINDOWS", connectionType: "PASSWORD", password: "enc:v1:unused", hostKeySha256: "SHA256:pin", tags: [] },

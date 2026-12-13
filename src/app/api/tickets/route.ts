@@ -1,8 +1,7 @@
 import { projectTicket } from "@/lib/ticket/visible-links";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { createTicket, listTickets, updateTicketStatus } from "@/lib/ticket/service";
 import { listTicketsAdvanced, getTicketKanban } from "@/lib/ticket/sla";
 import { parseTicketFilters } from "@/lib/ticket/filters";
@@ -11,6 +10,7 @@ import { toWorkspaceBoard, toWorkspaceTicket } from "@/lib/ticket/workspace-dto"
 import { normalizeTicketPriority, ticketPriorityInputSchema } from "@/lib/ticket/priority";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const ticketCreateSchema = z.object({
   subject: z.string().min(1).max(256).optional(),
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     };
     if (view === "board") {
       const size = Number(url.searchParams.get("perColumn"));
-      return NextResponse.json({ columns: toWorkspaceBoard(await listTicketBoard({ ...listScope, query: workspaceQuery,
+      return jsonResponse({ columns: toWorkspaceBoard(await listTicketBoard({ ...listScope, query: workspaceQuery,
         perColumn: Number.isSafeInteger(size) && size > 0 ? size : undefined })) });
     }
     if (url.searchParams.has("page")) {
@@ -71,23 +71,23 @@ export async function GET(request: Request) {
         page: Number.isFinite(page) ? page : 1,
         pageSize: Number.isFinite(pageSize) ? pageSize : undefined,
       });
-      return NextResponse.json({ ...result, tickets: result.tickets.map(toWorkspaceTicket) });
+      return jsonResponse({ ...result, tickets: result.tickets.map(toWorkspaceTicket) });
     }
 
     // Kanban view
     if (view === "kanban") {
       const columns = await getTicketKanban({ session });
-      return NextResponse.json({ columns });
+      return jsonResponse({ columns });
     }
 
     // Advanced filtered list
     if (Object.values(workspaceQuery).some(Boolean)) {
       const tickets = await listTicketsAdvanced({ session, ...workspaceQuery });
-      return NextResponse.json({ tickets });
+      return jsonResponse({ tickets });
     }
 
     // Default: backward-compatible list
-    return NextResponse.json({
+    return jsonResponse({
       tickets: await listTickets({
         userId: session.userId,
         includeAll: Boolean(sessionHasPermission(session, "ticket:manage")),
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
       session,
     });
     await auditUserAction(session.userId, "ticket.create", { ticketId: ticket.id, title: ticket.title }, undefined, session.currentTeamId);
-    return NextResponse.json({ ticket: await projectTicket(ticket, session) }, { status: 201 });
+    return jsonResponse({ ticket: await projectTicket(ticket, session) }, { status: 201 });
   });
 }
 
@@ -125,6 +125,6 @@ export async function PATCH(request: Request) {
       session,
     });
     await auditUserAction(session.userId, "ticket.update", { ticketId: body.id, status: body.status }, undefined, session.currentTeamId);
-    return NextResponse.json({ ticket: await projectTicket(ticket, session) });
+    return jsonResponse({ ticket: await projectTicket(ticket, session) });
   });
 }

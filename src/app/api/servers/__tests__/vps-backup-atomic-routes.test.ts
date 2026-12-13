@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: async () => ({ session: { userId: "admin", roles: ["admin"], currentTeamId: null } }),
 }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: async () => ({ ok: true }) }));
-vi.mock("@/lib/server/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: string, work: () => Promise<unknown>) => work() }));
+vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerLifecycleLock: (_id: string, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: mocks.transaction,
@@ -26,7 +26,7 @@ vi.mock("@/lib/backup/vps-backup-service", () => ({
 }));
 vi.mock("@/lib/backup/vps-backup-schedule-service", () => ({}));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueue }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 
 import { POST as trigger } from "../[id]/vps-backup/records/route";
 import { POST as retry } from "../[id]/vps-backup/records/[recordId]/retry/route";

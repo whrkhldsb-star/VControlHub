@@ -6,7 +6,7 @@ import { isGlobalTeamManager, rawServerScope, serverTeamWhere, type TeamSession 
 import { serverCommandCounts } from "./service-profile-includes";
 import { inventoryRows } from "./inventory-projection";
 import { enrichServer } from "./service-internals";
-import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "./availability";
+import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/command/target-availability";
 
 export const SERVER_PAGE_SIZE = 12;
 export type InventoryQuery = { query: string; operatingSystem: "all" | "LINUX" | "WINDOWS"; status: "all" | "enabled" | "disabled"; mode: "all" | "DIRECT" | "AGENT"; page: number };

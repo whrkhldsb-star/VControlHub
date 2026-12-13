@@ -8,7 +8,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { INTERNAL_SETTING_KEYS, INTERNAL_SETTING_PREFIXES, isInternalSettingKey } from "@/lib/settings/internal-keys";
+import { isPortableSettingKey, PORTABLE_SETTING_KEYS } from "@/lib/settings/portable-keys";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
@@ -16,8 +16,8 @@ import { CONFIG_MAX_FILE_BYTES } from "@/lib/system/config-format";
 import { isSensitiveSettingKey } from "@/lib/system/config-schema";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
-
-import { dateToISO, exportInteger, exportSecret, stringifyExportJson } from "./export-serialization";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
+import { dateToISO, exportInteger, exportSecret } from "./export-serialization";
 import { redactPlaybookWebhooks } from "./playbook-webhooks";
 import { isGeneratedCustomerRoot } from "./customer-storage-root";
 import type { ExportMode, ExportScope } from "./export-types";
@@ -57,7 +57,7 @@ function chargeExportBudget(page: unknown[]): void {
   if (page.length === 0) return;
   // Compact JSON length is a strict lower bound on pretty-printed export JSON;
   // exceeding it guarantees the final response would exceed maxBytes.
-  budget.usedBytes += Buffer.byteLength(stringifyExportJson(page), "utf8");
+  budget.usedBytes += Buffer.byteLength(stringifyWithBigInt(page), "utf8");
   if (budget.usedBytes > budget.maxBytes) {
     budget.exceeded = true;
     throw new ExportTooLargeError(budget.maxBytes);
@@ -612,18 +612,14 @@ export async function exportAlertRules(
 export async function exportSettings(mode: ExportMode, scope: ExportScope, db: ExportDb = prisma) {
   if (scope === "team") return [];
   return readSettingPages(
+    // Only the public registry is portable: process state in the same table never leaves the installation.
     async (page) => db.setting.findMany({
-      where: {
-        NOT: [
-          { key: { in: [...INTERNAL_SETTING_KEYS] } },
-          ...INTERNAL_SETTING_PREFIXES.map((prefix) => ({ key: { startsWith: prefix } })),
-        ],
-      },
+      where: { key: { in: [...PORTABLE_SETTING_KEYS] } },
       orderBy: { key: "asc" },
       ...page,
     }),
     (page) => page
-      .filter((r) => !isInternalSettingKey(r.key))
+      .filter((r) => isPortableSettingKey(r.key))
       .map((r) => ({
         key: r.key,
         value: isSensitiveSettingKey(r.key) ? exportSecret(mode, r.value, "") : r.value,

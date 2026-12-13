@@ -9,7 +9,7 @@ import { FileSystemError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
 import { teamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
-import { fenceOwner, fileWriteFence, readOperations, recoverShareWrites } from "./agent-file-recovery";
+import { dropFileWriteFence, readOperations, recordFileWriteFence, recoverShareWrites, releaseFileWriteFence } from "./agent-file-recovery";
 import { fileShareDrivers } from "./drivers/capabilities";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -21,7 +21,7 @@ type Payload = Record<string, string | number | boolean>;
 export const FILE_AGENT_CLAIM_LEASE_MS = 15_000;
 export const FILE_AGENT_RECEIPT_GRACE_MS = 60 * 60_000;
 
-export { countLostFileWrites, fileWriteFence, resolveLostFileWrites } from "./agent-file-recovery";
+export { countLostFileWrites, fileWriteFence, resolveLostFileWrites, resolveOrphanedFileWrites } from "./agent-file-recovery";
 
 export async function pairFileShare(
   nodeId: string, session: SessionPayload, options?: { fileAgentStopped?: boolean; confirmDigest?: string },
@@ -83,7 +83,7 @@ export async function pairFileShare(
 // Each stage needs the preceding locked row. Pairing, transfer and node deletion
 // can therefore take the same server, node and binding locks without a cycle.
 async function liveChannel(tx: Tx, by: { nodeId?: string; hash?: string; serverId?: string }) {
-  const [channel] = await tx.$queryRaw<Array<Channel & { serverId: string; seenAt: Date | null; rootIdentity: string | null; suspended: boolean }>>`
+  const [channel] = await tx.$queryRaw<Array<Channel & { serverId: string; seenAt: Date | null; rootIdentity: string | null; suspended: boolean; draining: boolean }>>`
     WITH locked_server AS MATERIALIZED (
       SELECT s.id AS "serverId", s."teamId", s."agentTokenHash", s.enabled, sh.id AS "shareId", sh."storageNodeId", sh."tokenHash"
       FROM servers s JOIN agent_file_shares sh ON sh."serverId" = s.id
@@ -97,7 +97,8 @@ async function liveChannel(tx: Tx, by: { nodeId?: string; hash?: string; serverI
       FOR SHARE OF n
     )
     SELECT sh.id, sh."serverId", sh."tokenHash", sh.writable, sh."seenAt", sh."rootIdentity",
-      NOT n.enabled OR EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL) AS suspended
+      NOT n.enabled OR EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL) AS suspended,
+      EXISTS (SELECT 1 FROM agent_install_slots i WHERE i."serverId" = n."serverId" AND i."expiresAt" > ${DB_UTC_NOW}) AS draining
     FROM locked_node n JOIN agent_file_shares sh ON sh.id = n."shareId"
     WHERE sh."serverId" = n."serverId" AND sh."storageNodeId" = n."storageNodeId"
       AND sh."tokenHash" = n."tokenHash" AND sh."agentHash" = n."agentTokenHash"
@@ -131,6 +132,8 @@ export async function callFileAgent(nodeId: string, channel: Channel, payload: P
     )
       throw unavailable();
     if (write && !current.writable) throw new ForbiddenError(t("backend.fileAgent.readOnly"));
+    // A staged credential handover revokes this pairing when it activates: a write claimed now could lose its receipt.
+    if (write && current.draining) throw new ConflictError(t("backend.concurrency.lockBusy"));
     const count = await tx.agentFileCall.count({ where: { shareId: current.id, expiresAt: { gt: new Date() } } });
     if (count >= 16) throw new BusinessError(t("backend.storage.finalizationBusy"));
     assertHeld?.();
@@ -170,15 +173,25 @@ export async function callFileAgent(nodeId: string, channel: Channel, payload: P
       result = settled.result;
     }
     if (result === null) throw unavailable();
-    // Suspension accepts in-flight receipts only from the original pairing.
-    const current = await prisma.agentFileShare.findUnique({ where: { id: channel.id }, select: { tokenHash: true } });
+    // Suspension accepts in-flight receipts only from the original pairing. A write that has a receipt
+    // may have happened: a failed lookup must not read as a refusal that is safe to retry.
+    let current: { tokenHash: string | null } | null;
+    try {
+      current = await prisma.agentFileShare.findUnique({ where: { id: channel.id }, select: { tokenHash: true } });
+    } catch (error) {
+      if (write) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
+      throw error;
+    }
     if (current?.tokenHash !== channel.tokenHash) {
       if (write) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
       throw unavailable();
     }
     return fileAgentReply(payload, result);
   } finally {
-    if (!write || result !== null) await prisma.agentFileCall.deleteMany({ where: { id: call.id } });
+    // Best effort: the sweep removes an expired row, and a failed cleanup must never replace the outcome above.
+    if (!write || result !== null) {
+      try { await prisma.agentFileCall.deleteMany({ where: { id: call.id } }); } catch { /* swept after expiry */ }
+    }
   }
 }
 
@@ -204,10 +217,10 @@ export async function sweepExpiredFileAgentCalls(now = new Date()) {
         AND (NOT c.claimed OR c.result IS NOT NULL OR c.payload->>'op' IN (${Prisma.join(readOperations)}) OR c."expiresAt" <= ${grace})
       RETURNING c.id, s."serverId", c."shareId", c.claimed, c.result, c.payload, c."tokenHash"
     ), fenced AS (
-      INSERT INTO settings (key, value, "updatedAt")
-      SELECT 'file-agent-write:' || "serverId" || ':' || id, 'share:' || "shareId" || ':' || "tokenHash", ${DB_UTC_NOW}
+      INSERT INTO agent_file_write_fences (id, "serverId", "shareId", "callId", "tokenHash", "createdAt")
+      SELECT gen_random_uuid()::text, "serverId", "shareId", id, "tokenHash", ${DB_UTC_NOW}
       FROM swept WHERE claimed AND result IS NULL AND COALESCE(payload->>'op','') NOT IN (${Prisma.join(readOperations)})
-      ON CONFLICT DO NOTHING
+      ON CONFLICT ("serverId", "callId") DO NOTHING
     )
     SELECT count(*)::int AS count FROM swept`;
   return rows[0]!;
@@ -236,9 +249,7 @@ export async function pollFileAgent(hash: string, rootIdentity: string, writable
       await tx.$queryRaw`SELECT id FROM agent_file_calls WHERE id = ${receipt.id} AND "shareId" = ${share.id} FOR UPDATE`;
       // An "unknown" receipt means the agent restarted mid-write without a final receipt: keep the durable fence.
       if (receipt.result.error !== "unknown") {
-        await tx.setting.deleteMany({ where: {
-          key: fileWriteFence(share.serverId, receipt.id), value: { in: [hash, fenceOwner(share.id, hash)] },
-        } });
+        await releaseFileWriteFence(tx, share.serverId, receipt.id, { shareId: share.id, tokenHash: hash });
       }
       const where = {
         id: receipt.id,
@@ -282,11 +293,14 @@ export async function pollFileAgent(hash: string, rootIdentity: string, writable
     // Only v2 Agents persist job IDs. A legacy claim has no lease and must
     // never be replayed across an upgrade or to a downgraded Agent.
     const leasedDelivery = deliveryVersion === 2;
+    const readsOnly = { OR: readOperations.map(op => ({ payload: { path: ["op"], equals: op } })) };
     const eligible = {
       shareId: share.id, tokenHash: hash, expiresAt: { gt: now }, result: { equals: Prisma.DbNull },
-      ...(writable ? {} : { AND: [{ OR: readOperations.map(op => ({ payload: { path: ["op"], equals: op } })) }] }),
+      ...(writable ? {} : { AND: [readsOnly] }),
       OR: [
-        { claimed: false },
+        // While a credential handover is staged the Agent drains: it may resume a write it already
+        // claimed, but takes no new one.
+        share.draining ? { claimed: false, ...readsOnly } : { claimed: false },
         ...(leasedDelivery ? [{ payload: { path: ["claimLeaseUntilMs"], lte: now.getTime() } }] : []),
       ],
     };
@@ -307,18 +321,14 @@ export async function pollFileAgent(hash: string, rootIdentity: string, writable
     });
     if (!claimed.count) return { job: null };
     if (!readOperations.includes(String(operation.op))) {
-      // Call rows are unlogged and can cascade away. Keep the fence in a logged table.
-      await tx.$queryRaw`
-        WITH touched AS (UPDATE servers SET "updatedAt" = ${DB_UTC_NOW} WHERE id = ${share.serverId} RETURNING id)
-        INSERT INTO "settings" (key, value, "updatedAt") SELECT ${fileWriteFence(share.serverId, next.id)}, ${fenceOwner(share.id, hash)}, ${DB_UTC_NOW} FROM touched
-        ON CONFLICT (key) DO NOTHING`;
+      await recordFileWriteFence(tx, share.serverId, next.id, { shareId: share.id, tokenHash: hash });
     }
     const deliveryMs = next.expiresAt.getTime() - Date.now();
     if (deliveryMs <= 0) {
       if (!("claimLeaseUntilMs" in (next.payload as Payload))) {
         // No previous executor. This transaction withheld the first delivery.
         await tx.agentFileCall.deleteMany({ where: { id: next.id } });
-        await tx.$queryRaw`DELETE FROM "settings" WHERE key = ${fileWriteFence(share.serverId, next.id)}`;
+        await dropFileWriteFence(tx, share.serverId, next.id);
       }
       return { job: null };
     }

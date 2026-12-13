@@ -8,6 +8,7 @@ import { ForbiddenError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { setAccountType } from "../account-type";
 import { assertAdminAccessMayBeRemoved, IMPORT_RESET_PASSWORD_HASH } from "../admin-invariant";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform role grants on PostgreSQL", () => {
   const actorId = `grant-actor-${randomUUID()}`;
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ro
   let roleId: string;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Role grant integration requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     const role = await prisma.role.upsert({
       where: { key: "admin" }, update: {},
       create: { id: fixtureRoleId, key: "admin", name: "Administrator" },

@@ -24,9 +24,7 @@ vi.mock("@/lib/storage/file-content", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/storage/file-content")>()),
 	streamStorageFile: mocks.streamStorageFile,
 }));
-vi.mock("@/lib/upload/service", () => ({
-	assertUploadDiskReserve: mocks.assertUploadDiskReserve,
-}));
+vi.mock("@/lib/storage/upload-chunks", () => ({ assertUploadDiskReserve: mocks.assertUploadDiskReserve }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));

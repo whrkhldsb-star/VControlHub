@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ requireApiPermission: vi.fn(), getShareAccessReport: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/share-link/service", () => ({ getShareAccessReport: mocks.getShareAccessReport }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../route");
 const session = { userId: "admin-1", roles: ["admin"], currentTeamId: "team-1" };

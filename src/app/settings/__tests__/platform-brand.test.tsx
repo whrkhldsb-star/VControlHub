@@ -1,6 +1,7 @@
 import { Children, isValidElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
-import { getAppMetadataTitle, getAppName } from "@/lib/branding";
+import { getAppMetadataTitle } from "@/lib/branding";
+import { getAppName } from "@/lib/settings/app-identity";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppTopbar } from "@/components/app-topbar";
 import RootLayout, { generateMetadata } from "@/app/layout";

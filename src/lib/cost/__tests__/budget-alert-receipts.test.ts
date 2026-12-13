@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const DATABASE = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 
@@ -70,10 +71,7 @@ describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts agai
 	let announce: MockInstance<typeof import("@/lib/notification/service").announceStoredNotifications>;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		({ prisma } = await import("@/lib/db"));
 		budgets = await import("@/lib/cost/service-budgets");
 		effectiveDate = budgets.getBudgetPeriodRange("monthly", now).start;

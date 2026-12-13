@@ -20,6 +20,7 @@ import { BusinessError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { dispatchDueScheduledTasks } from "../worker";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-task edit during dispatch (PostgreSQL)", () => {
   // Another file's dispatch would run this file's due task before the edit it checks.
@@ -30,10 +31,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
   const scope = { teamId, serverIds: [serverId], createdById: prefix };
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: teamId, name: teamId, slug: teamId } });
     await prisma.user.create({ data: { id: prefix, username: prefix, currentTeamId: teamId, passwordHash: "not-a-login-hash" } });
     await prisma.server.create({ data: { id: serverId, name: serverId, teamId, host: "fixture.invalid", username: "test", operatingSystem: "LINUX" } });

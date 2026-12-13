@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
@@ -8,9 +8,11 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { withServerLifecycleLock } from "../lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { stageUnifiedAgentToken } from "./identity";
-import { buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask } from "./service-templates";
+import {
+  buildLinuxAgentRecoveryUnit, buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask,
+} from "@/lib/agent-install/service-templates";
 import { agentHubOrigin, buildUnifiedAgentConfig, type agentUpdateSource } from "./unified-config";
 
 export function prepareUnifiedAgentInstall(
@@ -38,7 +40,7 @@ export function prepareUnifiedAgentInstall(
       config: agentConfig,
       expiresAt: staged.expiresAt,
       service: windows ? buildWindowsAgentTask("vch-agent", Boolean(update)) : buildLinuxAgentUnit("vch-agent"),
-      ...(update && !windows && { updateService: buildLinuxAgentUpdateUnit() }),
+      ...(update && !windows && { updateService: buildLinuxAgentUpdateUnit(), recoveryService: buildLinuxAgentRecoveryUnit() }),
     };
   }));
 }

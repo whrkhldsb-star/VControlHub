@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { POST } from "@/app/api/agent/v1/files/route";
 import { prisma } from "@/lib/db";
 import { callFileAgent, FILE_AGENT_CLAIM_LEASE_MS, FILE_AGENT_RECEIPT_GRACE_MS, getFileChannel, sweepExpiredFileAgentCalls } from "../agent-file-queue";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable file Agent delivery (PostgreSQL)", () => {
   const id = randomUUID().replaceAll("-", "");
@@ -16,10 +17,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   let calls: typeof prisma.agentFileCall;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback test database");
-    }
+    assertDisposableTestDatabase();
     calls = prisma.agentFileCall;
     await prisma.server.create({ data: { id, name: id, host: "files.invalid", username: "fixture", managementMode: "AGENT", agentTokenHash: id } });
     await prisma.storageNode.create({ data: {

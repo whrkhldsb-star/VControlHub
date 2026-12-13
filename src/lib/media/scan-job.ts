@@ -1,10 +1,10 @@
 import { hostname } from "node:os";
 import { Prisma, type Job } from "@prisma/client";
 import { z } from "zod";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { lockForTransaction, tryAcquireAdvisoryLock, tryLockForTransactionShared } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";

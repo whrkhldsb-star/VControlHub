@@ -215,19 +215,11 @@ vi.mock("@/lib/storage/upload-limits", async (importOriginal) => ({
 
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
 
-import {
-	appendMediaUploadChunk,
-	assembleMediaUploadChunks,
-	assembleMediaUploadToFile,
-	cancelMediaUploadSession,
-	cleanupMediaUploadTempDir,
-	completeMediaUploadSession,
-	getMediaUploadSession,
-	initMediaUploadSession,
-	readSessionTempDir,
-	sweepExpiredMediaUploadSessions,
-} from "../service";
-import { DEFAULT_CHUNK_SIZE, MAX_TOTAL_SIZE } from "../types";
+import { appendMediaUploadChunk, assembleMediaUploadChunks, getMediaUploadSession, readSessionTempDir, sweepExpiredMediaUploadSessions } from "../service";
+import { assembleMediaUploadToFile, cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
+import { cancelMediaUploadSession, completeMediaUploadSession, initMediaUploadSession } from "@/lib/storage/upload-session";
+import { MAX_TOTAL_SIZE } from "../types";
+import { DEFAULT_CHUNK_SIZE } from "@/lib/storage/upload-types";
 
 const TEST_USER = "user_55c";
 

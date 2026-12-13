@@ -10,13 +10,13 @@
  * the provider; the tool messages the model reads carry only the pending/outcome summary.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-
+import { classifyConfigWritePath } from "@/lib/command";
 import { maskCommandOutput, maskSecretsOnly } from "@/lib/command/output-masker";
 import { BusinessError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { createUnifiedDiff } from "@/lib/text/unified-diff";
 
-import { classifyConfigWritePath, SHA256_HEX_REGEX } from "./config-write-policy";
+import { SHA256_HEX_REGEX } from "./config-write-policy";
 import {
   buildConfigProbeCommand,
   CONFIG_PROBE_MARKER,

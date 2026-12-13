@@ -50,7 +50,7 @@ export const zh: Record<string, string> = {
 	"serversPage.windows.installCommandCopied": "已复制",
 	"serversPage.windows.copyCommand": "复制命令",
 	"serversPage.windows.agentLastError": "Agent 最近错误",
-	"serversPage.action.agentCommandIssued": "安装命令已生成（旧令牌已作废），请在 Windows 机器上尽快执行。",
+	"serversPage.action.agentCommandIssued": "安装命令已生成，15 分钟内有效。新 Agent 连接后才会替换当前令牌，请尽快在 Windows 机器上执行。",
 	"serversPage.action.agentCommandFailed": "生成 Agent 安装命令失败",
 	"serversPage.inventory.search": "搜索名称、主机或标签",
 	"serversPage.inventory.status": "节点状态",

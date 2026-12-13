@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -13,7 +12,8 @@ import {
   updateSnippetSchema,
 } from "@/lib/snippet/schema";
 import { z } from "zod";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
       // Each row says whether this reader may change it: shared snippets of other authors are read-only to them.
       if (query.id) {
         const snippet = await getSnippet(query.id, actor);
-        return NextResponse.json({ snippet: { ...snippet, canEdit: canMutateSnippet(snippet.createdBy, actor) } });
+        return jsonResponse({ snippet: { ...snippet, canEdit: canMutateSnippet(snippet.createdBy, actor) } });
       }
       const snippets = await listSnippets({
         viewer: snippetViewer(session),
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
         targetOs: query.targetOs,
         showAllOs: query.showAllOs,
       });
-      return NextResponse.json({
+      return jsonResponse({
         snippets: snippets.map((row) => ({ ...row, canEdit: canMutateSnippet(row.createdBy, actor) })),
       });
     },
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       const snippet = await createSnippet({ ...body, createdBy: session.userId }, snippetViewer(session));
       await auditUserAction(session.userId, "snippet.create", { snippetId: snippet.id }, undefined, session.currentTeamId);
-      return NextResponse.json(
+      return jsonResponse(
         { snippet: { ...snippet, canEdit: true } },
         { status: 201 },
       );
@@ -94,7 +94,7 @@ export async function PATCH(request: Request) {
       // English messages (messages are not stable error codes).
       const snippet = await updateSnippet(id, data, snippetActor(session));
       await auditUserAction(session.userId, "snippet.update", { snippetId: id }, undefined, session.currentTeamId);
-      return NextResponse.json({ snippet: { ...snippet, canEdit: true } });
+      return jsonResponse({ snippet: { ...snippet, canEdit: true } });
     },
   );
 }
@@ -110,7 +110,7 @@ export async function DELETE(request: Request) {
     async ({ session, query }) => {
       await deleteSnippet(query.id, snippetActor(session));
       await auditUserAction(session.userId, "snippet.delete", { snippetId: query.id }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true });
+      return jsonResponse({ success: true });
     },
   );
 }

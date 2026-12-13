@@ -1,6 +1,5 @@
 export {
   BACKUP_CREATE_JOB_TYPE,
-  PLATFORM_RECEIPT_PREFIX,
   VPS_BACKUP_CREATE_JOB_TYPE,
   assertPortableBackupPath,
   buildBackupFilePath,

@@ -7,6 +7,7 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { executeScanAction } from "../action-executor";
 import { planJobCleanup, pruneAiOpsLogs, pruneReviewedJobs } from "../retention";
 import { approveRecommendation, executeRecommendation, findCompletedScanForJob, getAiOpsLog, listAiOpsLogs, SCAN_LEASE_LOST } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops durable actions (PostgreSQL)", () => {
   const expected = { providerId: "", binding: "" };
@@ -21,10 +22,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     status: "RUNNING", attempts: 1, leaseExpiresAt: new Date(Date.now() + 60_000),
   } });
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     priorMode = (await prisma.setting.findUnique({ where: { key: modeKey } }))?.value;
     await prisma.setting.upsert({ where: { key: modeKey }, create: { key: modeKey, value: "autonomous" }, update: { value: "autonomous" } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "fixture" } });

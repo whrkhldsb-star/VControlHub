@@ -1,6 +1,6 @@
 import type { ExportFile, ImportOptions } from "./config-schema";
 import { isSensitiveSettingKey } from "./config-schema";
-import { isValidSettingKey } from "@/lib/settings/service";
+import { isPortableSettingKey } from "@/lib/settings/portable-keys";
 import { MASKED_VALUE } from "@/lib/settings/schema";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -17,8 +17,9 @@ export class ProviderDefaultBusy extends ConflictError {
   }
 }
 
+/** The export and the import share one allowlist: a private row in a file is never written back. */
 export function writableSetting(row: Tables["settings"][number], mode?: ExportFile["exportMode"]) {
-  return isValidSettingKey(row.key) && (!isSensitiveSettingKey(row.key) ||
+  return isPortableSettingKey(row.key) && (!isSensitiveSettingKey(row.key) ||
     (row.value !== MASKED_VALUE && (row.value !== "" || mode === "full")));
 }
 

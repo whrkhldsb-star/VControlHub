@@ -7,7 +7,6 @@
  * 支持直连模式：浏览器直接从目标服务器获取文件内容
  */
 
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -16,6 +15,7 @@ import { UPLOAD_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets"
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { manageFileProxy } from "@/lib/server/file-proxy";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -37,8 +37,8 @@ async function handleFileProxy(
 
   const result = await manageFileProxy(session, id, access.server.teamId, locale, operation, origin);
   return result
-    ? NextResponse.json(result)
-    : NextResponse.json({ error: t("apiServersFileProxy.missingPublicUrl", locale) }, { status: 400 });
+    ? jsonResponse(result)
+    : jsonResponse({ error: t("apiServersFileProxy.missingPublicUrl", locale) }, { status: 400 });
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

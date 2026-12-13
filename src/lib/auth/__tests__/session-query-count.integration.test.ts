@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createSessionToken, revokeSessionToken, verifySessionToken } from "../session";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live session projection (PostgreSQL driver)", () => {
 	const prefix = `session-${randomUUID()}`, team = prefix + "-team", admin = prefix + "-admin", customer = prefix + "-customer";
@@ -11,8 +12,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live sessio
 	let ready = false;
 	const mint = (userId: string, currentTeamId: string | null) => createSessionToken({ userId, username: userId, roles: [], mustChangePassword: false, currentTeamId });
 	beforeAll(async () => {
-		const url = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("Requires a dedicated loopback test DB");
+		assertDisposableTestDatabase();
 		ready = true;
 		const role = await prisma.role.upsert({ where: { key: "admin" }, create: { key: "admin", name: "admin" }, update: {} });
 		await prisma.team.create({ data: { id: team, slug: team, name: team } });

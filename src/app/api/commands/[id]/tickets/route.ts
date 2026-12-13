@@ -2,13 +2,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/commands/[id]/tickets — reverse: tickets linked to a command request
  */
-import { NextResponse } from "next/server";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { listTicketsForCommand } from "@/lib/ticket/timeline";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export async function GET(
   request: Request,
@@ -29,7 +29,7 @@ export async function GET(
       }
       const { id } = await context.params;
       const tickets = await listTicketsForCommand(id, session);
-      return NextResponse.json({
+      return jsonResponse({
         commandRequestId: id,
         tickets: tickets.map((t) => ({
           id: t.id,

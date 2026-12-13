@@ -21,7 +21,7 @@ vi.mock("../execution-queue", () => ({ COMMAND_EXECUTION_JOB_TYPE: "command", en
 vi.mock("../service-ssh", () => ({ getCommandRuntimeConfigValues: () => ({ staleRunningAfterMs: 1000, executionTimeoutMs: 1000 }), executeCommandOverSsh: vi.fn(), setPasswordExecutorMode: vi.fn() }));
 vi.mock("../output-masker-settings", () => ({ maskOutputAtRestFor: (fields: unknown) => fields }));
 vi.mock("../cancellation", () => ({ monitorCommandCancellation: () => () => {}, CommandCancellationStateUnknownError: Error }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 
 const result = (exitCode: number, outcomeUnknown = false) => ({ exitCode, outcomeUnknown, cancelled: false, stdout: "", stderr: "" });
 beforeEach(() => { vi.resetAllMocks(); });

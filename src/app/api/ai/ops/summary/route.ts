@@ -9,12 +9,12 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * keep the four cards on the dashboard fresh without re-reading the
  * full log list.
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { summariseAiOps } from "@/lib/ai/ops/service";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 		async ({ session }) => {
 			assertAiOpsPlatformReader(session);
 			const summary = await summariseAiOps();
-			return NextResponse.json({ summary });
+			return jsonResponse({ summary });
 		},
 	);
 }

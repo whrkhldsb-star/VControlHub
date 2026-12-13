@@ -1,12 +1,12 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { getShareAccessReport } from "@/lib/share-link/service";
 import { csvCell } from "@/lib/http/csv";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const querySchema = z.object({
   days: z.coerce.number().int().min(1).max(365).optional(),
@@ -26,6 +26,6 @@ export async function GET(request: Request) {
       await auditUserAction(session.userId, "share.access-report.export", { days: report.range.days, action: report.range.action, rows: report.logs.length }, undefined, session.currentTeamId);
       return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="share-access-report.csv"', "cache-control": "no-store" } });
     }
-    return NextResponse.json({ report });
+    return jsonResponse({ report });
   });
 }

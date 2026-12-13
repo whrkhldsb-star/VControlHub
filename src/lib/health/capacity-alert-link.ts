@@ -147,7 +147,7 @@ export async function evaluateCapacityLinkedAlerts(
     return { evaluated: 0, fired: 0, resolved: 0, skipped: 0 };
   }
 
-  const { isNowInAlertSilenceWindow } = await import("./service-types");
+  const { isNowInAlertSilenceWindow } = await import("@/lib/alert/silence-window");
   const isSilent =
     options?.isSilent ??
     ((windows: string[]) => isNowInAlertSilenceWindow(windows));

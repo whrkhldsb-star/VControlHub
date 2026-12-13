@@ -5,8 +5,6 @@ import { QUICK_SERVICE_JOB_TYPE, quickServiceJobServerId } from "@/lib/job/quick
 import { filterLegacyJobTargets, jobVisibilityWhere } from "@/lib/job/visibility";
 import { isRecord } from "@/lib/type-guards";
 
-export { QUICK_SERVICE_JOB_TYPE };
-
 /** Where one queued lifecycle job stands, as the Quick Services page polls it. */
 export type QuickServiceJobState = {
 	id: string;

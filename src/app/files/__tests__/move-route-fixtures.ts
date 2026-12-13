@@ -15,7 +15,7 @@ const { moveBackingObjectMock, fileEntryMock, shareLinkMock } = vi.hoisted(() =>
 }));
 
 const auditUserAction = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/audit/service", () => ({ auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: vi.fn().mockResolvedValue({ session: {
     userId: "user-1",

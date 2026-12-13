@@ -2,13 +2,13 @@ import { quickServiceRemoteTarget } from "@/lib/quick-service/target-identity";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
-import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { checkQuickServicePort } from "@/lib/quick-service/port-check";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +42,6 @@ export async function GET(request: Request) {
 			if (!hubAccess.ok) return hubAccess.response;
 		}
 
-		return NextResponse.json(await checkQuickServicePort(query, remote));
+		return jsonResponse(await checkQuickServicePort(query, remote));
 	});
 }

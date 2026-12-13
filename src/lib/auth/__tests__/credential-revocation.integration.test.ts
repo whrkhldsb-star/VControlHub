@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { changePassword } from "../service";
 import { hashPassword } from "../password";
 import { createSessionToken, verifySessionToken } from "../session";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("credential changes under PostgreSQL concurrency", () => {
   const id = `credential-audit-${randomUUID()}`;
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("credential 
   let ready = false;
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Credential integration requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     [currentHash, resetHash] = await Promise.all([hashPassword(currentPassword), hashPassword("Administrator-Reset-2026!")]);
     await prisma.user.create({ data: { id, username: id, passwordHash: currentHash, sessionEpoch: 4, status: "ACTIVE" } });
     ready = true;

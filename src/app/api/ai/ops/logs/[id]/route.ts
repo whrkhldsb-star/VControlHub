@@ -5,13 +5,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET → { log: AiOpsLogRecord | null }
  *   Permission: ai:ops:read
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getAiOpsLog } from "@/lib/ai/ops/service";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
 import { NotFoundError } from "@/lib/errors";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ export async function GET(
 			if (!log) {
 				throw new NotFoundError(apiCopy("apiCopy.ai.ops.record.not.found.70e83060", { v0: String(id) }));
 			}
-			return NextResponse.json({ log });
+			return jsonResponse({ log });
 		},
 	);
 }

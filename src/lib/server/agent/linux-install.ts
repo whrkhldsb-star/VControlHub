@@ -3,16 +3,21 @@ import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { BusinessError } from "@/lib/errors";
+import { BusinessError, ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import { delayAgentPoll } from "@/lib/ssh/agent-transport";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 import { withLinuxAgentInstallLock } from "../agent-lifecycle-scripts";
-import { withServerLifecycleLock } from "../lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { asRoot } from "./host-scripts";
-import { installProof, tokenHash } from "./identity";
+import { previousAgentBusy, stageLinuxAgentToken, tokenHash } from "./identity";
+import { withdrawInstallSlot } from "./install-slots";
 import { buildAgentPython } from "./python";
+
+/** How long the running Agent may take to finish its claimed work before a reinstall gives up. */
+const DRAIN_BUDGET_MS = 30_000;
+const ACTIVATION_WINDOW_MS = 100_000;
 
 export function installServerAgent(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
   return withServerLifecycleLock(serverId, () => installServerAgentUnderLock(serverId, teamId, scope));
@@ -34,6 +39,7 @@ export async function installServerAgentUnderLock(serverId: string, teamId?: str
     throw new Error("Agent hub URL must use HTTPS");
   }
   if (server.managementMode !== "AGENT") throw new BusinessError(t("backend.server.agentModeRequired"));
+  if (!server.enabled) throw new BusinessError(t("backend.server.monitor.disabled"));
   // The install script must travel over SSH, including when replacing a live Agent.
   const hasSshCredential = server.connectionType === "SSH_KEY"
     ? Boolean(server.sshKeyId && server.sshKey?.privateKey)
@@ -95,10 +101,19 @@ rm -rf "$candidate"`;
     "systemctl daemon-reload", "systemctl enable vcontrolhub-agent.service >/dev/null",
     "systemctl restart vcontrolhub-agent.service",
   ].join("\n");
-  const key = "agent.install." + serverId;
-  const expires = Date.now() + 100_000;
-  const value = expires + "." + installProof(server, token, expires) + ".linux";
-  await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+  // The restart stops the running Agent. Staging drains it first: it takes no new claims and
+  // reports the work it runs, so the restart interrupts nothing that still owes a receipt.
+  const drainUntil = Date.now() + DRAIN_BUDGET_MS;
+  let staged = await stageLinuxAgentToken(server, token, drainUntil + ACTIVATION_WINDOW_MS);
+  while (await previousAgentBusy(prisma, serverId)) {
+    if (Date.now() >= drainUntil) {
+      await withdrawInstallSlot(prisma, staged);
+      throw new ConflictError(t("backend.concurrency.lockBusy"));
+    }
+    await delayAgentPoll(500);
+  }
+  const expires = Date.now() + ACTIVATION_WINDOW_MS;
+  staged = await stageLinuxAgentToken(server, token, expires);
   try {
     await run(script, server.agentTokenHash, pythonSource);
     while (Date.now() < expires) {
@@ -107,9 +122,9 @@ rm -rf "$candidate"`;
     }
     if (Date.now() >= expires) throw new Error("Agent installation authentication timed out");
   } catch (error) {
-    // Deleting the proof serializes with the first poll. A lost SSH reply
+    // Withdrawing the slot serializes with the first heartbeat. A lost SSH reply
     // after successful activation must never restore obsolete credentials.
-    await prisma.setting.deleteMany({ where: { key, value } });
+    await withdrawInstallSlot(prisma, staged);
     if (!(await prisma.server.findUnique({ where: { id: serverId, agentTokenHash: stamp }, select: { id: true } }))) {
       const reason = error instanceof Error ? error.message : String(error);
       try {

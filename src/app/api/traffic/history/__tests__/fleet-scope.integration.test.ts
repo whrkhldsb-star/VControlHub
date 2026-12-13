@@ -7,6 +7,7 @@ import { listAlertIncidents } from "@/lib/alert/incidents";
 import { listStorageNodes } from "@/lib/storage/service-nodes";
 import { GET as summary } from "../../summary/route";
 import { GET as history } from "../route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { authenticate } = vi.hoisted(() => ({ authenticate: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authenticate }));
@@ -21,8 +22,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("traffic and
   const granted = teamId + "-granted";
   const denied = teamId + "-denied";
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/test|audit|_ci/.test(url.pathname)) throw new Error("requires an isolated test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
     await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "unused" } });
     await prisma.server.createMany({ data: Array.from({ length: 5002 }, (_, i) => ({

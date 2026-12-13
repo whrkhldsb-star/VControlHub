@@ -47,7 +47,7 @@ vi.mock("@/lib/snippet/service", () => ({
 	updateSnippet: mocks.updateSnippet,
 	deleteSnippet: mocks.deleteSnippet,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {

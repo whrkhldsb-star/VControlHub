@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { openOrRefreshAlertIncident } from "../incidents";
 import { createAlertRule, ensureDefaultAlertRules, toggleAlertRule, updateAlertRule } from "../service";
 import { verifiedRuleChannels } from "../channel-grants";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { failEnqueue } = vi.hoisted(() => ({ failEnqueue: { once: false } }));
 vi.mock("@/lib/job/service", async (original) => {
@@ -34,8 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
   const config = { name: prefix, metric: "cpu_usage", threshold: 90, operator: "gte" };
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("requires an isolated test database");
+    assertDisposableTestDatabase();
     await prisma.team.createMany({ data: [teamId, defaultsTeam].map((id) => ({ id, slug: id, name: id })) });
     await prisma.user.create({ data: { id: owner, username: owner, passwordHash: "unused" } });
     await prisma.server.create({ data: { id: serverId, teamId, name: serverId, host: "fixture.test", username: "test" } });

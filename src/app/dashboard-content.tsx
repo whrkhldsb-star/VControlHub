@@ -3,8 +3,8 @@ import { dashboardCommands, failedTaskSummary, openIncidentSummary } from "@/lib
 import { listActiveAnnouncements } from "@/lib/announcement/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
-import { isCommandDerivedTitle } from "@/lib/audit/command-title";
-import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
+import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
+import { canReadCommandBody } from "@/lib/command/visibility";
 import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import { buildAttentionChecks } from "@/lib/dashboard/attention";
 import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } from "@/lib/dashboard/setup-checklist";

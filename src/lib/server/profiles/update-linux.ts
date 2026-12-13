@@ -11,7 +11,7 @@ import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
 import { localBasePathBelongsToTenant } from "@/lib/storage/path-utils";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
-import { installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange } from "../agent-service";
+import { discardInstallSlots, installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange } from "../agent-service";
 import { normalizeServerInput } from "../config";
 import { mayHaveManagedGateway, firstDirectGatewayKeyVersion } from "../direct-gateway-key";
 import { auditHostKeyRetrust, boundStorageNodeWhere } from "../host-key-reverify";
@@ -213,7 +213,7 @@ export async function updateLinuxServerProfile({ current, input, session, billin
     let retrustedStorageNodes = 0;
     updated = endpointChanged || moveRoot || pinReplaced || reconfigureAgent ? await prisma.$transaction(async (tx) => {
       const saved = await tx.server.update(update);
-      if (reconfigureAgent) await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
+      if (reconfigureAgent) await discardInstallSlots(tx, serverId);
       if (pinReplaced) {
         retrustedStorageNodes = (await tx.storageNode.updateMany({
           where: boundStorageNodeWhere(current, current.port),

@@ -41,6 +41,7 @@ vi.mock("@/lib/db", () => ({
     downloadTask: { count: mocks.downloadTaskCount },
     agentFileCall: { count: vi.fn(async () => 0) },
     setting: { deleteMany: vi.fn() },
+    agentInstallSlot: { deleteMany: vi.fn() },
     serverFileProxy: { count: mocks.fileProxyCount },
     agentFileShare: { deleteMany: mocks.revoke, createMany: mocks.rebind },
     storageNode: { findFirst: vi.fn(async () => null), updateMany: mocks.storageNodeUpdateMany },
@@ -55,7 +56,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => async () => undefined) }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 vi.mock("@/lib/i18n/service-translations", () => ({
   t: (key: string, vars?: Record<string, string>) => (vars ? `${key} ${JSON.stringify(vars)}` : key),
 }));

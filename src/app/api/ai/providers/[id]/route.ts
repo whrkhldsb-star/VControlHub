@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 
 import {
   deleteProvider,
@@ -15,7 +14,8 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { NotFoundError } from "@/lib/errors";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(
@@ -28,7 +28,7 @@ export async function GET(
     async ({ session }) => {
       const { id } = await params;
       const provider = await getProviderById(id, session.userId);
-      return NextResponse.json({ provider: serializeProvider(provider) });
+      return jsonResponse({ provider: serializeProvider(provider) });
     },
   );
 }
@@ -53,7 +53,7 @@ export async function PATCH(
       const provider = await updateProvider(id, session.userId, body);
       if (!provider) throw new NotFoundError(apiCopy("apiCopy.provider.not.found.90c36c40"));
       await auditUserAction(session.userId, "ai.provider.update", { providerId: id }, undefined, session.roles?.includes("admin") ? null : session.currentTeamId);
-      return NextResponse.json({ provider: serializeProvider(provider) });
+      return jsonResponse({ provider: serializeProvider(provider) });
     },
   );
 }
@@ -74,7 +74,7 @@ export async function DELETE(
       const { id } = await params;
       await deleteProvider(id, session.userId);
       await auditUserAction(session.userId, "ai.provider.delete", { providerId: id }, undefined, session.roles?.includes("admin") ? null : session.currentTeamId);
-      return NextResponse.json({ ok: true });
+      return jsonResponse({ ok: true });
     },
   );
 }

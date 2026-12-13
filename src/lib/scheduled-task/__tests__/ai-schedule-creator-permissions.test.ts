@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { retryScheduledTask } from "@/lib/scheduled-task/service";
 import { dispatchDueScheduledTasks } from "@/lib/scheduled-task/worker";
-import { hostedEndpointFingerprint } from "@/lib/ai/hosted-endpoint";
+import { hostedEndpointFingerprint } from "@/lib/command";
 import type { SessionPayload } from "@/lib/auth/session";
 
 const { db, ownerSession, executeAuth, enqueue } = vi.hoisted(() => ({
@@ -14,10 +14,10 @@ const { db, ownerSession, executeAuth, enqueue } = vi.hoisted(() => ({
   }, ownerSession: vi.fn(), executeAuth: vi.fn(), enqueue: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: ownerSession }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: ownerSession }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: executeAuth }));
 vi.mock("@/lib/command/service-execution", () => ({ enqueueApprovedCommandExecution: enqueue, cancelActiveCommandChild: vi.fn() }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandPending: vi.fn(async () => {}), notifyCommandResult: vi.fn(async () => {}) }));
 
 const server = { id: "server", host: "node.example", port: 22, username: "user", hostKeySha256: "pin", managementMode: "DIRECT",

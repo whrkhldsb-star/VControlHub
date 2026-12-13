@@ -76,7 +76,7 @@ function dockerSync(args: string[]): string {
 }
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/audit/service", () => ({ writeAuditLog: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ createNotification: vi.fn() }));
 vi.mock("child_process", () => {
 	const execFileSync = vi.fn((_file: string, args: string[]) => dockerSync(args));

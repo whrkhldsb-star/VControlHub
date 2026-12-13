@@ -16,7 +16,7 @@ import { generateCsrfToken, getCsrfCookieName } from "@/lib/auth/csrf";
 import { isAcceptableTwoFactorCodeShape } from "@/lib/auth/two-factor-challenge-shape";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey, LOGIN_RATE_LIMIT } from "@/lib/rate-limit";
 import { apiCatch, apiError } from "@/lib/http/api-error";
-import { requestLocale } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { isCrossSiteFormPost } from "@/lib/http/request-origin";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";

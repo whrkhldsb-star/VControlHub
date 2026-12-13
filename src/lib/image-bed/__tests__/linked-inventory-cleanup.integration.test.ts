@@ -13,7 +13,7 @@ import { closeSshPool, resolveRemoteRealPath } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { getSftpSyncNode, syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { probeLinkedSftpVersions } from "@/lib/storage/linked-sftp-version";
 import { scanMediaFromFileEntries } from "@/lib/media/service";
 import { countMediaItems } from "@/lib/media/library-query";
@@ -24,7 +24,8 @@ import { POST } from "@/app/api/images/batch/route";
 import { POST as directUpload } from "@/app/api/images/upload/route";
 import { POST as finishUpload } from "@/app/api/images/upload/[id]/complete/route";
 import { GET as mediaStream } from "@/app/api/media/[id]/stream/route";
-import { appendMediaUploadChunk, initMediaUploadSession } from "@/lib/upload/service";
+import { appendMediaUploadChunk } from "@/lib/upload/service";
+import { initMediaUploadSession } from "@/lib/storage/upload-session";
 import type { SessionPayload } from "@/lib/auth/session";
 
 const session: SessionPayload = { userId: randomUUID(), username: "fixture", roles: ["admin"], currentTeamId: randomUUID(), mustChangePassword: false };

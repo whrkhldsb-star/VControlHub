@@ -8,12 +8,12 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *          422 + { ok: false, reason: "offsite_disabled" | "config_invalid", issues? }  配置问题
  *          502 + { error: "s3_error", code, message, status } 远端 / 凭据 / 网络失败
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { runOffsiteDryRun } from "@/lib/storage/offsite/dry-run";
 import { S3Error } from "@/lib/storage/offsite/s3-client";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +30,12 @@ export async function POST(request: Request) {
 			try {
 				const result = await runOffsiteDryRun();
 				if (result.ok === false) {
-					return NextResponse.json(result, { status: 422 });
+					return jsonResponse(result, { status: 422 });
 				}
-				return NextResponse.json(result);
+				return jsonResponse(result);
 			} catch (err) {
 				if (err instanceof S3Error) {
-					return NextResponse.json(
+					return jsonResponse(
 						{
 							error: "s3_error",
 							code: err.code,

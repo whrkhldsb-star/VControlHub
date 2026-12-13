@@ -19,7 +19,8 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
-import { STORAGE_SSH_SERVER_SELECT, resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { storageNodeTeamWhere } from "@/lib/auth/team-scope";

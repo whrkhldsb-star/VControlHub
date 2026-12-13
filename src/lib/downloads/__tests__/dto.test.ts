@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
-import { completedDownloadBytes, downloadDto, storedByteCount } from "../dto";
+import { completedDownloadBytes, storedByteCount } from "../dto";
+import { toJsonDto } from "@/lib/format/bigint-json";
 
 it("converts nested task, relay and daemon integers before JSON encoding", () => {
   const max = BigInt(Number.MAX_SAFE_INTEGER);
   const large = max + BigInt(2);
   const completedAt = new Date("2026-08-01T12:30:00Z");
-  const dto = downloadDto({
+  const dto = toJsonDto({
     tasks: [{ fileSize: large, completedBytes: max, totalBytes: "42", completedAt, errorMessage: null }],
     files: [{ size: BigInt(0) }, { size: large }],
     globalStat: { downloadSpeed: BigInt(42), min: -max, belowMin: -large },

@@ -1,6 +1,6 @@
 import type { TFn } from "@/lib/i18n/core";
 import type { StorageMutationGuard } from "../mutation-lock";
-import type { StorageSshCredentialNode } from "../ssh-credentials";
+import type { StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import type { StorageDriverCapabilities } from "./capabilities";
 
 /** Backing operations also accept nodes without an index id. A paired file share requires one. */

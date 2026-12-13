@@ -10,7 +10,7 @@ import { thrownActionMessage } from "@/lib/http/error-message";
 import {
   buildFileAgentCommands,
   buildFileAgentConfig,
-  FILE_AGENT_CONFIG_PATH,
+  fileAgentInstance,
   isAbsoluteAgentRoot,
   type FileAgentPlatform,
 } from "@/lib/storage/file-agent-setup";
@@ -41,7 +41,8 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
   const [stopped, setStopped] = useState(false);
   const [pending, start] = useTransition();
 
-  const setup = pairing ? { ...pairing, root, writable, platform } : null;
+  // The node id names this share's own service and configuration on the host.
+  const setup = pairing ? { ...pairing, root, writable, platform, nodeId } : null;
   const rootReady = isAbsoluteAgentRoot(root, platform);
   const copy = async (what: "config" | "commands", text: string) => {
     setCopied((await copyText(text)) ? what : `${what}-failed`);
@@ -110,7 +111,7 @@ export function FileAgentPairing({ nodeId }: { nodeId: string }) {
               <p className="text-xs text-[var(--text-muted)]">{t("storagePage.agent.download")}</p>
 
               <p className="font-medium text-[var(--text-primary)]">{t("storagePage.agent.stepCommands")}</p>
-              <p className="text-xs text-[var(--text-muted)]">{t("storagePage.agent.commandsHelp", { path: FILE_AGENT_CONFIG_PATH[platform] })}</p>
+              <p className="text-xs text-[var(--text-muted)]">{t("storagePage.agent.commandsHelp", { path: fileAgentInstance(platform, nodeId).configPath })}</p>
               <pre data-inset className="overflow-x-auto whitespace-pre p-3 text-xs" dir="ltr" data-testid="file-agent-commands">
                 {buildFileAgentCommands(setup)}
               </pre>

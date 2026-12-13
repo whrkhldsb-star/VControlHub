@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { listFileEntries } from "@/lib/storage/service-entries";
 import { listDirectChildren } from "@/lib/webdav/handler-internals";
-import { queryFileListing, queryFolderCounts } from "../listing-query";
-import { getFileIndexStatistics } from "@/lib/storage/service-statistics";
+import { queryFileListing } from "../listing-query";
+import { getFileIndexStatistics, queryFolderCounts } from "@/lib/storage/service-statistics";
 import { readDirectoryIndex } from "@/lib/storage/directory-index";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 describe.skipIf(!enabled)("File listing PostgreSQL integration", () => {
@@ -17,10 +18,7 @@ describe.skipIf(!enabled)("File listing PostgreSQL integration", () => {
     nodeIds:[nodeId],path:"",query:"",recursive:false,page:1,pageSize:100,...overrides,
   });
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1","localhost","[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("File listing integration requires a loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.storageNode.createMany({data:[nodeId,secondNodeId].map((id) => ({id,name:id,driver:"LOCAL",basePath:"/nonexistent-listing-fixture"}))});
     fixturesCreated = true;
     await prisma.fileEntry.createMany({data:[

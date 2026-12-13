@@ -1,5 +1,5 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -10,6 +10,7 @@ import { assertServerTeamAccess } from "@/lib/server/team-access";
 import type { SessionPayload } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
 import { createSingleFlight } from "@/lib/concurrency/single-flight";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,7 @@ async function handleHealthRequest(request: Request, session: SessionPayload) {
       online: h.isOnline,
       t: h.createdAt.toISOString(),
     }));
-    return NextResponse.json({
+    return jsonResponse({
       history: serialized,
       windowHours: hours ?? 24,
       latestSampleAt: serialized.at(-1)?.t ?? null,

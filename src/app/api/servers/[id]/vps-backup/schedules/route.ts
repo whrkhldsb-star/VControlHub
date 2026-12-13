@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 /**
  * GET  /api/servers/[id]/vps-backup/schedules — list VPS backup schedules
  * POST /api/servers/[id]/vps-backup/schedules — create a VPS backup schedule
@@ -8,12 +8,13 @@ import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
 
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { listServerBackupSchedules, addServerBackupSchedule } from "@/lib/backup/vps-backup-actions";
 import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export async function GET(
 			if (!teamAccess.ok) return teamAccess.response;
 
 			const schedules = await listServerBackupSchedules(serverId);
-			return Response.json({ schedules });
+			return jsonResponse({ schedules });
 		},
 	);
 }
@@ -67,7 +68,7 @@ export async function POST(
 				{ serverId, scheduleId: schedule.id, name: body.name },
 				undefined, session.currentTeamId);
 
-			return Response.json({ schedule }, { status: 201 });
+			return jsonResponse({ schedule }, { status: 201 });
 		}),
 	);
 }

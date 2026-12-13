@@ -18,7 +18,8 @@ describe("ShareAccessReport", () => {
     expect(await screen.findByText("Report")).toBeInTheDocument();
     expect(screen.getAllByText("4").length).toBeGreaterThan(0);
     await user.selectOptions(screen.getByLabelText("sharesPage.report.range"), "7");
-    await waitFor(() => expect(getMock).toHaveBeenLastCalledWith(expect.stringContaining("days=7")));
+    // The new range is read with a request the next filter change can abort.
+    await waitFor(() => expect(getMock).toHaveBeenLastCalledWith(expect.stringContaining("days=7"), { signal: expect.any(AbortSignal) }));
     expect(screen.getByRole("link", { name: "sharesPage.report.export" })).toHaveAttribute("href", expect.stringContaining("format=csv"));
   });
 });

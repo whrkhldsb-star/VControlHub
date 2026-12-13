@@ -1,13 +1,12 @@
 import type { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { BusinessError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import { withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
-import { withServerLifecycleLock } from "../lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
-import { POWERSHELL_ENABLE_TLS12, PROTECT_WINDOWS_AGENT_PATH } from "./host-scripts";
-import { issueServerAgentToken, tokenHash } from "./identity";
+import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
+import { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-templates";
+import { stageWindowsAgentToken, tokenHash } from "./identity";
 import { buildAgentPowerShell } from "./powershell";
 
 /**
@@ -59,9 +58,10 @@ export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
 
 /**
  * Windows nodes cannot be pushed an agent over SSH (they only have an RDP
- * channel). Instead we issue a token and hand the operator a single
+ * channel). Instead we stage a candidate token and hand the operator a single
  * PowerShell one-liner that downloads the installer from the authenticated
- * bootstrap endpoint and runs it on the Windows machine.
+ * bootstrap endpoint and runs it on the Windows machine. The running Agent
+ * keeps its credential until the new one connects and the old one drained.
  */
 export function prepareWindowsAgentInstall(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
   return withServerLifecycleLock(serverId, () => prepareWindowsAgentInstallUnderLock(serverId, teamId, scope));
@@ -74,15 +74,10 @@ async function prepareWindowsAgentInstallUnderLock(serverId: string, teamId?: st
   if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
     throw new Error("Agent hub URL must use HTTPS");
   }
-  const server = await prisma.server.findUnique({
-    where: { ...scope, id: serverId, teamId },
-    select: { operatingSystem: true, managementMode: true },
-  });
-  if (!server) throw new Error("Server not found");
-  if (server.operatingSystem !== "WINDOWS") throw new BusinessError(t("backend.server.agentManualInstall"));
-  if (server.managementMode !== "AGENT") throw new BusinessError(t("backend.server.agentModeRequired"));
-  const token = await issueServerAgentToken(serverId, { ...scope, teamId, operatingSystem: "WINDOWS" });
+  const staged = await prisma.$transaction(tx => stageWindowsAgentToken(tx, serverId, { ...scope, teamId }));
+  if (!staged) throw new Error("Server not found");
+  const { token } = staged;
   const bootstrapUrl = new URL("/api/agent/v1/bootstrap", hubUrl).toString();
   const installCommand = `${POWERSHELL_ENABLE_TLS12}; & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri '${bootstrapUrl}' -Headers @{ Authorization = 'Bearer ${token}' })))`;
-  return { installCommand, bootstrapUrl };
+  return { installCommand, bootstrapUrl, expiresAt: staged.expiresAt };
 }

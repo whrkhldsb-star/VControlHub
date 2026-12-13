@@ -9,9 +9,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * The id is a cuid string. We rely on the Prisma unique constraint to
  * 404 on missing rows.
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
@@ -21,6 +20,7 @@ import {
 } from "@/lib/cost/service";
 import { updateCostEntrySchema } from "@/lib/cost/schema";
 import { NotFoundError } from "@/lib/errors";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +42,7 @@ export async function GET(
 			if (!entry) {
 				throw new NotFoundError(apiCopy("apiCopy.cost.entry.not.found.ab85a464", { v0: String(id) }));
 			}
-			return NextResponse.json({ entry });
+			return jsonResponse({ entry });
 		},
 	);
 }
@@ -67,7 +67,7 @@ export async function PATCH(
 				entryId: entry.id,
 				updatedFields: Object.keys(body),
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ entry });
+			return jsonResponse({ entry });
 		},
 	);
 }
@@ -90,7 +90,7 @@ export async function DELETE(
 			await auditUserAction(session.userId, "cost.delete", {
 				entryId: id,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ success: true });
+			return jsonResponse({ success: true });
 		},
 	);
 }

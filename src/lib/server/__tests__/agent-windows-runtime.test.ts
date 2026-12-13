@@ -6,14 +6,20 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildFileAgentCommands } from "@/lib/storage/file-agent-setup";
 
-const mocks = vi.hoisted(() => ({ serverFindUnique: vi.fn(), serverUpdate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ serverFindUnique: vi.fn(), serverUpdate: vi.fn(), slotUpsert: vi.fn(async () => ({ id: "slot", updatedAt: new Date() })) }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));
-vi.mock("@/lib/db", () => ({
-  prisma: { server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate } },
-}));
+vi.mock("@/lib/db", () => {
+  const client = {
+    server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate },
+    agentInstallSlot: { deleteMany: async () => ({ count: 0 }), upsert: mocks.slotUpsert },
+    setting: { deleteMany: async () => ({ count: 0 }) },
+    $queryRaw: async () => [],
+  };
+  return { prisma: { ...client, $transaction: (work: (tx: typeof client) => unknown) => work(client) } };
+});
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 vi.mock("@/lib/config/env", () => ({
-  config: { app: { baseUrl: "https://hub.example.com" } },
+  config: { auth: { secret: "test-only-proof-key" }, app: { baseUrl: "https://hub.example.com" } },
 }));
 
 import { buildAgentPowerShell, buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "../agent-service";
@@ -43,7 +49,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
 
   it("generates an agent, installer and install command that parse", async () => {
     mocks.serverFindUnique
-      .mockResolvedValueOnce({ operatingSystem: "WINDOWS", managementMode: "AGENT" });
+      .mockResolvedValueOnce({ id: "win", operatingSystem: "WINDOWS", managementMode: "AGENT", enabled: true, teamId: null });
     mocks.serverUpdate.mockResolvedValue({ id: "win" });
     const { installCommand } = await prepareWindowsAgentInstall("win");
     expect(parseErrors("agent", buildAgentPowerShell(HUB, TOKEN))).toBe("");
@@ -54,6 +60,9 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(parseErrors("remove-agent", Buffer.from(child, "base64").toString("utf16le"))).toBe("");
     expect(parseErrors("install-files", buildFileAgentCommands({
       hub: HUB, token: "vcf_fixture", root: "D:\\Shared Files", writable: false, platform: "windows",
+    }))).toBe("");
+    expect(parseErrors("install-second-share", buildFileAgentCommands({
+      hub: HUB, token: "vcf_fixture", root: "E:\\Archive", writable: true, platform: "windows", nodeId: "node-two",
     }))).toBe("");
   });
 

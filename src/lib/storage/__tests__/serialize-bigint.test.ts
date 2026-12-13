@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { serializeBigInt, serializeEntrySize } from "../serialize-bigint";
+import { serializeEntrySize } from "../serialize-bigint";
+import { serializeBigInt } from "@/lib/format/bigint-json";
 
 describe("BigInt JSON values", () => {
   it.each([

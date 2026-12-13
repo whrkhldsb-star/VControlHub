@@ -51,7 +51,7 @@ vi.mock("@/lib/db", () => ({
     $queryRaw: mocks.queryRaw,
   },
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: mocks.acquireAdvisoryLock }));
 
 import { createPlaybook, deletePlaybook, getPlaybook, getPlaybookRun, listPlaybookRuns, listRecentPlaybookRunsForPlaybooks, listPlaybooks, runPlaybook, updatePlaybook } from "../service";

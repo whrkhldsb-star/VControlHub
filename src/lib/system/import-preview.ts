@@ -13,7 +13,7 @@
  *  → Setting → AiProvider → Announcement → Snippet
  */
 
-import { TURNSTILE_SECRET_KEY_SETTING, turnstileConfigRejected } from "@/lib/auth/turnstile-preflight";
+import { TURNSTILE_SECRET_KEY_SETTING, turnstileConfigRejected } from "@/lib/settings/turnstile-preflight";
 import { decrypt, isEncrypted } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { parseImportFile, type ExportFile, type ImportIssue, type ImportOptions, type ImportPreview } from "@/lib/system/config-schema";

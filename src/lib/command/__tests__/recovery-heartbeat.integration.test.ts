@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { heartbeatRunningCommandRequest } from "../service-execution";
 import { recoverStaleRunningCommandRequests } from "../service-recovery";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The recovery sweep reads a request whose heartbeat looks stale, and before
@@ -15,10 +16,7 @@ import { recoverStaleRunningCommandRequests } from "../service-recovery";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command recovery racing a renewed heartbeat (PostgreSQL)", () => {
 	const prefix = `vch-recover-${randomUUID()}`;
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("This regression requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
 		await prisma.server.create({ data: { id: prefix, name: prefix, host: "192.0.2.8", username: "audit", tags: [], connectionType: "PASSWORD", password: "audit-only", hostKeySha256: "SHA256:audit-only" } });
 		await prisma.commandRequest.create({ data: { id: prefix, title: "Audit", command: "printf audit", requesterId: prefix, initiatedByType: "USER", status: "RUNNING",

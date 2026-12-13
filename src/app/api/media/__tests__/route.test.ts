@@ -13,7 +13,7 @@ const {
 }));
 
 vi.mock("@/lib/media/scan-job", () => ({ admitLegacyMediaScan: vi.fn(async () => async () => undefined), enqueueMediaScan: enqueue, mediaScanStatus: status }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));

@@ -61,7 +61,7 @@ vi.mock("@/lib/playbook/service", () => ({
   reconcileTerminalPlaybookJobs: vi.fn(),
 }));
 vi.mock("@/lib/command/service", () => ({ createCommandRequest: mocks.createCommandRequest, cancelCommandRequest: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({
   listScheduledTasks: mocks.listScheduledTasks,
   createScheduledTask: vi.fn(),
@@ -75,10 +75,7 @@ vi.mock("@/lib/job/service", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/job/service")>(),
   enqueueJob: mocks.enqueueJob,
 }));
-vi.mock("@/lib/api-token/authorization", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/api-token/authorization")>(),
-  loadJobOwnerSession: mocks.loadJobOwnerSession,
-}));
+vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadJobOwnerSession: mocks.loadJobOwnerSession }));
 
 import { createAiChatResponse } from "@/lib/ai/chat-orchestrator";
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
@@ -90,7 +87,7 @@ import {
   reprojectStoredQueryResult,
   type ServerDisclosureGrants,
 } from "@/lib/ai/hosted-disclosure";
-import { type HostedEndpointRow } from "@/lib/ai/hosted-endpoint";
+import { type HostedEndpointRow } from "@/lib/command";
 import { isNonDisclosingHostedError } from "@/lib/ai/hosted-helpers";
 import { getHostedActionLiveStatus, projectHostedActionForViewer, sanitizeStoredActionResult } from "@/lib/ai/hosted-outcome";
 import { executeServerlessQuery } from "@/lib/ai/hosted-safe-queries";

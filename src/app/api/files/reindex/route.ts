@@ -9,6 +9,7 @@ import { normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
 import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
 import { indexStorageNodes, indexStorageTree, type RecursiveIndexLimits } from "@/lib/storage/recursive-index";
 import { listStorageNodes } from "@/lib/storage/service-nodes";
+import { jsonResponse } from "@/lib/http/json-response";
 
 /**
  * Index a folder and its subfolders on demand: the trigger behind "search / media / shared folder
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
       const result = nodeId
         ? await indexStorageTree({ node: targets[0]!, relativePath: directory.path, session, readable, limits: REINDEX_LIMITS })
         : await indexStorageNodes({ nodes: targets, nextNodes: page, session, readable, limits: REINDEX_LIMITS });
-      return Response.json({
+      return jsonResponse({
         ok: true,
         directories: result.directories,
         created: result.created,

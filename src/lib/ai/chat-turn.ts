@@ -1,6 +1,6 @@
 import type { AiAutomationMode, Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
-import type { ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
+import type { ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import type { Locale } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import type { AiToolCall, HistoryMessage } from "./chat-message-payload";

@@ -286,7 +286,7 @@ async function syncOffsite({ job, signal, reportProgress }: JobContext) {
   const failed = local.failed + vps.failed;
   if (failed) {
     if (job.attempts <= 1) {
-      const { loadOffsiteConfig } = await import("@/lib/storage/offsite/schema");
+      const { loadOffsiteConfig } = await import("@/lib/settings/offsite");
       const recipient = await loadOffsiteConfig().then(offsite => offsite.failureAlertRecipient).catch(() => null);
       signal.throwIfAborted();
       await sendOffsiteFailureAlert({

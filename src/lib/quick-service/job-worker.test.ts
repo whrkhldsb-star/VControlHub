@@ -47,7 +47,8 @@ vi.mock("./service", () => ({
 }));
 vi.mock("./execution-authorization", () => ({ assertQuickServiceExecutionAuthorized: vi.fn(async () => ({ kind: "local" })) }));
 
-const { enqueueQuickServiceJob, runQuickServiceJobWorkerOnce, QUICK_SERVICE_JOB_TYPE, reconcileStuckQuickServiceInstalls } = await import("./job-worker");
+const { enqueueQuickServiceJob, runQuickServiceJobWorkerOnce, reconcileStuckQuickServiceInstalls } = await import("./job-worker");
+const { QUICK_SERVICE_JOB_TYPE } = await import("@/lib/job/quick-service-target");
 const quickService = await import("./service");
 
 describe("QuickService lifecycle job enqueue", () => {

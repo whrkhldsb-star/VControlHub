@@ -8,17 +8,15 @@ import { randomUUID } from "node:crypto";
 import { afterAll, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { cancelCommandRequest } from "../service-requests";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
-vi.mock("@/lib/audit/service", () => ({ auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: async () => undefined }));
 
 afterAll(async () => { await prisma.$disconnect(); });
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cancels another process's real child and waits for acknowledgement", async () => {
-  const database = new URL(process.env.DATABASE_URL!);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-    throw new Error("Cancellation integration requires an isolated loopback audit/test database");
-  }
+  assertDisposableTestDatabase();
   const id = `cancel-regression-${randomUUID()}`;
   const directory = await mkdtemp(path.join(tmpdir(), "vch-cancellation-"));
   const marker = path.join(directory, "delayed-side-effect");

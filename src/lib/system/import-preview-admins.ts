@@ -12,7 +12,8 @@
 import { prisma } from "@/lib/db";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
 
-import { isUsableAdministrator, projectImportedLogin, type ImportedLoginState } from "./import-executors-rbac";
+import { projectImportedLogin, type ImportedLoginState } from "./import-executors-rbac";
+import { isUsableAdministrator } from "@/lib/auth/administrator-usability";
 
 const ADMIN_ROLE_KEY = "admin";
 

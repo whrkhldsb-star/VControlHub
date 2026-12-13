@@ -6,6 +6,7 @@ import { toggleServerEnabled } from "@/lib/server/service-profiles";
 import { getFileChannel } from "@/lib/storage/agent-file-queue";
 import { POST as poll } from "../poll/route";
 import { POST as files } from "../files/route";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent suspension and revocation (PostgreSQL)", () => {
   const id = randomUUID().replaceAll("-", "");
@@ -22,8 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent suspe
   const filePoll = (extra = {}) => files(request("files", fileToken, { rootIdentity, writable: true, ...extra }));
 
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("requires a local test database");
+    assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.server.create({ data: {
       id, teamId: id, name: id, host: id + ".test", username: "fixture", managementMode: "AGENT", agentTokenHash: agentHash,

@@ -31,7 +31,7 @@ import { createHash } from "node:crypto";
 
 import { verifiedSessionRevocationKey } from "@/lib/auth/session-revocation-key";
 import { createLogger } from "@/lib/logging";
-import { getNotificationBus } from "./notification-bus";
+import { getNotificationBus } from "@/lib/notification/bus";
 
 const logger = createLogger("ws:session-signout");
 

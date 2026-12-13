@@ -23,8 +23,8 @@ vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: async () => m.actor }));
 vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (req: Request, options: { bodySchema?: { parse: (body: unknown) => unknown } }, handle: (ctx: unknown) => Promise<Response>) =>
   handle({ session: m.actor, body: options.bodySchema?.parse(await req.json()) }) }));
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: m.token }));
-vi.mock("@/lib/api-token/authorization", async original => ({ ...await original<typeof import("@/lib/api-token/authorization")>(), loadApiTokenOwnerSession: m.tokenOwner }));
+vi.mock("@/lib/auth/api-token-verification", () => ({ verifyApiToken: m.token }));
+vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: m.tokenOwner }));
 vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageWrite: m.lock }));
 vi.mock("@/lib/storage/fs-backend", async original => ({ ...await original<typeof import("@/lib/storage/fs-backend")>(), readBackingObject: m.shaRead, statBackingObject: m.stat, renameBackingObject: m.rename, deleteBackingObject: m.unlink }));
 vi.mock("@/lib/storage/remote-containment", () => ({ resolveStorageRemotePath: async (_node: unknown, path: string) => ({ remotePath: path }) }));

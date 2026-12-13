@@ -6,6 +6,7 @@ import * as storageAccess from "@/lib/storage/access-control";
 import { updateServerProfile } from "@/lib/server/service-profiles";
 import { updateStorageNode } from "@/lib/storage/service-nodes";
 import { createShareLink, peekShareToken } from "../service";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 // The profile and share transactions run against PostgreSQL. The SSH connectivity probe stays local to the fixture.
 vi.mock("@/lib/ssh/client", async (original) => ({
@@ -21,10 +22,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("public shar
   let prepared = false;
 
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-      throw new Error("Share rebind test requires an isolated loopback test database");
-    }
+    assertDisposableTestDatabase();
     const admin = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "admin" } });
     await prisma.$transaction([
       prisma.user.create({ data: { id, username: id, passwordHash: "unusable", mustChangePassword: false, roles: { create: { roleId: admin.id } } } }),

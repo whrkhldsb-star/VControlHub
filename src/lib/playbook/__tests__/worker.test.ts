@@ -45,9 +45,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
 vi.mock("../executor", () => ({
   executePlaybookChain: mocks.executePlaybookChain,
 }));
-vi.mock("@/lib/audit/service", () => ({
-  auditSystemAction: mocks.auditSystemAction,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: mocks.auditSystemAction }));
 vi.mock("@/lib/job/service", () => ({
   claimNextJob: vi.fn(),
   completeJob: vi.fn(),

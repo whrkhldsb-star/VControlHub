@@ -12,7 +12,8 @@ import { prisma } from "@/lib/db";
 import { getMediaItem, scanMediaFromFileEntries } from "@/lib/media/service";
 import { getSftpNodeConnection } from "../sftp-node";
 import { checkStorageNodeHealth } from "../service-nodes";
-import { resolveStorageSshCredentials } from "../ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Every reader of a storage node resolves the same connection: media
@@ -27,10 +28,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage con
 	let serverId = "";
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		const server = await prisma.server.create({
 			data: { name: prefix, host: "192.0.2.10", port: 22, username: "server-user", tags: [], managementMode: "AGENT", connectionType: "PASSWORD", password: "storage-test" },
 		});

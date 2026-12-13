@@ -12,7 +12,7 @@ vi.mock("@/lib/db", () => ({
   prisma: prismaMock,
 }));
 
-vi.mock("@/lib/storage/ssh-credentials", () => ({
+vi.mock("@/lib/ssh/sftp-credentials", () => ({
   resolveStorageSshCredentials: vi.fn(() => ({
     host: "203.0.113.10",
     port: 22,

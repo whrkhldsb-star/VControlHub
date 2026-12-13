@@ -13,6 +13,7 @@ import { sshFixture } from "./ssh-fixture";
 import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 import { previewImport } from "../import-preview";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 type Tables = ExportFile["tables"];
 type ServerRow = Tables["servers"][number];
@@ -73,10 +74,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
   }
 
   beforeAll(async () => {
-    const db = new URL(process.env.DATABASE_URL!);
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-      throw new Error("requires an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await createImportAdmin(id("admin"));
     await prisma.team.createMany({ data: [a, b].map((id) => ({ id, slug: id, name: id })) });
     await prisma.identityTemplate.create({ data: { id: template, name: template, permissions: [] } });

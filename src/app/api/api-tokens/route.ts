@@ -1,5 +1,4 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
@@ -9,8 +8,9 @@ import {
   revokeApiToken,
 } from "@/lib/api-token/service";
 import { apiTokenScopeAllowedForSession } from "@/lib/api-token/authorization";
-import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
+import { accountSecurityAuditTeam, auditUserAction } from "@/lib/auth/audit-log";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
 
@@ -21,6 +21,7 @@ import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { containsNul } from "@/lib/text/strip-nul";
+import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const createTokenSchema = z.object({
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
     { permission: "api-token:manage", querySchema: tokenListQuery },
     async ({ session, query }) => {
       return withCacheHeaders(
-        NextResponse.json(await listApiTokenPage(session.userId, query)),
+        jsonResponse(await listApiTokenPage(session.userId, query)),
         CachePresets.noStore,
       );
     },
@@ -157,7 +158,7 @@ export async function POST(request: Request) {
       // The plaintext token exists only in this response: a form post that
       // redirected to the page could never show it, so every caller
       // gets the JSON body.
-      return NextResponse.json(
+      return jsonResponse(
         { token: result.token, apiToken: result.apiToken },
         { status: 201 },
       );
@@ -176,7 +177,7 @@ export async function DELETE(request: Request) {
     async ({ session }) => {
       const { id } = parseSearchParams(request, idQuerySchema);
       const token = await revokeApiToken({ userId: session.userId, id });
-      return NextResponse.json({ token });
+      return jsonResponse({ token });
     },
   );
 }

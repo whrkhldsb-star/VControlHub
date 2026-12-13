@@ -18,7 +18,7 @@ import { userDisplayNameSchema } from "@/lib/user/schema";
 
 import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { createServerSchema } from "@/lib/server/schema";
-import { assertRdpHostAllowed } from "@/lib/rdp/protocol";
+import { assertRdpHostAllowed } from "@/lib/server/rdp-profile";
 import { MAX_SERVER_POLICY_TAGS, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 import { createAnnouncementSchema, isAnnouncementWindowValid } from "@/lib/announcement/schema";
 import { isSensitiveKey } from "@/lib/settings/schema";

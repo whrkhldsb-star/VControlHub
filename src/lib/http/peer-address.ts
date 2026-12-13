@@ -10,8 +10,6 @@
 import type { IncomingMessage } from "node:http";
 import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 
-export { PEER_ADDRESS_HEADER, markPeerAddressStamping, peerAddressIsStamped } from "@/lib/rate-limit/peer-address";
-
 /** Replace whatever the client sent under {@link PEER_ADDRESS_HEADER} with the socket's address. */
 export function stampPeerAddress(req: IncomingMessage): void {
 	const raw = req.rawHeaders;

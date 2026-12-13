@@ -18,13 +18,8 @@ const { prismaMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 
-import {
-  buildRsyncCommand,
-  buildSyncGateScript,
-  buildTarSyncCommand,
-  getSyncTempKeyPath,
-  shellQuote,
-} from "@/lib/sync/service-commands";
+import { buildRsyncCommand, buildSyncGateScript, buildTarSyncCommand, getSyncTempKeyPath } from "@/lib/sync/service-commands";
+import { shellQuote } from "@/lib/shell-quote";
 import { utils } from "ssh2";
 
 import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";

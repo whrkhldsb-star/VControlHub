@@ -14,6 +14,9 @@ const remote = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/storage/offsite/schema", () => ({
+	validateOffsiteConfigForUse: () => [],
+}));
+vi.mock("@/lib/settings/offsite", () => ({
 	loadOffsiteConfig: async () => ({
 		enabled: true,
 		provider: "s3",
@@ -27,7 +30,6 @@ vi.mock("@/lib/storage/offsite/schema", () => ({
 		retentionDays: 30,
 		failureAlertRecipient: null,
 	}),
-	validateOffsiteConfigForUse: () => [],
 }));
 vi.mock("@/lib/storage/offsite/s3-client", async (original) => ({
 	...await original<typeof import("@/lib/storage/offsite/s3-client")>(),
@@ -51,8 +53,10 @@ vi.mock("@/lib/notification/email", () => ({ sendEmail: async () => undefined })
 
 import { prisma } from "@/lib/db";
 import { pruneOffsiteObjects } from "../offsite-retention";
-import { PLATFORM_RECEIPT_PREFIX, platformOffsiteDestination } from "../service-types";
+import { platformOffsiteDestination } from "../service-types";
+import { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
 import { retryPendingOffsiteUploads, uploadBackupToOffsite } from "../offsite-uploader";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * The daily catch-up walks every completed backup that has no offsite copy
@@ -68,10 +72,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite cat
 	let foreign: string[] = [];
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		root = await mkdtemp(join(tmpdir(), "vch-offsite-catch-up-"));
 		previousBackupDir = process.env.BACKUP_DIR;
 		process.env.BACKUP_DIR = root;
@@ -144,6 +145,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite cat
 		try {
 			expect(await pruneOffsiteObjects({ now: new Date("2023-01-01") })).toMatchObject({ deletedVersions: 1, errors: [] });
 			expect(remote.remove.mock.calls).toEqual([[key("same"), "expired"]]);
+			// The version was deleted after its receipt expired in a committed transaction; its intent is gone too.
+			expect(await prisma.offsiteBackupPendingDeletion.count({ where: { objectKey: key("same") } })).toBe(0);
 			for (const row of rows) {
 				const backup = await prisma.backupRecord.findUniqueOrThrow({ where: { id: prefix + row.suffix } });
 				expect(backup.offsiteKey).toBe(row.suffix === "expired" ? null : row.key);
@@ -170,13 +173,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite cat
 				throw new Error("acknowledgement lost");
 			});
 			expect((await pruneOffsiteObjects()).errors).toEqual([key + ": acknowledgement lost"]);
-			expect(await prisma.setting.count({ where: { value: { contains: JSON.stringify(key) } } })).toBe(1);
+			expect(await prisma.offsiteBackupPendingDeletion.findMany({ where: { objectKey: key } })).toMatchObject([
+				{ versionId: null, sizeBytes: BigInt(42), etag: "old", lastModified: new Date("2020-01-01") },
+			]);
 			remote.list.mockResolvedValue({ objects: [] });
 			expect((await pruneOffsiteObjects()).errors).toEqual([]);
-			expect(await prisma.setting.count({ where: { value: { contains: JSON.stringify(key) } } })).toBe(0);
+			expect(await prisma.offsiteBackupPendingDeletion.count({ where: { objectKey: key } })).toBe(0);
 			expect(remote.remove.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
 		} finally {
-			await prisma.setting.deleteMany({ where: { value: { contains: JSON.stringify(key) } } });
+			await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { objectKey: key } });
 			await prisma.vpsBackupRecord.deleteMany({ where: { id: { in: rows } } });
 			await prisma.server.delete({ where: { id } });
 		}

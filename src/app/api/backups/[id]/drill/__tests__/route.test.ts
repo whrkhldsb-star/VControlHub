@@ -5,7 +5,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mock
 vi.mock("@/lib/backup/service", () => ({ getBackupRecord: mocks.getBackupRecord }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction(work: (tx: unknown) => unknown) { return work(this); }, $executeRaw: vi.fn(), job: { findFirst: mocks.jobFindFirst } } }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/backup/job-worker", () => ({ BACKUP_DRILL_JOB_TYPE: "backup.drill" }));
 
 const route = await import("../route");

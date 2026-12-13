@@ -2,15 +2,17 @@
 import { PassThrough } from "node:stream";
 import { getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { fileWriteFence, pollFileAgent } from "@/lib/storage/agent-file-queue";
-import { holdServerLockForDownload, withServerLifecycleLock } from "../lifecycle-lock";
+import { holdServerLockForDownload, withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { closeTerminalRegistry, registerTerminalSession } from "../terminal-handover";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
-import { claimNextServerAgentJob, completeServerAgentJob, executeCommandWithAgent } from "../agent-service";
+import { claimNextServerAgentJob, completeServerAgentJob } from "../agent-service";
+import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 import { transferServerToCustomer } from "../transfer";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover with outstanding Agent and proxy access", () => {
   const id = `transfer-${randomUUID()}`;
@@ -21,10 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
   const transfer = () => transferServerToCustomer(id, newTeam, actor, { previousTeamId: oldTeam, credentialsRotated: true });
 
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("requires an isolated loopback test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.team.createMany({ data: [oldTeam, newTeam].map(team => ({ id: team, name: team, slug: team })) });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });
     await prisma.server.create({ data: {
@@ -72,8 +71,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     expect(await pollFileAgent(hash, "fixture-root", false)).toEqual({ job: null });
     expect(await pollFileAgent(hash, "fixture-root", true)).toMatchObject({ job: { id: call.id } });
     await prisma.agentFileCall.delete({ where: { id: call.id } });
+    expect(await prisma.agentFileWriteFence.count({ where: { serverId: id, callId: call.id } })).toBe(1);
     await expect(transfer()).rejects.toThrow();
     await pollFileAgent(hash, "fixture-root", true, { id: call.id, result: { offset: 0 } });
+    expect(await prisma.agentFileWriteFence.count({ where: { serverId: id, callId: call.id } })).toBe(0);
     expect(await prisma.setting.count({ where: { key: fileWriteFence(id, call.id) } })).toBe(0);
   });
 

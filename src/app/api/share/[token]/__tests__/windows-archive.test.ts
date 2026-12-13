@@ -11,7 +11,7 @@ vi.mock("@/lib/storage/archive-stream", async (importOriginal) => ({
 }));
 vi.mock("@/lib/ssh/client", () => ({ connectSsh: mocks.connect, readRemoteFile: vi.fn() }));
 vi.mock("@/lib/storage/remote-containment", () => ({ assertRemotePathContained: async (_c: unknown, _b: string, p: string) => p }));
-vi.mock("@/lib/storage/ssh-credentials", () => ({
+vi.mock("@/lib/ssh/sftp-credentials", () => ({
   resolveStorageSshCredentials: () => ({ host: "198.51.100.7", port: 22, username: "win", password: "secret", connectionType: "PASSWORD" }),
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { updateTicketStatus } from "../service";
 import { getTicketTimeline } from "../timeline";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Working a ticket through its states leaves each step in its timeline. Only
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket stat
 	const id = `tkhist-${randomUUID().slice(0, 8)}`;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id, username: id, passwordHash: "x" } });
 		await prisma.ticket.create({ data: { id, title: "Disk full", description: "d", createdBy: id, status: "OPEN", priority: "NORMAL" } });
 	});

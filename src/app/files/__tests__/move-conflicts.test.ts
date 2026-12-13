@@ -118,7 +118,7 @@ describe("PATCH /api/files/[id] move", () => {
     form.set("fileEntryId", "file-1");
     form.set("targetDir", "team-b");
     const { executeMoveFile } = await import("@/lib/files/move-operation");
-    const { FileOperationUncertainError } = await import("@/lib/files/operation-schema");
+    const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
     let failure: unknown;
     try { await executeMoveFile({userId: "user-1", currentTeamId: "team-1", roles: ["operator"]} as never, form); } catch (error) { failure = error; }
     expect(moveBackingObjectMock).toHaveBeenCalledTimes(2);

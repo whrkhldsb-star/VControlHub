@@ -13,6 +13,7 @@ import { prisma } from "@/lib/db";
 import { dailyAuditActivity, hourlyServerUsage } from "../analytics-queries";
 import { dashboardCommands, failedTaskSummary, openIncidentSummary } from "../attention-queries";
 import { downloadSummary } from "../download-summary";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const RUN = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 const HOUR = 3_600_000;
@@ -31,10 +32,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	const at = (hour: Date, minutes: number) => new Date(hour.getTime() + minutes * 60_000);
 
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-			throw new Error("The dashboard analytics integration test requires an isolated database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.createMany({ data: [team, otherTeam].map((id) => ({ id, name: id, slug: id })) });
 		await prisma.user.create({ data: { id: owner, username: owner, passwordHash: "unused" } });
 		await prisma.server.createMany({

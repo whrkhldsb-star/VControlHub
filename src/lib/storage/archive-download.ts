@@ -25,7 +25,7 @@ import { hasCaseInsensitiveLocalPaths, normalizeStorageRelativePath, resolveStor
 import { pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
 import { normalizeRemoteTargetPath, toClientStorageError } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { storageFileQuerySchema } from "@/lib/storage/schema";
 import { isDirectoryEntry } from "./mime-constants";
 import { NotFoundError, ValidationError } from "@/lib/errors";

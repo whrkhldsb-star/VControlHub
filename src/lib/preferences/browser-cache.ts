@@ -1,11 +1,7 @@
 "use client";
 
 import { notifyLocalStorageChange } from "@/lib/browser-storage";
-import {
-	defaultUserPreferences,
-	normalizeUserPreferences,
-	type UserPreferences,
-} from "./user-preferences";
+import { defaultUserPreferences, normalizeUserPreferences, type UserPreferences } from "@/lib/settings/user-preferences";
 
 import { PREFERENCES_EVENT, activePreferencesStorageKey } from "./cache-scope";
 export { PREFERENCES_KEY as USER_PREFERENCES_STORAGE_KEY, PREFERENCES_EVENT as USER_PREFERENCES_CHANGED_EVENT } from "./cache-scope";

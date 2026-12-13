@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TURNSTILE_SECRET_KEY_SETTING as secretKey, TURNSTILE_SITE_KEY_SETTING as siteKey } from "@/lib/auth/turnstile-preflight";
+import { TURNSTILE_SECRET_KEY_SETTING as secretKey, TURNSTILE_SITE_KEY_SETTING as siteKey } from "@/lib/settings/turnstile-preflight";
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { setManySettings, setSetting } from "../service";
 

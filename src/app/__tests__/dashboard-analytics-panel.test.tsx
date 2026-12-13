@@ -34,7 +34,7 @@ describe("DashboardAnalyticsPanel", () => {
 
     expect(screen.getByText("正在加载趋势…")).toBeInTheDocument();
 
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/dashboard/analytics?type=all"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/dashboard/analytics?type=all", { signal: expect.any(AbortSignal) }));
     expect(await screen.findByText("数据趋势")).toBeInTheDocument();
     expect(screen.getByText("VPS 资源趋势（24h）")).toBeInTheDocument();
     expect(screen.getByTestId("server-analytics-chart")).toHaveTextContent("CPU");

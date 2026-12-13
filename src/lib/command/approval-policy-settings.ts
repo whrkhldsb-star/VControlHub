@@ -11,21 +11,8 @@
  */
 import { prisma } from "@/lib/db";
 import { registerSettingCacheInvalidator } from "@/lib/settings/cache-invalidation";
-import { APPROVAL_POLICY_SETTING_KEYS } from "@/lib/settings/command-policy";
-import {
-  DEFAULT_APPROVAL_POLICIES,
-  FAIL_CLOSED_APPROVAL_POLICIES,
-  normalizePolicyTag,
-  resolveScopedApprovalPolicies,
-  type ApprovalPolicyMode,
-  type ApprovalPolicyOverrideRule,
-  type ApprovalPolicySnapshot,
-  type MaxAiAutomationMode,
-  type PolicyTarget,
-  type ScopedApprovalPolicyMode,
-  type ScopedPolicyResolution,
-  type SelfReviewPolicy,
-} from "./approval-policy";
+import { APPROVAL_POLICY_SETTING_KEYS, DEFAULT_APPROVAL_POLICIES, FAIL_CLOSED_APPROVAL_POLICIES, type ApprovalPolicyMode, type ApprovalPolicySnapshot, type MaxAiAutomationMode, type ScopedApprovalPolicyMode, type SelfReviewPolicy } from "@/lib/settings/command-policy";
+import { normalizePolicyTag, resolveScopedApprovalPolicies, type ApprovalPolicyOverrideRule, type PolicyTarget, type ScopedPolicyResolution } from "./approval-policy";
 
 const CACHE_TTL_MS = 5_000;
 

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createCommandRequest } from "@/lib/command/service";
 import { commandRequestTitle } from "@/lib/command/schema";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { isPrismaInitializationError, prismaErrorCode } from "@/lib/errors/adapters";
@@ -12,7 +12,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 
 import { lockScheduledTaskForDispatch, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
 import { reconcileScheduledTaskRuns, recordTaskDispatch, recordTaskRun } from "./service";

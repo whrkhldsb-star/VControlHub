@@ -9,13 +9,17 @@ import {
 
 export function I18nProvider({ children, initialLocale = "zh" }: { children: ReactNode; initialLocale?: Locale }) {
 	const { locale, setLocale } = useLocale(initialLocale);
-	if (!loadedBrowserCatalog(locale)) use(loadBrowserCatalog(locale));
 
 	const value = useMemo(() => ({
 		locale,
 		setLocale,
 		t: (key: string, vars?: Record<string, string | number>) => browserT(key, locale, vars),
 	}), [locale, setLocale]);
+
+	// Keep `use()` after every hook. React replays a provider that suspended here with the hooks of its first
+	// pass; by then the catalog has loaded and `use()` is skipped, so a hook after it would run with nothing to
+	// update on the first mount (React error #467) during hydration.
+	if (!loadedBrowserCatalog(locale)) use(loadBrowserCatalog(locale));
 
 	return (
 		<I18nContext.Provider value={value}>

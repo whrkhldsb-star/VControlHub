@@ -8,14 +8,14 @@ import { finishChatGeneration, withChatGeneration } from "../chat-generation";
 import { approveHostedAction, createHostedAction, confirmHostedAction, executeSafeAction, getPendingActions, rejectHostedAction } from "../hosted-service";
 import { executeServerlessQuery } from "../hosted-safe-queries";
 import { getToolByName } from "../hosted-tools";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hosted chat transactions", () => {
   const id = randomUUID();
   const session = { userId: id, roles: ["admin" as const], currentTeamId: id };
   const providerId = id;
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) throw new Error("requires an isolated loopback audit/test database");
+    assertDisposableTestDatabase();
     await prisma.team.createMany({ data: [id, id + "-next"].map((team) => ({ id: team, name: team, slug: team })) });
     await prisma.scheduledTask.create({ data: { id, teamId: id, name: id, cronExpression: "* * * * *", command: "fixture", serverIds: [] } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });

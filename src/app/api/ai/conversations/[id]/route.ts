@@ -1,5 +1,5 @@
-import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
+import { apiCopy } from "@/lib/i18n/api-copy";
 
 import {
   clearConversationMessages,
@@ -14,7 +14,8 @@ import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-p
 import { z } from "zod";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { NotFoundError } from "@/lib/errors";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +81,7 @@ export async function PATCH(
       } else {
         await auditUserAction(session.userId, "conversation.update", { conversationId: id }, undefined, session.currentTeamId);
       }
-      return NextResponse.json({
+      return jsonResponse({
         conversation: {
           ...conv,
           automationModeExpiresAt: conv.automationModeExpiresAt?.toISOString() ?? null,
@@ -109,7 +110,7 @@ export async function DELETE(
       const { id } = await params;
       await deleteConversation(id, session);
       await auditUserAction(session.userId, "conversation.delete", { conversationId: id }, undefined, session.currentTeamId);
-      return NextResponse.json({ ok: true });
+      return jsonResponse({ ok: true });
     },
   );
 }

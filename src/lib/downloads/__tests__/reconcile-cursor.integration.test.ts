@@ -14,6 +14,7 @@ vi.mock("@/lib/aria2/service", () => ({
 
 import { prisma } from "@/lib/db";
 import { reconcileStaleRunningDownloadTasks, resetReconcileCursorForTests } from "../reconcile";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Stale downloads are probed in turn however long the backlog is. Candidates
@@ -24,10 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
 	const COUNT = 2001;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.server.create({ data: { id: prefix, name: prefix, host: "rc.test", username: "root", tags: [] } });
 		await prisma.downloadTask.createMany({
 			data: Array.from({ length: COUNT }, (_, i) => ({

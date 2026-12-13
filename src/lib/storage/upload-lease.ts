@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { UploadOutcomeUnknownError, ConflictError } from "@/lib/errors";
+import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { t } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 
@@ -20,7 +21,6 @@ export async function beginUploadFinalization(sessionId: string, userId: string,
   let stopped = false;
   let lost = false;
   let writing = false;
-  let pending = false;
   let deadline = Date.now() + FINALIZATION_LEASE_MS;
   const fence = { id: sessionId, userId, status: "FINALIZING" as const, finalizationToken: token };
   async function assertActive() {
@@ -36,12 +36,18 @@ export async function beginUploadFinalization(sessionId: string, userId: string,
     }
     deadline = started + FINALIZATION_LEASE_MS;
   }
-  const timer = setInterval(() => {
-    if (pending || stopped || lost) return;
-    pending = true;
-    void assertActive().catch(() => { lost = true; }).finally(() => { pending = false; });
-  }, FINALIZATION_HEARTBEAT_MS);
-  timer.unref?.();
+  // Renew in the background between the caller's own checks. A failed, refused or overdue renewal makes the outcome
+  // unknown: the next check throws, and a failure is recorded for review.
+  const renewals = Promise.withResolvers<void>();
+  void runWithLeaseHeartbeat({
+    jobId: sessionId,
+    leaseMs: FINALIZATION_LEASE_MS,
+    intervalMs: FINALIZATION_HEARTBEAT_MS,
+    leaseExpiresAt: new Date(deadline),
+    heartbeat: assertActive,
+    onHeartbeatFailure: () => { lost = true; },
+    run: () => renewals.promise,
+  }).catch(() => { lost = true; });
   return {
     token,
     assertActive,
@@ -81,7 +87,7 @@ export async function beginUploadFinalization(sessionId: string, userId: string,
       });
       return { review, changed: changed.count === 1 };
     },
-    stop() { stopped = true; clearInterval(timer); },
+    stop() { stopped = true; renewals.resolve(); },
   };
 }
 

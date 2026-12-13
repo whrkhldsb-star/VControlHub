@@ -32,7 +32,7 @@ vi.mock("@/lib/ai/service", async (original) => {
 });
 vi.mock("@/lib/ai/hosted-service", () => ({ approveHostedAction: mocks.approveHostedAction, confirmHostedAction: mocks.confirmHostedAction, rejectHostedAction: mocks.rejectHostedAction }));
 vi.mock("@/lib/ai/ops/service", () => ({ getAiOpsLog: mocks.getAiOpsLog, approveRecommendation: mocks.approveRecommendation }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/db", () => ({ prisma: { aiHostedAction: { findUnique: mocks.hostedFindUnique } } }));
 
 const conversation = await import("../conversations/[id]/route");

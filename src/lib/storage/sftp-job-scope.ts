@@ -1,7 +1,7 @@
 import type { Job } from "@prisma/client";
 import { z } from "zod";
 
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { prisma } from "@/lib/db";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { sessionHasPermission } from "@/lib/auth/authorization";

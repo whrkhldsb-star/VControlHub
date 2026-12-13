@@ -8,8 +8,9 @@ import { buildSshParamsFromServer, createRemoteDirectory } from "@/lib/ssh/clien
 import { isHostKeyReplacement, requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
 import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
-import { installServerAgent, withServerLifecycleLock } from "../agent-service";
+import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
+import { installServerAgent } from "../agent-service";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { normalizeServerInput } from "../config";
 import { auditHostKeyRetrust } from "../host-key-reverify";
 import { applyServerDirectGatewayState } from "../service-direct-gateway";
@@ -159,7 +160,10 @@ async function toggleServerEnabledUnderLock(
     }
 
     const onboardingWarnings: string[] = [];
-    if (current.managementMode === "AGENT" && !isLocalHostLiteral(current.host)) {
+    // A native vch-agent is installed and replaced through its own handover. The script installer would
+    // put the older generation in its place, so a re-enabled host keeps the Agent it runs.
+    const nativeAgent = current.agentVersion?.startsWith("vch-agent/") ?? false;
+    if (current.managementMode === "AGENT" && !nativeAgent && !isLocalHostLiteral(current.host)) {
       try {
         await installServerAgent(serverId, current.teamId, probeEndpointWhere(updated, true));
       } catch (error) {

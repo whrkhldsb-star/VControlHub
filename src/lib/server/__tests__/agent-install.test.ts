@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   serverFindUnique: vi.fn(),
   serverUpdate: vi.fn(),
-  proof: { upsert: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn() },
+  slot: { upsert: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
+  legacy: { findUnique: vi.fn(async () => null), deleteMany: vi.fn(async () => ({ count: 0 })) },
+  jobFindFirst: vi.fn(async () => null),
   buildSshParamsFromServer: vi.fn(),
   execRemoteCommand: vi.fn(),
   dispatch: vi.fn(),
@@ -16,7 +18,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));
 vi.mock("@/lib/db", () => {
-  const client = { server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate, updateMany: mocks.serverUpdate }, setting: mocks.proof };
+  const client = {
+    server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate, updateMany: mocks.serverUpdate },
+    agentInstallSlot: mocks.slot, setting: mocks.legacy, serverAgentJob: { findFirst: mocks.jobFindFirst },
+    $queryRaw: async () => [{ id: "team1" }],
+  };
   return { prisma: { ...client, $transaction: (work: (tx: typeof client) => unknown) => work(client) } };
 });
 vi.mock("@/lib/ssh/client", () => ({
@@ -30,6 +36,8 @@ vi.mock("@/lib/config/env", () => ({
 }));
 
 import { authenticateServerAgent, installServerAgent, uninstallServerAgent } from "../agent-service";
+import { AGENT_VERSION } from "../agent-version";
+import { activatePendingAgent, tokenHash } from "../agent/identity";
 
 const linuxServer = {
   id: "srv1",
@@ -42,6 +50,11 @@ const linuxServer = {
   teamId: "team1",
   agentTokenHash: null,
   managementMode: "AGENT",
+  enabled: true,
+  host: "203.0.113.5",
+  port: 22,
+  username: "root",
+  hostKeySha256: null,
 };
 
 describe("Linux Agent install over SSH", () => {
@@ -51,9 +64,12 @@ describe("Linux Agent install over SSH", () => {
     mocks.serverFindUnique.mockReset().mockResolvedValue(null);
     mocks.execRemoteCommand.mockReset().mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
     mocks.serverUpdate.mockResolvedValue({ id: "srv1" });
-    mocks.proof.deleteMany.mockResolvedValue({ count: 1 });
-    mocks.proof.upsert.mockImplementation(async ({ create }) => {
-      mocks.proof.findUnique.mockResolvedValue(create);
+    mocks.slot.deleteMany.mockResolvedValue({ count: 1 });
+    mocks.slot.findFirst.mockResolvedValue(null);
+    mocks.slot.upsert.mockImplementation(async ({ create, update }) => {
+      const row = { id: "slot1", purpose: create.purpose, payload: update.payload, expiresAt: update.expiresAt, updatedAt: new Date() };
+      mocks.slot.findFirst.mockResolvedValue(row);
+      return { id: row.id, updatedAt: row.updatedAt };
     });
   });
 
@@ -65,7 +81,12 @@ describe("Linux Agent install over SSH", () => {
       const token = JSON.parse(String(stdin).match(/^TOKEN=(.+)$/m)![1]!);
       expect(String(command)).not.toContain(token);
       mocks.serverFindUnique.mockResolvedValueOnce(linuxServer).mockResolvedValueOnce(linuxServer);
-      expect(await authenticateServerAgent(token)).toMatchObject({ id: "srv1" });
+      expect(await authenticateServerAgent(token)).toMatchObject({ id: "srv1", agentTokenHash: tokenHash(token) });
+      // The candidate's first heartbeat switches the identity; authenticating it alone did not.
+      expect(mocks.serverUpdate).not.toHaveBeenCalled();
+      mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
+      expect(await activatePendingAgent("srv1", tokenHash(token), AGENT_VERSION)).toBe(true);
+      expect(mocks.slot.upsert.mock.lastCall![0].create).toMatchObject({ serverId: "srv1", purpose: "linux" });
       mocks.serverFindUnique.mockResolvedValueOnce({ id: "srv1" });
       return { exitCode: 0 };
     });
@@ -134,7 +155,7 @@ describe("Linux Agent install over SSH", () => {
       expect(await readFile(path.join(agentDir, "agent.py"), "utf8")).toBe("original agent");
       expect(await readFile(unit, "utf8")).toBe("original unit");
       expect(await readFile(path.join(dir, "state"), "utf8")).toContain("start vcontrolhub-agent.service");
-      expect(mocks.proof.deleteMany).toHaveBeenCalled();
+      expect(mocks.slot.deleteMany).toHaveBeenCalledWith({ where: { id: "slot1", updatedAt: expect.any(Date) } });
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
@@ -186,7 +207,7 @@ describe("Agent removal", () => {
     await expect(uninstallServerAgent("srv1")).resolves.toEqual({ removed: false, cleanupSkipped: true });
     const command = mocks.execRemoteCommand.mock.calls[0]?.[0]?.command as string;
     expect(command).toContain("sudo -n sh -c '");
-    expect(command).toContain("vch-agent-update.service vch-agent.service vcontrolhub-agent.service");
+    expect(command).toContain("vch-agent-recover.service vch-agent-update.service vch-agent.service vcontrolhub-agent.service");
     expect(command).toContain("systemctl daemon-reload");
     // Synchronous: no detached nohup, so the exit code means something.
     expect(command).not.toContain("nohup");
@@ -195,7 +216,9 @@ describe("Agent removal", () => {
     mocks.serverFindUnique.mockResolvedValueOnce({ ...linuxServer, agentVersion: "vch-agent/2", agentTokenHash: "running" });
     mocks.execRemoteCommand.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0 });
     await expect(uninstallServerAgent("srv1")).resolves.toMatchObject({ removed: false, cleanupSkipped: true });
-    expect(mocks.execRemoteCommand.mock.calls[1]![0].command).toContain("hashlib.sha256");
+    // A native Agent is identified without a script interpreter on the host.
+    expect(mocks.execRemoteCommand.mock.calls[1]![0].command).toContain("sha256sum");
+    expect(mocks.execRemoteCommand.mock.calls[1]![0].command).not.toContain("python3");
     mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
     mocks.execRemoteCommand.mockResolvedValueOnce({ stdout: "VCH_AGENT_REMOVED\n", stderr: "", exitCode: 0 });
     await expect(uninstallServerAgent("srv1")).resolves.toEqual({ removed: true });

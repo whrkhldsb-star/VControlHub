@@ -15,7 +15,8 @@ const { mockPrisma, tx } = vi.hoisted(() => ({
   tx: { $queryRaw: vi.fn(), user: { findUnique: vi.fn() }, apiToken: { create: vi.fn() }, revokedSession: { findUnique: vi.fn() } },
 }));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-const { createApiToken, hashApiToken, listApiTokenPage, verifyApiToken } = await import("./service");
+const { createApiToken, listApiTokenPage } = await import("./service");
+const { hashApiToken, verifyApiToken } = await import("@/lib/auth/api-token-verification");
 
 const ownerAtAuthentication = {
   id: "u1", username: "alice", roles: [], status: "ACTIVE", mustChangePassword: false,

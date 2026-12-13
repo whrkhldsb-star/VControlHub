@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "@/lib/http/api-client";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -18,39 +19,20 @@ type Report = {
 
 export function ShareAccessReport() {
   const { t, locale } = useI18n();
-  const tRef = useRef(t);
-  useEffect(() => { tRef.current = t; }, [t]);
   const [days, setDays] = useState("30");
   const [action, setAction] = useState("all");
-  const [report, setReport] = useState<Report | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const loadGenRef = useRef(0);
-
-  const load = useCallback(async (nextDays: string, nextAction: string) => {
-    const gen = ++loadGenRef.current;
-    setLoading(true); setError(null);
-    try {
-      const data = await api.get<{ report: Report }>(`/api/shares/access-report?days=${encodeURIComponent(nextDays)}&action=${encodeURIComponent(nextAction)}&limit=100`);
-      // Ignore out-of-order responses from rapid range/action filter changes.
-      if (gen !== loadGenRef.current) return;
-      setReport(data.report);
-    } catch (cause) {
-      if (gen !== loadGenRef.current) return;
-      setError(getErrorMessage(cause, tRef.current("sharesPage.report.error")));
-    } finally {
-      if (gen === loadGenRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void load("30", "all"); }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      // Invalidate in-flight load so unmount/remount cannot apply stale state.
-      loadGenRef.current += 1;
-    };
-  }, [load]);
+  // A new range or action supersedes the previous read: its late answer never lands.
+  const loadReport = useCallback(async (signal: AbortSignal) => (await api.get<{ report: Report }>(
+    `/api/shares/access-report?days=${encodeURIComponent(days)}&action=${encodeURIComponent(action)}&limit=100`, { signal },
+  )).report, [days, action]);
+  const access = useResourcePolling({
+    fetcher: loadReport,
+    intervalSeconds: 0,
+    getErrorMessage: (cause) => getErrorMessage(cause, t("sharesPage.report.error")),
+  });
+  const report = access.data;
+  const loading = access.loading || access.refreshing;
+  const error = loading ? null : access.error;
 
   const exportHref = `/api/shares/access-report?days=${encodeURIComponent(days)}&action=${encodeURIComponent(action)}&limit=500&format=csv`;
   const totals = report
@@ -71,7 +53,7 @@ export function ShareAccessReport() {
           <select
             aria-label={t("sharesPage.report.range")}
             value={days}
-            onChange={(e) => { setDays(e.target.value); void load(e.target.value, action); }}
+            onChange={(e) => setDays(e.target.value)}
             className={cn(UI_INPUT, "w-auto text-xs")}
           >
             <option value="7">{t("sharesPage.report.days7")}</option>
@@ -81,7 +63,7 @@ export function ShareAccessReport() {
           <select
             aria-label={t("sharesPage.report.action")}
             value={action}
-            onChange={(e) => { setAction(e.target.value); void load(days, e.target.value); }}
+            onChange={(e) => setAction(e.target.value)}
             className={cn(UI_INPUT, "w-auto text-xs")}
           >
             <option value="all">{t("sharesPage.report.all")}</option>
@@ -95,7 +77,7 @@ export function ShareAccessReport() {
       {loading ? (
         <InlineLoading label={t("sharesPage.accessLogs.loading")} className="py-5" />
       ) : error ? (
-        <Notice tone="danger" className="my-5" action={{ label: t("common.retry"), onClick: () => void load(days, action) }}>{error}</Notice>
+        <Notice tone="danger" className="my-5" action={{ label: t("common.retry"), onClick: () => void access.refresh() }}>{error}</Notice>
       ) : report ? (
         <div className="py-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">

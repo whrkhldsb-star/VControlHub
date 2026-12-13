@@ -1,8 +1,8 @@
-import { auditSystemAction } from "@/lib/audit/service";
+import { auditSystemAction } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
-import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { notifyCommandResult } from "@/lib/notification/service";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import {
   cmdExecLogger,
   COMMAND_WORKER_ID,
@@ -80,32 +80,25 @@ export async function executeAndFinalizeCommand(
   }
 
   const runtimeConfig = await getCommandRuntimeConfigValues();
-  const heartbeatIntervalMs = runtimeConfig.executionHeartbeatMs;
-  const heartbeatLost = new AbortController();
-  const signal = lease ? AbortSignal.any([lease, heartbeatLost.signal]) : heartbeatLost.signal;
-  const renew = async () => {
-    signal.throwIfAborted();
-    const updated = await heartbeatRunningCommandRequest(commandRequestId, effectiveEpoch);
-    if (!updated.count) heartbeatLost.abort(new LeaseLostError(commandRequestId));
-  };
-  let heartbeat: NodeJS.Timeout | null = setInterval(() => {
-    renew().catch((err) => { cmdExecLogger.warn("heartbeatRunningCommandRequest failed", { error: err instanceof Error ? err.message : String(err) }); });
-  }, heartbeatIntervalMs);
-  heartbeat.unref?.();
-
-  try {
-    await renew();
-    signal.throwIfAborted();
-    await executeTargets(commandRequestId, signal, effectiveEpoch);
-    signal.throwIfAborted();
-
-    return await settleCommandRequest(commandRequestId, undefined, effectiveEpoch);
-  } finally {
-    if (heartbeat) {
-      clearInterval(heartbeat);
-      heartbeat = null;
-    }
-  }
+  lease?.throwIfAborted();
+  if (!(await heartbeatRunningCommandRequest(commandRequestId, effectiveEpoch)).count) throw new LeaseLostError(commandRequestId);
+  return runWithLeaseHeartbeat({
+    jobId: commandRequestId,
+    // Recovery takes over a RUNNING command once it has gone this long without a heartbeat.
+    leaseMs: runtimeConfig.staleRunningAfterMs,
+    intervalMs: runtimeConfig.executionHeartbeatMs,
+    // A renewal that errors is logged and tried again on the next beat; one that finds the command no longer
+    // RUNNING in this epoch ends the run, and so does a renewal that hangs past the stale window.
+    heartbeat: () => heartbeatRunningCommandRequest(commandRequestId, effectiveEpoch).catch((err: unknown) => {
+      cmdExecLogger.warn("heartbeatRunningCommandRequest failed", { error: err instanceof Error ? err.message : String(err) });
+    }),
+    run: async (heartbeat) => {
+      const signal = lease ? AbortSignal.any([lease, heartbeat]) : heartbeat;
+      await executeTargets(commandRequestId, signal, effectiveEpoch);
+      signal.throwIfAborted();
+      return settleCommandRequest(commandRequestId, undefined, effectiveEpoch);
+    },
+  });
 }
 
 async function settleCommandRequest(

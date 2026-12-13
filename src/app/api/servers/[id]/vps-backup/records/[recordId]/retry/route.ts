@@ -1,4 +1,4 @@
-import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
+import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 /**
  * POST /api/servers/[id]/vps-backup/records/[recordId]/retry — re-run a FAILED
  * VPS backup.
@@ -9,11 +9,12 @@ import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
  * don't lose it) and enqueue a new backup job. No schema change required.
  */
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { retryVpsBackup } from "@/lib/backup/vps-backup-actions";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,7 @@ export async function POST(
 				session.currentTeamId,
 			);
 
-			return Response.json({ recordId: newRecordId, status: "PENDING" }, { status: 202 });
+			return jsonResponse({ recordId: newRecordId, status: "PENDING" }, { status: 202 });
 		}),
 	);
 }

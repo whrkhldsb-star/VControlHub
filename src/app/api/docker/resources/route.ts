@@ -2,14 +2,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
-import { assertServerTeamAccess } from "@/lib/server/team-access";
-import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { authorizeDockerTarget } from "../target";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const resourceKindSchema = z.enum(["networks", "volumes"]);
 const resourceNameSchema = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_.-]+$/);
@@ -31,18 +30,10 @@ const postBodySchema = z.object({
 export async function GET(req: NextRequest) {
   return withApiRoute(req, { permission: "docker:manage", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.docker.resources.60665bd6") }, async ({ session }) => {
     const { type, name, serverId } = parseSearchParams(req, getQuerySchema);
-    let expectedTeamId: string | null | undefined;
-    let expectedEndpoint: SshEndpointIdentity | undefined;
-    if (serverId) {
-      const teamAccess = await assertServerTeamAccess(session, serverId, "connect");
-      if (!teamAccess.ok) return teamAccess.response;
-      expectedTeamId = teamAccess.server.teamId;
-      expectedEndpoint = teamAccess.server;
-    } else {
-      // The hub host's networks/volumes describe shared platform plumbing.
-      const hubAccess = assertHubHostDockerAccess(session);
-      if (!hubAccess.ok) return hubAccess.response;
-    }
+    // The hub host's networks/volumes describe shared platform plumbing.
+    const access = await authorizeDockerTarget(session, serverId, "connect");
+    if (!access.ok) return access.response;
+    const { expectedTeamId, expectedEndpoint } = access.target;
     if (type === "networks") {
       const { result } = await dockerRequest(name ? `/networks/${encodeURIComponent(name)}` : "/networks", {
         serverId, expectedTeamId, expectedEndpoint, unavailableData: { networks: [], volumes: [] }, loggerScope: "api:docker:resources",
@@ -64,18 +55,10 @@ export async function POST(req: NextRequest) {
     async ({ session, body: input }) => {
       const { type, action, name, driver = type === "networks" ? "bridge" : "local", serverId } = input;
 
-      let expectedTeamId: string | null | undefined;
-      let expectedEndpoint: SshEndpointIdentity | undefined;
-      if (serverId) {
-        const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
-        if (!teamAccess.ok) return teamAccess.response;
-        expectedTeamId = teamAccess.server.teamId;
-        expectedEndpoint = teamAccess.server;
-      } else {
-        // Removing a hub-host volume can delete another tenant's data.
-        const hubAccess = assertHubHostDockerAccess(session);
-        if (!hubAccess.ok) return hubAccess.response;
-      }
+      // Removing a hub-host volume can delete another tenant's data.
+      const access = await authorizeDockerTarget(session, serverId, "manage");
+      if (!access.ok) return access.response;
+      const { expectedTeamId, expectedEndpoint } = access.target;
 
       const isNetwork = type === "networks";
       const path = isNetwork
@@ -103,7 +86,7 @@ export async function POST(req: NextRequest) {
           action === "delete" ? "WARNING" : "INFO",
           expectedTeamId ?? null,
         );
-        return NextResponse.json(
+        return jsonResponse(
           {
             ok: false,
             status: 503,

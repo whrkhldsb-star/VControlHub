@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { LOG_RETENTION_TABLES } from "../log-retention";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM terminal retention (PostgreSQL)", () => {
 	const prefix = randomUUID();
@@ -12,8 +13,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM termin
 	const now = new Date("2026-01-02T00:00:00Z");
 	const pruner = LOG_RETENTION_TABLES.itsmEvent;
 	beforeAll(async () => {
-		const url = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("requires an isolated test database");
+		assertDisposableTestDatabase();
 	});
 	afterAll(async () => {
 		await prisma.itsmEvent.deleteMany({ where: { id: { startsWith: prefix } } });

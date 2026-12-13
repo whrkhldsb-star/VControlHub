@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { webhookMock } = vi.hoisted(() => ({ webhookMock: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
@@ -50,10 +51,7 @@ describe.skipIf(!RUN)("alert escalation: silence windows and late retries (Postg
 	});
 
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-			throw new Error("requires an isolated database");
-		}
+		assertDisposableTestDatabase();
 	});
 	beforeEach(() => {
 		webhookMock.mockReset();

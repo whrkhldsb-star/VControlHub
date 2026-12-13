@@ -17,7 +17,7 @@ import { attachDownloadJob, downloadExecutor, DOWNLOAD_EXECUTION_JOB_TYPE } from
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
-import type { StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
+import type { StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";

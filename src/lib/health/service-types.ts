@@ -1,11 +1,6 @@
 /** Health classifications and the sample data used by collectors and alert evaluators. */
 import type { HealthStatus, ServerHealth, ServerMetrics } from "@/lib/monitoring";
 
-export { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
-export { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
-
-export type { HealthStatus, ServerHealth };
-
 export type HealthOverview = {
 	total: number;
 	online: number;

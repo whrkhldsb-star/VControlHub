@@ -5,18 +5,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   serverFindUnique: vi.fn(),
   serverUpdate: vi.fn(),
+  slotUpsert: vi.fn(async () => ({ id: "slot", updatedAt: new Date() })),
 }));
 
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const client = {
     server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate },
-  },
-}));
+    agentInstallSlot: { deleteMany: async () => ({ count: 0 }), upsert: mocks.slotUpsert },
+    setting: { deleteMany: async () => ({ count: 0 }) },
+    $queryRaw: async () => [],
+  };
+  return { prisma: { ...client, $transaction: (work: (tx: typeof client) => unknown) => work(client) } };
+});
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 vi.mock("../monitor", () => ({ MONITOR_SCRIPT: "echo metrics" }));
 vi.mock("@/lib/config/env", () => ({
-  config: { app: { baseUrl: "https://hub.example.com" } },
+  config: { auth: { secret: "test-only-proof-key" }, app: { baseUrl: "https://hub.example.com" } },
 }));
 
 import {
@@ -130,7 +135,7 @@ describe("Windows agent script generation", () => {
     expect(script).toContain(".control.token");
     expect(script.indexOf(identity)).toBeGreaterThan(script.indexOf("SHA256"));
     expect(script.indexOf(identity)).toBeLessThan(script.indexOf("Stop-ScheduledTask"));
-    for (const name of [AGENT_WINDOWS_TASK_NAME, "VControlHub-Agent", "VControlHub-Agent-Update", "vch-agent", "vch-agent-update"]) {
+    for (const name of [AGENT_WINDOWS_TASK_NAME, "VControlHub-Agent", "VControlHub-Agent-Update", "vch-agent", "vch-agent-update", "vch-agent-recover"]) {
       expect(script).toContain(`'${name}'`);
     }
     expect(script).not.toContain("vch-files");
@@ -158,17 +163,20 @@ describe("prepareWindowsAgentInstall", () => {
     mocks.serverUpdate.mockResolvedValue({ id: "win" });
   });
 
-  it("returns a one-liner that fetches the bootstrap script with the new token", async () => {
+  it("returns a one-liner that fetches the bootstrap script with a staged candidate token", async () => {
     mocks.serverFindUnique
-      .mockResolvedValueOnce({ operatingSystem: "WINDOWS", managementMode: "AGENT" });
+      .mockResolvedValueOnce({ id: "win", operatingSystem: "WINDOWS", managementMode: "AGENT", enabled: true, teamId: null });
     const plan = await prepareWindowsAgentInstall("win");
     expect(plan.installCommand).toContain("https://hub.example.com/api/agent/v1/bootstrap");
-    expect(plan.installCommand).toMatch(/Bearer vca_win_/);
+    expect(plan.installCommand).toMatch(/Bearer vca_win_install-/);
     // TLS 1.2 is enabled before the download (Windows Server 2016).
     expect(plan.installCommand.indexOf("-bor 3072")).toBeLessThan(plan.installCommand.indexOf("Invoke-RestMethod"));
-    // Token stored as digest only.
-    const stored = mocks.serverUpdate.mock.calls[0]?.[0]?.data.agentTokenHash as string;
-    expect(stored).toMatch(/^[a-f0-9]{64}$/);
+    // The running Agent keeps its credential until the candidate connects; the slot holds only a proof.
+    expect(mocks.serverUpdate).not.toHaveBeenCalled();
+    const staged = (mocks.slotUpsert.mock.calls[0] as unknown as [{ create: { purpose: string; payload: { proof: string } } }])[0].create;
+    expect(staged.purpose).toBe("windows");
+    expect(staged.payload.proof).toMatch(/^[a-f0-9]{64}$/);
+    expect(plan.installCommand).not.toContain(staged.payload.proof);
   });
 
   it("rejects Linux nodes and non-Agent mode before issuing a token", async () => {
@@ -177,5 +185,6 @@ describe("prepareWindowsAgentInstall", () => {
     mocks.serverFindUnique.mockResolvedValueOnce({ operatingSystem: "WINDOWS", managementMode: "DIRECT" });
     await expect(prepareWindowsAgentInstall("win")).rejects.toThrow(/Agent/i);
     expect(mocks.serverUpdate).not.toHaveBeenCalled();
+    expect(mocks.slotUpsert).not.toHaveBeenCalled();
   });
 });

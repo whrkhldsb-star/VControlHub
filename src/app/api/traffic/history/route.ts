@@ -1,11 +1,11 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { getTrafficHistory } from "@/lib/monitoring/traffic-history";
+import { jsonResponse } from "@/lib/http/json-response";
 
 const trafficHistoryQuerySchema = z.object({
   iface: z.string().trim().min(1).max(64).optional(),
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     { permission: "server:read", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.traffic.history.5d4f512b") },
     async ({ session }) => {
       const query = parseSearchParams(request, trafficHistoryQuerySchema);
-      return NextResponse.json({ history: await getTrafficHistory(session, query) });
+      return jsonResponse({ history: await getTrafficHistory(session, query) });
     },
   );
 }

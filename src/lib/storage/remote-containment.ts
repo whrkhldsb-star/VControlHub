@@ -6,11 +6,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { RemoteDanglingLinkError, resolveRemoteRealPath, type SshConnectionParams } from "@/lib/ssh/client";
 
 import { normalizeRemotePath, normalizeRemoteTargetPath } from "./remote-path";
-import {
-  resolveStorageSshCredentials,
-  type ResolvedStorageSshCredentials,
-  type StorageSshCredentialNode,
-} from "./ssh-credentials";
+import { resolveStorageSshCredentials, type ResolvedStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 
 /**
  * Physical containment for SFTP storage nodes.

@@ -1,9 +1,8 @@
 import { AI_OPS_BINDING_KEY, prepareAiOpsProviderBinding } from "@/lib/ai/ops/provider-binding";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "@/lib/storage/offsite/schema";
+import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "@/lib/settings/offsite-schema";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
 	getAllSettingsMasked,
@@ -17,14 +16,15 @@ import { isRuntimeSettingKey } from "@/lib/settings/runtime-definitions";
 import { normalizeRuntimeSettingValue } from "@/lib/settings/runtime-values";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 // The request-aware translator: translations#t answers in Chinese whenever it
 // is given vars or no locale, so an English settings page got Chinese errors.
 import { t } from "@/lib/i18n/service-translations";
 import { ValidationError } from "@/lib/errors";
 import { localizeSchemaMessage } from "@/lib/i18n/schema-copy";
 import { turnstileProbeNeeded, verifyTurnstileProbe } from "@/lib/auth/turnstile";
-import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
+import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/settings/turnstile-preflight";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -218,7 +218,7 @@ export async function GET(request: Request) {
 		// getAllSettingsMasked already masks sensitive values (***)
 		const settings = await getAllSettingsMasked();
 		delete settings[AI_OPS_BINDING_KEY];
-		return NextResponse.json({ settings });
+		return jsonResponse({ settings });
 	});
 }
 
@@ -304,7 +304,7 @@ export async function PATCH(request: Request) {
 		}
 
 		if (rejectedKeys.length > 0 || validationErrors.length > 0) {
-			return NextResponse.json(
+			return jsonResponse(
 				{
 					error: [
 						rejectedKeys.length > 0 ? t("backend.settings.rejectedKeys", { keys: rejectedKeys.join(", ") }) : null,
@@ -318,7 +318,7 @@ export async function PATCH(request: Request) {
 		}
 
 		if (entries.length === 0) {
-			return NextResponse.json({
+			return jsonResponse({
 				success: true,
 				message: t("backend.settings.noValidUpdates"),
 			});
@@ -341,7 +341,7 @@ export async function PATCH(request: Request) {
 			if (turnstileProbeNeeded({ siteKey, secretKey }, next)) {
 				const verdict = await verifyTurnstileProbe(next, turnstileProbeToken);
 				if (!verdict.ok) {
-					return NextResponse.json({
+					return jsonResponse({
 						error: verdict.reason === "missing"
 							? t("backend.settings.turnstileProbeRequired")
 							: verdict.reason === "unreachable"
@@ -369,6 +369,6 @@ export async function PATCH(request: Request) {
 			count: entries.length,
 			...(Object.keys(auditedChanges).length > 0 ? { changes: auditedChanges } : {}),
 		}, undefined, null);
-		return NextResponse.json({ success: true });
+		return jsonResponse({ success: true });
 	});
 }

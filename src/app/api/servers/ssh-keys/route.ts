@@ -3,7 +3,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { apiError } from "@/lib/http/api-error";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
@@ -11,6 +11,7 @@ import { createSshKey } from "@/lib/server/service";
 import { containsNul } from "@/lib/text/strip-nul";
 import { profileFailure, refreshProfiles } from "../mutation";
 import { createTarget } from "../profile-input";
+import { jsonResponse } from "@/lib/http/json-response";
 
 // Preserve binary DER uploads as bytes. A pasted key is used only when the file input is empty.
 const keyForm = z.object({
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
       });
       await auditUserAction(target.userId, "ssh_key.create", { name }, undefined, target.currentTeamId);
       refreshProfiles(false);
-      return Response.json({ success: tr("serversPage.action.sshKeyCreated") }, { status: 201 });
+      return jsonResponse({ success: tr("serversPage.action.sshKeyCreated") }, { status: 201 });
     } catch (error) {
       return profileFailure(error, tr("serversPage.action.sshKeyCreateFailed"));
     }

@@ -32,12 +32,13 @@ vi.mock("@/lib/job/service", () => ({
   heartbeatJob: heartbeatJobMock,
 }));
 vi.mock("@/lib/job/heartbeat-runner", () => ({
-  runWithLeaseHeartbeat: vi.fn(async (input: { run: () => Promise<unknown> }) =>
-    input.run(),
+  LeaseLostError: class LeaseLostError extends Error {},
+  runWithLeaseHeartbeat: vi.fn(async (input: { run: (signal: AbortSignal) => Promise<unknown> }) =>
+    input.run(new AbortController().signal),
   ),
 }));
 
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: loadJobOwnerSessionMock }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: loadJobOwnerSessionMock }));
 vi.mock("@/lib/db", () => ({ prisma: { apiToken: { findFirst: findApiTokenMock } } }));
 vi.mock("./access-control", () => ({ assertStorageAccess: assertStorageAccessMock }));
 vi.mock("./sftp-sync", () => ({
@@ -50,6 +51,10 @@ import {
   runSftpSyncJobWorkerOnce,
   SFTP_SYNC_JOB_TYPE,
 } from "./sftp-sync-job";
+
+/** The runner also passes the claimed attempt; these tests pin the job, worker and outcome. */
+const settledWith = (mock: ReturnType<typeof vi.fn>) => (...args: unknown[]) =>
+  expect(mock.mock.calls.map((call) => call.slice(0, args.length))).toContainEqual(args);
 
 const node = {
   id: "node_1",
@@ -92,6 +97,7 @@ describe("SFTP sync durable job worker", () => {
     heartbeatJobMock.mockResolvedValue({ count: 1 });
     completeJobMock.mockResolvedValue({ count: 1 });
     failJobMock.mockResolvedValue({ count: 1 });
+    failJobTerminalMock.mockResolvedValue({ count: 1 });
   });
 
   it("parses a valid payload and rejects missing node ids", () => {
@@ -107,10 +113,7 @@ describe("SFTP sync durable job worker", () => {
   });
 
   it("claims and completes one queued SFTP sync job", async () => {
-    await runSftpSyncJobWorkerOnce(
-      { started: true, running: false, timer: null },
-      "test",
-    );
+    await runSftpSyncJobWorkerOnce("test");
 
     expect(claimNextJobMock).toHaveBeenCalledWith(
       expect.objectContaining({ types: [SFTP_SYNC_JOB_TYPE] }),
@@ -124,7 +127,7 @@ describe("SFTP sync durable job worker", () => {
       recursive: true,
       maxDepth: 3,
     });
-    expect(completeJobMock).toHaveBeenCalledWith(
+    settledWith(completeJobMock)(
       "job_1",
       expect.stringContaining(":sftp-sync:"),
       { synced: 2, created: 1, updated: 1, deleted: 0, errors: [] },
@@ -135,7 +138,7 @@ describe("SFTP sync durable job worker", () => {
   it("requires a verifiable credential and original target scope for historical jobs", async () => {
     claimNextJobMock.mockResolvedValueOnce({ ...job, payload: { nodeId: node.id, teamId: node.teamId } });
 
-    await runSftpSyncJobWorkerOnce({ started: true, running: false, timer: null }, "test");
+    await runSftpSyncJobWorkerOnce("test");
 
     expect(failJobTerminalMock).toHaveBeenCalled();
     expect(syncSftpDirectoryEntriesMock).not.toHaveBeenCalled();
@@ -147,7 +150,7 @@ describe("SFTP sync durable job worker", () => {
     claimNextJobMock.mockResolvedValueOnce({ ...job, payload: { ...job.payload, apiTokenId: "tok", teamId: node.teamId } });
     findApiTokenMock.mockResolvedValueOnce(active ? { id: "tok" } : null);
 
-    await runSftpSyncJobWorkerOnce({ started: true, running: false, timer: null }, "test");
+    await runSftpSyncJobWorkerOnce("test");
 
     expect(findApiTokenMock).toHaveBeenCalledWith(expect.objectContaining({
       where: {
@@ -170,10 +173,10 @@ describe("SFTP sync durable job worker", () => {
     if (change === "node team") getSftpSyncNodeMock.mockResolvedValueOnce({ ...node, teamId: "team_b" });
     if (change === "path grant") assertStorageAccessMock.mockResolvedValueOnce({ allowed: false });
 
-    await runSftpSyncJobWorkerOnce({ started: true, running: false, timer: null }, "test");
+    await runSftpSyncJobWorkerOnce("test");
 
     expect(syncSftpDirectoryEntriesMock).not.toHaveBeenCalled();
-    expect(failJobTerminalMock).toHaveBeenCalledWith(job.id, expect.any(String), expect.any(String));
+    settledWith(failJobTerminalMock)(job.id, expect.any(String), expect.any(String));
   });
 
   it("fails and retries jobs when the remote scan makes no progress", async () => {
@@ -185,10 +188,7 @@ describe("SFTP sync durable job worker", () => {
       errors: ["连接超时"],
     });
 
-    await runSftpSyncJobWorkerOnce(
-      { started: true, running: false, timer: null },
-      "test",
-    );
+    await runSftpSyncJobWorkerOnce("test");
 
     expect(completeJobMock).not.toHaveBeenCalled();
     expect(failJobMock).toHaveBeenCalledWith(
@@ -208,10 +208,7 @@ describe("SFTP sync durable job worker", () => {
       errors: ["/logs/private: permission denied"],
 });
 
-    await runSftpSyncJobWorkerOnce(
-      { started: true, running: false, timer: null },
-      "test",
-    );
+    await runSftpSyncJobWorkerOnce("test");
 
     expect(completeJobMock).not.toHaveBeenCalled();
     // The rows that did land must survive into the error, otherwise a partial
@@ -233,10 +230,7 @@ describe("SFTP sync durable job worker", () => {
       errors: Array.from({ length: 400 }, (_, index) => `/logs/f${index}: saving failed`),
     });
 
-    await runSftpSyncJobWorkerOnce(
-      { started: true, running: false, timer: null },
-      "test",
-    );
+    await runSftpSyncJobWorkerOnce("test");
 
     const message = failJobMock.mock.calls[0]?.[2] as string;
     expect(message).toContain("400 error(s)");

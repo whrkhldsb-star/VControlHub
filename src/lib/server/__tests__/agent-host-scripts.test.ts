@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { buildFileAgentConfig } from "@/lib/storage/file-agent-setup";
-import { buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask } from "../agent/service-templates";
+import {
+  buildLinuxAgentRecoveryUnit, buildLinuxAgentUnit, buildLinuxAgentUpdateUnit, buildWindowsAgentTask,
+} from "@/lib/agent-install/service-templates";
 import { agentUpdateSource, buildUnifiedAgentConfig } from "../agent/unified-config";
 
 const hub = "https://hub.example";
@@ -58,5 +60,34 @@ describe("native Agent configuration", () => {
     expect(buildLinuxAgentUpdateUnit()).toContain("-state-dir /var/lib/vch-agent -apply-update /usr/local/bin/vch-agent");
     expect(buildWindowsAgentTask("vch-agent", true)).toContain("-TaskName 'vch-agent-update'");
     expect(buildWindowsAgentTask("vch-files")).not.toContain("-apply-update");
+  });
+
+  it("runs Linux updates and recovery from the independent recovery copy, never the replaced executable", () => {
+    const handover = "-config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent";
+    const update = buildLinuxAgentUpdateUnit();
+    expect(update).toContain(`ExecStart=/usr/local/bin/vch-agent-recovery ${handover} -apply-update /usr/local/bin/vch-agent\n`);
+    expect(update).toMatch(/\[Unit\][^[]*\nOnFailure=vch-agent-recover\.service\n/);
+    expect(update).toContain("Type=oneshot");
+    expect(update).not.toContain("ExecStart=/usr/local/bin/vch-agent ");
+
+    const recovery = buildLinuxAgentRecoveryUnit();
+    expect(recovery).toContain(`ExecStart=/usr/local/bin/vch-agent-recovery ${handover} -recover-update /usr/local/bin/vch-agent\n`);
+    expect(recovery).toContain("Type=oneshot");
+    // Boot recovery: enabled at multi-user.target, skipped until the first update publishes the copy.
+    expect(recovery).toContain("[Install]\nWantedBy=multi-user.target\n");
+    expect(recovery).toContain("ConditionPathExists=/usr/local/bin/vch-agent-recovery\n");
+    expect(recovery).not.toContain("-apply-update");
+  });
+
+  it("registers the Windows recovery task at startup and every 15 minutes on the same helper copy", () => {
+    const script = buildWindowsAgentTask("vch-agent", true);
+    expect(script).toContain("$recover = New-ScheduledTaskAction -Execute $helper -Argument ($arguments + ' -recover-update \"' + $binary + '\"')");
+    expect(script).toContain("New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15))");
+    expect(script).toMatch(/Register-ScheduledTask -TaskName 'vch-agent-recover' -Action \$recover -Trigger \$recoverTriggers .*-User 'SYSTEM' -RunLevel Highest/);
+    // The recovery task is registered after the helper copy exists and before the Agent starts.
+    expect(script.indexOf("Copy-Item -LiteralPath $binary -Destination $helper")).toBeLessThan(script.indexOf("'vch-agent-recover'"));
+    expect(script.indexOf("'vch-agent-recover'")).toBeLessThan(script.indexOf("Start-ScheduledTask -TaskName $taskName"));
+    expect(buildWindowsAgentTask("vch-agent")).not.toContain("-recover-update");
+    expect(buildWindowsAgentTask("vch-files")).not.toContain("vch-agent-recover");
   });
 });

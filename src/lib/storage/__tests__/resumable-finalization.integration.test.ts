@@ -7,11 +7,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { getLockKeys } from "@/lib/concurrency/advisory-lock";
-import { appendMediaUploadChunk, cleanupMediaUploadTempDir, getMediaUploadSession, readSessionTempDir } from "@/lib/upload/service";
+import { appendMediaUploadChunk, getMediaUploadSession, readSessionTempDir } from "@/lib/upload/service";
+import { cleanupMediaUploadTempDir } from "@/lib/storage/upload-chunks";
 import * as fileContent from "../file-content";
 import { storagePathLockIds } from "../file-overwrite-lock";
 import type { StorageMutationGuard } from "../mutation-lock";
 import { completeStorageFileUpload, initStorageFileUpload } from "../resumable-upload";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage finalization PostgreSQL and filesystem", () => {
   const id = `storage-finalize-${randomUUID()}`;
@@ -20,8 +22,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage fin
   let ready = false;
   const actor: SessionPayload = { userId: id, username: id, roles: ["admin"], permissions: ["storage:write"], currentTeamId: null, mustChangePassword: false };
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) throw new Error("Storage integration requires an isolated loopback audit/test database");
+    assertDisposableTestDatabase();
     directory = await mkdtemp(path.join(tmpdir(), "vch-storage-finalize-"));
     await prisma.user.create({ data: { id, username: id, passwordHash: "not-a-login-hash" } });
     await prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: directory } });

@@ -27,7 +27,7 @@ vi.mock("@/lib/cost/service", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../route");
 

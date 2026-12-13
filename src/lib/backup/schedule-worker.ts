@@ -75,7 +75,7 @@ async function maybeEnqueueOffsiteUploadTick(now = new Date()): Promise<{
   jobId?: string;
 }> {
   try {
-    const { loadOffsiteConfig } = await import("@/lib/storage/offsite/schema");
+    const { loadOffsiteConfig } = await import("@/lib/settings/offsite");
     const offsite = await loadOffsiteConfig();
     if (!offsite.enabled) return { enqueued: false, skipped: "offsite-disabled" };
     // The window hour is a wall-clock hour in the application time zone, the

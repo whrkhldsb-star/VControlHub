@@ -103,7 +103,7 @@ describe("quick service install notices", () => {
 // stored job and were left out of the install notice.
 describe("which environment variables hold secrets", () => {
 	it("knows the usual spellings of a password and a credential", async () => {
-		const { isSecretEnvKey } = await import("../install-notice");
+		const { isSecretEnvKey } = await import("@/lib/job/terminal-payload");
 		for (const key of ["ADMIN_PASSWORD", "WEBPASSWORD", "MYSQL_PASS", "ADMIN_PASSWD", "DB_PWD", "API_TOKEN", "JWT_SECRET", "ACCESS_KEY", "SMTP_CREDENTIALS"]) {
 			expect(isSecretEnvKey(key), key).toBe(true);
 		}

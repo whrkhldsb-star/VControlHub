@@ -20,7 +20,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({ executeRecommendation: vi.fn(), auditUserAction: vi.fn() }));
 vi.mock("@/lib/ai/ops/service", () => ({ executeRecommendation: mocks.executeRecommendation }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../logs/[id]/execute/route");
 const params = Promise.resolve({ id: "log_1" });

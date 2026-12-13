@@ -11,10 +11,7 @@ const { mocks } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
-vi.mock("@/lib/auth/csrf-client", () => ({
-	// The upload sends the token itself (XMLHttpRequest, for its progress events).
-	getCsrfTokenFromCookie: () => "csrf-token-from-cookie",
-}));
+vi.mock("@/lib/http/csrf-token", () => ({ getCsrfTokenFromCookie: () => "csrf-token-from-cookie" }));
 
 const fileEntries = [
 	{ name: "report.txt", isDirectory: false, isFile: true, isSymlink: false, size: 1024, modifyTime: 1700000000 },

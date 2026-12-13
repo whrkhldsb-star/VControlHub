@@ -3,8 +3,6 @@ import type { DownloadSourceResolution } from "@/lib/downloads/source-url";
 import { enterDownloadTargetDirectory } from "./target-path";
 import { isPlainDownloadName } from "./file-name";
 
-export { shellQuote };
-
 export function toRemoteChildPath(parentPath: string, childName: string): string {
   return `${parentPath.replace(/\/$/, "")}/${childName}`;
 }

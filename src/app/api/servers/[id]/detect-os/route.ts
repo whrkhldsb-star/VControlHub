@@ -13,7 +13,7 @@
  * 6. **单次探测**：复用 detectOsDialect，避免重复 SSH cat /etc/os-release
  */
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { loadCommandEndpoint, saveDetectedDialect } from "@/lib/server/command-endpoint";
 import { ConflictError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/ssh/os-dialect";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 const logger = createLogger("api:servers:detect-os");
@@ -60,12 +61,12 @@ export async function POST(
 
       const server = await loadCommandEndpoint(teamAccess.server);
       if (!server) {
-        return Response.json({ error: t("apiServersDetectOs.serverNotFound", locale) }, { status: 404 });
+        return jsonResponse({ error: t("apiServersDetectOs.serverNotFound", locale) }, { status: 404 });
       }
       // The probe reads os-release / uname: on Windows it stored an
       // "Unknown" dialect over the node's details.
       if (server.operatingSystem === "WINDOWS") {
-        return Response.json({ error: t("backend.server.linuxOnly", locale) }, { status: 400 });
+        return jsonResponse({ error: t("backend.server.linuxOnly", locale) }, { status: 400 });
       }
 
       try {
@@ -96,7 +97,7 @@ export async function POST(
           session.currentTeamId,
         );
 
-        return Response.json({
+        return jsonResponse({
           success: true,
           osInfo,
           dialect: dialectSummary(dialect),
@@ -113,7 +114,7 @@ export async function POST(
           session.currentTeamId,
         );
         if (error instanceof ConflictError) throw error;
-        return Response.json(
+        return jsonResponse(
           { error: t("apiServersDetectOs.detectionFailed", locale, { message }) },
           { status: 502 },
         );

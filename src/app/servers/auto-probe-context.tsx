@@ -28,11 +28,8 @@ import {
 import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
-import {
-	DEFAULT_AUTO_PROBE_INTERVAL_SEC,
-	normalizeAutoProbeIntervalSec,
-} from "@/lib/preferences/auto-probe";
-import { normalizeUserPreferences, type UserPreferences } from "@/lib/preferences/user-preferences";
+import { DEFAULT_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec } from "@/lib/settings/preference-intervals";
+import { normalizeUserPreferences, type UserPreferences } from "@/lib/settings/user-preferences";
 
 type AutoProbeContextValue = {
 	enabled: boolean;

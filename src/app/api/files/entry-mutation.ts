@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ValidationError } from "@/lib/errors";
 import { apiError } from "@/lib/http/api-error";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export type EntryContext = { params: Promise<{ id: string }> };
 const entryId = z.string().trim().min(1).max(128);
@@ -22,7 +23,7 @@ export function fileForm(fields: Record<string, string | undefined>) {
 }
 
 export function fileResponse(result: object) {
-  if (!("error" in result) || typeof result.error !== "string") return Response.json(result);
+  if (!("error" in result) || typeof result.error !== "string") return jsonResponse(result);
   const { error, ...details } = result;
   const conflict = ("needsReconcile" in result && result.needsReconcile)
     || ("conflict" in result && result.conflict)

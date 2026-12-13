@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { consumeProviderChatStream } from "@/lib/ai/chat-stream";
-import { isSensitiveRemotePath } from "@/lib/ai/hosted-command-builder";
+import { isSensitiveRemotePath } from "@/lib/command/sensitive-paths";
 
 vi.mock("@/lib/ssh/client", () => ({
 	resolveRemoteRealPath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),

@@ -1,7 +1,7 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import type { SessionPayload } from "@/lib/auth/session";
-import type { ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
+import type { ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { getAiInlineWaitSeconds } from "@/lib/settings/runtime";
 import { disclosedPinsFor, historyDisclosureDependencies } from "./chat-disclosure";

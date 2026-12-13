@@ -12,7 +12,9 @@ const { db, enqueue, scoped } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/command/approval-policy-settings", () => ({ getScopedApprovalPolicies: scoped }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: async () => ({ ok: true }) }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: async () => ({ userId: "editor", roles: [], permissions: ["command:execute"] }) }));
+vi.mock("@/lib/auth/owner-session", () => ({
+  loadJobOwnerSession: async () => ({ userId: "editor", roles: [], permissions: ["command:execute"] }),
+}));
 beforeEach(() => {
   vi.resetAllMocks();
   enqueue.mockResolvedValue(true);

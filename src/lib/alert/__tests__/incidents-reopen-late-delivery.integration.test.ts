@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { webhookMock } = vi.hoisted(() => ({ webhookMock: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
@@ -28,10 +29,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a late firs
 	});
 
 	beforeAll(async () => {
-		const db = new URL(process.env.DATABASE_URL!);
-		if (!["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) {
-			throw new Error("The alert delivery integration test requires an isolated database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.alertRule.create({
 			data: { id: ruleId, name: "Late rule", metric: "cpu_usage", operator: "gte", threshold: 90, serverIds: [], notifyChannels: ["webhook"], webhookUrl: "https://hooks.example.test/alert" },
 		});

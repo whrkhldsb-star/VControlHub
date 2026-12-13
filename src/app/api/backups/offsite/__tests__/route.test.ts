@@ -15,10 +15,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 	requireApiPermission: mocks.requireApiPermission,
 }));
 
-vi.mock("@/lib/storage/offsite/service", () => ({
-	loadOffsiteConfig: mocks.loadOffsiteConfig,
-	saveOffsiteConfig: mocks.saveOffsiteConfig,
-}));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: mocks.loadOffsiteConfig, saveOffsiteConfig: mocks.saveOffsiteConfig }));
 
 const route = await import("../route");
 

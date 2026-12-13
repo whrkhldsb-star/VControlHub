@@ -29,7 +29,7 @@ const db = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/ai/hosted-transport", () => ({ runHostedServerCommand: vi.fn() }));
 vi.mock("@/lib/command/service", () => ({ createCommandRequest: vi.fn(), cancelCommandRequest: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
 vi.mock("@/lib/playbook/service", () => ({ assertPlaybookCommandStepsInScope: vi.fn(), runPlaybook: vi.fn(), reconcileTerminalPlaybookJobs: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), createScheduledTask: vi.fn(), computeNextRun: vi.fn() }));
 
@@ -52,7 +52,7 @@ import { mayRollbackOthersConfigChange } from "@/lib/ai/hosted-config-rollback";
 import { AiProviderHttpError, providerRequestReason } from "@/lib/ai/provider-errors";
 import { createConversationSchema, FULL_AUTO_TTL_MAX_MINUTES, updateConversationSchema } from "@/lib/ai/schema";
 import { countTurnAutomaticMutations } from "@/lib/ai/turn-budget";
-import { DEFAULT_APPROVAL_POLICIES, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES, type ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import { en as aiEn, zh as aiZh } from "@/lib/i18n/dictionaries/ai";
 import { en as apiEn, zh as apiZh } from "@/lib/i18n/dictionaries/ai-chat-api";
 import { interpolate } from "@/lib/i18n/core";

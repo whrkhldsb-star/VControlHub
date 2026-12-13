@@ -24,7 +24,7 @@ vi.mock("@/lib/auth/session", () => ({
 	getSessionCookieName: () => "vch_session",
 	getPending2faCookieName: () => "vch_pending_2fa",
 }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const route = await import("../route");
 const post = () => route.POST(new Request("http://local/api/auth/signout-all", { method: "POST" }));

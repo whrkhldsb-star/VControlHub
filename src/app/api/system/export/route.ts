@@ -10,12 +10,13 @@
  * Body (POST): { mode: "full", scope, currentPassword }
  */
 import { CONFIG_MAX_FILE_BYTES } from "@/lib/system/config-format";
-import { stringifyExportJson } from "@/lib/system/export-serialization";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
-import { auditUserAction } from "@/lib/audit/service";
+import { withApiRoute } from "@/lib/auth/api-guard";
+import { requestLocale } from "@/lib/settings/request-locale";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
 import { formatBytes } from "@/lib/format/bytes";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -31,6 +32,7 @@ import {
 import { verifyExportStepUp } from "@/lib/system/export-step-up";
 import { isPlatformAdmin } from "@/lib/system/platform-admin";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +47,7 @@ const fullExportBodySchema = z.object({
 
 /** Too large to import again: said with the limit in megabytes, not as the import's message with raw bytes. */
 function tooLargeResponse(locale: Locale) {
-  return NextResponse.json({ error: t("systemConfig.export.tooLarge", locale, { limit: formatBytes(CONFIG_MAX_FILE_BYTES) }) }, { status: 413 });
+  return jsonResponse({ error: t("systemConfig.export.tooLarge", locale, { limit: formatBytes(CONFIG_MAX_FILE_BYTES) }) }, { status: 413 });
 }
 
 async function exportResponse(input: { request: Request; session: SessionPayload; mode: ExportMode; scope: ExportScope; locale: Locale }) {
@@ -60,7 +62,7 @@ async function exportResponse(input: { request: Request; session: SessionPayload
       teamId: session.currentTeamId,
       session,
     });
-    const json = stringifyExportJson(file, 2);
+    const json = stringifyWithBigInt(file, 2);
     if (Buffer.byteLength(json, "utf8") > CONFIG_MAX_FILE_BYTES) return tooLargeResponse(locale);
     const summary = getExportSummary(file);
     const appliedMode = file.exportMode ?? mode;
@@ -95,10 +97,10 @@ async function exportResponse(input: { request: Request; session: SessionPayload
   } catch (error) {
     if (error instanceof ExportTooLargeError) return tooLargeResponse(locale);
     if (error instanceof ForbiddenError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return jsonResponse({ error: error.message }, { status: 403 });
     }
     if (error instanceof ValidationError) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return jsonResponse({ error: error.message }, { status: 400 });
     }
     throw error;
   }
@@ -112,7 +114,7 @@ export async function GET(request: Request) {
       const url = new URL(request.url);
       const locale = await requestLocale(request);
       if (url.searchParams.get("mode") === "full") {
-        return NextResponse.json(
+        return jsonResponse(
           { error: t("systemConfig.export.fullNeedsStepUp", locale) },
           { status: 405, headers: { Allow: "POST" } },
         );
@@ -131,7 +133,7 @@ export async function POST(request: Request) {
       const locale = await requestLocale(request);
       // Refused before the password is looked at: only a platform administrator takes secrets out.
       if (!isPlatformAdmin(session)) {
-        return NextResponse.json({ error: t("backend.system.fullExportWithSecretsRequiresPlatformAdmin", locale) }, { status: 403 });
+        return jsonResponse({ error: t("backend.system.fullExportWithSecretsRequiresPlatformAdmin", locale) }, { status: 403 });
       }
       // A refused confirmation is recorded too: a signed-in browser asking for every secret of the platform
       // with a password that is not the account's is what an administrator wants to hear about. It is filed
@@ -153,7 +155,7 @@ export async function POST(request: Request) {
       }
       if (!confirmed) {
         await stepUpDenied("password_incorrect");
-        return NextResponse.json({ error: t("systemConfig.export.passwordIncorrect", locale) }, { status: 403 });
+        return jsonResponse({ error: t("systemConfig.export.passwordIncorrect", locale) }, { status: 403 });
       }
       return exportResponse({ request, session, mode: body.mode, scope: body.scope, locale });
     },

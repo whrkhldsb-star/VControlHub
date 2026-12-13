@@ -50,9 +50,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
   decryptSshPrivateKey: decryptSshPrivateKeyMock,
 }));
 
-vi.mock("@/lib/audit/service", () => ({
-  auditUserAction: auditUserActionMock,
-}));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
 
 import { POST } from "../route";
 

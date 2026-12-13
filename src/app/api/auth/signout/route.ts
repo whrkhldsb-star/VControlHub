@@ -2,15 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getApiSession } from "@/lib/auth/api-session";
-import { hostPrefixedCookieName, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
-import { getCsrfCookieName } from "@/lib/auth/csrf";
+import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getPending2faCookieName, getSessionCookieName, revokePending2faToken, revokeSessionToken } from "@/lib/auth/session";
-import { config } from "@/lib/config/env";
-import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
+import { accountSecurityAuditTeam, auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isRequestHttps } from "@/lib/http/request-https";
-import { clearPendingLogin } from "@/lib/auth/login-cookies";
+import { clearAuthCookies } from "@/lib/auth/login-cookies";
 import { createLogger } from "@/lib/logging";
 import { getClientIp } from "@/lib/rate-limit";
 import { publishSessionSignout } from "@/lib/ws/session-signout";
@@ -48,50 +46,6 @@ import { publishSessionSignout } from "@/lib/ws/session-signout";
  */
 const logger = createLogger("auth:signout");
 const signoutBodySchema = z.undefined();
-
-/** Expire every cookie login can set, with the attributes each was set with. */
-function clearAuthCookies(response: NextResponse, cookieSecure: boolean) {
-  // Attributes must match how each cookie was set, or the browser treats the
-  // clear as a different cookie and keeps the original. `csrf_token` is the
-  // one exception on httpOnly: login sets it readable for the JS header.
-  const baseSessionName = getSessionCookieName();
-  const hostSessionName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
-  const baseCsrfName = getCsrfCookieName();
-  const hostCsrfName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
-  response.cookies.set(baseSessionName, "", {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: cookieSecure,
-    path: "/",
-    maxAge: 0,
-  });
-  if (cookieSecure && hostSessionName !== baseSessionName) {
-    response.cookies.set(hostSessionName, "", {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: true,
-      path: "/",
-      maxAge: 0,
-    });
-  }
-  response.cookies.set(baseCsrfName, "", {
-    httpOnly: false,
-    sameSite: "lax",
-    secure: cookieSecure,
-    path: "/",
-    maxAge: 0,
-  });
-  if (cookieSecure && hostCsrfName !== baseCsrfName) {
-    response.cookies.set(hostCsrfName, "", {
-      httpOnly: false,
-      sameSite: "lax",
-      secure: true,
-      path: "/",
-      maxAge: 0,
-    });
-  }
-  clearPendingLogin(response, cookieSecure);
-}
 
 export async function POST(request: Request) {
   return withApiRoute(

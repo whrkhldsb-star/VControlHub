@@ -42,9 +42,9 @@ const { loadConfigMock, validateForUseMock } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/storage/offsite/schema", () => ({
-	loadOffsiteConfig: (loadConfigMock as unknown as (...args: unknown[]) => unknown),
 	validateOffsiteConfigForUse: (validateForUseMock as unknown as (...args: unknown[]) => unknown),
 }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: (loadConfigMock as unknown as (...args: unknown[]) => unknown) }));
 
 const { putObjectMock, putFileMock, headObjectMock, deleteObjectMock, listObjectsMock, MockS3Client, S3ErrorClass } = vi.hoisted(() => {
 	const putObjectMock = vi.fn();

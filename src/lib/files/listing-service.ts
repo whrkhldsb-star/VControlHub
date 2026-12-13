@@ -13,7 +13,7 @@ import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { listStorageNodes } from "@/lib/storage/service-nodes";
 import { listFileEntries } from "@/lib/storage/service-entries";
 import { isStorageStagingPath } from "@/lib/storage/staging-paths";
-import { getFileIndexStatisticsCached } from "@/lib/storage/service-statistics";
+import { getFileIndexStatisticsCached, queryFolderCounts } from "@/lib/storage/service-statistics";
 import {
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
@@ -28,11 +28,7 @@ import {
 } from "./tree";
 import type { SerializedTreeFolderDto, SerializedTreeNodeDto } from "./dto";
 import type { ListFilesQuery } from "./schema";
-import {
-  queryFileListing,
-  queryFolderCounts,
-  type FileListingRow,
-} from "./listing-query";
+import { queryFileListing, type FileListingRow } from "./listing-query";
 
 async function synchronizeDirectory(
   node: { id: string; driver: string },

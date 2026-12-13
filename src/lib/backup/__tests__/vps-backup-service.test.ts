@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 
 import { ConflictError } from "@/lib/errors";
 import { config } from "@/lib/config/env";
-import type { OffsiteConfig } from "@/lib/storage/offsite/schema";
+import type { OffsiteConfig } from "@/lib/settings/offsite-schema";
 
 const offsiteMocks = vi.hoisted(() => ({
   // Default matches the real disabled-config behaviour so existing run tests
@@ -61,9 +61,9 @@ vi.mock("@/lib/concurrency/advisory-lock", () => {
 });
 
 vi.mock("@/lib/storage/offsite/schema", () => ({
-  loadOffsiteConfig: offsiteMocks.loadConfig,
   validateOffsiteConfigForUse: () => [],
 }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: offsiteMocks.loadConfig }));
 
 vi.mock("@/lib/storage/offsite/s3-client", () => ({
   S3Client: class {
@@ -75,7 +75,9 @@ vi.mock("@/lib/storage/offsite/s3-client", () => ({
   },
 }));
 
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: async () => ({ userId: "owner", roles: ["admin"], currentTeamId: null }) }));
+vi.mock("@/lib/auth/owner-session", () => ({
+  loadJobOwnerSession: async () => ({ userId: "owner", roles: ["admin"], currentTeamId: null }),
+}));
 vi.mock("@/lib/db", () => ({
   prisma: {
     $queryRaw: mocks.queryRaw,

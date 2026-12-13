@@ -48,7 +48,7 @@ const { db, policy, createCommand, cancelCommand, jobs, lease, audit } = vi.hois
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit.user, auditSystemAction: audit.system }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit.user, auditSystemAction: audit.system }));
 vi.mock("@/lib/concurrency/advisory-lock", async (original) => ({
   ...await original<typeof import("@/lib/concurrency/advisory-lock")>(),
   acquireAdvisoryLock: vi.fn(async () => async () => {}),
@@ -70,7 +70,7 @@ vi.mock("@/lib/command/approval-policy-settings", () => {
 vi.mock("@/lib/notification/service", () => ({
   notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}), notifyTaskConsecutiveFailed: vi.fn(async () => {}), createNotification: vi.fn(),
 }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/job/events", () => ({ recordJobEvent: vi.fn() }));
 vi.mock("@/lib/job/service", () => jobs);
 vi.mock("@/lib/job/heartbeat-runner", async (original) => ({

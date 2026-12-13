@@ -31,7 +31,7 @@ const alertEvalLogger = createLogger("health:alerts");
 import { LEGACY_MATCH_KEY, parseAlertMatchState, matchStartedAtForServer, persistMatchState } from "./alert-match-state";
 import { collectAllHealth } from "./service-collect";
 import { sampledEndpoint } from "@/lib/monitoring";
-import { isNowInAlertSilenceWindow } from "./service-types";
+import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import {
   evaluateCapacityLinkedAlerts,
   isCapacityAlertMetric,

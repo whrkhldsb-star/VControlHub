@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { liveCustomerRowsWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -314,7 +314,7 @@ export async function cancelPlaybookRun(input: {
       "WARNING",
       row.teamId ?? null,
     );
-    const { publishOperationTasksUpdated } = await import("@/lib/ws/operation-task-events");
+    const { publishOperationTasksUpdated } = await import("@/lib/notification/operation-task-events");
     publishOperationTasksUpdated({ source: "job", teamId: row.teamId ?? null, ownerUserId: row.createdById ?? null });
   }
 

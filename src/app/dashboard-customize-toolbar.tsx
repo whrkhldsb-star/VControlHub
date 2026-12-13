@@ -1,10 +1,8 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import {
-	DASHBOARD_WIDGET_LABELS,
-	type DashboardWidgetId,
-} from "@/lib/preferences/user-preferences";
+import { DASHBOARD_WIDGET_LABELS } from "@/lib/preferences/user-preferences";
+import { type DashboardWidgetId } from "@/lib/settings/user-preferences";
 import { ActionButton } from "@/components/action-button";
 import { ArrowDown, ArrowUp } from "@/components/icons";
 import { IconButton, Switch } from "@/components/ui-primitives";

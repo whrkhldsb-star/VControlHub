@@ -1,5 +1,4 @@
 import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
-import { NextResponse } from "next/server";
 
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -12,7 +11,7 @@ import { SFTP_SYNC_JOB_TYPE } from "@/lib/storage/sftp-sync-job";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { NotFoundError } from "@/lib/errors";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import {
   getSftpSyncNode,
   syncSftpDirectoryEntries,
@@ -28,6 +27,7 @@ import {
 } from "@/lib/storage/schema";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         throw new NotFoundError(t("api.storage.localEntryNotFound", locale));
       }
       if (storageDirectoryListing(node.driver) !== "sftp") {
-        return NextResponse.json(
+        return jsonResponse(
           { error: t("api.storage.sftp.notSftpNode", locale) },
           { status: 400 },
         );
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
         normalizeRemotePath(node.basePath, remotePath);
         normalizedRelativePath = normalizeRemoteRelativePath(remotePath);
       } catch {
-        return NextResponse.json(
+        return jsonResponse(
           toClientStorageError(
             apiCopy("apiCopy.requested.path.exceeds.storage.node.root.directory.d786fee2"),
           ),
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
         operation: "write",
       });
       if (!accessDecision.allowed) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: storageAccessDeniedCopy(accessDecision.reason, locale) },
           { status: 403 },
         );
@@ -99,12 +99,12 @@ export async function POST(request: Request) {
             maxDepth,
           });
           const status = result.errors.length === 0 ? 200 : result.synced > 0 || result.created > 0 || result.updated > 0 || result.deleted > 0 ? 207 : 504;
-          return NextResponse.json({
+          return jsonResponse({
             success: result.errors.length === 0,
             ...result,
           }, { status });
         } catch (error) {
-          return NextResponse.json(
+          return jsonResponse(
             { error: getErrorMessage(error, t("api.storage.sftp.syncFailed", locale)) },
             { status: 400 },
           );
@@ -127,7 +127,7 @@ export async function POST(request: Request) {
         maxAttempts: 3,
       });
       await auditUserAction(session.userId, "storage.sftp-sync", { nodeId, remotePath: normalizedRelativePath || null }, undefined, session.currentTeamId);
-      return NextResponse.json({
+      return jsonResponse({
         success: true,
         queued: true,
         jobId: job.id,

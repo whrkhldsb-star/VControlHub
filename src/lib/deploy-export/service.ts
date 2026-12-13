@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { getAppSlug } from "@/lib/branding";
+import { getAppSlug } from "@/lib/settings/app-identity";
 import { prisma } from "@/lib/db";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { dateToISO, stringifyExportJson } from "@/lib/system/export-serialization";
+import { dateToISO } from "@/lib/system/export-serialization";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { buildZip } from "./zip";
 
 const DANGEROUS_ENV_FLAGS = [
@@ -228,7 +229,7 @@ function asStringRecord(value: unknown): ExportFilesRecord {
 			// Prisma JSON columns are returned as plain objects; allow nested shapes by
 			// stringifying them so the archive still contains the latest snapshot.
 			try {
-				result[name] = stringifyExportJson(content, 2);
+				result[name] = stringifyWithBigInt(content, 2);
 			} catch {
 				// ignore non-serialisable entries
 			}

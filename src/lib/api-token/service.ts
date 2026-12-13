@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
 import { getPermissionsFromRoles, type RoleKey } from "@/lib/auth/rbac";
 import { assertSessionCredentialBinding, assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
 import { AuthError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -15,9 +15,6 @@ import { apiTokenScopeAllowedForSession } from "./authorization";
 
 const TOKEN_BYTES=32;
 const TOKEN_PREFIX="whr_";
-
-export { ALLOWED_API_TOKEN_SCOPES, hashApiToken, isAllowedApiTokenScope };
-export { verifyApiToken } from "@/lib/auth/api-token-verification";
 
 export function normalizeScopes(scopes?: string[]) {
   const normalized = Array.from(

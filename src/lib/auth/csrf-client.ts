@@ -41,7 +41,6 @@
  */
 
 import { apiRequest, type ApiRequestInit } from "@/lib/http/api-client";
-export { getCsrfTokenFromCookie } from "@/lib/http/csrf-token";
 
 /** Backward-compatible entry point for browser callers. */
 export function csrfFetch<T = Record<string, any>>(

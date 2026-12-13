@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
 import { config } from "@/lib/config/env";
-import { PEER_ADDRESS_HEADER } from "@/lib/http/peer-address";
+import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 import { getClientIp } from "@/lib/rate-limit";
 
 /**

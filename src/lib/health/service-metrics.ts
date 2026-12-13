@@ -9,8 +9,9 @@ import { createLogger } from "@/lib/logging";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { normalizeServerMetrics, pgNonnegativeInt } from "@/lib/public-status/normalize";
 import { writeLatestMetrics, type LatestMetricInput } from "@/lib/public-status/latest-writer";
-import type { HealthOverview, ServerHealth } from "./service-types";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "./service-types";
+import type { HealthOverview } from "./service-types";
+import type { ServerHealth } from "@/lib/monitoring";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
 
 const logger = createLogger("health-metrics");
 

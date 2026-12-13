@@ -1,9 +1,9 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextResponse } from "next/server";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { sftpOpsBodySchema } from "@/lib/storage/schema";
 import { runSftpOperation } from "@/lib/storage/sftp-operations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     },
     async ({ session, body }) => {
       const result = await runSftpOperation(body, session);
-      return NextResponse.json(result.body, { status: result.status });
+      return jsonResponse(result.body, { status: result.status });
     },
   );
 }

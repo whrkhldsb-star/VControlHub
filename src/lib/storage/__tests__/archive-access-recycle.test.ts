@@ -12,7 +12,8 @@ vi.mock("@/lib/db", () => ({
 	},
 }));
 
-const { assertNotRecycled, normalizeIndexedPath, recycledAround } = await import("../archive-access");
+const { assertNotRecycled, recycledAround } = await import("../archive-access");
+const { normalizeIndexedPath } = await import("../indexed-path");
 
 describe("recycle-bin checks on unnormalized paths", () => {
 	beforeEach(() => {

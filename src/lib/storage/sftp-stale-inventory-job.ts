@@ -9,9 +9,8 @@
  * 跟 `sftp-sync-job` 区别: 那个是用户主动触发的"补全 + 清理"全栈同步
  * (有 upsert), 本模块是后台周期的"只清理不补全" 兜底。
  *
- * 范式跟 `sftp-sync-job.ts` 一致: durable job pattern, 通过
- * `claimNextJob` + `completeJob` / `failJob` + `heartbeatJob` 走
- * jobs 表, 沿用已建好的 durable job 基础设施。
+ * 范式跟 `sftp-sync-job.ts` 一致: `defineJob` 负责领取、续租、完成与重试,
+ * 本模块只提供每个 job 的扫描逻辑。
  */
 import { JobStatus, Prisma } from "@prisma/client";
 
@@ -19,20 +18,12 @@ import { config } from "@/lib/config/env";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { computeLeaseMs } from "@/lib/job/lease";
-import {
-  claimNextJob,
-  completeJob,
-  enqueueJob,
-  failJob,
-  failJobTerminal,
-  heartbeatJob,
-} from "@/lib/job/service";
+import { defineJob, type JobContext } from "@/lib/job/runner";
+import { enqueueJob } from "@/lib/job/service";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { assertSftpJobTargets, readSftpJobScope, requireSftpJobActor, type SftpJob } from "./sftp-job-scope";
 import { createLogger } from "@/lib/logging";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 import {
   detectAndPruneSftpStaleInventory,
@@ -46,9 +37,6 @@ import { isRecord } from "@/lib/type-guards";
 const logger = createLogger("sftp-stale-inventory-job-worker");
 
 export const SFTP_STALE_INVENTORY_JOB_TYPE = "storage.sftp-stale-inventory";
-export const SFTP_STALE_INVENTORY_JOB_TYPES = [
-  SFTP_STALE_INVENTORY_JOB_TYPE,
-] as const;
 
 const SFTP_STALE_INVENTORY_INTERVAL_MS = 30 * 60_000; // 30 min
 // 跨 worker lease 公式统一。full-tree 扫描大目录可能要 1-2 min。
@@ -71,20 +59,6 @@ type SftpStaleInventoryJobPayload = {
   dryRun?: boolean;
   reason?: string;
 };
-
-const sftpStaleInventoryWorker = createSingletonIntervalWorker({
-  globalKey: "__vcontrolhubSftpStaleInventoryWorker",
-  resolveIntervalMs: () => SFTP_STALE_INVENTORY_INTERVAL_MS,
-  tick: (state, reason) => {
-    void runSftpStaleInventoryJobWorkerOnce(state, reason);
-  },
-  onStarted: (_state, intervalMs) => {
-    logger.info("SFTP stale inventory worker started", {
-      intervalMs,
-      workerId: SFTP_STALE_INVENTORY_WORKER_ID,
-    });
-  },
-});
 
 export function parseSftpStaleInventoryJobPayload(
   payload: Prisma.JsonValue,
@@ -142,42 +116,17 @@ async function scanOneNode(input: {
   });
 }
 
-/**
- * Scan one node under the lease-heartbeat wrapper (TR: two verbatim copies
- * used to sit inline in the single-node and multi-node sweep branches).
- * Keeps the durable-job lease renewed while a full-tree scan runs long.
- */
-function scanNodeWithHeartbeat(
-  job: { id: string },
-  node: Awaited<ReturnType<typeof listSftpNodesForStaleInventory>>[number],
-  maxDepth: number,
-  dryRun: boolean,
-): Promise<SftpStaleInventoryResult> {
-  return runWithLeaseHeartbeat({
-    jobId: job.id,
-    leaseMs: SFTP_STALE_INVENTORY_LEASE_MS,
-    heartbeat: () =>
-      heartbeatJob(job.id, SFTP_STALE_INVENTORY_WORKER_ID, {
-        leaseMs: SFTP_STALE_INVENTORY_LEASE_MS,
-        progress: `Scanning ${node.name}`,
-      }),
-    run: () => scanOneNode({ node, maxDepth, dryRun }),
-  });
-}
-
-async function executeStaleInventoryJob(job: SftpJob & { title: string }) {
+/** The runner renews the lease for the whole sweep; progress names the node being scanned. */
+async function executeStaleInventoryJob(job: SftpJob & { title: string }, reportProgress: JobContext["reportProgress"]) {
   const payload = parseSftpStaleInventoryJobPayload(job.payload);
   const maxDepth = payload.maxDepth ?? DEFAULT_MAX_DEPTH;
   const dryRun = payload.dryRun ?? false;
 
-  await heartbeatJob(job.id, SFTP_STALE_INVENTORY_WORKER_ID, {
-    leaseMs: SFTP_STALE_INVENTORY_LEASE_MS,
-    progress: payload.nodeId
-      ? `Scanning node ${payload.nodeId}`
-      : payload.nodeIds
-        ? `Scanning scoped SFTP nodes (${payload.nodeIds.length})`
-        : "Scanning all SFTP nodes",
-  });
+  await reportProgress(payload.nodeId
+    ? `Scanning node ${payload.nodeId}`
+    : payload.nodeIds
+      ? `Scanning scoped SFTP nodes (${payload.nodeIds.length})`
+      : "Scanning all SFTP nodes");
 
   // Early API jobs also stored just a reason. Their titles differ from the
   // periodic producer's even after account deletion clears the creator FK.
@@ -212,20 +161,13 @@ async function executeStaleInventoryJob(job: SftpJob & { title: string }) {
       node = currentNode;
     }
     lastSweepAt.set(node.id, Date.now());
-    await heartbeatJob(job.id, SFTP_STALE_INVENTORY_WORKER_ID, {
-      leaseMs: SFTP_STALE_INVENTORY_LEASE_MS,
-      progress: `Scanning ${node.name} (${results.length + 1}/${nodes.length})`,
-    });
-    results.push(await scanNodeWithHeartbeat(job, node, maxDepth, dryRun));
+    await reportProgress(`Scanning ${node.name} (${results.length + 1}/${nodes.length})`);
+    results.push(await scanOneNode({ node, maxDepth, dryRun }));
   }
 
   const mode = payload.nodeId ? "single" : scope ? "scoped" : "all";
   logSweepNodeErrors(job.id, mode, results);
-  await completeJob(job.id, SFTP_STALE_INVENTORY_WORKER_ID, toJsonValue({
-    mode,
-    results,
-    totals: summarize(results),
-  }));
+  return toJsonValue({ mode, results, totals: summarize(results) });
 }
 
 function summarize(results: SftpStaleInventoryResult[]) {
@@ -284,7 +226,7 @@ function logSweepNodeErrors(
 /**
  * Periodic PRODUCER for the background stale-inventory sweep.
  *
- * The worker tick is a pure consumer (`claimNextJob`); without a producer,
+ * The queue consumer only claims; without a producer,
  * nothing enqueues a system-wide sweep, so the "background periodic cleanup"
  * documented at the top of this module only ran when a human hit the API route.
  * Mirror of health sampling's `enqueueHealthSampleIfIdle`: enqueue at most one
@@ -323,63 +265,43 @@ export async function enqueueSftpStaleInventorySweepIfIdle(
   }
 }
 
-export async function runSftpStaleInventoryJobWorkerOnce(
-  state = sftpStaleInventoryWorker.getState(),
-  reason = "manual",
-) {
-  if (state.running) {
-    logger.warn(
-      "Skipping SFTP stale inventory tick because a previous tick is still running",
-      { reason },
-    );
-    return false;
-  }
-
-  state.running = true;
-  try {
-    // Periodic PRODUCER: without this the tick below is a pure consumer, so a
-    // system-wide sweep was only ever enqueued by the manual API route — the
-    // "background periodic cleanup" this module documents never actually ran.
-    // Mirror of health sampling's enqueueHealthSampleIfIdle.
-    await enqueueSftpStaleInventorySweepIfIdle(reason);
-    const job = await claimNextJob({
-      workerId: SFTP_STALE_INVENTORY_WORKER_ID,
-      types: [...SFTP_STALE_INVENTORY_JOB_TYPES],
-      leaseMs: SFTP_STALE_INVENTORY_LEASE_MS,
-    });
-    if (!job) return false;
-
+const worker = defineJob({
+  type: SFTP_STALE_INVENTORY_JOB_TYPE,
+  workerId: SFTP_STALE_INVENTORY_WORKER_ID,
+  globalKey: "__vcontrolhubSftpStaleInventoryWorker",
+  intervalMs: SFTP_STALE_INVENTORY_INTERVAL_MS,
+  leaseMs: SFTP_STALE_INVENTORY_LEASE_MS,
+  retryAfterMs: 5 * 60_000,
+  // Without this producer the queue is a pure consumer, and a system-wide sweep only ran when someone used the API.
+  beforePoll: (reason) => enqueueSftpStaleInventorySweepIfIdle(reason),
+  async run({ job, reason, reportProgress }) {
     try {
-      await executeStaleInventoryJob(job);
+      return { result: await executeStaleInventoryJob(job, reportProgress) };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error("SFTP stale inventory job failed", {
-        reason,
-        jobId: job.id,
-        error: message,
-      });
-      if (error instanceof ForbiddenError) {
-        await failJobTerminal(job.id, SFTP_STALE_INVENTORY_WORKER_ID, message);
-      } else {
-        await failJob(job.id, SFTP_STALE_INVENTORY_WORKER_ID, message, { retryAfterMs: 5 * 60_000 });
-      }
+      // A revoked actor or a node that changed hands will not come back on a retry.
+      if (!(error instanceof ForbiddenError)) throw error;
+      logger.error("SFTP stale inventory job failed", { reason, jobId: job.id, error: error.message });
+      return { terminalError: error.message };
     }
-    return true;
-  } catch (error) {
-    logger.error("SFTP stale inventory job tick failed", {
-      reason,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  } finally {
-    state.running = false;
-  }
+  },
+  afterFailure(job, error, reason) {
+    logger.error("SFTP stale inventory job failed", { reason, jobId: job.id, error });
+  },
+  onBusy(reason) {
+    logger.warn("Skipping SFTP stale inventory tick because a previous tick is still running", { reason });
+  },
+  onStarted(intervalMs) {
+    logger.info("SFTP stale inventory worker started", { intervalMs, workerId: SFTP_STALE_INVENTORY_WORKER_ID });
+  },
+});
+
+/** Whether a job was claimed, including one that then failed. */
+export function runSftpStaleInventoryJobWorkerOnce(reason = "manual") {
+  return worker.runNext(reason);
 }
 
 export async function startSftpStaleInventoryWorker() {
-  return (await sftpStaleInventoryWorker.start()).state;
+  return (await worker.startWorker()).state;
 }
 
-export function stopSftpStaleInventoryWorkerForTests() {
-  sftpStaleInventoryWorker.stopForTests();
-}
+export const stopSftpStaleInventoryWorkerForTests = worker.stop;

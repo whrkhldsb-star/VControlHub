@@ -28,8 +28,8 @@ vi.mock("@/lib/auth/api-guard", () => ({
       body: mocks.body,
     });
   },
-  requestLocale: () => "en",
 }));
+vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: () => "en" }));
 vi.mock("@/lib/auth/team-scope", () => ({
   teamWhere: () => ({ teamId: "team" }),
 }));

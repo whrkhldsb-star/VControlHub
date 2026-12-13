@@ -13,7 +13,7 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { execRemoteCommand } from "@/lib/ssh/client";
 import { resolveBoundDownloadEndpoint, relayStagingFiles } from "./execution";
 import { indexDownloadedFileEntry } from "./helpers";
-import { shellQuote } from "./remote-command";
+import { shellQuote } from "@/lib/shell-quote";
 import { resolveTaskDrive } from "./destination";
 import { getDownloadTargetRelativePath, resolveDownloadTargetPath } from "./target-path";
 import { parseTransferManifest, relayCleanupConfirmed, relayMetadataGid, RELAY_PAUSE_MS } from "./transfer-manifest";

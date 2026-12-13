@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { updateItsmConnection } from "../service-connections";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * Moving a connection to another customer committed, then the read-back in
@@ -15,10 +16,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM connec
 	let connectionId: string;
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		await prisma.team.createMany({ data: [{ id: `${prefix}-a`, name: `${prefix}-a`, slug: `${prefix}-a` }, { id: `${prefix}-b`, name: `${prefix}-b`, slug: `${prefix}-b` }] });
 		const connection = await prisma.itsmConnection.create({
 			data: { name: prefix, provider: "webhook", direction: "inbound", enabled: true, credentialsEnc: JSON.stringify({ webhookSecret: "s" }), config: {}, teamId: `${prefix}-a` },

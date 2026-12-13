@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/health/capacity
@@ -10,7 +11,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *   horizonDays  — projection horizon (default 14, max 90)
  *   serverId     — optional single-server filter
  */
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";

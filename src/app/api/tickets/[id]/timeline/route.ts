@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/tickets/[id]/timeline — unified ticket ↔ command timeline
@@ -5,11 +6,10 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * POST /api/tickets/[id]/timeline — link/unlink command or server
  *      { action: "link_command"|"unlink_command"|"link_server"|"unlink_server", commandRequestId?, serverId? }
  */
-import { NextResponse } from "next/server";
 import { requestHistoryCursor } from "@/lib/ticket/history-page";
 import { z } from "zod";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -21,6 +21,7 @@ import {
   linkTicketServer,
   listTicketLinkCandidates,
 } from "@/lib/ticket/timeline";
+import { jsonResponse } from "@/lib/http/json-response";
 
 /** The pickers of the ticket page: servers or recent command requests of its customer, by name or pasted id. */
 const candidateQuerySchema = z.object({
@@ -65,7 +66,7 @@ export async function GET(
         if (!sessionHasPermission(session, "ticket:manage")) {
           throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "ticket:manage" }), { permission: "ticket:manage" });
         }
-        return NextResponse.json({ candidates: await listTicketLinkCandidates({ ticketId: id, kind, q, session }) });
+        return jsonResponse({ candidates: await listTicketLinkCandidates({ ticketId: id, kind, q, session }) });
       }
       const cursor = requestHistoryCursor(request);
       const timeline = cursor ? await getTicketTimeline(id, session, cursor) : await getTicketTimeline(id, session);

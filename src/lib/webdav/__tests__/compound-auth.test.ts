@@ -1,7 +1,11 @@
 import { expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: { storageNode: { findFirst: async () => ({ id: "n" }) }, userStorageAccess: { findMany: async () => [] } } }));
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: async () => ({ userId: "u", teamId: "t", tokenId: "token", scopes: ["storage:read", "storage:write", "storage:delete"] }) }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadApiTokenOwnerSession: async () => ({ userId: "u", username: "u", roles: [], currentTeamId: "t", mustChangePassword: false, permissions: ["storage:read", "storage:write", "storage:delete"] }) }));
+vi.mock("@/lib/auth/api-token-verification", () => ({
+  verifyApiToken: async () => ({ userId: "u", teamId: "t", tokenId: "token", scopes: ["storage:read", "storage:write", "storage:delete"] }),
+}));
+vi.mock("@/lib/auth/owner-session", () => ({
+  loadApiTokenOwnerSession: async () => ({ userId: "u", username: "u", roles: [], currentTeamId: "t", mustChangePassword: false, permissions: ["storage:read", "storage:write", "storage:delete"] }),
+}));
 const { authenticateWebDavRequest } = await import("../auth");
 const { assertStorageAccess } = await import("@/lib/storage/access-control");
 it("preserves compound COPY and MOVE permissions without platform roles", async () => {

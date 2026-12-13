@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildInstallWindowsDirectGatewayCommand,
-  buildPrepareWindowsDirectGatewayCommand,
-  buildUninstallWindowsDirectGatewayCommand,
-  buildWindowsDirectGatewaySource,
-  windowsSftpPathToNative,
-} from "../windows-direct-gateway";
+import { buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand, buildWindowsDirectGatewaySource } from "../windows-direct-gateway";
+import { windowsSftpPathToNative } from "@/lib/ssh/windows-path";
 
 function decode(command: string) {
   return Buffer.from(command.split(" ").at(-1)!, "base64").toString("utf16le");

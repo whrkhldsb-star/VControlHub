@@ -1,5 +1,5 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { createSshWsHandshakeToken } from "@/lib/auth/ssh-ws-token";
@@ -11,6 +11,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { assertServerTeamAccess } from "@/lib/server/team-access";
+import { jsonResponse } from "@/lib/http/json-response";
 const HANDSHAKE_TTL_MS = 60_000;
 
 const requestSchema = z.object({
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
       // space or newline in the env file no longer makes every handshake fail, and a blank one counts as unset.
       const secret = config.ssh.wsSecret;
       if (!secret) {
-        return NextResponse.json(
+        return jsonResponse(
           { error: apiCopy("apiCopy.ssh.ws.secret.not.configured.588c1536") },
           { status: 503 },
         );
@@ -62,13 +63,13 @@ export async function POST(request: NextRequest) {
         request.cookies.get(baseSessionName)?.value
       )?.trim();
       if (!sessionId) {
-        return NextResponse.json({ error: apiCopy("apiCopy.missing.session.01c10f66") }, { status: 401 });
+        return jsonResponse({ error: apiCopy("apiCopy.missing.session.01c10f66") }, { status: 401 });
       }
 
       const origin = resolveRequestOrigin(request);
       if (!wsOriginAllowed(origin, config.ssh.wsAllowedOrigins)) {
         const message = t("api.auth.gatewayOriginNotConfigured");
-        return NextResponse.json({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
+        return jsonResponse({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
       }
       const token = createSshWsHandshakeToken({
         userId: session.userId,
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest) {
         ttlMs: HANDSHAKE_TTL_MS,
       });
 
-      return NextResponse.json({ token, expiresIn: HANDSHAKE_TTL_MS / 1000 });
+      return jsonResponse({ token, expiresIn: HANDSHAKE_TTL_MS / 1000 });
     },
   );
 }

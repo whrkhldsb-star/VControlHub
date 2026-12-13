@@ -1,7 +1,5 @@
 import { ApiErrorCodeValues, type ApiErrorCode } from "@/lib/errors/api-error-codes";
 
-export { ApiErrorCodeValues, type ApiErrorCode };
-
 /** Type guard — narrows an arbitrary `unknown` (e.g. a parsed JSON body) to a known code. */
 export function isApiErrorCode(value: unknown): value is ApiErrorCode {
   return typeof value === "string" && (ApiErrorCodeValues as ReadonlyArray<string>).includes(value);

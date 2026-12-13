@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDirectDownloadCommand, shellQuote, toScpTarget } from "@/lib/downloads/remote-command";
+import { buildDirectDownloadCommand, toScpTarget } from "@/lib/downloads/remote-command";
+import { shellQuote } from "@/lib/shell-quote";
 
 const sourceResolution = {
   hostname: "example.com",

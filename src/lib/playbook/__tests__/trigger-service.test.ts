@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerHealth } from "@/lib/health/service-types";
+import type { ServerHealth } from "@/lib/monitoring";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -33,7 +33,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   tryAcquireAdvisoryLock: mocks.tryAcquireAdvisoryLock,
 }));
-vi.mock("@/lib/audit/service", () => ({ auditSystemAction: mocks.auditSystemAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditSystemAction: mocks.auditSystemAction }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ warn: mocks.warn }) }));
 vi.mock("../run-queue", () => ({ queuePlaybookRunWithClient: mocks.queuePlaybookRunWithClient }));
 vi.mock("../trigger-utils", { spy: true });

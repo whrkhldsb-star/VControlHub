@@ -45,7 +45,7 @@ vi.mock("@/lib/concurrency/advisory-lock", async () => {
 		tryAcquireAdvisoryLock: tryAcquireAdvisoryLockMock,
 	};
 });
-import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
+import { scrubQuickServiceJobPayloadSecrets } from "@/lib/job/terminal-payload";
 import { cancelJob } from "@/lib/job/service-lifecycle";
 import { recoverStaleRunningJobs } from "@/lib/job/service-maintenance";
 

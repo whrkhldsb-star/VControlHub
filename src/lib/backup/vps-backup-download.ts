@@ -19,9 +19,9 @@ async function streamOffsiteFallback(
 	const { offsiteKey } = record;
 	if (!offsiteKey || !record.offsiteDestination) return null;
 	try {
-		const { loadOffsiteConfig, validateOffsiteConfigForUse } = await import(
-			"@/lib/storage/offsite/schema"
-		);
+		const [{ loadOffsiteConfig }, { validateOffsiteConfigForUse }] = await Promise.all([
+			import("@/lib/settings/offsite"), import("@/lib/storage/offsite/schema"),
+		]);
 		const { S3Client } = await import("@/lib/storage/offsite/s3-client");
 		const offsiteConfig = await loadOffsiteConfig();
 		if (!offsiteConfig.enabled || record.offsiteDestination !== offsiteDestination(offsiteConfig)) return null;

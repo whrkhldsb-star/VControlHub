@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 const session = { userId: "u", currentTeamId: "customer", roles: ["admin"] };
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: async () => ({ session }) }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 vi.mock("@/lib/storage/service", () => ({
   createStorageNode: mocks.create, updateStorageNode: mocks.update, deleteStorageNode: mocks.remove, checkStorageNodeHealth: mocks.check,
 }));

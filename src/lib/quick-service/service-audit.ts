@@ -2,7 +2,7 @@ import type { DockerTarget } from "./docker-cli";
 import { withQuickServiceLease, type QuickServiceLease } from "./lease";
 import { isQuickServiceTargetConsistent, quickServiceEndpointFingerprint } from "./target-identity";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
-import { writeAuditLog } from "@/lib/audit/service";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";

@@ -1,12 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type pg from "pg";
 
-import {
-  COMPOSE_DATABASE_URL_PLACEHOLDER,
-  resolveDatabaseConnectionString,
-} from "../config/connection-string";
-
-export { COMPOSE_DATABASE_URL_PLACEHOLDER, resolveDatabaseConnectionString };
+import { resolveDatabaseConnectionString } from "../config/connection-string";
 
 const SAFE_PG_SCHEMA_REGEX = /^[A-Za-z_][A-Za-z0-9_$-]{0,62}$/;
 

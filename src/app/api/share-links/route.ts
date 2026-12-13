@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -19,9 +18,10 @@ import {
 } from "@/lib/share-link/service";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { INACTIVE_SHARE_SCOPES, QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { currentApiRequestLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { jsonResponse } from "@/lib/http/json-response";
 
 // Looked up when the body is checked, inside the request: as plain strings the messages below were read once,
 // when the module loaded, and were Chinese for every caller.
@@ -98,7 +98,7 @@ export async function GET(request: Request) {
   if (new URL(request.url).searchParams.has("previewPurge")) {
     return withApiRoute(request, { permission: "share:manage", errorMessage: t("api.share.operationFailed", locale) }, async ({ session }) => {
       const { previewPurge } = parseSearchParams(request, z.object({ previewPurge: z.enum(INACTIVE_SHARE_SCOPES) }));
-      return NextResponse.json(await previewInactiveSharePurge(session, previewPurge));
+      return jsonResponse(await previewInactiveSharePurge(session, previewPurge));
     });
   }
   return withApiRoute(
@@ -106,7 +106,7 @@ export async function GET(request: Request) {
     { permission: "share:read", errorMessage: t("api.share.operationFailed", locale) },
     async ({ session }) => {
       const query = parseSearchParams(request, shareLinkListQuerySchema);
-      return NextResponse.json(await listShareLinkPage(session, query));
+      return jsonResponse(await listShareLinkPage(session, query));
     },
   );
 }
@@ -140,7 +140,7 @@ export async function POST(request: Request) {
         for (const { share } of shares) {
           await auditUserAction(session.userId, "share-link.create", { shareId: share.id }, undefined, session.currentTeamId);
         }
-        return NextResponse.json({ shares }, { status: 201 });
+        return jsonResponse({ shares }, { status: 201 });
       }
       const result = data.fileEntryId
         ? await createShareLinkFromFileEntry({
@@ -164,7 +164,7 @@ export async function POST(request: Request) {
             permissionLevel: data.permissionLevel,
           });
       await auditUserAction(session.userId, "share-link.create", { shareId: result.share.id }, undefined, session.currentTeamId);
-      return NextResponse.json(
+      return jsonResponse(
         // `indexing` (folder shares): how far the subfolders were indexed, and whether the share's file list may be partial.
         { share: result.share, token: result.token, ...("indexing" in result && result.indexing ? { indexing: result.indexing } : {}) },
         { status: 201 },
@@ -188,17 +188,17 @@ export async function DELETE(request: Request) {
         const result = await purgeInactiveShareLinks(session, query.purge, {
           revision: request.headers.get("x-purge-revision") ?? "", allCustomers: request.headers.get("x-confirm-all-customers") === "1",
         });
-        return NextResponse.json(result);
+        return jsonResponse(result);
       }
       const id = query.id!;
       if (query.remove) {
         const result = await deleteShareLink(id, session);
         await auditUserAction(session.userId, "share-link.purge", { shareId: id, deleted: 1 }, undefined, session.currentTeamId);
-        return NextResponse.json(result);
+        return jsonResponse(result);
       }
       const share = await revokeShareLink(id, session.userId, session);
       await auditUserAction(session.userId, "share-link.delete", { shareId: id }, undefined, session.currentTeamId);
-      return NextResponse.json({ share });
+      return jsonResponse({ share });
     },
   );
 }
@@ -224,7 +224,7 @@ export async function PATCH(request: Request) {
         ...(patch.password !== undefined ? { password: patch.password === null ? "removed" : "changed" } : {}),
         ...(patch.name !== undefined ? { name: share.name } : {}),
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ share });
+      return jsonResponse({ share });
     },
   );
 }

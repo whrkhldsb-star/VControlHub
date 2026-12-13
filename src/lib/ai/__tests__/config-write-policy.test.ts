@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  classifyConfigWritePath,
-  isConfigPathWritable,
-  isProtectedConfigAction,
-  normalizeExpectedBefore,
-  requiresConfigExplicitAck,
-} from "../config-write-policy";
+import { isConfigPathWritable, normalizeExpectedBefore, requiresConfigExplicitAck } from "../config-write-policy";
+import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/command";
 
 describe("config-write-policy (two-tier classification)", () => {
   it.each([

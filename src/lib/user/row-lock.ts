@@ -5,8 +5,6 @@ import { lockLiveCustomer } from "@/lib/auth/team-scope";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
-export { lockUserRow };
-
 /** Recheck the cookie and platform-only user:manage permission while the actor is locked. */
 export async function assertCurrentUserManager(tx: Prisma.TransactionClient, session: SessionPayload): Promise<void> {
   // Lock the role grant as well as the user. A Serializable transaction may

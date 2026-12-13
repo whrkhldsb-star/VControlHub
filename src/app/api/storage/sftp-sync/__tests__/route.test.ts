@@ -14,7 +14,7 @@ const {
   syncSftpDirectoryEntriesMock: vi.fn(),
 }));
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: withApiRouteMock,
 }));

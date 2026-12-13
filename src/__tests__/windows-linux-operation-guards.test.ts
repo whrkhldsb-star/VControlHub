@@ -25,13 +25,8 @@ vi.mock("@/lib/docker/engine-client", async (importOriginal) => ({
 import { dockerExec } from "@/lib/quick-service/docker-cli";
 import { assertSftpPathAccess } from "@/lib/ssh/sftp-access-control";
 import { runComposeProjectAction } from "@/lib/docker/compose-projects";
-import {
-  AGENT_WINDOWS_TASK_NAME,
-  executeCommandWithAgent,
-  installServerAgent,
-  issueServerAgentToken,
-  uninstallServerAgent,
-} from "@/lib/server/agent-service";
+import { AGENT_WINDOWS_TASK_NAME, installServerAgent, issueServerAgentToken, uninstallServerAgent } from "@/lib/server/agent-service";
+import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
 import { windowsAgentSelfRemoval } from "@/lib/server/agent-lifecycle-scripts";
 import type { SessionPayload } from "@/lib/auth/session";
 

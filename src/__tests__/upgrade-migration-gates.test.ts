@@ -24,7 +24,9 @@ describe("AW6 restore and retention boundaries", () => {
   it("S6-P2-9: pending DDL is a distinct signal and the deploy gate precedes migrate deploy", async () => {
     const deploy = await text("deploy.sh");
     expect(deploy.indexOf("--signal-pending-ddl")).toBeGreaterThan(0);
-    expect(deploy.indexOf("preflight == 75")).toBeLessThan(deploy.indexOf("npx prisma migrate deploy"));
+    const migrate = deploy.indexOf("node scripts/release-migrate.mjs");
+    expect(migrate).toBeGreaterThan(0);
+    expect(deploy.indexOf("preflight == 75")).toBeLessThan(migrate);
     expect(deploy).toContain('inactive|failed) ;; *) echo "Pending migrations require offline cutover.');
   });
   it("S6-P2-10: every added and removed foreign key survives the actual CI exclusion regex", async () => {

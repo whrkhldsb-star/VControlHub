@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 
 import { listAuditLogs } from "@/lib/audit/service";
 import { auditFilterQuerySchema } from "@/lib/audit/filters";
@@ -8,6 +7,7 @@ import {
   parseSearchParams,
 } from "@/lib/http/parse-search-params";
 import { z } from "zod";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +35,6 @@ export async function GET(request: Request) {
       direction,
       session,
     });
-    return NextResponse.json(result);
+    return jsonResponse(result);
   });
 }

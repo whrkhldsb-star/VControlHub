@@ -29,7 +29,7 @@ vi.mock("@/lib/job/service", () => ({
   enqueueJob: enqueueJobMock,
 }));
 
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
 vi.mock("@/lib/storage/sftp-stale-inventory", () => ({
   listSftpNodesForStaleInventory: listSftpNodesForStaleInventoryMock,

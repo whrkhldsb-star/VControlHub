@@ -62,10 +62,7 @@ vi.mock("@/lib/notification/email", async (original) => ({
   ...(await original<typeof import("@/lib/notification/email")>()),
   sendEmail: mocks.sendEmail,
 }));
-vi.mock("@/lib/notification/telegram", async (original) => ({
-  ...(await original<typeof import("@/lib/notification/telegram")>()),
-  sendTelegramMessage: mocks.sendTelegram,
-}));
+vi.mock("@/lib/settings/telegram-transport", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/settings/telegram-transport")>(), sendTelegramMessage: mocks.sendTelegram }));
 import { t as serviceT } from "@/lib/i18n/service-translations";
 
 beforeEach(() => {

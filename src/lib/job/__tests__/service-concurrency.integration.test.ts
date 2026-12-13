@@ -6,16 +6,14 @@ import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { cancelJob, claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, recoverStaleRunningJobs } from "../service";
 import { defineJob } from "../runner";
 import type { Claim } from "../claim-context";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable queue PostgreSQL contention", () => {
   oneFileAtATime("stale-job-recovery");
   const prefix = `queue-audit-${randomUUID()}`;
   let fixturesCreated = false;
   beforeAll(async () => {
-    const database = new URL(process.env.DATABASE_URL!);
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-      throw new Error("Queue tests require an isolated loopback audit/test database");
-    }
+    assertDisposableTestDatabase();
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: "/nonexistent-queue-fixture" } });
     fixturesCreated = true;

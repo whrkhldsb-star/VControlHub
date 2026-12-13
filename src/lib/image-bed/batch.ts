@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { imageTeamWhere, lockLiveCustomer, rawActiveCustomerScope } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { deleteImageVariants } from "@/lib/image/service";

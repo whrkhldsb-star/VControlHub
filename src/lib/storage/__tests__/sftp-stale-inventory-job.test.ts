@@ -48,8 +48,9 @@ vi.mock("@/lib/job/service", () => ({
   enqueueJob: enqueueJobMock,
 }));
 vi.mock("@/lib/job/heartbeat-runner", () => ({
-  runWithLeaseHeartbeat: vi.fn(async (input: { run: () => Promise<unknown> }) =>
-    input.run(),
+  LeaseLostError: class LeaseLostError extends Error {},
+  runWithLeaseHeartbeat: vi.fn(async (input: { run: (signal: AbortSignal) => Promise<unknown> }) =>
+    input.run(new AbortController().signal),
   ),
 }));
 vi.mock("@/lib/db", () => ({
@@ -59,7 +60,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: acquireAdvisoryLockMock,
 }));
 
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: loadJobOwnerSessionMock }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: loadJobOwnerSessionMock }));
 vi.mock("../sftp-stale-inventory", () => ({
   detectAndPruneSftpStaleInventory: detectAndPruneSftpStaleInventoryMock,
   listSftpNodesForStaleInventory: listSftpNodesForStaleInventoryMock,
@@ -92,6 +93,12 @@ function userJob(id: string, nodeIds: string[], single = false) {
   };
 }
 
+/** The runner also passes the claimed attempt; these tests pin the job, worker and outcome. */
+const settledWith = (mock: ReturnType<typeof vi.fn>) => (...args: unknown[]) =>
+  expect(mock.mock.calls.map((call) => call.slice(0, args.length))).toContainEqual(args);
+const completedWith = settledWith(completeJobMock);
+const failedTerminallyWith = settledWith(failJobTerminalMock);
+
 const sampleResult = {
   nodeId: "node_1",
   nodeName: "remote",
@@ -110,6 +117,7 @@ describe("SFTP stale inventory durable job worker", () => {
     heartbeatJobMock.mockResolvedValue({ count: 1 });
     completeJobMock.mockResolvedValue({ count: 1 });
     failJobMock.mockResolvedValue({ count: 1 });
+    failJobTerminalMock.mockResolvedValue({ count: 1 });
     // Advisory lock: no-op release. Default findFirst => a sweep is already in
     // flight, so the periodic producer no-ops and existing consume-path tests
     // are unaffected (they exercise claimNextJob, not the producer).
@@ -236,7 +244,7 @@ describe("SFTP stale inventory durable job worker", () => {
       expect(detectAndPruneSftpStaleInventoryMock).toHaveBeenCalledWith(
         expect.objectContaining({ maxDepth: 4, dryRun: false }),
       );
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_1",
         expect.any(String),
         expect.objectContaining({
@@ -266,7 +274,7 @@ describe("SFTP stale inventory durable job worker", () => {
 
       await runSftpStaleInventoryJobWorkerOnce();
 
-      expect(failJobTerminalMock).toHaveBeenCalledWith(job.id, expect.any(String), expect.any(String));
+      failedTerminallyWith(job.id, expect.any(String), expect.any(String));
       expect(detectAndPruneSftpStaleInventoryMock).not.toHaveBeenCalled();
       if (reason === "moved node") expect(listSftpNodesForStaleInventoryMock).toHaveBeenCalledWith(actor, ["n1", "n2"]);
       else expect(listSftpNodesForStaleInventoryMock).not.toHaveBeenCalled();
@@ -347,7 +355,7 @@ describe("SFTP stale inventory durable job worker", () => {
       await runSftpStaleInventoryJobWorkerOnce();
 
       expect(detectAndPruneSftpStaleInventoryMock).toHaveBeenCalledTimes(2);
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_2",
         expect.any(String),
         expect.objectContaining({
@@ -385,7 +393,7 @@ describe("SFTP stale inventory durable job worker", () => {
       await runSftpStaleInventoryJobWorkerOnce();
 
       expect(detectAndPruneSftpStaleInventoryMock).toHaveBeenCalledTimes(1);
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_3",
         expect.any(String),
         expect.objectContaining({
@@ -444,7 +452,7 @@ describe("SFTP stale inventory durable job worker", () => {
       await runSftpStaleInventoryJobWorkerOnce();
 
       // Job still completes (records the structured per-node diagnostics)…
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_realerr",
         expect.any(String),
         expect.objectContaining({ totals: expect.objectContaining({ errors: 1 }) }),
@@ -489,7 +497,7 @@ describe("SFTP stale inventory durable job worker", () => {
 
       await runSftpStaleInventoryJobWorkerOnce();
 
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_5",
         expect.any(String),
         expect.objectContaining({
@@ -539,7 +547,7 @@ describe("SFTP stale inventory durable job worker", () => {
       await runSftpStaleInventoryJobWorkerOnce();
 
       expect(detectAndPruneSftpStaleInventoryMock).toHaveBeenCalledTimes(2);
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_scoped",
         expect.any(String),
         expect.objectContaining({
@@ -568,7 +576,7 @@ describe("SFTP stale inventory durable job worker", () => {
       await runSftpStaleInventoryJobWorkerOnce();
 
       expect(detectAndPruneSftpStaleInventoryMock).not.toHaveBeenCalled();
-      expect(completeJobMock).toHaveBeenCalledWith(
+      completedWith(
         "job_empty_scope",
         expect.any(String),
         expect.objectContaining({

@@ -60,7 +60,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
   },
 }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: mocks.requirePermission, sessionHasPermission: () => true }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
   lockForTransaction: vi.fn(async () => undefined),
@@ -94,10 +94,7 @@ vi.mock("@/lib/notification/email", async (original) => ({
   ...(await original<typeof import("@/lib/notification/email")>()),
   sendEmail: mocks.sendEmail,
 }));
-vi.mock("@/lib/notification/telegram", async (original) => ({
-  ...(await original<typeof import("@/lib/notification/telegram")>()),
-  sendTelegramMessage: mocks.sendTelegram,
-}));
+vi.mock("@/lib/settings/telegram-transport", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/settings/telegram-transport")>(), sendTelegramMessage: mocks.sendTelegram }));
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { browserT } from "@/lib/i18n/browser-translations";

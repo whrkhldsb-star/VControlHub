@@ -2,9 +2,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET/PATCH/DELETE /api/itsm/connections/[id]
  */
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { updateItsmConnectionSchema } from "@/lib/itsm/schema";
@@ -13,6 +12,7 @@ import {
 	getItsmConnection,
 	updateItsmConnection,
 } from "@/lib/itsm/service";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function GET(request: Request, context: RouteContext) {
 		},
 		async ({ session }) => {
 			const connection = await getItsmConnection(id, session);
-			return NextResponse.json({ connection });
+			return jsonResponse({ connection });
 		},
 	);
 }
@@ -52,7 +52,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 				connectionId: connection.id,
 				provider: connection.provider,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ connection });
+			return jsonResponse({ connection });
 		},
 	);
 }
@@ -72,7 +72,7 @@ export async function DELETE(request: Request, context: RouteContext) {
 			await auditUserAction(session.userId, "itsm.connection.delete", {
 				connectionId: id,
 			}, undefined, session.currentTeamId);
-			return NextResponse.json({ ok: true });
+			return jsonResponse({ ok: true });
 		},
 	);
 }

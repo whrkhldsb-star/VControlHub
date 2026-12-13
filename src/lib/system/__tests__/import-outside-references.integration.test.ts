@@ -10,6 +10,7 @@ import { sshFixture } from "./ssh-fixture";
 import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 import { previewImport } from "../import-preview";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
  * A customer's package leaves out what belongs to other customers. A server
@@ -31,10 +32,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config impo
 	};
 
 	beforeAll(async () => {
-		const database = new URL(process.env.DATABASE_URL!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
-			throw new Error("requires an isolated loopback audit/test database");
-		}
+		assertDisposableTestDatabase();
 		// ── The source instance ──
 		await prisma.team.createMany({ data: [{ id: `${p}-team-a`, slug: `${p}-a`, name: "A" }, { id: `${p}-team-b`, slug: `${p}-b`, name: "B" }] });
 		await prisma.sshKey.create({ data: { id: `${p}-key-a`, name: "a-deploy", ...sshFixture(), teamId: `${p}-team-a` } });

@@ -10,7 +10,7 @@ import { planAiProviders, planSnippets, ProviderDefaultBusy, writableSetting } f
 
 import { ValidationError } from "@/lib/errors";
 import { Prisma } from "@prisma/client";
-import type { TurnstileConfig } from "@/lib/auth/turnstile";
+import type { TurnstileConfig } from "@/lib/settings/turnstile-client";
 import { assertTurnstileAccepted, checkTurnstilePair, effectiveTurnstilePair, TURNSTILE_KEYS } from "@/lib/settings/turnstile";
 import { encrypt, isEncrypted } from "@/lib/crypto/service";
 import { readSettingValues, relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";

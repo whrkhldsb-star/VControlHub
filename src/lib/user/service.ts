@@ -7,7 +7,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { hashPassword } from "@/lib/auth/password";
 import { validatePasswordPolicy } from "@/lib/auth/password-policy";
 import { assertUserInActorScope, isGlobalTeamManager, userDirectoryWhere } from "@/lib/auth/team-scope";
-import { auditUserAction, writeAuditLog } from "@/lib/audit/service";
+import { auditUserAction, writeAuditLog } from "@/lib/auth/audit-log";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { booleanFlagSchema, paginationOffset, paginationQuerySchema } from "@/lib/http/parse-search-params";

@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction } }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: mocks.publish }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: mocks.publish }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,

@@ -45,7 +45,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async (
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.teamAccess }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/i18n/translations", () => ({
 	getServerLocale: vi.fn(async () => "zh"),
 	// Assert on keys, not prose: the copy is free to change.
@@ -64,9 +64,9 @@ vi.mock("@/lib/backup/vps-backup-service", () => ({
 }));
 vi.mock("@/lib/backup/vps-backup-schedule-service", () => mocks.schedule);
 vi.mock("@/lib/storage/offsite/schema", () => ({
-	loadOffsiteConfig: mocks.offsite.loadOffsiteConfig,
 	validateOffsiteConfigForUse: mocks.offsite.validateOffsiteConfigForUse,
 }));
+vi.mock("@/lib/settings/offsite", () => ({ loadOffsiteConfig: mocks.offsite.loadOffsiteConfig }));
 vi.mock("@/lib/storage/offsite/s3-client", () => ({
 	S3Client: class {
 		getObject = mocks.offsite.getObject;

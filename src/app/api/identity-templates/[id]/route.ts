@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { deleteIdentityTemplate, identityTemplateInputSchema, updateIdentityTemplate } from "@/lib/auth/identity-template-service";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,7 @@ export async function PATCH(request: Request, { params }: Params) {
       const { id } = await params;
       const template = await updateIdentityTemplate(id, body);
       await auditUserAction(session.userId, "identity_template.update", { templateId: id, name: template.name, permissions: template.permissions }, "WARNING");
-      return NextResponse.json({ template });
+      return jsonResponse({ template });
     },
   );
 }
@@ -27,6 +27,6 @@ export async function DELETE(request: Request, { params }: Params) {
     const { id } = await params;
     await deleteIdentityTemplate(id);
     await auditUserAction(session.userId, "identity_template.delete", { templateId: id }, "WARNING");
-    return NextResponse.json({ success: true });
+    return jsonResponse({ success: true });
   });
 }

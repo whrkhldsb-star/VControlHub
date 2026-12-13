@@ -22,7 +22,7 @@ import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, seesAllCustomers } from "@/lib/auth/team-scope";
 import { NextResponse } from "next/server";
-import { SERVER_ACCESS_FIELDS, type ServerAccessCapability } from "./resource-access";
+import { SERVER_ACCESS_FIELDS, type ServerAccessCapability } from "@/lib/auth/server-access";
 
 export type ServerTeamAccessResult =
   | { ok: true; server: { id: string; teamId: string | null } & SshEndpointIdentity }

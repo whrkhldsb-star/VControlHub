@@ -12,16 +12,16 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * when forceAutonomous=true. Actions outside the safe set are recorded
  * as `executed: false` with an explanatory errorMessage.
  */
-import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { executeRecommendationSchema } from "@/lib/ai/ops/schema";
 import { executeRecommendation } from "@/lib/ai/ops/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "@/lib/auth/audit-log";
 import { ForbiddenError } from "@/lib/errors";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
+import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +61,7 @@ export async function POST(
 					errorMessage: result.errorMessage ?? null,
 				},
 			undefined, null);
-			return NextResponse.json({ result });
+			return jsonResponse({ result });
 		},
 	);
 }

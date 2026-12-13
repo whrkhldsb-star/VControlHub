@@ -25,7 +25,7 @@ vi.mock("@/lib/downloads/helpers", async importOriginal => ({
 vi.mock("@/lib/auth/execution-actor", () => ({
   loadExecutionActor: vi.fn(async () => ({ userId: "user" })), executionRefusal: mocks.refusal,
 }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: mocks.owner }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: mocks.owner }));
 vi.mock("../write-capacity", () => ({ downloadWriteCapacity: mocks.capacity }));
 vi.mock("../publication-lock", () => ({ lockDownloadPublication: vi.fn(async () => () => {}) }));
 vi.mock("../pinned-publication", () => ({ publishPinnedFile: mocks.open }));
