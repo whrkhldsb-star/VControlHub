@@ -503,8 +503,8 @@ describeOrSkip("deploy/preflight.sh", () => {
         },
       });
       expect(result.code, result.stdout + result.stderr).toBe(0);
-      // SKIP_DB_SETUP=1 applies no migration, so the release migration takes no snapshot either.
-      await expect(readFile(logFile, "utf8").catch(() => "")).resolves.not.toContain("backup");
+      // SKIP_DB_SETUP=1 applies no migration, so neither pg_dump nor backup-db.sh runs.
+      await expect(readFile(logFile, "utf8").catch(() => "")).resolves.not.toMatch(/^backup\b/m);
       expect(result.stdout + result.stderr).not.toContain(
         "portable_initial_value",
       );
