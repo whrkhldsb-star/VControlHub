@@ -217,7 +217,7 @@ describe("server Agent authentication and routing", () => {
     expect(mocks.agentJobCreate).not.toHaveBeenCalled();
   });
 
-  it.skipIf(process.platform === "win32" || spawnSync("python3", ["--version"]).status !== 0)("runs cleanup only for the installed identity, including pre-marker installations", () => {
+  it.skipIf(process.platform === "win32")("runs cleanup only for the installed identity, including pre-marker installations", () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-generation-"));
     try {
       const run = (identity = "old", unified = false) => spawnSync("sh", ["-c", guardedLinuxAgentRemoval(identity, "printf cleanup", unified)
@@ -229,10 +229,10 @@ describe("server Agent authentication and routing", () => {
       expect(run()).toMatchObject({ status: 1, stdout: "" });
       writeFileSync(join(dir, "install-id"), "old");
       expect(run()).toMatchObject({ status: 0, stdout: "cleanup" });
-      writeFileSync(join(dir, "agent.json"), JSON.stringify({ control: { token: "candidate" } }));
+      writeFileSync(join(dir, "agent.json"), JSON.stringify({ control: { token: "vca_candidate" } }));
       expect(run()).toMatchObject({ status: 1, stdout: "" });
       expect(run("mismatch", true)).toMatchObject({ status: 1, stdout: "" });
-      const hash = createHash("sha256").update("candidate").digest("hex");
+      const hash = createHash("sha256").update("vca_candidate").digest("hex");
       expect(run(hash, true)).toMatchObject({ status: 0, stdout: "cleanup" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
