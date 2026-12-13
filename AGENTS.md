@@ -19,7 +19,7 @@ Dependencies point one way: **foundation → platform → domains → compositio
 | Layer | Contents |
 |---|---|
 | foundation | `src/lib/` `db`, `errors`, `http`, `i18n`, `crypto`, `concurrency`, `rate-limit`, `security`, plus utilities `config`, `logging`, `format`, `datetime`, `text`, `cache`, `sanitize`, `shell-quote`, `type-guards` |
-| platform | `auth` (`rbac`, `team-scope`, sessions), `audit`, `job`, `workers`, `notification`, `settings`, `runtime-settings` |
+| platform | `auth` (`rbac`, `team-scope`, sessions), `audit`, `job`, `workers`, `notification`, `settings` |
 | domains | business capabilities: `server`, `ssh`, `storage`, `files`, `command`, `ai`, `backup`, `sync`, `playbook`, `deployment`, … |
 | composition | `src/lib/composition/`: process wiring above domains. `worker-registry.ts` registers domain workers; `maintenance-worker.ts` coordinates cross-domain cleanup. |
 | features | shared UI and client hooks: `src/components`, `src/lib/hooks`, `src/lib/ui` |
@@ -37,25 +37,26 @@ Search before you write a helper (`git grep -n "function <name>"`). If you find 
 
 | Need | Use | Not |
 |---|---|---|
-| API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/auth/api-guard` | hand-rolled session, permission or try/catch code |
+| API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/auth/api-guard`, in every exported method: `rbac:audit` fails a method with no guard or reviewed exemption even when its siblings are guarded | hand-rolled session, permission or try/catch code |
+| JSON response from a route | `jsonResponse(dto)` from `@/lib/http/json-response`, which checks the DTO is JSON-safe | new `NextResponse.json` / `Response.json` calls |
 | Browser → JSON API | `api.get/post/put/patch/delete<T>()` from `@/lib/http/api-client` | `csrfFetch`; bare `fetch` for JSON APIs |
+| Loading data in a page or component | `useResourcePolling` from `@/lib/http/use-resource-polling` (`intervalSeconds: 0` loads once and on refresh) | a hand-written `useEffect` that calls `api.get` |
 | Tenant scoping | `teamWhere(session)` / `rawTeamScope(session, column)` from `@/lib/auth/team-scope` and the domain's access helpers (e.g. `assertServerTeamAccess`) | hand-written `teamId` filters |
-| Errors | `AppError` subclasses from `@/lib/errors` (`ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `BusinessError`, …), codes from `@/lib/http/api-error-codes`; branch on `instanceof` or `code` | `new Error("…")` checked with `error.message.includes("…")` |
+| Errors | `AppError` subclasses from `@/lib/errors` (`ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `BusinessError`, …), codes from `@/lib/errors/api-error-codes`; branch on `instanceof` or `code` | `new Error("…")` checked with `error.message.includes("…")` |
 | User-facing API text | `apiCopy("apiCopy.…")` from `@/lib/i18n/api-copy` | hard-coded English (`npm run api-copy:audit`) |
 | Locks | `acquireAdvisoryLock` / `lockForTransaction` from `@/lib/concurrency/advisory-lock`; `FOR UPDATE` / `FOR SHARE` in the transaction that decides | in-process flags guarding cross-process work |
 | Work under a job lease | `runWithLeaseHeartbeat` and `LeaseLostError` from `@/lib/job/heartbeat-runner` | local `isLeaseLostError` copies |
 | Interval worker | `createSingletonIntervalWorker` from `@/lib/workers/singleton-interval-worker`, registered in `@/lib/composition/worker-registry` | per-file `globalThis` state and `getWorkerState` copies |
+| Job or sweep worker | `defineJob` / `defineSweep` from `@/lib/job/runner`: the runner owns claiming, heartbeats, completion, pruning and lease loss; a worker supplies only its unit of work | hand-written claim, heartbeat and completion loops |
+| Storage driver behaviour | the `StorageDriver` interface and its capability flags in `src/lib/storage/drivers/`, the only place that compares driver names | `node.driver === "SFTP"` branches |
+| Platform settings and runtime controls | the settings registry in `src/lib/settings` (`schema.ts`, `runtime-definitions.ts`) | a second key list, store or cache for settings |
+| Release database migration | `node scripts/release-migrate.mjs` in Docker and every installer: reviewed-migration preflight, `prisma migrate deploy`, seed and job detail backfill under one bounded advisory lock | calling `prisma migrate deploy`, the seed or a backfill directly from a deploy script |
 | Bytes, dates, cookies | `formatBytes` (`@/lib/format/bytes`); `formatDateTime` / `formatTime` (`@/lib/datetime/format`); `readCookie`, or `readCookieFromHeader` for a raw `Cookie` header (`@/lib/http/request-cookie`) | local `formatBytes` / `formatSize` / `formatTime` / `readCookie` / `extractCookie` |
 | Plain-object check | `isRecord` from `@/lib/type-guards` | local `isRecord` copies |
 | UI mutation | a route handler called through `api.*` | new `'use server'` modules |
 | Shared UI | primitives listed in `src/components/README.md` | one-off Tailwind (`ui-conventions.test.ts` rejects the common ones) |
 
-Targets that do not exist yet. Build toward these and do not invent alternatives:
-
-- **`defineJob` / `defineSweep`** in `src/lib/job`. The runner owns claiming, heartbeats, completion, pruning and lease loss. A worker supplies only its unit of work.
-- **`StorageDriver`** interface with capability flags in `src/lib/storage/drivers/`. It is the only place allowed to compare driver names.
-- **`ActionResult<T>`** with `ApiErrorCode` codes is an **in-process** mutation result. Route handlers translate it to the existing HTTP status and response body. Keep HTTP wire envelopes unchanged, including the `error` mirror in `ApiErrorBody`.
-- **One settings registry** (`src/lib/settings`), with `runtime-settings` folded into it.
+Expected failures inside the process are `AppError`s too; there is no second result type. A route whose wire body differs from the API error envelope catches only its domain's own error class and maps it there (`DownloadOutcomeError` in `src/app/api/downloads/result.ts`); every other error reaches `withApiRoute`. Keep HTTP wire envelopes unchanged, including the `error` mirror in `ApiErrorBody`.
 
 ## 3. Never
 
@@ -98,10 +99,11 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `layers.libReexportsPrisma` | No `src/lib` module outside `db` re-exports `prisma` | Export the operation, keeping the client private. |
 | `layers.libImportsUi` | `src/lib` never imports `src/app` or `src/components` | Move the shared code into `src/lib`. |
 | `layers.componentsImportsApp` | `src/components` never imports `src/app` | Move shared code into `src/lib` or pass a callback from the page. |
-| `hygiene.auditNamedTests` | Tests are named after behaviour | Rename the file (§3). |
+| `hygiene.auditNamedTests` | Tests are named after behaviour, with no round prefix or suffix (`r19-…`, `…-r20.test.ts`) | Rename the file, or merge it into the behaviour's test (§3). |
 | `hygiene.undatedReexportShims` | Single-module forwarding shims need a dated removal comment | Remove the shim or document the removal date (§3). |
-| `hygiene.auditComments` | No audit IDs or model names in comments under `src/`, `scripts/` and `deploy/` | Delete the ID and keep the reason; put the ID in the commit trailer. |
+| `hygiene.auditComments` | No audit IDs or model names in comments under `src/`, `scripts/` and `deploy/`, in root shell scripts or in `prisma/schema.prisma` | Delete the ID and keep the reason; put the ID in the commit trailer. |
 | `hygiene.exportStarBarrels` | No new `export *` re-exports in `src/lib` | Name the public exports explicitly. |
+| `hygiene.crossDomainReexports` | A non-index `src/lib` file does not forward names from another domain; each forward is a second import path | Import from the owning domain's public module and delete the forward, or date it with `compat(remove by …)` (§3). |
 | `errors.objectAssignCode` | No `Object.assign(new Error(...), ...)` | Use a typed error with a code. |
 | `errors.errorNameChecks`, `errors.errorMessageExact` | No literal comparisons on `.name` for error names or `.message` for exact messages | Check `instanceof` or a stable code. |
 | `size.oversizedFiles` | Existing files over 500 lines may only shrink | Split by responsibility, as a pure move first (§4). |
@@ -111,6 +113,8 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `legacy.csrfFetchUses` | Browser HTTP goes through `api.*` | Call `api.*`. |
 | `legacy.errorMessageMatching` | Errors are matched by type or code | Throw and check a typed error. |
 | `legacy.useServerModules` | Mutations are route handlers | Add a route handler and call it with `api.*`. |
+| `legacy.rawNextResponseJsonInRoutes` | API handlers return DTOs through one typed helper | Return `jsonResponse(dto)` from `@/lib/http/json-response`. |
+| `legacy.useEffectApiGetFiles` | Pages and shared UI load data through a resource hook | Use `useResourcePolling` instead of `useEffect` + `api.get`. |
 
 ESLint also enforces the two zero baselines `layers.libImportsUi` and `dup.helperDefinitions` in production code. `no-restricted-imports` rejects `@/app` and `@/components` imports from `src/lib`; `no-restricted-syntax` rejects local helper copies. ESLint and the ratchet share helper names and canonical paths in `scripts/arch/helpers.mjs`.
 
@@ -118,8 +122,8 @@ An improvement also fails `arch:check` until it is recorded. Run `npm run arch:c
 
 ## CI & Local Verification (Mandatory for All Agents)
 
-- **GitHub Actions CI runs automatically** on pull requests, pushes to `main` and nightly at 02:23 UTC. The parallel merge gates are `static-gates`, `unit-tests` (two shards), `pg-integration` and `go-agent`.
-- Pushes to `main`, nightly and manual runs add coverage, Docker, Windows and E2E. DAST runs on pushes to `main` and nightly. Nightly also runs the exhaustive Chromium matrix. Dispatch manually only when requested, using `run_full_ui_matrix` and `run_dast` as needed.
+- **GitHub Actions CI runs automatically** on pull requests, pushes to `main` and nightly at 02:23 UTC. The parallel merge gates are `static-gates`, `unit-tests` (two shards), `pg-integration` and `go-agent`; pull requests add `e2e-smoke` (`E2E smoke (Chromium)`), a production build with the public and authenticated smoke that fails on any page error.
+- Pushes to `main`, nightly and manual runs add coverage, Docker, Windows and cross-browser E2E. DAST runs on pushes to `main` and nightly. Nightly also runs the exhaustive Chromium matrix. Dispatch manually only when requested, using `run_full_ui_matrix` and `run_dast` as needed.
 - **Run all verification locally before committing/merging:**
   - Fast gate (typecheck + lint + architecture ratchet + RBAC/i18n/copy/docs audits + unit tests): `npm run ci:local`
   - Architecture ratchet alone (~10 s): `npm run arch:check`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).

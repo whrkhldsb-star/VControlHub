@@ -62,6 +62,14 @@ export type FileFacts = {
   errorMessageExact: number;
   /** A `'use server'` directive at module or function level. */
   usesServerDirective: boolean;
+  /** `export ... from` and `import { x }; export { x }` forwards: target module, names, dated compat comment. */
+  forwardedExports: { from: string; names: number; dated: boolean }[];
+  /** `NextResponse.json(...)` and `Response.json(...)` calls. */
+  rawJsonResponses: number;
+  /** Calls `useEffect`. */
+  usesEffect: boolean;
+  /** Calls `api.get(...)`, the browser JSON client. */
+  callsApiGet: boolean;
 };
 
 export function scriptKindFor(path: string): ts.ScriptKind {
@@ -239,16 +247,20 @@ export function auditCommentLines(comments: readonly string[]): string[] {
     .filter((line) => AUDIT_COMMENT_PATTERNS.some((pattern) => pattern.test(line)));
 }
 
+// Quoted arguments, escaped hashes and parameter expansions are shell data.
+const SHELL_COMMENT = /'(?:[^']*)'|"(?:\\.|[^"\\])*"|\\.|(?:^|[\s;|&()])#(.*)/g;
+// Prisma schema comments (// and /// documentation) start outside string literals.
+const PRISMA_COMMENT = /"(?:\\.|[^"\\])*"|\/\/\/?(.*)/g;
+
 export function toolAuditComments(path: string, text: string): string[] {
-  if (!path.endsWith(".sh")) {
+  const lineComment = path.endsWith(".sh") ? SHELL_COMMENT : path.endsWith(".prisma") ? PRISMA_COMMENT : null;
+  if (!lineComment) {
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
     return auditCommentLines(extractComments(text, source));
   }
-  // Quoted arguments, escaped hashes and parameter expansions are shell data.
   const comments: string[] = [];
   for (const line of text.split("\n")) {
-    const tokens = /'(?:[^']*)'|"(?:\\.|[^"\\])*"|\\.|(?:^|[\s;|&()])#(.*)/g;
-    for (const token of line.matchAll(tokens)) if (token[1]) comments.push(token[1]);
+    for (const token of line.matchAll(lineComment)) if (token[1]) comments.push(token[1]);
   }
   return auditCommentLines(comments);
 }
@@ -265,6 +277,40 @@ function undatedReexportShim(path: string, source: ts.SourceFile, comments: read
   }
   // Aggregating several modules is a barrel. A shim forwards one module.
   return targets.size === 1;
+}
+
+const DATED_COMPAT = /\bcompat\(remove by \d{4}-\d{2}-\d{2}\)/;
+
+/** Re-exports and re-exported imports, grouped by the module they forward. */
+function forwardedExports(source: ts.SourceFile): FileFacts["forwardedExports"] {
+  const text = source.text;
+  const imported = new Map<string, string>();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !statement.importClause) continue;
+    const { name, namedBindings } = statement.importClause;
+    const from = statement.moduleSpecifier.text;
+    if (name) imported.set(name.text, from);
+    if (namedBindings && ts.isNamespaceImport(namedBindings)) imported.set(namedBindings.name.text, from);
+    if (namedBindings && ts.isNamedImports(namedBindings)) for (const element of namedBindings.elements) imported.set(element.name.text, from);
+  }
+  const forwards: FileFacts["forwardedExports"] = [];
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement)) continue;
+    const ranges = [...(ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []), ...(ts.getTrailingCommentRanges(text, statement.end) ?? [])];
+    const dated = ranges.some((range) => DATED_COMPAT.test(text.slice(range.pos, range.end)));
+    const named = statement.exportClause && ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : undefined;
+    if (statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+      forwards.push({ from: statement.moduleSpecifier.text, names: named?.length ?? 1, dated });
+      continue;
+    }
+    const byModule = new Map<string, number>();
+    for (const element of named ?? []) {
+      const from = imported.get((element.propertyName ?? element.name).text);
+      if (from !== undefined) byModule.set(from, (byModule.get(from) ?? 0) + 1);
+    }
+    for (const [from, names] of byModule) forwards.push({ from, names, dated });
+  }
+  return forwards;
 }
 
 /** Inline type specifiers erase the entire edge only when there is no value or default binding. */
@@ -297,6 +343,10 @@ export function scanSourceFile(path: string, text: string): FileFacts {
     errorNameChecks: 0,
     errorMessageExact: 0,
     usesServerDirective: hasUseServerDirective(source.statements),
+    forwardedExports: forwardedExports(source),
+    rawJsonResponses: 0,
+    usesEffect: false,
+    callsApiGet: false,
   };
   const addImport = (specifier: string, kind: ImportKind) => {
     facts.imports.push(specifier);
@@ -323,9 +373,13 @@ export function scanSourceFile(path: string, text: string): FileFacts {
       const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
       if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) addImport(first.text, isImportCall ? "dynamic" : "static");
+      if (terminalName(node.expression) === "useEffect") facts.usesEffect = true;
       if (ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         const target = node.expression.expression;
+        const receiver = ts.isIdentifier(target) ? target.text : undefined;
+        if (method === "json" && (receiver === "NextResponse" || receiver === "Response")) facts.rawJsonResponses++;
+        if (method === "get" && receiver === "api") facts.callsApiGet = true;
         if (method === "assign" && ts.isIdentifier(target) && target.text === "Object" && first && node.arguments.length > 1) {
           const value = unwrap(first);
           if (ts.isNewExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === "Error") facts.objectAssignCode++;

@@ -7,7 +7,8 @@
  * Run: npx tsx scripts/build-route-catalog.ts
  */
 import { existsSync, writeFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
-import { join, relative, resolve, dirname } from 'node:path';
+import { join, relative } from 'node:path';
+import { RouteMethodAnalyzer } from './lib/route-method-permissions';
 import {
   mainNavItems,
   mobileNavItems,
@@ -99,44 +100,6 @@ function pagePathFor(fileAbs: string): string {
   return '/' + rel.slice(0, -'/page.tsx'.length);
 }
 
-function apiMethods(text: string, filePath: string, seen: Set<string> = new Set()): string[] {
-  if (seen.has(filePath)) return [];
-  seen.add(filePath);
-  const set = new Set<string>();
-  const direct = /export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g;
-  let m: RegExpExecArray | null;
-  while ((m = direct.exec(text)) !== null) {
-    set.add(m[1]!);
-  }
-  // Next.js route handlers may also export a shared handler by alias, e.g.
-  // `export const GET = withParams`. Treat those as first-class methods too.
-  const aliases = /export\s+const\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*=/g;
-  while ((m = aliases.exec(text)) !== null) {
-    set.add(m[1]!);
-  }
-  // 跟随 re-export: `export { GET } from "./other";`
-  const reexp = /export\s*\{([^}]+)\}\s*from\s*["']([^"']+)["']/g;
-  while ((m = reexp.exec(text)) !== null) {
-    const names = m[1]!
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s && !s.startsWith('type '))
-      .map((s) => s.split(/\s+as\s+/).pop()!);
-    const targetRel = m[2]!;
-    const targetDir = dirname(filePath);
-    const target = resolve(targetDir, targetRel) + (targetRel.endsWith('.ts') ? '' : '.ts');
-    try {
-      const t = readFileSync(target, 'utf8');
-      for (const n of apiMethods(t, target, seen)) {
-        if (names.includes(n)) set.add(n);
-      }
-    } catch {
-      // ignore missing target
-    }
-  }
-  return [...set].sort();
-}
-
 function guardMode(text: string): string {
   const match = text.match(/(?:export\s+const\s+guardMode\s*=\s*["']([^"']+)["']|^\s*\/\/\s*guardMode:\s*([a-zA-Z-]+))/m);
   if (match) return match[1] ?? match[2]!;
@@ -174,6 +137,8 @@ function main() {
       };
     });
 
+  // Exported methods, including re-exports, with the permissions each one enforces.
+  const analyzer = new RouteMethodAnalyzer(ROOT, PERMISSION_VOCAB);
   const apiRoutes = walk(join(APP, 'api'))
     .filter((f) => toPosix(f).endsWith('/route.ts'))
     .sort()
@@ -182,12 +147,14 @@ function main() {
       const text = readFileSync(f, 'utf8');
       const routeRel = toPosix(relative(join(APP, 'api'), f));
       const path = '/api/' + routeRel.slice(0, -'/route.ts'.length);
+      const methodPermissions = analyzer.methodPermissions(f) ?? {};
       return {
         path,
         file: rel,
-        methods: apiMethods(text, f),
+        methods: Object.keys(methodPermissions).sort(),
         guardMode: guardMode(text),
         declaredPermissions: declaredPerms(text),
+        methodPermissions,
       };
     });
 

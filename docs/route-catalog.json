@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T09:33:30.113Z",
+  "generatedAt": "2026-12-13T04:23:00.468Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -921,7 +921,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/admin/public-status/nodes/[serverId]",
@@ -932,7 +935,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PUT": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/admin/public-status/nodes",
@@ -944,7 +952,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "team:manage"
+        ],
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/admin/public-status/site",
@@ -956,7 +972,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "team:manage"
+        ],
+        "PUT": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/admin/workers",
@@ -967,7 +991,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "task:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "task:read"
+        ]
+      }
     },
     {
       "path": "/api/agent/v1/bootstrap",
@@ -976,7 +1005,10 @@
         "GET"
       ],
       "guardMode": "bearer",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/agent/v1/files",
@@ -985,7 +1017,10 @@
         "POST"
       ],
       "guardMode": "bearer",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/agent/v1/poll",
@@ -994,7 +1029,10 @@
         "POST"
       ],
       "guardMode": "bearer",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/ai/chat",
@@ -1015,7 +1053,22 @@
         "playbook:run",
         "server:read",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:action:approve",
+          "ai:chat",
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read",
+          "health:read",
+          "playbook:read",
+          "playbook:run",
+          "server:read",
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/ai/conversations/[id]/continue",
@@ -1036,7 +1089,22 @@
         "playbook:run",
         "server:read",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:action:approve",
+          "ai:chat",
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read",
+          "health:read",
+          "playbook:read",
+          "playbook:run",
+          "server:read",
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/ai/conversations/[id]",
@@ -1059,7 +1127,28 @@
         "playbook:run",
         "server:read",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:action:approve",
+          "ai:chat",
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read",
+          "health:read",
+          "playbook:read",
+          "playbook:run",
+          "server:read",
+          "server:ssh"
+        ],
+        "PATCH": [
+          "ai:chat"
+        ],
+        "DELETE": [
+          "ai:chat"
+        ]
+      }
     },
     {
       "path": "/api/ai/conversations",
@@ -1071,7 +1160,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:chat"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:chat"
+        ],
+        "POST": [
+          "ai:chat"
+        ]
+      }
     },
     {
       "path": "/api/ai/hosted-actions/[id]/rollback-config",
@@ -1084,7 +1181,14 @@
         "ai:chat",
         "command:create",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:chat",
+          "command:create",
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/ai/hosted-actions/[id]",
@@ -1106,7 +1210,35 @@
         "playbook:run",
         "server:read",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:action:approve",
+          "ai:chat",
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read",
+          "health:read",
+          "playbook:read",
+          "playbook:run",
+          "server:read",
+          "server:ssh"
+        ],
+        "PATCH": [
+          "ai:action:approve",
+          "ai:chat",
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read",
+          "health:read",
+          "playbook:read",
+          "playbook:run",
+          "server:read",
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/ai/hosted-actions",
@@ -1127,7 +1259,22 @@
         "playbook:run",
         "server:read",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:action:approve",
+          "ai:chat",
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read",
+          "health:read",
+          "playbook:read",
+          "playbook:run",
+          "server:read",
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/ai/models/probe",
@@ -1138,7 +1285,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:manage"
+        ]
+      }
     },
     {
       "path": "/api/ai/models",
@@ -1149,7 +1301,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:chat"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:chat"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/logs/[id]/approve",
@@ -1160,7 +1317,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:ops:manage"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/logs/[id]/execute",
@@ -1172,7 +1334,13 @@
       "declaredPermissions": [
         "ai:ops:autonomous",
         "ai:ops:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:ops:autonomous",
+          "ai:ops:manage"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/logs/[id]",
@@ -1183,7 +1351,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:ops:read"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/logs",
@@ -1194,7 +1367,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:ops:read"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/scan",
@@ -1205,7 +1383,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:ops:manage"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/settings",
@@ -1219,7 +1402,16 @@
         "ai:ops:autonomous",
         "ai:ops:manage",
         "ai:ops:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:ops:read"
+        ],
+        "PATCH": [
+          "ai:ops:autonomous",
+          "ai:ops:manage"
+        ]
+      }
     },
     {
       "path": "/api/ai/ops/summary",
@@ -1230,7 +1422,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:ops:read"
+        ]
+      }
     },
     {
       "path": "/api/ai/providers/[id]",
@@ -1243,7 +1440,18 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:manage"
+        ],
+        "PATCH": [
+          "ai:manage"
+        ],
+        "DELETE": [
+          "ai:manage"
+        ]
+      }
     },
     {
       "path": "/api/ai/providers",
@@ -1255,7 +1463,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:manage"
+        ],
+        "POST": [
+          "ai:manage"
+        ]
+      }
     },
     {
       "path": "/api/alert-incidents",
@@ -1267,7 +1483,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "notification:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "notification:manage"
+        ],
+        "POST": [
+          "notification:manage"
+        ]
+      }
     },
     {
       "path": "/api/alert-rules",
@@ -1282,7 +1506,24 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "notification:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "notification:manage"
+        ],
+        "POST": [
+          "notification:manage"
+        ],
+        "PUT": [
+          "notification:manage"
+        ],
+        "PATCH": [
+          "notification:manage"
+        ],
+        "DELETE": [
+          "notification:manage"
+        ]
+      }
     },
     {
       "path": "/api/announcements",
@@ -1296,7 +1537,21 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "announcement:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "announcement:manage"
+        ],
+        "POST": [
+          "announcement:manage"
+        ],
+        "PATCH": [
+          "announcement:manage"
+        ],
+        "DELETE": [
+          "announcement:manage"
+        ]
+      }
     },
     {
       "path": "/api/api-tokens",
@@ -1309,7 +1564,18 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "api-token:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "api-token:manage"
+        ],
+        "POST": [
+          "api-token:manage"
+        ],
+        "DELETE": [
+          "api-token:manage"
+        ]
+      }
     },
     {
       "path": "/api/app-sources",
@@ -1323,7 +1589,21 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "user:manage"
+        ],
+        "POST": [
+          "user:manage"
+        ],
+        "PATCH": [
+          "user:manage"
+        ],
+        "DELETE": [
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/audit/chain",
@@ -1341,7 +1621,19 @@
         "server:read",
         "team:manage",
         "ticket:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:chat",
+          "audit:read",
+          "command:approve",
+          "command:read",
+          "deploy:read",
+          "server:read",
+          "team:manage",
+          "ticket:read"
+        ]
+      }
     },
     {
       "path": "/api/audit/export",
@@ -1352,7 +1644,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "audit:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "audit:read"
+        ]
+      }
     },
     {
       "path": "/api/audit",
@@ -1363,7 +1660,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "audit:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "audit:read"
+        ]
+      }
     },
     {
       "path": "/api/auth/2fa/disable",
@@ -1372,7 +1674,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/2fa/enable",
@@ -1381,7 +1686,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/2fa/recovery-codes",
@@ -1390,7 +1698,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/2fa/setup",
@@ -1399,7 +1710,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/2fa/verify-login",
@@ -1408,7 +1722,10 @@
         "POST"
       ],
       "guardMode": "login",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/rdp-ticket",
@@ -1419,7 +1736,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/auth/signout-all",
@@ -1428,7 +1750,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/signout",
@@ -1437,7 +1762,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/auth/ws-token",
@@ -1448,7 +1776,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/backup-schedules/[id]",
@@ -1459,7 +1792,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:create"
-      ]
+      ],
+      "methodPermissions": {
+        "DELETE": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backup-schedules",
@@ -1473,7 +1811,18 @@
       "declaredPermissions": [
         "backup:create",
         "backup:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "backup:read"
+        ],
+        "POST": [
+          "backup:create"
+        ],
+        "PATCH": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups/[id]/drill",
@@ -1484,7 +1833,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:restore"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "backup:restore"
+        ]
+      }
     },
     {
       "path": "/api/backups/[id]/restore",
@@ -1495,7 +1849,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:restore"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "backup:restore"
+        ]
+      }
     },
     {
       "path": "/api/backups/[id]/retry",
@@ -1506,7 +1865,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:create"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups/[id]/void",
@@ -1517,7 +1881,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:create"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups/migration",
@@ -1530,7 +1899,15 @@
       "declaredPermissions": [
         "backup:create",
         "backup:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "backup:read"
+        ],
+        "POST": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups/offsite/dry-run",
@@ -1541,7 +1918,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:create"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups/offsite",
@@ -1554,7 +1936,15 @@
       "declaredPermissions": [
         "backup:create",
         "backup:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "backup:read"
+        ],
+        "POST": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups/retention",
@@ -1567,7 +1957,15 @@
       "declaredPermissions": [
         "backup:create",
         "backup:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "backup:read"
+        ],
+        "POST": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/backups",
@@ -1582,7 +1980,19 @@
         "backup:create",
         "backup:read",
         "backup:restore"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "backup:read",
+          "backup:restore"
+        ],
+        "POST": [
+          "backup:create"
+        ],
+        "DELETE": [
+          "backup:create"
+        ]
+      }
     },
     {
       "path": "/api/command-templates",
@@ -1600,7 +2010,30 @@
         "command:read",
         "deploy:manage",
         "role:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "deploy:manage",
+          "role:manage"
+        ],
+        "POST": [
+          "command:create"
+        ],
+        "PATCH": [
+          "command:approve",
+          "command:create",
+          "deploy:manage",
+          "role:manage"
+        ],
+        "DELETE": [
+          "command:approve",
+          "command:create",
+          "deploy:manage",
+          "role:manage"
+        ]
+      }
     },
     {
       "path": "/api/commands/[id]",
@@ -1613,7 +2046,14 @@
         "command:approve",
         "command:read",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/commands/[id]/tickets",
@@ -1625,7 +2065,13 @@
       "declaredPermissions": [
         "command:read",
         "ticket:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:read",
+          "ticket:read"
+        ]
+      }
     },
     {
       "path": "/api/commands/preview",
@@ -1640,7 +2086,16 @@
         "command:execute",
         "server:read",
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "server:read",
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/commands/review",
@@ -1651,7 +2106,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:approve"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "command:approve"
+        ]
+      }
     },
     {
       "path": "/api/commands",
@@ -1668,7 +2128,23 @@
         "command:execute",
         "command:read",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "server:read"
+        ],
+        "POST": [
+          "command:create",
+          "command:execute"
+        ],
+        "PATCH": [
+          "command:approve",
+          "command:create",
+          "command:execute"
+        ]
+      }
     },
     {
       "path": "/api/cost/billing-accounts/[id]",
@@ -1682,7 +2158,18 @@
       "declaredPermissions": [
         "cost:manage",
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ],
+        "PATCH": [
+          "cost:manage"
+        ],
+        "DELETE": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/billing-accounts/[id]/sync",
@@ -1693,7 +2180,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "cost:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/billing-accounts",
@@ -1706,7 +2198,15 @@
       "declaredPermissions": [
         "cost:manage",
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ],
+        "POST": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/budgets/[id]",
@@ -1718,7 +2218,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "cost:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "cost:manage"
+        ],
+        "DELETE": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/budgets/check",
@@ -1729,7 +2237,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "cost:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/budgets",
@@ -1742,7 +2255,15 @@
       "declaredPermissions": [
         "cost:manage",
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ],
+        "POST": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/entries/[id]",
@@ -1756,7 +2277,18 @@
       "declaredPermissions": [
         "cost:manage",
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ],
+        "PATCH": [
+          "cost:manage"
+        ],
+        "DELETE": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/entries",
@@ -1769,7 +2301,15 @@
       "declaredPermissions": [
         "cost:manage",
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ],
+        "POST": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/snapshots",
@@ -1782,7 +2322,15 @@
       "declaredPermissions": [
         "cost:manage",
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ],
+        "POST": [
+          "cost:manage"
+        ]
+      }
     },
     {
       "path": "/api/cost/summary",
@@ -1793,7 +2341,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "cost:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "cost:read"
+        ]
+      }
     },
     {
       "path": "/api/dashboard/analytics",
@@ -1810,7 +2363,18 @@
         "server:read",
         "storage:read",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "audit:read",
+          "health:read",
+          "image:read",
+          "media:manage",
+          "server:read",
+          "storage:read",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/deploy-export/[id]/zip",
@@ -1822,7 +2386,13 @@
       "declaredPermissions": [
         "deploy:export",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "deploy:export",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/deploy-export",
@@ -1834,7 +2404,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "deploy:export"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "deploy:export"
+        ],
+        "POST": [
+          "deploy:export"
+        ]
+      }
     },
     {
       "path": "/api/deployments/[id]/rollback",
@@ -1849,7 +2427,16 @@
         "command:read",
         "deploy:run",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "command:approve",
+          "command:execute",
+          "command:read",
+          "deploy:run",
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/deployments/preview",
@@ -1864,7 +2451,16 @@
         "command:read",
         "deploy:run",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "command:approve",
+          "command:execute",
+          "command:read",
+          "deploy:run",
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/deployments",
@@ -1881,7 +2477,20 @@
         "deploy:read",
         "deploy:run",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "deploy:read",
+          "server:read"
+        ],
+        "POST": [
+          "command:approve",
+          "command:execute",
+          "deploy:run"
+        ]
+      }
     },
     {
       "path": "/api/docker/compose",
@@ -1893,7 +2502,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "docker:manage"
+        ],
+        "POST": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/docker/containers",
@@ -1905,7 +2522,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "docker:manage"
+        ],
+        "POST": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/docker/resources",
@@ -1917,7 +2542,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "docker:manage"
+        ],
+        "POST": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/docs/openapi.json",
@@ -1926,7 +2559,10 @@
         "GET"
       ],
       "guardMode": "delegated",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/docs/openapi",
@@ -1935,7 +2571,10 @@
         "GET"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/downloads/recent",
@@ -1947,7 +2586,13 @@
       "declaredPermissions": [
         "storage:manage-node",
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:manage-node",
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/downloads",
@@ -1959,7 +2604,26 @@
         "POST"
       ],
       "guardMode": "delegated",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [
+          "storage:manage-node",
+          "storage:read"
+        ],
+        "POST": [
+          "storage:manage-node",
+          "storage:write"
+        ],
+        "PATCH": [
+          "storage:manage-node",
+          "storage:write"
+        ],
+        "DELETE": [
+          "storage:delete",
+          "storage:manage-node",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/[id]",
@@ -1972,7 +2636,15 @@
       "declaredPermissions": [
         "storage:delete",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "storage:write"
+        ],
+        "DELETE": [
+          "storage:delete"
+        ]
+      }
     },
     {
       "path": "/api/files/[id]/thumbnail",
@@ -1983,7 +2655,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/[id]/versions/[versionId]/download",
@@ -1994,7 +2671,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/[id]/versions/[versionId]/restore",
@@ -2005,7 +2687,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/[id]/versions",
@@ -2018,7 +2705,15 @@
       "declaredPermissions": [
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ],
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/archive-list",
@@ -2029,7 +2724,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/compress",
@@ -2041,7 +2741,13 @@
       "declaredPermissions": [
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:read",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/editable/[id]",
@@ -2054,7 +2760,15 @@
       "declaredPermissions": [
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ],
+        "PUT": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/extract",
@@ -2066,7 +2780,13 @@
       "declaredPermissions": [
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:read",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/folders",
@@ -2077,7 +2797,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/files/list",
@@ -2088,7 +2813,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/operations",
@@ -2103,7 +2833,19 @@
         "storage:delete",
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ],
+        "POST": [
+          "storage:delete",
+          "storage:write"
+        ],
+        "PATCH": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/preferences",
@@ -2115,7 +2857,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ],
+        "PATCH": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/recycle-bin/[id]",
@@ -2127,7 +2877,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:delete"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:delete"
+        ],
+        "DELETE": [
+          "storage:delete"
+        ]
+      }
     },
     {
       "path": "/api/files/recycle-bin",
@@ -2138,7 +2896,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:delete"
-      ]
+      ],
+      "methodPermissions": {
+        "DELETE": [
+          "storage:delete"
+        ]
+      }
     },
     {
       "path": "/api/files/reindex",
@@ -2149,7 +2912,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/files/search-content",
@@ -2160,7 +2928,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/health/capacity",
@@ -2171,7 +2944,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "health:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "health:read"
+        ]
+      }
     },
     {
       "path": "/api/health",
@@ -2182,7 +2960,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "health:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "health:read"
+        ]
+      }
     },
     {
       "path": "/api/identity-templates/[id]",
@@ -2194,7 +2977,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "team:manage"
+        ],
+        "DELETE": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/identity-templates",
@@ -2206,7 +2997,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "team:manage"
+        ],
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/images/[id]/file",
@@ -2219,7 +3018,14 @@
         "image:read",
         "media:manage",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "image:read",
+          "media:manage",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/images/[id]",
@@ -2233,7 +3039,15 @@
         "media:manage",
         "role:manage",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "DELETE": [
+          "image:write",
+          "media:manage",
+          "role:manage",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/images/batch",
@@ -2247,7 +3061,15 @@
         "media:manage",
         "role:manage",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "image:write",
+          "media:manage",
+          "role:manage",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/images/list",
@@ -2260,7 +3082,14 @@
         "image:read",
         "media:manage",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "image:read",
+          "media:manage",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/images/publish-from-storage",
@@ -2273,7 +3102,14 @@
         "image:write",
         "storage:manage-node",
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "image:write",
+          "storage:manage-node",
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/images/stats",
@@ -2284,7 +3120,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "image:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "image:read"
+        ]
+      }
     },
     {
       "path": "/api/images/upload/[id]/chunk",
@@ -2295,7 +3136,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "PUT": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/images/upload/[id]/complete",
@@ -2307,7 +3153,13 @@
       "declaredPermissions": [
         "image:write",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "image:write",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/images/upload/[id]",
@@ -2319,7 +3171,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:write"
+        ],
+        "DELETE": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/images/upload/init",
@@ -2331,7 +3191,13 @@
       "declaredPermissions": [
         "image:write",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "image:write",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/images/upload",
@@ -2343,7 +3209,13 @@
       "declaredPermissions": [
         "image:write",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "image:write",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/itsm/connections/[id]",
@@ -2356,7 +3228,18 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ticket:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ticket:manage"
+        ],
+        "PATCH": [
+          "ticket:manage"
+        ],
+        "DELETE": [
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/itsm/connections/[id]/test",
@@ -2367,7 +3250,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ticket:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/itsm/connections",
@@ -2379,7 +3267,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ticket:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ticket:manage"
+        ],
+        "POST": [
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/itsm/events",
@@ -2391,7 +3287,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ticket:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ticket:manage"
+        ],
+        "POST": [
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/itsm/inbound/[connectionId]",
@@ -2400,7 +3304,10 @@
         "POST"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/jobs/[id]/events",
@@ -2414,7 +3321,15 @@
         "storage:read",
         "task:read",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:manage-node",
+          "storage:read",
+          "task:read",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/jobs/backlog",
@@ -2425,7 +3340,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "audit:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "audit:read"
+        ]
+      }
     },
     {
       "path": "/api/knowledge/[id]",
@@ -2436,7 +3356,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:chat"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:chat"
+        ]
+      }
     },
     {
       "path": "/api/knowledge",
@@ -2450,7 +3375,19 @@
       "declaredPermissions": [
         "ai:chat",
         "ai:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:chat"
+        ],
+        "POST": [
+          "ai:chat",
+          "ai:manage"
+        ],
+        "DELETE": [
+          "ai:manage"
+        ]
+      }
     },
     {
       "path": "/api/login",
@@ -2459,7 +3396,10 @@
         "POST"
       ],
       "guardMode": "login",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/media/[id]",
@@ -2470,7 +3410,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "media:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "media:manage"
+        ]
+      }
     },
     {
       "path": "/api/media/[id]/stream",
@@ -2481,7 +3426,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/media/[id]/thumbnail",
@@ -2492,7 +3442,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/media",
@@ -2505,7 +3460,16 @@
       "declaredPermissions": [
         "media:manage",
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "media:manage",
+          "storage:read"
+        ],
+        "POST": [
+          "media:manage"
+        ]
+      }
     },
     {
       "path": "/api/monitoring/observability",
@@ -2516,7 +3480,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "audit:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "audit:read"
+        ]
+      }
     },
     {
       "path": "/api/monitoring/stats",
@@ -2527,7 +3496,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "health:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "health:read"
+        ]
+      }
     },
     {
       "path": "/api/monitoring/stream",
@@ -2538,7 +3512,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "health:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "health:read"
+        ]
+      }
     },
     {
       "path": "/api/monitoring/web-vitals",
@@ -2547,7 +3526,10 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "POST": []
+      }
     },
     {
       "path": "/api/notifications",
@@ -2558,7 +3540,12 @@
         "PATCH"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [],
+        "PATCH": [],
+        "DELETE": []
+      }
     },
     {
       "path": "/api/operation-tasks",
@@ -2578,7 +3565,21 @@
         "storage:read",
         "task:read",
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "backup:read",
+          "command:approve",
+          "command:read",
+          "deploy:read",
+          "server:read",
+          "server:ssh",
+          "storage:manage-node",
+          "storage:read",
+          "task:read",
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/playbooks/[id]/dry-run",
@@ -2589,7 +3590,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "playbook:run"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "playbook:run"
+        ]
+      }
     },
     {
       "path": "/api/playbooks/[id]",
@@ -2603,7 +3609,19 @@
       "declaredPermissions": [
         "playbook:manage",
         "playbook:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "playbook:manage",
+          "playbook:read"
+        ],
+        "PATCH": [
+          "playbook:manage"
+        ],
+        "DELETE": [
+          "playbook:manage"
+        ]
+      }
     },
     {
       "path": "/api/playbooks/[id]/run",
@@ -2614,7 +3632,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "playbook:run"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "playbook:run"
+        ]
+      }
     },
     {
       "path": "/api/playbooks/[id]/runs/[runId]/cancel",
@@ -2627,7 +3650,14 @@
         "command:approve",
         "command:execute",
         "playbook:run"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "command:approve",
+          "command:execute",
+          "playbook:run"
+        ]
+      }
     },
     {
       "path": "/api/playbooks/[id]/runs",
@@ -2638,7 +3668,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "playbook:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "playbook:read"
+        ]
+      }
     },
     {
       "path": "/api/playbooks",
@@ -2651,7 +3686,16 @@
       "declaredPermissions": [
         "playbook:manage",
         "playbook:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "playbook:manage",
+          "playbook:read"
+        ],
+        "POST": [
+          "playbook:manage"
+        ]
+      }
     },
     {
       "path": "/api/preferences",
@@ -2661,7 +3705,11 @@
         "PUT"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [],
+        "PUT": []
+      }
     },
     {
       "path": "/api/quick-services/[slug]",
@@ -2673,7 +3721,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "docker:manage"
+        ],
+        "DELETE": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/quick-services/check-port",
@@ -2684,7 +3740,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/quick-services/job-states",
@@ -2695,7 +3756,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/quick-services",
@@ -2707,7 +3773,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "docker:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "docker:manage"
+        ],
+        "POST": [
+          "docker:manage"
+        ]
+      }
     },
     {
       "path": "/api/scheduled-tasks",
@@ -2725,7 +3799,30 @@
         "command:execute",
         "command:read",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "server:read"
+        ],
+        "POST": [
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read"
+        ],
+        "PATCH": [
+          "command:approve",
+          "command:create",
+          "command:execute",
+          "command:read"
+        ],
+        "DELETE": [
+          "command:create",
+          "command:execute"
+        ]
+      }
     },
     {
       "path": "/api/search",
@@ -2738,7 +3835,14 @@
         "docker:manage",
         "playbook:read",
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "docker:manage",
+          "playbook:read",
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/agent",
@@ -2749,7 +3853,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/detect-os",
@@ -2760,7 +3869,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/direct-gateway",
@@ -2771,7 +3885,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/file-proxy",
@@ -2785,7 +3904,21 @@
       "declaredPermissions": [
         "server:ssh",
         "storage:manage-node"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:ssh",
+          "storage:manage-node"
+        ],
+        "POST": [
+          "server:ssh",
+          "storage:manage-node"
+        ],
+        "DELETE": [
+          "server:ssh",
+          "storage:manage-node"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/host-key",
@@ -2796,7 +3929,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/rdp-probe",
@@ -2807,7 +3945,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/reload",
@@ -2822,7 +3965,16 @@
         "server:ssh",
         "storage:manage-node",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "docker:manage",
+          "server:sftp:unrestricted",
+          "server:ssh",
+          "storage:manage-node",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]",
@@ -2834,7 +3986,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "server:write"
+        ],
+        "DELETE": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/sftp/delete",
@@ -2845,7 +4005,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "DELETE": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/sftp/download",
@@ -2856,7 +4021,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/sftp/list",
@@ -2867,7 +4037,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/sftp/mkdir",
@@ -2878,7 +4053,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/sftp/rename",
@@ -2889,7 +4069,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/sftp/upload",
@@ -2900,7 +4085,12 @@
       "guardMode": "manual",
       "declaredPermissions": [
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/toggle",
@@ -2911,7 +4101,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/transfer",
@@ -2923,7 +4118,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "team:manage"
+        ],
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/uptime",
@@ -2934,7 +4137,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/vps-backup/records/[recordId]/download",
@@ -2946,7 +4154,13 @@
       "declaredPermissions": [
         "server:sftp:unrestricted",
         "server:ssh"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:sftp:unrestricted",
+          "server:ssh"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/vps-backup/records/[recordId]/retry",
@@ -2957,7 +4171,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/vps-backup/records/[recordId]",
@@ -2968,7 +4187,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "DELETE": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/vps-backup/records",
@@ -2983,7 +4207,17 @@
         "server:sftp:unrestricted",
         "server:ssh",
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read",
+          "server:sftp:unrestricted",
+          "server:ssh"
+        ],
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/vps-backup/schedules/[scheduleId]",
@@ -2995,7 +4229,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "server:write"
+        ],
+        "DELETE": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/[id]/vps-backup/schedules",
@@ -3008,7 +4250,15 @@
       "declaredPermissions": [
         "server:read",
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ],
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/batch-disable",
@@ -3019,7 +4269,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/monitor",
@@ -3030,7 +4285,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/servers/operation-targets",
@@ -3044,7 +4304,15 @@
         "deploy:run",
         "server:read",
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:create",
+          "deploy:run",
+          "server:read",
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers",
@@ -3055,7 +4323,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/servers/ssh-keys",
@@ -3066,7 +4339,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:write"
+        ]
+      }
     },
     {
       "path": "/api/settings/approval-overrides/[id]",
@@ -3080,7 +4358,19 @@
         "ai:ops:manage",
         "team:manage",
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "ai:ops:manage",
+          "team:manage",
+          "user:manage"
+        ],
+        "DELETE": [
+          "ai:ops:manage",
+          "team:manage",
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/settings/approval-overrides/resolve",
@@ -3093,7 +4383,14 @@
         "ai:ops:manage",
         "team:manage",
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:ops:manage",
+          "team:manage",
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/settings/approval-overrides",
@@ -3107,7 +4404,19 @@
         "ai:ops:manage",
         "team:manage",
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "ai:ops:manage",
+          "team:manage",
+          "user:manage"
+        ],
+        "POST": [
+          "ai:ops:manage",
+          "team:manage",
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/settings",
@@ -3120,7 +4429,16 @@
       "declaredPermissions": [
         "ai:ops:manage",
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "user:manage"
+        ],
+        "PATCH": [
+          "ai:ops:manage",
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/settings/test-channel",
@@ -3131,7 +4449,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/share-links",
@@ -3148,7 +4471,23 @@
         "share:manage",
         "share:read",
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "share:manage",
+          "share:read"
+        ],
+        "POST": [
+          "share:create",
+          "storage:read"
+        ],
+        "PATCH": [
+          "share:manage"
+        ],
+        "DELETE": [
+          "share:manage"
+        ]
+      }
     },
     {
       "path": "/api/share/[token]/files",
@@ -3158,7 +4497,11 @@
         "HEAD"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [],
+        "HEAD": []
+      }
     },
     {
       "path": "/api/share/[token]",
@@ -3169,7 +4512,12 @@
         "POST"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [],
+        "POST": [],
+        "HEAD": []
+      }
     },
     {
       "path": "/api/shares/[id]/access-logs",
@@ -3180,7 +4528,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "share:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "share:read"
+        ]
+      }
     },
     {
       "path": "/api/shares/access-report",
@@ -3191,7 +4544,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "share:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "share:manage"
+        ]
+      }
     },
     {
       "path": "/api/snippets",
@@ -3206,7 +4564,24 @@
       "declaredPermissions": [
         "role:manage",
         "snippet:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "role:manage",
+          "snippet:manage"
+        ],
+        "POST": [
+          "snippet:manage"
+        ],
+        "PATCH": [
+          "role:manage",
+          "snippet:manage"
+        ],
+        "DELETE": [
+          "role:manage",
+          "snippet:manage"
+        ]
+      }
     },
     {
       "path": "/api/status/board",
@@ -3215,7 +4590,10 @@
         "GET"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/status/nodes/[publicId]/history",
@@ -3224,7 +4602,10 @@
         "GET"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/status/nodes/[publicId]",
@@ -3233,7 +4614,10 @@
         "GET"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/status",
@@ -3242,7 +4626,10 @@
         "GET"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      }
     },
     {
       "path": "/api/storage/archive-download",
@@ -3253,7 +4640,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/storage/direct-access",
@@ -3266,7 +4658,18 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ],
+        "POST": [
+          "storage:read"
+        ],
+        "DELETE": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/storage/local",
@@ -3279,7 +4682,15 @@
       "declaredPermissions": [
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ],
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/storage/nodes/[id]/health",
@@ -3290,7 +4701,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:manage-node"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:manage-node"
+        ]
+      }
     },
     {
       "path": "/api/storage/nodes/[id]/pair",
@@ -3301,7 +4717,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:manage-node"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:manage-node"
+        ]
+      }
     },
     {
       "path": "/api/storage/nodes/[id]",
@@ -3313,7 +4734,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:manage-node"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "storage:manage-node"
+        ],
+        "DELETE": [
+          "storage:manage-node"
+        ]
+      }
     },
     {
       "path": "/api/storage/nodes",
@@ -3327,7 +4756,17 @@
         "storage:manage-node",
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:manage-node",
+          "storage:read",
+          "storage:write"
+        ],
+        "POST": [
+          "storage:manage-node"
+        ]
+      }
     },
     {
       "path": "/api/storage/sftp-download",
@@ -3338,7 +4777,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/storage/sftp-ops",
@@ -3351,7 +4795,14 @@
         "storage:delete",
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:delete",
+          "storage:read",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/storage/sftp-stale-inventory",
@@ -3362,7 +4813,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:manage-node"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:manage-node"
+        ]
+      }
     },
     {
       "path": "/api/storage/sftp-sync",
@@ -3373,7 +4829,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/storage/sftp",
@@ -3384,7 +4845,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/storage/upload/[id]/complete",
@@ -3395,7 +4861,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/storage/upload/init",
@@ -3406,7 +4877,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/storage/webdav-download",
@@ -3417,7 +4893,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/sync-jobs/[id]/report",
@@ -3430,7 +4911,14 @@
         "server:ssh",
         "storage:manage-node",
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:ssh",
+          "storage:manage-node",
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/sync-jobs/[id]",
@@ -3447,7 +4935,24 @@
         "storage:manage-node",
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "server:read",
+          "server:ssh",
+          "storage:delete",
+          "storage:manage-node",
+          "storage:read",
+          "storage:write"
+        ],
+        "DELETE": [
+          "server:ssh",
+          "storage:delete",
+          "storage:manage-node",
+          "storage:read",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/sync-jobs/[id]/run",
@@ -3462,7 +4967,16 @@
         "storage:manage-node",
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "server:ssh",
+          "storage:delete",
+          "storage:manage-node",
+          "storage:read",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/sync-jobs",
@@ -3479,7 +4993,23 @@
         "storage:manage-node",
         "storage:read",
         "storage:write"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read",
+          "server:ssh",
+          "storage:manage-node",
+          "storage:read"
+        ],
+        "POST": [
+          "server:read",
+          "server:ssh",
+          "storage:delete",
+          "storage:manage-node",
+          "storage:read",
+          "storage:write"
+        ]
+      }
     },
     {
       "path": "/api/system-health",
@@ -3490,7 +5020,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "health:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "health:read"
+        ]
+      }
     },
     {
       "path": "/api/system/export",
@@ -3502,7 +5037,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "user:manage"
+        ],
+        "POST": [
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/system/import",
@@ -3514,7 +5057,13 @@
       "declaredPermissions": [
         "ai:ops:manage",
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ai:ops:manage",
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/system/uptime/all",
@@ -3525,7 +5074,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/teams/[id]/members/[userId]",
@@ -3537,7 +5091,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "team:manage"
+        ],
+        "DELETE": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/teams/[id]/members",
@@ -3549,7 +5111,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "team:manage"
+        ],
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/teams/[id]/restore",
@@ -3560,7 +5130,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/teams/[id]",
@@ -3572,7 +5147,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "PATCH": [
+          "team:manage"
+        ],
+        "DELETE": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/teams",
@@ -3585,7 +5168,15 @@
       "declaredPermissions": [
         "team:manage",
         "team:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "team:read"
+        ],
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/teams/switch",
@@ -3596,7 +5187,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "team:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "team:manage"
+        ]
+      }
     },
     {
       "path": "/api/tickets/[id]",
@@ -3614,7 +5210,28 @@
         "ticket:create",
         "ticket:manage",
         "ticket:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "server:read",
+          "ticket:manage",
+          "ticket:read"
+        ],
+        "POST": [
+          "command:read",
+          "server:read",
+          "ticket:create",
+          "ticket:manage",
+          "ticket:read"
+        ],
+        "PATCH": [
+          "command:read",
+          "server:read",
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/tickets/[id]/timeline",
@@ -3630,7 +5247,21 @@
         "server:read",
         "ticket:manage",
         "ticket:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "server:read",
+          "ticket:manage",
+          "ticket:read"
+        ],
+        "POST": [
+          "command:read",
+          "server:read",
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/tickets",
@@ -3648,7 +5279,27 @@
         "ticket:create",
         "ticket:manage",
         "ticket:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "command:approve",
+          "command:read",
+          "server:read",
+          "ticket:manage",
+          "ticket:read"
+        ],
+        "POST": [
+          "command:read",
+          "server:read",
+          "ticket:create",
+          "ticket:manage"
+        ],
+        "PATCH": [
+          "command:read",
+          "server:read",
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/tickets/sla/escalate",
@@ -3659,7 +5310,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ticket:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "POST": [
+          "ticket:manage"
+        ]
+      }
     },
     {
       "path": "/api/traffic/history",
@@ -3670,7 +5326,12 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      }
     },
     {
       "path": "/api/traffic/summary",
@@ -3683,7 +5344,14 @@
         "server:read",
         "storage:manage-node",
         "storage:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read",
+          "storage:manage-node",
+          "storage:read"
+        ]
+      }
     },
     {
       "path": "/api/users/permissions",
@@ -3695,7 +5363,15 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "user:manage"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "user:manage"
+        ],
+        "PATCH": [
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/users",
@@ -3709,7 +5385,18 @@
       "declaredPermissions": [
         "user:manage",
         "user:read"
-      ]
+      ],
+      "methodPermissions": {
+        "GET": [
+          "user:read"
+        ],
+        "POST": [
+          "user:manage"
+        ],
+        "PATCH": [
+          "user:manage"
+        ]
+      }
     },
     {
       "path": "/api/webdav/[storageNodeId]/[[...path]]",
@@ -3723,7 +5410,15 @@
         "PUT"
       ],
       "guardMode": "public",
-      "declaredPermissions": []
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [],
+        "POST": [],
+        "PUT": [],
+        "DELETE": [],
+        "HEAD": [],
+        "OPTIONS": []
+      }
     }
   ],
   "permissions": [

@@ -9,7 +9,9 @@
  *   2. `docs/route-catalog.json` — the per-API-route and per-page
  *      `declaredPermissions` arrays (produced by `npm run route:catalog`).
  *   3. `src/app/**\/*.{ts,tsx}` — actual `sessionHasPermission(...)` and
- *      `requirePermission(...)` call sites, the real enforcement points.
+ *      `requirePermission(...)` call sites, the real enforcement points, and
+ *      the permissions each exported HTTP method enforces
+ *      (`scripts/lib/route-method-permissions.ts`).
  *   4. `src/app/**\/page.tsx` — page-level permission gating declarations
  *      via the per-page module metadata (if any).
  *
@@ -21,9 +23,10 @@
  *                                 gets every permission).
  *   - `role-grants-unknown`     — a role grants a permission not present
  *                                 in `PERMISSIONS` (likely typo / dead).
- *   - `api-no-declared-perm`    — a method lacks permissions and an exemption.
+ *   - `api-no-declared-perm`    — an exported method enforces no permission and
+ *                                 has no exemption, even when other methods do.
  *   - `exempt-route-missing`    — an exempt route or method disappeared.
- *   - `exempt-route-has-perm`   — a permission declaration supersedes an exemption.
+ *   - `exempt-route-has-perm`   — a permission supersedes an exemption.
  *   - `api-decl-perm-unused`    — `declaredPermissions` lists X but the route
  *                                 handler never enforces it (via `requirePermission(X)`
  *                                 or `withApiRoute(..., { permission: X }, ...)`).
@@ -59,6 +62,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { RouteMethodAnalyzer } from "./lib/route-method-permissions";
 
 const ROOT = process.cwd();
 const SCAN_DIRS = ["src/app", "src/components"];
@@ -87,6 +91,7 @@ export interface RouteCatalog {
     file: string;
     methods: string[];
     declaredPermissions: string[];
+    methodPermissions?: Partial<Record<string, string[]>>;
   }>;
   pages: Array<{
     path: string;
@@ -389,8 +394,22 @@ export function scanCallSites(files: string[]): CallSite[] {
 
 // ─── Cross-reference aggregator ────────────────────────────────────────────
 
+type ApiRoute = RouteCatalog["apiRoutes"][number];
+/** Resolves the permissions each exported method of a route enforces. */
+export type MethodPermissionResolver = (route: ApiRoute) => Partial<Record<string, string[]>>;
+
+/** The catalog's per-method permissions; older catalogs apply the file-level declaration to every method. */
+export const catalogMethodPermissions: MethodPermissionResolver = route =>
+  route.methodPermissions ?? Object.fromEntries(route.methods.map(method => [method, route.declaredPermissions]));
+
+/** Analyze the route source; fall back to the catalog when the file is absent. */
+export function sourceMethodPermissions(permissions: readonly string[]): MethodPermissionResolver {
+  const analyzer = new RouteMethodAnalyzer(ROOT, new Set(permissions));
+  return route => analyzer.methodPermissions(route.file) ?? catalogMethodPermissions(route);
+}
+
 // Explicitly reviewed public, self-scoped and independently authenticated methods.
-const intentionallyPublic: Record<string, readonly string[]> = {
+export const INTENTIONALLY_PUBLIC: Readonly<Record<string, readonly string[]>> = {
   "/api/account/password": ["POST"],
   "/api/agent/v1/bootstrap": ["GET"],
   "/api/agent/v1/files": ["POST"],
@@ -404,7 +423,6 @@ const intentionallyPublic: Record<string, readonly string[]> = {
   "/api/auth/signout": ["POST"],
   "/api/docs/openapi.json": ["GET"],
   "/api/docs/openapi": ["GET"],
-  "/api/downloads": ["DELETE", "GET", "PATCH", "POST"],
   "/api/itsm/inbound/[connectionId]": ["POST"],
   "/api/login": ["POST"],
   "/api/monitoring/web-vitals": ["POST"],
@@ -419,10 +437,10 @@ const intentionallyPublic: Record<string, readonly string[]> = {
   "/api/webdav/[storageNodeId]/[[...path]]": ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"],
 };
 
-function exemptionDrifts(routes: RouteCatalog["apiRoutes"]): Drift[] {
+function exemptionDrifts(routes: RouteCatalog["apiRoutes"], methodPermissions: MethodPermissionResolver): Drift[] {
   const drifts: Drift[] = [];
   const byPath = new Map(routes.map(route => [route.path, route]));
-  for (const [path, methods] of Object.entries(intentionallyPublic)) {
+  for (const [path, methods] of Object.entries(INTENTIONALLY_PUBLIC)) {
     const route = byPath.get(path);
     const missing = methods.filter(method => !route?.methods.includes(method));
     if (missing.length) drifts.push({
@@ -431,11 +449,12 @@ function exemptionDrifts(routes: RouteCatalog["apiRoutes"]): Drift[] {
       message: `Remove missing exemption for ${missing.join(", ")} ${path}`,
       context: { path, methods: missing },
     });
-    if (route?.declaredPermissions.length) drifts.push({
+    const guarded = route ? methods.filter(method => methodPermissions(route)[method]?.length) : [];
+    if (route?.declaredPermissions.length || guarded.length) drifts.push({
       code: "exempt-route-has-perm",
       severity: "high",
-      message: `Remove exemption for ${path} because it declares permissions`,
-      context: { path, methods, declaredPermissions: route.declaredPermissions },
+      message: `Remove exemption for ${guarded.length ? guarded.join(", ") + " " : ""}${path} because it declares permissions`,
+      context: { path, methods: guarded.length ? guarded : methods, declaredPermissions: route?.declaredPermissions },
     });
   }
   return drifts;
@@ -446,49 +465,24 @@ export function buildUsage(
   catalog: RouteCatalog,
   permissions: string[],
   roleMap: Record<RoleKey, string[]>,
+  methodPermissions: MethodPermissionResolver = catalogMethodPermissions,
 ): { usage: PermissionUsage[]; drifts: Drift[] } {
   const usageMap = new Map<string, PermissionUsage>();
-  const drifts = exemptionDrifts(catalog.apiRoutes);
+  const drifts = exemptionDrifts(catalog.apiRoutes, methodPermissions);
 
-  for (const p of permissions) {
-    usageMap.set(p, {
-      permission: p,
-      files: [],
-      pages: [],
-      apiRoutes: [],
-      grantedToRoles: [],
-    });
-  }
+  const usageFor = (permission: string): PermissionUsage => {
+    let u = usageMap.get(permission);
+    if (!u) usageMap.set(permission, (u = { permission, files: [], pages: [], apiRoutes: [], grantedToRoles: [] }));
+    return u;
+  };
+  for (const p of permissions) usageFor(p);
   for (const [role, perms] of Object.entries(roleMap) as [RoleKey, string[]][]) {
-    for (const p of perms) {
-      let u = usageMap.get(p);
-      if (!u) {
-        u = {
-          permission: p,
-          files: [],
-          pages: [],
-          apiRoutes: [],
-          grantedToRoles: [],
-        };
-        usageMap.set(p, u);
-      }
-      u.grantedToRoles.push(role);
-    }
+    for (const p of perms) usageFor(p).grantedToRoles.push(role);
   }
 
   // Code call sites
   for (const cs of callSites) {
-    let u = usageMap.get(cs.permission);
-    if (!u) {
-      u = {
-        permission: cs.permission,
-        files: [],
-        pages: [],
-        apiRoutes: [],
-        grantedToRoles: [],
-      };
-      usageMap.set(cs.permission, u);
-    }
+    const u = usageFor(cs.permission);
     u.files.push({ path: cs.file, line: cs.line });
     if (cs.kind === "sessionHasPermission") {
       // Only count page.tsx files as "page" usage; anything under
@@ -555,16 +549,18 @@ export function buildUsage(
     "/api/files/list",
   ]);
   for (const r of catalog.apiRoutes) {
-    if (r.declaredPermissions.length === 0) {
-      const missing = r.methods.filter(method => !intentionallyPublic[r.path]?.includes(method));
-      if (missing.length === 0 && r.methods.length > 0) continue;
+    // Every exported method needs its own guard: a guarded GET does not protect DELETE.
+    const perMethod = methodPermissions(r);
+    const missing = r.methods.filter(method => !perMethod[method]?.length && !INTENTIONALLY_PUBLIC[r.path]?.includes(method));
+    if (missing.length || r.methods.length === 0) {
       drifts.push({
         code: "api-no-declared-perm",
         severity: "low",
         message: `API route ${missing.join(", ")} ${r.path} has no declared permissions or reviewed exemption`,
         context: { path: r.path, file: r.file, methods: missing },
       });
-    } else {
+    }
+    if (r.declaredPermissions.length > 0) {
       if (dynamicPermRoutes.has(r.path)) continue;
       // Session branches and bearer token scopes also enforce permissions.
       for (const declared of r.declaredPermissions) {
@@ -747,19 +743,9 @@ export function runAudit(options: { write?: boolean } = {}): AuditReport {
   const catalog = loadCatalog();
   const files = collectSourceFiles();
   const callSites = scanCallSites(files);
-  const { usage, drifts } = buildUsage(callSites, catalog, permissions, roleMap);
+  const { usage, drifts } = buildUsage(callSites, catalog, permissions, roleMap, sourceMethodPermissions(permissions));
 
-  const driftByCode: Record<Drift["code"], number> = {
-    "perm-not-in-list": 0,
-    "perm-without-role": 0,
-    "role-grants-unknown": 0,
-    "api-no-declared-perm": 0,
-    "exempt-route-missing": 0,
-    "exempt-route-has-perm": 0,
-    "api-decl-perm-unused": 0,
-    "api-route-missing": 0,
-    "page-button-perm-unused": 0,
-  };
+  const driftByCode = Object.fromEntries([...BLOCKING_DRIFT_CODES, "page-button-perm-unused"].map(code => [code, 0])) as Record<Drift["code"], number>;
   for (const d of drifts) driftByCode[d.code]++;
 
   const report: AuditReport = {

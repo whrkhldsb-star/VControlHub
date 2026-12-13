@@ -15,11 +15,13 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  INTENTIONALLY_PUBLIC,
   loadRbac,
   loadCatalog,
   scanCallSites,
   buildUsage,
   buildMarkdown,
+  sourceMethodPermissions,
   type AuditReport,
   type CallSite,
   type Drift,
@@ -391,6 +393,51 @@ describe("buildUsage — drift detection", () => {
     expect(drifts.find((d) => d.code === "api-decl-perm-unused")).toBeUndefined();
   });
 
+  it("[per-method] fails a route whose GET is guarded while its DELETE is open", () => {
+    const file = "src/app/api/servers/[id]/snapshots/route.ts";
+    const catalog = minimalCatalog({
+      apiRoutes: [{
+        path: "/api/servers/[id]/snapshots", file, methods: ["DELETE", "GET"], declaredPermissions: ["server:read"],
+        methodPermissions: { GET: ["server:read"], DELETE: [] },
+      }],
+    });
+    const callSites: CallSite[] = [{ permission: "server:read", kind: "withApiRoutePermission", file, line: 3 }];
+    const { drifts } = buildUsage(callSites, catalog, ["server:read"], makeRoleMap(["server:read"]));
+    const unguarded = drifts.filter((d) => d.code === "api-no-declared-perm");
+    expect(unguarded).toHaveLength(1);
+    expect(unguarded[0]!.message).toContain("DELETE /api/servers/[id]/snapshots");
+    expect(unguarded[0]!.message).not.toContain("GET");
+    expect(unguarded[0]!.context).toMatchObject({ methods: ["DELETE"] });
+    // The file-level declaration is enforced, which is all the audit used to check.
+    expect(drifts.some((d) => d.code === "api-decl-perm-unused")).toBe(false);
+  });
+
+  it("[per-method] passes the same route once every method is guarded", () => {
+    const file = "src/app/api/servers/[id]/snapshots/route.ts";
+    const catalog = minimalCatalog({
+      apiRoutes: [{
+        path: "/api/servers/[id]/snapshots", file, methods: ["DELETE", "GET"], declaredPermissions: ["server:read", "server:write"],
+        methodPermissions: { GET: ["server:read"], DELETE: ["server:write"] },
+      }],
+    });
+    const callSites: CallSite[] = ["server:read", "server:write"].map((permission) => ({ permission, kind: "withApiRoutePermission", file, line: 3 }));
+    const { drifts } = buildUsage(callSites, catalog, ["server:read", "server:write"], makeRoleMap(["server:read", "server:write"]));
+    expect(drifts.filter((d) => d.code === "api-no-declared-perm" || d.code === "api-decl-perm-unused")).toEqual([]);
+  });
+
+  it("flags an exempt method that now enforces a permission", () => {
+    const catalog = minimalCatalog({
+      apiRoutes: [{
+        path: "/api/preferences", file: "src/app/api/preferences/route.ts", methods: ["GET", "PUT"], declaredPermissions: [],
+        methodPermissions: { GET: [], PUT: ["server:write"] },
+      }],
+    });
+    const { drifts } = buildUsage([], catalog, ["server:write"], makeRoleMap(["server:write"]));
+    const conflict = drifts.find((d) => d.code === "exempt-route-has-perm");
+    expect(conflict?.message).toContain("PUT /api/preferences");
+    expect(conflict?.context).toMatchObject({ methods: ["PUT"] });
+  });
+
   it("emits page-button-perm-unused when a canX variable is set but never referenced", () => {
     let tmp: string | null = null;
     try {
@@ -454,9 +501,11 @@ describe("buildUsage — drift detection", () => {
   });
 
   it("returns an empty drifts list when no drift is present", () => {
+    // The reviewed exemptions, analyzed from their real sources.
     const catalog = minimalCatalog({
-      apiRoutes: loadCatalog().apiRoutes.filter(route => !route.declaredPermissions.length),
+      apiRoutes: loadCatalog().apiRoutes.filter(route => Object.hasOwn(INTENTIONALLY_PUBLIC, route.path)),
     });
+    const methodPermissions = sourceMethodPermissions(loadRbac().permissions);
     let tmp: string | null = null;
     try {
       tmp = mkdtempSync(join(tmpdir(), "rbac-audit-"));
@@ -479,7 +528,7 @@ describe("buildUsage — drift detection", () => {
           variable: "canRead",
         },
       ];
-      const { drifts } = buildUsage(validSites, catalog, ["audit:read"], makeRoleMap(["audit:read"]));
+      const { drifts } = buildUsage(validSites, catalog, ["audit:read"], makeRoleMap(["audit:read"]), methodPermissions);
       expect(drifts).toHaveLength(0);
     } finally {
       if (tmp) rmSync(tmp, { recursive: true, force: true });

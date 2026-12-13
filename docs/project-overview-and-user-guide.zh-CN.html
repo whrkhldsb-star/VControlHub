@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、229 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、229 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
@@ -440,7 +440,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>不同客户、服务器或目录需要不同访问范围</td>
 <td>开设、删除和恢复客户，用身份模板分配权限，逐台服务器和逐目录收窄，在客户之间转移服务器</td>
 <td><a href="#permissions">第 17 章</a></td>
-<td><a href="../src/lib/team/service.ts">客户管理</a>、<a href="../src/lib/auth/identity-templates.ts">身份模板</a>、<a href="../src/lib/server/resource-access.ts">服务器授权</a>、<a href="../src/lib/storage/access-control.ts">目录授权</a></td>
+<td><a href="../src/lib/team/service.ts">客户管理</a>、<a href="../src/lib/auth/identity-templates.ts">身份模板</a>、<a href="../src/lib/auth/server-access.ts">服务器授权</a>、<a href="../src/lib/storage/access-control.ts">目录授权</a></td>
 </tr>
 <tr>
 <td><a id="feature-f44"></a><code>F-44</code> 审计</td>
@@ -2180,7 +2180,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>审计记录用户、AI 助手和系统动作，按 INFO、WARNING、CRITICAL 分类，关联时间、操作者、动作、资源及细节。支持搜索、动作／严重程度／来源筛选、排序和分页，查看最近 24 小时、高风险占比、常见动作等统计。</p>
 <p>覆盖登录、改密、MFA、Token、节点、文件、命令审批执行、部署、容器、备份、客户、身份模板、权限和相关业务操作。导出接口支持 CSV 和 JSON，仍执行身份及范围校验。</p>
 <p>审计用于操作追踪，不代表完整录制每个 SSH 屏幕或具有外部不可篡改存证能力。数据保留策略可能清理旧记录，需要长期留档时应按管理流程导出。</p>
-<p>依据：<a href="../src/lib/auth/rbac.ts">角色定义</a>、<a href="../src/lib/auth/identity-templates.ts">身份模板</a>、<a href="multi-tenant.md">客户边界</a>、<a href="../src/lib/auth/session.ts">会话实现</a>、<a href="../src/lib/server/resource-access.ts">资源授权</a>、<a href="../src/lib/storage/access-control.ts">存储授权</a>、<a href="../src/lib/audit/service.ts">审计服务</a>。</p>
+<p>依据：<a href="../src/lib/auth/rbac.ts">角色定义</a>、<a href="../src/lib/auth/identity-templates.ts">身份模板</a>、<a href="multi-tenant.md">客户边界</a>、<a href="../src/lib/auth/session.ts">会话实现</a>、<a href="../src/lib/auth/server-access.ts">资源授权</a>、<a href="../src/lib/storage/access-control.ts">存储授权</a>、<a href="../src/lib/audit/service.ts">审计服务</a>。</p>
 <h2 id="settings-api">18. 系统设置、配置导入导出与开放 API</h2>
 <h3 id="section-18-1">18.1 设置的组织方式</h3>
 <p>入口：<code>/settings</code>。</p>
@@ -2893,7 +2893,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>这些机制是实现中的控制点，不构成“绝对安全”或特定合规认证。具体安全属性还依赖运行账号、环境密钥、数据库权限、反向代理和管理员配置。</p>
 <p>依据：<a href="../src/server.ts">Web 入口</a>、<a href="../src/ssh-ws-proxy.ts">WebSocket 入口</a>、<a href="../src/worker.ts">Worker 入口</a>、<a href="../src/lib/auth/api-guard.ts">API 守卫</a>、<a href="../src/lib/crypto/service.ts">加密服务</a>。</p>
 <h2 id="data-workers">20. 数据模型与后台任务设计</h2>
-<h3 id="section-20-1">20.1 82 个数据模型按职责分组</h3>
+<h3 id="section-20-1">20.1 90 个数据模型按职责分组</h3>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -2909,9 +2909,9 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销和集成凭据</td>
 </tr>
 <tr>
-<td>服务器与连接，9 个</td>
-<td><code>SshKey</code>、<code>Server</code>、<code>RdpTicket</code>、<code>ServerAgentJob</code>、<code>AgentFileShare</code>、<code>AgentFileCall</code>、<code>ServerFileProxy</code>、<code>ServerUptimeSnapshot</code>、<code>ServerMetricLatest</code></td>
-<td>节点、认证材料、桌面票据、Agent 任务、文件网关、可用率和每台最新标准化指标</td>
+<td>服务器与连接，11 个</td>
+<td><code>SshKey</code>、<code>Server</code>、<code>RdpTicket</code>、<code>ServerAgentJob</code>、<code>AgentInstallSlot</code>、<code>AgentFileShare</code>、<code>AgentFileCall</code>、<code>AgentFileWriteFence</code>、<code>ServerFileProxy</code>、<code>ServerUptimeSnapshot</code>、<code>ServerMetricLatest</code></td>
+<td>节点、认证材料、桌面票据、Agent 任务、待接管的 Agent 安装凭据、文件网关与尚未确认的文件写入、可用率和每台最新标准化指标</td>
 </tr>
 <tr>
 <td>命令，6 个</td>
@@ -2949,9 +2949,9 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>下载、分享访问、媒体索引和图片发布</td>
 </tr>
 <tr>
-<td>备份，4 个</td>
-<td><code>BackupRecord</code>、<code>BackupSchedule</code>、<code>VpsBackupSchedule</code>、<code>VpsBackupRecord</code></td>
-<td>平台与远程主机的备份计划、产物和状态</td>
+<td>备份，5 个</td>
+<td><code>BackupRecord</code>、<code>BackupSchedule</code>、<code>VpsBackupSchedule</code>、<code>VpsBackupRecord</code>、<code>OffsiteBackupPendingDeletion</code></td>
+<td>平台与远程主机的备份计划、产物和状态，以及尚未完成的异地删除</td>
 </tr>
 <tr>
 <td>部署与应用，7 个</td>

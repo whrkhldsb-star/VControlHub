@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { loadCatalog, type RouteCatalog } from "../rbac-audit";
+import { INTENTIONALLY_PUBLIC, loadCatalog, type RouteCatalog } from "../rbac-audit";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const repo = path.resolve(".");
@@ -27,7 +27,8 @@ describe.skipIf(!existsSync(tsxCli))("rbac:audit gate", () => {
     mkdirSync(path.join(root, "src", "components"), { recursive: true });
     mkdirSync(path.join(root, "docs"));
     copyFileSync(path.join(repo, "src", "lib", "auth", "rbac.ts"), path.join(root, "src", "lib", "auth", "rbac.ts"));
-    routes = loadCatalog().apiRoutes.filter(route => !route.declaredPermissions.length);
+    // Only the reviewed exemptions: their sources are absent here, so nothing else could pass.
+    routes = loadCatalog().apiRoutes.filter(route => Object.hasOwn(INTENTIONALLY_PUBLIC, route.path));
     routes.push({ path: "/api/fixture", file: "src/app/api/fixture/route.ts", methods: ["GET"], declaredPermissions: ["server:read"] });
     save();
   });
@@ -42,6 +43,19 @@ describe.skipIf(!existsSync(tsxCli))("rbac:audit gate", () => {
     expect(result.status, result.stdout + result.stderr).toBe(1);
     expect(result.stderr).toMatch(/api-decl-perm-unused/);
     expect(existsSync(path.join(root, "docs", "rbac-audit.json"))).toBe(false);
+  });
+
+  it("fails a route whose GET is guarded while DELETE is open", () => {
+    writeFixtureRoute(root, [
+      'export async function GET(request: Request) { return withApiRoute(request, { permission: "server:read" }, async () => new Response("ok")); }',
+      "export async function DELETE() { return new Response('deleted for everyone'); }",
+    ].join("\n"));
+    routes.find(route => route.path === "/api/fixture")!.methods = ["DELETE", "GET"];
+    save();
+    const result = run();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain("[api-no-declared-perm] API route DELETE /api/fixture has no declared permissions");
+    expect(result.stderr).not.toContain("GET /api/fixture");
   });
 
   it("passes when the route enforces its declared permission", () => {

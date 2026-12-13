@@ -28,11 +28,8 @@
     "cycles.dynamicRuntimeFileCycles": {
       "title": "src/lib cycles closed by dynamic imports",
       "gate": "set",
-      "value": 2,
-      "items": {
-        "src/lib/storage/archive-access.ts | src/lib/storage/recycled-backing.ts": 2,
-        "src/lib/ticket/query.ts | src/lib/ticket/service.ts | src/lib/ticket/sla.ts": 3
-      }
+      "value": 0,
+      "items": {}
     },
     "layers.foundationBackEdges": {
       "title": "foundation -> higher-layer domain edges (files per edge)",
@@ -83,7 +80,7 @@
       "items": {}
     },
     "hygiene.auditComments": {
-      "title": "audit references in production src/, scripts/ and deploy/ comments",
+      "title": "audit references in comments of src/, scripts/, deploy/, root shell scripts and prisma/schema.prisma",
       "gate": "capped",
       "value": 0,
       "items": {}
@@ -91,20 +88,17 @@
     "hygiene.undatedReexportShims": {
       "title": "pure re-export shims without a removal date",
       "gate": "set",
-      "value": 8,
-      "items": {
-        "src/lib/auth/turnstile-preflight.ts": 1,
-        "src/lib/preferences/auto-probe.ts": 1,
-        "src/lib/quick-service/payload-scrub.ts": 1,
-        "src/lib/server/availability.ts": 1,
-        "src/lib/server/lifecycle-lock.ts": 1,
-        "src/lib/server/resource-access.ts": 1,
-        "src/lib/ws/notification-bus.ts": 1,
-        "src/lib/ws/operation-task-events.ts": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "hygiene.exportStarBarrels": {
       "title": "export * re-exports in src/lib/",
+      "gate": "capped",
+      "value": 0,
+      "items": {}
+    },
+    "hygiene.crossDomainReexports": {
+      "title": "names non-index src/lib files forward from another domain without a dated compat comment",
       "gate": "capped",
       "value": 0,
       "items": {}
@@ -163,14 +157,14 @@
         "src/lib/alert/service.ts": 682,
         "src/lib/backup/service-runtime.ts": 588,
         "src/lib/backup/vps-backup-service.ts": 873,
-        "src/lib/command/approval-policy-overrides-service.ts": 608,
-        "src/lib/command/approval-policy.ts": 605,
+        "src/lib/command/approval-policy-overrides-service.ts": 599,
+        "src/lib/command/approval-policy.ts": 595,
         "src/lib/command/sensitive-paths.ts": 702,
-        "src/lib/command/service-recovery.ts": 722,
+        "src/lib/command/service-recovery.ts": 716,
         "src/lib/cost/cloud-billing/adapters.ts": 502,
         "src/lib/cost/cloud-billing/service.ts": 587,
         "src/lib/files/content-search.ts": 584,
-        "src/lib/files/copy-operation.ts": 658,
+        "src/lib/files/copy-operation.ts": 655,
         "src/lib/itsm/adapters.ts": 540,
         "src/lib/playbook/executor.ts": 728,
         "src/lib/playbook/trigger-service.ts": 588,
@@ -188,10 +182,10 @@
         "src/lib/storage/service-entries.ts": 622,
         "src/lib/storage/sftp-sync.ts": 550,
         "src/lib/system/config-schema.ts": 559,
-        "src/lib/system/export-collectors.ts": 764,
+        "src/lib/system/export-collectors.ts": 760,
         "src/lib/system/import-preview-tables.ts": 505,
-        "src/lib/ticket/timeline.ts": 528,
-        "src/lib/ws/notification-ws.ts": 579
+        "src/lib/ticket/timeline.ts": 522,
+        "src/lib/ws/notification-ws.ts": 577
       }
     },
     "dup.helperDefinitions": {
@@ -239,6 +233,111 @@
       "gate": "set",
       "value": 0,
       "items": {}
+    },
+    "legacy.rawNextResponseJsonInRoutes": {
+      "title": "raw NextResponse.json/Response.json calls in src/app/api (use jsonResponse)",
+      "gate": "total",
+      "value": 33,
+      "items": {
+        "src/app/api/ai/conversations/[id]/route.ts": 2,
+        "src/app/api/ai/hosted-actions/[id]/route.ts": 1,
+        "src/app/api/ai/hosted-actions/route.ts": 1,
+        "src/app/api/audit/chain/route.ts": 1,
+        "src/app/api/auth/2fa/verify-login/route.ts": 1,
+        "src/app/api/auth/signout-all/route.ts": 1,
+        "src/app/api/auth/signout/route.ts": 2,
+        "src/app/api/commands/[id]/route.ts": 1,
+        "src/app/api/commands/route.ts": 1,
+        "src/app/api/dashboard/analytics/route.ts": 1,
+        "src/app/api/docker/containers/route.ts": 7,
+        "src/app/api/docker/resources/route.ts": 3,
+        "src/app/api/docs/openapi/route.ts": 1,
+        "src/app/api/health/capacity/route.ts": 1,
+        "src/app/api/health/route.ts": 1,
+        "src/app/api/itsm/connections/[id]/test/route.ts": 1,
+        "src/app/api/itsm/events/route.ts": 1,
+        "src/app/api/playbooks/[id]/dry-run/route.ts": 1,
+        "src/app/api/playbooks/[id]/run/route.ts": 1,
+        "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts": 1,
+        "src/app/api/playbooks/[id]/runs/route.ts": 1,
+        "src/app/api/tickets/[id]/timeline/route.ts": 2
+      }
+    },
+    "legacy.useEffectApiGetFiles": {
+      "title": "UI files loading data with useEffect + api.get (use useResourcePolling)",
+      "gate": "set",
+      "value": 69,
+      "items": {
+        "src/app/ai-ops/ai-ops-page-client.tsx": 1,
+        "src/app/ai/ai-provider-panel.tsx": 1,
+        "src/app/ai/hooks/use-ai-chat-stream.ts": 1,
+        "src/app/ai/hooks/use-conversations.ts": 1,
+        "src/app/ai/hooks/use-hosted-action-tracker.ts": 1,
+        "src/app/alert-rules/create-rule-form.tsx": 1,
+        "src/app/alert-rules/use-alert-rule-actions.ts": 1,
+        "src/app/api-docs/api-docs-page-client.tsx": 1,
+        "src/app/api-tokens/api-token-manager-client.tsx": 1,
+        "src/app/audit/audit-client.tsx": 1,
+        "src/app/backups/schedule-backup-form.tsx": 1,
+        "src/app/commands/direct-command-composer.tsx": 1,
+        "src/app/cost-summary/cost-budget-panel.tsx": 1,
+        "src/app/dashboard-preference-client.tsx": 1,
+        "src/app/deployments/deployment-launch-form.tsx": 1,
+        "src/app/docker/docker-resources-panel.tsx": 1,
+        "src/app/docker/use-docker-page.ts": 1,
+        "src/app/downloads/downloads-client.tsx": 1,
+        "src/app/files/file-operation-controls.tsx": 1,
+        "src/app/files/file-preferences-client.tsx": 1,
+        "src/app/files/file-sharing-dialogs.tsx": 1,
+        "src/app/files/files-browser-spa.tsx": 1,
+        "src/app/files/folder-destination-picker.tsx": 1,
+        "src/app/files/preview/archive-preview-client.tsx": 1,
+        "src/app/files/preview/use-text-preview-controller.ts": 1,
+        "src/app/files/unified-file-search.tsx": 1,
+        "src/app/files/use-file-browser-listing.ts": 1,
+        "src/app/health/use-health-data.ts": 1,
+        "src/app/image-bed/storage-image-picker.tsx": 1,
+        "src/app/image-bed/use-image-bed-actions.ts": 1,
+        "src/app/image-bed/use-image-bed-list.ts": 1,
+        "src/app/itsm/itsm-page-client.tsx": 1,
+        "src/app/knowledge/use-knowledge-library.ts": 1,
+        "src/app/media/media-scan-button.tsx": 1,
+        "src/app/monitoring/monitoring-page-client.tsx": 1,
+        "src/app/notifications/notification-list-client.tsx": 1,
+        "src/app/operation-tasks/command-detail-dialog.tsx": 1,
+        "src/app/operation-tasks/job-events-dialog.tsx": 1,
+        "src/app/operation-tasks/use-operation-task-list.ts": 1,
+        "src/app/playbooks/playbook-list-client.tsx": 1,
+        "src/app/playbooks/step-config-editor.tsx": 1,
+        "src/app/preferences/preferences-page-client.tsx": 1,
+        "src/app/public-status/public-status-admin-client.tsx": 1,
+        "src/app/quick-services/install-dialog.tsx": 1,
+        "src/app/quick-services/use-quick-service-catalog.ts": 1,
+        "src/app/scheduled-tasks/scheduled-task-list-client.tsx": 1,
+        "src/app/servers/auto-probe-context.tsx": 1,
+        "src/app/servers/use-server-diagnostics.ts": 1,
+        "src/app/servers/vps-backup-section.tsx": 1,
+        "src/app/settings/use-approval-overrides.ts": 1,
+        "src/app/shares/share-file-picker.tsx": 1,
+        "src/app/snippets/snippet-list-client.tsx": 1,
+        "src/app/status/board-nodes.tsx": 1,
+        "src/app/status/nodes/[publicId]/public-node-client.tsx": 1,
+        "src/app/status/public-board-client.tsx": 1,
+        "src/app/templates/template-list-client.tsx": 1,
+        "src/app/tickets/[id]/ticket-comments.tsx": 1,
+        "src/app/tickets/[id]/ticket-detail-client.tsx": 1,
+        "src/app/tickets/[id]/ticket-link-picker.tsx": 1,
+        "src/app/tickets/ticket-workspace.tsx": 1,
+        "src/app/traffic/traffic-page-client.tsx": 1,
+        "src/app/users/permission-option-page.tsx": 1,
+        "src/app/users/users-client.tsx": 1,
+        "src/components/app-topbar.tsx": 1,
+        "src/components/audit-chain-drawer.tsx": 1,
+        "src/components/customer-switcher.tsx": 1,
+        "src/components/global-search.tsx": 1,
+        "src/components/notification-bell.tsx": 1,
+        "src/components/snippet-picker.tsx": 1
+      }
     }
   }
 }

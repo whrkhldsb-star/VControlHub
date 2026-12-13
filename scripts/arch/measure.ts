@@ -26,11 +26,18 @@ export const STORAGE_DRIVER_HOME = "src/lib/storage/drivers/";
 /** `csrfFetch` is defined (and calls itself) here; every other reference is a call site to migrate. */
 export const CSRF_FETCH_HOME = "src/lib/auth/csrf-client.ts";
 
-/** Test names must describe the behaviour they cover. */
+/** Test names must describe the behaviour they cover; a round number may lead or end the name. */
 export const AUDIT_TEST_NAME =
-  /(astra|fable|opus|gemini|sonnet|xhigh|closeout|(?:^|[-_/])r\d+[a-z]?-|wave[-_]?\d|shard[-_]?\d|\dshard|(?:^|[-_/])tr-\d{3}|audit-(?:[a-z0-9]+-)*(?:fixes|remediation))/i;
+  /(astra|fable|opus|gemini|sonnet|xhigh|closeout|(?:^|[-_/])r\d+[a-z]?(?:-|\.(?:test|spec)\.)|wave[-_]?\d|shard[-_]?\d|\dshard|(?:^|[-_/])tr-\d{3}|audit-(?:[a-z0-9]+-)*(?:fixes|remediation))/i;
+
+/** Domain public modules may forward their own and lower layers' symbols; other files may not forward another domain. */
+const INDEX_MODULE = /\/index\.[cm]?[jt]sx?$/;
+/** Shared UI and pages: data loading belongs in a resource hook, not in a hand-written effect. */
+const UI_LAYER = /^src\/(?:app|components|lib\/hooks|lib\/ui)\//;
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+/** Tooling held to the comment rule besides production sources: scripts, deploy, root shell scripts and the schema. */
+export const TOOL_COMMENT_PATHS = /^(?:(?:scripts|deploy)\/.*\.(?:m?[jt]s|sh)|[^/]+\.sh|prisma\/schema\.prisma)$/;
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "coverage", "tmp"]);
 
 export type ScannedFile = FileFacts & { path: string; loc: number };
@@ -78,7 +85,7 @@ export function scanRepository(root: string) {
   });
   const toolComments: Record<string, number> = {};
   for (const path of allPaths) {
-    if (!/^(?:scripts|deploy)\/.*\.(?:m?[jt]s|sh)$/.test(path)) continue;
+    if (!TOOL_COMMENT_PATHS.test(path)) continue;
     const comments = toolAuditComments(path, readFileSync(join(root, path), "utf8"));
     if (comments.length) toolComments[path] = comments.length;
   }
@@ -163,6 +170,16 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const csrfFetch = perFile(files, (file) => (file.path === CSRF_FETCH_HOME ? 0 : file.csrfFetchUses));
   const messageMatching = perFile(files, (file) => file.errorMessageMatches);
   const useServer = asSet(files.filter((file) => file.usesServerDirective).map((file) => file.path));
+  const crossDomainReexports = perFile(lib.filter((file) => !INDEX_MODULE.test(file.path)), (file) => {
+    const domain = libDomainOf(file.path);
+    return file.forwardedExports.reduce((total, forward) => {
+      const target = forward.dated ? null : resolveImport(file.path, forward.from, exists);
+      const targetDomain = target === null ? null : libDomainOf(target);
+      return targetDomain !== null && targetDomain !== domain ? total + forward.names : total;
+    }, 0);
+  });
+  const rawJson = perFile(files.filter((file) => file.path.startsWith("src/app/api/")), (file) => file.rawJsonResponses);
+  const effectFetchers = asSet(files.filter((file) => UI_LAYER.test(file.path) && file.usesEffect && file.callsApiGet).map((file) => file.path));
 
   return [
     { id: "cycles.largestScc", title: "domains in the largest src/lib import cycle", gate: "total", value: size(largestCycle), items: largestCycle },
@@ -182,9 +199,13 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "layers.libImportsUi", title: "src/lib files importing src/app or src/components", gate: "set", value: size(libImportsUi), items: libImportsUi },
     { id: "layers.componentsImportsApp", title: "src/components files importing src/app", gate: "set", value: size(componentsImportsApp), items: componentsImportsApp },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
-    { id: "hygiene.auditComments", title: "audit references in production src/, scripts/ and deploy/ comments", gate: "capped", value: sum(auditComments), items: auditComments },
+    { id: "hygiene.auditComments", title: "audit references in comments of src/, scripts/, deploy/, root shell scripts and prisma/schema.prisma", gate: "capped", value: sum(auditComments), items: auditComments },
     { id: "hygiene.undatedReexportShims", title: "pure re-export shims without a removal date", gate: "set", value: size(shims), items: shims },
     { id: "hygiene.exportStarBarrels", title: "export * re-exports in src/lib/", gate: "capped", value: sum(exportStars), items: exportStars },
+    {
+      id: "hygiene.crossDomainReexports", title: "names non-index src/lib files forward from another domain without a dated compat comment",
+      gate: "capped", value: sum(crossDomainReexports), items: crossDomainReexports,
+    },
     { id: "errors.objectAssignCode", title: "Object.assign(new Error(...), ...) calls", gate: "total", value: sum(objectAssign), items: objectAssign },
     { id: "errors.errorNameChecks", title: "name comparisons with literal error names", gate: "total", value: sum(nameChecks), items: nameChecks },
     { id: "errors.errorMessageExact", title: "exact message comparisons with string literals", gate: "total", value: sum(exactMessages), items: exactMessages },
@@ -195,5 +216,7 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "legacy.csrfFetchUses", title: "csrfFetch references in production src/ (migrate to api.*)", gate: "total", value: sum(csrfFetch), items: csrfFetch },
     { id: "legacy.errorMessageMatching", title: "error.message string matching (use error classes/codes)", gate: "total", value: sum(messageMatching), items: messageMatching },
     { id: "legacy.useServerModules", title: "files with a 'use server' directive (migrate to route handlers)", gate: "set", value: size(useServer), items: useServer },
+    { id: "legacy.rawNextResponseJsonInRoutes", title: "raw NextResponse.json/Response.json calls in src/app/api (use jsonResponse)", gate: "total", value: sum(rawJson), items: rawJson },
+    { id: "legacy.useEffectApiGetFiles", title: "UI files loading data with useEffect + api.get (use useResourcePolling)", gate: "set", value: size(effectFetchers), items: effectFetchers },
   ];
 }

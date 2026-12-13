@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、229 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、229 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -148,7 +148,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | <a id="feature-f40"></a>`F-40` 代码片段 | 常用脚本和配置片段散落在聊天或笔记中 | 保存带说明、语言、标签及可见性信息的文本，搜索、复制和维护 | [第 15 章](#collaboration) | [片段页面](../src/app/snippets/page.tsx)、[片段模型](../src/lib/snippet/schema.ts) |
 | <a id="feature-f41"></a>`F-41` 成本、账单与预算 | 多节点支出难汇总，预算超额缺少提醒 | 录入或同步月费，导入 CSV 账单，按币种分类汇总，保留快照和检查预算 | [第 16 章](#cost) | [成本页面](../src/app/cost-summary/page.tsx)、[账单来源](../src/lib/cost/cloud-billing/adapters.ts) |
 | <a id="feature-f42"></a>`F-42` 账号、安全与身份 | 共享管理员账号难以分工及撤销访问 | 独立账号、账号类型与身份模板、改密、MFA、恢复码、全端退出、账号启停和密码重置 | [第 17 章](#permissions) | [账号安全](../src/app/account/security/page.tsx)、[角色权限](../src/lib/auth/rbac.ts) |
-| <a id="feature-f43"></a>`F-43` 客户与资源授权 | 不同客户、服务器或目录需要不同访问范围 | 开设、删除和恢复客户，用身份模板分配权限，逐台服务器和逐目录收窄，在客户之间转移服务器 | [第 17 章](#permissions) | [客户管理](../src/lib/team/service.ts)、[身份模板](../src/lib/auth/identity-templates.ts)、[服务器授权](../src/lib/server/resource-access.ts)、[目录授权](../src/lib/storage/access-control.ts) |
+| <a id="feature-f43"></a>`F-43` 客户与资源授权 | 不同客户、服务器或目录需要不同访问范围 | 开设、删除和恢复客户，用身份模板分配权限，逐台服务器和逐目录收窄，在客户之间转移服务器 | [第 17 章](#permissions) | [客户管理](../src/lib/team/service.ts)、[身份模板](../src/lib/auth/identity-templates.ts)、[服务器授权](../src/lib/auth/server-access.ts)、[目录授权](../src/lib/storage/access-control.ts) |
 | <a id="feature-f44"></a>`F-44` 审计 | 事后难以确定谁改了什么 | 记录关键管理及执行动作，按条件检索和导出，关联实际业务对象 | [第 17 章](#permissions) | [审计服务](../src/lib/audit/service.ts) |
 | <a id="feature-f45"></a>`F-45` 系统设置与配置迁移 | 运行策略分散，换环境后重复配置 | 按组维护品牌、安全、通知、运行及异地参数，预览和导入导出受支持配置 | [第 18 章](#settings-api) | [设置字段](../src/app/settings/field-schema.ts)、[配置迁移](../src/lib/system/) |
 | <a id="feature-f46"></a>`F-46` API Token 与接口说明 | 脚本和第三方客户端需要可控访问 | 签发有范围、客户归属、期限的个人凭据，提供接口说明并支持撤销和使用追踪 | [第 18 章](#settings-api) | [Token 服务](../src/lib/api-token/service.ts)、[接口说明](../src/app/api-docs/page.tsx) |
@@ -1529,7 +1529,7 @@ sudo npm run admin:reset-2fa -- 账号名
 
 审计用于操作追踪，不代表完整录制每个 SSH 屏幕或具有外部不可篡改存证能力。数据保留策略可能清理旧记录，需要长期留档时应按管理流程导出。
 
-依据：[角色定义](../src/lib/auth/rbac.ts)、[身份模板](../src/lib/auth/identity-templates.ts)、[客户边界](multi-tenant.md)、[会话实现](../src/lib/auth/session.ts)、[资源授权](../src/lib/server/resource-access.ts)、[存储授权](../src/lib/storage/access-control.ts)、[审计服务](../src/lib/audit/service.ts)。
+依据：[角色定义](../src/lib/auth/rbac.ts)、[身份模板](../src/lib/auth/identity-templates.ts)、[客户边界](multi-tenant.md)、[会话实现](../src/lib/auth/session.ts)、[资源授权](../src/lib/auth/server-access.ts)、[存储授权](../src/lib/storage/access-control.ts)、[审计服务](../src/lib/audit/service.ts)。
 
 <a id="settings-api"></a>
 
@@ -1830,12 +1830,12 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 
 ## 20. 数据模型与后台任务设计
 
-### 20.1 82 个数据模型按职责分组
+### 20.1 90 个数据模型按职责分组
 
 | 业务域 | 模型 | 记录的主要内容 |
 | --- | --- | --- |
 | 身份与权限，12 个 | `User`、`Team`、`TeamMember`、`Role`、`Permission`、`UserRole`、`RolePermission`、`UserServerAccess`、`UserStorageAccess`、`IdentityTemplate`、`ApiToken`、`RevokedSession` | 账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销和集成凭据 |
-| 服务器与连接，9 个 | `SshKey`、`Server`、`RdpTicket`、`ServerAgentJob`、`AgentFileShare`、`AgentFileCall`、`ServerFileProxy`、`ServerUptimeSnapshot`、`ServerMetricLatest` | 节点、认证材料、桌面票据、Agent 任务、文件网关、可用率和每台最新标准化指标 |
+| 服务器与连接，11 个 | `SshKey`、`Server`、`RdpTicket`、`ServerAgentJob`、`AgentInstallSlot`、`AgentFileShare`、`AgentFileCall`、`AgentFileWriteFence`、`ServerFileProxy`、`ServerUptimeSnapshot`、`ServerMetricLatest` | 节点、认证材料、桌面票据、Agent 任务、待接管的 Agent 安装凭据、文件网关与尚未确认的文件写入、可用率和每台最新标准化指标 |
 | 命令，6 个 | `CommandRequest`、`CommandApproval`、`CommandTarget`、`ExecutionLog`、`CommandTemplate`、`ApprovalPolicyOverride` | 请求、审批、逐节点目标、执行输出、可复用模板和分层审批策略覆盖 |
 | 存储与同步，7 个 | `StorageNode`、`FileEntry`、`FilePreference`、`FileVersion`、`SyncJob`、`SyncLog`、`MediaUploadSession` | 节点、索引、个人整理、版本、同步和上传会话 |
 | 任务与编排，7 个 | `Job`、`JobEvent`、`WorkerRuntime`、`ScheduledTask`、`ScheduledTaskRun`、`Playbook`、`PlaybookRun` | 队列、事件、心跳、调度和分步执行 |
@@ -1843,7 +1843,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 | 平台基础，4 个 | `Setting`、`AuditLog`、`Notification`、`Announcement` | 系统设置、审计、通知和公告 |
 | 公开展示，2 个 | `PublicStatusSite`、`PublicStatusNode` | 免登录状态展示页的站点设置与逐台显式发布（公开 ID、公开字段、发布时归属） |
 | 传输与发布，5 个 | `DownloadTask`、`ShareLink`、`ShareAccessLog`、`MediaItem`、`ImageUpload` | 下载、分享访问、媒体索引和图片发布 |
-| 备份，4 个 | `BackupRecord`、`BackupSchedule`、`VpsBackupSchedule`、`VpsBackupRecord` | 平台与远程主机的备份计划、产物和状态 |
+| 备份，5 个 | `BackupRecord`、`BackupSchedule`、`VpsBackupSchedule`、`VpsBackupRecord`、`OffsiteBackupPendingDeletion` | 平台与远程主机的备份计划、产物和状态，以及尚未完成的异地删除 |
 | 部署与应用，7 个 | `DeploymentRun`、`DeploymentSnapshot`、`DeploymentRollbackRun`、`DeploymentExport`、`QuickService`、`AppSource`、`AppSourceApp` | 部署快照、回滚、导出、应用实例及来源目录 |
 | AI 与知识，8 个 | `AiProvider`、`AiConversation`、`AiMessage`、`AiHostedAction`、`AiOpsLog`、`KnowledgeBase`、`KnowledgeDocument`、`KnowledgeChunk` | 模型连接、对话、工具结果、巡检及文档分块 |
 | 工单与集成，5 个 | `Ticket`、`TicketEscalation`、`TicketComment`、`ItsmConnection`、`ItsmEvent` | 工单、升级、讨论和外部事件 |

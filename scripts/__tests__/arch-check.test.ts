@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { buildDomainGraph, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "../arch/graph";
-import { AUDIT_TEST_NAME, isProductionSource, isTestFile, measure, type ScannedFile } from "../arch/measure";
+import { AUDIT_TEST_NAME, TOOL_COMMENT_PATHS, isProductionSource, isTestFile, measure, type ScannedFile } from "../arch/measure";
 import { compareToBaseline, toBaseline, type Metric } from "../arch/ratchet";
-import { auditCommentLines, countLines, extractComments, scanSourceFile } from "../arch/scan";
+import { auditCommentLines, countLines, extractComments, scanSourceFile, toolAuditComments } from "../arch/scan";
 import ts from "typescript";
 
 const scan = (source: string, path = "src/lib/example.ts") => scanSourceFile(path, source);
@@ -70,6 +70,20 @@ describe("arch scan: imports and comments", () => {
     expect(auditCommentLines(flagged)).toHaveLength(flagged.length);
     expect(auditCommentLines(clean)).toEqual([]);
     expect(auditCommentLines(["/**\n * fine\n * R19: approval cards\n */"])).toEqual(["R19: approval cards"]);
+  });
+
+  it("reads Prisma schema and root shell script comments, not strings that contain comment markers", () => {
+    const schema = [
+      "model Job {",
+      '  url String @default("https://example.test//TR-013") // TR-012: keep the legacy column',
+      "  /// R19: approval cards",
+      "  id String @id // plain note",
+      "}",
+    ].join("\n");
+    expect(toolAuditComments("prisma/schema.prisma", schema)).toEqual(["TR-012: keep the legacy column", "R19: approval cards"]);
+    expect(toolAuditComments("deploy.sh", 'echo "# TR-014" # A4-24: rotate\n')).toEqual(["A4-24: rotate"]);
+    expect(["prisma/schema.prisma", "deploy.sh", "docker-entrypoint.sh", "scripts/a.ts", "deploy/lib/b.sh"].every((path) => TOOL_COMMENT_PATHS.test(path))).toBe(true);
+    expect(["prisma/seed.ts", "prisma/migrations/1/migration.sql", "docs/x.sh", "README.md"].some((path) => TOOL_COMMENT_PATHS.test(path))).toBe(false);
   });
 
   it("counts lines like wc -l, with or without a trailing newline", () => {
@@ -249,8 +263,15 @@ describe("arch measure", () => {
   });
 
   it("names audit-round tests, not behaviour tests that mention a provider or feature", () => {
-    const rounds = ["src/lib/__tests__/xhigh-w4-shard2-fixes.test.ts", "src/lib/ai/__tests__/r19-phase4-hardening.test.ts", "src/lib/__tests__/tr-037-schemas.test.ts", "src/lib/__tests__/whole-project-audit-fixes.test.ts", "e2e/audit-remediation-isolated.spec.ts", "src/lib/__tests__/deep-4shard-audit-fixes.test.ts"];
-    const behaviours = ["src/app/ai/__tests__/detect-capabilities-claude.test.ts", "src/lib/alert/__tests__/remediation.test.ts", "src/components/__tests__/audit-chain-drawer.test.tsx", "src/lib/audit/__tests__/retention.test.ts"];
+    const rounds = [
+      "src/lib/__tests__/xhigh-w4-shard2-fixes.test.ts", "src/lib/ai/__tests__/r19-phase4-hardening.test.ts", "src/lib/__tests__/tr-037-schemas.test.ts",
+      "src/lib/__tests__/whole-project-audit-fixes.test.ts", "e2e/audit-remediation-isolated.spec.ts", "src/lib/__tests__/deep-4shard-audit-fixes.test.ts",
+      "src/app/ai/__tests__/use-ai-chat-stream-r19.test.ts", "src/lib/ai/__tests__/execution-mode-r20.test.ts", "src/lib/ai/__tests__/r21.spec.tsx",
+    ];
+    const behaviours = [
+      "src/app/ai/__tests__/detect-capabilities-claude.test.ts", "src/lib/alert/__tests__/remediation.test.ts", "src/components/__tests__/audit-chain-drawer.test.tsx",
+      "src/lib/audit/__tests__/retention.test.ts", "src/lib/http/__tests__/error-retry.test.ts", "src/app/__tests__/router.test.tsx",
+    ];
     expect(rounds.filter((path) => !AUDIT_TEST_NAME.test(path))).toEqual([]);
     expect(behaviours.filter((path) => AUDIT_TEST_NAME.test(path))).toEqual([]);
   });
@@ -274,6 +295,44 @@ describe("arch measure", () => {
     expect(metrics["legacy.csrfFetchUses"]?.value).toBe(2);
     expect(metrics["dup.helperDefinitions"]?.items.isRecord).toBe(2);
     expect(metrics["hygiene.auditNamedTests"]?.value).toBe(1);
+  });
+
+  it("counts names forwarded from another domain outside public index modules, unless a dated compat comment covers them", () => {
+    const metrics = measured({
+      "src/lib/settings/user-preferences.ts": "export const a = 1, b = 2; export type C = 1;",
+      "src/lib/settings/app-identity.ts": "export const x = 1, y = 2;",
+      "src/lib/preferences/user-preferences.ts": 'export { a, b, type C } from "@/lib/settings/user-preferences";',
+      "src/lib/branding.ts": 'import { x, y } from "./settings/app-identity";\nexport { x, y };',
+      "src/lib/jobs/queue.ts": 'export { run } from "./service"; export { parse } from "zod";',
+      "src/lib/jobs/service.ts": "export const run = 1;",
+      "src/lib/jobs/index.ts": 'export { a } from "@/lib/settings/user-preferences";',
+      "src/lib/jobs/legacy.ts": '// compat(remove by 2027-03-31): old callers import here\nexport { b } from "../settings/user-preferences";',
+      "src/components/prefs.ts": 'export { a } from "@/lib/settings/user-preferences";',
+    });
+    expect(metrics["hygiene.crossDomainReexports"]).toMatchObject({
+      gate: "capped", value: 5, items: { "src/lib/preferences/user-preferences.ts": 3, "src/lib/branding.ts": 2 },
+    });
+  });
+
+  it("counts raw JSON responses in API handlers and effect-driven api.get loading in UI files", () => {
+    const metrics = measured({
+      "src/app/api/x/route.ts": 'export function GET() { return NextResponse.json({ ok: true }); } export const POST = () => Response.json({}, { status: 201 });',
+      "src/app/api/x/route-get.ts": "export function list() { return Response.json([]); } export function wrapped() { return jsonResponse([]); }",
+      "src/app/api/x/body.ts": "export async function read(res: Response) { return res.json(); }",
+      "src/lib/http/json-response.ts": "export function jsonResponse(data: unknown) { return Response.json(data); }",
+      "src/app/servers/page.tsx": 'useEffect(() => { void api.get("/api/servers").then(setRows); }, []);',
+      "src/components/panel.tsx": 'React.useEffect(() => { api.get<{ ok: boolean }>("/api/a"); });',
+      "src/lib/hooks/use-thing.ts": 'useEffect(() => { void api.get("/api/thing"); }, []);',
+      "src/app/settings/page.tsx": 'useEffect(() => setReady(true), []); const save = () => api.post("/api/s", {});',
+      "src/app/files/page.tsx": 'const refresh = () => api.get("/api/files");',
+      "src/lib/server/poll.ts": 'useEffect(() => { void api.get("/api/x"); });',
+    });
+    expect(metrics["legacy.rawNextResponseJsonInRoutes"]).toMatchObject({
+      gate: "total", value: 3, items: { "src/app/api/x/route.ts": 2, "src/app/api/x/route-get.ts": 1 },
+    });
+    expect(metrics["legacy.useEffectApiGetFiles"]).toMatchObject({
+      gate: "set", value: 3, items: { "src/app/servers/page.tsx": 1, "src/components/panel.tsx": 1, "src/lib/hooks/use-thing.ts": 1 },
+    });
   });
 
   it("exempts exactly the four canonical helpers, not other names in their files", () => {

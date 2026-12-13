@@ -7,7 +7,8 @@
  * Checks:
  *   1. Every sidebar href resolves to a real page.tsx.
  *   2. Every page declared permission is defined in rbac.PERMISSIONS.
- *   3. Every api route declares at least one HTTP method.
+ *   3. Every api route declares at least one HTTP method, and its per-method
+ *      permissions cover exactly those methods.
  *   4. Every api declared permission is defined in rbac.PERMISSIONS.
  *   5. Every permission in rbac.PERMISSIONS is used at least once anywhere in src/.
  *
@@ -43,7 +44,10 @@ const CATALOG = join(ROOT, 'docs', 'route-catalog.json');
 type Catalog = {
   sidebar: { main: { href: string }[]; system: { href: string }[]; mobileHrefs: string[] };
   pages: { path: string; declaredPermissions: string[]; navigationPermissions?: string[] }[];
-  apiRoutes: { path: string; methods: string[]; declaredPermissions: string[]; guardMode?: string }[];
+  apiRoutes: {
+    path: string; methods: string[]; declaredPermissions: string[]; guardMode?: string;
+    methodPermissions?: Record<string, string[]>;
+  }[];
   permissions: string[];
 };
 
@@ -179,6 +183,17 @@ for (const route of catalog.apiRoutes) {
       errors.push(`api ${route.path} declares unknown permission ${p}`);
     }
     usedInPageOrApi.add(p);
+  }
+  if (route.methodPermissions) {
+    const keyed = Object.keys(route.methodPermissions).sort().join(',');
+    if (keyed !== [...route.methods].sort().join(',')) {
+      errors.push(`api ${route.path} lists permissions for methods ${keyed || '(none)'} but exports ${route.methods.join(',')}`);
+    }
+    for (const [method, permissions] of Object.entries(route.methodPermissions)) {
+      for (const p of permissions) {
+        if (!permSet.has(p)) errors.push(`api ${method} ${route.path} enforces unknown permission ${p}`);
+      }
+    }
   }
 }
 
