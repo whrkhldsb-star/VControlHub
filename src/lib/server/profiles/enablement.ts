@@ -10,6 +10,7 @@ import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
 import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { installServerAgent } from "../agent-service";
+import { isNativeAgentVersion } from "../agent-version";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { normalizeServerInput } from "../config";
 import { auditHostKeyRetrust } from "../host-key-reverify";
@@ -162,7 +163,7 @@ async function toggleServerEnabledUnderLock(
     const onboardingWarnings: string[] = [];
     // A native vch-agent is installed and replaced through its own handover. The script installer would
     // put the older generation in its place, so a re-enabled host keeps the Agent it runs.
-    const nativeAgent = current.agentVersion?.startsWith("vch-agent/") ?? false;
+    const nativeAgent = isNativeAgentVersion(current.agentVersion);
     if (current.managementMode === "AGENT" && !nativeAgent && !isLocalHostLiteral(current.host)) {
       try {
         await installServerAgent(serverId, current.teamId, probeEndpointWhere(updated, true));

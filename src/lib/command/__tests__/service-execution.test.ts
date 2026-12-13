@@ -110,6 +110,49 @@ describe("executeAndFinalizeCommand", () => {
     expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
     expect(mocks.notifyCommandResult).toHaveBeenCalledWith("user-1", "Check uptime", "cancelled", "team-1", "req-1");
   });
+
+  it("stops the request heartbeat before the terminal status, so a slow post-settlement log is not a lost lease", async ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    // The tests after this one expect the plain answers the earlier ones set up.
+    onTestFinished(() => {
+      mocks.prisma.commandRequest.updateMany.mockResolvedValue({ count: 1 });
+      mocks.prisma.executionLog.create.mockResolvedValue({});
+    });
+    const request = { id: "req-1", title: "check", requesterId: "user", teamId: "team", status: "RUNNING", targets: [{ status: "COMPLETED" }] };
+    mocks.prisma.commandRequest.findUnique.mockResolvedValue(request);
+    mocks.prisma.commandRequest.findUniqueOrThrow.mockResolvedValue({ ...request, status: "COMPLETED" });
+    mocks.prisma.commandTarget.findMany.mockResolvedValue([]);
+    // A renewal matches the request only while it is RUNNING; the settlement writes its terminal status.
+    let settled = false;
+    let renewalsAfterSettlement = 0;
+    mocks.prisma.commandRequest.updateMany.mockImplementation(async ({ data }: { data: { status?: string } }) => {
+      if (data.status) {
+        settled = true;
+        return { count: 1 };
+      }
+      if (settled) renewalsAfterSettlement += 1;
+      return { count: settled ? 0 : 1 };
+    });
+    // The settlement's execution log is written after commit and takes many heartbeat intervals.
+    const logWritten = Promise.withResolvers<void>();
+    let logging = false;
+    mocks.prisma.executionLog.create.mockImplementation(async ({ data }: { data: { serverId: string | null } }) => {
+      if (data.serverId === null) {
+        logging = true;
+        await logWritten.promise;
+      }
+      return {};
+    });
+
+    const finished = executeAndFinalizeCommand("req-1");
+    await vi.waitFor(() => expect(logging).toBe(true));
+    await vi.advanceTimersByTimeAsync(RUNTIME.executionHeartbeatMs * 5);
+    logWritten.resolve();
+
+    await expect(finished).resolves.toMatchObject({ status: "COMPLETED" });
+    expect(settled).toBe(true);
+    expect(renewalsAfterSettlement).toBe(0);
+  });
 });
 
 function buildTarget(overrides: { server?: Record<string, unknown> } = {}) {

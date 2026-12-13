@@ -30,7 +30,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 - **Review** (`reviewCommandRequest`) sets `APPROVED` or `REJECTED`.
 - **Cancel** moves `PENDING_APPROVAL` / `APPROVED` to `CANCELLED`, and `RUNNING` to `CANCELLING`.
 - **`APPROVED → RUNNING`** inserts the `command.execution` job in the same transaction. Jobs have `maxAttempts: 1`, so an expired job is never re-claimed; recovery decides what happens instead.
-- **Settlement** happens once: by the caller that wins the settle compare-and-swap (`settleCommandRequest`), or by recovery.
+- **Settlement** happens once: by the caller that wins the settle compare-and-swap (`settleCommandRequest`), or by recovery. The request heartbeat covers target execution only and stops before settlement writes the terminal status: a renewal of a settled request matches no row and would report a finished command as lease-lost.
 
 ## Invariants
 

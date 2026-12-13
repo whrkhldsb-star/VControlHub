@@ -8,6 +8,7 @@ import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import type { SessionPayload } from "@/lib/auth/session";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
+import { pollFileAgent } from "@/lib/storage/agent-file-queue";
 import { issueServerAgentToken, stageLinuxAgentToken, tokenHash } from "../agent/identity";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -173,6 +174,37 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     expect(await slot()).toBeNull();
     expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(candidate));
     expect((await request(old, "1.5.8")).status).toBe(401);
+  });
+
+  it.each([false, true])("drains a file write claimed through the current pairing before rotating credentials (silent=%s)", async silent => {
+    const old = await issueServerAgentToken(id);
+    const node = id + "-files";
+    const shareToken = id + "-files-token";
+    await prisma.storageNode.create({ data: {
+      id: node, teamId: id, name: node, driver: "AGENT", basePath: "/",
+      agentFileShare: { create: {
+        id: node, serverId: id, teamId: id, tokenHash: shareToken, agentHash: tokenHash(old), writable: true,
+        // A file Agent silent for the freshness window lost its executor: its write keeps the fence instead.
+        seenAt: new Date(Date.now() - (silent ? 10 * 60_000 : 0)),
+      } },
+    } });
+    try {
+      const write = await prisma.agentFileCall.create({ data: {
+        shareId: node, tokenHash: shareToken, claimed: true, payload: { op: "publish", path: "a" }, expiresAt: new Date(Date.now() + 60_000),
+      } });
+      const candidate = await stage();
+      if (!silent) {
+        // Activation revokes the pairing the write's receipt has to come back over.
+        expect(await (await request(candidate, "vch-agent/2.0")).json()).toEqual({ job: null, pollAfterMs: 5_000 });
+        expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(old));
+        // The draining share delivers its receipt and takes no new write.
+        expect(await pollFileAgent(shareToken, "root", true, { id: write.id, result: { offset: 1 } }, 2)).toEqual({ job: null });
+      }
+      expect((await request(candidate, "vch-agent/2.0")).status).toBe(200);
+      expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(candidate));
+    } finally {
+      await prisma.storageNode.deleteMany({ where: { id: node } });
+    }
   });
 
   it("does not wait for work a silent previous Agent can no longer report", async () => {

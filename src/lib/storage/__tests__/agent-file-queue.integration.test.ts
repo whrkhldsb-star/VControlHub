@@ -112,6 +112,38 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
     expect((await calls.findUniqueOrThrow({ where: { id: call.id } })).result).toEqual({ offset: 0 });
   });
 
+  it("hands no new write to a poll that waited behind a staged credential handover", async () => {
+    const write = await enqueue(new Date(start + 45_000));
+    // Staging locks the server row, then stages the candidate's slot: the poll waits for that lock.
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const staging = prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM servers WHERE id = ${id} FOR UPDATE`;
+      await tx.agentInstallSlot.create({ data: {
+        serverId: id, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.UTC(2100, 0, 1)),
+      } });
+      locked.resolve();
+      await release.promise;
+    }, { timeout: 20_000 });
+    try {
+      await locked.promise;
+      const polled = poll(2);
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<Array<{ waiting: number }>>`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        expect(row!.waiting).toBeGreaterThan(0);
+      }, { timeout: 10_000, interval: 25 });
+      release.resolve();
+      await staging;
+      expect(await polled).toBeNull();
+      expect(await calls.findUniqueOrThrow({ where: { id: write.id } })).toMatchObject({ claimed: false });
+    } finally {
+      release.resolve();
+      await staging.catch(() => undefined);
+      await prisma.agentInstallSlot.deleteMany({ where: { serverId: id } });
+    }
+  });
+
   it("sweeps unclaimed, read and completed rows at the deadline and unknown writes exactly at the grace boundary", async () => {
     const deadline = new Date(start);
     const unknown = await Promise.all(["copy", "publish", "copy-step", "rename", "chunk"].map(op => enqueue(deadline, op, true)));

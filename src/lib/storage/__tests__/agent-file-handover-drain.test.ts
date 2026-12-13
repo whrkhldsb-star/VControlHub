@@ -8,6 +8,7 @@ const { db, delay } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
     agentFileWriteFence: { deleteMany: vi.fn() },
+    agentInstallSlot: { findFirst: vi.fn() },
     agentFileShare: { findUnique: vi.fn(), update: vi.fn() },
     setting: { deleteMany: vi.fn() },
     agentFileCall: { count: vi.fn(), create: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   db.$transaction.mockImplementation(work => work(db));
   db.$queryRaw.mockResolvedValue(live());
+  db.agentInstallSlot.findFirst.mockResolvedValue(null);
   db.agentFileShare.findUnique.mockResolvedValue(channel);
   db.agentFileCall.count.mockResolvedValue(0);
   db.agentFileCall.create.mockResolvedValue({ id: "job" });
@@ -32,8 +34,11 @@ beforeEach(() => {
 });
 
 describe("file Agent during a staged credential handover", () => {
+  // The staged slot is read in its own statement, once the channel's server row is locked.
+  const staged = { id: "slot" };
+
   it("refuses a new write before queueing it, and still serves reads", async () => {
-    db.$queryRaw.mockResolvedValue(live({ draining: true }));
+    db.agentInstallSlot.findFirst.mockResolvedValue(staged);
     await expect(callFileAgent("node", channel, { op: "publish" })).rejects.toMatchObject({ name: "ConflictError" });
     expect(db.agentFileCall.create).not.toHaveBeenCalled();
 
@@ -43,7 +48,7 @@ describe("file Agent during a staged credential handover", () => {
   });
 
   it("delivers reads and resumes claimed writes, but claims no new write", async () => {
-    db.$queryRaw.mockResolvedValueOnce(live({ draining: true }));
+    db.agentInstallSlot.findFirst.mockResolvedValueOnce(staged);
     db.agentFileCall.findFirst.mockResolvedValueOnce(null);
     expect(await pollFileAgent(channel.tokenHash, "root", true, undefined, 2)).toEqual({ job: null });
     const where = db.agentFileCall.findFirst.mock.calls[0]![0].where;

@@ -21,7 +21,7 @@ type Payload = Record<string, string | number | boolean>;
 export const FILE_AGENT_CLAIM_LEASE_MS = 15_000;
 export const FILE_AGENT_RECEIPT_GRACE_MS = 60 * 60_000;
 
-export { countLostFileWrites, fileWriteFence, resolveLostFileWrites, resolveOrphanedFileWrites } from "./agent-file-recovery";
+export { countLostFileWrites, fileWriteFence, hasRunningFileWrite, resolveLostFileWrites, resolveOrphanedFileWrites } from "./agent-file-recovery";
 
 export async function pairFileShare(
   nodeId: string, session: SessionPayload, options?: { fileAgentStopped?: boolean; confirmDigest?: string },
@@ -83,7 +83,7 @@ export async function pairFileShare(
 // Each stage needs the preceding locked row. Pairing, transfer and node deletion
 // can therefore take the same server, node and binding locks without a cycle.
 async function liveChannel(tx: Tx, by: { nodeId?: string; hash?: string; serverId?: string }) {
-  const [channel] = await tx.$queryRaw<Array<Channel & { serverId: string; seenAt: Date | null; rootIdentity: string | null; suspended: boolean; draining: boolean }>>`
+  const [channel] = await tx.$queryRaw<Array<Channel & { serverId: string; seenAt: Date | null; rootIdentity: string | null; suspended: boolean }>>`
     WITH locked_server AS MATERIALIZED (
       SELECT s.id AS "serverId", s."teamId", s."agentTokenHash", s.enabled, sh.id AS "shareId", sh."storageNodeId", sh."tokenHash"
       FROM servers s JOIN agent_file_shares sh ON sh."serverId" = s.id
@@ -97,15 +97,21 @@ async function liveChannel(tx: Tx, by: { nodeId?: string; hash?: string; serverI
       FOR SHARE OF n
     )
     SELECT sh.id, sh."serverId", sh."tokenHash", sh.writable, sh."seenAt", sh."rootIdentity",
-      NOT n.enabled OR EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL) AS suspended,
-      EXISTS (SELECT 1 FROM agent_install_slots i WHERE i."serverId" = n."serverId" AND i."expiresAt" > ${DB_UTC_NOW}) AS draining
+      NOT n.enabled OR EXISTS (SELECT 1 FROM teams WHERE id = n."teamId" AND "deletedAt" IS NOT NULL) AS suspended
     FROM locked_node n JOIN agent_file_shares sh ON sh.id = n."shareId"
     WHERE sh."serverId" = n."serverId" AND sh."storageNodeId" = n."storageNodeId"
       AND sh."tokenHash" = n."tokenHash" AND sh."agentHash" = n."agentTokenHash"
       AND sh."teamId" IS NOT DISTINCT FROM n."teamId"
     FOR UPDATE OF sh`;
   // Only a paired Agent may drain receipts while the channel is suspended.
-  return channel?.suspended && !by.hash ? undefined : channel;
+  if (!channel || (channel.suspended && !by.hash)) return undefined;
+  // Staging a credential handover locks the server row first. A statement that waited for that lock still reads
+  // the snapshot it started with, so the staged slot is visible only to a statement that starts after the lock.
+  const slot = await tx.agentInstallSlot.findFirst({
+    where: { serverId: channel.serverId, expiresAt: { gt: new Date() } },
+    select: { id: true },
+  });
+  return { ...channel, draining: Boolean(slot) };
 }
 
 export async function getFileChannel(nodeId: string, serverId?: string, expectedRoot?: string) {
@@ -210,17 +216,25 @@ function fileAgentReply(payload: Payload, result: Prisma.JsonValue) {
 
 export async function sweepExpiredFileAgentCalls(now = new Date()) {
   const grace = new Date(now.getTime() - FILE_AGENT_RECEIPT_GRACE_MS);
+  // A claimed write that outlived its receipt grace keeps a fence. compat(remove by 2027-03-31): it is also kept
+  // as the settings row ("file-agent-write:<server>:<call>") that a hub rolled back past the typed table reads.
   const rows = await prisma.$queryRaw<Array<{ count: number }>>`
     WITH swept AS (
       DELETE FROM agent_file_calls c USING agent_file_shares s
       WHERE c."shareId" = s.id AND c."expiresAt" <= ${now}
         AND (NOT c.claimed OR c.result IS NOT NULL OR c.payload->>'op' IN (${Prisma.join(readOperations)}) OR c."expiresAt" <= ${grace})
       RETURNING c.id, s."serverId", c."shareId", c.claimed, c.result, c.payload, c."tokenHash"
+    ), lost AS (
+      SELECT id, "serverId", "shareId", "tokenHash" FROM swept
+      WHERE claimed AND result IS NULL AND COALESCE(payload->>'op','') NOT IN (${Prisma.join(readOperations)})
     ), fenced AS (
       INSERT INTO agent_file_write_fences (id, "serverId", "shareId", "callId", "tokenHash", "createdAt")
-      SELECT gen_random_uuid()::text, "serverId", "shareId", id, "tokenHash", ${DB_UTC_NOW}
-      FROM swept WHERE claimed AND result IS NULL AND COALESCE(payload->>'op','') NOT IN (${Prisma.join(readOperations)})
+      SELECT gen_random_uuid()::text, "serverId", "shareId", id, "tokenHash", ${DB_UTC_NOW} FROM lost
       ON CONFLICT ("serverId", "callId") DO NOTHING
+    ), legacy AS (
+      INSERT INTO settings (key, value, "updatedAt")
+      SELECT 'file-agent-write:' || "serverId" || ':' || id, 'share:' || "shareId" || ':' || "tokenHash", ${DB_UTC_NOW} FROM lost
+      ON CONFLICT (key) DO NOTHING
     )
     SELECT count(*)::int AS count FROM swept`;
   return rows[0]!;

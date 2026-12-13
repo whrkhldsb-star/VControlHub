@@ -3,6 +3,7 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
+import { isNativeAgentVersion } from "./agent-version";
 import { normalizeServerBilling } from "./billing";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { createServerSchema } from "./schema";
@@ -49,7 +50,10 @@ export async function updateProfileForPlatform<T>(
     const modeChanged = input.managementMode !== undefined && input.managementMode !== current.managementMode;
     const hostChanged = input.host !== undefined && input.host.trim().toLowerCase() !== current.host.toLowerCase();
     const portChanged = current.operatingSystem !== "WINDOWS" && input.port !== undefined && Number(input.port) !== current.port;
-    const reconfigureAgent = modeChanged || (current.managementMode === "AGENT" && (hostChanged || portChanged));
+    // The native vch-agent reaches the hub over its own outbound channel and is replaced only through its unified
+    // handover: a new SSH port on the same host keeps it. A script Agent is reinstalled over the new endpoint.
+    const keepsNativeAgent = isNativeAgentVersion(current.agentVersion);
+    const reconfigureAgent = modeChanged || (current.managementMode === "AGENT" && (hostChanged || (portChanged && !keepsNativeAgent)));
     const edit = { current, input, session, billing, reconfigureAgent };
     try {
       return current.operatingSystem === "WINDOWS"

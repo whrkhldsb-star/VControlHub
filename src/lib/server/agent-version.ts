@@ -23,6 +23,11 @@ export function isScriptAgentVersion(version: string): boolean {
   return /^1\.\d+(?:\.\d+)?$/.test(version);
 }
 
+/** The native vch-agent reports "vch-agent/<release>". It is replaced only through its own unified handover. */
+export function isNativeAgentVersion(version: string | null | undefined): boolean {
+  return version?.startsWith("vch-agent/") ?? false;
+}
+
 export function isAgentOutdated(version: string | null | undefined, platform: AgentPlatform = "linux"): boolean {
   return !!version && isScriptAgentVersion(version) && version.localeCompare(currentAgentVersion(platform), "en", { numeric: true }) < 0;
 }

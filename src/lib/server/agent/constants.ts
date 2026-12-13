@@ -1,4 +1,6 @@
 export const AGENT_JOB_HEARTBEAT_MS = 30_000;
+/** How long the running Agent may take to report its claimed work before a credential change gives up. */
+export const AGENT_DRAIN_BUDGET_MS = 30_000;
 /** Both Agent scripts send a metric report at most once per this many seconds. */
 export const AGENT_METRICS_INTERVAL_SECONDS = 60;
 

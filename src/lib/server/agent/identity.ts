@@ -4,10 +4,12 @@ import type { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere, lockLiveCustomer } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { BusinessError } from "@/lib/errors";
+import { BusinessError, ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
+import { AGENT_FRESH_MS, delayAgentPoll } from "@/lib/ssh/agent-transport";
+import { hasRunningFileWrite } from "@/lib/storage/agent-file-queue";
 import { isScriptAgentVersion } from "../agent-version";
+import { AGENT_DRAIN_BUDGET_MS } from "./constants";
 import { consumeInstallSlot, findInstallSlot, hasLiveInstallSlot, stageInstallSlot, type InstallSlotKind } from "./install-slots";
 
 export function tokenHash(token: string) {
@@ -122,17 +124,32 @@ async function pendingProof(tx: Prisma.TransactionClient, id: string, hash: stri
 
 /**
  * Whether the current Agent still owes a receipt it can deliver: a claimed job or an unacknowledged
- * cancellation while it keeps polling. One silent for the freshness window was stopped by its installer
- * or lost, and its jobs keep an unknown outcome.
+ * cancellation while it keeps polling, or a file write claimed through a pairing of its identity, whose
+ * receipt can arrive only over that pairing. One silent for the freshness window was stopped by its
+ * installer or lost: its jobs keep an unknown outcome and its writes their fences.
  */
 export async function previousAgentBusy(db: Prisma.TransactionClient, serverId: string) {
+  const freshSince = Date.now() - AGENT_FRESH_MS;
   const executing = await db.serverAgentJob.findFirst({
     where: { serverId, OR: [{ status: "CLAIMED" }, { status: "CANCELLED", completedAt: null }] },
     select: { id: true },
   });
-  if (!executing) return false;
-  const server = await db.server.findUnique({ where: { id: serverId }, select: { agentLastSeenAt: true } });
-  return Boolean(server?.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < AGENT_FRESH_MS);
+  if (executing) {
+    const server = await db.server.findUnique({ where: { id: serverId }, select: { agentLastSeenAt: true } });
+    if (server?.agentLastSeenAt && server.agentLastSeenAt.getTime() > freshSince) return true;
+  }
+  return hasRunningFileWrite(db, serverId, new Date(freshSince));
+}
+
+/**
+ * Waits until the current Agent owes no receipt it can still deliver, and refuses once `until` has passed:
+ * revoking its credential earlier would leave that work with an unknown outcome.
+ */
+export async function awaitPreviousAgentIdle(serverId: string, until = Date.now() + AGENT_DRAIN_BUDGET_MS) {
+  while (await previousAgentBusy(prisma, serverId)) {
+    if (Date.now() >= until) throw new ConflictError(t("backend.concurrency.lockBusy"));
+    await delayAgentPoll(500);
+  }
 }
 
 /** Switches to the candidate on its first valid heartbeat, once the previous Agent has drained. */

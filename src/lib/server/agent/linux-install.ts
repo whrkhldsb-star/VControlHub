@@ -3,20 +3,20 @@ import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { BusinessError, ConflictError } from "@/lib/errors";
+import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import { delayAgentPoll } from "@/lib/ssh/agent-transport";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 import { withLinuxAgentInstallLock } from "../agent-lifecycle-scripts";
+import { isNativeAgentVersion } from "../agent-version";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
+import { AGENT_DRAIN_BUDGET_MS } from "./constants";
 import { asRoot } from "./host-scripts";
-import { previousAgentBusy, stageLinuxAgentToken, tokenHash } from "./identity";
+import { awaitPreviousAgentIdle, stageLinuxAgentToken, tokenHash } from "./identity";
 import { withdrawInstallSlot } from "./install-slots";
 import { buildAgentPython } from "./python";
 
-/** How long the running Agent may take to finish its claimed work before a reinstall gives up. */
-const DRAIN_BUDGET_MS = 30_000;
 const ACTIVATION_WINDOW_MS = 100_000;
 
 export function installServerAgent(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
@@ -40,6 +40,9 @@ export async function installServerAgentUnderLock(serverId: string, teamId?: str
   }
   if (server.managementMode !== "AGENT") throw new BusinessError(t("backend.server.agentModeRequired"));
   if (!server.enabled) throw new BusinessError(t("backend.server.monitor.disabled"));
+  // This installer writes the Python script Agent. A native vch-agent changes only through its unified handover,
+  // and a deliberate move back to the script generation goes through a management mode switch.
+  if (isNativeAgentVersion(server.agentVersion)) throw new BusinessError(t("backend.server.nativeAgentScriptReinstall"));
   // The install script must travel over SSH, including when replacing a live Agent.
   const hasSshCredential = server.connectionType === "SSH_KEY"
     ? Boolean(server.sshKeyId && server.sshKey?.privateKey)
@@ -103,14 +106,13 @@ rm -rf "$candidate"`;
   ].join("\n");
   // The restart stops the running Agent. Staging drains it first: it takes no new claims and
   // reports the work it runs, so the restart interrupts nothing that still owes a receipt.
-  const drainUntil = Date.now() + DRAIN_BUDGET_MS;
+  const drainUntil = Date.now() + AGENT_DRAIN_BUDGET_MS;
   let staged = await stageLinuxAgentToken(server, token, drainUntil + ACTIVATION_WINDOW_MS);
-  while (await previousAgentBusy(prisma, serverId)) {
-    if (Date.now() >= drainUntil) {
-      await withdrawInstallSlot(prisma, staged);
-      throw new ConflictError(t("backend.concurrency.lockBusy"));
-    }
-    await delayAgentPoll(500);
+  try {
+    await awaitPreviousAgentIdle(serverId, drainUntil);
+  } catch (error) {
+    await withdrawInstallSlot(prisma, staged);
+    throw error;
   }
   const expires = Date.now() + ACTIVATION_WINDOW_MS;
   staged = await stageLinuxAgentToken(server, token, expires);

@@ -1,6 +1,6 @@
 export { AGENT_JOB_HEARTBEAT_MS, AGENT_METRICS_INTERVAL_SECONDS, AGENT_WINDOWS_TASK_NAME } from "./agent/constants";
 export { AGENT_SSH_CLEANUP_SCRIPT } from "./agent/host-scripts";
-export { authenticateServerAgent, issueServerAgentToken, resetAgentForModeChange } from "./agent/identity";
+export { authenticateServerAgent, awaitPreviousAgentIdle, issueServerAgentToken, resetAgentForModeChange } from "./agent/identity";
 export { discardInstallSlots } from "./agent/install-slots";
 export { updateServerAgentHeartbeat } from "./agent/heartbeat";
 export { completeServerAgentJob, heartbeatServerAgentJob } from "./agent/job-results";

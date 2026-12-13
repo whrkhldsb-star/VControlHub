@@ -82,7 +82,9 @@ export async function executeAndFinalizeCommand(
   const runtimeConfig = await getCommandRuntimeConfigValues();
   lease?.throwIfAborted();
   if (!(await heartbeatRunningCommandRequest(commandRequestId, effectiveEpoch)).count) throw new LeaseLostError(commandRequestId);
-  return runWithLeaseHeartbeat({
+  // The heartbeat covers the remote work only. Settlement leaves RUNNING, so a renewal after it would match no row
+  // and report the lease lost for a command that finished: it stops before the terminal status is written.
+  await runWithLeaseHeartbeat({
     jobId: commandRequestId,
     // Recovery takes over a RUNNING command once it has gone this long without a heartbeat.
     leaseMs: runtimeConfig.staleRunningAfterMs,
@@ -96,9 +98,11 @@ export async function executeAndFinalizeCommand(
       const signal = lease ? AbortSignal.any([lease, heartbeat]) : heartbeat;
       await executeTargets(commandRequestId, signal, effectiveEpoch);
       signal.throwIfAborted();
-      return settleCommandRequest(commandRequestId, undefined, effectiveEpoch);
     },
   });
+  lease?.throwIfAborted();
+  // The epoch in the settlement's conditions keeps a run that recovery replaced from settling it.
+  return settleCommandRequest(commandRequestId, undefined, effectiveEpoch);
 }
 
 async function settleCommandRequest(

@@ -9,6 +9,7 @@ const { db, delay } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
     agentFileWriteFence: { deleteMany: vi.fn() },
+    agentInstallSlot: { findFirst: vi.fn() },
     agentFileShare: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -31,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   db.$transaction.mockImplementation(work => work(db));
+  db.agentInstallSlot.findFirst.mockResolvedValue(null);
   db.$queryRaw.mockResolvedValue([{ ...channel, seenAt: new Date() }]);
   db.agentFileShare.findUnique.mockResolvedValue(channel);
 });

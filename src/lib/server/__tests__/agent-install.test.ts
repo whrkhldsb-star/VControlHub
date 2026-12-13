@@ -35,7 +35,7 @@ vi.mock("@/lib/config/env", () => ({
   config: { auth: { secret: "test-only-proof-key" }, app: { baseUrl: "https://hub.example.com" } },
 }));
 
-import { authenticateServerAgent, installServerAgent, uninstallServerAgent } from "../agent-service";
+import { authenticateServerAgent, awaitPreviousAgentIdle, installServerAgent, uninstallServerAgent } from "../agent-service";
 import { AGENT_VERSION } from "../agent-version";
 import { activatePendingAgent, tokenHash } from "../agent/identity";
 
@@ -183,6 +183,16 @@ describe("Linux Agent install over SSH", () => {
     });
   });
 
+  it("refuses to put the script Agent in place of a native vch-agent", async () => {
+    // The reinstall action runs this installer, which writes the older Python generation.
+    mocks.serverFindUnique.mockResolvedValueOnce({ ...linuxServer, agentTokenHash: "hash-of-the-running-agent", agentVersion: "vch-agent/2.1.0" });
+
+    await expect(installServerAgent("srv1")).rejects.toMatchObject({ name: "BusinessError" });
+    expect(mocks.slot.upsert).not.toHaveBeenCalled();
+    expect(mocks.execRemoteCommand).not.toHaveBeenCalled();
+    expect(mocks.serverUpdate).not.toHaveBeenCalled();
+  });
+
   it("refuses a node without an SSH credential before its token is replaced", async () => {
     // The install script travels over SSH. Without a credential it was handed to the running Agent, whose token had
     // just been revoked: the Agent could not fetch the job and stayed locked out.
@@ -191,6 +201,31 @@ describe("Linux Agent install over SSH", () => {
     await expect(installServerAgent("srv1")).rejects.toThrow(/SSH/);
     expect(mocks.serverUpdate).not.toHaveBeenCalled();
     expect(mocks.execRemoteCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe("waiting for the running Agent's receipts before a credential change", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.jobFindFirst.mockReset().mockResolvedValue(null);
+    mocks.serverFindUnique.mockReset().mockResolvedValue({ agentLastSeenAt: new Date() });
+  });
+
+  it("returns once the polling Agent has reported its claimed job", async () => {
+    mocks.jobFindFirst.mockResolvedValueOnce({ id: "job1" } as never);
+    await expect(awaitPreviousAgentIdle("srv1")).resolves.toBeUndefined();
+    expect(mocks.jobFindFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses once the budget is spent while the Agent still runs the job", async () => {
+    mocks.jobFindFirst.mockResolvedValue({ id: "job1" } as never);
+    await expect(awaitPreviousAgentIdle("srv1", Date.now())).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("does not wait for an Agent that has gone silent", async () => {
+    mocks.jobFindFirst.mockResolvedValue({ id: "job1" } as never);
+    mocks.serverFindUnique.mockResolvedValue({ agentLastSeenAt: new Date(Date.now() - 10 * 60_000) });
+    await expect(awaitPreviousAgentIdle("srv1", Date.now())).resolves.toBeUndefined();
   });
 });
 

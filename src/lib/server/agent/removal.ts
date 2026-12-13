@@ -3,6 +3,7 @@ import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 import { guardedLinuxAgentRemoval, linuxAgentSelfRemoval, windowsAgentSelfRemoval } from "../agent-lifecycle-scripts";
 import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
+import { isNativeAgentVersion } from "../agent-version";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
 import { AGENT_SSH_CLEANUP_SCRIPT, asRoot, CLEANUP_CONFIRMED } from "./host-scripts";
 
@@ -26,7 +27,7 @@ export async function removeAgentFromHost(serverId: string, verifiedSsh?: Awaite
 
 async function removeAgentInstallation(server: RemovalServer | null, verifiedSsh: Awaited<ReturnType<typeof buildSshParamsFromServer>> | undefined, allowAgent: boolean) {
   if (!server || server.managementMode !== "AGENT") return { removed: false, cleanupSkipped: true };
-  const unified = server.agentVersion?.startsWith("vch-agent/");
+  const unified = isNativeAgentVersion(server.agentVersion);
   const windows = server.operatingSystem === "WINDOWS";
   // Prefer a newly verified SSH connection to the original host. Synchronous
   // removal cannot later tear down a replacement Agent during a rapid switch.

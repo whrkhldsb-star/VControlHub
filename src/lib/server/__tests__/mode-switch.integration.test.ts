@@ -85,6 +85,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     const key = "agent.install." + id;
     await prisma.setting.create({ data: { key, value: "staged" } });
     await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.now() + 60_000) } });
+    // A polling Agent would first report the job it claimed. This one went silent: the switch retires the job
+    // with an unknown outcome instead of waiting for a receipt that cannot come.
+    await prisma.server.update({ where: { id }, data: { agentLastSeenAt: new Date(Date.now() - 10 * 60_000) } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", password: "new credential" });
     expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
     expect(await prisma.agentInstallSlot.count({ where: { serverId: id } })).toBe(0);

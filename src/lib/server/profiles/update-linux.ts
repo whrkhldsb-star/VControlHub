@@ -11,7 +11,8 @@ import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
 import { localBasePathBelongsToTenant } from "@/lib/storage/path-utils";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
-import { discardInstallSlots, installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange } from "../agent-service";
+import { awaitPreviousAgentIdle, discardInstallSlots, installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange } from "../agent-service";
+import { isNativeAgentVersion } from "../agent-version";
 import { normalizeServerInput } from "../config";
 import { mayHaveManagedGateway, firstDirectGatewayKeyVersion } from "../direct-gateway-key";
 import { auditHostKeyRetrust, boundStorageNodeWhere } from "../host-key-reverify";
@@ -171,6 +172,8 @@ export async function updateLinuxServerProfile({ current, input, session, billin
       nextServerForPreflight.hostKeySha256 = hostKeySha256;
       await verifyServerSshConnectivity(normalized, nextServerForPreflight);
       if (reconfigureAgent && current.managementMode === "AGENT") {
+        // Retiring the identity revokes the credential the running Agent reports its claimed work with.
+        await awaitPreviousAgentIdle(serverId);
         const originalEndpoint = normalized.host === current.host && normalized.port === current.port;
         const cleanup = await removeAgentFromHost(serverId, originalEndpoint ? { ...nextSsh, hostKeySha256 } : undefined);
         if (!cleanup.removed) onboardingWarnings.push(t(cleanup.requested ? "backend.server.agentCleanupRequested" : "backend.server.agentCleanupPendingLinux"));
@@ -213,7 +216,9 @@ export async function updateLinuxServerProfile({ current, input, session, billin
     let retrustedStorageNodes = 0;
     updated = endpointChanged || moveRoot || pinReplaced || reconfigureAgent ? await prisma.$transaction(async (tx) => {
       const saved = await tx.server.update(update);
-      if (reconfigureAgent) await discardInstallSlots(tx, serverId);
+      // A staged candidate's proof binds the endpoint, so a new one voids it: left staged, it would keep an Agent
+      // that stays paired (a native vch-agent on a new SSH port) draining until the slot expired.
+      if (reconfigureAgent || (endpointChanged && current.managementMode === "AGENT")) await discardInstallSlots(tx, serverId);
       if (pinReplaced) {
         retrustedStorageNodes = (await tx.storageNode.updateMany({
           where: boundStorageNodeWhere(current, current.port),
@@ -244,8 +249,13 @@ export async function updateLinuxServerProfile({ current, input, session, billin
 
   const binding = savedProfileBinding(updated);
   if (reconfigureAgent && updated.managementMode === "AGENT" && updated.enabled && !isLocalHostLiteral(updated.host)) {
-    try { await installServerAgentUnderLock(serverId, updated.teamId, binding); }
-    catch (error) { onboardingWarnings.push(t("backend.server.agentInstallFailed", { error: getErrorMessage(error) })); }
+    // The script installer would put the older generation in place of a native vch-agent: the new host is
+    // handed over to vch-agent again through the unified installer.
+    if (isNativeAgentVersion(current.agentVersion)) onboardingWarnings.push(t("backend.server.nativeAgentHandoverRequired"));
+    else {
+      try { await installServerAgentUnderLock(serverId, updated.teamId, binding); }
+      catch (error) { onboardingWarnings.push(t("backend.server.agentInstallFailed", { error: getErrorMessage(error) })); }
+    }
   }
   if (current.storageNode && touchStorage) {
     const profile = await findServerProfileForSession(serverId, session, binding);
