@@ -240,10 +240,12 @@ test("advanced share policies expose only controls that affect delivery", async 
 	await login(page);
 	await page.goto("/shares");
 	await page.getByRole("button", { name: /高级创建分享链接|Advanced share link creation/i }).click();
+	// The file picker's share form has the same policy fields: these are the advanced form's.
+	const form = page.locator("form").filter({ has: page.getByRole("heading", { name: /^(?:高级分享链接|Advanced share link)$/ }) });
 
-	const permission = page.getByLabel(/权限级别|Permission level/i);
-	const maxDownloads = page.getByLabel(/最大下载次数|Maximum downloads/i);
-	const password = page.getByLabel(/访问密码|Access password/i);
+	const permission = form.getByLabel(/权限级别|Permission level/i);
+	const maxDownloads = form.getByLabel(/最大下载次数|Maximum downloads/i);
+	const password = form.getByLabel(/访问密码|Access password/i);
 	await expect(maxDownloads).toBeVisible();
 	await expect(password).toBeVisible();
 	await maxDownloads.fill("2");
@@ -252,10 +254,11 @@ test("advanced share policies expose only controls that affect delivery", async 
 	await permission.selectOption("preview");
 	await expect(maxDownloads).toBeHidden();
 	await expect(password).toBeHidden();
-	await expect(page.getByText(/仅查看模式会展示|View-only mode shows/i)).toBeVisible();
+	await expect(form.getByText(/仅查看模式可在浏览器中查看|View-only links show/i)).toBeVisible();
 
 	await permission.selectOption("download");
-	await expect(maxDownloads).toHaveValue("");
+	// The limit comes back cleared: the number field shows no limit as 0.
+	await expect(maxDownloads).toHaveValue(/^0?$/);
 	await expect(password).toHaveValue("");
 });
 
@@ -314,13 +317,14 @@ test("primary operator workflows expose target context and progressive controls"
 	await expect(page.locator("body")).toContainText(/Hub 本机|Hub host/i);
 
 	await page.goto("/backups");
-	for (const summary of [
-		/保留策略清理|Retention cleanup/i,
-		/迁移工具|Migration tools/i,
-		/异地备份|Offsite backup/i,
-		/定时备份|Scheduled backups/i,
+	// The page guide names these sections in its steps: each one is found by its own heading.
+	for (const section of [
+		/^(?:保留策略清理|Retention cleanup)$/i,
+		/^(?:迁移工具|Migration tools)$/i,
+		/^(?:异地备份|Offsite backup)$/i,
+		/^(?:定时备份|Scheduled backups)$/i,
 	]) {
-		await expect(page.getByText(summary).locator("xpath=ancestor::details[1]")).not.toHaveAttribute("open", "");
+		await expect(page.getByRole("heading", { name: section }).locator("xpath=ancestor::details[1]")).not.toHaveAttribute("open", "");
 	}
 
 	await page.goto("/deployments");
@@ -357,7 +361,7 @@ test("Docker refresh and logs remain usable", async ({ page }) => {
 test("audit filters and AI/AI Ops unavailable-provider experience stay usable", async ({ page }) => {
 	await login(page);
 	await page.goto("/audit");
-	const search = page.getByRole("searchbox", { name: /搜索动作、用户名或显示名|Search action, user or display name/i });
+	const search = page.getByRole("searchbox", { name: /搜索动作、用户、IP、服务器或文件|Search action, user, IP, server or file/i });
 	await search.fill("qa-image");
 	await page.getByRole("button", { name: /^(搜索|Search)$/i }).click();
 	await search.fill("");

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
 import type { ImageItem } from "../src/app/image-bed/image-bed-types";
@@ -21,6 +21,14 @@ async function login(page: Page) {
 		return;
 	}
 	await loginWithCredentials(page, USER, PASS);
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A media card's actions open from its "more" button, named after the item ("More actions for …"). */
+async function openCardActions(page: Page, card: Locator, name: string) {
+	await card.getByRole("button", { name: new RegExp(`^(?:${escapeRegExp(name)} 的更多操作|More actions for ${escapeRegExp(name)})$`) }).click();
+	await expect(page.getByRole("menu")).toBeVisible();
 }
 
 test("media image upload, search, favorite, tag, detail and image-bed publish", async ({ page }, testInfo) => {
@@ -42,10 +50,21 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	const card = page.getByRole("link", { name: new RegExp(`${filename}.*(?:预览|preview)`, "i") }).first().locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' group ')][1]");
 	await expect(card).toBeVisible();
 	await card.getByRole("button", { name: /收藏|Favorite/i }).click();
-	await card.getByRole("button", { name: /添加标签|Add tag/i }).click();
-	await card.getByLabel(/新标签|New tag/i).fill("qa-e2e");
-	await card.getByLabel(/新标签|New tag/i).press("Enter");
-	await expect(card.getByText("#qa-e2e")).toBeVisible();
+	// Tags are edited in a dialog opened from the card's actions menu; each added tag is saved at once.
+	await openCardActions(page, card, filename);
+	await page.getByRole("menuitem", { name: /^(?:编辑标签|Edit tags)$/ }).click();
+	const tags = page.getByRole("dialog", { name: new RegExp(`^(?:编辑 ${escapeRegExp(filename)} 的标签|Edit tags for ${escapeRegExp(filename)})$`) });
+	await tags.getByRole("button", { name: /^(?:添加标签|Add tag)$/ }).click();
+	const newTag = tags.getByLabel(/新标签名|New tag name/i);
+	await newTag.fill("qa-e2e");
+	const saved = page.waitForResponse((response) => response.request().method() === "PATCH"
+		&& /\/api\/media\/[^/]+$/.test(new URL(response.url()).pathname)
+		&& Array.isArray((response.request().postDataJSON() as { tags?: unknown } | null)?.tags));
+	await newTag.press("Enter");
+	expect((await saved).ok()).toBe(true);
+	await expect(tags.getByRole("link", { name: "#qa-e2e", exact: true })).toBeVisible();
+	await tags.getByRole("button", { name: /^(?:关闭|Close)$/ }).click();
+	await expect(tags).toBeHidden();
 
 	const detail = card.getByRole("link", { name: new RegExp(`${filename}.*预览|${filename}.*preview`, "i") }).first();
 	await detail.click();
@@ -55,7 +74,8 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	await page.goBack();
 
 	const refreshedCard = page.getByRole("link", { name: new RegExp(`${filename}.*(?:预览|preview)`, "i") }).first().locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' group ')][1]");
-	await refreshedCard.getByRole("button", { name: /图床外链|Image bed/i }).click();
+	await openCardActions(page, refreshedCard, filename);
+	await page.getByRole("menuitem", { name: /^(?:图床外链|Image bed link)$/ }).click();
 	await expect(refreshedCard.getByRole("link", { name: /https?:\/\//i })).toBeVisible({ timeout: 20_000 });
 });
 

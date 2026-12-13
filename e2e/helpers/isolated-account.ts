@@ -184,6 +184,12 @@ export async function removeIsolatedE2eAccount() {
 		);
 		await client.query(`DELETE FROM "User" WHERE username ~ $1`, [QA_USERNAME_PATTERN]);
 		await client.query(`DELETE FROM "User" WHERE username = $1`, [ISOLATED_E2E_USERNAME]);
+		// The isolated node's root is the storage root, so a media scan of it indexes every fixture under any
+		// relative path. Media items keep their node (the foreign key restricts deletion), and the other rows a
+		// spec leaves on it go with it rather than outliving it with no node.
+		for (const table of ["media_items", "media_upload_sessions", "image_uploads", "file_entries", "share_links"]) {
+			await client.query(`DELETE FROM ${table} WHERE "storageNodeId" = $1`, [ISOLATED_E2E_STORAGE_ID]);
+		}
 		await client.query(`DELETE FROM "StorageNode" WHERE id = $1`, [ISOLATED_E2E_STORAGE_ID]);
 		await client.query(`DELETE FROM servers WHERE id = $1`, [ISOLATED_E2E_SERVER_ID]);
 		await client.query("COMMIT");

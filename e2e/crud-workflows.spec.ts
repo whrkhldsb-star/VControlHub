@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
@@ -69,6 +69,13 @@ test("announcement create, search, edit and delete", async ({ page }) => {
 	await expect(page.getByText(`${marker}-edited`, { exact: true })).toBeHidden();
 });
 
+/** A card's secondary actions open from its "more" button, named after the card ("More actions for …"). */
+async function openRowActions(page: Page, card: Locator, name: string) {
+	const pattern = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	await card.getByRole("button", { name: new RegExp(`^(?:${pattern} 的更多操作|More actions for ${pattern})$`) }).click();
+	await expect(page.getByRole("menu")).toBeVisible();
+}
+
 test("alert rule create, toggle and delete", async ({ page }) => {
 	await page.goto("/alert-rules");
 	await page.getByRole("button", { name: /创建告警规则|Create alert rule/i }).click();
@@ -76,10 +83,15 @@ test("alert rule create, toggle and delete", async ({ page }) => {
 	await page.getByLabel(/阈值|Threshold/i).fill("99");
 	await page.getByRole("button", { name: /创建规则|Create rule/i }).click();
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: /暂停|Pause/i }).first().click();
-	await expect(page.getByRole("button", { name: /启用|Enable/i }).first()).toBeVisible();
-	await page.getByRole("button", { name: /删除|Delete/i }).first().click();
-	await page.getByRole("dialog", { name: /删除告警规则|Delete alert rule/i }).getByRole("button", { name: /^(确认删除|Delete)$/i }).click();
+	const rule = page.locator("article").filter({ has: page.getByRole("heading", { name: marker, exact: true }) });
+	// Pause, test send and delete are in the rule's actions menu.
+	await openRowActions(page, rule, marker);
+	await page.getByRole("menuitem", { name: /^(?:暂停|Pause)$/ }).click();
+	await expect(rule.getByText(/^(?:已暂停|Paused)$/)).toBeVisible();
+	await openRowActions(page, rule, marker);
+	await expect(page.getByRole("menuitem", { name: /^(?:启用|Enable)$/ })).toBeVisible();
+	await page.getByRole("menuitem", { name: /^(?:删除|Delete)$/ }).click();
+	await confirmInDialog(page, /删除告警规则|Delete alert rule/i, /^(确认删除|Delete)$/i);
 	await expect(page.getByText(marker, { exact: true })).toBeHidden();
 });
 
@@ -205,6 +217,17 @@ test("cost entry create, edit and delete", async ({ page }) => {
 	await expect(page.getByRole("row").filter({ hasText: marker })).toBeHidden();
 });
 
+/**
+ * A password an administrator sets (a new account, a reset) is shown once, in a dialog that keeps the page
+ * covered until it is acknowledged.
+ */
+async function acknowledgeTemporaryPassword(page: Page, username: string, password: string) {
+	const dialog = page.getByRole("dialog", { name: new RegExp(`^(?:${username} 的临时密码|Temporary password for ${username})$`) });
+	await expect(dialog.getByTestId("one-time-password")).toHaveText(password);
+	await dialog.getByRole("button", { name: /^(?:我已记下|I have saved it)$/ }).click();
+	await expect(dialog).toBeHidden();
+}
+
 test("user create, password reset, disable and enable", async ({ page }) => {
 	const username = `qa_${Date.now()}`;
 	await page.goto("/users");
@@ -213,12 +236,14 @@ test("user create, password reset, disable and enable", async ({ page }) => {
 	await page.getByLabel(/显示名称|Display name/i).fill(marker);
 	await page.getByLabel(/密码 \*|Password \*/i).fill("Qa-User-2026!safe");
 	await page.getByRole("button", { name: /确认创建|Confirm create/i }).click();
+	await acknowledgeTemporaryPassword(page, username, "Qa-User-2026!safe");
 	await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
 	const row = page.getByText(`@${username}`, { exact: true }).locator("xpath=ancestor::div[contains(@class,'sm:items-center')][1]");
 	await row.getByRole("button", { name: /重置密码|Reset password/i }).click();
-	const dialog = page.getByRole("dialog");
-	await dialog.locator('input[type="password"]').fill("Qa-User-2026!reset");
-	await dialog.getByRole("button", { name: /确认重置|^Reset password$/i }).click();
+	const reset = page.getByRole("dialog", { name: new RegExp(`^(?:重置 ${username} 的密码|Reset ${username}'s password)$`) });
+	await reset.locator('input[type="password"]').fill("Qa-User-2026!reset");
+	await reset.getByRole("button", { name: /确认重置|^Reset password$/i }).click();
+	await acknowledgeTemporaryPassword(page, username, "Qa-User-2026!reset");
 	await row.getByRole("button", { name: /禁用|Disable/i }).click();
 	// Disabling ends the account's sessions at once, so it asks first.
 	await confirmInDialog(page, /禁用账号|Disable account/i, /^(?:禁用|Disable)$/i);
