@@ -27,8 +27,13 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 
 /** A media card's actions open from its "more" button, named after the item ("More actions for …"). */
 async function openCardActions(page: Page, card: Locator, name: string) {
-	await card.getByRole("button", { name: new RegExp(`^(?:${escapeRegExp(name)} 的更多操作|More actions for ${escapeRegExp(name)})$`) }).click();
-	await expect(page.getByRole("menu")).toBeVisible();
+	const trigger = card.getByRole("button", { name: new RegExp(`^(?:${escapeRegExp(name)} 的更多操作|More actions for ${escapeRegExp(name)})$`) });
+	await expect(async () => {
+		if (!(await page.getByRole("menu").isVisible())) {
+			await trigger.click();
+		}
+		await expect(page.getByRole("menu")).toBeVisible({ timeout: 2_000 });
+	}).toPass({ timeout: 15_000 });
 }
 
 test("media image upload, search, favorite, tag, detail and image-bed publish", async ({ page }, testInfo) => {
@@ -72,6 +77,7 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	await expect(page.locator("body")).toContainText(filename);
 	await inspectDetailLayouts(page, testInfo, "media-detail");
 	await page.goBack();
+	await expect(page).toHaveURL(/\/media(?:\?|$)/);
 
 	const refreshedCard = page.getByRole("link", { name: new RegExp(`${filename}.*(?:预览|preview)`, "i") }).first().locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' group ')][1]");
 	await openCardActions(page, refreshedCard, filename);
