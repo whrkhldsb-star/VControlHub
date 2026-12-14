@@ -20,7 +20,7 @@ describe("R10 Part A & Part B regression tests", () => {
 				"src/lib/command/request-view.ts",
 				"src/app/api/commands/route.ts",
 				"src/app/dashboard-content.tsx",
-				"src/lib/operation-task/service.ts",
+				"src/lib/operation-task/list-projection.ts",
 				"src/lib/ticket/timeline.ts",
 			]) {
 				expect(readText(file), file).toContain("isCommandDerivedTitle");

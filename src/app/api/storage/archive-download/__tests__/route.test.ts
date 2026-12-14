@@ -82,6 +82,12 @@ vi.mock("ssh2", () => ({
       if (event === "ready") connectMock.mockImplementationOnce(() => callback());
       return this;
     }
+    once(event: string, callback: (...args: unknown[]) => void) {
+      return this.on(event, callback);
+    }
+    off() {
+      return this;
+    }
     connect(config: unknown) {
       connectMock(config);
     }

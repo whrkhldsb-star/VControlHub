@@ -3,12 +3,12 @@ import { NextResponse } from "next/server";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import {
-  assertNotRecycled,
-  assertStorageAccess,
-  normalizeStorageRelativePath,
-  respondWithStorageThumbnail,
-  storageAccessDeniedCopy,
-  toClientStorageError,
+	assertNotRecycled,
+	assertStorageAccess,
+	normalizeStorageRelativePath,
+	respondWithStorageThumbnail,
+	storageAccessDeniedCopy,
+	toClientStorageError,
 } from "@/lib/storage";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
