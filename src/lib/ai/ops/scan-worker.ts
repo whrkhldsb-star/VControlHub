@@ -11,7 +11,7 @@
  * prioritize those facts. Provider output never expands the action allow-list.
  *
  *   - durable job type `ai.ops.scan`
- *   - claimNextJob / heartbeatJob / completeJob / failJob
+ *   - shared durable job runner
  *   - next-local-time setTimeout + fire-once-on-startup
  *   - globalThis state mirror for re-entrancy
  */
@@ -27,6 +27,7 @@ import { acknowledgeableScan } from "./service";
 import {
   logger,
   AI_OPS_SCAN_WORKER_ID,
+  AI_OPS_SCAN_QUEUE_POLL_MS,
   type AiOpsScanWorkerState,
   AI_OPS_SCAN_STATE_KEY,
   enqueueScanJob,
@@ -200,8 +201,6 @@ function scheduleNextAiOpsScan() {
  * web process, which cannot wake this timer: armed once for the daily hour,
  * the worker ran a scan asked for in the morning at 02:00 the next day.
  */
-const AI_OPS_SCAN_QUEUE_POLL_MS = 15_000;
-
 function armAiOpsScanTimer(retryMs: number | null) {
   const state: AiOpsScanWorkerState = getSingletonIntervalWorkerState(AI_OPS_SCAN_STATE_KEY);
   if (!state.started) return;

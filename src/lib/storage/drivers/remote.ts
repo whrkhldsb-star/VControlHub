@@ -1,7 +1,9 @@
 import path from "node:path";
-import { Readable } from "node:stream";
+import { openRemoteRead } from "../remote-read";
 import { BusinessError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { createLogger } from "@/lib/logging";
+import { isStorageStagingPath } from "../staging-paths";
 import type { createAgentFileClient } from "../agent-file-client";
 import type { createWebDavClient } from "../webdav-client";
 import type { StorageDriver } from "./types";
@@ -44,18 +46,18 @@ export function remoteOperations(client: RemoteClient): Pick<StorageDriver,
       return { created: true };
     },
     async stat(relativePath) {
-      const entry = await client.stat(relativePath, true);
+      const entry = await client.stat(relativePath, true, true);
       if (!entry) return null;
       const { size, lastModifiedMs, isDirectory } = entry;
+      if (isDirectory) return { size: 0, lastModifiedMs, isDirectory };
+      if (size === null) throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
       return { size, lastModifiedMs, isDirectory };
     },
     read: (relativePath, maxBytes) => client.read(relativePath, maxBytes),
-    async stream(relativePath, range) {
-      const entry = await client.stat(relativePath);
+    async stream(relativePath, range, signal) {
+      const entry = await client.stat(relativePath, false, Boolean(range));
       if (!entry || entry.isDirectory) throw new ValidationError(t("backend.webdav.fileNotFound"));
-      const body = await client.stream(relativePath, range, entry.size, entry.etag);
-      const stream = Readable.fromWeb(body as import("node:stream/web").ReadableStream);
-      return { stream, size: entry.size, close: () => stream.destroy() };
+      return openRemoteRead(client, relativePath, entry, range, signal);
     },
     async write(relativePath, content, assertHeld) {
       assertHeld?.();
@@ -70,9 +72,17 @@ export function remoteOperations(client: RemoteClient): Pick<StorageDriver,
     },
     async copy(source, destination) {
       await client.copy(source, destination);
-      const result = await client.stat(destination);
-      if (!result || result.isDirectory) throw new ValidationError(t("backend.storage.unsupportedNodeType"));
-      return { size: result.size };
+      try {
+        const result = await client.stat(destination, true, true);
+        if (!result || result.isDirectory || result.size === null) throw new ValidationError(t("backend.storage.unsupportedNodeType"));
+        return { size: result.size };
+      } catch (error) {
+        if (isStorageStagingPath(destination)) {
+          await client.delete(destination).catch(cleanupError =>
+            createLogger("storage:remote").warn("Could not clean up unverified copy", { destination, cleanupError }));
+        }
+        throw error;
+      }
     },
     async deleteFile(relativePath) {
       await client.delete(relativePath);

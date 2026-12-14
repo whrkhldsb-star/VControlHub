@@ -1,6 +1,7 @@
 import { config } from "@/lib/config/env";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { defineSweep } from "@/lib/job/runner";
+import { resumeVpsBackupRemovals } from "./vps-backup-retention";
 import { dispatchDueVpsBackupSchedules } from "./vps-backup-schedule-service";
 
 const worker = defineSweep({
@@ -14,7 +15,9 @@ const worker = defineSweep({
   keepLatest: 50,
   expiredMessage: () => apiCopy("apiCopy.stale.vps.backup.schedule.tick.lease.expired.8a209563"),
   async run({ signal }) {
-    return { dispatched: await dispatchDueVpsBackupSchedules(signal) };
+    const dispatched = await dispatchDueVpsBackupSchedules(signal);
+    await resumeVpsBackupRemovals(signal);
+    return { dispatched };
   },
 });
 

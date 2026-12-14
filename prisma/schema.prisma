@@ -907,8 +907,9 @@ model Job {
   events       JobEvent[]
   targetServer Server?    @relation(fields: [targetServerId], references: [id], onDelete: SetNull)
 
-  downloadTask DownloadTask?
-  backupRecord BackupRecord?
+  downloadTask    DownloadTask?
+  backupRecord    BackupRecord?
+  vpsBackupRecord VpsBackupRecord?
 
   teamId String? // 多租户资源隔离
   team   Team?   @relation("TeamJobs", fields: [teamId], references: [id], onDelete: SetNull)
@@ -1624,7 +1625,7 @@ model VpsBackupRecord {
   backupType         String
   // Persist ad-hoc custom backup paths so retries/manual re-runs do not lose intent.
   paths              String[]  @default([])
-  // PENDING | RUNNING | COMPLETED | FAILED — plain string convention
+  // PRUNING removes only the local archive. DELETING also removes the offsite copy.
   status             String    @default("PENDING")
   // When the worker claimed the record (PENDING→RUNNING). Basis for durationMs.
   startedAt          DateTime?
@@ -1647,6 +1648,10 @@ model VpsBackupRecord {
   offsiteKey         String?
   offsiteUploadedAt  DateTime?
   offsiteSize        String?
+
+  jobId                  String?   @unique
+  job                    Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  localDeleteRequestedAt DateTime?
 
   schedule VpsBackupSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
   server   Server             @relation(fields: [serverId], references: [id], onDelete: Cascade)

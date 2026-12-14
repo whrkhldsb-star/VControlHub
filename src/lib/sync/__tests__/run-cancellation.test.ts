@@ -84,7 +84,7 @@ describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
     expect(runtime).toContain("if (row?.lastSyncResult === SYNC_CANCEL_REQUESTED) cancel.abort(new SyncCancelledError());");
     expect(runtime).toContain('await finish("IDLE", SYNC_CANCELLED_RESULT, {');
     // A cancelled return leg is a cancelled run, not a "partial" one.
-    expect(runtime).toContain("if (cancel.signal.aborted) throw revErr;");
+    expect(source("src/lib/sync/runtime-legs.ts")).toContain("if (cancelSignal.aborted) throw revErr;");
     expect(new SyncCancelledError().message).toBe(SYNC_CANCELLED_RESULT);
     // The scheduler does not start a cancelled job over at its next tick.
     expect(source("src/lib/sync/sync-schedule-worker.ts")).toContain('job.status === "ERROR" || job.lastSyncResult === SYNC_CANCELLED_RESULT');

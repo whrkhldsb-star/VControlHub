@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@/lib/http/api-client";
-import { DEFAULT_CHUNK_SIZE, type MediaUploadSessionView } from "@/lib/storage/upload-types";
+import { DEFAULT_CHUNK_SIZE, type MediaUploadSessionView } from "@/lib/storage/client";
 import {
   cancelSavedUpload,
   finishChunkedUpload,

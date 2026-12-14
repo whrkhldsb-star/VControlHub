@@ -6,11 +6,14 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openRepresentation, __getWebDavSnapshotMetricsForTest } from "@/lib/webdav/representation";
 
-const mocks = vi.hoisted(() => ({ dir: vi.fn(), stream: vi.fn(), remoteStat: vi.fn() }));
+const mocks = vi.hoisted(() => ({ dir: vi.fn(), stream: vi.fn(), remoteStat: vi.fn(), remoteStream: vi.fn() }));
 vi.mock("@/lib/runtime/work-dirs", () => ({ uploadTmpDir: mocks.dir }));
-vi.mock("@/lib/storage/file-content", () => ({ streamStorageFile: mocks.stream }));
-vi.mock("@/lib/storage/agent-file-client", () => ({ createRemoteStorageClient: () => ({ stat: mocks.remoteStat }) }));
-vi.mock("@/lib/storage/upload-chunks", () => ({ assertUploadDiskReserve: vi.fn() }));
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
+  streamStorageFile: mocks.stream,
+  createRemoteStorageClient: () => ({ stat: mocks.remoteStat, stream: mocks.remoteStream }),
+  assertUploadDiskReserve: vi.fn(),
+}));
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "webdav-reserve-")); mocks.dir.mockReturnValue(dir); });
@@ -40,6 +43,23 @@ it.each([
     expect(opened).toMatchObject({ strongForRange, backingVersion, lastModified });
     expect(opened.etag).toMatch(strongForRange ? /^"[a-f0-9]{64}"$/ : /^W\//);
   } finally { await opened.close(); }
+});
+
+it("measures an unknown-length WebDAV revision before serving a range", async () => {
+  mocks.remoteStat.mockResolvedValueOnce({ size: null, etag: '"version"' });
+  mocks.remoteStream.mockResolvedValueOnce(new Response("data").body);
+  const opened = await openRepresentation({ ...node, driver: "WEBDAV" }, "a");
+  try {
+    expect(mocks.remoteStream).toHaveBeenCalledWith("a", undefined, undefined, '"version"');
+    expect(opened).toMatchObject({ size: 4, strongForRange: true, backingVersion: '"version"' });
+    expect(__getWebDavSnapshotMetricsForTest()).toEqual({ activeSnapshots: 0, reservedSnapshotBytes: 4 });
+    const stream = await opened.stream({ start: 1, end: 2 });
+    expect(await new Response(Readable.toWeb(stream) as ReadableStream).text()).toBe("at");
+  } finally {
+    await opened.close();
+  }
+  expect(__getWebDavSnapshotMetricsForTest()).toEqual({ activeSnapshots: 0, reservedSnapshotBytes: 0 });
+  expect(await readdir(dir)).toEqual([]);
 });
 
 it("returns a snapshot slot if its staging directory cannot be created", async () => {

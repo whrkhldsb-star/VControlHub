@@ -2,7 +2,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import {
   activeCustomerTeamWhere, imageTeamWhere, isGlobalTeamManager, liveCustomerRowsWhere,
-  seesAllCustomers, serverTeamWhere, teamWhere, type TeamSession,
+  serverTeamWhere, teamWhere,
 } from "@/lib/auth/team-scope";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
@@ -37,13 +37,6 @@ export async function dashboardStats(session: SessionPayload) {
     recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, serversWithMonthlyCost,
     backupScheduleCount: projectBackups + vpsBackups,
   };
-}
-
-/** Null means all customers. An empty list must still restrict the metrics query. */
-export async function analyticsServerIds(session: TeamSession) {
-  if (seesAllCustomers(session)) return null;
-  const rows = await prisma.server.findMany({ where: serverTeamWhere(session), select: { id: true } });
-  return rows.map(server => server.id);
 }
 
 const ANALYTICS_PAGE_SIZE = 5000;

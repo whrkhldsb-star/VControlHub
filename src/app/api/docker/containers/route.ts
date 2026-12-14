@@ -9,7 +9,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * POST /api/docker/containers — start/stop/restart {id, action}
  * GET /api/docker/containers?logs=xxx — get container logs
  */
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -37,8 +37,6 @@ const containerActionSchema = z.object({
    */
   confirmSelfTarget: z.boolean().optional(),
 });
-
-
 
 /** Validate Docker container ID: only allow hex chars and names (alphanumeric + _.-) */
 function isValidDockerId(value: string): boolean {
@@ -143,7 +141,7 @@ export async function GET(req: NextRequest) {
           `/containers/${stats}/stats?stream=false`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers" },
         );
-        if (!statsResult.ok) return NextResponse.json(statsResult, { status: dockerReadStatus(statsResult) });
+        if (!statsResult.ok) return jsonResponse(statsResult, { status: dockerReadStatus(statsResult) });
         // Engine-unreachable is reported as ok:true + dockerAvailable:false with
         // empty data; surfacing that as a parsed stats object shows fabricated
         // 0% CPU/mem instead of an honest "Docker unavailable" signal.
@@ -162,7 +160,7 @@ export async function GET(req: NextRequest) {
           `/containers/${stats}/json`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers" },
         );
-        if (!detailResult.ok) return NextResponse.json(detailResult, { status: dockerReadStatus(detailResult) });
+        if (!detailResult.ok) return jsonResponse(detailResult, { status: dockerReadStatus(detailResult) });
         const detailData =
           detailResult.data && typeof detailResult.data === "object"
             ? (detailResult.data as { Name?: string })
@@ -184,7 +182,7 @@ export async function GET(req: NextRequest) {
           `/containers/${logs}/logs?stdout=true&stderr=true&tail=${tail}`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers", decode: "docker-logs" },
         );
-        return NextResponse.json({ ...logsResult, dockerScope: logsScope }, { status: dockerReadStatus(logsResult) });
+        return jsonResponse({ ...logsResult, dockerScope: logsScope }, { status: dockerReadStatus(logsResult) });
       }
 
       if (id) {
@@ -210,7 +208,7 @@ export async function GET(req: NextRequest) {
             });
           }
         }
-        return NextResponse.json({ ...inspectResult, dockerScope: inspectScope }, { status: dockerReadStatus(inspectResult) });
+        return jsonResponse({ ...inspectResult, dockerScope: inspectScope }, { status: dockerReadStatus(inspectResult) });
       }
 
       const { result: listResult, scope: listScope } = await dockerRequest(
@@ -222,7 +220,7 @@ export async function GET(req: NextRequest) {
       const listed = !serverId && listResult.ok && Array.isArray(listResult.data)
         ? { ...listResult, data: annotateControlPlane(listResult.data as SelfProtectionContainer[]) }
         : listResult;
-      return NextResponse.json({ ...listed, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
+      return jsonResponse({ ...listed, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
     },
   );
 }
@@ -348,13 +346,10 @@ export async function POST(req: NextRequest) {
         action === "remove" || selfTarget ? "WARNING" : "INFO",
         expectedTeamId ?? null,
       );
-      // 304 is what Docker answers to starting a running or stopping a stopped container: the wanted state already
-      // holds. A 304 cannot carry a body (NextResponse.json threw a TypeError, shown as a 500 "Docker operation
-      // failed"), so it is reported as the success it is.
-      if (result.status === 304) return NextResponse.json({ ...result, ok: true, unchanged: true }, { status: 200 });
-      // A failed result whose status is not an error status (an answer the remote curl output could not be read
-      // from gives NaN) is an upstream fault, not a response this route can pass on: NaN made NextResponse.json throw.
-      return NextResponse.json(result, { status: result.ok ? 200 : result.status >= 400 ? result.status : 502 });
+      // Starting a running container or stopping a stopped one returns 304. A 304 cannot carry a body.
+      if (result.status === 304) return jsonResponse({ ...result, ok: true, unchanged: true }, { status: 200 });
+      // An unreadable upstream status (including NaN from curl) is a gateway error.
+      return jsonResponse(result, { status: result.ok ? 200 : result.status >= 400 ? result.status : 502 });
     },
   );
 }

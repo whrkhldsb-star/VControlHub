@@ -19,7 +19,7 @@ import { FormField, Notice, SegmentedControl } from "@/components/ui-primitives"
 import { thrownActionMessage } from "@/lib/http/error-message";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
+import { isStorageDriverName } from "@/lib/storage/client";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { useSessionGate } from "@/lib/auth/session-context";

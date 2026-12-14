@@ -1,9 +1,12 @@
-import { noRecycledAncestorForNodes } from "@/lib/storage/archive-access";
-import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
+import {
+  noRecycledAncestorForNodes,
+  readableStorageScopeSql,
+  storageStagingPathRegex,
+  type ReadableStorageScope,
+} from "@/lib/storage";
 import { serializeBigInt } from "@/lib/format/bigint-json";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { readableStorageScopeSql, type ReadableStorageScope } from "@/lib/storage/readable-scope";
 
 export type FileListingRow = {
   storageNodeId: string;

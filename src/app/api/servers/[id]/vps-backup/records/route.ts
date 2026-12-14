@@ -42,7 +42,7 @@ export async function GET(
 			const canDownload = sessionHasPermission(session, "server:ssh")
 				&& sessionHasPermission(session, "server:sftp:unrestricted")
 				&& (await assertServerTeamAccess(session, serverId, "fileRead")).ok;
-			const records = await listVpsBackupRecords(serverId);
+			const records = await listVpsBackupRecords(serverId, session);
 			// Why a run failed is often a sentence the worker stored; it is said in the reader's language.
 			return jsonResponse({
 				canDownload,

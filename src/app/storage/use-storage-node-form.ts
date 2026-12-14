@@ -7,7 +7,7 @@ import { useSessionGate } from "@/lib/auth/session-context";
 import { api } from "@/lib/http/api-client";
 import { thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 
 type NodeResult = { success?: string; error?: string };
 type Operation = "create" | "update" | "delete";

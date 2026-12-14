@@ -128,7 +128,13 @@ export async function resolveDialParams(input: SshConnectionParams): Promise<Ssh
   return input;
 }
 
-export async function connectSsh(config: ConnectConfig | SshConnectionParams): Promise<Client> {
+const closedClients = new WeakSet<Client>();
+
+export function assertSshClientOpen(client: Client) {
+  if (closedClients.has(client)) throw new Error("SSH connection closed before use");
+}
+
+export async function connectSsh(config: ConnectConfig | SshConnectionParams, signal?: AbortSignal): Promise<Client> {
   const resolved =
     "pinCustomerHost" in config && config.pinCustomerHost && !config.connectHost
       ? await resolveDialParams(config as SshConnectionParams)
@@ -148,9 +154,48 @@ export async function connectSsh(config: ConnectConfig | SshConnectionParams): P
     // execCommandOnClient). The default 10-listener cap produces spurious
     // MaxListenersExceededWarning noise from ~4 concurrent commands.
     client.setMaxListeners(0);
-    client.on("ready", () => resolve(client));
-    client.on("error", (err) => reject(err));
-    client.connect(connectConfig);
+    const timeout = connectConfig.readyTimeout && connectConfig.readyTimeout > 0 ? connectConfig.readyTimeout : 15_000;
+    const timer = setTimeout(() => fail(new Error("SSH handshake timed out")), timeout);
+    let settled = false;
+    const cleanup = () => {
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      client.off("ready", ready);
+      client.off("error", fail);
+      client.off("end", disconnected);
+      client.off("close", disconnected);
+    };
+    const ready = () => {
+      if (settled) return;
+      cleanup();
+      // The transport can finish in the same turn as ready, before any awaiting caller runs.
+      const closed = () => { closedClients.add(client); };
+      client.once("end", closed);
+      client.once("close", closed);
+      client.on("error", closed);
+      resolve(client);
+    };
+    const fail = (error: unknown) => {
+      if (settled) return;
+      cleanup();
+      client.on("error", () => {});
+      reject(error);
+      client.destroy();
+    };
+    const disconnected = () => fail(new Error("SSH connection closed before handshake completed"));
+    const abort = () => fail(signal?.reason);
+    client.once("ready", ready);
+    client.once("error", fail);
+    client.once("end", disconnected);
+    client.once("close", disconnected);
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      signal?.throwIfAborted();
+      client.connect(connectConfig);
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 

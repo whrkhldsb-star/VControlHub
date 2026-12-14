@@ -130,12 +130,26 @@ func activatedAgent(t *testing.T, cfg config.Config) (managedService, readiness,
 	return service, want, marker
 }
 
-func TestActivatedAgentClaimsNoWorkUntilTheUpdaterCommits(t *testing.T) {
+func TestAgentClaimsNoWorkUntilTheUpdaterCommits(t *testing.T) {
+	t.Run("activation", func(t *testing.T) { checkHeldChannels(t, true, true) })
+	t.Run("reboot before activation", func(t *testing.T) { checkHeldChannels(t, false, true) })
+	t.Run("reboot with updates disabled", func(t *testing.T) { checkHeldChannels(t, false, false) })
+}
+
+func checkHeldChannels(t *testing.T, activated, enabled bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cfg := config.Config{StateDir: filepath.Join(t.TempDir(), "state"), Control: &config.Control{Token: "vca_control"},
 		Files: []config.File{{Token: "vcf_test", Root: t.TempDir()}}, Update: updatePolicy()}
 	service, want, marker := activatedAgent(t, cfg)
+	if !activated {
+		if err := state.Remove(service.activation()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !enabled {
+		cfg.Update = nil
+	}
 	var stopping, claiming, filePolls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/agent/v1/files" {
@@ -161,8 +175,18 @@ func TestActivatedAgentClaimsNoWorkUntilTheUpdaterCommits(t *testing.T) {
 	cfg.Hub = server.URL
 	done := make(chan error, 1)
 	go func() { done <- runChannels(ctx, cfg) }()
-	if err := waitFor(ctx, func() (bool, error) { return service.confirmed(want) }); err != nil {
-		t.Fatal("the candidate did not confirm its activation", err)
+	if err := waitFor(ctx, func() (bool, error) {
+		if !enabled {
+			return stopping.Load() > 0, nil
+		}
+		if activated {
+			return service.confirmed(want)
+		}
+		raw, err := os.ReadFile(service.ready())
+		var binary string
+		return err == nil && json.Unmarshal(raw, &binary) == nil && binary == service.binary, nil
+	}); err != nil {
+		t.Fatal("the candidate did not report readiness", err)
 	}
 	// The updater has the confirmation, but its release is not committed yet.
 	time.Sleep(time.Second)
@@ -182,6 +206,46 @@ func TestActivatedAgentClaimsNoWorkUntilTheUpdaterCommits(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExpiredJournalRequestsRecoveryAndKeepsAdmissionHeld(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		service, _, marker := activatedAgent(t, config.Config{StateDir: filepath.Join(t.TempDir(), "state"), Update: updatePolicy()})
+		expired := time.Now().Add(-activationHoldLimit - time.Minute)
+		if err := os.Chtimes(marker, expired, expired); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		var observers sync.WaitGroup
+		requested := make(chan struct{}, 1)
+		admission := service.admission(ctx, &observers, func(bounded context.Context) error {
+			if _, ok := bounded.Deadline(); !ok {
+				t.Error("recovery request needs a deadline")
+			}
+			requested <- struct{}{}
+			if fail {
+				return errors.New("unavailable")
+			}
+			return nil
+		})
+		select {
+		case <-requested:
+		case <-ctx.Done():
+			t.Fatal("expired journal did not trigger recovery")
+		}
+		time.Sleep(300 * time.Millisecond)
+		if !admission.Held() {
+			t.Fatal("recovery request admitted work before recovery completed")
+		}
+		if err := state.Remove(marker); err != nil {
+			t.Fatal(err)
+		}
+		if err := waitFor(ctx, func() (bool, error) { return !admission.Held(), nil }); err != nil {
+			t.Fatal("recovery did not resume admission", err)
+		}
+		cancel()
+		observers.Wait()
 	}
 }
 

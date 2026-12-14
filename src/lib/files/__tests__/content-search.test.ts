@@ -29,10 +29,11 @@ vi.mock("@/lib/logging", () => ({
 vi.mock("@/lib/ssh/client", () => ({
 	execRemoteCommand: vi.fn(),
 }));
-vi.mock("@/lib/storage/service-entries", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+	...await importOriginal<typeof import("@/lib/storage")>(),
+	assertStorageAccess: accessMock,
 	resolveLocalAbsolutePath: vi.fn((base: string, rel: string) => `${base}/${rel}`),
 }));
-vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: accessMock }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () =>
 	(await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({
 		decryptSshPrivateKey: (value: string) => value.replace(/^enc:/, ""),

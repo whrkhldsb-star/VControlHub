@@ -36,7 +36,7 @@ vi.mock("../move-operation", () => ({ executeMoveFile: mocks.move }));
 vi.mock("../delete-operation", () => ({ executeDeleteFile: mocks.remove }));
 import { FILE_OPERATION_CONCURRENCY, runFileOperationWorkerOnce } from "../operation-job";
 import { FileOperationBusyError } from "../operation-schema";
-import { FileOperationUncertainError } from "@/lib/storage/operation-result";
+import { FileOperationUncertainError } from "@/lib/storage";
 const payload = {
   requestId: "89d25d27-5d36-4f9d-9350-c43fdd125114",
   action: "copy",

@@ -59,7 +59,7 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
       const dataFor = (entry: (typeof entries)[number]) => ({
         name: entry.name, entryType: entry.isDirectory ? "DIRECTORY" as const : "FILE" as const,
         mimeType: entry.isDirectory ? "inode/directory" : guessMimeType(entry.name),
-        size: entry.isDirectory ? null : BigInt(entry.size),
+        size: entry.isDirectory || entry.size === null ? null : BigInt(entry.size),
         storageVersion: entry.isDirectory ? null : entry.etag ?? (entry.lastModifiedMs ? String(entry.lastModifiedMs) : null),
       });
       const syncExisting = async (existing: IndexedEntry, entry: (typeof entries)[number]) => {

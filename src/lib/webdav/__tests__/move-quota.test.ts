@@ -31,11 +31,7 @@ const mocks = vi.hoisted(() => ({
   executeRaw: vi.fn(),
   queryRaw: vi.fn(),
   transaction: vi.fn(),
-  streamStorageFile: vi.fn(),
   statBackingObject: vi.fn(async (): Promise<{ size: number; lastModifiedMs: number } | null> => null),
-  copyStorageFile: vi.fn(),
-  writeStorageFileBuffer: vi.fn(),
-  deleteStorageFileBuffer: vi.fn(),
   createFileEntry: vi.fn(),
   createManagedFolder: vi.fn(),
   deleteBackingObject: vi.fn(),
@@ -44,7 +40,6 @@ const mocks = vi.hoisted(() => ({
   readRequestBodyBuffer: vi.fn(),
 }));
 
-vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     storageNode: { findFirst: mocks.storageNodeFindFirst },
@@ -65,29 +60,17 @@ vi.mock("@/lib/auth/team-scope", () => ({
   teamWhere: () => ({ teamId: "team_a" }),
   storageNodeTeamWhere: () => ({ teamId: "team_a" }),
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
+  lockStorageFileOverwrite: async () => async () => {},
   assertStorageAccess: mocks.assertStorageAccess,
   lockStorageWriteAccess: mocks.assertStorageAccess,
   releaseStorageQuotaGuard: mocks.releaseStorageQuotaGuard,
-}));
-vi.mock("@/lib/storage/file-content", async () => {
-  const actual = await import("@/lib/storage/file-content");
-  return {
-    storageFileNodeSelect: actual.storageFileNodeSelect,
-    streamStorageFile: mocks.streamStorageFile,
-    copyStorageFile: mocks.copyStorageFile,
-    writeStorageFileBuffer: mocks.writeStorageFileBuffer,
-    deleteStorageFileBuffer: mocks.deleteStorageFileBuffer,
-  };
-});
-vi.mock("@/lib/storage/fs-backend", () => ({
   createManagedFolder: mocks.createManagedFolder,
   deleteBackingObject: mocks.deleteBackingObject,
   renameBackingObject: mocks.renameBackingObject,
   statBackingObject: mocks.statBackingObject,
-}));
-vi.mock("@/lib/storage/service-entries", () => ({ createFileEntry: mocks.createFileEntry }));
-vi.mock("@/lib/storage/file-versions", () => ({
+  createFileEntry: mocks.createFileEntry,
   snapshotFileVersionBeforeOverwrite: mocks.snapshotFileVersionBeforeOverwrite,
   purgeFileEntryVersionDirectories: mocks.purgeFileEntryVersionDirectories,
 }));

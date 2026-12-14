@@ -21,6 +21,9 @@ const tree = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: db }));
+const remote = vi.hoisted(() => ({ sftpNode: vi.fn(), sftpSync: vi.fn(), webdavNode: vi.fn(), webdavSync: vi.fn() }));
+vi.mock("../sftp-sync", () => ({ getSftpSyncNode: remote.sftpNode, syncSftpDirectoryEntries: remote.sftpSync }));
+vi.mock("../webdav-sync", () => ({ getWebDavSyncNode: remote.webdavNode, syncWebDavDirectoryEntries: remote.webdavSync }));
 // The recursive index walks with the file manager's own one-folder syncs; here a folder map stands in for the disk.
 vi.mock("@/lib/storage/local-sync", () => ({
   getLocalSyncNode: vi.fn(async (id: string) => ({ id, name: id, driver: "LOCAL", basePath: "/srv/files" })),
@@ -40,7 +43,8 @@ vi.mock("@/lib/storage/directory-index", () => ({
     }));
   }),
 }));
-import { createRecursiveIndexBudget, indexStorageNodes, indexStorageTree } from "@/lib/storage/recursive-index";
+import { createRecursiveIndexBudget, directorySyncFor, indexStorageNodes, indexStorageTree } from "@/lib/storage/recursive-index";
+import { syncLocalDirectoryEntries } from "../local-sync";
 import { scanMediaFromFileEntries } from "@/lib/media/service";
 
 const source = (relative: string) => readFileSync(path.join(process.cwd(), relative), "utf8");
@@ -50,6 +54,28 @@ beforeEach(() => {
   tree.folders.clear();
   tree.synced.length = 0;
   tree.failing.clear();
+});
+
+describe("one-folder synchronization", () => {
+  const session: Parameters<typeof directorySyncFor>[1] = { userId: "viewer", roles: ["viewer"], currentTeamId: "team" };
+
+  it("restricts an SFTP refresh to the requested directory", async () => {
+    const node = { id: "node", driver: "SFTP" };
+    remote.sftpNode.mockResolvedValue(node);
+    const directory = await directorySyncFor(node, session);
+    await directory?.sync("docs");
+    expect(remote.sftpNode).toHaveBeenCalledWith(node.id, session);
+    expect(remote.sftpSync).toHaveBeenCalledWith({ node, remotePath: "docs", recursive: false, maxDepth: 1 });
+  });
+
+  it.each(["LOCAL", "WEBDAV", "AGENT"])("passes the relative path to the %s sync", async driver => {
+    const node = { id: "node", driver };
+    remote.webdavNode.mockResolvedValue(node);
+    const directory = await directorySyncFor(node, session);
+    await directory?.sync("docs");
+    const sync = driver === "LOCAL" ? syncLocalDirectoryEntries : remote.webdavSync;
+    expect(sync).toHaveBeenCalledWith({ node: expect.objectContaining(node), relativePath: "docs" });
+  });
 });
 
 describe("S3-P1-6 folders are indexed with their subfolders, within bounds, and a partial index is reported", () => {

@@ -1,5 +1,5 @@
 import { Globe, HardDrive, Server } from "@/components/icons";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { cn } from "@/lib/ui/cn";
 import type { StorageEntry } from "./file-entry-utils";
 

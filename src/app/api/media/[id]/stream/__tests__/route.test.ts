@@ -99,7 +99,10 @@ function mockRemoteStream() {
     end,
     sftp: (cb: (err: Error | null, sftp: unknown) => void) =>
       cb(null, {
-        stat: (_path: string, statCb: (err: Error | null, stats: unknown) => void) =>
+        open: (_path: string, _flags: string, done: (error: null, handle: Buffer) => void) => done(null, Buffer.from("file")),
+        close: vi.fn(),
+        end: vi.fn(),
+        fstat: (_handle: Buffer, statCb: (err: Error | null, stats: unknown) => void) =>
           statCb(null, { isFile: () => true, size: 1000 }),
         createReadStream: () => stream,
       }),
@@ -204,7 +207,6 @@ describe("media stream route", () => {
     expect(end).toHaveBeenCalledOnce();
   });
 
-  /** Mirrors STREAM_IDLE_TIMEOUT_MS in the route. */
   const IDLE_MS = 120_000;
 
   it("tears down a stalled remote SFTP stream and releases the SSH client", async () => {

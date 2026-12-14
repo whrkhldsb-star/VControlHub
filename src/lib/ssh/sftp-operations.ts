@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path/posix";
-import { type SFTPWrapper, type Stats } from "ssh2";
+import { type Client, type SFTPWrapper, type Stats } from "ssh2";
 import { isInsideRoot } from "./sftp-root";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -9,12 +9,18 @@ export function sftpRequest<T>(send: (done: (error: Error | null | undefined, va
   return new Promise<T>((resolve, reject) => send((error, value) => error ? reject(error) : resolve(value)));
 }
 
+export class SftpTimeoutError extends Error {
+  constructor() {
+    super(t("backend.ssh.connectionTimedOut"));
+  }
+}
+
 export async function sftpDeadline<T>(work: (progress: () => void) => Promise<T>, signal?: AbortSignal, timeoutMs = 15_000) {
   signal?.throwIfAborted();
   let timer: NodeJS.Timeout | undefined;
   const interrupted = Promise.withResolvers<never>();
   const abort = () => interrupted.reject(signal?.reason);
-  const timeout = () => interrupted.reject(new Error(t("backend.ssh.connectionTimedOut")));
+  const timeout = () => interrupted.reject(new SftpTimeoutError());
   let active = true;
   const progress = () => {
     if (!active) return;
@@ -32,6 +38,27 @@ export async function sftpDeadline<T>(work: (progress: () => void) => Promise<T>
   }
 }
 
+export function timedSftpRequest<T>(send: Parameters<typeof sftpRequest<T>>[0], signal?: AbortSignal) {
+  return sftpDeadline(() => sftpRequest(send), signal);
+}
+
+/** The caller owns the client. A subsystem delivered after cancellation is ours to close. */
+export async function openSftpChannel(client: Client, signal?: AbortSignal) {
+  let abandoned = false;
+  let channel: SFTPWrapper | undefined;
+  try {
+    return await timedSftpRequest<SFTPWrapper>(done => client.sftp((error, sftp) => {
+      if (!error && abandoned) return sftp.end();
+      if (!error) channel = sftp;
+      done(error, sftp);
+    }), signal);
+  } catch (error) {
+    abandoned = true;
+    channel?.end();
+    throw error;
+  }
+}
+
 export function uploadStageName() {
   return ".vch-upload-" + randomUUID() + ".tmp";
 }
@@ -44,7 +71,7 @@ export async function atomicSftpWrite<T>(
   signal?: AbortSignal,
 ) {
   function request<T>(send: (done: (error: Error | null | undefined, value: T) => void) => void) {
-    return sftpDeadline(() => sftpRequest(send), signal);
+    return timedSftpRequest(send, signal);
   }
   const stat = (name: string) => request<Stats>(done => sftp.lstat(name, done)).catch(error => {
     if (error?.code === 2) return null;

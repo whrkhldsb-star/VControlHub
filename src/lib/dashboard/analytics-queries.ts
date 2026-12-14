@@ -8,6 +8,7 @@
  * one grouped statement; 144,000 rows (a 1-minute cadence) took 29 queries and
  * 1.46 s against 43 ms, on every visit to the dashboard.
  */
+import { rawServerScope, rawTeamScope, type TeamSession } from "@/lib/auth/team-scope";
 import { Prisma } from "@prisma/client";
 
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
@@ -18,14 +19,12 @@ export type DailyAuditActivity = { date: string; total: number; actions: Record<
 
 /**
  * Average CPU, memory and disk usage per UTC hour since `since`, oldest hour
- * first, over the samples of `serverIds` (every server when null).
+ * first, with server access and snapshot ownership checked in the same statement.
  *
  * Only measured samples count: an offline sample's zeros, and a server with no
  * metrics channel (online, no values), pulled the fleet's averages down.
  */
-export async function hourlyServerUsage(since: Date, serverIds: string[] | null): Promise<HourlyServerUsage[]> {
-	if (serverIds?.length === 0) return [];
-	const servers = serverIds ? Prisma.sql`AND "serverId" = ANY(${serverIds})` : Prisma.empty;
+export async function hourlyServerUsage(since: Date, session: TeamSession): Promise<HourlyServerUsage[]> {
 	const rows = await prisma.$queryRaw<Array<{ hour: Date; cpu: number; memory: number; disk: number }>>(Prisma.sql`
 		SELECT date_trunc('hour', "createdAt") AS hour,
 		       avg("cpuUsage")::float8 AS cpu,
@@ -35,9 +34,9 @@ export async function hourlyServerUsage(since: Date, serverIds: string[] | null)
 		WHERE "createdAt" >= ${since}
 		  AND "isOnline" = true
 		  AND "cpuUsage" IS NOT NULL AND "memUsage" IS NOT NULL AND "diskUsage" IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM servers s LEFT JOIN teams t ON t.id = s."teamId"
-		              WHERE s.id = metric_snapshots."serverId" AND t."deletedAt" IS NULL)
-		  ${servers}
+		  AND ${rawTeamScope(session, Prisma.sql`metric_snapshots."teamId"`)}
+		  AND EXISTS (SELECT 1 FROM servers s
+		              WHERE s.id = metric_snapshots."serverId" AND ${rawServerScope(session, "canRead")})
 		GROUP BY 1
 		ORDER BY 1
 	`);

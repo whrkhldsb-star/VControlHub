@@ -34,7 +34,7 @@ export type StorageStat = { size: number; lastModifiedMs: number; isDirectory: b
 export type StorageRange = { start: number; end: number };
 export type StorageStream = {
   stream: NodeJS.ReadableStream;
-  size: number;
+  size: number | null;
   lastModifiedMs?: number;
   close(): void;
 };
@@ -53,12 +53,12 @@ export interface StorageDriver {
   mkdir(relativePath: string, allowExisting?: boolean): Promise<{ created: boolean; removeIfEmpty?: () => Promise<void> }>;
   stat(relativePath: string): Promise<StorageStat | null>;
   read(relativePath: string, maxBytes?: number): Promise<Buffer>;
-  stream(relativePath: string, range?: StorageRange): Promise<StorageStream>;
+  stream(relativePath: string, range?: StorageRange, signal?: AbortSignal): Promise<StorageStream>;
   /** Low-level backing write. Only publish() accepts an upload journal and a target version. */
   write(relativePath: string, content: string | Buffer, assertHeld?: () => void): Promise<{ byteSize: number }>;
   writeBuffer(relativePath: string, content: Buffer, assertHeld?: () => void): Promise<string>;
   publish(relativePath: string, sourcePath: string, upload?: StoragePublication): Promise<string>;
-  copy(source: string, destination: string, overwrite: boolean): Promise<{ size: number }>;
+  copy(source: string, destination: string, overwrite: boolean, signal?: AbortSignal): Promise<{ size: number }>;
   delete(relativePath: string, options: DeleteOptions): Promise<void>;
   deleteFile(relativePath: string): Promise<string>;
   rename(source: string, destination: string, noReplace?: boolean): Promise<void>;

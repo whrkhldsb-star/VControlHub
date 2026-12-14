@@ -7,7 +7,7 @@ vi.mock("@/lib/auth/owner-session", () => ({
   loadApiTokenOwnerSession: async () => ({ userId: "u", username: "u", roles: [], currentTeamId: "t", mustChangePassword: false, permissions: ["storage:read", "storage:write", "storage:delete"] }),
 }));
 const { authenticateWebDavRequest } = await import("../auth");
-const { assertStorageAccess } = await import("@/lib/storage/access-control");
+const { assertStorageAccess } = await import("@/lib/storage");
 it("preserves compound COPY and MOVE permissions without platform roles", async () => {
   const auth = await authenticateWebDavRequest(new Request("http://local/api/webdav/n/source.txt", { headers: { authorization: "Bearer audit" } }), "COPY");
   expect(auth.session.roles).toEqual([]);

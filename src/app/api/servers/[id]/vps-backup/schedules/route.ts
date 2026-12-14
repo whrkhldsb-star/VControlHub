@@ -39,7 +39,7 @@ export async function GET(
 			const teamAccess = await assertServerTeamAccess(session, serverId, "read");
 			if (!teamAccess.ok) return teamAccess.response;
 
-			const schedules = await listServerBackupSchedules(serverId);
+			const schedules = await listServerBackupSchedules(serverId, session);
 			return jsonResponse({ schedules });
 		},
 	);

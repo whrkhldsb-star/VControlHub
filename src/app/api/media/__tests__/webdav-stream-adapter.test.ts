@@ -29,9 +29,16 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     requests.push(`${req.method}:${req.headers.range ?? "full"}`);
     const name = req.url!.split("/").at(-1)!;
-    const body = name === "empty.mp4" ? "" : "0123456789";
+    const body = name === "empty.mp4" ? "" : name === "unknown.mp4" ? "data" : "0123456789";
     if (req.method === "PROPFIND") {
       res.writeHead(207, { "Content-Type": "application/xml" });
+      if (name === "unknown.mp4") {
+        res.end(`<multistatus><response><href>/dav/root/unknown.mp4</href>
+          <propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat>
+          <propstat><prop><getcontentlength/></prop><status>HTTP/1.1 404 Not Found</status></propstat>
+        </response></multistatus>`);
+        return;
+      }
       res.end(`<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/root/${name}</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>${body.length}</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`);
     } else {
       // Deliberately ignore Range: the real adapter must safely slice 200.
@@ -49,6 +56,13 @@ it("composes the media route with the real WebDAV HTTP adapter including empty b
   const range = await get({ range: "bytes=3-6" }); expect(range.status).toBe(206); expect(await range.text()).toBe("3456");
   expect(range.headers.get("content-range")).toBe("bytes 3-6/10");
   const download = await get({}, "?download=1"); expect(download.headers.get("content-disposition")).toContain("attachment"); await download.text();
+  state.name = "unknown.mp4";
+  const unknown = await get({ range: "bytes=1-2" });
+  expect(unknown.status).toBe(200);
+  expect(unknown.headers.has("content-range")).toBe(false);
+  expect(unknown.headers.has("content-length")).toBe(false);
+  expect(await unknown.text()).toBe("data");
+  expect(requests.at(-1)).toBe("GET:full");
   state.name = "empty.mp4";
   const empty = await get(); expect(empty.status).toBe(200); expect(await empty.text()).toBe("");
   expect(empty.headers.get("content-length")).toBe("0");

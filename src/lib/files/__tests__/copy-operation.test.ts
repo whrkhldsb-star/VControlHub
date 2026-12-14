@@ -14,6 +14,7 @@ import path from "node:path";
 import type { SessionPayload } from "@/lib/auth/session";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { closeSshPool } from "@/lib/ssh/client";
+import { FileOperationUncertainError } from "@/lib/storage";
 
 const mocks = vi.hoisted(() => ({
   first: vi.fn(),
@@ -60,21 +61,19 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/auth/team-scope", () => ({
   teamWhere: () => ({ teamId: "team" }),
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
   assertStorageAccess: mocks.access,
   lockStorageWriteAccess: mocks.access,
   releaseStorageQuotaGuard: mocks.releaseQuota,
   getStorageAccessCapabilities: mocks.capabilities,
   getStorageAccessCapabilityKey: (input: { storageNodeId: string; relativePath?: string | null }) =>
     `${input.storageNodeId}:${input.relativePath ?? ""}`,
+  lockStorageOperation: mocks.lock,
+  snapshotFileVersionBeforeOverwrite: mocks.snapshot,
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: async () => async () => {},
-}));
-// The operation lock of the copied subtree: the source and the chosen destination.
-vi.mock("@/lib/storage/operation-lock", () => ({ lockStorageOperation: mocks.lock }));
-vi.mock("@/lib/storage/file-versions", () => ({
-  snapshotFileVersionBeforeOverwrite: mocks.snapshot,
 }));
 import { copyFileEntry, copyCandidateName } from "../copy-operation";
 let root: string;
@@ -187,7 +186,6 @@ describe.skipIf(!process.env.VCH_TEST_SSH_CONFIG)("copyFileEntry over isolated O
     await mkdir(path.join(root, "folder"));
     mocks.first.mockResolvedValue({ id: "source", storageNodeId: "node", relativePath: "folder", name: "folder", entryType: "DIRECTORY", storageNode: await testSftpNode() });
     mocks.upsert.mockRejectedValueOnce(new Error("database unavailable"));
-    const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
     await expect(copy()).rejects.toBeInstanceOf(FileOperationUncertainError);
     expect(await readdir(path.join(root,"destination"))).toEqual(["folder"]);
     expect(index.has("destination/folder")).toBe(false);
@@ -210,7 +208,7 @@ const copy = (policy: "rename" | "skip" | "overwrite" = "rename") =>
   });
 
 it("requires a complete SFTP directory before filtering members and writing the copy", async () => {
-  const remote = await import("@/lib/storage/remote-containment");
+  const remote = await import("@/lib/storage");
   const ssh = await import("@/lib/ssh/client");
   const resolve = vi.spyOn(remote, "resolveStorageRemotePath").mockResolvedValue({
     remotePath: "/files/source", credentials: { host: "storage.test", port: 22, username: "storage", connectionType: "SSH_KEY" },
@@ -408,7 +406,6 @@ it("directory metadata failure must roll back created root or be unconfirmed", a
   await mkdir(path.join(root, "folder"));
   mocks.first.mockResolvedValue({ id: "source", storageNodeId: "node", relativePath: "folder", name: "folder", entryType: "DIRECTORY", storageNode: { id: "node", driver: "LOCAL", basePath: root } });
   mocks.upsert.mockRejectedValueOnce(new Error("database offline"));
-  const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
   let failure: unknown;
   try { await copy(); } catch (error) { failure = error; }
   const remaining = await readdir(path.join(root, "destination"));
@@ -423,7 +420,6 @@ it.each(["contents", "index"])("preserves a newly created directory when %s prev
     else index.set("destination/folder", {id:"committed", relativePath:"destination/folder",name:"folder",entryType:"DIRECTORY",isDeleted:false});
     throw new Error("database response lost");
   });
-  const { FileOperationUncertainError } = await import("@/lib/storage/operation-result");
   await expect(copy()).rejects.toBeInstanceOf(FileOperationUncertainError);
   expect(await readdir(path.join(root, "destination"))).toContain("folder");
   if (conflict === "contents") expect(await readFile(path.join(root, "destination/folder/new.txt"), "utf8")).toBe("preserve");

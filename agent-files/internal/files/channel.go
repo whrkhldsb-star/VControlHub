@@ -84,8 +84,8 @@ type Pairing struct {
 	OnPoll   func()
 	Activity *supervise.Activity
 	// Admission, while held, keeps this share from claiming a write: a poll
-	// may hand out any queued job. Only a share that confirms readiness polls
-	// meanwhile, reporting itself read-only.
+	// may hand out any queued job. Readiness and receipt polls report the
+	// share as read-only until admission opens.
 	Admission *supervise.Admission
 	Hub       string
 	Token     string
@@ -145,7 +145,7 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 	var heldPollDue time.Time
 	return cfg.Activity.Poll(ctx, func() (time.Duration, error) {
 		held := cfg.Admission.Held()
-		if held && (cfg.OnPoll == nil || time.Now().Before(heldPollDue)) {
+		if held && ((cfg.OnPoll == nil && pending == nil) || time.Now().Before(heldPollDue)) {
 			return supervise.AdmissionRecheck, nil
 		}
 		if cfg.Writable && time.Since(lastCleanup) > time.Hour {

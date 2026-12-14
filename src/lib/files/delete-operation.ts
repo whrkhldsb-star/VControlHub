@@ -1,27 +1,28 @@
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { findAffectedShareIds } from "@/lib/storage/share-paths";
+import {
+  assertStorageAccess,
+  createAgentFileClient,
+  findAffectedShareIds,
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  isCaseInsensitiveStorageNode,
+  localPathVersion,
+  localRootIdentity,
+  lockStorageFileOverwrite,
+  lockStorageOperation,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
+import { storageDriverCapabilities } from "@/lib/storage/client";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { localPathVersion, localRootIdentity } from "@/lib/storage/local-identity";
-import { createAgentFileClient } from "@/lib/storage/agent-file-client";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
-import {
-  assertStorageAccess,
-  getStorageAccessCapabilities,
-  getStorageAccessCapabilityKey,
-} from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { ForbiddenError, BusinessError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 /** What deleting one file entry did: the storage page's delete action returns it as its state. */

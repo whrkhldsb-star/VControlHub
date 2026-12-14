@@ -17,7 +17,7 @@ export async function GET(
 			errorMessage: apiCopy("apiCopy.failed.to.read.file.thumbnail.7c1f0a2e"),
 		},
 		async ({ session }) => {
-			return getFileThumbnail(session, (await params).id);
+			return getFileThumbnail(session, (await params).id, request.signal);
 		},
 	);
 }

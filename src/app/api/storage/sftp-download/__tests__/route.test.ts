@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
 	assertStorageAccessMock,
@@ -10,6 +10,9 @@ const {
 	requireApiPermissionMock,
 	sftpCreateReadStreamMock,
 	sftpStatMock,
+	sftpOpenMock,
+	closeHandle,
+	openSubsystem,
 } = vi.hoisted(() => ({
 	assertStorageAccessMock: vi.fn(() => Promise.resolve({ allowed: true })),
 	connectMock: vi.fn(),
@@ -24,6 +27,9 @@ const {
 	requireApiPermissionMock: vi.fn(),
 	sftpCreateReadStreamMock: vi.fn(),
 	sftpStatMock: vi.fn(),
+	sftpOpenMock: vi.fn(),
+	closeHandle: vi.fn(),
+	openSubsystem: vi.fn(),
 }));
 
 // No symlinks on the mocked host: physical path == lexical path.
@@ -31,39 +37,19 @@ vi.mock("@/lib/ssh/client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/ssh/client")>()),
 	resolveRemoteRealPath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
 }));
-vi.mock("ssh2", () => ({
-	Client: class MockClient {
-		private handlers = new Map<string, (value?: unknown) => void>();
-
-		on(event: string, handler: (value?: unknown) => void) {
-			this.handlers.set(event, handler);
-			return this;
-		}
-
-		connect(config: unknown) {
-			connectMock(config);
-			queueMicrotask(() => this.handlers.get("ready")?.());
-		}
-
-		// The shared SSH client now caps listeners on the client instance.
-		setMaxListeners(_max: number) {
-			return this;
-		}
-
-		sftp(callback: (err: Error | undefined, sftp: unknown) => void) {
-			callback(undefined, {
-				realpath: (file: string, done: (err: null, name: string) => void) => done(null, file),
-				end: vi.fn(),
-				stat: sftpStatMock,
-				createReadStream: sftpCreateReadStreamMock,
-			});
-		}
-
-		end() {
-			endMock();
-		}
-	},
-}));
+vi.mock("ssh2", async () => {
+	const { EventEmitter } = await import("node:events");
+	return {
+		Client: class MockClient extends EventEmitter {
+			connect(config: unknown) {
+				connectMock(config);
+				queueMicrotask(() => this.emit("ready"));
+			}
+			sftp = openSubsystem;
+			end = endMock;
+		},
+	};
+});
 
 vi.mock("@/lib/auth/require-api-permission", () => ({
 	requireApiPermission: requireApiPermissionMock,
@@ -126,7 +112,10 @@ function streamWithData(data = "hello remote") {
 	return stream;
 }
 
+const fileHandle = Buffer.from("file");
+
 describe("/api/storage/sftp-download", () => {
+	afterEach(() => vi.useRealTimers());
 	beforeEach(() => {
 		vi.clearAllMocks();
 		requireApiPermissionMock.mockResolvedValue({ session });
@@ -134,7 +123,16 @@ describe("/api/storage/sftp-download", () => {
 		prismaMock.storageNode.findFirst.mockResolvedValue(sftpNode);
 		assertStorageAccessMock.mockResolvedValue({ allowed: true });
 		prismaMock.fileEntry.findFirst.mockResolvedValue(null);
-		sftpStatMock.mockImplementation((_path: string, callback: (err: Error | undefined, stats: unknown) => void) => {
+		openSubsystem.mockImplementation(done => done(null, {
+			realpath: (file: string, callback: (err: null, name: string) => void) => callback(null, file),
+			end: vi.fn(),
+			open: sftpOpenMock,
+			fstat: sftpStatMock,
+			close: closeHandle,
+			createReadStream: sftpCreateReadStreamMock,
+		}));
+		sftpOpenMock.mockImplementation((_path, _flags, done) => done(null, fileHandle));
+		sftpStatMock.mockImplementation((_handle: Buffer, callback: (err: Error | undefined, stats: unknown) => void) => {
 			callback(undefined, { isFile: () => true, size: 12 });
 		});
 		sftpCreateReadStreamMock.mockImplementation(() => streamWithData());
@@ -167,6 +165,48 @@ describe("/api/storage/sftp-download", () => {
 		expect(resolveRemoteRealPath).not.toHaveBeenCalled();
 		expect(connectMock).not.toHaveBeenCalled();
 	});
+	it.each(["subsystem", "open", "fstat"] as const)("bounds a stalled %s on timeout and request cancellation", async step => {
+		vi.useFakeTimers();
+		for (const reason of ["timeout", "cancel"]) {
+			vi.clearAllMocks();
+			const stalled = { subsystem: openSubsystem, open: sftpOpenMock, fstat: sftpStatMock }[step];
+			stalled.mockImplementationOnce(() => {});
+			const controller = new AbortController();
+			const pending = GET(new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=test.txt", {
+				signal: controller.signal,
+			}));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stalled).toHaveBeenCalledOnce();
+			if (reason === "cancel") controller.abort();
+			else await vi.advanceTimersByTimeAsync(15_000);
+			expect((await pending).status).toBe(502);
+			expect(endMock).toHaveBeenCalledOnce();
+			expect(closeHandle).toHaveBeenCalledTimes(step === "fstat" ? 1 : 0);
+			expect(sftpCreateReadStreamMock).not.toHaveBeenCalled();
+		}
+	});
+
+	it("destroys a stalled download when the response reader cancels", async () => {
+		const source = new PassThrough();
+		sftpCreateReadStreamMock.mockReturnValueOnce(source);
+		const response = await GET(new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=test.txt"));
+		await response.body!.cancel();
+		await vi.waitFor(() => expect(endMock).toHaveBeenCalledOnce());
+		expect(source.destroyed).toBe(true);
+	});
+
+	it("absorbs multiple teardown errors from ssh2 when a stream is cancelled mid-read", async () => {
+		const source = new PassThrough();
+		sftpCreateReadStreamMock.mockReturnValueOnce(source);
+		const response = await GET(new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=test.txt"));
+		await response.body!.cancel();
+		await vi.waitFor(() => expect(endMock).toHaveBeenCalledOnce());
+		expect(() => {
+			source.emit("error", new Error("No response from server (READ)"));
+			source.emit("error", new Error("No response from server (CLOSE)"));
+		}).not.toThrow();
+	});
+
 	it("streams full SFTP downloads through shared private headers", async () => {
 		const response = await GET(
 			new Request("https://example.com/api/storage/sftp-download?nodeId=node_1&path=movies%2Fdemo.mp4"),
@@ -179,7 +219,8 @@ describe("/api/storage/sftp-download", () => {
 		expect(response.headers.get("content-type")).toBe("video/mp4");
 		expect(response.headers.get("cache-control")).toBe("private, no-store");
 		expect(response.headers.get("content-disposition")).toContain("inline");
-		expect(sftpCreateReadStreamMock).toHaveBeenCalledWith("/data/storage/movies/demo.mp4", undefined);
+		expect(sftpStatMock).toHaveBeenCalledWith(fileHandle, expect.any(Function));
+		expect(sftpCreateReadStreamMock).toHaveBeenCalledWith("/data/storage/movies/demo.mp4", { handle: fileHandle });
 		expect(assertStorageAccessMock).toHaveBeenCalledWith(expect.objectContaining({
 			storageNodeId: "node_1",
 			relativePath: "movies/demo.mp4",
@@ -197,7 +238,7 @@ describe("/api/storage/sftp-download", () => {
 		expect(response.status).toBe(206);
 		expect(response.headers.get("content-range")).toBe("bytes 2-5/12");
 		expect(response.headers.get("content-length")).toBe("4");
-		expect(sftpCreateReadStreamMock).toHaveBeenCalledWith("/data/storage/movies/demo.mp4", { start: 2, end: 5 });
+		expect(sftpCreateReadStreamMock).toHaveBeenCalledWith("/data/storage/movies/demo.mp4", { handle: fileHandle, start: 2, end: 5 });
 	});
 
 	it("returns 416 for unsatisfiable range without opening a data stream", async () => {

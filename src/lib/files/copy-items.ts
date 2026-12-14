@@ -10,14 +10,19 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { releaseStaleRecycleHold } from "@/lib/storage/archive-access";
-import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import type { storageFileNodeSelect } from "@/lib/storage/file-content";
-import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
-import { createManagedFolder, resolveManagedLocalEntryPath, statBackingObject } from "@/lib/storage/fs-backend";
-import { FileOperationUncertainError } from "@/lib/storage/operation-result";
-import { pathEquals } from "@/lib/storage/path-filter";
+import {
+  createManagedFolder,
+  FileOperationUncertainError,
+  lockStorageWriteAccess,
+  pathEquals,
+  releaseStaleRecycleHold,
+  releaseStorageQuotaGuard,
+  resolveManagedLocalEntryPath,
+  snapshotFileVersionBeforeOverwrite,
+  statBackingObject,
+  storageAccessDeniedCopy,
+  type storageFileNodeSelect,
+} from "@/lib/storage";
 import { copyWorkspace } from "./copy-workspace";
 
 export type ConflictPolicy = "skip" | "rename" | "overwrite";

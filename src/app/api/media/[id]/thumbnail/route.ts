@@ -1,11 +1,13 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { getMediaItem } from "@/lib/media/service";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { toClientStorageError } from "@/lib/storage/remote-path";
-import { respondWithStorageThumbnail } from "@/lib/storage/thumbnail-response";
+import {
+  assertStorageAccess,
+  normalizeStorageRelativePath,
+  respondWithStorageThumbnail,
+  storageAccessDeniedCopy,
+  toClientStorageError,
+} from "@/lib/storage";
 import { getServerLocale } from "@/lib/i18n/translations";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -80,6 +82,7 @@ export async function GET(
       }
 
       return respondWithStorageThumbnail({
+        signal: request.signal,
         id: item.id,
         updatedAt: item.fileRevision ?? item.updatedAt ?? null,
         relativePath: normalizedRelative.path,

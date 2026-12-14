@@ -4,15 +4,14 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import { deleteReadNotifications } from "./inbox";
 import { deleteNotification, getUnreadCount, listUserNotifications, markAllAsRead, markAsRead } from "./service";
 
-// limit/offset paging (not the shared page/pageSize shape): default 50 items,
-// capped at 100; offset is non-negative. Unlike the hand-rolled parseInt
-// version (which clamped out-of-range values), invalid input is rejected with
-// 400 — external callers must send values inside the bounds.
+// Offset remains available for callers that address pages by position.
 export const inboxQuerySchema = z.object({
   countOnly: z.enum(["0", "1"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
-});
+  cursorCreatedAt: z.iso.datetime().optional(),
+  cursorId: z.string().min(1).max(512).optional(),
+}).refine(query => Boolean(query.cursorCreatedAt) === Boolean(query.cursorId));
 
 export const inboxActionSchema = z.union([
   z.discriminatedUnion("action", [
@@ -30,14 +29,24 @@ export const inboxActionSchema = z.union([
 ]);
 
 export async function readInbox(session: TeamSession, query: z.infer<typeof inboxQuerySchema>) {
-  const { limit, offset, countOnly } = query;
-  if (countOnly === "1") return { unreadCount: await getUnreadCount(session) };
+  if (query.countOnly === "1") return { unreadCount: await getUnreadCount(session) };
+  return readInboxPage(session, query);
+}
+
+export async function readInboxPage(session: TeamSession, query: z.infer<typeof inboxQuerySchema> = { limit: 50, offset: 0 }) {
+  const { limit, cursorCreatedAt, cursorId } = query;
+  const before = cursorCreatedAt && cursorId ? { createdAt: new Date(cursorCreatedAt), id: cursorId } : undefined;
+  const offset = before ? 0 : query.offset;
   const [notifications, unreadCount] = await Promise.all([
-    listUserNotifications(session, { limit: limit + 1, skip: offset }),
+    listUserNotifications(session, { limit: limit + 1, skip: offset, ...(before && { before }) }),
     getUnreadCount(session),
   ]);
   return {
-    notifications: notifications.slice(0, limit),
+    notifications: notifications.slice(0, limit).map(row => ({
+      ...row,
+      teamName: row.team?.name ?? null,
+      createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
+    })),
     unreadCount,
     limit,
     offset,

@@ -7,14 +7,18 @@ import { pipeline } from "node:stream/promises";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
-import { assertUploadDiskReserve } from "@/lib/storage/upload-chunks";
+import {
+  assertUploadDiskReserve,
+  createRemoteStorageClient,
+  localObjectVersion,
+  openManagedLocalFile,
+  openRemoteRead,
+  statBackingObject,
+  streamStorageFile,
+  type StorageFileNode,
+} from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { localObjectVersion } from "@/lib/storage/local-identity";
-import { openManagedLocalFile } from "@/lib/storage/open-local-file";
-import { streamStorageFile, type StorageFileNode } from "@/lib/storage/file-content";
-import { statBackingObject } from "@/lib/storage/fs-backend";
-import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 
 type Range = { start: number; end: number };
 export type OpenRepresentationOptions = {
@@ -126,19 +130,22 @@ export async function openRepresentation(
     return openLocal(relativePath, undefined, node.basePath);
   }
   let remoteStatLastModifiedMs: number | undefined;
+  let pinnedVersion: string | undefined;
+  let openSource = () => streamStorageFile(node, relativePath);
   if (capabilities?.versionStrength === "strong-etag-if-present" || capabilities?.versionStrength === "agent-version") {
     const client = createRemoteStorageClient(node);
-    const entry = await client.stat(relativePath);
+    const entry = await client.stat(relativePath, false, options.metadataOnly);
     if (!entry || entry.isDirectory) throw new NotFoundError(t("backend.webdav.fileNotFound"));
-    if (entry.etag) {
+    if (entry.etag && entry.size !== null) {
       const version = entry.etag;
       return { size: entry.size, etag: tag(version), strongForRange: true, backingVersion: version, lastModified: entry.lastModifiedMs ? new Date(entry.lastModifiedMs) : undefined,
-        stream: async range => Readable.fromWeb(await client.stream(relativePath, range, entry.size, version) as import("node:stream/web").ReadableStream),
+        stream: async range => (await openRemoteRead(client, relativePath, entry, range)).stream,
         close: async () => {},
       };
     }
     remoteStatLastModifiedMs = entry.lastModifiedMs ?? undefined;
     if (options.metadataOnly) {
+      if (entry.size === null) throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
       return {
         size: entry.size,
         etag: statTag(node.id, relativePath, entry.size, remoteStatLastModifiedMs),
@@ -147,6 +154,11 @@ export async function openRepresentation(
         stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
         close: async () => {},
       };
+    }
+    if (entry.size === null) {
+      // Measure a full GET once before interpreting a range, retaining any upstream revision.
+      pinnedVersion = entry.etag;
+      openSource = () => openRemoteRead(client, relativePath, entry);
     }
   }
   if (options.metadataOnly) {
@@ -182,29 +194,38 @@ export async function openRepresentation(
   let stagingStarted = false;
   try {
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    source = await streamStorageFile(node, relativePath);
+    source = await openSource();
     const hash = createHash("sha256");
-    reservedBytes = Math.max(0, source.size);
-    reservedSnapshotBytes += reservedBytes;
-    await assertUploadDiskReserve(reservedSnapshotBytes);
+    const expectedSize = source.size;
+    const reserve = async (size: number) => {
+      reservedSnapshotBytes += size - reservedBytes;
+      reservedBytes = size;
+      await assertUploadDiskReserve(reservedSnapshotBytes);
+    };
+    await reserve(expectedSize ?? 0);
     let received = 0;
     stagingStarted = true;
     await pipeline(source.stream as Readable, new Transform({
       transform(chunk: Buffer, _encoding, done) {
         received += chunk.length;
-        if (received > source!.size) return done(new ConflictError(t("backend.storage.editableFileChangedOnDisk")));
+        if (expectedSize !== null && received > expectedSize) return done(new ConflictError(t("backend.storage.editableFileChangedOnDisk")));
         hash.update(chunk);
-        done(null, chunk);
+        if (received > reservedBytes) {
+          // Grow the disk reservation before each additional MiB reaches the staging file.
+          void reserve(Math.ceil(received / 1_048_576) * 1_048_576).then(() => done(null, chunk), done);
+        } else done(null, chunk);
       },
     }), createWriteStream(tmp, { flags: "wx", mode: 0o600 }));
-    if (received !== source.size) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
-    const effectiveLastModifiedMs = ("lastModifiedMs" in source ? source.lastModifiedMs : undefined) ?? remoteStatLastModifiedMs;
+    if (expectedSize !== null && received !== expectedSize) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+    reservedSnapshotBytes -= reservedBytes - received;
+    reservedBytes = received;
+    const effectiveLastModifiedMs = source.lastModifiedMs ?? remoteStatLastModifiedMs;
     const weakStatVersion = capabilities?.versionStrength === "weak-stat";
-    const isStatDerived = effectiveLastModifiedMs !== undefined || weakStatVersion;
-    const consistentEtag = isStatDerived
-      ? statTag(node.id, relativePath, source.size, effectiveLastModifiedMs)
+    const isStatDerived = !pinnedVersion && (effectiveLastModifiedMs !== undefined || weakStatVersion);
+    const consistentEtag = pinnedVersion ? tag(pinnedVersion) : isStatDerived
+      ? statTag(node.id, relativePath, received, effectiveLastModifiedMs)
       : '"' + hash.digest("hex") + '"';
-    const backingVersion = weakStatVersion ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined;
+    const backingVersion = weakStatVersion ? [received, effectiveLastModifiedMs ?? 0].join(":") : pinnedVersion;
     // Finish the remote handle before transferring ownership of the local snapshot to the caller.
     const finished = source;
     source = null;

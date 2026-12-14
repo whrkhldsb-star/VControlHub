@@ -1,18 +1,18 @@
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  createFileEntry,
+  createManagedFolder,
+  joinStoragePath,
+  lockStorageOperation,
+  normalizeStorageEntryName,
+  normalizeStorageTargetDirectory,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { createFileEntry } from "@/lib/storage/service";
-import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { createManagedFolder } from "@/lib/storage/fs-backend";
-import {
-  joinStoragePath,
-  normalizeStorageEntryName,
-  normalizeStorageTargetDirectory,
-} from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { SessionPayload } from "@/lib/auth/session";

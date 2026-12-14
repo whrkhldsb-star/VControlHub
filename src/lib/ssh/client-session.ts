@@ -6,6 +6,7 @@ import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getSshEnforceHostKeyPin } from "@/lib/settings/cached-flags";
 import {
+  assertSshClientOpen,
   buildSshParamsFromServer,
   connectSsh,
   createSshConfig,
@@ -21,7 +22,7 @@ type PooledSsh = {
   closed: boolean;
 };
 
-const sshPool = new Map<string, Promise<PooledSsh>>();
+const sshPool = new Map<string, { pending: Promise<PooledSsh>; dial: AbortController }>();
 const sshFailureBackoff = new Map<string, { until: number; message: string }>();
 
 function sshPoolKey(input: SshConnectionParams) {
@@ -51,14 +52,18 @@ async function acquirePooledSsh(rawInput: SshConnectionParams) {
   }
   if (backoff) sshFailureBackoff.delete(key);
 
-  let pending = sshPool.get(key);
-  if (!pending) {
-    pending = connectSsh(createSshConfig(input)).then((client) => {
+  let slot = sshPool.get(key);
+  if (!slot) {
+    const dial = new AbortController();
+    let handshakeCompleted = false;
+    const pending = connectSsh(createSshConfig(input), dial.signal).then((client) => {
+      handshakeCompleted = true;
+      assertSshClientOpen(client);
       const entry: PooledSsh = { client, active: 0, idleTimer: null, closed: false };
       const close = () => {
         entry.closed = true;
         if (entry.idleTimer) clearTimeout(entry.idleTimer);
-        if (sshPool.get(key) === pending) sshPool.delete(key);
+        if (sshPool.get(key) === slot) sshPool.delete(key);
       };
       client.once("close", close);
       client.once("end", close);
@@ -66,18 +71,23 @@ async function acquirePooledSsh(rawInput: SshConnectionParams) {
       sshFailureBackoff.delete(key);
       return entry;
     }).catch((error) => {
+      if (sshPool.get(key) !== slot) throw error;
       sshPool.delete(key);
-      sshFailureBackoff.set(key, {
-        until: Date.now() + appConfig.ssh.failureBackoffMs,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      if (!handshakeCompleted) {
+        sshFailureBackoff.set(key, {
+          until: Date.now() + appConfig.ssh.failureBackoffMs,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
       throw error;
     });
-    sshPool.set(key, pending);
+    slot = { pending, dial };
+    sshPool.set(key, slot);
   }
-  const entry = await pending;
+  const entry = await slot.pending;
+  slot.dial.signal.throwIfAborted();
   if (entry.closed) {
-    sshPool.delete(key);
+    if (sshPool.get(key) === slot) sshPool.delete(key);
     return acquirePooledSsh(input);
   }
   if (entry.idleTimer) {
@@ -106,7 +116,8 @@ export async function closeSshPool() {
   const entries = [...sshPool.values()];
   sshPool.clear();
   sshFailureBackoff.clear();
-  await Promise.allSettled(entries.map(async (pending) => {
+  await Promise.allSettled(entries.map(async ({ pending, dial }) => {
+    dial.abort();
     const entry = await pending;
     entry.closed = true;
     if (entry.idleTimer) clearTimeout(entry.idleTimer);
@@ -137,6 +148,7 @@ export async function withReusableSshClient<T>(
     const dial = await resolveDialParams(input);
     const client = await waitForSshResource(connectSsh(createSshConfig(dial)), input.signal, client => { client.end(); });
     try {
+      assertSshClientOpen(client);
       return await operation(client);
     } finally {
       client.end();
@@ -144,6 +156,7 @@ export async function withReusableSshClient<T>(
   }
   const { key, entry } = await waitForSshResource(acquirePooledSsh(input), input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
   try {
+    assertSshClientOpen(entry.client);
     return await operation(entry.client);
   } finally {
     releasePooledSsh(key, entry);
@@ -164,6 +177,7 @@ export function execCommandOnClient(
   const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
+    assertSshClientOpen(client);
     let commandStream: { close?: () => void; destroy?: () => void } | null = null;
     let settled = false;
     const cleanup = () => {

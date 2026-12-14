@@ -35,6 +35,10 @@ func (s managedService) launchHelper(ctx context.Context) error {
 	return exec.CommandContext(ctx, "schtasks.exe", "/Run", "/TN", s.policy.ServiceName+"-update").Run()
 }
 
+func (s managedService) launchRecovery(ctx context.Context) error {
+	return exec.CommandContext(ctx, "schtasks.exe", "/Run", "/TN", s.policy.ServiceName+"-recover").Run()
+}
+
 func (s managedService) Drain(ctx context.Context) error {
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

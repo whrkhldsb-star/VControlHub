@@ -9,7 +9,7 @@ export type StorageByteRange = {
 
 export type StorageStreamHeadersInput = {
 	fileName: string;
-	fileSize: number;
+	fileSize: number | null;
 	contentType: string;
 	download: boolean;
 	range: StorageByteRange;
@@ -22,7 +22,9 @@ export function isExactlyPdf(contentType: string | null | undefined): boolean {
 	return value.split(";", 1)[0]!.trim().toLowerCase() === "application/pdf";
 }
 
-export function parseStorageRange(rangeHeader: string | null, fileSize: number): StorageByteRange | Response {
+export function parseStorageRange(rangeHeader: string | null, fileSize: number | null): StorageByteRange | Response {
+	// With no verified total, ignore Range and send the whole representation without length headers.
+	if (fileSize === null) return { start: 0, end: -1, status: 200 };
 	if (!rangeHeader) {
 		return { start: 0, end: Math.max(fileSize - 1, 0), status: 200 };
 	}
@@ -57,10 +59,11 @@ export function parseStorageRange(rangeHeader: string | null, fileSize: number):
 
 export function buildStorageStreamHeaders(input: StorageStreamHeadersInput): Headers {
 	const headers = new Headers();
-	const contentLength = input.fileSize === 0 ? 0 : input.range.end - input.range.start + 1;
 	headers.set("content-type", input.contentType || "application/octet-stream");
-	headers.set("accept-ranges", "bytes");
-	headers.set("content-length", String(contentLength));
+	if (input.fileSize !== null) {
+		headers.set("accept-ranges", "bytes");
+		headers.set("content-length", String(input.range.status === 200 ? input.fileSize : input.range.end - input.range.start + 1));
+	}
 	headers.set("cache-control", "private, no-store");
 	headers.set("content-disposition", buildContentDisposition(input.download ? "attachment" : "inline", input.fileName));
 	// Neutralise stored-XSS from user-controlled file bytes. `nosniff` stops the
@@ -81,7 +84,7 @@ export function buildStorageStreamHeaders(input: StorageStreamHeadersInput): Hea
 	if (!input.download && !isPdf) {
 		headers.set("content-security-policy", "sandbox");
 	}
-	if (input.range.status === 206) {
+	if (input.fileSize !== null && input.range.status === 206) {
 		headers.set("content-range", `bytes ${input.range.start}-${input.range.end}/${input.fileSize}`);
 	}
 	return headers;

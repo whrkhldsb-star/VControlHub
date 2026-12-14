@@ -2,6 +2,7 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createWebDavClient, type WebDavTransport } from "../webdav-client";
+import { remoteOperations } from "../drivers/remote";
 import { encryptWebDavConfig, resolveStorageWebDavCredentials, validateWebDavConfig } from "../webdav-credentials";
 
 const config = { endpoint: "https://dav.example.com/dav/", authType: "basic" as const, username: "alice", password: "secret-password" };
@@ -48,6 +49,49 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
+it("removes the staging object when COPY succeeds but HEAD cannot verify the size", async () => {
+  const staged = new Set<string>();
+  const methods: string[] = [];
+  const dav = createWebDavClient({ basePath: "/root", webdavConfigEncrypted: encryptWebDavConfig(config) }, {
+    transport: async (url, init) => {
+      methods.push(init.method!);
+      if (init.method === "COPY") {
+        staged.add(new URL(new Headers(init.headers).get("destination")!).pathname);
+        return new Response(null, { status: 201 });
+      }
+      if (init.method === "PROPFIND") return new Response(
+        `<multistatus><response><href>${url.pathname}</href><propstat><prop><resourcetype/></prop>
+          <status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`, { status: 207 });
+      if (init.method === "HEAD") return new Response(null, { status: 502 });
+      if (init.method === "DELETE") staged.delete(url.pathname);
+      return new Response(null, { status: 204 });
+    },
+  });
+  await expect(remoteOperations(dav).copy("file", ".vcontrolhub-webdav-test.staged", false)).rejects.toMatchObject({ status: 502 });
+  expect(methods).toEqual(["COPY", "PROPFIND", "HEAD", "DELETE"]);
+  expect(staged.size).toBe(0);
+});
+
+it("keeps a failed content-length property unknown and validates a four-byte GET or HEAD independently", async () => {
+  const xml = `<multistatus><response><href>/dav/root/file</href>
+    <propstat><prop><resourcetype/><getetag>"v1"</getetag></prop><status>HTTP/1.1 200 OK</status></propstat>
+    <propstat><prop><getcontentlength>0</getcontentlength></prop><status>HTTP/1.1 404 Not Found</status></propstat>
+    </response></multistatus>`;
+  const dav = createWebDavClient({ basePath: "/root", webdavConfigEncrypted: encryptWebDavConfig(config) }, {
+    transport: async (_url, init) => {
+      if (init.method === "PROPFIND") return new Response(xml, { status: 207 });
+      expect(new Headers(init.headers).get("if-match")).toBe('"v1"');
+      return new Response(init.method === "HEAD" ? null : "data", { headers: { "content-length": "4", etag: '"v1"' } });
+    },
+  });
+  const file = await dav.stat("file", true);
+  expect(file?.size).toBeNull();
+  const stream = await dav.stream("file", undefined, file?.size, file?.etag);
+  expect(await new Response(stream).text()).toBe("data");
+  expect(await dav.stat("file", true, true)).toMatchObject({ size: 4 });
+  await expect(dav.stream("file", { start: 0, end: 1 }, file?.size, file?.etag)).rejects.toMatchObject({ status: 502 });
+});
+
 afterAll(async () => { await new Promise<void>((resolve) => server.close(() => resolve())); });
 
 describe("WebDAV actual HTTP adapter", () => {

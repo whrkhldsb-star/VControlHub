@@ -2,12 +2,14 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { toClientStorageError } from "@/lib/storage/remote-path";
-import { respondWithStorageThumbnail } from "@/lib/storage/thumbnail-response";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  normalizeStorageRelativePath,
+  respondWithStorageThumbnail,
+  storageAccessDeniedCopy,
+  toClientStorageError,
+} from "@/lib/storage";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { apiError } from "@/lib/http/api-error";
@@ -27,7 +29,7 @@ const THUMBNAIL_NODE_SELECT = {
 	server: { select: { ...SSH_CONNECTION_SERVER_SELECT, name: true } },
 } as const;
 
-export async function getFileThumbnail(session: SessionPayload, id: string) {
+export async function getFileThumbnail(session: SessionPayload, id: string, signal?: AbortSignal) {
 	const locale = await getServerLocale();
 	const entry = await prisma.fileEntry.findFirst({
 		where: { id, isDeleted: false, entryType: "FILE", storageNode: teamWhere(session) },
@@ -67,6 +69,7 @@ export async function getFileThumbnail(session: SessionPayload, id: string) {
 		});
 	}
 	return respondWithStorageThumbnail({
+		signal,
 		id: entry.id,
 		updatedAt: entry.updatedAt,
 		relativePath: relativePath.path,

@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
+import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, privateDomainImports, resolveImport, stronglyConnectedComponents } from "./graph";
 import { TRACKED_HELPERS } from "./helpers.mjs";
 import type { Metric } from "./ratchet";
 import { countLines, OVERSIZED_FUNCTION_LOC, scanSourceFile, scanToolComments, type CommentFacts, type FileFacts } from "./scan";
@@ -146,6 +146,7 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const pairs = asSet(mutualPairs(graph));
   const backEdges = layerBackEdges(graph, foundation, []);
   const platformBackEdges = layerBackEdges(graph, PLATFORM_DOMAINS, foundation);
+  const privateImports = privateDomainImports(files, exists);
   const uiImportsDb = importers(ui, (target) => libDomainOf(target) === "db");
   const uiImportsPrisma = perFile(ui, (file) => Number(file.imports.some((specifier) => /^@prisma\/client(?:\/|$)/.test(specifier))));
   const libImportsUi = importers(lib, (target) => /^src\/(?:app|components)(?:\/|$)/.test(target));
@@ -206,6 +207,10 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "cycles.dynamicRuntimeFileCycles", title: "src/lib cycles closed by dynamic imports", gate: "set", value: size(dynamic), items: dynamic },
     { id: "layers.foundationBackEdges", title: "foundation -> higher-layer domain edges (files per edge)", gate: "capped", value: size(backEdges), items: backEdges },
     { id: "layers.platformBackEdges", title: "platform -> domain or composition edges (files per edge)", gate: "capped", value: size(platformBackEdges), items: platformBackEdges },
+    {
+      id: "layers.privateDomainImports", title: "imports bypassing declared domain entry points (per caller and target)",
+      gate: "capped", value: sum(privateImports), items: privateImports,
+    },
     { id: "layers.appImportsDb", title: "src/app + src/components files importing @/lib/db or @/lib/db/*", gate: "set", value: size(uiImportsDb), items: uiImportsDb },
     { id: "layers.appImportsPrismaClient", title: "src/app + src/components files importing @prisma/client", gate: "set", value: size(uiImportsPrisma), items: uiImportsPrisma },
     { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },

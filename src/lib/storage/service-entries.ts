@@ -295,8 +295,8 @@ export type DeletedFileEntryWithNode = Prisma.FileEntryGetPayload<{
 
 async function measureDeletedEntry(entry: Pick<DeletedFileEntryWithNode, "storageNode" | "entryType" | "relativePath" | "deletedAgentRoot" | "storageVersion">) {
   const t = await serviceT();
-  function fileSize(size: number) {
-    if (!Number.isSafeInteger(size) || size < 0) throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
+  function fileSize(size: number | null) {
+    if (size === null || !Number.isSafeInteger(size) || size < 0) throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
     return BigInt(size);
   }
   const { rootIdentity } = storageDriverCapabilities[entry.storageNode.driver];

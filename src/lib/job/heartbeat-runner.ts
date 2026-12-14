@@ -22,6 +22,7 @@ function isLeaseLostResult(result: unknown): boolean {
 export async function runWithLeaseHeartbeat<T>(input: {
   jobId: string;
   leaseMs: number;
+  deadline?: AbortSignal;
   /** Renewal cadence when the domain sets its own; it must leave room for a renewal inside `leaseMs`. */
   intervalMs?: number;
   /** Captured at claim time for workers that pass the job between contexts. */
@@ -98,9 +99,10 @@ export async function runWithLeaseHeartbeat<T>(input: {
       markLeaseLost(error);
     }
   };
-  work.deadline.addEventListener("abort", expire, { once: true });
+  const deadline = input.deadline ? AbortSignal.any([work.deadline, input.deadline]) : work.deadline;
+  deadline.addEventListener("abort", expire, { once: true });
   try {
-    if (work.deadline.aborted) throw new LeaseLostError(input.jobId);
+    if (deadline.aborted) throw new LeaseLostError(input.jobId);
     armExpiry();
     if (input.renewOnStart) {
       await Promise.race([renew(), lost.promise]);
@@ -127,7 +129,7 @@ export async function runWithLeaseHeartbeat<T>(input: {
     stopped = true;
     clearInterval(timer);
     clearTimeout(expiryTimer);
-    work.deadline.removeEventListener("abort", expire);
+    deadline.removeEventListener("abort", expire);
     work.finish();
   }
 }

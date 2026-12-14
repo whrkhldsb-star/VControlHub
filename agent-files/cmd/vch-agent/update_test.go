@@ -152,7 +152,7 @@ func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 	err = s.launchAfterDrain(ctx, activity, func(context.Context) error {
 		t.Error("started helper during write")
 		return nil
-	})
+	}, s.launchRecovery)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("update was not deferred", err)
 	}
@@ -170,7 +170,7 @@ func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 			t.Fatal("missing durable pending receipt", err)
 		}
 		return launchFailure
-	})
+	}, s.launchRecovery)
 	if !errors.Is(err, launchFailure) {
 		t.Fatal(err)
 	}
@@ -182,6 +182,88 @@ func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLiveHandoffHoldsIntakeUntilJournalClears(t *testing.T) {
+	t.Run("withdrawn offer", func(t *testing.T) { checkLiveHandoff(t, true) })
+	t.Run("consumed offer", func(t *testing.T) { checkLiveHandoff(t, false) })
+}
+
+func checkLiveHandoff(t *testing.T, withdraw bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	base := t.TempDir()
+	service := managedAgent(config.Config{StateDir: base, Update: updatePolicy()}, filepath.Join(base, "agent"))
+	service.policy.DrainTimeoutSeconds = 1
+	if err := state.EnsurePrivate(service.dir); err != nil {
+		t.Fatal(err)
+	}
+	offer := filepath.Join(service.dir, "offer.json")
+	marker := filepath.Join(service.dir, "pending-upgrade.json")
+	if err := state.WriteJSON(offer, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	activity := &supervise.Activity{}
+	launchErr := errors.New("helper exited")
+	launch := func(context.Context) error {
+		if err := state.WriteJSON(marker, "unconfirmed"); err != nil {
+			return err
+		}
+		if withdraw {
+			return launchErr
+		}
+		return state.Remove(offer)
+	}
+	recovery := make(chan context.Context, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- service.launchAfterDrain(ctx, activity, launch, func(bounded context.Context) error {
+			recovery <- bounded
+			if withdraw {
+				return errors.New("recovery service temporarily unavailable")
+			}
+			return nil
+		})
+	}()
+	select {
+	case bounded := <-recovery:
+		if _, ok := bounded.Deadline(); !ok {
+			t.Fatal("recovery request has no deadline")
+		}
+	case err := <-done:
+		t.Fatal("handoff completed with a pending journal", err)
+	case <-ctx.Done():
+		t.Fatal("recovery was never requested")
+	}
+	if _, err := os.Stat(offer); !os.IsNotExist(err) {
+		t.Fatal("offer still queued during recovery", err)
+	}
+	started := make(chan struct{})
+	go activity.Poll(ctx, func() (time.Duration, error) {
+		close(started)
+		return 0, context.Canceled
+	})
+	select {
+	case <-started:
+		t.Fatal("intake resumed with a pending journal")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := state.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if (withdraw && !errors.Is(err, launchErr)) || (!withdraw && err != nil) {
+			t.Fatal("unexpected handoff result", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("handoff did not finish after recovery")
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("intake stayed suspended after journal clearance")
 	}
 }
 

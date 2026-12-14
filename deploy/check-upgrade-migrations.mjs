@@ -213,6 +213,7 @@ const reviewedMigrations = new Map([
   ["20261213010000_typed_operational_state_tables", "229d21e3a8316cad997bfc4ea480948f104f88d307cb799f589146f92324b1f1"],
   ["20261213020000_backfill_cost_budget_alert_deliveries", "9f17ffa11cfad4a3dd5591029c0adb7af67448b844210308aa968b55c8eb53c1"],
   ["20261213030000_server_agent_job_claim_credential", "b569ad2dfefd132db681220c7a14715eb0ab3bd26c813c900f586b010cfbca76"],
+  ["20261214010000_vps_backup_job_link_and_retention_intent", "69344168c6e0895f2ac6bbf3863dece6e2270f4563ad2f8cca8fa5caabb632bc"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {

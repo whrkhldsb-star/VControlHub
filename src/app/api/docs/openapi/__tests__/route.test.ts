@@ -45,6 +45,22 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/playbooks"].get.description).not.toContain("playbook:manage");
   });
 
+  it("advertises qualifying read tokens and excludes browser-only and platform-only operations", async () => {
+    const { paths } = await (await GET(new Request("http://local/api/docs/openapi"))).json();
+    const both = [{ cookieAuth: [] }, { apiTokenAuth: [] }];
+    for (const path of ["/tickets", "/commands/{id}/tickets", "/storage/nodes", "/downloads", "/servers/{id}/vps-backup/records"]) {
+      expect(paths[path].get.security, path).toEqual(both);
+    }
+    expect(paths["/images/upload"].post.security).toEqual(both);
+    expect(paths["/images/{id}/file"].get.security).toEqual([{}, ...both]);
+    for (const path of ["/notifications", "/dashboard/analytics", "/servers/operation-targets", "/backups",
+      "/admin/workers", "/system-health", "/monitoring/stats", "/ai/ops/summary", "/servers/{id}/sftp/download"]) {
+      expect(paths[path].get.security, path).toEqual([{ cookieAuth: [] }]);
+    }
+    expect(paths["/tickets/{id}"].post.security).toEqual([{ cookieAuth: [] }]);
+    expect(paths["/files/operations"].post.security).toEqual([{ cookieAuth: [] }]);
+  });
+
   it("follows configured cookie names", async () => {
     vi.stubEnv("AUTH_SESSION_COOKIE_NAME", "custom_session_cookie");
     try {
@@ -106,7 +122,7 @@ describe("GET /api/docs/openapi", () => {
       .replace(/\[\.\.\.([^\]]+)\]/g, "{$1}")
       .replace(/\[([^\]]+)\]/g, "{$1}") || "/");
     expect(Object.keys(body.paths).sort()).toEqual([...new Set(expectedPaths)].sort());
-    expect(body.paths["/servers/{id}/rdp-probe"].get.security).toEqual([{ cookieAuth: [] }]);
+    expect(body.paths["/servers/{id}/rdp-probe"].get.security).toContainEqual({ apiTokenAuth: [] });
     expect(body.paths["/servers/{id}/rdp-probe"].get["x-vcontrolhub-permissions"]).toContain("server:read");
     // Machine protocol endpoints: agent bearer token, not session RBAC.
     expect(body.paths["/agent/v1/poll"].post.security).toEqual([{ agentTokenAuth: [] }]);

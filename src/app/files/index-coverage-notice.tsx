@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
-import type { RecursiveIndexStopReason } from "@/lib/storage/recursive-index";
+import type { RecursiveIndexStopReason } from "@/lib/storage/client";
 
 export type ReindexFolderResult =
 	| {

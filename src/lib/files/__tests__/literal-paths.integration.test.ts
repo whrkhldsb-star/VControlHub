@@ -10,7 +10,7 @@ import * as apiPermission from "@/lib/auth/require-api-permission";
 import { prisma } from "@/lib/db";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import type { SessionPayload } from "@/lib/auth/session";
-import { getStorageAccessUsage } from "@/lib/storage/access-control";
+import { getStorageAccessUsage } from "@/lib/storage";
 import { listShareDirectoryFiles } from "@/lib/share-link/service";
 import { executeDeleteFile } from "../delete-operation";
 import { getRecycleBinPage } from "../recycle-bin";

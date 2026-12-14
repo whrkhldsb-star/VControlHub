@@ -1,26 +1,31 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { apiCopy } from "@/lib/i18n/api-copy";
-import path from "node:path";
 import {
+  archiveErrorCopy,
+  ArchiveExtractError,
+  archiveKindOf,
+  assertNotRecycled,
+  assertStorageAccess,
+  ExternalArchiveError,
+  externalArchiveErrorCopy,
+  listArchive,
+  listExternalArchive,
   normalizeStorageRelativePath,
+  openManagedLocalFile,
+  pinWindowsArchivePath,
   resolveStoragePathWithinBase,
   sanitizeArchiveEntries,
-} from "@/lib/storage/path-utils";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
+  storageAccessDeniedCopy,
+  storageResult,
+} from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import path from "node:path";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import type { archiveListQuerySchema } from "@/lib/files/schema";
-import { ArchiveExtractError, archiveKindOf, listArchive } from "@/lib/storage/archive-extract";
-import { ExternalArchiveError, listExternalArchive } from "@/lib/storage/archive-external-list";
-import { openManagedLocalFile, pinWindowsArchivePath } from "@/lib/storage/open-local-file";
 import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { archiveErrorCopy, externalArchiveErrorCopy } from "@/lib/storage/archive-error-copy";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { z } from "zod";
-import { storageResult } from "@/lib/storage/operation-result";
 
 type ArchiveEntry = {
   name: string;

@@ -1,23 +1,24 @@
-import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { pathEquals } from "@/lib/storage/path-filter";
+import {
+  assertNotRecycled,
+  FileOperationUncertainError,
+  isCaseInsensitiveStorageNode,
+  lockStorageOperation,
+  normalizeStorageRelativePath,
+  normalizeStorageTargetDirectory,
+  pathEquals,
+  releaseStaleRecycleHold,
+  statBackingObject,
+  storageFileNodeSelect,
+} from "@/lib/storage";
+import { storageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { LocalExistenceIndex } from "./local-existence-index";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import path from "node:path";
 import { prisma } from "@/lib/db";
 import { teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
-import { storageFileNodeSelect } from "@/lib/storage/file-content";
-import { statBackingObject } from "@/lib/storage/fs-backend";
-import {
-  isCaseInsensitiveStorageNode,
-  normalizeStorageRelativePath,
-  normalizeStorageTargetDirectory,
-} from "@/lib/storage/path-utils";
-import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { FileOperationBusyError } from "./operation-schema";
-import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { copyItems, type ConflictPolicy, type CopyContext, type CopyDestination } from "./copy-items";
 import { collectCopyItems, ensureAccessBatched } from "./copy-source";
 

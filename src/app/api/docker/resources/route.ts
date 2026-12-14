@@ -1,5 +1,5 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -25,8 +25,6 @@ const postBodySchema = z.object({
   serverId: z.string().trim().min(1).optional(),
 });
 
-
-
 export async function GET(req: NextRequest) {
   return withApiRoute(req, { permission: "docker:manage", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.docker.resources.60665bd6") }, async ({ session }) => {
     const { type, name, serverId } = parseSearchParams(req, getQuerySchema);
@@ -38,13 +36,13 @@ export async function GET(req: NextRequest) {
       const { result } = await dockerRequest(name ? `/networks/${encodeURIComponent(name)}` : "/networks", {
         serverId, expectedTeamId, expectedEndpoint, unavailableData: { networks: [], volumes: [] }, loggerScope: "api:docker:resources",
       });
-      return NextResponse.json(result, { status: dockerReadStatus(result) });
+      return jsonResponse(result, { status: dockerReadStatus(result) });
     }
 
     const { result } = await dockerRequest(name ? `/volumes/${encodeURIComponent(name)}` : "/volumes", {
       serverId, expectedTeamId, expectedEndpoint, unavailableData: { networks: [], volumes: [] }, loggerScope: "api:docker:resources",
     });
-    return NextResponse.json(result, { status: dockerReadStatus(result) });
+    return jsonResponse(result, { status: dockerReadStatus(result) });
   });
 }
 
@@ -107,7 +105,7 @@ export async function POST(req: NextRequest) {
       // A non-ok result with a sub-400 status is an upstream anomaly, not a
       // success — coalescing it to 200 (the old behaviour) hid failed
       // create/delete operations behind a green response. Map it to 502.
-      return NextResponse.json(result, { status: result.ok ? 200 : result.status >= 400 ? result.status : 502 });
+      return jsonResponse(result, { status: result.ok ? 200 : result.status >= 400 ? result.status : 502 });
     },
   );
 }

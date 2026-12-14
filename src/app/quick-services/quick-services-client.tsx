@@ -21,6 +21,7 @@ import { ServiceCard } from "./quick-service-card";
 import { SourcesPanel, useSourceDraft } from "./quick-services-sources-panel";
 import { CATEGORY_ORDER, buildCategoryLabels, buildQuickServiceViewModel, type CatalogItem, type Tab } from "./quick-services-shared";
 import { useQuickServiceCatalog } from "./use-quick-service-catalog";
+import { InstallReveal } from "./reveal-client";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { IconBadgeCheck, IconBlocks, IconGlobe, IconShield } from "@/components/nav-icons";
@@ -30,6 +31,7 @@ export type FailedInstallLink = { slug: string; taskId: string | null };
 
 export function QuickServicesClient({
 	requestedServer,
+	reveal,
 	canManage,
 	canManageHubHost,
 	canReadServers: propsCanReadServers = true,
@@ -38,6 +40,7 @@ export function QuickServicesClient({
 	jobStateReader: providedReader,
 }: {
 	requestedServer?: string;
+	reveal?: { token: string; slug: string } | null;
 	canManage: boolean;
 	/** Only a platform manager may target the hub host (its Docker socket runs the control plane). */
 	canManageHubHost: boolean;
@@ -150,11 +153,19 @@ export function QuickServicesClient({
 		</select>
 	);
 
-	if (loading) return <InlineLoading label={t("qsPage.loading")} className="py-12" />;
+	function withReveal(content: React.ReactNode) {
+		return <>
+			<InstallReveal token={reveal?.token ?? null} slug={reveal?.slug ?? null}
+				serverId={requestedServer || null} activeServerId={selectedServerId || null} />
+			{content}
+		</>;
+	}
+
+	if (loading) return withReveal(<InlineLoading label={t("qsPage.loading")} className="py-12" />);
 	if (error) {
 		// The node that failed (a Windows machine, one that is offline) stays selectable: with the whole page replaced by
 		// the error, "retry" asked the same node again and only a reload (to the hub host) got out.
-		return (
+		return withReveal(
 			<div className="grid gap-3">
 				{targetSelect}
 				{requestedServer && <ButtonLink href="/quick-services">{t("qsPage.chooseTarget")}</ButtonLink>}
@@ -209,7 +220,7 @@ export function QuickServicesClient({
 		);
 	};
 
-	return (
+	return withReveal(
 		<div className="space-y-6">
 			{failure ? (
 				<Notice

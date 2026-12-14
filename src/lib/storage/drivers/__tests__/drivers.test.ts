@@ -67,6 +67,9 @@ beforeEach(async () => {
 
   const attrs = { size: bytes.length, mtime: 2, isFile: () => true };
   const channel = {
+    end: vi.fn(),
+    open: (_name: string, _flags: string, done: (error: null, handle: Buffer) => void) => done(null, Buffer.from("handle")),
+    fstat: (_handle: Buffer, done: (error: null, value: typeof attrs) => void) => done(null, attrs),
     stat: (_name: string, done: (error: null, value: typeof attrs) => void) => done(null, attrs),
     lstat: (name: string, done: (error: { code: number } | null, value?: typeof attrs) => void) =>
       name === "/root/source" ? done(null, attrs) : done({ code: 2 }),

@@ -1,7 +1,6 @@
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { assertNotRecycled, isCaseInsensitiveStorageNode } from "@/lib/storage";
 import {
   MAX_PROPFIND_CHILDREN,
   buildWebDavHref,

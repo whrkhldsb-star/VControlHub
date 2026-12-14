@@ -34,7 +34,7 @@ describe("FR2-P2-4: pre-migration snapshot switches", () => {
 		expect(deploy).toContain('[ -z "${PRE_MIGRATE_BACKUP_KEEP:-}" ] || migrate_env+=(PRE_MIGRATE_BACKUP_KEEP="$PRE_MIGRATE_BACKUP_KEEP")');
 		expect(deploy).toContain('sudo -u "$APP_USER" env "${migrate_env[@]}" node scripts/release-migrate.mjs --pre-migrate-backup --backup-dir "$pre_migrate_dir" --seed');
 		const orchestrator = repoFile("scripts/release-migrate.mjs");
-		expect(orchestrator).toContain("snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP)");
+		expect(orchestrator).toContain("snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP, path.basename(file))");
 		expect(orchestrator).toContain('Math.max(1, /^\\d+$/.test(keepSetting ?? "") ? Number(keepSetting) : 5)');
 	});
 

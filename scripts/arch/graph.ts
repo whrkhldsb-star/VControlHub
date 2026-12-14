@@ -6,6 +6,7 @@
  * All imports couple domains. File cycles distinguish runtime and type dependencies.
  */
 import { posix } from "node:path";
+import { DOMAIN_PUBLIC_ENTRIES } from "./entries";
 import type { FileFacts, ImportKind } from "./scan";
 
 export type DomainGraph = Map<string, Map<string, Set<string>>>;
@@ -37,6 +38,28 @@ export function libDomainOf(path: string): string | null {
   if (!match) return null;
   if (match[2]) return match[1]!;
   return match[1]!.replace(/\.(?:[cm]?[jt]sx?)$/, "");
+}
+
+/** Cap each caller/target pair so removing one bypass cannot pay for a different one. */
+export function privateDomainImports(
+  files: ReadonlyArray<{ path: string; imports: readonly string[] }>,
+  exists: (path: string) => boolean,
+): Record<string, number> {
+  const violations: Record<string, number> = {};
+  for (const file of files) {
+    const from = libDomainOf(file.path);
+    for (const specifier of file.imports) {
+      const target = resolveImport(file.path, specifier, exists);
+      if (!target) continue;
+      const domain = libDomainOf(target);
+      if (!domain || domain === from) continue;
+      const entries = DOMAIN_PUBLIC_ENTRIES.get(domain);
+      if (!entries || entries.includes(target)) continue;
+      const edge = `${file.path} -> ${target}`;
+      violations[edge] = (violations[edge] ?? 0) + 1;
+    }
+  }
+  return violations;
 }
 
 export function buildDomainGraph(

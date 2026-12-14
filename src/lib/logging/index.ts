@@ -5,7 +5,7 @@ type LogLevel = "debug" | "info" | "warn" | "error";
 
 type LogContext = Record<string, unknown>;
 
-const SENSITIVE_KEY_PATTERN = /(?:password|passwd|pwd|secret|token|authorization|cookie|private.?key|database.?url|dsn|credential|api.?key)/i;
+const SENSITIVE_KEY_PATTERN = /(?:password|passwd|pwd|secret|token|reveal|authorization|cookie|private.?key|database.?url|dsn|credential|api.?key)/i;
 const SECRET_VALUE_PATTERNS = [
   /postgres(?:ql)?:\/\/[^\s]+/gi,
   /mysql:\/\/[^\s]+/gi,
@@ -20,8 +20,23 @@ const SECRET_VALUE_PATTERNS = [
 
 const MAX_DEPTH = 6;
 
+function redactSharePath(path: string) {
+  return path.replace(/(\/share\/+)[^/?#\s]+/gi, "$1[REDACTED]");
+}
+
+export function sanitizedRequestPath(target: string): string {
+  try {
+    const path = target.startsWith("/") ? target.split(/[?#]/, 1)[0]! : new URL(target, "http://localhost").pathname;
+    return redactSharePath(path);
+  } catch {
+    return "[invalid request target]";
+  }
+}
+
 function redactString(value: string): string {
-  return SECRET_VALUE_PATTERNS.reduce((current, pattern) => current.replace(pattern, "[REDACTED]"), value);
+  // Errors can echo the raw target inside a longer message.
+  const safe = redactSharePath(value).replace(/\?[^\s?#]*=[^\s]*/g, "?[REDACTED]");
+  return SECRET_VALUE_PATTERNS.reduce((current, pattern) => current.replace(pattern, "[REDACTED]"), safe);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

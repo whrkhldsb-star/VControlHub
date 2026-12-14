@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
-import type { ExtractionResult } from "@/lib/storage/archive-extract";
+import type { ExtractionResult } from "@/lib/storage";
 
 export const EXTRACTION_INTENT_JOB_TYPE = "archive-extraction-intent";
 const EXTRACTION_INTENT_TTL_MS = 24 * 60 * 60 * 1000;

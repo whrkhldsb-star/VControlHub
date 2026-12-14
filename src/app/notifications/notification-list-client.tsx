@@ -36,6 +36,7 @@ type NotificationItem = {
 type Props = {
 	initialNotifications: NotificationItem[];
 	initialUnreadCount: number;
+	initialHasMore?: boolean;
 	initialNow: string;
 };
 
@@ -138,6 +139,8 @@ const NotificationRow = memo(function NotificationRow({
 		p.messageCode === n.messageCode &&
 		p.messageParams === n.messageParams &&
 		p.isRead === n.isRead &&
+		p.teamId === n.teamId &&
+		p.teamName === n.teamName &&
 		p.actionUrl === n.actionUrl &&
 		p.createdAt === n.createdAt &&
 		prev.locale === next.locale &&
@@ -152,7 +155,7 @@ const NotificationRow = memo(function NotificationRow({
 	);
 });
 
-export function NotificationListClient({ initialNotifications, initialUnreadCount, initialNow }: Props) {
+export function NotificationListClient({ initialNotifications, initialUnreadCount, initialHasMore, initialNow }: Props) {
 	const { t, locale } = useI18n();
 	// "5 minutes ago" moves on while the page stays open: it stayed at the time the server rendered it.
 	// The first value is the server's, so the hydrated page reads as the rendered one.
@@ -176,7 +179,9 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	const [confirmClearRead, setConfirmClearRead] = useState(false);
 	const { run: runClearRead, busyKey: clearingKey } = useAsyncAction();
 	const clearingRead = clearingKey !== null;
-	const [hasMore, setHasMore] = useState(initialNotifications.length >= 50);
+	// The boundary belongs to the server page even when the last displayed row is deleted.
+	const [cursor, setCursor] = useState(() => (initialHasMore ?? initialNotifications.length >= 50) ? initialNotifications.at(-1) : undefined);
+	const hasMore = Boolean(cursor);
 	const [loadingMore, setLoadingMore] = useState(false);
 	// Unread-only view: with hundreds of read notifications, finding the new
 	// ones meant scrolling past all history.
@@ -269,29 +274,24 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	}, [runClearRead, t]);
 
 	const loadMore = useCallback(async () => {
-		if (loadingMore || !hasMore) return;
+		if (loadingMore || !cursor) return;
 		setLoadingMore(true);
 		setError(null);
 		try {
-			const data = await api.get<{
-				notifications?: NotificationItem[];
-				hasMore?: boolean;
-			}>(`/api/notifications?limit=50&offset=${notifications.length}`);
-			const batch = (data.notifications ?? []).map((n) => ({
-				...n,
-				createdAt: typeof n.createdAt === "string" ? n.createdAt : String(n.createdAt),
-			}));
+			const params = new URLSearchParams({ limit: "50", cursorCreatedAt: cursor.createdAt, cursorId: cursor.id });
+			const data = await api.get<{ notifications: NotificationItem[]; hasMore: boolean }>(`/api/notifications?${params}`);
+			const batch = data.notifications;
 			setNotifications((prev) => {
 				const seen = new Set(prev.map((x) => x.id));
 				return [...prev, ...batch.filter((x) => !seen.has(x.id))];
 			});
-			setHasMore(Boolean(data.hasMore));
+			setCursor(data.hasMore ? batch.at(-1) : undefined);
 		} catch (err) {
 			setError(messageFromError(err, t("notificationsPage.error.loadMoreFailed")));
 		} finally {
 			setLoadingMore(false);
 		}
-	}, [hasMore, loadingMore, notifications.length, setNotifications, t]);
+	}, [cursor, loadingMore, setNotifications, t]);
 
 	// Deleting the last notification on screen left "no notifications" with
 	// more waiting on the server and no way to reach them: fetch the next batch.

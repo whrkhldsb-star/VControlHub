@@ -2,11 +2,12 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createConnection } from "node:net";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOCK_TIMEOUT_MS, MIGRATION_LOCK_KEY, acquireMigrationLock, entryPoint, lockTimeout, migrationState, parseOptions,
-  releaseMigrate, snapshotName, snapshotsToPrune,
+  releaseMigrate, runNode, snapshotName, snapshotsToPrune,
 } from "../release-migrate.mjs";
 
 type Query = { text: string; values?: unknown[]; query_timeout?: number };
@@ -39,6 +40,7 @@ function database({ applied = ["001_init"] as string[] | null, busyAttempts = 0 
         calls.push("lock");
         return { rows: [{ acquired: ++attempts > busyAttempts }] };
       }
+      if (text.includes("pg_catalog.pg_locks")) return { rows: [{ held: true }] };
       if (text.includes("to_regclass")) return { rows: [{ present: applied !== null, values }] };
       return { rows: (applied ?? []).map(migration_name => ({ migration_name })) };
     }),
@@ -56,7 +58,8 @@ function deps(client: ReturnType<typeof database>, overrides: Record<string, unk
     env: { BACKUP_DIR: path.join(root, "backups") } as Record<string, string | undefined>,
     connect: async () => client,
     review: vi.fn(async (options: { allowUnreviewed: boolean }) => { calls.push(`review allowUnreviewed=${options.allowUnreviewed}`); return true; }),
-    run: vi.fn(async (label: string, args: string[]) => {
+    run: vi.fn(async (label: string, args: string[], signal?: AbortSignal) => {
+      signal?.throwIfAborted();
       calls.push(step(label, args));
       // backup.mjs writes the snapshot it was given.
       if (label === "pre-migration snapshot") writeFileSync(args[1]!, "dump");
@@ -135,6 +138,91 @@ describe("release-migrate orchestration", () => {
     expect(calls).toEqual(["lock", `seed: ${path.join("dist", "seed.js")}`, "unlock"]);
   });
 
+  it("aborts and awaits the final seed on session loss and leaves the outcome for reconciliation", async () => {
+    const client = database();
+    const setup = deps(client);
+    setup.run.mockImplementation(async (label, _args, signal) => {
+      calls.push(label);
+      if (label !== "seed") return;
+      const [, onError] = client.on.mock.calls.find(([event]) => event === "error")!;
+      onError(new Error("connection lost"));
+      expect(signal?.aborted).toBe(true);
+      await Promise.resolve();
+      calls.push("seed closed");
+    });
+    await expect(releaseMigrate(options(["--seed"]), setup)).rejects.toThrow(/connection lost.*uncertain.*reconcile/i);
+    expect(calls.slice(-3)).toEqual(["seed", "seed closed", "unlock"]);
+    expect(calls).not.toContain("job detail backfill");
+  });
+
+  it("terminates the CLI and its schema engine when the lock session ends", async () => {
+    const client = database();
+    const setup = deps(client);
+    writeFileSync(path.join(root, "engine.cjs"), `
+      process.on("SIGTERM", () => {});
+      setTimeout(() => process.exit(), 15000);
+      require("node:net").createServer(socket => socket.end()).listen(0, "127.0.0.1", function () {
+        require("node:fs").writeFileSync("engine.port", String(this.address().port));
+      });
+    `);
+    writeFileSync(path.join(root, "cli.cjs"), `
+      require("node:child_process").spawn(process.execPath, ["engine.cjs"], { stdio: "ignore" });
+    `);
+    setup.run.mockImplementation(async (label, _args, signal) => {
+      await runNode(label, ["cli.cjs"], root, signal);
+    });
+    const result = expect(releaseMigrate(options(["--seed"]), setup)).rejects.toThrow(/uncertain.*reconcile/i);
+    const reachable = () => new Promise<boolean>(resolve => {
+      const port = Number(readFileSync(path.join(root, "engine.port"), "utf8"));
+      const socket = createConnection(port, "127.0.0.1");
+      socket.once("connect", () => { socket.destroy(); resolve(true); });
+      socket.once("error", () => resolve(false));
+    });
+    await vi.waitFor(async () => expect(await reachable()).toBe(true), { timeout: 5_000 });
+    const [, onError] = client.on.mock.calls.find(([event]) => event === "error")!;
+    onError(new Error("connection lost"));
+    await result;
+    await vi.waitFor(async () => expect(await reachable()).toBe(false));
+    expect(setup.run).toHaveBeenCalledOnce();
+    expect(client.end).toHaveBeenCalledOnce();
+  }, 15_000);
+
+  it("forwards operator termination signals to the child process tree before releasing the lock", async () => {
+    const client = database();
+    const setup = deps(client);
+    writeFileSync(path.join(root, "engine-sig.cjs"), `
+      setTimeout(() => process.exit(), 15000);
+      require("node:net").createServer(socket => socket.end()).listen(0, "127.0.0.1", function () {
+        require("node:fs").writeFileSync("engine-sig.port", String(this.address().port));
+      });
+    `);
+    writeFileSync(path.join(root, "cli-sig.cjs"), `
+      require("node:child_process").spawn(process.execPath, ["engine-sig.cjs"], { stdio: "ignore" });
+    `);
+    setup.run.mockImplementation(async (label, _args, signal) => {
+      await runNode(label, ["cli-sig.cjs"], root, signal);
+    });
+    const result = expect(releaseMigrate(options(["--seed"]), setup)).rejects.toThrow(/interrupted by SIGTERM/i);
+    const reachable = () => new Promise<boolean>(resolve => {
+      const port = Number(readFileSync(path.join(root, "engine-sig.port"), "utf8"));
+      const socket = createConnection(port, "127.0.0.1");
+      socket.once("connect", () => { socket.destroy(); resolve(true); });
+      socket.once("error", () => resolve(false));
+    });
+    await vi.waitFor(async () => expect(await reachable()).toBe(true), { timeout: 5_000 });
+    process.emit("SIGTERM", "SIGTERM");
+    await result;
+    await vi.waitFor(async () => expect(await reachable()).toBe(false));
+    expect(client.end).toHaveBeenCalledOnce();
+  }, 15_000);
+
+  it("refuses success when the last step silently loses the advisory lock", async () => {
+    const client = database();
+    const setup = deps(client);
+    setup.run.mockImplementation(async () => { client.query.mockResolvedValueOnce({ rows: [{ held: false }] }); });
+    await expect(releaseMigrate(options(["--skip-migrate", "--seed"]), setup)).rejects.toThrow(/no longer held.*uncertain/i);
+  });
+
   it("refuses the next step once the session holding the lock has ended", async () => {
     const client = database();
     const setup = deps(client);
@@ -149,6 +237,26 @@ describe("release-migrate orchestration", () => {
 });
 
 describe("pre-migration snapshot", () => {
+  it.each(["20261212T080910Z", "20271212T080910Z"])("protects the recorded dump from an upgrade snapshot dated %s", async stamp => {
+    const backups = path.join(root, "backups");
+    mkdirSync(backups);
+    writeFileSync(path.join(backups, `pre-upgrade-${stamp}.sql.gz`), "older");
+    const setup = deps(database());
+    setup.env.PRE_MIGRATE_BACKUP_KEEP = "1";
+    const record = path.join(root, "snapshot-record");
+    await releaseMigrate(options(["--pre-migrate-backup", "--snapshot-record", record]), setup);
+    const file = readFileSync(record, "utf8").trim();
+    expect(readFileSync(file, "utf8")).toBe("dump");
+    expect(readdirSync(backups)).toEqual([path.basename(file)]);
+  });
+
+  it("stops before migration if the backup command succeeded without a dump", async () => {
+    const setup = deps(database());
+    setup.run.mockResolvedValueOnce(undefined);
+    await expect(releaseMigrate(options(["--pre-migrate-backup"]), setup)).rejects.toThrow(/missing or empty/);
+    expect(setup.run).toHaveBeenCalledTimes(1);
+  });
+
   it("dumps a populated database with pending migrations before applying them and keeps the newest snapshots", async () => {
     const backups = path.join(root, "backups");
     mkdirSync(backups);

@@ -11,8 +11,8 @@
 // already holds data, applies the migrations and optionally runs the seed.
 // After releasing that lock it runs the job detail backfill, which takes its
 // own. Every step is idempotent: rerunning after a failure resumes the release.
-import { spawn } from "node:child_process";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -130,13 +130,18 @@ export function snapshotName(date) {
 // before they took this snapshot instead, and nothing ever removed those dumps.
 const SNAPSHOT_NAME = /^pre-(?:migrate|upgrade)-(\d{8}T\d{6}Z)\.sql\.gz$/;
 
-// Keep the newest snapshots by the UTC timestamp in their names, both prefixes
-// together. A setting that is not a number means the default; never keep fewer
-// than one. Scheduled backups in the same directory have their own retention.
-export function snapshotsToPrune(names, keepSetting) {
+// Reserve one slot for this release even if the clock moved backwards.
+export function snapshotsToPrune(names, keepSetting, protectedName) {
   const keep = Math.max(1, /^\d+$/.test(keepSetting ?? "") ? Number(keepSetting) : 5);
-  return names.map(name => ({ name, stamp: SNAPSHOT_NAME.exec(name)?.[1] })).filter(snapshot => snapshot.stamp)
-    .sort((a, b) => b.stamp.localeCompare(a.stamp) || b.name.localeCompare(a.name)).slice(keep).map(snapshot => snapshot.name);
+  const remaining = protectedName ? keep - 1 : keep;
+  return names.filter(name => name !== protectedName)
+    .map(name => ({ name, stamp: SNAPSHOT_NAME.exec(name)?.[1] })).filter(snapshot => snapshot.stamp)
+    .sort((a, b) => b.stamp.localeCompare(a.stamp) || b.name.localeCompare(a.name)).slice(remaining).map(snapshot => snapshot.name);
+}
+
+function verifySnapshot(file) {
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile() || !stat.size) throw new Error(`missing or empty pre-migration snapshot: ${file}`);
 }
 
 // A migration rewrites the schema in place and only an older release can be
@@ -157,15 +162,17 @@ async function snapshotBeforeMigrating({ client, root, env, run, now, backupDir,
     throw new Error(`${error.message}, so no migration was applied. Free space in ${dir} or use a pg_dump that matches the server, ` +
       "or rerun once with SKIP_PRE_MIGRATE_BACKUP=true to migrate without it", { cause: error });
   }
-  // An installer that rolls its release back names the snapshot the database can be restored from.
-  if (snapshotRecord) writeFileSync(snapshotRecord, `${file}\n`);
-  for (const name of snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP)) {
+  verifySnapshot(file);
+  for (const name of snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP, path.basename(file))) {
     try {
       rmSync(path.join(dir, name), { force: true });
     } catch (error) {
       warn(`kept older snapshot ${name}: ${error.message}`);
     }
   }
+  verifySnapshot(file);
+  if (snapshotRecord) writeFileSync(snapshotRecord, `${file}\n`);
+  return file;
 }
 
 /**
@@ -195,26 +202,62 @@ export async function releaseMigrate(options, deps) {
   const { connect, review, run, env, root, now = () => new Date(), clock, exists = existsSync } = deps;
   const timeoutMs = lockTimeout(env);
   const client = await connect();
-  let lost = null;
-  client.on?.("error", error => { lost ??= error; });
-  const step = async (label, args) => {
-    if (lost) throw new Error(`the session holding the release migration lock ended: ${lost.message}`);
-    await run(label, args);
+  const lock = new AbortController();
+  let releasing = false;
+  const lost = error => {
+    if (!releasing) lock.abort(new Error(
+      `the session holding the release migration lock ended: ${error.message}. Migration outcome uncertain, reconcile database state before retrying`,
+      { cause: error },
+    ));
   };
+  client.on?.("error", lost);
+  client.on?.("end", () => lost(new Error("unexpected disconnect")));
+  const verifyLock = async () => {
+    lock.signal.throwIfAborted();
+    try {
+      const { rows } = await client.query({
+        text: `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks
+          WHERE locktype = 'advisory' AND pid = pg_catalog.pg_backend_pid() AND granted
+          AND classid = $1::oid AND objid = $2::oid AND objsubid = 2 AND mode = 'ExclusiveLock') AS held`,
+        values: [...MIGRATION_LOCK_KEY], query_timeout: timeoutMs,
+      });
+      if (rows[0]?.held !== true) lost(new Error("advisory lock no longer held"));
+    } catch (error) {
+      lost(error);
+    }
+    lock.signal.throwIfAborted();
+  };
+  const step = async (label, args) => {
+    lock.signal.throwIfAborted();
+    try {
+      await run(label, args, lock.signal);
+    } finally {
+      await verifyLock();
+    }
+  };
+  let snapshot;
   let migrated = false;
   try {
     await acquireMigrationLock(client, timeoutMs, clock);
+    lock.signal.throwIfAborted();
     log("acquired the release migration lock");
     if (!options.skipMigrate) {
       await review({ allowUnreviewed: options.allowUnreviewed });
+      await verifyLock();
       if (options.preMigrateBackup) {
-        await snapshotBeforeMigrating({ client, root, env, run: step, now, backupDir: options.backupDir, snapshotRecord: options.snapshotRecord });
+        snapshot = await snapshotBeforeMigrating({ client, root, env, run: step, now, backupDir: options.backupDir, snapshotRecord: options.snapshotRecord });
       }
       await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
       migrated = true;
     }
     if (options.seed) await step("seed", entryPoint(root, "dist/seed.js", "prisma/seed.ts", exists));
+    if (snapshot) verifySnapshot(snapshot);
+    lock.signal.throwIfAborted();
+  } catch (error) {
+    lock.signal.throwIfAborted();
+    throw error;
   } finally {
+    releasing = true;
     // Ending the session releases the lock, also after a failed step.
     await client.end().catch(() => undefined);
   }
@@ -225,16 +268,67 @@ export async function releaseMigrate(options, deps) {
   const backfill = [path.join(root, "scripts", "backfill-job-detail-links.mjs")];
   if (!options.strictBackfill) backfill.push("--defer-on-lock-failure");
   await run("job detail backfill", backfill);
+  if (snapshot) verifySnapshot(snapshot);
 }
 
-function runNode(label, args, root) {
+function terminateTree(child, signal) {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    const result = spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
+      windowsHide: true, stdio: "ignore", timeout: 5_000,
+    });
+    if (result.status === 0) return;
+  } else {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // The group may already have exited.
+    }
+  }
+  child.kill(signal);
+}
+
+export function runNode(label, args, root, signal) {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     log(`running ${label}`);
-    const child = spawn(process.execPath, args, { cwd: root, env: process.env, stdio: "inherit" });
-    child.once("error", reject);
-    child.once("exit", (code, signal) => {
-      if (code === 0) resolve();
-      else reject(new Error(`${label} failed (${signal ? `signal ${signal}` : `exit ${code}`})`));
+    const grouped = Boolean(signal) && process.platform !== "win32";
+    const child = spawn(process.execPath, args, {
+      cwd: root, env: process.env, stdio: "inherit", detached: grouped, windowsHide: true,
+    });
+    let forceKill;
+    let childError;
+    let interruptedBy;
+    let terminating = false;
+    const terminate = () => {
+      if (terminating) return;
+      terminating = true;
+      terminateTree(child, "SIGTERM");
+      forceKill = setTimeout(() => terminateTree(child, "SIGKILL"), 5_000);
+    };
+    const signalHandlers = [];
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+      const handler = () => {
+        interruptedBy ??= sig;
+        terminate();
+      };
+      signalHandlers.push([sig, handler]);
+      process.on(sig, handler);
+    }
+    signal?.addEventListener("abort", terminate, { once: true });
+    child.on("error", error => { childError = error; });
+    child.once("close", (code, killedBy) => {
+      clearTimeout(forceKill);
+      signal?.removeEventListener("abort", terminate);
+      for (const [sig, handler] of signalHandlers) process.off(sig, handler);
+      if (signal?.aborted || interruptedBy) {
+        // The CLI can exit on TERM before its schema engine exits.
+        if (grouped) terminateTree(child, "SIGKILL");
+        reject(signal?.aborted ? signal.reason : new Error(`${label} interrupted by ${interruptedBy}`));
+      } else if (childError) reject(childError);
+      else if (code === 0) resolve();
+      else reject(new Error(`${label} failed (${killedBy ? `signal ${killedBy}` : `exit ${code}`})`));
     });
   });
 }
@@ -251,7 +345,7 @@ async function main() {
     env: process.env,
     root: ROOT,
     review: checkPending,
-    run: (label, args) => runNode(label, args, ROOT),
+    run: (label, args, signal) => runNode(label, args, ROOT, signal),
     connect: async () => {
       const client = new pg.Client({ connectionString, connectionTimeoutMillis: 15_000 });
       await client.connect();

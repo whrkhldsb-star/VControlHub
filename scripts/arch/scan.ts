@@ -7,6 +7,7 @@
  * stable counts, not type information.
  */
 import ts from "typescript";
+import { DOMAIN_PUBLIC_ENTRIES } from "./entries";
 import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./helpers.mjs";
 
 const HELPER_GROUP = new Map(
@@ -284,8 +285,11 @@ export function scanToolComments(path: string, text: string): CommentFacts {
   return commentFacts(comments);
 }
 
+const PUBLIC_ENTRY_PATHS = new Set([...DOMAIN_PUBLIC_ENTRIES.values()].flat());
+
 function undatedReexportShim(path: string, source: ts.SourceFile): boolean {
   // Next entry modules and domain public APIs intentionally expose stable paths.
+  if (PUBLIC_ENTRY_PATHS.has(path)) return false;
   if (/\/index\.[cm]?[jt]sx?$/.test(path) || /^src\/lib\/.*\/service\.ts$/.test(path)) return false;
   if (/^src\/app\/(?:.*\/)?(?:loading|page|layout|route|error|not-found|template)\.[jt]sx?$/.test(path)) return false;
   const targets = new Set<string>();

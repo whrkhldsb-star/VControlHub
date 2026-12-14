@@ -1,3 +1,5 @@
+import { openSftpChannel, timedSftpRequest } from "@/lib/ssh/sftp-operations";
+import { openSftpRead } from "@/lib/ssh/sftp-transfer";
 import type { Client } from "ssh2";
 import path from "node:path";
 
@@ -45,14 +47,14 @@ export async function resolveRemoteContainment(
   }
   // Existing read targets can be resolved on the pinned transfer connection.
   const resolve = client
-    ? (remotePath: string) => new Promise<string>((done, reject) => client.sftp((err, sftp) => {
-        if (err) return reject(err);
-        sftp.realpath(remotePath, (error, value) => {
+    ? async (remotePath: string) => {
+        const sftp = await openSftpChannel(client, connection.signal);
+        try {
+          return await timedSftpRequest<string>(done => sftp.realpath(remotePath, done), connection.signal);
+        } finally {
           sftp.end();
-          if (error) reject(error);
-          else done(value);
-        });
-      }))
+        }
+      }
     : (remotePath: string) => resolveRemoteRealPath({ ...connection, remotePath });
   const realRoot = await resolve(lexicalRoot);
   const realTarget = relative
@@ -78,6 +80,23 @@ export async function assertRemotePathContained(
   client?: Client,
 ): Promise<string> {
   return (await resolveRemoteContainment(connection, basePath, lexicalPath, client)).target;
+}
+
+/** Keep containment and the handle read on one pinned, dedicated connection. */
+export async function openContainedSftpRead(
+  client: Client,
+  connection: SshConnectionParams & { windowsOpenSsh?: boolean },
+  basePath: string,
+  lexicalPath: string,
+) {
+  let target: string;
+  try {
+    target = await assertRemotePathContained(connection, basePath, lexicalPath, client);
+  } catch (error) {
+    client.end();
+    throw error;
+  }
+  return openSftpRead(client, target, connection.signal);
 }
 
 /** Windows OpenSSH reports C:/... or C:\\...; compare as /C:/... */

@@ -8,12 +8,18 @@ export async function withDirectoryTimeout<T>(
   operation: Promise<T>,
   dirPath: string,
   timeoutMs: number,
-  options?: { stoppedVerb?: string },
+  options?: { stoppedVerb?: string; signal?: AbortSignal },
 ): Promise<T> {
   const stoppedVerb = options?.stoppedVerb ?? "scanning";
+  const signal = options?.signal;
+  const interrupted = Promise.withResolvers<never>();
+  const abort = () => interrupted.reject(signal?.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
+      interrupted.promise,
       operation,
       new Promise<T>((_resolve, reject) => {
         timer = setTimeout(() => {
@@ -26,6 +32,7 @@ export async function withDirectoryTimeout<T>(
       }),
     ]);
   } finally {
+    signal?.removeEventListener("abort", abort);
     if (timer) clearTimeout(timer);
   }
 }

@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { isAbortError } from "@/lib/errors/adapters";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import {
   buildLineDiff,
   getLangFromName,

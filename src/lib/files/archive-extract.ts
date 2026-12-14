@@ -1,12 +1,32 @@
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { streamArchiveHandle } from "@/lib/storage/tar-reader";
-import { openManagedLocalFile } from "@/lib/storage/open-local-file";
+import {
+  archiveErrorCopy,
+  ArchiveExtractError,
+  archiveKindOf,
+  assertNotRecycled,
+  assertStorageAccess,
+  countGunzipOutput,
+  createFileEntry,
+  extractArchive,
+  GunzipOutputLimiter,
+  lockStorageWriteAccess,
+  MAX_GUNZIP_OUTPUT_BYTES,
+  normalizeIndexedPath,
+  openManagedLocalFile,
+  planExtraction,
+  publishLocalFile,
+  releaseStorageQuotaGuard,
+  resolveStoragePathWithinBase,
+  storageAccessDeniedCopy,
+  storageResult,
+  streamArchiveHandle,
+  syncLocalDirectoryEntries,
+} from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@/lib/logging";
 import { extractionJournal } from "@/lib/files/extraction-journal";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { publishLocalFile } from "@/lib/storage/publish-local-file";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
@@ -15,24 +35,13 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { normalizeIndexedPath } from "@/lib/storage/indexed-path";
-import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { createFileEntry } from "@/lib/storage/service";
-import { GunzipOutputLimiter, MAX_GUNZIP_OUTPUT_BYTES, countGunzipOutput } from "@/lib/storage/gunzip-limiter";
-import { ArchiveExtractError, archiveKindOf, extractArchive, planExtraction } from "@/lib/storage/archive-extract";
-import { archiveErrorCopy } from "@/lib/storage/archive-error-copy";
-import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { ForbiddenError, NotFoundError, ValidationError, isAppError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { extractFilesBodySchema } from "@/lib/files/schema";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { z } from "zod";
-import { storageResult } from "@/lib/storage/operation-result";
 
 export async function extractFiles(
   session: SessionPayload,

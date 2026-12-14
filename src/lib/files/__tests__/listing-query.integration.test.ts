@@ -2,11 +2,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { listFileEntries } from "@/lib/storage/service-entries";
+import { getFileIndexStatistics, listFileEntries, queryFolderCounts, readDirectoryIndex } from "@/lib/storage";
 import { listDirectChildren } from "@/lib/webdav/handler-internals";
 import { queryFileListing } from "../listing-query";
-import { getFileIndexStatistics, queryFolderCounts } from "@/lib/storage/service-statistics";
-import { readDirectoryIndex } from "@/lib/storage/directory-index";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";

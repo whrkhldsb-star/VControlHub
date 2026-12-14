@@ -377,8 +377,7 @@ describe("ALTER TABLE migration classification", () => {
 		},
 	);
 
-	it("pins the reviewed detail constraints to their exact name and LF-normalized bytes", async () => {
-		const name = "20261212091000_job_detail_constraints";
+	it.each(["20261212091000_job_detail_constraints", "20261214010000_vps_backup_job_link_and_retention_intent"])("pins %s to its exact name and LF-normalized bytes", async name => {
 		const sql = (await migrationSql(name)).replaceAll("\r\n", "\n");
 		expect(isAutomaticMigration(sql)).toBe(false);
 		expect(isApprovedPendingMigration(name, sql)).toBe(true);

@@ -122,6 +122,22 @@ describe("pre-migration snapshots an installer publishes for the release builder
 		expect((await readdir(path.join(root, "backups"))).filter(name => /^pre-(migrate|upgrade)-\d/.test(name))).toEqual(["pre-upgrade-20261104T000000Z.sql.gz"]);
 	});
 
+	it.each(["20261213T080910Z", "20271213T080910Z"])("protects the new snapshot against an upgrade dated %s", async stamp => {
+		const root = await fixture({ backups: [`pre-upgrade-${stamp}.sql.gz`], scratch: [snapshot] });
+		const result = helpers(root, "publish_pre_migrate_snapshots scratch backups 1");
+		expect(result.status, result.output).toBe(0);
+		expect(await readdir(path.join(root, "backups"))).toEqual([snapshot]);
+		expect(await readFile(path.join(root, "backups", snapshot), "utf8")).toBe(snapshot);
+	});
+
+	it("retains the staged copy if the published dump disappears during pruning", async () => {
+		const root = await fixture({ backups: [], scratch: [snapshot] });
+		const result = helpers(root, 'prune_pre_migrate_snapshots() { rm -- "$1/$3"; }\npublish_pre_migrate_snapshots scratch backups 1');
+		expect(result.status, result.output).toBe(1);
+		expect(result.output).toContain("Snapshot retained at");
+		expect(result.output).not.toContain("log Database snapshot");
+	});
+
 	it("moves the builder's snapshot into the backups owner-only, prunes there and removes the private directory", async () => {
 		const root = await fixture({
 			backups: ["pre-migrate-20261101T000000Z.sql.gz", "pre-upgrade-20261102T000000Z.sql.gz"],

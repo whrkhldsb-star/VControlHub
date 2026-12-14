@@ -3,7 +3,7 @@ import type { EventEmitter as EventEmitterType } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ connectCount: 0, endCount: 0, sftpOpenCount: 0, sftpEndCount: 0, read: vi.fn(), lastConfig: null as Record<string, unknown> | null }));
+const state = vi.hoisted(() => ({ handshake: "ready", connectCount: 0, endCount: 0, sftpOpenCount: 0, sftpEndCount: 0, read: vi.fn(), lastConfig: null as Record<string, unknown> | null }));
 
 vi.mock("ssh2", async () => {
   const { EventEmitter } = await import("node:events");
@@ -11,7 +11,14 @@ vi.mock("ssh2", async () => {
     connect(config: Record<string, unknown>) {
       state.connectCount += 1;
       state.lastConfig = config;
-      queueMicrotask(() => this.emit("ready"));
+      queueMicrotask(() => {
+        this.emit("header", { identRaw: "SSH-2.0-test" });
+        if (state.handshake === "ready" || state.handshake === "ready-eof") this.emit("ready");
+        if (state.handshake === "eof" || state.handshake === "ready-eof") {
+          this.emit("end");
+          this.emit("close");
+        }
+      });
       return this;
     }
     exec(_command: string, callback: (error: Error | undefined, stream: EventEmitterType & { stderr: EventEmitterType }) => void) {
@@ -37,6 +44,7 @@ vi.mock("ssh2", async () => {
         end: () => { state.sftpEndCount += 1; },
       });
     }
+    destroy() { this.end(); }
     end() {
       state.endCount += 1;
       this.emit("close");
@@ -57,10 +65,54 @@ import { buildSshParamsFromServer, closeSshPool, execRemoteCommand, listRemoteDi
 describe("SSH connection pool", () => {
   afterEach(async () => {
     await closeSshPool();
+    state.handshake = "ready";
+    vi.useRealTimers();
     state.connectCount = 0;
     state.endCount = 0;
     state.sftpOpenCount = 0;
     state.sftpEndCount = 0;
+  });
+
+  const command = { host: "fixture", port: 22, username: "ops", command: "uptime" };
+
+  it("rejects a client that ends synchronously after ready and dials fresh for the next caller", async () => {
+    state.handshake = "ready-eof";
+    const waiters = await Promise.allSettled([execRemoteCommand(command), execRemoteCommand(command)]);
+    expect(waiters.map(result => result.status)).toEqual(["rejected", "rejected"]);
+    expect(state.connectCount).toBe(1);
+    state.handshake = "ready";
+    await expect(execRemoteCommand(command)).resolves.toMatchObject({ stdout: "ok" });
+    expect(state.connectCount).toBe(2);
+  });
+
+  it("rejects all waiters on EOF after identification and replaces the failed dial after backoff", async () => {
+    vi.useFakeTimers();
+    state.handshake = "eof";
+    const results = await Promise.allSettled([execRemoteCommand(command), execRemoteCommand(command)]);
+    for (const result of results) {
+      expect(result).toMatchObject({ status: "rejected", reason: expect.objectContaining({ message: expect.stringContaining("handshake") }) });
+    }
+    expect(state.connectCount).toBe(1);
+    expect(state.endCount).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    state.handshake = "ready";
+    await vi.advanceTimersByTimeAsync(31_000);
+    await expect(execRemoteCommand(command)).resolves.toMatchObject({ stdout: "ok" });
+    expect(state.connectCount).toBe(2);
+  });
+
+  it("bounds silent handshakes and cancels pending dials on shutdown", async () => {
+    vi.useFakeTimers();
+    state.handshake = "silent";
+    const expired = expect(execRemoteCommand(command)).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expired;
+    const cancelled = expect(execRemoteCommand({ ...command, host: "other" })).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(0);
+    await closeSshPool();
+    await cancelled;
+    expect(state.endCount).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("uses the selected Agent for operations and only falls back before dispatch", async () => {

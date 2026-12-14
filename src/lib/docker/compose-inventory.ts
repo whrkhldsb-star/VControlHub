@@ -122,7 +122,7 @@ export async function listAllContainers(target: ComposeTarget): Promise<{
     loggerScope: "docker:compose:list",
     ...target,
   });
-  if (!result.ok && result.dockerAvailable === false) {
+  if (result.dockerAvailable === false) {
     return {
       containers: [],
       scope,
@@ -133,7 +133,7 @@ export async function listAllContainers(target: ComposeTarget): Promise<{
   if (!result.ok) {
     const msg =
       result.data && typeof result.data === "object" && "message" in result.data
-        ? String((result.data as { message?: unknown }).message ?? t("backend.docker.listFailed"))
+        ? String(result.data.message ?? t("backend.docker.listFailed"))
         : t("backend.docker.listFailed");
     throw new BusinessError(msg);
   }
@@ -141,7 +141,7 @@ export async function listAllContainers(target: ComposeTarget): Promise<{
   return {
     containers,
     scope,
-    dockerAvailable: result.dockerAvailable !== false,
+    dockerAvailable: true,
     message: result.message,
   };
 }

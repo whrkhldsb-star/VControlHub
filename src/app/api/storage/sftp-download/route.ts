@@ -3,63 +3,33 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { guessContentType } from "@/lib/http/mime-types";
 
-import { Client } from "ssh2";
+import { SftpNotFileError } from "@/lib/ssh/sftp-transfer";
 import { connectSsh, readRemoteFile } from "@/lib/ssh/client";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 
 import { createLogger } from "@/lib/logging";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { getSftpNodeConnection } from "@/lib/storage/sftp-node";
-import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import {
-  normalizeRemoteTargetPath,
+  assertNotRecycled,
+  assertRemotePathContained,
+  assertStorageAccess,
+  contentDownloadQuerySchema,
+  getSftpNodeConnection,
   normalizeRemoteRelativePath,
+  normalizeRemoteTargetPath,
+  openContainedSftpRead,
+  parseStorageRange,
+  storageAccessDeniedCopy,
+  storageStreamResponse,
   toClientStorageError,
-} from "@/lib/storage/remote-path";
-import { contentDownloadQuerySchema } from "@/lib/storage/schema";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { parseStorageRange, storageStreamResponse, type StorageByteRange } from "@/lib/storage/streaming";
+} from "@/lib/storage";
 
 import { ValidationError, isAppError } from "@/lib/errors";
-import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
+import { getServerLocale, t } from "@/lib/i18n/translations";
 import { jsonResponse } from "@/lib/http/json-response";
 const logger = createLogger("api:storage:sftp-download");
 
 export const dynamic = "force-dynamic";
-
-function getSftpStream(
-  client: Client,
-  remotePath: string,
-  rangeHeader: string | null,
-  locale: Locale,
-): Promise<{ stream: import("stream").Readable; stat: { size: number }; range: StorageByteRange } | Response> {
-  return new Promise((resolve, reject) => {
-    client.sftp((err, sftp) => {
-      if (err) return reject(err);
-
-      sftp.stat(remotePath, (statErr, stats) => {
-        if (statErr) return reject(statErr);
-        if (!stats.isFile()) {
-          // Typed so the route's catch-all can let it through instead of
-          // flattening it into the generic 502 (was a garbled bare string).
-          return reject(new ValidationError(t("backend.storageHardening.sftp.targetNotFile", locale)));
-        }
-
-        const range = parseStorageRange(rangeHeader, stats.size);
-        if (range instanceof Response) return resolve(range);
-        const streamOptions = range.status === 206 ? { start: range.start, end: range.end } : undefined;
-        const readStream = sftp.createReadStream(remotePath, streamOptions);
-        resolve({
-          stream: readStream as import("stream").Readable,
-          stat: { size: stats.size },
-          range,
-        });
-      });
-    });
-  });
-}
 
 export async function GET(request: Request) {
   const locale = await getServerLocale();
@@ -104,12 +74,13 @@ export async function GET(request: Request) {
       const fileName = path.basename(normalizedRemotePath);
       const contentType = guessContentType(fileName);
 
-      let client: Client | null = null;
+      let file: Awaited<ReturnType<typeof openContainedSftpRead>> | undefined;
+      const connection = { ...connectionCredentials, signal: request.signal };
 
       try {
         if (connectionCredentials.agentServerId && !connectionCredentials.privateKey && !connectionCredentials.password) {
-          normalizedRemotePath = await assertRemotePathContained(connectionCredentials, node.basePath, normalizedRemotePath);
-          const buffer = await readRemoteFile({ ...connectionCredentials, remotePath: normalizedRemotePath });
+          normalizedRemotePath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
+          const buffer = await readRemoteFile({ ...connection, remotePath: normalizedRemotePath });
           const range = parseStorageRange(request.headers.get("range"), buffer.length);
           if (range instanceof Response) return range;
           const selected = buffer.subarray(range.start, range.end + 1);
@@ -122,46 +93,27 @@ export async function GET(request: Request) {
             download,
           });
         }
-        client = await connectSsh({ ...connectionCredentials, enforceHostKeyPin: true });
-        normalizedRemotePath = await assertRemotePathContained(connectionCredentials, node.basePath, normalizedRemotePath, client);
-        const streamResult = await getSftpStream(
-          client,
-          normalizedRemotePath,
-          request.headers.get("range"),
-          locale,
-        );
-        if (streamResult instanceof Response) {
-          client.end();
-          client = null;
-          return streamResult;
+        const client = await connectSsh({ ...connectionCredentials, enforceHostKeyPin: true }, request.signal);
+        file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);
+        const range = parseStorageRange(request.headers.get("range"), file.stats.size);
+        if (range instanceof Response) {
+          file.close();
+          return range;
         }
-        const { stream: nodeStream, stat, range } = streamResult;
-
-        const closeClient = () => {
-          client?.end();
-          client = null;
-        };
-        nodeStream.once("close", closeClient);
-        nodeStream.once("error", closeClient);
-
         return storageStreamResponse({
-          stream: nodeStream,
+          stream: file.read(range.status === 206 ? { start: range.start, end: range.end } : undefined),
           idleTimeoutMs: SFTP_TRANSFER_IDLE_TIMEOUT_MS,
           range,
           fileName,
-          fileSize: stat.size,
+          fileSize: file.stats.size,
           contentType,
           download,
         });
       } catch (error) {
-        // 确保出错时关闭连接
-        client?.end();
-
-        // Typed errors carry the real reason and status (e.g. the 400 for a
-        // non-file target above); flattening them into the generic 502 would
-        // tell the user the node is unreachable when it answered just fine.
+        file?.close();
+        if (error instanceof SftpNotFileError) throw new ValidationError(t("backend.storageHardening.sftp.targetNotFile", locale));
         if (isAppError(error)) throw error;
-        logger.error("read remote file for download failed", error, { nodeId });
+        if (!request.signal.aborted) logger.error("read remote file for download failed", error, { nodeId });
         return jsonResponse(
           toClientStorageError(
             t("api.storage.sftp.downloadFailed", locale),

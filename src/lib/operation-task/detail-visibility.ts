@@ -51,6 +51,10 @@ export function jobDetailSelection(session: TeamSession, owner: Record<string, u
       where: sessionHasPermission(session, "storage:read") ? { ...owner, server: serverTeamWhere(session) } : hidden,
       select: downloadState,
     },
+    vpsBackupRecord: {
+      where: sessionHasPermission(session, "server:read") ? { server: serverTeamWhere(session) } : hidden,
+      select: backupState,
+    },
     backupRecord: { where: sessionHasPermission(session, "backup:read") ? owner : hidden, select: backupState },
   } satisfies Prisma.JobInclude;
 }
@@ -60,6 +64,7 @@ type LinkedJob = {
   type: string;
   status: string;
   downloadTask?: Prisma.DownloadTaskGetPayload<{ select: typeof downloadState }> | null;
+  vpsBackupRecord?: Prisma.VpsBackupRecordGetPayload<{ select: typeof backupState }> | null;
   backupRecord?: Prisma.BackupRecordGetPayload<{ select: typeof backupState }> | null;
 };
 
@@ -67,7 +72,10 @@ type LinkedJob = {
 export async function jobStatusOverrides(rows: LinkedJob[], session: TeamSession) {
   const overrides = new Map<string, { status: string; updatedAt: Date; progress: string | null; errorMessage: null }>();
   const transfers = [];
-  for (const { id, type, status, downloadTask, backupRecord } of rows) {
+  for (const { id, type, status, downloadTask, backupRecord, vpsBackupRecord } of rows) {
+    if (type === "vps-backup.create" && status === "FAILED" && vpsBackupRecord?.status === "COMPLETED") {
+      overrides.set(id, { status: "COMPLETED", updatedAt: vpsBackupRecord.updatedAt, progress: null, errorMessage: null });
+    }
     if (type === "backup.create" && backupRecord && backupRecord.status !== status) {
       overrides.set(id, { status: backupRecord.status, updatedAt: backupRecord.updatedAt, progress: null, errorMessage: null });
     }

@@ -58,6 +58,35 @@ describe("detectAndPruneSftpStaleInventory", () => {
     vi.clearAllMocks();
   });
 
+  it("cancels a pending subtree immediately and never starts its sibling or the database diff", async () => {
+    const controller = new AbortController();
+    const lost = new Error("lease expired");
+    listRemoteDirectoryMock.mockResolvedValueOnce([{ type: "directory", name: "a" }, { type: "directory", name: "b" }]);
+    listRemoteDirectoryMock.mockImplementationOnce(({ signal }) => {
+      controller.abort(lost);
+      expect(signal.aborted).toBe(true);
+      return new Promise(() => {});
+    });
+    await expect(detectAndPruneSftpStaleInventory({ node: baseNode, signal: controller.signal })).rejects.toBe(lost);
+    expect(listRemoteDirectoryMock).toHaveBeenCalledTimes(2);
+    expect(prismaFileEntryMock.findMany).not.toHaveBeenCalled();
+  });
+
+  it("stops between stale directory and row deletions on lease loss", async () => {
+    const controller = new AbortController();
+    const lost = new Error("lease expired");
+    listRemoteDirectoryMock.mockResolvedValueOnce([{ type: "file", name: "live" }]);
+    prismaFileEntryMock.findMany.mockResolvedValueOnce([
+      { id: "dir", relativePath: "old", entryType: "DIRECTORY", updatedAt: new Date(0) },
+    ]);
+    prismaFileEntryMock.deleteMany.mockImplementationOnce(async () => {
+      controller.abort(lost);
+      return { count: 1 };
+    });
+    await expect(detectAndPruneSftpStaleInventory({ node: baseNode, signal: controller.signal })).rejects.toBe(lost);
+    expect(prismaFileEntryMock.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
   it("skips non-SFTP nodes without throwing", async () => {
     const localNode = { ...baseNode, driver: "LOCAL" as const };
     const result = await detectAndPruneSftpStaleInventory({

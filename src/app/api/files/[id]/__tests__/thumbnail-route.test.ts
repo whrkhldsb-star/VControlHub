@@ -79,6 +79,7 @@ describe("GET /api/files/[id]/thumbnail", () => {
 		const response = await get();
 		expect(response.status).toBe(200);
 		expect(mocks.respond).toHaveBeenCalledWith({
+			signal: expect.any(AbortSignal),
 			id: "file_1",
 			updatedAt: new Date("2026-10-21T00:00:00Z"),
 			relativePath: "pics/a.png",

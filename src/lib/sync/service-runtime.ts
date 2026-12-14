@@ -15,34 +15,23 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
-import { sessionHasPermission } from "@/lib/auth/authorization";
-import { loadExecutionActor } from "@/lib/auth/execution-actor";
-import { PERMISSIONS } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import { formatBytes } from "@/lib/format/bytes";
 import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { logError } from "@/lib/logging";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
-import {
-	effectiveDeleteOrphans,
-	formatBidirectionalResult,
-	isBidirectionalSyncType,
-	mergeSyncStats,
-	rsyncFlagsForJob,
-	type OneWaySyncStats,
-} from "./bidirectional";
+import { formatBidirectionalResult, isBidirectionalSyncType, mergeSyncStats } from "./bidirectional";
 import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "./cancel";
 import { cleanupEndpoint, encodeSyncRun, type SyncRunReceipt } from "./run-receipt";
-import { authorizeLeg, endpointIdentity, mirrorBinding, type MirrorConsent } from "./runtime-preflight";
+import { endpointIdentity, type MirrorConsent } from "./runtime-preflight";
 import { CLEANUP_PREFIX, STALE_SYNC_RUNNING_MS } from "./runtime-recovery";
-import { runOneWayRsync } from "./runtime-transfer";
+import { runSyncLegs } from "./runtime-legs";
 import { assertExistingSyncJobReach, getSyncJob, getSyncJobForExecution } from "./service-crud";
-import { resolveSyncTargetAuth, SYNC_TARGET_AUTH_SETTING } from "./target-auth";
 
 export { assertSyncRemoteSucceeded, parseRsyncOutput } from "./remote-result";
 export { previewMirrorRun } from "./runtime-preflight";
@@ -135,34 +124,14 @@ export async function claimSyncJob(
 	return { runId: leaseId, execute: () => executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, mirrorConsent: options?.mirrorConsent, emitSyncInvalidation, onClaimed: options?.onClaimed }) };
 }
 
-async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, mirrorConsent, emitSyncInvalidation, onClaimed }: {
+type SyncRun = {
 	mirrorConsent?: MirrorConsent;
 	job: NonNullable<Awaited<ReturnType<typeof getSyncJobForExecution>>>; jobId: string; runId: string;
 	owner: { id: string; status: "RUNNING"; activeRunId: string }; receipt: SyncRunReceipt; manualActor?: SessionPayload;
 	emitSyncInvalidation: () => void; onClaimed?: () => void | Promise<void>;
-}): Promise<ExecuteSyncJobResult> {
-	const leaseId = owner.activeRunId;
+};
 
-	let cleanupPending = false;
-	const onCleanupPending = () => { cleanupPending = true; };
-	const finish = async (status: "IDLE" | "ERROR", lastSyncResult: string, log: Prisma.SyncLogUpdateInput, lastSyncAt?: Date) => {
-		const updated = await prisma.$transaction(async (tx) => {
-			const changed = await tx.syncJob.updateMany({
-				where: owner,
-				data: cleanupPending
-					? { status: "RUNNING", activeRunId: CLEANUP_PREFIX + leaseId, lastSyncResult: "Cleanup pending", lastSyncAt }
-					: { status, activeRunId: null, lastSyncResult: status === "ERROR" ? "Failed" : lastSyncResult, lastSyncAt },
-			});
-			if (!changed.count) return false;
-			await tx.syncLog.update({ where: { id: leaseId }, data: { ...log, ...(cleanupPending && { status: "RUNNING", completedAt: null }), errorMessage: encodeSyncRun({
-				scope: receipt.scope, cleanup: cleanupPending ? receipt.cleanup : undefined,
-				result: lastSyncResult, error: typeof log.errorMessage === "string" ? log.errorMessage : undefined,
-			}) } });
-			return true;
-		});
-		if (updated) emitSyncInvalidation();
-		return updated;
-	};
+function monitorRun({ jobId, owner }: SyncRun) {
 	const controller = new AbortController();
 	// A person's request to stop. Kept apart from `controller`, which ends everything when the run
 	// lost its job: a cancelled run still removes its keys and leases from both servers.
@@ -195,6 +164,88 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		}).catch(() => undefined);
 	}, SYNC_CANCEL_POLL_MS);
 	cancelPoll.unref?.();
+	async function stop() {
+		runDone.resolve();
+		await heartbeat;
+		clearInterval(cancelPoll);
+		if (activeSyncCancels.get(jobId) === cancel) activeSyncCancels.delete(jobId);
+	}
+	return { signal: controller.signal, cancelSignal: cancel.signal, refresh, stop };
+}
+
+function createRunSettlement({ owner, receipt, emitSyncInvalidation }: SyncRun) {
+	const leaseId = owner.activeRunId;
+
+	let cleanupPending = false;
+	const onCleanupPending = () => { cleanupPending = true; };
+	const finish = async (status: "IDLE" | "ERROR", lastSyncResult: string, log: Prisma.SyncLogUpdateInput, lastSyncAt?: Date) => {
+		const updated = await prisma.$transaction(async (tx) => {
+			const changed = await tx.syncJob.updateMany({
+				where: owner,
+				data: cleanupPending
+					? { status: "RUNNING", activeRunId: CLEANUP_PREFIX + leaseId, lastSyncResult: "Cleanup pending", lastSyncAt }
+					: { status, activeRunId: null, lastSyncResult: status === "ERROR" ? "Failed" : lastSyncResult, lastSyncAt },
+			});
+			if (!changed.count) return false;
+			await tx.syncLog.update({ where: { id: leaseId }, data: { ...log, ...(cleanupPending && { status: "RUNNING", completedAt: null }), errorMessage: encodeSyncRun({
+				scope: receipt.scope, cleanup: cleanupPending ? receipt.cleanup : undefined,
+				result: lastSyncResult, error: typeof log.errorMessage === "string" ? log.errorMessage : undefined,
+			}) } });
+			return true;
+		});
+		if (updated) emitSyncInvalidation();
+		return updated;
+	};
+	return { finish, onCleanupPending };
+}
+
+async function commitTransfer(
+	{ forward, reverse, reverseError }: Awaited<ReturnType<typeof runSyncLegs>>,
+	finish: ReturnType<typeof createRunSettlement>["finish"], duration: number,
+): Promise<ExecuteSyncJobResult> {
+	const merged = mergeSyncStats(forward.stats, reverse?.stats);
+	let lastSyncResult: string;
+	let logStatus: "COMPLETED" | "FAILED" = "COMPLETED";
+	if (reverseError) {
+		logStatus = "FAILED";
+		// Keep the shape parseSyncResultMessage expects: "(<n> files, <size>,
+		// <secs>s)" — the report panel renders the parsed leg counts, and a
+		// partial run that parsed as "0 files" contradicted this very message.
+		lastSyncResult =
+			`Partial: forward completed (${forward.stats.transferredFiles} files, ${formatBytes(forward.stats.totalSize)}, ${Math.round(duration / 1000)}s); ` +
+			`reverse failed: ${reverseError.slice(0, 180)}. Bidirectional sync is not transactional.`;
+	} else if (reverse) {
+		lastSyncResult = formatBidirectionalResult({
+			forward: forward.stats,
+			reverse: reverse.stats,
+			durationMs: duration,
+		});
+	} else {
+		lastSyncResult = `Success: ${forward.stats.transferredFiles} files, ${formatBytes(forward.stats.totalSize)}, ${Math.round(duration / 1000)}s`;
+	}
+
+	const finished = await finish(reverseError ? "ERROR" : "IDLE", lastSyncResult, {
+		status: logStatus,
+		filesScanned: merged.totalFiles,
+		filesTransferred: merged.transferredFiles,
+		bytesTransferred: String(merged.totalSize),
+		durationMs: duration,
+		completedAt: new Date(),
+		...(reverseError ? { errorMessage: reverseError.slice(0, 2000) } : {}),
+	}, new Date());
+	if (!finished) throw new Error("Sync run no longer owns this job");
+
+	return {
+		ok: !reverseError,
+		status: reverseError ? "ERROR" : "IDLE",
+		lastSyncResult,
+	};
+}
+
+async function executeClaimedSyncJob(run: SyncRun): Promise<ExecuteSyncJobResult> {
+	const { jobId, onClaimed } = run;
+	const { finish, onCleanupPending } = createRunSettlement(run);
+	const { signal, cancelSignal, refresh, stop } = monitorRun(run);
 	const startTime = Date.now();
 
 	try {
@@ -203,138 +254,11 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		// cross-process mutual-exclusion lock is now redundant and must not pin a
 		// scarce advisory-lock connection for the full (possibly hours-long) rsync.
 		if (onClaimed) await onClaimed();
-		// Authorised when created is not authorised now: the runner (or the
-		// creator, for a scheduled run) must still reach both enabled servers.
-		const actor = manualActor ?? await loadExecutionActor(job.createdBy, job.teamId);
-		const bidirectional = isBidirectionalSyncType(job.syncType);
-		const deleteOrphans = effectiveDeleteOrphans(job.syncType, job.deleteOrphans);
-		const forwardPaths = await authorizeLeg(job, actor, false, controller.signal);
-		const flags = rsyncFlagsForJob({
-			syncType: job.syncType,
-			deleteOrphans: job.deleteOrphans,
-			compress: job.compress,
-		});
-
-		// Each leg's login follows the server it writes to; the platform default is
-		// read once, and only when one of them follows it.
-		let platformDefault: Promise<string> | null = null;
-		const readPlatformDefault = () =>
-			(platformDefault ??= import("@/lib/settings/service").then(({ getSetting }) => getSetting(SYNC_TARGET_AUTH_SETTING)));
-
-		// Forward: source → target
-		const forward = await runOneWayRsync({
-			mirrorBinding: mirrorBinding(job), mirrorConsent,
-			jobId: runId,
-			checkOwnership: refresh,
-			onCleanupPending,
-			signal: controller.signal,
-			cancelSignal: cancel.signal,
-			...forwardPaths,
-			leg: "fwd",
-			auth: await resolveSyncTargetAuth(job.targetServer, readPlatformDefault),
-			sourceServer: job.sourceServer,
-			targetServer: job.targetServer,
-			flags,
-			deleteOrphans,
-			allowTarFallback: !bidirectional,
-			// Bidirectional legs never delete, and the reverse leg fills a newly
-			// created side; one-way jobs must point at a real source.
-			createMissingSource: bidirectional,
-		});
-
-		let reverse: { stats: OneWaySyncStats } | null = null;
-		let reverseError: string | null = null;
-		if (bidirectional) {
-			// Reverse: target → source (newer-wins via --update).
-			// Bidirectional is not transactional — if reverse fails after forward,
-			// record PARTIAL so operators see "forward done, reverse failed".
-			try {
-				const current = await getSyncJobForExecution(jobId);
-				if (!current || current.teamId !== job.teamId || current.createdBy !== job.createdBy ||
-					current.syncType !== job.syncType || current.sourcePath !== job.sourcePath || current.targetPath !== job.targetPath ||
-					endpointIdentity(current) !== endpointIdentity(job)) {
-					throw new ForbiddenError(t("backend.command.connectionChanged"));
-				}
-				const account = await loadExecutionActor(manualActor?.userId ?? job.createdBy, job.teamId);
-				let live = account;
-				if (account && manualActor) {
-					// A limited token must not acquire all the live account's permissions on the return leg.
-					const manual = manualActor;
-					live = { ...account, permissions: PERMISSIONS.filter(p => sessionHasPermission(account, p) && sessionHasPermission(manual, p)),
-						roles: account.roles.filter(role => manual.roles.includes(role)) };
-				}
-				const paths = await authorizeLeg(current, live, true, controller.signal);
-				if (paths.sourcePath !== forwardPaths.sourcePath || paths.targetPath !== forwardPaths.targetPath) {
-					throw new ForbiddenError(t("backend.command.connectionChanged"));
-				}
-				reverse = await runOneWayRsync({
-					jobId: runId,
-					checkOwnership: refresh,
-					onCleanupPending,
-					signal: controller.signal,
-					cancelSignal: cancel.signal,
-					confined: paths.confined,
-					sourceConnection: paths.targetConnection,
-					targetConnection: paths.sourceConnection,
-					leg: "rev",
-					auth: await resolveSyncTargetAuth(current.sourceServer, readPlatformDefault),
-					sourceServer: current.targetServer,
-					targetServer: current.sourceServer,
-					sourcePath: paths.targetPath,
-					targetPath: paths.sourcePath,
-					flags,
-					deleteOrphans: false,
-					allowTarFallback: false,
-					createMissingSource: true,
-				});
-			} catch (revErr) {
-				// Cancelled, not failed: the run is recorded as cancelled below.
-				if (cancel.signal.aborted) throw revErr;
-				reverseError = revErr instanceof Error ? revErr.message : String(revErr);
-			}
-		}
-
-		const duration = Date.now() - startTime;
-		const merged = mergeSyncStats(forward.stats, reverse?.stats);
-		let lastSyncResult: string;
-		let logStatus: "COMPLETED" | "FAILED" = "COMPLETED";
-		if (reverseError) {
-			logStatus = "FAILED";
-			// Keep the shape parseSyncResultMessage expects: "(<n> files, <size>,
-			// <secs>s)" — the report panel renders the parsed leg counts, and a
-			// partial run that parsed as "0 files" contradicted this very message.
-			lastSyncResult =
-				`Partial: forward completed (${forward.stats.transferredFiles} files, ${formatBytes(forward.stats.totalSize)}, ${Math.round(duration / 1000)}s); ` +
-				`reverse failed: ${reverseError.slice(0, 180)}. Bidirectional sync is not transactional.`;
-		} else if (reverse) {
-			lastSyncResult = formatBidirectionalResult({
-				forward: forward.stats,
-				reverse: reverse.stats,
-				durationMs: duration,
-			});
-		} else {
-			lastSyncResult = `Success: ${forward.stats.transferredFiles} files, ${formatBytes(forward.stats.totalSize)}, ${Math.round(duration / 1000)}s`;
-		}
-
-		const finished = await finish(reverseError ? "ERROR" : "IDLE", lastSyncResult, {
-			status: logStatus,
-			filesScanned: merged.totalFiles,
-			filesTransferred: merged.transferredFiles,
-			bytesTransferred: String(merged.totalSize),
-			durationMs: duration,
-			completedAt: new Date(),
-			...(reverseError ? { errorMessage: reverseError.slice(0, 2000) } : {}),
-		}, new Date());
-		if (!finished) throw new Error("Sync run no longer owns this job");
-
-		return {
-			ok: !reverseError,
-			status: reverseError ? "ERROR" : "IDLE",
-			lastSyncResult,
-		};
+		const transfer = await runSyncLegs({ ...run, signal, cancelSignal, refresh, onCleanupPending });
+		return await commitTransfer(transfer, finish, Date.now() - startTime);
 	} catch (error) {
 		const duration = Date.now() - startTime;
-		if (cancel.signal.aborted && !controller.signal.aborted) {
+		if (cancelSignal.aborted && !signal.aborted) {
 			// Stopped on request. The job is idle again, not in error: nothing went wrong. What was copied before
 			// the stop stays where it is, as after any interrupted rsync, and the next run continues from there.
 			await finish("IDLE", SYNC_CANCELLED_RESULT, {
@@ -357,10 +281,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 			errorMessage: errMsg.slice(0, 2000),
 		};
 	} finally {
-		runDone.resolve();
-		await heartbeat;
-		clearInterval(cancelPoll);
-		if (activeSyncCancels.get(jobId) === cancel) activeSyncCancels.delete(jobId);
+		await stop();
 	}
 }
 

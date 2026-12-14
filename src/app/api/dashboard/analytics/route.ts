@@ -12,7 +12,7 @@ import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { dailyAuditActivity, hourlyServerUsage } from "@/lib/dashboard/analytics-queries";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
-import { analyticsServerIds, imageUploadTrend } from "@/lib/monitoring/dashboard";
+import { imageUploadTrend } from "@/lib/monitoring/dashboard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 
 import { apiError } from "@/lib/http/api-error";
@@ -73,15 +73,9 @@ export async function GET(request: Request) {
 
     const results: Record<string, unknown> = {};
 
-    // Server metrics trend (last 24h). Metric snapshots derive from Servers (a
-    // security root): the servers are chosen with the strict server filter, so
-    // per-server grants apply to their snapshots, and a null-team snapshot (a
-    // quarantined legacy server non-admins must not see) never falls under the
-    // loose "null is shared" teamWhere used for team-owned resources below.
     if (shouldIncludeAnalytics(session, type, "servers")) {
       const twentyFourHoursAgo = new Date(Date.now() - 24 * HOUR_MS);
-      const serverIds = await analyticsServerIds(session);
-      results.servers = await hourlyServerUsage(twentyFourHoursAgo, serverIds);
+      results.servers = await hourlyServerUsage(twentyFourHoursAgo, session);
     }
 
     // Download task trend (last 7 days)

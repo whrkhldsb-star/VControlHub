@@ -46,13 +46,14 @@ async function enqueueServerBackup(
 				// Retried scheduled backups still follow their schedule's retention.
 				...(intent.scheduleId && { scheduleId: intent.scheduleId }),
 			}, tx);
-			await enqueueJob({
+			const job = await enqueueJob({
 				type: VPS_BACKUP_CREATE_JOB_TYPE,
 				title,
 				payload: { recordId: created.id, serverId, teamId, ...paths },
 				targetServerId: serverId,
 				createdBy: session.userId, teamId, maxAttempts: 1,
 			}, tx);
+			await tx.vpsBackupRecord.update({ where: { id: created.id }, data: { jobId: job.id } });
 			return created.id;
 		});
 	} catch (cause) {
@@ -101,10 +102,10 @@ export async function removeServerBackup(serverId: string, recordId: string) {
 	}
 }
 
-export async function listServerBackupSchedules(serverId: string) {
+export async function listServerBackupSchedules(serverId: string, session: SessionPayload) {
 	const server = await prisma.server.findUnique({ where: { id: serverId }, select: { id: true } });
 	if (!server) throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
-	return listVpsBackupSchedules(serverId);
+	return listVpsBackupSchedules(serverId, session);
 }
 
 async function scheduleMutation<T>(message: string, work: () => Promise<T>) {

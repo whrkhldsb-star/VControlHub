@@ -102,6 +102,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup sche
     await Promise.all([dispatchDueVpsBackupSchedules(), dispatchDueVpsBackupSchedules()]);
     expect(await prisma.vpsBackupRecord.count({ where: { serverId: prefix } })).toBe(1);
     expect(await prisma.job.count({ where: { title: `VPS backup: ${prefix}-vps` } })).toBe(1);
+    const linked = await prisma.vpsBackupRecord.findFirstOrThrow({ where: { serverId: prefix }, include: { job: true } });
+    expect(linked.job).toMatchObject({ type: "vps-backup.create", payload: expect.objectContaining({ recordId: linked.id }) });
     const after = await prisma.vpsBackupSchedule.findUniqueOrThrow({ where: { id: schedule.id } });
     expect(after.nextRunAt!.getTime()).toBeGreaterThan(Date.now());
     expect(after.nextRunAt!.getFullYear()).toBeLessThan(2099);

@@ -20,21 +20,25 @@ import { RequestBodyTooLargeError } from "@/lib/http/request-body";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
-import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
-import { getStorageDriverCapabilities } from "@/lib/storage/drivers";
-import { writeStorageFileFromLocalPath } from "@/lib/storage/file-content";
-import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
-import { writeFileIndex } from "@/lib/storage/file-write-index";
-import { statBackingObject } from "@/lib/storage/fs-backend";
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { validateStorageFileIndex } from "@/lib/storage/schema";
-import { parseStorageRange } from "@/lib/storage/streaming";
-import { WebDavHttpError } from "@/lib/storage/webdav-client";
-import { readStorageUploadMaxBytes } from "@/lib/storage/upload-limits";
-import { assertUploadDiskReserve } from "@/lib/storage/upload-chunks";
-import { MediaUploadError } from "@/lib/storage/upload-types";
+import {
+  assertCanonicalWritePath,
+  assertNotRecycled,
+  assertUploadDiskReserve,
+  getStorageDriverCapabilities,
+  isCaseInsensitiveStorageNode,
+  lockStorageWriteAccess,
+  MediaUploadError,
+  parseStorageRange,
+  readStorageUploadMaxBytes,
+  releaseStorageQuotaGuard,
+  snapshotFileVersionBeforeOverwrite,
+  statBackingObject,
+  storageAccessDeniedCopy,
+  validateStorageFileIndex,
+  WebDavHttpError,
+  writeFileIndex,
+  writeStorageFileFromLocalPath,
+} from "@/lib/storage";
 import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
 import {
   buildWebDavHref,

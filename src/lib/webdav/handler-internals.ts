@@ -11,23 +11,19 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import {
+  assertNotRecycled,
+  assertStorageAccess,
+  createFileEntry,
   createManagedFolder,
-} from "@/lib/storage/fs-backend";
-import {
-  type StorageFileNode,
-  storageFileNodeSelect,
-} from "@/lib/storage/file-content";
-import {
   isCaseInsensitiveStorageNode,
   normalizeStorageRelativePath,
-} from "@/lib/storage/path-utils";
-import { createFileEntry } from "@/lib/storage/service-entries";
+  storageAccessDeniedCopy,
+  storageFileNodeSelect,
+  storageStagingPathRegex,
+  type StorageFileNode,
+} from "@/lib/storage";
+import { isStorageDriverName } from "@/lib/storage/client";
 import type { PropFindItem } from "./xml";
 
 export type WebDavContext = {

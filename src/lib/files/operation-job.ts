@@ -6,15 +6,18 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { moveFileWithPolicy } from "./move-with-policy";
 import { executeDeleteFile } from "./delete-operation";
-import { STORAGE_OPERATION_JOB_WAIT_MS } from "@/lib/storage/operation-lock";
+import {
+  FileOperationUncertainError,
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  STORAGE_OPERATION_JOB_WAIT_MS,
+} from "@/lib/storage";
 import { copyFileEntry } from "./copy-operation";
 import { FILE_OPERATION_JOB_TYPE, FileOperationBusyError, fileOperationSchema, type FileOperationResult } from "./operation-schema";
-import { FileOperationUncertainError } from "@/lib/storage/operation-result";
 import { createLogger } from "@/lib/logging";
 import type { JobEvent } from "@/lib/job/events";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
-import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 
 const logger = createLogger("file-operation-worker");
 

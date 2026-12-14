@@ -1,6 +1,6 @@
 "use client";
 
-import { pickPreferredStorageNode } from "@/lib/storage/preferred-node";
+import { pickPreferredStorageNode } from "@/lib/storage/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";

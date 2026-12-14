@@ -163,11 +163,20 @@ func (i Installer) verifyCandidate(raw, signature []byte, current trust) (Artifa
 // until the updater has committed the release or restored the previous
 // executable, including after an updater that exited mid-handover.
 func (i Installer) HandoverPending() (bool, error) {
-	_, err := os.Stat(i.marker())
+	_, pending, err := i.HandoverModified()
+	return pending, err
+}
+
+// HandoverModified reports the journal timestamp and presence across service restarts.
+func (i Installer) HandoverModified() (time.Time, bool, error) {
+	info, err := os.Lstat(i.marker())
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return time.Time{}, false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return info.ModTime(), true, nil
 }
 
 // Recover is safe to retry, including after a crash between committing the

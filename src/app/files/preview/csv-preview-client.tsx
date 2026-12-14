@@ -4,7 +4,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
 import { apiRequest } from "@/lib/http/api-client";
 import { useEffect, useState } from "react";
-import { readDelimitedPreview, tableDelimiter } from "@/lib/storage/delimited-preview";
+import { readDelimitedPreview, tableDelimiter } from "@/lib/storage/client";
 import { AlertTriangle, File } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { InlineLoading, Notice } from "@/components/ui-primitives";

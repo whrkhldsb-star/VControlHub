@@ -1,0 +1,274 @@
+import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
+import type { Prisma } from "@prisma/client";
+
+import { playbookTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { mayCancelCommandRequest } from "@/lib/command/review-scope";
+import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
+import { canReadCommandBody, withVisibleCommandLogs } from "@/lib/command/visibility";
+import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
+import { maskCommandOutput } from "@/lib/command/output-masker";
+import { resolveTaskDrive } from "@/lib/downloads/destination";
+import { actorName } from "@/lib/ticket/timeline";
+import { prisma } from "@/lib/db";
+import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
+import { mapOperationStatus } from "./counts";
+import type { readOperationTaskSources, CommandTaskRow, JobTaskRow } from "./list-sources";
+import type { OperationTask, OperationTaskStatus } from "./dto";
+
+type Sources = Awaited<ReturnType<typeof readOperationTaskSources>>;
+type SyncJobTaskRow = Prisma.SyncJobGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
+type BackupTaskRow = Prisma.BackupRecordGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
+type DeploymentTaskRow = Prisma.DeploymentRunGetPayload<{ include: { creator: { select: { username: true; displayName: true } }; template: { select: { name: true } }; commandRequest: { select: { status: true; workerId: true; workerHeartbeatAt: true; updatedAt: true } } } }>;
+
+function toIso(value: Date | string | null | undefined) {
+  return value ? new Date(value).toISOString() : new Date(0).toISOString();
+}
+
+/**
+ * A command a schedule dispatched is that schedule's execution: list it under
+ * the schedule's name rather than as an anonymous command, and never list the
+ * schedule definition itself (an enabled schedule is not a running task).
+ */
+function commandTaskOrigin(item: CommandTaskRow, bodyReadable: boolean) {
+  const schedule = item.scheduledTaskRuns?.[0]?.scheduledTask;
+  if (schedule) {
+    return { id: `scheduled:${item.id}`, source: "scheduled" as const, title: schedule.name, href: "/scheduled-tasks" };
+  }
+  const titleHidden = !bodyReadable && isCommandDerivedTitle(item.title, item.command);
+  return {
+    id: `command:${item.id}`,
+    source: "command" as const,
+    title: titleHidden ? "" : item.title,
+    ...(titleHidden ? { titleHidden: true } : {}),
+    href: commandRequestHref(item.id),
+  };
+}
+
+/** A sync job that has never run has no outcome yet; IDLE alone is not "completed". */
+function syncJobOperationStatus(item: Pick<SyncJobTaskRow, "status" | "lastSyncAt">): OperationTaskStatus {
+  if (item.status === "IDLE" && !item.lastSyncAt) return "pending";
+  return mapOperationStatus(item.status);
+}
+
+function resolveDeploymentOperationStatus(item: DeploymentTaskRow): OperationTaskStatus {
+  const commandStatus = item.commandRequest?.status;
+  if (!commandStatus) return mapOperationStatus(item.status);
+  if (commandStatus === "PENDING_APPROVAL") return "pending";
+  return mapOperationStatus(commandStatus);
+}
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** Which executor holds a command and when it last reported, in the reader's language. */
+function formatWorkerProgress(input: { workerId?: string | null; workerHeartbeatAt?: Date | string | null; updatedAt?: Date | string | null }, t: Translate) {
+  if (!input.workerId && !input.workerHeartbeatAt) return null;
+  const heartbeat = input.workerHeartbeatAt ?? input.updatedAt;
+  const worker = input.workerId ?? t("backend.operationTask.worker.unknown");
+  return heartbeat
+    ? t("backend.operationTask.worker.progress", { worker, heartbeat: new Date(heartbeat).toISOString() })
+    : t("backend.operationTask.worker.progressNoHeartbeat", { worker });
+}
+
+export function shortenLogLine(line: string) {
+  return line.length > 180 ? `${line.slice(0, 177)}...` : line;
+}
+
+function previewLines(parts: Array<string | null | undefined>) {
+  return parts
+    .flatMap((part) => String(part ?? "").split(/\r?\n/))
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-3);
+}
+
+function compactLogPreview(parts: Array<string | null | undefined>) {
+  return previewLines(parts).map(shortenLogLine);
+}
+
+async function projectCommands(
+  { commandRows, canReadCommands, canReadServers, canApproveCommands }: Sources,
+  session: TeamSession, t: Translate,
+): Promise<OperationTask[]> {
+  const canCreateCommands = !session || sessionHasPermission(session, "command:create");
+  const canReadBody = (requesterId: string | null | undefined) =>
+    !session || canReadCommandBody(session.userId, requesterId === undefined ? session.userId : requesterId, canApproveCommands);
+  // Whose text each command carries: its requester, except a deployment rollback
+  // someone else started, whose text is the deployment author's (resolveCommandBodyOwners).
+  const bodyOwners = session ? await resolveCommandBodyOwners(commandRows) : new Map<string, string | null>();
+  const canReadCommandText = (item: CommandTaskRow) =>
+    canReadBody(bodyOwners.has(item.id) ? bodyOwners.get(item.id) : item.requesterId);
+  // An all-customer administrator can see a transferred server, but its output
+  // belongs outside the original customer's command view after the transfer.
+  const scopedCommands = commandRows.map(item => {
+    const allowDetails = canReadServers && canReadCommandText(item);
+    return {
+      ...item,
+      targets: allowDetails ? (item.targets ?? []).filter(target => target.server.teamId === item.teamId) : [],
+      executionLogs: allowDetails ? (item.executionLogs ?? []) : [],
+    };
+  });
+  const [commands, targetOutputTails] = await Promise.all([
+    canReadServers ? withVisibleCommandLogs(scopedCommands, session) : Promise.resolve(scopedCommands),
+    canReadServers
+      ? fetchTargetOutputTails(scopedCommands.flatMap(item => item.targets.map(target => target.id)), session)
+      : Promise.resolve(new Map<string, OutputTail>()),
+  ]);
+
+  return commands.map((item: CommandTaskRow) => {
+    const bodyReadable = canReadCommands && canReadCommandText(item);
+    const canCancel = !session
+      ? ["PENDING_APPROVAL", "APPROVED", "RUNNING"].includes(item.status)
+      : mayCancelCommandRequest(session, { status: item.status, requesterId: item.requesterId });
+    return {
+      ...commandTaskOrigin(item, bodyReadable),
+      sourceId: item.id,
+      commandRequestId: item.id,
+      status: mapOperationStatus(item.status),
+      rawStatus: item.status,
+      riskLevel: item.riskLevel ?? null,
+      origin: item.origin ?? null,
+      canInspectCommand: bodyReadable,
+      canCancelCommand: canCancel,
+      canRerunCommand: canCreateCommands && bodyReadable,
+      createdAt: toIso(item.createdAt),
+      updatedAt: toIso(item.updatedAt),
+      actor: actorName(item.requester),
+      targetEvidence: item.targets.map((target) => ({
+        id: target.id,
+        label: target.server.name,
+        executionChannel: target.executionChannel,
+        fallbackReason: target.fallbackReason,
+        outcomeUnknown: target.outcomeUnknown,
+        succeededAt: target.status === "COMPLETED" && !target.outcomeUnknown && target.finishedAt
+          ? toIso(target.finishedAt) : null,
+      })),
+      progress: formatWorkerProgress(item, t),
+      logPreview: compactLogPreview([
+        item.executionLogs.slice(0, 2).map((log) => log.summary).join("\n"),
+        item.targets
+          .map((target) => {
+            const tail = targetOutputTails.get(target.id);
+            return [
+              maskCommandOutput(tail?.stdout ?? null, 1_000),
+              maskCommandOutput(tail?.stderr ?? null, 1_000),
+            ].filter(Boolean).join("\n");
+          })
+          .join("\n"),
+        formatWorkerProgress(item, t),
+      ]),
+      workerId: item.workerId,
+      workerHeartbeatAt: item.workerHeartbeatAt ? toIso(item.workerHeartbeatAt) : null,
+    };
+  });
+}
+
+async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<OperationTask[]> {
+  // A queued or running playbook run can be stopped from here by whoever may run playbooks.
+  const activePlaybookJobIds = sessionHasPermission(session, "playbook:run")
+    ? jobs.filter((job) => job.type === "playbook.run" && (job.status === "PENDING" || job.status === "RUNNING")).map((job) => job.id)
+    : [];
+  const playbookRunByJobId = new Map<string, { id: string; playbookId: string }>();
+  if (activePlaybookJobIds.length > 0 && typeof prisma.playbookRun?.findMany === "function") {
+    const runs = await prisma.playbookRun.findMany({
+      where: { jobId: { in: activePlaybookJobIds }, status: { in: ["queued", "running"] }, ...playbookTeamWhere(session) },
+      select: { id: true, playbookId: true, jobId: true },
+    });
+    for (const run of Array.isArray(runs) ? runs : []) {
+      if (run.jobId) playbookRunByJobId.set(run.jobId, { id: run.id, playbookId: run.playbookId });
+    }
+  }
+
+  return jobs.map((item: JobTaskRow) => ({
+    id: `job:${item.id}`,
+    source: "job" as const,
+    sourceId: item.id,
+    title: item.title,
+    status: mapOperationStatus(item.status),
+    createdAt: toIso(item.createdAt),
+    updatedAt: toIso(item.updatedAt),
+    actor: actorName(item.creator),
+    progress: item.progress ?? item.errorMessage,
+    logPreview: previewLines([item.progress, item.errorMessage]),
+    workerId: item.workerId,
+    workerHeartbeatAt: item.workerHeartbeatAt ? toIso(item.workerHeartbeatAt) : null,
+    taskType: item.type,
+    eventCount: item._count?.events ?? 0,
+    ...(item.foldedCount ? { foldedCount: item.foldedCount } : {}),
+    ...(playbookRunByJobId.has(item.id) ? { playbookRun: playbookRunByJobId.get(item.id)! } : {}),
+  }));
+}
+
+export async function projectOperationTasks(sources: Sources, session: TeamSession, t: Translate): Promise<OperationTask[]> {
+  const { downloads, syncJobs, backups, deployments, canReadCommands } = sources;
+  const canViewStorageConnection = !session || sessionHasPermission(session, "storage:manage-node");
+  const commands = await projectCommands(sources, session, t);
+  const jobs = await projectJobs(sources, session);
+  return [
+    ...jobs,
+    ...commands,
+    ...downloads.map((item) => ({
+      id: `download:${item.id}`,
+      source: "download" as const,
+      sourceId: item.id,
+      title: item.fileName || item.url,
+      status: mapOperationStatus(item.status),
+      createdAt: toIso(item.createdAt),
+      updatedAt: toIso(item.updatedAt),
+      actor: actorName(item.creator),
+      progress: item.progress,
+      logPreview: compactLogPreview([item.progress, canViewStorageConnection ? item.targetPath : `/${taskTargetRelativePath({ targetPath: item.targetPath, server: { storageNode: resolveTaskDrive(item).server.storageNode } }) ?? ""}`]),
+      href: "/downloads",
+    })),
+    ...syncJobs.map((item: SyncJobTaskRow) => ({
+      id: `sync:${item.id}`,
+      source: "sync" as const,
+      sourceId: item.id,
+      title: item.name,
+      status: syncJobOperationStatus(item),
+      createdAt: toIso(item.createdAt),
+      updatedAt: toIso(item.updatedAt),
+      actor: actorName(item.creator),
+      progress: item.lastSyncResult,
+      logPreview: compactLogPreview([item.lastSyncResult]),
+      href: "/files",
+    })),
+    ...backups.map((item: BackupTaskRow) => ({
+      id: `backup:${item.id}`,
+      source: "backup" as const,
+      sourceId: item.id,
+      title: `${item.type} backup`,
+      taskType: item.type,
+      status: mapOperationStatus(item.status),
+      createdAt: toIso(item.createdAt),
+      updatedAt: toIso(item.updatedAt),
+      actor: actorName(item.creator),
+      progress: item.filePath,
+      logPreview: compactLogPreview([item.filePath]),
+      href: "/backups",
+    })),
+    ...deployments.map((item: DeploymentTaskRow) => ({
+      id: `deployment:${item.id}`,
+      source: "deployment" as const,
+      sourceId: item.id,
+      commandRequestId: item.commandRequestId ?? null,
+      // The deployment row stands for its command (see NOT_A_DEPLOYMENT_COMMAND), so it offers what the command
+      // row did. GET /api/commands/[id] still decides what of the command this reader may see.
+      ...(item.commandRequestId && item.commandRequest ? {
+        canInspectCommand: canReadCommands,
+        canCancelCommand: canReadCommands && mayCancelCommandRequest(session, { status: item.commandRequest.status, requesterId: item.createdBy }),
+      } : {}),
+      title: item.template.name,
+      status: resolveDeploymentOperationStatus(item),
+      rawStatus: item.commandRequest?.status ?? item.status,
+      createdAt: toIso(item.createdAt),
+      updatedAt: toIso(item.updatedAt),
+      actor: actorName(item.creator),
+      progress: item.commandRequest ? formatWorkerProgress(item.commandRequest, t) : null,
+      logPreview: compactLogPreview([item.commandRequest ? formatWorkerProgress(item.commandRequest, t) : null]),
+      workerId: item.commandRequest?.workerId ?? null,
+      workerHeartbeatAt: item.commandRequest?.workerHeartbeatAt ? toIso(item.commandRequest.workerHeartbeatAt) : null,
+      href: deploymentRunHref(item.id),
+    })),
+  ];
+}

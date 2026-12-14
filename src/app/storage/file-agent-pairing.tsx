@@ -13,7 +13,7 @@ import {
   fileAgentInstance,
   isAbsoluteAgentRoot,
   type FileAgentPlatform,
-} from "@/lib/storage/file-agent-setup";
+} from "@/lib/storage/client";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { useSessionGate } from "@/lib/auth/session-context";

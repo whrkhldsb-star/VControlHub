@@ -28,7 +28,11 @@ type managedService struct {
 }
 
 func managedAgent(cfg config.Config, binary string) managedService {
-	return managedService{policy: *cfg.Update, stateDir: cfg.StateDir, dir: filepath.Join(cfg.StateDir, "updates"), binary: binary}
+	service := managedService{stateDir: cfg.StateDir, dir: filepath.Join(cfg.StateDir, "updates"), binary: binary}
+	if cfg.Update != nil {
+		service.policy = *cfg.Update
+	}
+	return service
 }
 
 func (s managedService) installer() update.Installer {
@@ -133,57 +137,60 @@ func (s managedService) confirmed(want readiness) (bool, error) {
 // Read the activation once at startup: a process that was already running
 // when the helper recorded a new generation can never confirm it.
 func (s managedService) report() any {
-	report, _ := s.startup()
-	return report
-}
-
-// startup returns the report and whether an activation started this process.
-func (s managedService) startup() (any, bool) {
 	raw, err := os.ReadFile(s.activation())
 	var started readiness
 	if err == nil && json.Unmarshal(raw, &started) == nil && started.Generation != "" {
-		return readiness{Binary: s.binary, Generation: started.Generation}, true
+		return readiness{Binary: s.binary, Generation: started.Generation}
 	}
 	// compat(remove by 2027-06-30): helpers released before generation-bound
 	// readiness start the service without an activation record and wait for
 	// the bare executable path.
-	return s.binary, false
+	return s.binary
 }
 
-// activationHoldLimit bounds how long a process an activation started waits
-// for the updater to commit. The updater commits within seconds of the
-// confirmation, and the recovery unit finishes a handover its updater left;
-// past this, an uncleared marker does not keep the agent idle for good.
 const activationHoldLimit = 10 * time.Minute
 
-// admission holds new work in a process that an activation started until the
-// updater has committed the release, or restored the previous executable,
-// which may stop this process first. Polls that confirm readiness claim nothing.
-func (s managedService) admission(ctx context.Context, observers *sync.WaitGroup, activated bool) *supervise.Admission {
-	if !activated {
+// A crash can leave the journal before the helper writes a generation. Only
+// confirmed removal of the journal allows this process to start taking work.
+func (s managedService) admission(ctx context.Context, observers *sync.WaitGroup, recoverUpdate func(context.Context) error) *supervise.Admission {
+	installer := s.installer()
+	modified, pending, err := installer.HandoverModified()
+	if err == nil && !pending {
 		return nil
 	}
-	installer := s.installer()
 	admission := supervise.NewHeldAdmission()
-	if pending, err := installer.HandoverPending(); err == nil && !pending {
-		admission.Open()
-		return admission
+	deadline := time.Now().Add(activationHoldLimit)
+	if pending && modified.Add(activationHoldLimit).Before(deadline) {
+		deadline = modified.Add(activationHoldLimit)
 	}
 	observers.Go(func() {
-		limit := time.Now().Add(activationHoldLimit)
-		waitFor(ctx, func() (bool, error) {
-			pending, err := installer.HandoverPending()
-			return (err == nil && !pending) || time.Now().After(limit), nil
-		})
-		if ctx.Err() != nil {
-			return
+		if waitForJournalClear(ctx, installer, deadline, recoverUpdate) == nil {
+			admission.Open()
 		}
-		if pending, _ := installer.HandoverPending(); pending {
-			log.Print("the update that started this agent was not committed in time; taking work")
-		}
-		admission.Open()
 	})
 	return admission
+}
+
+func waitForJournalClear(ctx context.Context, installer update.Installer, deadline time.Time, recoverUpdate func(context.Context) error) error {
+	return waitFor(ctx, func() (bool, error) {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		pending, err := installer.HandoverPending()
+		if err == nil && !pending {
+			return true, nil
+		}
+		if !time.Now().Before(deadline) {
+			log.Print("update handover still unconfirmed, requesting recovery while work remains held")
+			bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
+			if err := recoverUpdate(bounded); err != nil {
+				log.Print("cannot request update recovery: ", transport.Redact(err.Error()))
+			}
+			cancel()
+			deadline = time.Now().Add(activationHoldLimit)
+		}
+		return false, nil
+	})
 }
 
 func waitFor(ctx context.Context, ready func() (bool, error)) error {
@@ -205,9 +212,15 @@ func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, 
 	if err := state.EnsurePrivate(s.dir); err != nil {
 		return nil, nil, err
 	}
-	report, activated := s.startup()
-	admission := s.admission(ctx, observers, activated)
-	observers.Go(func() { s.poll(ctx, activity) })
+	report := s.report()
+	admission := s.admission(ctx, observers, s.launchRecovery)
+	observers.Go(func() {
+		// A new update check can drain every channel. Keep readiness and receipt
+		// delivery available to the helper that owns the current handover.
+		if waitFor(ctx, func() (bool, error) { return !admission.Held(), nil }) == nil {
+			s.poll(ctx, activity)
+		}
+	})
 	if s.policy.ServiceManager == "windows-task" {
 		observers.Go(func() {
 			waitFor(ctx, func() (bool, error) {
@@ -226,11 +239,10 @@ func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, 
 	}), admission, nil
 }
 
-func (s managedService) launchAfterDrain(ctx context.Context, activity *supervise.Activity, launch func(context.Context) error) error {
+func (s managedService) launchAfterDrain(ctx context.Context, activity *supervise.Activity, launch, recoverUpdate func(context.Context) error) error {
 	drain, cancelDrain := context.WithTimeout(ctx, time.Duration(s.policy.DrainTimeoutSeconds)*time.Second)
 	err := activity.Drain(drain)
 	cancelDrain()
-	defer activity.Resume()
 	if err == nil {
 		bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err = launch(bounded)
@@ -248,6 +260,12 @@ func (s managedService) launchAfterDrain(ctx context.Context, activity *supervis
 		}
 		return finished, checkErr
 	})
+	// The helper may have released its lock by crashing just before stopping
+	// this process. A surviving journal now needs independent recovery.
+	if holdErr := waitForJournalClear(ctx, installer, time.Now(), recoverUpdate); holdErr != nil {
+		return errors.Join(err, waitErr, holdErr)
+	}
+	activity.Resume()
 	return errors.Join(err, waitErr)
 }
 
@@ -258,7 +276,7 @@ func (s managedService) poll(ctx context.Context, activity *supervise.Activity) 
 	for ctx.Err() == nil {
 		available, err := i.Check(ctx, s.policy.ManifestURL)
 		if err == nil && available {
-			err = s.launchAfterDrain(ctx, activity, s.launchHelper)
+			err = s.launchAfterDrain(ctx, activity, s.launchHelper, s.launchRecovery)
 		}
 		if err != nil && ctx.Err() == nil && !errors.Is(err, state.ErrLocked) {
 			reason := transport.Redact(err.Error())

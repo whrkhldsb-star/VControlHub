@@ -3,6 +3,9 @@ import { NextResponse } from "next/server";
  * OpenAPI/Swagger spec generator — produces locale-aware spec.
  * GET /api/docs/openapi
  */
+import { ALLOWED_API_TOKEN_SCOPES, tokenAllowsPermission } from "@/lib/auth/api-token-verification";
+import { canRouteValidateBearerToken } from "@/lib/auth/bearer-route-policy";
+import { CUSTOMER_PERMISSIONS } from "@/lib/auth/identity-templates";
 import { getSessionCookieName } from "@/lib/auth/session";
 import { backupDownloadParameter, backupGetContent, backupPostContract, machineContracts } from "@/lib/openapi/contracts";
 
@@ -20,7 +23,6 @@ type CatalogRoute = {
   guardMode: string;
   methodPermissionGroups: Partial<Record<string, string[][]>>;
 };
-
 
 type OpenApiOperation = Record<string, unknown>;
 type OpenApiPathItem = Record<string, OpenApiOperation>;
@@ -53,28 +55,43 @@ function generatedTag(path: string): string {
     .join(" ");
 }
 
+const tokenScopes = [...ALLOWED_API_TOKEN_SCOPES];
+
+function operationSecurity(route: CatalogRoute, method: string, path: string) {
+  if (path.startsWith("/agent/v1/")) return [{ agentTokenAuth: [] }];
+  if (path.startsWith("/webdav/")) return method === "OPTIONS" ? [] : [{ basicAuth: [] }, { apiTokenAuth: [] }];
+  if (path.startsWith("/itsm/inbound/")) return [{ webhookSignature: [] }];
+  if (path === "/status" || route.guardMode === "public" || route.guardMode === "login") return [];
+
+  // These readers additionally require the admin role or team:manage. Token sessions have neither.
+  const platformReader = path.startsWith("/admin/") || path.startsWith("/ai/ops/")
+    || path.startsWith("/monitoring/") || path === "/system-health";
+  const cookie = { cookieAuth: [] };
+  if (platformReader || !canRouteValidateBearerToken(route.path, method)) return [cookie];
+  // Public images need no session. Private images explicitly verify image:read.
+  if (path === "/images/{id}/file") return [{}, cookie, { apiTokenAuth: [] }];
+
+  const groups = route.methodPermissionGroups[method] ?? [];
+  const safe = ["GET", "HEAD", "OPTIONS"].includes(method);
+  const allowed = groups.length > 0 && groups.every(group => CUSTOMER_PERMISSIONS.some(permission =>
+    group.includes(permission) && (safe || !permission.endsWith(":read")) && tokenAllowsPermission(tokenScopes, permission)
+  ));
+  return allowed ? [cookie, { apiTokenAuth: [] }] : [cookie];
+}
+
 function generatedOperation(
   route: CatalogRoute,
   method: string,
   path: string,
   tr: TFunction,
 ): OpenApiOperation {
-  const security = path.startsWith("/agent/v1/")
-    ? [{ agentTokenAuth: [] }]
-    : path.startsWith("/webdav/")
-    ? method === "OPTIONS" ? [] : [{ basicAuth: [] }, { apiTokenAuth: [] }]
-    : path.startsWith("/itsm/inbound/")
-      ? [{ webhookSignature: [] }]
-      : route.guardMode === "public" || route.guardMode === "login"
-        ? []
-        : [{ cookieAuth: [] }];
   const authDescription = path.startsWith("/agent/v1/")
     ? tr("openapiSpec.generated.agentAuth")
     : path.startsWith("/webdav/")
     ? ""
     : path.startsWith("/itsm/inbound/")
       ? tr("openapiSpec.generated.webhookSignature")
-      : security.length === 0
+      : route.guardMode === "public" || route.guardMode === "login"
         ? tr("openapiSpec.generated.routeCredential")
         : tr("openapiSpec.generated.authenticated");
   const parameters = Array.from(path.matchAll(/\{([^}]+)\}/g), ([, name]) => ({
@@ -90,7 +107,6 @@ function generatedOperation(
     tags: [generatedTag(path)],
     summary: `${method} ${path}`,
     description: authDescription,
-    security,
     ...(path.startsWith("/webdav/") && method === "POST" ? {
       "x-http-method-override": Object.fromEntries(Object.entries(davPermissions).map(([verb, permissions]) => [verb, {
         security: verb === "OPTIONS" ? [] : [{ basicAuth: [] }, { apiTokenAuth: [] }], permissions,
@@ -124,7 +140,7 @@ function buildCatalogPaths(
       // Here the catalog's permission applies only to the list; the operation describes each branch itself.
       const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });
       item[key] = {
-        ...base, ...contract,
+        ...base, ...contract, security: operationSecurity(route, method, path),
         ...(path === "/servers/{id}/vps-backup/records/{recordId}/download" ? { "x-vcontrolhub-server-access": "fileRead" } : {}),
         "x-vcontrolhub-contract": contract ? "documented" : "catalog",
         "x-vcontrolhub-permissions": groups.flat(),
@@ -135,6 +151,167 @@ function buildCatalogPaths(
     paths[path] = item;
   }
   return paths;
+}
+
+function operationSummary(t: TFunction) {
+  return (tag: string, operation: string) => ({
+    tags: [t(`openapiSpec.tags.${tag}.name`)],
+    summary: t(`openapiSpec.paths.${operation}.summary`),
+    responses: { "200": { description: t(`openapiSpec.paths.${operation}.responses.200`) } },
+  });
+}
+
+function objectBody(mediaType: string, required: string[], properties: Record<string, unknown>) {
+  const schema = { type: "object", required, properties };
+  return { required: true, content: { [mediaType]: { schema } } };
+}
+
+function accountAndStoragePaths(t: TFunction) {
+  const summary = operationSummary(t);
+  return {
+    "/login": {
+      post: {
+        tags: [t("openapiSpec.tags.auth.name")],
+        summary: t("openapiSpec.paths./login.post.summary"),
+        requestBody: objectBody("application/x-www-form-urlencoded", ["username", "password"], {
+          username: { type: "string" },
+          password: { type: "string" },
+          next: { type: "string", description: t("openapiSpec.paths./login.post.parameters.next") },
+          remember: { type: "string", enum: ["on", "true", "1"], description: t("openapiSpec.paths./login.post.parameters.remember") },
+        }),
+        responses: {
+          "303": { description: t("openapiSpec.paths./login.post.responses.303") },
+          "413": { description: t("openapiSpec.paths./login.post.responses.413") },
+        },
+      },
+    },
+    "/auth/signout": { post: summary("auth", "/auth/signout.post") },
+    "/auth/2fa/setup": { post: summary("auth", "/auth/2fa/setup.post") },
+    "/auth/2fa/enable": {
+      post: {
+        ...summary("auth", "/auth/2fa/enable.post"),
+        requestBody: objectBody("application/json", ["code", "enrollmentToken"], {
+          code: { type: "string" },
+          // Signed ticket from POST /auth/2fa/setup.
+          enrollmentToken: { type: "string" },
+        }),
+      },
+    },
+    "/auth/2fa/disable": {
+      post: {
+        ...summary("auth", "/auth/2fa/disable.post"),
+        requestBody: objectBody("application/json", ["code"], { code: { type: "string" } }),
+      },
+    },
+    "/servers/monitor": {
+      get: {
+        ...summary("servers", "/servers/monitor.get"),
+        parameters: [{
+          name: "serverId", in: "query", required: true, schema: { type: "string" },
+          description: t("openapiSpec.paths./servers/monitor.get.parameters.serverId"),
+        }],
+      },
+    },
+    "/storage/local": {
+      get: {
+        ...summary("files", "/storage/local.get"),
+        parameters: [{
+          name: "path", in: "query", schema: { type: "string" },
+          description: t("openapiSpec.paths./storage/local.get.parameters.path"),
+        }],
+      },
+    },
+    "/storage/sftp": { get: summary("files", "/storage/sftp.get") },
+    "/downloads": {
+      get: summary("downloads", "/downloads.get"),
+      post: summary("downloads", "/downloads.post"),
+    },
+    "/images/upload": {
+      post: {
+        tags: [t("openapiSpec.tags.imageBed.name")],
+        summary: t("openapiSpec.paths./images/upload.post.summary"),
+        requestBody: objectBody("multipart/form-data", ["file"], { file: { type: "string", format: "binary" } }),
+        responses: { "201": { description: t("openapiSpec.paths./images/upload.post.responses.200") } },
+      },
+    },
+    "/images/list": { get: summary("imageBed", "/images/list.get") },
+  };
+}
+
+function servicePaths(t: TFunction) {
+  const summary = operationSummary(t);
+  return {
+    "/docker/containers": {
+      get: {
+        ...summary("docker", "/docker/containers.get"),
+        parameters: [
+          { name: "id", in: "query", schema: { type: "string" }, description: t("openapiSpec.paths./docker/containers.get.parameters.id") },
+          { name: "logs", in: "query", schema: { type: "string" }, description: t("openapiSpec.paths./docker/containers.get.parameters.logs") },
+        ],
+      },
+      post: {
+        ...summary("docker", "/docker/containers.post"),
+        requestBody: objectBody("application/json", ["id", "action"], {
+          id: { type: "string" },
+          action: { type: "string", enum: ["start", "stop", "restart", "remove"] },
+        }),
+      },
+    },
+    "/monitoring/stats": { get: summary("monitoring", "/monitoring/stats.get") },
+    "/users": {
+      get: summary("users", "/users.get"),
+      post: summary("users", "/users.post"),
+    },
+    "/users/permissions": { get: summary("users", "/users/permissions.get") },
+    "/audit": {
+      get: {
+        ...summary("audit", "/audit.get"),
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer" } },
+          { name: "pageSize", in: "query", schema: { type: "integer" } },
+        ],
+      },
+    },
+    "/notifications": { get: summary("notifications", "/notifications.get") },
+    "/quick-services": { get: summary("quickServices", "/quick-services.get") },
+    "/snippets": {
+      get: summary("snippets", "/snippets.get"),
+      post: summary("snippets", "/snippets.post"),
+    },
+    "/backups": {
+      get: {
+        tags: [t("openapiSpec.tags.backups.name")],
+        summary: t("openapiSpec.paths./backups.get.summary"),
+        description: t("openapiSpec.paths./backups.get.description"),
+        parameters: [backupDownloadParameter],
+        responses: { "200": { description: t("openapiSpec.paths./backups.get.responses.200"), content: backupGetContent } },
+      },
+      post: {
+        tags: [t("openapiSpec.tags.backups.name")],
+        summary: t("openapiSpec.paths./backups.post.summary"),
+        ...backupPostContract(t),
+      },
+    },
+    "/dashboard/analytics": {
+      get: {
+        ...summary("system", "/dashboard/analytics.get"),
+        parameters: [{
+          name: "type", in: "query",
+          schema: { type: "string", enum: ["servers", "downloads", "audit", "image-bed"] },
+        }],
+      },
+    },
+    "/system-health": { get: summary("system", "/system-health.get") },
+    "/health": {
+      get: {
+        tags: [t("openapiSpec.tags.system.name")],
+        summary: t("openapiSpec.paths./health.get.summary"),
+        responses: { "200": { description: "OK" } },
+      },
+    },
+    "/settings": { get: summary("system", "/settings.get") },
+    "/status": { get: summary("system", "/status.get") },
+  };
 }
 
 function buildOpenApiSpec(t: TFunction) {
@@ -165,351 +342,8 @@ function buildOpenApiSpec(t: TFunction) {
       { name: t("openapiSpec.tags.system.name"), description: t("openapiSpec.tags.system.description") },
     ],
     paths: buildCatalogPaths({
-      "/login": {
-        post: {
-          tags: [t("openapiSpec.tags.auth.name")],
-          summary: t("openapiSpec.paths./login.post.summary"),
-          security: [],
-          // The sign-in page's form post: no JSON body, and every outcome is a redirect.
-          requestBody: {
-            required: true,
-            content: {
-              "application/x-www-form-urlencoded": {
-                schema: {
-                  type: "object",
-                  required: ["username", "password"],
-                  properties: {
-                    username: { type: "string" },
-                    password: { type: "string" },
-                    next: { type: "string", description: t("openapiSpec.paths./login.post.parameters.next") },
-                    remember: { type: "string", enum: ["on", "true", "1"], description: t("openapiSpec.paths./login.post.parameters.remember") },
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            "303": { description: t("openapiSpec.paths./login.post.responses.303") },
-            "413": { description: t("openapiSpec.paths./login.post.responses.413") },
-          },
-        },
-      },
-      "/auth/signout": {
-        post: {
-          tags: [t("openapiSpec.tags.auth.name")],
-          summary: t("openapiSpec.paths./auth/signout.post.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./auth/signout.post.responses.200") } },
-        },
-      },
-      "/auth/2fa/setup": {
-        post: {
-          tags: [t("openapiSpec.tags.auth.name")],
-          summary: t("openapiSpec.paths./auth/2fa/setup.post.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./auth/2fa/setup.post.responses.200") } },
-        },
-      },
-      "/auth/2fa/enable": {
-        post: {
-          tags: [t("openapiSpec.tags.auth.name")],
-          summary: t("openapiSpec.paths./auth/2fa/enable.post.summary"),
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["code", "enrollmentToken"],
-                  properties: {
-                    code: { type: "string" },
-                    // Signed ticket from POST /auth/2fa/setup. The TOTP seed is
-                    // never accepted from the caller.
-                    enrollmentToken: { type: "string" },
-                  },
-                },
-              },
-            },
-          },
-          responses: { "200": { description: t("openapiSpec.paths./auth/2fa/enable.post.responses.200") } },
-        },
-      },
-      "/auth/2fa/disable": {
-        post: {
-          tags: [t("openapiSpec.tags.auth.name")],
-          summary: t("openapiSpec.paths./auth/2fa/disable.post.summary"),
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["code"],
-                  properties: { code: { type: "string" } },
-                },
-              },
-            },
-          },
-          responses: { "200": { description: t("openapiSpec.paths./auth/2fa/disable.post.responses.200") } },
-        },
-      },
-      "/servers/monitor": {
-        get: {
-          tags: [t("openapiSpec.tags.servers.name")],
-          summary: t("openapiSpec.paths./servers/monitor.get.summary"),
-          security: [{ cookieAuth: [] }, { apiTokenAuth: [] }],
-          parameters: [
-            {
-              name: "serverId",
-              in: "query",
-              required: true,
-              schema: { type: "string" },
-              description: t("openapiSpec.paths./servers/monitor.get.parameters.serverId"),
-            },
-          ],
-          responses: { "200": { description: t("openapiSpec.paths./servers/monitor.get.responses.200") } },
-        },
-      },
-      "/storage/local": {
-        get: {
-          tags: [t("openapiSpec.tags.files.name")],
-          summary: t("openapiSpec.paths./storage/local.get.summary"),
-          security: [{ cookieAuth: [] }, { apiTokenAuth: [] }],
-          parameters: [
-            {
-              name: "path",
-              in: "query",
-              schema: { type: "string" },
-              description: t("openapiSpec.paths./storage/local.get.parameters.path"),
-            },
-          ],
-          responses: { "200": { description: t("openapiSpec.paths./storage/local.get.responses.200") } },
-        },
-      },
-      "/storage/sftp": {
-        get: {
-          tags: [t("openapiSpec.tags.files.name")],
-          summary: t("openapiSpec.paths./storage/sftp.get.summary"),
-          security: [{ cookieAuth: [] }, { apiTokenAuth: [] }],
-          responses: { "200": { description: t("openapiSpec.paths./storage/sftp.get.responses.200") } },
-        },
-        post: {
-          tags: [t("openapiSpec.tags.files.name")],
-          summary: t("openapiSpec.paths./storage/sftp.post.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./storage/sftp.post.responses.200") } },
-        },
-      },
-      "/downloads": {
-        get: {
-          tags: [t("openapiSpec.tags.downloads.name")],
-          summary: t("openapiSpec.paths./downloads.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./downloads.get.responses.200") } },
-        },
-        post: {
-          tags: [t("openapiSpec.tags.downloads.name")],
-          summary: t("openapiSpec.paths./downloads.post.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./downloads.post.responses.200") } },
-        },
-      },
-      "/images/upload": {
-        post: {
-          tags: [t("openapiSpec.tags.imageBed.name")],
-          summary: t("openapiSpec.paths./images/upload.post.summary"),
-          security: [{ cookieAuth: [] }, { apiTokenAuth: [] }],
-          requestBody: {
-            required: true,
-            content: {
-              "multipart/form-data": {
-                schema: {
-                  type: "object",
-                  required: ["file"],
-                  properties: { file: { type: "string", format: "binary" } },
-                },
-              },
-            },
-          },
-          responses: { "201": { description: t("openapiSpec.paths./images/upload.post.responses.200") } },
-        },
-      },
-      "/images/list": {
-        get: {
-          tags: [t("openapiSpec.tags.imageBed.name")],
-          summary: t("openapiSpec.paths./images/list.get.summary"),
-          security: [{ cookieAuth: [] }, { apiTokenAuth: [] }],
-          responses: { "200": { description: t("openapiSpec.paths./images/list.get.responses.200") } },
-        },
-      },
-      "/docker/containers": {
-        get: {
-          tags: [t("openapiSpec.tags.docker.name")],
-          summary: t("openapiSpec.paths./docker/containers.get.summary"),
-          parameters: [
-            {
-              name: "id",
-              in: "query",
-              schema: { type: "string" },
-              description: t("openapiSpec.paths./docker/containers.get.parameters.id"),
-            },
-            {
-              name: "logs",
-              in: "query",
-              schema: { type: "string" },
-              description: t("openapiSpec.paths./docker/containers.get.parameters.logs"),
-            },
-          ],
-          responses: { "200": { description: t("openapiSpec.paths./docker/containers.get.responses.200") } },
-        },
-        post: {
-          tags: [t("openapiSpec.tags.docker.name")],
-          summary: t("openapiSpec.paths./docker/containers.post.summary"),
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["id", "action"],
-                  properties: {
-                    id: { type: "string" },
-                    action: {
-                      type: "string",
-                      enum: ["start", "stop", "restart", "remove"],
-                    },
-                  },
-                },
-              },
-            },
-          },
-          responses: { "200": { description: t("openapiSpec.paths./docker/containers.post.responses.200") } },
-        },
-      },
-      "/monitoring/stats": {
-        get: {
-          tags: [t("openapiSpec.tags.monitoring.name")],
-          summary: t("openapiSpec.paths./monitoring/stats.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./monitoring/stats.get.responses.200") } },
-        },
-      },
-      "/users": {
-        get: {
-          tags: [t("openapiSpec.tags.users.name")],
-          summary: t("openapiSpec.paths./users.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./users.get.responses.200") } },
-        },
-        post: {
-          tags: [t("openapiSpec.tags.users.name")],
-          summary: t("openapiSpec.paths./users.post.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./users.post.responses.200") } },
-        },
-      },
-      "/users/permissions": {
-        get: {
-          tags: [t("openapiSpec.tags.users.name")],
-          summary: t("openapiSpec.paths./users/permissions.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./users/permissions.get.responses.200") } },
-        },
-      },
-      "/audit": {
-        get: {
-          tags: [t("openapiSpec.tags.audit.name")],
-          summary: t("openapiSpec.paths./audit.get.summary"),
-          parameters: [
-            { name: "page", in: "query", schema: { type: "integer" } },
-            { name: "pageSize", in: "query", schema: { type: "integer" } },
-          ],
-          responses: { "200": { description: t("openapiSpec.paths./audit.get.responses.200") } },
-        },
-      },
-      "/notifications": {
-        get: {
-          tags: [t("openapiSpec.tags.notifications.name")],
-          summary: t("openapiSpec.paths./notifications.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./notifications.get.responses.200") } },
-        },
-      },
-      "/quick-services": {
-        get: {
-          tags: [t("openapiSpec.tags.quickServices.name")],
-          summary: t("openapiSpec.paths./quick-services.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./quick-services.get.responses.200") } },
-        },
-      },
-      "/snippets": {
-        get: {
-          tags: [t("openapiSpec.tags.snippets.name")],
-          summary: t("openapiSpec.paths./snippets.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./snippets.get.responses.200") } },
-        },
-        post: {
-          tags: [t("openapiSpec.tags.snippets.name")],
-          summary: t("openapiSpec.paths./snippets.post.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./snippets.post.responses.200") } },
-        },
-      },
-      "/backups": {
-        get: {
-          tags: [t("openapiSpec.tags.backups.name")],
-          summary: t("openapiSpec.paths./backups.get.summary"),
-          description: t("openapiSpec.paths./backups.get.description"),
-          parameters: [backupDownloadParameter],
-          responses: { "200": { description: t("openapiSpec.paths./backups.get.responses.200"), content: backupGetContent } },
-        },
-        post: {
-          tags: [t("openapiSpec.tags.backups.name")],
-          summary: t("openapiSpec.paths./backups.post.summary"),
-          ...backupPostContract(t),
-        },
-      },
-      "/dashboard/analytics": {
-        get: {
-          tags: [t("openapiSpec.tags.system.name")],
-          summary: t("openapiSpec.paths./dashboard/analytics.get.summary"),
-          parameters: [
-            {
-              name: "type",
-              in: "query",
-              schema: {
-                type: "string",
-                enum: ["servers", "downloads", "audit", "image-bed"],
-              },
-            },
-          ],
-          responses: { "200": { description: t("openapiSpec.paths./dashboard/analytics.get.responses.200") } },
-        },
-      },
-      "/system-health": {
-        get: {
-          tags: [t("openapiSpec.tags.system.name")],
-          summary: t("openapiSpec.paths./system-health.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./system-health.get.responses.200") } },
-        },
-      },
-      "/health": {
-        get: {
-          tags: [t("openapiSpec.tags.system.name")],
-          summary: t("openapiSpec.paths./health.get.summary"),
-          security: [{ cookieAuth: [] }, { apiTokenAuth: [] }],
-          responses: { "200": { description: "OK" } },
-        },
-      },
-      "/settings": {
-        get: {
-          tags: [t("openapiSpec.tags.system.name")],
-          summary: t("openapiSpec.paths./settings.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./settings.get.responses.200") } },
-        },
-        put: {
-          tags: [t("openapiSpec.tags.system.name")],
-          summary: t("openapiSpec.paths./settings.put.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./settings.put.responses.200") } },
-        },
-      },
-      "/status": {
-        get: {
-          tags: [t("openapiSpec.tags.system.name")],
-          summary: t("openapiSpec.paths./status.get.summary"),
-          security: [],
-          responses: { "200": { description: t("openapiSpec.paths./status.get.responses.200") } },
-        },
-      },
+      ...accountAndStoragePaths(t),
+      ...servicePaths(t),
     }, t),
     components: {
       securitySchemes: {

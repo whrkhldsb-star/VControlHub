@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.assertServerTeamAccess }));
 vi.mock("@/lib/db", () => {
 	const tx = {
-		vpsBackupRecord: { findFirst: mocks.recordFindFirst },
+		vpsBackupRecord: { findFirst: mocks.recordFindFirst, update: vi.fn() },
 		server: { findUnique: mocks.serverFindUnique },
 		vpsBackupSchedule: { findFirst: mocks.scheduleFindFirst },
 		$transaction: mocks.transaction,
@@ -57,7 +57,7 @@ describe("VPS backup record and schedule routes", () => {
 		vi.clearAllMocks();
 		mocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
 			fn({
-				vpsBackupRecord: { findFirst: mocks.recordFindFirst },
+				vpsBackupRecord: { findFirst: mocks.recordFindFirst, update: vi.fn() },
 				server: { findUnique: mocks.serverFindUnique },
 				vpsBackupSchedule: { findFirst: mocks.scheduleFindFirst },
 			}),

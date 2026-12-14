@@ -11,6 +11,7 @@ import { AI_OPS_SCAN_JOB_TYPE, type AiOpsMode } from "./types";
 export const logger = createLogger("ai-ops-scan-worker");
 
 export const AI_OPS_SCAN_LEASE_MS = computeLeaseMs("ai-ops-scan");
+export const AI_OPS_SCAN_QUEUE_POLL_MS = 15_000;
 export const AI_OPS_SCAN_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:ai-ops-scan:${process.pid}`;
 
 export type AiOpsScanWorkerState = SingletonIntervalWorkerState & { dailyDueAt?: number };

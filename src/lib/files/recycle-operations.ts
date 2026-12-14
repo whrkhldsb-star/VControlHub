@@ -1,20 +1,22 @@
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import {
+  assertStorageAccess,
+  deleteRecycledBackingObjects,
+  findAffectedShareIds,
+  isCaseInsensitiveStorageNode,
+  lockStorageFileOverwrite,
+  lockStorageOperation,
+  outsideDeleteBatchWhere,
+  purgeFileEntryVersionDirectories,
+  restoreFileEntry,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { prisma } from "@/lib/db";
-import { restoreFileEntry } from "@/lib/storage/service";
-import { deleteRecycledBackingObjects } from "@/lib/storage/recycled-backing";
 import { listRecycleBinRootsForPurge } from "@/lib/files/recycle-bin";
-import { outsideDeleteBatchWhere } from "@/lib/storage/path-filter";
-import { purgeFileEntryVersionDirectories } from "@/lib/storage/file-versions";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { findAffectedShareIds } from "@/lib/storage/share-paths";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";

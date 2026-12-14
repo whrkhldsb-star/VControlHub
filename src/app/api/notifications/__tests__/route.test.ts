@@ -77,6 +77,34 @@ describe("/api/notifications", () => {
     expect(await response.json()).toMatchObject({ notifications: rows.slice(0, 2), hasMore: remaining > 2 });
   });
 
+  it("uses the displayed boundary after inserts and includes customer identity on later pages", async () => {
+    requireApiSessionMock.mockResolvedValue(session);
+    const createdAt = new Date("2026-10-10T01:00:00Z");
+    const notice = (id: string) => ({ id, createdAt, teamId: "team_1", team: { name: "Customer" } });
+    const rows = ["d", "c", "b", "a"].map(notice);
+    listUserNotificationsMock.mockImplementation(async (_user, { before, skip, limit }) =>
+      rows.filter(row => !before || row.createdAt < before.createdAt ||
+        (+row.createdAt === +before.createdAt && row.id < before.id)).slice(skip, skip + limit));
+    const url = "https://example.com/api/notifications?limit=2";
+    const first = await (await GET(new Request(url))).json();
+    const boundary = first.notifications[1];
+    rows.unshift(notice("f"), notice("e"));
+    const cursor = new URLSearchParams({ cursorId: boundary.id, cursorCreatedAt: boundary.createdAt });
+    const next = await (await GET(new Request(url + "&" + cursor))).json();
+    expect(listUserNotificationsMock).toHaveBeenLastCalledWith(session, { before: { createdAt, id: "c" }, limit: 3, skip: 0 });
+    expect(next.notifications).toMatchObject([
+      { id: "b", teamId: "team_1", teamName: "Customer" },
+      { id: "a", teamId: "team_1", teamName: "Customer" },
+    ]);
+    expect(next.hasMore).toBe(false);
+  });
+
+  it.each(["cursorId=only", "cursorCreatedAt=invalid&cursorId=x"])("rejects a malformed cursor %s", async query => {
+    requireApiSessionMock.mockResolvedValueOnce(session);
+    const response = await GET(new Request("https://example.com/api/notifications?" + query));
+    expect(response.status).toBe(400);
+  });
+
   it.each([{ notificationId: "n" }, { markAllAsRead: true }])("rejects explicit unknown actions with legacy fields %j", async (fields) => {
     vi.clearAllMocks();
     requireApiSessionMock.mockResolvedValueOnce(session);

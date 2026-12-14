@@ -17,13 +17,12 @@ const mocks = vi.hoisted(() => ({
 	userStorageAccessCount: vi.fn(async () => 0),
 }));
 
-vi.mock("@/lib/storage/fs-backend", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+	...await importOriginal<typeof import("@/lib/storage")>(),
 	statBackingObject: mocks.statBackingObject,
-}));
-vi.mock("@/lib/storage/file-content", () => ({
 	streamStorageFile: mocks.streamStorageFile,
+	assertUploadDiskReserve: mocks.assertUploadDiskReserve,
 }));
-vi.mock("@/lib/storage/upload-chunks", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/storage/upload-chunks")>(), assertUploadDiskReserve: mocks.assertUploadDiskReserve }));
 vi.mock("@/lib/security/outbound-dns", () => ({
 	resolveOutboundAddresses: mocks.resolveOutboundAddresses,
 }));

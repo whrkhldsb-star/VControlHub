@@ -22,6 +22,11 @@ func (s managedService) launchHelper(ctx context.Context) error {
 	return exec.CommandContext(ctx, "systemctl", "start", "--no-block", name).Run()
 }
 
+func (s managedService) launchRecovery(ctx context.Context) error {
+	name := strings.TrimSuffix(s.policy.ServiceName, ".service") + "-recover.service"
+	return exec.CommandContext(ctx, "systemctl", "start", "--no-block", name).Run()
+}
+
 func (s managedService) Drain(ctx context.Context) error {
 	return exec.CommandContext(ctx, "systemctl", "stop", s.policy.ServiceName).Run()
 }

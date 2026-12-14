@@ -28,20 +28,16 @@ vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
   assertStorageAccess: assertStorageAccessMock,
   lockStorageWriteAccess: assertStorageAccessMock,
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
-}));
-vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
-vi.mock("@/lib/concurrency/advisory-lock", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>(), acquireAdvisoryLock: async () => async () => {}, tryAcquireAdvisoryLock: async () => async () => {} }));
-vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/storage/service", () => ({
   createFileEntry: createFileEntryMock,
-}));
-vi.mock("@/lib/storage/local-sync", () => ({
   syncLocalDirectoryEntries: syncLocalDirectoryEntriesMock,
 }));
+vi.mock("@/lib/concurrency/advisory-lock", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>(), acquireAdvisoryLock: async () => async () => {}, tryAcquireAdvisoryLock: async () => async () => {} }));
+vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/http/rate-limit-presets", () => ({
   GENERAL_WRITE_LIMIT: { windowMs: 1, max: 5 },
   withRateLimit: () => ({ allowed: true }),
@@ -114,7 +110,7 @@ describe("POST /api/files/extract", () => {
   it("closes the counted gzip handle when quota admission throws", async () => {
     await createGz();
     localNode();
-    const files = await import("@/lib/storage/open-local-file");
+    const files = await import("@/lib/storage");
     const handle = await files.openManagedLocalFile(tempDir, "notes.txt.gz");
     const opened = vi.spyOn(files, "openManagedLocalFile").mockResolvedValueOnce(handle);
     try {
@@ -584,7 +580,7 @@ describe("POST /api/files/extract", () => {
   });
 
   it("destroys the pipeline with a typed 413 once decompressed output crosses the cap", async () => {
-    const { GunzipOutputLimiter, MAX_GUNZIP_OUTPUT_BYTES } = await import("@/lib/storage/gunzip-limiter");
+    const { GunzipOutputLimiter, MAX_GUNZIP_OUTPUT_BYTES } = await import("@/lib/storage");
     expect(MAX_GUNZIP_OUTPUT_BYTES).toBe(1024 * 1024 * 1024);
 
     // The route wires this Transform between gunzip and the output file; a

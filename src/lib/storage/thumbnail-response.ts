@@ -12,7 +12,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Client } from "ssh2";
+import type { Readable } from "node:stream";
+import { sftpDeadline } from "@/lib/ssh/sftp-operations";
+import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { NextResponse } from "next/server";
 
 import { connectSsh } from "@/lib/ssh/client";
@@ -25,7 +27,7 @@ import {
 } from "@/lib/storage/remote-path";
 import { AppError, ValidationError } from "@/lib/errors";
 import { findStorageDriverCapabilities } from "./drivers/capabilities";
-import { assertRemotePathContained } from "@/lib/storage/remote-containment";
+import { openContainedSftpRead } from "./remote-containment";
 import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/ssh/sftp-credentials";
 import { apiError } from "@/lib/http/api-error";
 
@@ -39,10 +41,12 @@ const BREAKER_FAILURE_THRESHOLD = 1;
 const BREAKER_COOLDOWN_MS = 120_000;
 type BreakerState = { failures: number; openedAt: number };
 const nodeBreaker = new Map<string, BreakerState>();
-const thumbnailGenerationInFlight = new Map<
-  string,
-  Promise<Buffer | NextResponse>
->();
+type ThumbnailGeneration = {
+  controller: AbortController;
+  waiters: number;
+  result: Promise<Buffer | NextResponse>;
+};
+const thumbnailGenerationInFlight = new Map<string, ThumbnailGeneration>();
 
 /**
  * Thumbnails made at once (sharp works on four threads; the rest only waited
@@ -195,18 +199,36 @@ async function generateThumbnailFromBuffer(buffer: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
-function runSingleFlight<T>(
-  map: Map<string, Promise<T>>,
+// Requests for the same thumbnail share one read until the last viewer leaves.
+async function runSingleFlight(
   key: string,
-  task: () => Promise<T>,
-): Promise<T> {
-  const existing = map.get(key);
-  if (existing) return existing;
-  const promise = task().finally(() => {
-    map.delete(key);
-  });
-  map.set(key, promise);
-  return promise;
+  signal: AbortSignal | undefined,
+  generate: (signal: AbortSignal) => Promise<Buffer | NextResponse>,
+) {
+  if (signal?.aborted) return null;
+  let flight = thumbnailGenerationInFlight.get(key);
+  if (!flight) {
+    const controller = new AbortController();
+    const result = withGenerationSlot(() => generate(controller.signal)).finally(() => {
+      if (thumbnailGenerationInFlight.get(key)?.controller === controller) thumbnailGenerationInFlight.delete(key);
+    });
+    flight = { controller, result, waiters: 0 };
+    thumbnailGenerationInFlight.set(key, flight);
+  }
+  flight.waiters++;
+  const cancelled = Promise.withResolvers<null>();
+  const abort = () => cancelled.resolve(null);
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    return await Promise.race([flight.result, cancelled.promise]);
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    flight.waiters--;
+    if (!flight.waiters && thumbnailGenerationInFlight.get(key) === flight) {
+      thumbnailGenerationInFlight.delete(key);
+      flight.controller.abort();
+    }
+  }
 }
 
 class ThumbnailSourceTooLargeError extends AppError {
@@ -219,41 +241,20 @@ class ThumbnailSourceTooLargeError extends AppError {
   }
 }
 
-function readRemoteIntoBuffer(
-  client: Client,
-  remotePath: string,
-  maxBytes: number,
-): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    client.sftp((err, sftp) => {
-      if (err) return reject(err);
-      sftp.stat(remotePath, (statErr, stats) => {
-        if (statErr) return reject(statErr);
-        if (!stats.isFile())
-          return reject(new Error("Target is not a readable file"));
-        if (stats.size > maxBytes) {
-          return reject(new ThumbnailSourceTooLargeError());
-        }
-        // Cap while streaming too — stat can be stale/wrong if the remote
-        // grows between stat and read (or lies about size).
-        const stream = sftp.createReadStream(remotePath);
-        const chunks: Buffer[] = [];
-        let total = 0;
-        stream.on("data", (chunk: Buffer) => {
-          total += chunk.length;
-          if (total > maxBytes) {
-            stream.destroy(new ThumbnailSourceTooLargeError());
-            return;
-          }
-          chunks.push(chunk);
-        });
-        stream.on("end", () => resolve(Buffer.concat(chunks)));
-        stream.on("error", (e: Error) => reject(e));
-      });
-    });
-  });
-}
+const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
 
+async function readThumbnailSource(stream: Readable, progress?: () => void): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    progress?.();
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += bytes.length;
+    if (total > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks, total);
+}
 
 /** The storage node fields a thumbnail read needs (see mediaStreamItemSelect). */
 export type ThumbnailSourceNode = StorageSshCredentialNode & {
@@ -272,6 +273,7 @@ export async function respondWithStorageThumbnail(input: {
   updatedAt?: Date | string | null;
   relativePath: string;
   node: ThumbnailSourceNode;
+  signal?: AbortSignal;
   /**
    * false: answer an unreachable or unsupported source with 503 instead of
    * the placeholder tile, so the caller's <img> can fall back to its own icon.
@@ -308,13 +310,10 @@ export async function respondWithStorageThumbnail(input: {
   const { node, id } = input;
   const capabilities = findStorageDriverCapabilities(node.driver);
   const sshBound = capabilities?.serverBinding === "ssh";
-  // Thumbnail input is always small enough to buffer; cap source reads at 32MB
-  // to avoid pulling 4GB videos into memory if the client somehow asks for a
-  // /thumbnail of a non-image (defense-in-depth — we already guarded by mime).
-  const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
 
-  let sourceBuffer!: Buffer;
-  const generate = async () => {
+  const generate = async (signal: AbortSignal) => {
+    if (signal.aborted) return unavailable("offline");
+    let sourceBuffer: Buffer;
     // The breaker is about node reachability, so only a failure to connect
     // may trip it. Once the handshake succeeds the host is demonstrably
     // alive and a per-file error (missing file, not a regular file, a read
@@ -331,20 +330,7 @@ export async function respondWithStorageThumbnail(input: {
           const stats = await handle.stat();
           if (!stats.isFile()) throw new Error("Target is not a readable file");
           if (stats.size > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
-          const chunks: Buffer[] = [];
-          let total = 0;
-          const stream = handle.createReadStream({ autoClose: false });
-          try {
-            for await (const chunk of stream) {
-              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-              total += buf.length;
-              if (total > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
-              chunks.push(buf);
-            }
-          } finally {
-            if (!stream.destroyed) stream.destroy();
-          }
-          sourceBuffer = Buffer.concat(chunks, total);
+          sourceBuffer = await readThumbnailSource(handle.createReadStream({ autoClose: false, signal }));
         } finally {
           await handle.close();
         }
@@ -384,46 +370,24 @@ export async function respondWithStorageThumbnail(input: {
             status: 400,
           });
         }
-        try {
-          normalizedRemotePath = await assertRemotePathContained(credentials, node.basePath, normalizedRemotePath);
-        } catch (error) {
-          if (error instanceof ValidationError) {
-            return NextResponse.json(toClientStorageError(error.message), { status: 400 });
-          }
-          throw error;
-        }
-        const client = await connectSsh({
-          host: credentials.host,
-          pinCustomerHost: credentials.pinCustomerHost,
-          port: credentials.port,
-          username: credentials.username,
-          hostKeySha256: credentials.hostKeySha256,
-          // Fail closed on unpinned SFTP nodes, matching the terminal and
-          // command channels — this path sends the stored credential.
-          enforceHostKeyPin: true,
-          agentServerId: credentials.agentServerId,
-          privateKey: credentials.privateKey,
-          passphrase: credentials.passphrase,
-          password: credentials.password,
-          // The handshake limit is the shared 15 seconds. A 5-second one was written here and never applied
-          // (connectSsh rebuilds the settings from the credentials); applying it now would, with the breaker
-          // opening on a single failure, blank every tile of a node whose handshake takes longer than that.
-        });
+        const client = await connectSsh({ ...credentials, enforceHostKeyPin: true }, signal);
         sftpConnected = true;
         noteBreakerSuccess(node.id);
+        const file = await openContainedSftpRead(client, { ...credentials, signal }, node.basePath, normalizedRemotePath);
         try {
-          sourceBuffer = await readRemoteIntoBuffer(
-            client,
-            normalizedRemotePath,
-            MAX_SOURCE_BYTES,
+          if (file.stats.size > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
+          sourceBuffer = await sftpDeadline(
+            progress => readThumbnailSource(file.read(), progress), signal, SFTP_TRANSFER_IDLE_TIMEOUT_MS,
           );
         } finally {
-          client.end();
+          file.close();
         }
       } else {
         return unavailable("unsupported");
       }
     } catch (error) {
+      if (signal.aborted) return unavailable("offline");
+      if (error instanceof ValidationError) return NextResponse.json(toClientStorageError(error.message), { status: 400 });
       if (error instanceof ThumbnailSourceTooLargeError) return apiError(error);
       // Only an unreachable node trips the circuit breaker — the next
       // gallery render won't try it again until the cooldown elapses.
@@ -474,11 +438,8 @@ export async function respondWithStorageThumbnail(input: {
   // Known unreachable: answer now instead of waiting for a turn to find out.
   if (sshBound && isBreakerOpen(node.id)) return unavailable("offline");
 
-  const thumbnail = await runSingleFlight(
-    thumbnailGenerationInFlight,
-    cacheFile,
-    () => withGenerationSlot(generate),
-  );
+  const thumbnail = await runSingleFlight(cacheFile, input.signal, generate);
+  if (!thumbnail) return unavailable("offline");
   // Each concurrent caller needs its own readable response body.
   if (thumbnail instanceof NextResponse) {
     return new NextResponse(thumbnail.clone().body, { status: thumbnail.status, headers: thumbnail.headers });

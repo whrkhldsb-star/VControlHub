@@ -41,9 +41,11 @@ export async function streamRemoteDriveArchive(
       if (!access.allowed) continue;
       if (entry.isDirectory) await visit(entry.relativePath, child, depth + 1);
       else {
-        const body = await client.stream(entry.relativePath, undefined, entry.size, entry.etag);
+        const file = entry.size === null ? await client.stat(entry.relativePath, true, true) : entry;
+        if (!file || file.isDirectory || file.size === null) throw new ValidationError(apiCopy("apiCopy.files.op.invalid"));
+        const body = await client.stream(entry.relativePath, undefined, file.size, file.etag);
         await pipeline(Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
-          archive.entry({ name: child, size: entry.size, mtime: new Date(entry.lastModifiedMs) }), { signal: active });
+          archive.entry({ name: child, size: file.size, mtime: new Date(file.lastModifiedMs) }), { signal: active });
       }
     }
   }

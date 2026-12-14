@@ -7,7 +7,7 @@ import { CheckboxField, FormField, FormGrid, Notice } from "@/components/ui-prim
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 
 export type StorageNodeFieldValues = {
   webdavConfig?: { url: string; authType: "basic" | "bearer"; username?: string; hasPassword?: boolean; hasToken?: boolean } | null;

@@ -25,10 +25,6 @@ vi.mock("@/lib/auth/team-scope", async () => {
   };
 });
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: mocks.hasPermission }));
-vi.mock("@/lib/storage/path-utils", () => ({
-  isCaseInsensitiveStorageNode: () => false,
-  normalizeStorageTargetDirectory: (value: string) => ({ ok: true, path: value }),
-}));
 import { getRecycleBinPage, listRecycleBinRootsForPurge, recycleBinQuerySchema } from "../recycle-bin";
 const session: Parameters<typeof getRecycleBinPage>[0] = {
   userId: "viewer",
@@ -64,7 +60,7 @@ beforeEach(() => {
   // Default: viewer without storage:manage-node and with a full-node read
   // grant, so the recycle-bin filter keeps the plain tenant + tombstone shape.
   mocks.hasPermission.mockReturnValue(false);
-  mocks.nodeFindMany.mockResolvedValue([{ id: "node-1" }]);
+  mocks.nodeFindMany.mockResolvedValue([{ id: "node-1", driver: "SFTP", basePath: "/files" }]);
   mocks.grantFindMany.mockResolvedValue([
     { id: "g1", storageNodeId: "node-1", pathPrefix: "", canRead: true },
   ]);

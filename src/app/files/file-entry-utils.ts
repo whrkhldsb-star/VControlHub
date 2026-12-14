@@ -1,11 +1,11 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import {
   ARCHIVE_MIME_SET,
   CSV_MIME_SET,
   EXTENDED_TEXT_MIME_SET,
+  findStorageDriverCapabilities,
   MARKDOWN_MIME_SET,
   OFFICE_MIME_SET,
-} from "@/lib/storage/mime-constants";
+} from "@/lib/storage/client";
 import { formatDate as formatDay, formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/translations";
 

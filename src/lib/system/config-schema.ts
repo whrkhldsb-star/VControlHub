@@ -14,6 +14,7 @@
  */
 
 import { z } from "zod";
+import { refineApprovalOverride } from "@/lib/command/approval-override-refinement";
 import { userDisplayNameSchema } from "@/lib/user/schema";
 
 import { createPlaybookSchema } from "@/lib/playbook/schema";
@@ -375,28 +376,7 @@ const approvalPolicyOverrideExportSchema = z
     updatedById: z.string().nullable().optional().default(null),
     createdAt: z.string(),
   })
-  .superRefine((data, ctx) => {
-    if (!data.teamId && !data.serverTag) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Select a customer or a policy tag (global scope is not allowed)",
-        path: ["teamId"],
-      });
-    }
-    const hasField =
-      data.commandApprovalPolicy !== null ||
-      data.aiCommandApprovalPolicy !== null ||
-      data.deployApprovalPolicy !== null ||
-      data.aiMaxAutomationMode !== null ||
-      data.aiFullAutoAllowCritical === false;
-    if (!hasField) {
-      ctx.addIssue({
-        code: "custom",
-        message: "At least one policy override field must be set",
-        path: ["commandApprovalPolicy"],
-      });
-    }
-  });
+  .superRefine(refineApprovalOverride);
 
 // ── 完整导出文件 schema ──────────────────────────────────
 

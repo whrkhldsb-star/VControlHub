@@ -1,22 +1,29 @@
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  isCaseInsensitiveStorageNode,
+  lockStorageWriteAccess,
+  moveMeasurement,
+  moveSharePaths,
+  normalizeStorageEntryName,
+  pathEquals,
+  pathStartsWith,
+  releaseStaleRecycleHold,
+  releaseStorageQuotaGuard,
+  renameBackingObject,
+  statBackingObject,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
 import { rewriteIndexedSubtree } from "./indexed-subtree";
-import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { guessContentType } from "@/lib/http/mime-types";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { moveMeasurement } from "@/lib/storage/move-capacity";
-import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
 import { ConflictError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { renameBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
-import { normalizeStorageEntryName } from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
-import { moveSharePaths } from "@/lib/storage/share-paths";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { TFn } from "@/lib/i18n/core";
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
-import { assertStorageAccess, getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
+import { assertStorageAccess, getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 
 export const filePreferenceSchema = z.object({

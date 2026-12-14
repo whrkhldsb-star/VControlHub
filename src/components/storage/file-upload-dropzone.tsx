@@ -14,7 +14,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
-import { findStorageDriverCapabilities, isStorageDriverName } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities, isStorageDriverName } from "@/lib/storage/client";
 import { UploadQueueItems, useStorageUploads } from "./storage-upload-provider";
 import { readDroppedFiles } from "./storage-drop-files";
 

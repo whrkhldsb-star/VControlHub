@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
-import { WebDavHttpError } from "@/lib/storage/webdav-client";
+import { MediaUploadError, WebDavHttpError } from "@/lib/storage";
 
 /**
  * WebDAV verb handlers. The behaviours pinned here are the ones a client cannot
@@ -42,7 +42,6 @@ const mocks = vi.hoisted(() => ({
   statBackingObject: vi.fn(async (): Promise<{ size: number; lastModifiedMs: number; isDirectory?: boolean } | null> => null),
   copyStorageFile: vi.fn(),
   writeStorageFileBuffer: vi.fn(),
-  deleteStorageFileBuffer: vi.fn(),
   createFileEntry: vi.fn(),
   createManagedFolder: vi.fn(),
   deleteBackingObject: vi.fn(),
@@ -57,7 +56,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../representation", async (original) => ({
   ...await original<typeof import("../representation")>(), openRepresentation: mocks.openRepresentation,
 }));
-vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: mocks.lockStorageFileOverwrite }));
 vi.mock("@/lib/db", () => ({
   isUniqueViolation: (e: { code?: string }) => e.code === "P2002",
   prisma: {
@@ -89,7 +87,9 @@ vi.mock("@/lib/auth/team-scope", () => ({
   teamWhere: () => ({ teamId: "team_a" }),
   storageNodeTeamWhere: () => ({ teamId: "team_a" }),
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
+  lockStorageFileOverwrite: mocks.lockStorageFileOverwrite,
   assertStorageAccess: mocks.assertStorageAccess,
   lockStorageWriteAccess: async (input: { storageNodeId: string; relativePath: string; sourcePath?: string }) => {
     const decision = await mocks.assertStorageAccess(input);
@@ -103,30 +103,17 @@ vi.mock("@/lib/storage/access-control", () => ({
     return decision;
   },
   releaseStorageQuotaGuard: mocks.releaseStorageQuotaGuard,
-}));
-vi.mock("@/lib/storage/file-content", async () => {
-  const actual = await import("@/lib/storage/file-content");
-  return {
-    storageFileNodeSelect: actual.storageFileNodeSelect,
-    streamStorageFile: mocks.streamStorageFile,
-    copyStorageFile: mocks.copyStorageFile,
-    writeStorageFileBuffer: mocks.writeStorageFileBuffer,
-    // The PUT body streams to a temp file and lands through this; the tests keep one fake for both.
-    writeStorageFileFromLocalPath: mocks.writeStorageFileBuffer,
-    deleteStorageFileBuffer: mocks.deleteStorageFileBuffer,
-  };
-});
-vi.mock("@/lib/storage/upload-limits", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/storage/upload-limits")>(), readStorageUploadMaxBytes: mocks.readStorageUploadMaxBytes }));
-vi.mock("@/lib/storage/upload-chunks", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/storage/upload-chunks")>(), assertUploadDiskReserve: mocks.assertUploadDiskReserve }));
-vi.mock("@/lib/storage/fs-backend", () => ({
+  streamStorageFile: mocks.streamStorageFile,
+  copyStorageFile: mocks.copyStorageFile,
+  writeStorageFileFromLocalPath: mocks.writeStorageFileBuffer,
+  readStorageUploadMaxBytes: mocks.readStorageUploadMaxBytes,
+  assertUploadDiskReserve: mocks.assertUploadDiskReserve,
   createManagedFolder: mocks.createManagedFolder,
   deleteBackingObject: mocks.deleteBackingObject,
   renameBackingObject: mocks.renameBackingObject,
   moveBackingObject: mocks.moveBackingObject,
   statBackingObject: mocks.statBackingObject,
-}));
-vi.mock("@/lib/storage/service-entries", () => ({ createFileEntry: mocks.createFileEntry }));
-vi.mock("@/lib/storage/file-versions", () => ({
+  createFileEntry: mocks.createFileEntry,
   snapshotFileVersionBeforeOverwrite: mocks.snapshotFileVersionBeforeOverwrite,
   purgeFileEntryVersionDirectories: mocks.purgeFileEntryVersionDirectories,
 }));
@@ -600,7 +587,6 @@ describe("webdav handlers", () => {
       expect(mocks.assertUploadDiskReserve).not.toHaveBeenCalled();
 
       // 3. Low disk reserve -> 507 Insufficient Storage
-      const { MediaUploadError } = await import("@/lib/storage/upload-types");
       mocks.assertUploadDiskReserve.mockRejectedValueOnce(
         new MediaUploadError("insufficient_storage", "Not enough free disk space"),
       );

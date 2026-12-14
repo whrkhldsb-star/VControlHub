@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
-import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
+import { supportsLinkedStorageCopy } from "@/lib/storage/client";
 
 import { getErrorMessage } from "./image-bed-types";
 

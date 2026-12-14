@@ -14,7 +14,7 @@ describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)"
 	it("S5 P2-10: offsite catch-up sweeps propagate AbortSignal through worker, loops, and S3 client", () => {
 		expect(readText("src/lib/backup/job-worker.ts")).toContain("retryPendingVpsOffsiteUploads({ signal })");
 		expect(readText("src/lib/backup/offsite-uploader.ts")).toContain("input.signal?.throwIfAborted()");
-		expect(readText("src/lib/backup/vps-backup-service.ts")).toContain("options.signal?.throwIfAborted()");
+		expect(readText("src/lib/backup/vps-backup-offsite.ts")).toContain("options.signal?.throwIfAborted()");
 		expect(readText("src/lib/storage/offsite/s3-client.ts")).toContain("AbortSignal.any(");
 	});
 });

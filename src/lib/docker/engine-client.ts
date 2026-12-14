@@ -8,13 +8,12 @@ import { SSH_CONNECTION_SERVER_SELECT, type SshEndpointIdentity } from "@/lib/ss
 
 const UNAVAILABLE_CODES = new Set(["ENOENT", "ECONNREFUSED", "EACCES"]);
 
-export type DockerEngineResult = {
-	ok: boolean;
-	status: number;
-	data: unknown;
-	dockerAvailable?: boolean;
-	message?: string;
-};
+// Both transports decode the same wire format. Logs and non-JSON error bodies are strings.
+type DockerData = string | number | boolean | null | DockerData[] | { [key: string]: DockerData };
+
+export type DockerEngineResult =
+	| { ok: boolean; status: number; data: DockerData; dockerAvailable?: true; message?: string }
+	| { ok: true; status: 200; data: DockerData; dockerAvailable: false; message: string };
 
 export type DockerScope = {
 	scope: "hub-host" | "remote-vps";
@@ -92,7 +91,7 @@ export function demuxDockerLogs(raw: Buffer): string {
 /** How a successful body is read: JSON (the default) or container log text. */
 type DockerResponseDecoding = "json" | "docker-logs";
 
-function decodeDockerBody(raw: Buffer, ok: boolean, decode: DockerResponseDecoding | undefined): unknown {
+function decodeDockerBody(raw: Buffer, ok: boolean, decode: DockerResponseDecoding | undefined): DockerData {
 	if (ok && decode === "docker-logs") return demuxDockerLogs(raw);
 	const text = raw.toString("utf-8");
 	try { return text ? JSON.parse(text) : null; } catch { return text || null; }
@@ -111,7 +110,7 @@ export function requestDockerEngine(
 	options: {
 		method?: string;
 		body?: string;
-		unavailableData: unknown;
+		unavailableData: DockerData;
 		loggerScope: string;
 		/** Override HTTP socket timeout (ms). Defaults: 10s GET, 120s mutations. */
 		timeoutMs?: number;
@@ -231,7 +230,7 @@ export async function requestRemoteDockerEngine(
 		expectedEndpoint?: SshEndpointIdentity;
 		method?: string;
 		body?: string;
-		unavailableData: unknown;
+		unavailableData: DockerData;
 		loggerScope: string;
 		/** Override remote SSH/curl timeout (ms). Defaults: 30s GET, 120s mutations. */
 		timeoutMs?: number;
@@ -356,7 +355,7 @@ export async function dockerRequest(
 		expectedEndpoint?: SshEndpointIdentity;
 		method?: string;
 		body?: string;
-		unavailableData: unknown;
+		unavailableData: DockerData;
 		loggerScope: string;
 		serverId?: string;
 		/** Override request timeout (ms); see requestDockerEngine / requestRemoteDockerEngine defaults. */

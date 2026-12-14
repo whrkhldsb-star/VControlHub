@@ -1,6 +1,10 @@
 // @vitest-environment node
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -47,6 +51,46 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup 
 		await expect(pruneOldVpsBackupRecords(prefix, 7)).resolves.toBe(1);
 		const left = (await prisma.vpsBackupRecord.findMany({ where: { serverId: prefix }, select: { id: true } })).map((row) => row.id).sort();
 		expect(left).toEqual([`${prefix}-failed`, `${prefix}-files`, `${prefix}-full-new`].sort());
+	});
+
+	it.each([false, true])("resumes after unlink and before finalization (offsite copy %s)", async hasOffsite => {
+		const root = await mkdtemp(join(tmpdir(), "vch-prune-"));
+		vi.stubEnv("VCH_STORAGE_ROOT", root);
+		const id = prefix + (hasOffsite ? "-remote" : "-local");
+		const localPath = "storage/vps-backups/" + id;
+		const receipt = hasOffsite ? {
+			offsiteKey: id + ".gz", offsiteDestination: "bucket", offsiteVersionId: "version", offsiteSize: "128",
+		} : {};
+		const where = { id };
+		try {
+			await mkdir(join(root, "storage/vps-backups"), { recursive: true });
+			await writeFile(join(root, localPath), Buffer.alloc(128));
+			await prisma.vpsBackupRecord.create({ data: {
+				id, serverId: prefix, backupType: "files", status: "COMPLETED", localPath, completedAt: daysAgo(40), ...receipt,
+			} });
+			const interrupted = vi.spyOn(prisma.vpsBackupRecord, "deleteMany").mockRejectedValueOnce(new Error("commit interrupted"));
+			expect(await pruneOldVpsBackupRecords(prefix, 7)).toBe(0);
+			interrupted.mockRestore();
+			expect(existsSync(join(root, localPath))).toBe(false);
+			expect(await prisma.vpsBackupRecord.findUniqueOrThrow({ where })).toMatchObject({
+				status: "PRUNING", localDeleteRequestedAt: expect.any(Date), localPath, ...receipt,
+				errorMessage: expect.stringContaining("commit interrupted"),
+			});
+			// The original intent survives a changed policy and ENOENT on retry.
+			expect(await pruneOldVpsBackupRecords(prefix, 365)).toBe(1);
+			const after = await prisma.vpsBackupRecord.findUnique({ where });
+			if (hasOffsite) expect(after).toMatchObject({
+				status: "COMPLETED", localPath: null, localDeleteRequestedAt: null, errorMessage: null, ...receipt,
+			});
+			else expect(after).toBeNull();
+			expect(await pruneOldVpsBackupRecords(prefix, 7)).toBe(0);
+			expect(await prisma.vpsBackupRecord.findUnique({ where: { id: prefix + "-files" } })).toBeTruthy();
+		} finally {
+			vi.restoreAllMocks();
+			vi.unstubAllEnvs();
+			await prisma.vpsBackupRecord.deleteMany({ where });
+			await rm(root, { recursive: true, force: true });
+		}
 	});
 
 	it("prunes a scheduled backup's history by its own schedule, not the server's first", async () => {

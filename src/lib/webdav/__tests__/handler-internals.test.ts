@@ -50,15 +50,13 @@ vi.mock("@/lib/auth/team-scope", () => ({
 vi.mock("@/lib/i18n/service-translations", () => ({
   t: (key: string) => key,
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
   assertStorageAccess: mocks.assertStorageAccess,
-  releaseStorageQuotaGuard: vi.fn(async () => undefined),
-}));
-vi.mock("@/lib/storage/fs-backend", () => ({
   createManagedFolder: mocks.createManagedFolder,
   deleteBackingObject: mocks.deleteBackingObject,
+  createFileEntry: mocks.createFileEntry,
 }));
-vi.mock("@/lib/storage/service-entries", () => ({ createFileEntry: mocks.createFileEntry }));
 
 const {
   MAX_PROPFIND_CHILDREN,

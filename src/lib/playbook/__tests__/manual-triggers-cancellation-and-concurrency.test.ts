@@ -275,7 +275,9 @@ describe("S1-P2-12: playbook runs execute side by side, up to a bound", () => {
 
   it("claims up to the bound in one tick, lets a later tick fill freed slots, and never exceeds it", async () => {
     const gates = new Map<string, (value: { status: "completed"; summary: string }) => void>();
-    lease.run.mockImplementation((jobId: string) => new Promise((resolve) => { gates.set(jobId, resolve); }));
+    lease.run.mockImplementation((jobId: string) => new Promise(resolve => {
+      gates.set(jobId, result => resolve({ result }));
+    }));
     const queue = ["j1", "j2", "j3"].map((id) => ({ id, payload: { runId: `run-${id}` }, attempts: 1, maxAttempts: 1 }));
     jobs.claimNextJob.mockImplementation(async () => queue.shift() ?? null);
     const flush = async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); };
@@ -301,6 +303,7 @@ describe("S1-P2-12: playbook runs execute side by side, up to a bound", () => {
     await expect(first).resolves.toBe(true);
     await expect(second).resolves.toBe(true);
     expect(jobs.completeJob.mock.calls.map(([jobId]) => jobId).sort()).toEqual(["j1", "j2", "j3"]);
+    expect(jobs.completeJob).toHaveBeenCalledWith("j1", expect.any(String), { status: "completed", summary: "done" }, 1);
   });
 });
 

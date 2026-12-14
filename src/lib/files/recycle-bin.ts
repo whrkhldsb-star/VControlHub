@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, type ReadableStorageScope } from "@/lib/storage/readable-scope";
+import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, type ReadableStorageScope } from "@/lib/storage";
 
 const optionalNodeId = z.preprocess(
   (value) => (Array.isArray(value) ? value[0] : value),

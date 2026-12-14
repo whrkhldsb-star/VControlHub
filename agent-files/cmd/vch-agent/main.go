@@ -103,6 +103,12 @@ func runChannels(ctx context.Context, cfg config.Config) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		// A changed configuration cannot confirm an interrupted upgrade.
+		service := managedAgent(cfg, "")
+		admission = service.admission(ctx, &observers, func(context.Context) error {
+			return errors.New("pending upgrade requires recovery with the trusted update policy enabled")
+		})
 	}
 	// A revoked pairing stops only its own executor permanently; transient local
 	// errors restart with backoff so one channel cannot die silently while other

@@ -79,7 +79,7 @@ export function formatSftpSyncFailure(result: SftpSyncResult): string {
 }
 
 /** The runner renews the lease while the directory sync runs. */
-async function executeSftpSyncJob(job: SftpJob, reportProgress: JobContext["reportProgress"]) {
+async function executeSftpSyncJob(job: SftpJob, reportProgress: JobContext["reportProgress"], signal: AbortSignal) {
   const payload = parseSftpSyncJobPayload(job.payload);
   await reportProgress("Loading SFTP nodes");
 
@@ -100,6 +100,7 @@ async function executeSftpSyncJob(job: SftpJob, reportProgress: JobContext["repo
     remotePath,
     recursive: payload.recursive,
     maxDepth: payload.maxDepth,
+    signal,
   });
 
   if (result.errors.length > 0) {
@@ -115,9 +116,9 @@ const worker = defineJob({
   intervalMs: SFTP_SYNC_WORKER_INTERVAL_MS,
   leaseMs: SFTP_SYNC_WORKER_LEASE_MS,
   retryAfterMs: 60_000,
-  async run({ job, reason, reportProgress }) {
+  async run({ job, reason, reportProgress, signal }) {
     try {
-      return { result: await executeSftpSyncJob(job, reportProgress) };
+      return { result: await executeSftpSyncJob(job, reportProgress, signal) };
     } catch (error) {
       // A revoked actor or a node that changed hands will not come back on a retry.
       if (!(error instanceof ForbiddenError)) throw error;

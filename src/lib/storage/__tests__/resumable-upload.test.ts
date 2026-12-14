@@ -217,7 +217,7 @@ describe("completeStorageFileUpload", () => {
       getNodeMock.mockResolvedValue({ id: "node_dav", driver: "WEBDAV", basePath: "" });
       webdavStatMock.mockResolvedValue({ isDirectory: true });
       await expect(completeStorageFileUpload({ sessionId: "sess_1", session: { userId: "user_1" } as never })).rejects.toMatchObject({ status: 409 });
-      expect(webdavStatMock).toHaveBeenCalledWith("docs/report.bin", true);
+      expect(webdavStatMock).toHaveBeenCalledWith("docs/report.bin", true, true);
       expect(writeBufferMock).not.toHaveBeenCalled();
     });
 

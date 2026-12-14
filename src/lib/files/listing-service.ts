@@ -1,6 +1,21 @@
 import { serializeBigInt, type JsonInteger } from "@/lib/format/bigint-json";
 import { pageCount } from "@/lib/http/pagination";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import {
+  assertNotRecycled,
+  directorySyncFor,
+  getFileIndexStatisticsCached,
+  getReadableStorageScope,
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  isStorageStagingPath,
+  listFileEntries,
+  listStorageNodes,
+  queryFolderCounts,
+  readableStoragePath,
+  storageAccessDeniedCopy,
+  summarizeStorageNodes,
+} from "@/lib/storage";
+import { storageDriverCapabilities } from "@/lib/storage/client";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -8,19 +23,6 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { listStorageNodes } from "@/lib/storage/service-nodes";
-import { listFileEntries } from "@/lib/storage/service-entries";
-import { isStorageStagingPath } from "@/lib/storage/staging-paths";
-import { getFileIndexStatisticsCached, queryFolderCounts } from "@/lib/storage/service-statistics";
-import {
-  getStorageAccessCapabilities,
-  getStorageAccessCapabilityKey,
-} from "@/lib/storage/access-control";
-import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { directorySyncFor } from "@/lib/storage/recursive-index";
-import { summarizeStorageNodes } from "@/lib/storage/service-overview";
 import {
   getStorageNodeGroupKey,
   normalizeFilePath,

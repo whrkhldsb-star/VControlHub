@@ -226,7 +226,7 @@ describe("durable job service", () => {
       }),
       data: expect.objectContaining({ status: "PENDING", errorMessage: "Backend executor heartbeat expired, re-queued" }),
     }));
-    expect(recovered).toEqual({ count: 2, recovered: ["stale-1", "stale-2"], failed: [] });
+    expect(recovered).toEqual({ count: 2, completed: [], recovered: ["stale-1", "stale-2"], failed: [] });
   });
 
   it("terminal-fails a RUNNING job without requeue (business outcomes)", async () => {
@@ -271,7 +271,7 @@ describe("durable job service", () => {
       now,
     });
 
-    expect(recovered).toEqual({ count: 1, recovered: [], failed: ["ex-1"] });
+    expect(recovered).toEqual({ count: 1, completed: [], recovered: [], failed: ["ex-1"] });
     expect(mockPrisma.jobEvent.createMany).toHaveBeenCalledExactlyOnceWith({
       data: [expect.objectContaining({ jobId: "ex-1", type: "failed", message: encodeStructuredMessage({ code: "jobEventsDialog.message.heartbeatExhausted" }) })],
     });
@@ -312,7 +312,7 @@ describe("durable job service", () => {
       now,
     });
 
-    expect(recovered).toEqual({ count: 1, recovered: ["stale-1"], failed: [] });
+    expect(recovered).toEqual({ count: 1, completed: [], recovered: ["stale-1"], failed: [] });
     expect(mockPrisma.jobEvent.createMany).toHaveBeenCalledExactlyOnceWith({
       data: [expect.objectContaining({ jobId: "stale-1", type: "recovered", message: encodeStructuredMessage({ code: "jobEventsDialog.message.recovered" }) })],
     });
@@ -327,7 +327,7 @@ describe("durable job service", () => {
       now,
     });
 
-    expect(recovered).toEqual({ count: 0, recovered: [], failed: [] });
+    expect(recovered).toEqual({ count: 0, completed: [], recovered: [], failed: [] });
     expect(mockPrisma.jobEvent.createMany).not.toHaveBeenCalled();
   });
 

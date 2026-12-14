@@ -2,8 +2,7 @@ import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { statBackingObject } from "@/lib/storage/fs-backend";
-import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
+import { pathEquals, pathStartsWith, statBackingObject } from "@/lib/storage";
 import { findEntry, normalizeWebDavRelativePath, type loadNode, type WebDavContext } from "./handler-internals";
 
 export function destinationRelativePath(

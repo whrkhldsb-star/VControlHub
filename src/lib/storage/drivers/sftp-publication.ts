@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
+import { discardSftpStage, sftpPipeline } from "@/lib/ssh/sftp-transfer";
 import { utils, type SFTPWrapper, type Stats } from "ssh2";
 
 import { BusinessError, ConflictError, UploadOutcomeUnknownError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { AGENT_FILE_MAX_BYTES, createRemoteDirectory, deleteRemoteFile, renameRemoteFile, writeRemoteFile } from "@/lib/ssh/client";
-import { sftpRequest } from "@/lib/ssh/sftp-operations";
+import { timedSftpRequest as sftpRequest } from "@/lib/ssh/sftp-operations";
 import { isRecord } from "@/lib/type-guards";
 import type { ResolvedStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { StoragePublication, StorageStat } from "./types";
@@ -96,10 +96,10 @@ export async function publishBySftp(
 ) {
   try {
     const previous = await statDestination(sftp, destination);
-    await pipeline(
+    await sftpPipeline(
       createReadStream(sourcePath, { highWaterMark: 64 * 1024 }),
       sftp.createWriteStream(temporaryPath, { flags: "wx", mode: previous ? 0o600 : 0o666 }),
-      { signal: upload?.guard?.signal },
+      upload?.guard?.signal,
     );
     if (upload?.onVersion) {
       const attrs = await sftpRequest<Stats>(done => sftp.stat(temporaryPath, done));
@@ -111,7 +111,7 @@ export async function publishBySftp(
     await sftpAtomicRename(sftp, temporaryPath, destination, expected, upload);
     upload?.onPublished?.(!previous);
   } catch (error) {
-    await sftpRequest<void>(done => sftp.unlink(temporaryPath, done)).catch(() => undefined);
+    await discardSftpStage(sftp, temporaryPath, error, upload?.guard?.signal);
     throw error;
   }
 }

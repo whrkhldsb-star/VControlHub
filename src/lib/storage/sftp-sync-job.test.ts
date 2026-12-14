@@ -123,6 +123,7 @@ describe("SFTP sync durable job worker", () => {
     expect(assertStorageAccessMock).toHaveBeenCalledWith({ session: actor, storageNodeId: node.id, relativePath: "logs", operation: "write" });
     expect(syncSftpDirectoryEntriesMock).toHaveBeenCalledWith({
       node,
+      signal: expect.any(AbortSignal),
       remotePath: "logs",
       recursive: true,
       maxDepth: 3,

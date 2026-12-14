@@ -19,10 +19,11 @@ const EXHAUSTED_ERROR = t("backend.job.executorHeartbeatExpiredAttemptsExhausted
 const REQUEUED_EVENT = encodeStructuredMessage({ code: "jobEventsDialog.message.recovered" });
 const EXHAUSTED_EVENT = encodeStructuredMessage({ code: "jobEventsDialog.message.heartbeatExhausted" });
 
-type ExhaustedJob = Pick<Job, "id" | "type" | "payload">;
+type ExhaustedJob = Pick<Job, "id" | "type" | "payload" | "teamId" | "targetServerId">;
+type CommittedResult = { result: Prisma.InputJsonObject; completedAt: Date | null };
 
 export type StaleJobHandlers = {
-  onExhausted(job: ExhaustedJob, tx: Prisma.TransactionClient): Promise<void>;
+  onExhausted(job: ExhaustedJob, tx: Prisma.TransactionClient): Promise<void | CommittedResult>;
   afterCommit(job: ExhaustedJob, message: string): Promise<void>;
 };
 
@@ -32,7 +33,7 @@ export async function recoverStaleRunningJobs(options: {
   retryAfterMs?: number;
   now?: Date;
   handlers?: StaleJobHandlers;
-}): Promise<{ count: number; recovered: string[]; failed: string[] }> {
+}): Promise<{ count: number; recovered: string[]; completed: string[]; failed: string[] }> {
   const now = options.now ?? new Date();
   const heartbeatStaleBefore = options.heartbeatStaleBefore ?? options.staleBefore;
   const staleWhere = {
@@ -52,16 +53,40 @@ export async function recoverStaleRunningJobs(options: {
       workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, errorMessage: REQUEUED_ERROR },
     select: selection,
   });
-  const exhausted = await prisma.$transaction(async tx => {
+  const { exhausted, completed } = await prisma.$transaction(async tx => {
     const jobs = await tx.job.updateManyAndReturn({
       where: { ...staleWhere, attempts: { gte: tx.job.fields.maxAttempts } },
       data: { status: JobStatus.FAILED, completedAt: now,
         workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, errorMessage: EXHAUSTED_ERROR },
-      select: { ...selection, payload: true },
+      select: { ...selection, payload: true, teamId: true, targetServerId: true },
     });
     const onExhausted = options.handlers?.onExhausted ?? scrubTerminalJobPayload;
-    for (const job of jobs) await onExhausted(job, tx);
-    return jobs;
+    const completed: string[] = [];
+    const exhausted: typeof jobs = [];
+    for (const job of jobs) {
+      const committed = await onExhausted(job, tx);
+      if (!committed) {
+        exhausted.push(job);
+        continue;
+      }
+      // The detail committed before the worker lost its lease. Settle the
+      // locked job and its journal together, without publishing a failure.
+      await tx.job.update({
+        where: { id: job.id },
+        data: {
+          status: "COMPLETED", completedAt: committed.completedAt ?? now,
+          result: committed.result, progress: "100%", errorMessage: null,
+        },
+      });
+      await tx.jobEvent.create({
+        data: {
+          jobId: job.id, type: "completed", level: "info", payload: committed.result,
+          message: encodeStructuredMessage({ code: "jobEventsDialog.message.completed" }),
+        },
+      });
+      completed.push(job.id);
+    }
+    return { exhausted, completed };
   });
   const events = [
     ...recovered.map(job => ({ job, type: "recovered", level: "warn", message: REQUEUED_EVENT })),
@@ -75,7 +100,8 @@ export async function recoverStaleRunningJobs(options: {
   }
   for (const job of exhausted) await options.handlers?.afterCommit(job, EXHAUSTED_ERROR);
   return {
-    count: recovered.length + exhausted.length,
+    count: recovered.length + exhausted.length + completed.length,
+    completed,
     recovered: recovered.map(job => job.id),
     failed: exhausted.map(job => job.id),
   };

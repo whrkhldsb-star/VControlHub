@@ -10,8 +10,10 @@ import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { copyText } from "@/lib/ui/clipboard";
 import { InstallReveal, remainingParts } from "../reveal-client";
+import { QuickServicesClient } from "../quick-services-client";
 
-vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => null }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn() } }));
 vi.mock("@/lib/ui/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 
 const REF = "3f2c1b5e-8a4d-4c1e-9b7a-2d6f0e1c3a45";
@@ -43,6 +45,35 @@ describe("remainingParts", () => {
 });
 
 describe("InstallReveal", () => {
+	it.each(["pending", "loaded", "stale props"])("discards a %s reveal when the catalog target changes after URL scrubbing", async state => {
+		const servers = ["srv_1", "srv_2"].map(id => ({ id, name: id, host: id + ".example" }));
+		vi.mocked(api.get).mockResolvedValue({ servers });
+		const pending = Promise.withResolvers<{ notice: typeof notice }>();
+		vi.mocked(api.patch).mockReturnValueOnce(pending.promise);
+		const page = (reveal: { token: string; slug: string } | null) =>
+			<QuickServicesClient canManage canManageHubHost={false} requestedServer="srv_1" reveal={reveal} />;
+		const view = renderWithI18n(page({ token: REF, slug: "minio" }), { locale: "en" });
+		const target = await screen.findByDisplayValue(/srv_1 \(srv_1.example\)/);
+		fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" }));
+		const signal = vi.mocked(api.patch).mock.calls[0]![2]!.signal!;
+		expect(window.location.search).toBe("?server=srv_1");
+		if (state !== "pending") {
+			await act(async () => pending.resolve({ notice }));
+			expect(screen.getByText("s3cret-value")).toBeInTheDocument();
+		}
+		if (state !== "stale props") view.rerender(page(null));
+		expect(signal.aborted).toBe(false);
+		expect(screen.getByTestId("install-reveal")).toBeInTheDocument();
+		fireEvent.change(target, { target: { value: "srv_2" } });
+		expect(signal.aborted).toBe(true);
+		await act(async () => pending.resolve({ notice }));
+		expect(screen.queryByTestId("install-reveal")).not.toBeInTheDocument();
+		expect(screen.queryByText("s3cret-value")).not.toBeInTheDocument();
+		const second = await screen.findByDisplayValue(/srv_2 \(srv_2.example\)/);
+		await act(async () => { fireEvent.change(second, { target: { value: "srv_1" } }); });
+		expect(screen.queryByTestId("install-reveal")).not.toBeInTheDocument();
+	});
+
 	it("takes the token out of the address bar and keeps the server it belongs to", () => {
 		panel();
 		expect(window.location.search).toBe("?server=srv_1");
@@ -54,7 +85,7 @@ describe("InstallReveal", () => {
 		panel();
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" })); });
 		expect(api.patch).toHaveBeenCalledWith("/api/quick-services/minio",
-			{ action: "reveal", ref: REF, serverId: "srv_1" }, { cache: "no-store" });
+			{ action: "reveal", ref: REF, serverId: "srv_1" }, { cache: "no-store", signal: expect.any(AbortSignal) });
 
 		const link = screen.getByRole("link", { name: notice.accessUrl });
 		expect(link).toHaveAttribute("href", notice.accessUrl);
@@ -116,6 +147,41 @@ describe("InstallReveal", () => {
 		await waitFor(() => expect(screen.getByText(/Confirmed as saved/)).toBeInTheDocument());
 		expect(screen.queryByText("s3cret-value")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Show initial sign-in details" })).not.toBeInTheDocument();
+	});
+
+	it("ignores an older request that resolves after the next link and confirms only the displayed binding", async () => {
+		const pending = Promise.withResolvers<{ notice: typeof notice }>();
+		const second = { ...notice, credentials: [{ label: "Password", value: "second-secret" }] };
+		vi.mocked(api.patch).mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ notice: second });
+		const view = panel();
+		fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" }));
+		const signal = vi.mocked(api.patch).mock.calls[0]![2]?.signal;
+		view.rerender(<InstallReveal token="second" slug="vault" serverId="srv_2" />);
+		expect(signal?.aborted).toBe(true);
+		fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" }));
+		expect(await screen.findByText("second-secret")).toBeInTheDocument();
+		await act(async () => pending.resolve({ notice }));
+		expect(screen.queryByText("s3cret-value")).not.toBeInTheDocument();
+		expect(screen.getByText("second-secret")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "I have saved these credentials" }));
+		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Saved, delete this copy" })); });
+		expect(api.patch).toHaveBeenLastCalledWith("/api/quick-services/vault",
+			{ action: "reveal_ack", ref: "second", serverId: "srv_2" }, { cache: "no-store" });
+	});
+
+	it("resets copied fields and the open confirmation when the binding changes", async () => {
+		vi.mocked(api.patch).mockResolvedValue({ notice });
+		const view = panel();
+		fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" }));
+		const copy = await screen.findByRole("button", { name: "Copy Initial password" });
+		await act(async () => { fireEvent.click(copy); });
+		fireEvent.click(screen.getByRole("button", { name: "I have saved these credentials" }));
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		view.rerender(<InstallReveal token={REF} slug="minio" serverId="srv_2" />);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" }));
+		expect(await screen.findByRole("button", { name: "Copy Initial password" })).not.toHaveTextContent("Copied");
+		expect(api.patch).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps the token when the page re-renders without it, and renders nothing without one", () => {

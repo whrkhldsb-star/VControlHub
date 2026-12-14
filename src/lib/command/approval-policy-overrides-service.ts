@@ -11,6 +11,7 @@
  *   defaults or deleting/disabling a tightening rule.
  */
 import { z } from "zod";
+import { refineApprovalOverride } from "./approval-override-refinement";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -52,28 +53,7 @@ export const approvalPolicyOverrideBodySchema = z
     description: z.string().trim().max(200).nullable().optional().default(null),
     enabled: z.boolean().optional().default(true),
   })
-  .superRefine((data, ctx) => {
-    if (!data.teamId && !data.serverTag) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Select a customer or a policy tag (global scope is not allowed)",
-        path: ["teamId"],
-      });
-    }
-    const hasField =
-      data.commandApprovalPolicy !== null ||
-      data.aiCommandApprovalPolicy !== null ||
-      data.deployApprovalPolicy !== null ||
-      data.aiMaxAutomationMode !== null ||
-      data.aiFullAutoAllowCritical === false;
-    if (!hasField) {
-      ctx.addIssue({
-        code: "custom",
-        message: "At least one policy override field must be set",
-        path: ["commandApprovalPolicy"],
-      });
-    }
-  });
+  .superRefine(refineApprovalOverride);
 
 export const approvalPolicyOverridePatchSchema = approvalPolicyOverrideBodySchema.safeExtend({
   expectedVersion: z.number().int().min(1),

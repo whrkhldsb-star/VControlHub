@@ -4,9 +4,11 @@ import type { Client } from "ssh2";
 
 import { ValidationError } from "@/lib/errors";
 import { apiError } from "@/lib/http/api-error";
+import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { connectSsh, readRemoteFile, statRemoteEntry } from "@/lib/ssh/client";
+import { openSftpRead } from "@/lib/ssh/sftp-transfer";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { openManagedArchive } from "@/lib/storage/archive-access";
 import {
@@ -21,6 +23,7 @@ import {
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
 import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
+import { openRemoteRead } from "@/lib/storage/remote-read";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
@@ -28,34 +31,6 @@ import { requestedShareRange, type ByteRange } from "./byte-range";
 import type { ResolvedShare } from "./download-access";
 import { fileHeaders, fileResponse, rangeNotSatisfiable } from "./download-response";
 import { assertShareTargetNotDeleted } from "./service";
-
-/** Open the file and, once its size is known, the part of it `select` picks (null: all of it). */
-async function openSftpFile(client: Client, remotePath: string, select: (size: number) => ByteRange | "unsatisfiable" | null) {
-  return new Promise<{ stream: Readable | null; size: number; range: ByteRange | null }>((resolve, reject) => {
-    client.sftp((err, sftp) => {
-      if (err) return reject(err);
-      sftp.open(remotePath, "r", (openError, handle) => {
-        if (openError) return reject(openError);
-        sftp.fstat(handle, (statErr, stats) => {
-          if (statErr || !stats.isFile()) {
-            sftp.close(handle, () => {});
-            return reject(statErr ?? new Error("Missing share target"));
-          }
-          const range = select(stats.size);
-          if (range === "unsatisfiable") {
-            sftp.close(handle, () => {});
-            return resolve({ stream: null, size: stats.size, range: null });
-          }
-          resolve({
-            stream: sftp.createReadStream(remotePath, { handle, ...(range ? { start: range.start, end: range.end } : {}) }) as Readable,
-            size: stats.size,
-            range,
-          });
-        });
-      });
-    });
-  });
-}
 
 type ShareTarget = {
   targetPath: string;
@@ -90,28 +65,31 @@ export async function openShareResponse(
   if (transport === "webdav" || transport === "file-agent") {
     if (wantsArchive) return apiError({ code: "VALIDATION_FAILED", message: t("apiShareToken.unsupportedDriver", locale), status: 400 });
     try {
-      if (head) {
-        const { createRemoteStorageClient } = await import("@/lib/storage/agent-file-client");
-        const entry = await createRemoteStorageClient({ ...node, expectedRoot: share.agentRootIdentity ?? undefined }).stat(targetPath, true);
-        if (!entry || entry.isDirectory) throw new Error("Missing share target");
-        return headResponse(entry.size);
-      }
-      const { streamStorageFile } = await import("@/lib/storage/file-content");
       const remoteNode = { ...node, expectedRoot: share.agentRootIdentity ?? undefined };
       let range: ByteRange | null = null;
-      if (request.headers.has("range")) {
-        // The range is sent on to the node, so the size has to be known first.
+      let opened;
+      if (head || request.headers.has("range")) {
         const { createRemoteStorageClient } = await import("@/lib/storage/agent-file-client");
-        const entry = await createRemoteStorageClient(remoteNode).stat(targetPath, true);
+        const client = createRemoteStorageClient(remoteNode);
+        const entry = await client.stat(targetPath, true);
         if (!entry || entry.isDirectory) throw new Error("Missing share target");
-        const selected = requestedShareRange(request, entry.size);
-        if (selected === "unsatisfiable") return rangeNotSatisfiable(entry.size);
-        range = selected;
+        if (head) return headResponse(entry.size ?? undefined);
+        if (entry.size !== null) {
+          const selected = requestedShareRange(request, entry.size);
+          if (selected === "unsatisfiable") return rangeNotSatisfiable(entry.size);
+          range = selected;
+        }
+        opened = await openRemoteRead(client, targetPath, entry, range ?? undefined, request.signal);
+      } else {
+        const { streamStorageFile } = await import("@/lib/storage/file-content");
+        opened = await streamStorageFile(remoteNode, targetPath);
       }
-      const opened = range ? await streamStorageFile(remoteNode, targetPath, range) : await streamStorageFile(remoteNode, targetPath);
       const stream = opened.stream as Readable;
       stream.once("close", opened.close);
       stream.once("error", opened.close);
+      if (opened.size === null) {
+        return new Response(nodeStreamToWeb(stream), { headers: fileHeaders({ fileName, inline, preview }) });
+      }
       return fileResponse(stream, { size: opened.size, fileName, inline, range, preview });
     } catch {
       return apiError({ code: "NOT_FOUND", message: t("apiShareToken.remoteNotFound", locale), status: 404 });
@@ -221,8 +199,8 @@ export async function openShareResponse(
         password: credentials.password,
         readyTimeout: 15000,
         timeout: 10000,
-      });
-      remotePath = await assertRemotePathContained(credentials, node.basePath, remotePath, client);
+      }, request.signal);
+      remotePath = await assertRemotePathContained({ ...credentials, signal: request.signal }, node.basePath, remotePath, client);
       if (head) {
         const entry = await statRemoteEntry({ ...credentials, remotePath });
         if (entry.type !== (wantsArchive ? "directory" : "file")) throw new Error("Missing share target");
@@ -241,12 +219,21 @@ export async function openShareResponse(
         client = null;
         return response;
       }
-      const { stream, size, range } = await openSftpFile(client, remotePath, (fileSize) => requestedShareRange(request, fileSize));
-      if (!stream) return rangeNotSatisfiable(size);
-      const response = fileResponse(stream, { size, fileName, inline, range, preview }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
-      closeSshClientOnStreamEnd(stream, client);
+      const opening = openSftpRead(client, remotePath, request.signal);
       client = null;
-      return response;
+      const file = await opening;
+      const { size } = file.stats;
+      const range = requestedShareRange(request, size);
+      if (range === "unsatisfiable") {
+        file.close();
+        return rangeNotSatisfiable(size);
+      }
+      try {
+        return fileResponse(file.read(range ?? undefined), { size, fileName, inline, range, preview }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
+      } catch (error) {
+        file.close();
+        throw error;
+      }
     } catch (error) {
       if (error instanceof ValidationError) return apiError({ code: "VALIDATION_FAILED", message: t("apiShareToken.invalidPath", locale), status: 400 });
       return apiError({ code: "NOT_FOUND", message: t("apiShareToken.remoteNotFound", locale), status: 404 });

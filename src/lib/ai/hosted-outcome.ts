@@ -4,6 +4,7 @@ import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
 import { prisma } from "@/lib/db";
+import { HOSTED_ACTION_SELECT } from "./conversation-access";
 import {
   ASSISTANT_ORIGIN_SELECT,
   disclosureCapabilityForAction,
@@ -49,33 +50,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       requesterId: session.userId,
       ...actionScope,
     },
-    select: {
-      id: true,
-      conversationId: true,
-      messageId: true,
-      message: { select: ASSISTANT_ORIGIN_SELECT },
-      toolCallId: true,
-      serverId: true,
-      targetServerIds: true,
-      teamId: true,
-      actionType: true,
-      actionName: true,
-      params: true,
-      status: true,
-      riskLevel: true,
-      effectiveRisk: true,
-      riskReasons: true,
-      decisionSource: true,
-      modeAtDecision: true,
-      commandRequestId: true,
-      autoApproved: true,
-      result: true,
-      errorMessage: true,
-      createdAt: true,
-      approvedAt: true,
-      executedAt: true,
-      completedAt: true,
-    },
+    select: { ...HOSTED_ACTION_SELECT, message: { select: ASSISTANT_ORIGIN_SELECT } },
   });
   if (!action) return null;
 

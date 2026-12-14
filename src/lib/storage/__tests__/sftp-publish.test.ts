@@ -23,6 +23,7 @@ class SftpStatusError extends Error {
 }
 
 const sftp = {
+  end: vi.fn(),
   _extensions: {} as Record<string, string>,
   stat: (_path: string, done: Done) => done(null),
   lstat: (name: string, done: (err: Error | null, attrs?: { isFile(): boolean }) => void) => {

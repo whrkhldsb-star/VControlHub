@@ -108,11 +108,7 @@ function describeError(error: unknown) {
 /**
  * Write a whole directory listing with a bounded number of queries.
  *
- * The previous per-entry upsert did one `findFirst` + one `update`/`create` per
- * remote entry — a 1 000-file directory cost 2 000+ round-trips, which is why
- * refreshing a large node stalled the request. This mirrors the WebDAV sync:
- * one indexed lookup per batch, `createMany` for new paths, and no write at all
- * for entries that have not changed.
+ * Each batch looks up the index once and creates the missing rows together.
  */
 async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload[], listingStartedAt: Date, caseInsensitive: boolean,
   probe: (names: string[], legacy: boolean) => ReturnType<typeof probeLinkedSftpVersions>, checkDeadline: () => void, read: DirectoryRead, counts: SftpSyncResult) {
@@ -240,10 +236,12 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
       });
       counts.created += created.count;
       if (created.count === missing.length) continue;
+      checkDeadline();
       // Re-read conflicting inserts. Only a row older than this inventory can be reconciled.
       const raced = await read(loadIndexedEntries(nodeId, missing.map((payload) => payload.relativePath), caseInsensitive));
       const racedVersions = await probePage(raced, missing);
       for (const payload of missing) {
+        checkDeadline();
         const existing = raced.get(keyOf(payload.relativePath));
         if (existing && !existing.isDeleted) await reconcile(existing, payload, racedVersions);
       }
@@ -289,11 +287,7 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
  * recursively, its subtree) was being scanned is missing from the listing but
  * not gone. Same rule as the stale-inventory sweep.
  *
- * Only the directory's own children are read (as the local and WebDAV syncs
- * do): this used to page through every live row below the directory — the
- * whole node for its root — on each folder the file manager opened, to pick
- * the direct children out in memory (measured on a node with 200,000 entries:
- * 101 queries and 200,000 rows for a root with 20 children).
+ * Reading just the direct children avoids loading the entire subtree for every directory.
  *
  * `kept` is set, and nothing removed, when the node's root lists as empty while
  * its index has live entries: the remote directory is most likely not mounted
@@ -349,8 +343,10 @@ export async function syncSftpDirectoryEntries(input: {
   recursive?: boolean;
   maxDepth?: number;
   directoryTimeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<SftpSyncResult> {
-  const { node, remotePath, recursive = false, maxDepth = 1 } = input;
+  const { node, remotePath, recursive = false, maxDepth = 1, signal: lease } = input;
+  lease?.throwIfAborted();
   if (storageDirectoryListing(node.driver) !== "sftp") throw new Error(t("backend.storage.notSftpNode"));
 
   let credentials: ReturnType<typeof resolveStorageSshCredentials>;
@@ -381,38 +377,40 @@ export async function syncSftpDirectoryEntries(input: {
       ? Math.max(1, input.directoryTimeoutMs)
       : await getSftpSyncDirectoryTimeoutMs();
 
-  async function syncDirectory(
-    dirPath: string,
-    currentDepth: number,
-  ): Promise<void> {
+  async function syncDirectory(dirPath: string, currentDepth: number): Promise<void> {
+    lease?.throwIfAborted();
     const directory = computeDirectoryRelativePath(basePath, dirPath);
     if (directory === null) return;
     const childDirectories: Array<{ path: string; depth: number }> = [];
     const release = await lockStorageFileOverwrite(node.id, directory);
     const end = Date.now() + directoryTimeoutMs;
     const controller = new AbortController();
+    const signal = lease ? AbortSignal.any([lease, controller.signal]) : controller.signal;
     const expired = new Error(`Scanning ${dirPath} exceeded ${Math.ceil(directoryTimeoutMs / 1000)} seconds; stopped syncing this directory`);
-    const checkDeadline = () => { if (Date.now() >= end) controller.abort(expired); controller.signal.throwIfAborted(); };
+    const checkDeadline = () => { if (Date.now() >= end) controller.abort(expired); signal.throwIfAborted(); };
     const timer = setTimeout(() => controller.abort(expired), directoryTimeoutMs);
     // Only race read-only I/O. Never release the overwrite lock with a detached DB writer.
-    const read = <T>(operation: Promise<T>) => withDirectoryTimeout(operation, dirPath, Math.max(1, end - Date.now()), { stoppedVerb: "syncing" });
+    const read = <T>(operation: Promise<T>) => withDirectoryTimeout(operation, dirPath, Math.max(1, end - Date.now()), { stoppedVerb: "syncing", signal });
     try {
+      checkDeadline();
       let entries: SftpListEntry[];
       let physicalDir: string;
       const listingStartedAt = new Date();
       try {
         if (directory) await read(assertNotRecycled(node.id, directory, "read", node.driver, credentials.windowsOpenSsh));
-        physicalDir = await read(assertRemotePathContained({ ...credentials, signal: controller.signal }, node.basePath, dirPath));
+        checkDeadline();
+        physicalDir = await read(assertRemotePathContained({ ...credentials, signal }, node.basePath, dirPath));
         checkDeadline();
         entries = await read(
           listRemoteDirectory({
-            ...credentials, signal: controller.signal,
+            ...credentials, signal,
             remotePath: physicalDir,
             // What is missing from this list loses its index row, so an Agent listing cut at 10,000 must fail.
             requireComplete: true,
           }),
         );
       } catch (error) {
+        lease?.throwIfAborted();
         result.partial = true;
         const msg = error instanceof Error ? error.message : "Unknown error";
         result.errors.push(`Scanning ${dirPath} failed: ${msg}`);
@@ -458,7 +456,7 @@ export async function syncSftpDirectoryEntries(input: {
       const caseInsensitive = Boolean(credentials.windowsOpenSsh) || isCaseInsensitiveStorageNode(node);
       const before = result.errors.length;
       await syncRemoteEntries(node.id, payloads, listingStartedAt, caseInsensitive,
-        (names, legacy) => probeLinkedSftpVersions(credentials, physicalDir, names, legacy, controller.signal), checkDeadline, read, result);
+        (names, legacy) => probeLinkedSftpVersions(credentials, physicalDir, names, legacy, signal), checkDeadline, read, result);
       if (result.errors.length > before) result.partial = true;
       checkDeadline();
 
@@ -477,6 +475,7 @@ export async function syncSftpDirectoryEntries(input: {
       if (pruned.kept) result.errors.push(pruned.kept);
 
     } catch (error) {
+      lease?.throwIfAborted();
       result.partial = true;
       result.errors.push(`Indexing ${dirPath} failed: ${describeError(error)}`);
       return;
@@ -488,6 +487,7 @@ export async function syncSftpDirectoryEntries(input: {
   }
 
   await syncDirectory(normalizedStartPath, 0);
+  lease?.throwIfAborted();
   return result;
 }
 

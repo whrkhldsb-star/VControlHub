@@ -6,26 +6,25 @@ import { BusinessError, ConflictError, ForbiddenError, NotFoundError, Validation
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { moveSharePaths } from "@/lib/storage/share-paths";
 import {
+  assertNotRecycled,
+  deleteBackingObject,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
+  getStorageDriverCapabilities,
+  isCaseInsensitiveStorageNode,
   lockStorageWriteAccess,
-  releaseStorageQuotaGuard,
-} from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { getStorageDriverCapabilities } from "@/lib/storage/drivers";
-import { purgeFileEntryVersionDirectories, snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
-import {
-  deleteBackingObject,
   moveBackingObject,
+  moveMeasurement,
+  moveSharePaths,
+  purgeFileEntryVersionDirectories,
+  releaseStorageQuotaGuard,
   renameBackingObject,
+  snapshotFileVersionBeforeOverwrite,
   statBackingObject,
-} from "@/lib/storage/fs-backend";
-import { moveMeasurement } from "@/lib/storage/move-capacity";
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
+  storageAccessDeniedCopy,
+  WEBDAV_STAGE_PREFIX,
+} from "@/lib/storage";
 import { buildWebDavHref, entryName, findEntry, loadNode, normalizeWebDavRelativePath, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import {
   assertRecycledBytesSafe,

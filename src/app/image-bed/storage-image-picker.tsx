@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/page-shell";
 import { Notice, Spinner } from "@/components/ui-primitives";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
-import { IMAGE_EXTENSIONS } from "@/lib/storage/mime-constants";
+import { IMAGE_EXTENSIONS } from "@/lib/storage/client";
 import { cn } from "@/lib/ui/cn";
 
 import type { ImageBedT } from "./image-bed-sections";

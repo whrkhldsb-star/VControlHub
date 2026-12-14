@@ -205,55 +205,75 @@ describe("useDockerPage", () => {
 		});
 	});
 
-	describe("server pin", () => {
-		it("omits serverId for the hub host and includes it for a remote node", async () => {
-			const servers = [{ id: "srv_1", name: "web", host: "10.0.0.1" }];
-			const { result } = await setup(servers, true);
-			await act(async () => {});
-			mocks.post.mockClear();
-			await act(async () => { await result.current.handleAction(container, "restart"); });
-			// Hub host is the default for a platform manager: no serverId sent.
-			expect(mocks.post.mock.calls[0]![1]).not.toHaveProperty("serverId");
-
-			act(() => { result.current.setSelectedServerId("srv_1"); });
-			await act(async () => {});
-			mocks.post.mockClear();
-			await act(async () => { await result.current.handleAction(container, "restart"); });
-			expect(mocks.post.mock.calls[0]![1]).toMatchObject({ serverId: "srv_1" });
-		});
-
-		it("defaults a non-platform-manager to their first server rather than the hub host", async () => {
-			// The hub host answers 403 for them (see assertHubHostDockerAccess), so
-			// defaulting there would render an error on page load.
-			const servers = [{ id: "srv_1", name: "web", host: "10.0.0.1" }];
-			const { result } = await setup(servers, false);
-			await act(async () => {});
-			expect(result.current.selectedServerId).toBe("srv_1");
-		});
-
-		it("surfaces an ok:false payload as an error instead of reporting success", async () => {
-			mocks.post.mockResolvedValue({ ok: false, message: "container is already stopped" });
-			const { result } = await setup();
-			await act(async () => {});
-			await act(async () => { await result.current.handleAction(container, "stop"); });
-			expect(mocks.addToast).toHaveBeenCalledWith("error", "container is already stopped");
-		});
-
-		it("reports a thrown request failure", async () => {
-			mocks.post.mockRejectedValue(new Error("daemon unreachable"));
-			const { result } = await setup();
-			await act(async () => {});
-			await act(async () => { await result.current.handleAction(container, "stop"); });
-			expect(mocks.addToast).toHaveBeenCalledWith("error", "daemon unreachable");
-			expect(result.current.busyContainers.size).toBe(0);
-		});
-
-		it("clears the action spinner even when the request fails", async () => {
-			mocks.post.mockRejectedValue(new Error("boom"));
-			const { result } = await setup();
-			await act(async () => {});
-			await act(async () => { await result.current.handleAction(container, "stop"); });
-			expect(result.current.busyContainers.size).toBe(0);
-		});
-	});
+	describe("server pin", serverPinTests);
 });
+
+function serverPinTests() {
+	it("keeps the new host's stats when the previous host answers late for the same container id", async () => {
+		const servers = [{ id: "srv_1", name: "web", host: "10.0.0.1" }];
+		let finishOld!: (response: { data: { cpuPercent: number } }) => void;
+		const oldStats = new Promise<{ data: { cpuPercent: number } }>((resolve) => { finishOld = resolve; });
+		mocks.get.mockImplementation(async (url: string) => {
+			if (!url.includes("stats=")) return { data: [container] };
+			return url.includes("serverId=srv_1") ? { data: { cpuPercent: 25 } } : oldStats;
+		});
+
+		const { result } = await setup(servers, true);
+		await waitFor(() => expect(mocks.get).toHaveBeenCalledWith("/api/docker/containers?stats=c1", expect.anything()));
+		act(() => result.current.setSelectedServerId("srv_1"));
+		await waitFor(() => expect(result.current.stats.c1?.cpuPercent).toBe(25));
+		await act(async () => { finishOld({ data: { cpuPercent: 80 } }); });
+		expect(result.current.stats.c1?.cpuPercent).toBe(25);
+		await act(async () => { result.current.setSelectedServerId(""); });
+	});
+
+	it("omits serverId for the hub host and includes it for a remote node", async () => {
+		const servers = [{ id: "srv_1", name: "web", host: "10.0.0.1" }];
+		const { result } = await setup(servers, true);
+		await act(async () => {});
+		mocks.post.mockClear();
+		await act(async () => { await result.current.handleAction(container, "restart"); });
+		// Hub host is the default for a platform manager: no serverId sent.
+		expect(mocks.post.mock.calls[0]![1]).not.toHaveProperty("serverId");
+
+		act(() => { result.current.setSelectedServerId("srv_1"); });
+		await act(async () => {});
+		mocks.post.mockClear();
+		await act(async () => { await result.current.handleAction(container, "restart"); });
+		expect(mocks.post.mock.calls[0]![1]).toMatchObject({ serverId: "srv_1" });
+	});
+
+	it("defaults a non-platform-manager to their first server rather than the hub host", async () => {
+		// The hub host answers 403 for them (see assertHubHostDockerAccess), so
+		// defaulting there would render an error on page load.
+		const servers = [{ id: "srv_1", name: "web", host: "10.0.0.1" }];
+		const { result } = await setup(servers, false);
+		await act(async () => {});
+		expect(result.current.selectedServerId).toBe("srv_1");
+	});
+
+	it("surfaces an ok:false payload as an error instead of reporting success", async () => {
+		mocks.post.mockResolvedValue({ ok: false, message: "container is already stopped" });
+		const { result } = await setup();
+		await act(async () => {});
+		await act(async () => { await result.current.handleAction(container, "stop"); });
+		expect(mocks.addToast).toHaveBeenCalledWith("error", "container is already stopped");
+	});
+
+	it("reports a thrown request failure", async () => {
+		mocks.post.mockRejectedValue(new Error("daemon unreachable"));
+		const { result } = await setup();
+		await act(async () => {});
+		await act(async () => { await result.current.handleAction(container, "stop"); });
+		expect(mocks.addToast).toHaveBeenCalledWith("error", "daemon unreachable");
+		expect(result.current.busyContainers.size).toBe(0);
+	});
+
+	it("clears the action spinner even when the request fails", async () => {
+		mocks.post.mockRejectedValue(new Error("boom"));
+		const { result } = await setup();
+		await act(async () => {});
+		await act(async () => { await result.current.handleAction(container, "stop"); });
+		expect(result.current.busyContainers.size).toBe(0);
+	});
+}

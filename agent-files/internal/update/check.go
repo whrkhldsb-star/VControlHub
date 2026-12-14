@@ -117,15 +117,13 @@ type offer struct {
 
 func (i Installer) offerPath() string { return filepath.Join(i.Dir, "offer.json") }
 
-// The service manager starts the helper asynchronously. Keep intake paused
-// until Apply has consumed the offer and released its lock, or withdraw an
-// unclaimed offer under that same lock if the launch failed or timed out.
+// HandoffFinished waits for the helper to consume the offer and release its
+// lock, or withdraws an unclaimed offer. The caller must also confirm that
+// the journal is clear before resuming intake.
 func (i Installer) HandoffFinished(withdraw bool) (bool, error) {
 	if !withdraw {
-		for _, path := range []string{i.offerPath(), i.marker()} {
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				return false, err
-			}
+		if _, err := os.Stat(i.offerPath()); !errors.Is(err, os.ErrNotExist) {
+			return false, err
 		}
 	}
 	lock, err := i.lock()

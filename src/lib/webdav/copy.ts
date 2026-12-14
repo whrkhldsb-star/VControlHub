@@ -4,23 +4,26 @@ import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { copyVersion, rollbackPublishedCopy } from "@/lib/storage/copy-rollback";
-import { copyStorageFile } from "@/lib/storage/file-content";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { purgeFileEntryVersionDirectories, snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import {
+  assertNotRecycled,
+  copyStorageFile,
+  copyVersion,
+  createFileEntry,
   deleteBackingObject,
+  isCaseInsensitiveStorageNode,
+  lockStorageFileOverwrite,
+  lockStorageWriteAccess,
   moveBackingObject,
+  purgeFileEntryVersionDirectories,
+  releaseStorageQuotaGuard,
   renameBackingObject,
+  rollbackPublishedCopy,
+  snapshotFileVersionBeforeOverwrite,
   statBackingObject,
-} from "@/lib/storage/fs-backend";
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { validateStorageFileIndex } from "@/lib/storage/schema";
-import { createFileEntry } from "@/lib/storage/service-entries";
-import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
+  storageAccessDeniedCopy,
+  validateStorageFileIndex,
+  WEBDAV_STAGE_PREFIX,
+} from "@/lib/storage";
 import {
   buildWebDavHref,
   ensureDirectoryIndexAndBacking,

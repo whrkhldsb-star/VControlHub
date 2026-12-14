@@ -5,7 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 
 import { prisma } from "@/lib/db";
-import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { enqueueJob } from "@/lib/job/service";
 import { createVpsBackupRecord, VPS_BACKUP_CREATE_JOB_TYPE } from "./vps-backup-service";
 import { invalidCustomBackupPaths, isVpsBackupPresetType } from "./vps-backup-presets";
@@ -34,9 +34,10 @@ function validateVpsRetentionDays(value: number | null | undefined): void {
 
 /* ── CRUD ────────────────────────────────────────────────── */
 
-export async function listVpsBackupSchedules(serverId?: string) {
-	return prisma.vpsBackupSchedule.findMany({
-		where: serverId ? { serverId } : undefined,
+export async function listVpsBackupSchedules(serverId: string, session: TeamSession) {
+	// Prisma loads included relations separately. Keep them on the same ownership snapshot.
+	return prisma.$transaction(tx => tx.vpsBackupSchedule.findMany({
+		where: { serverId, server: serverTeamWhere(session) },
 		orderBy: { createdAt: "desc" },
 		take: 500,
 		include: {
@@ -44,7 +45,7 @@ export async function listVpsBackupSchedules(serverId?: string) {
 			creator: { select: { status: true, mustChangePassword: true } },
 			_count: { select: { records: true } },
 		},
-	});
+	}), { isolationLevel: "RepeatableRead" });
 }
 
 /** Reject custom paths a backup could not take as given (see invalidCustomBackupPaths). */
@@ -253,7 +254,7 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
 					createdBy: schedule.createdById,
 				}, tx);
 				signal?.throwIfAborted();
-				await enqueueJob({
+				const job = await enqueueJob({
 					type: VPS_BACKUP_CREATE_JOB_TYPE,
 					targetServerId: schedule.serverId,
 					title: `VPS backup: ${schedule.name}`,
@@ -267,6 +268,7 @@ export async function dispatchDueVpsBackupSchedules(signal?: AbortSignal): Promi
 					createdBy: schedule.createdById,
 					maxAttempts: 1,
 				}, tx);
+				await tx.vpsBackupRecord.update({ where: { id: recordId }, data: { jobId: job.id } });
 				await tx.vpsBackupSchedule.update({
 					where: { id: schedule.id },
 					data: { lastRunAt: now, runCount: { increment: 1 }, lastResult: "DISPATCHED" },

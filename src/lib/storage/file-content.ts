@@ -32,8 +32,8 @@ export async function readStorageFileBuffer(node: StorageFileNode, relativePath:
   return driver.read(relativePath, maxBytes);
 }
 
-export async function streamStorageFile(node: StorageFileNode, relativePath: string, range?: StorageRange) {
-  return getStorageDriver(node).stream(relativePath, range);
+export async function streamStorageFile(node: StorageFileNode, relativePath: string, range?: StorageRange, signal?: AbortSignal) {
+  return getStorageDriver(node).stream(relativePath, range, signal);
 }
 
 export async function writeStorageFileBuffer(
@@ -66,11 +66,12 @@ export async function copyStorageFile(
   sourceRelativePath: string,
   destinationRelativePath: string,
   overwrite = true,
+  signal?: AbortSignal,
 ): Promise<{ size: number }> {
   if (sourceRelativePath === destinationRelativePath) {
     throw new ValidationError(t("backend.storage.copySourceDestinationMustDiffer"));
   }
-  return getStorageDriver(node).copy(sourceRelativePath, destinationRelativePath, overwrite);
+  return getStorageDriver(node).copy(sourceRelativePath, destinationRelativePath, overwrite, signal);
 }
 
 export function buildStorageFileDownloadUrl(

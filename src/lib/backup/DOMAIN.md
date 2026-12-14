@@ -15,16 +15,16 @@ Platform database, files and full backups (`BackupRecord`), per-server archives 
 | `service-runtime.ts`, `service-policy.ts`, `artifact-reader-claim.ts` | Local creation, restore plans, drills, retention planning and exclusive pruning |
 | `migration-package.ts`, `migration-archive.ts` | Migration authorization and record registration, versioned manifest, path checks and private tarball staging |
 | `offsite-uploader.ts`, `offsite-catch-up.ts`, `offsite-retention.ts`, `recovery-offsite.ts` | Remote delivery, shared keyset pagination for pending uploads, cleanup and recovery |
-| `vps-backup-service.ts`, `vps-backup-job-worker.ts`, `vps-backup-schedule-*.ts` | Server-scoped archives, their queue, schedules and offsite retry |
+| `vps-backup-service.ts`, `vps-backup-job-worker.ts`, `vps-backup-schedule-*.ts`, `vps-backup-retention.ts` | Server-scoped archives, their queue, schedules, offsite retry and resumable local removal |
 | `stale-records.ts` | Set-based recovery of orphaned running records and pending VPS records |
 
 ## Lifecycle
 
-`PENDING → RUNNING → COMPLETED | FAILED`. Platform records can also move from `PENDING` or `FAILED` to `VOIDED`. A platform retry moves only `FAILED → PENDING`, with a new path and a compare-and-swap on `updatedAt`. A VPS retry creates another record. `PRUNING` reserves a platform record for deletion and can be resumed after a crash.
+`PENDING → RUNNING → COMPLETED | FAILED`. Platform records can also move from `PENDING` or `FAILED` to `VOIDED`. A platform retry moves only `FAILED → PENDING`, with a new path and a compare-and-swap on `updatedAt`. A VPS retry creates another record. Both record types commit `PRUNING` before local removal so cleanup can resume after a crash.
 
 The platform worker claims create, restore, retention, drill and offsite sync in one ordered queue. Its first claim waits one poll interval. Record-only orphan recovery runs independently at startup and every 15 minutes. The platform scheduler starts immediately and admits a retryable tick under `backup-schedule-enqueue`. VPS creation uses `defineJob` and VPS scheduling uses a locked `defineSweep`. Both VPS workers wait a full interval before the first tick.
 
-Only `backup.create` owns a record's current `jobId`. Attach it inside the enqueue transaction, replacing the previous link on retry. Synchronous and imported records start unlinked. A void that wins the status check cancels the active create in the same transaction. Writers store the portable string type and its recognized `BackupKind` together. Both internal fields stay out of record responses.
+The enqueue transaction saves the creating job's `jobId` on each platform (`backup.create`) or VPS (`vps-backup.create`) record. Platform retries replace the link. VPS retries link the new record. Synchronous and imported records start unlinked. A void that wins the status check cancels the active platform create in the same transaction. Platform writers store the portable string type and its recognized `BackupKind` together. Internal job links and kind fields stay out of record responses.
 
 ## Invariants
 
@@ -35,6 +35,7 @@ Only `backup.create` owns a record's current `jobId`. Attach it inside the enque
    VPS downloads use the recorded destination and version. For an unversioned receipt, the GET must still be unversioned, have an ETag, match the recorded size and predate or match upload completion. Compare the recorded SHA-256 with the returned checksum when available.
 5. **Restore offline.** `prepareOfflineRestore` checks visibility, completion, type, local file and a matching recorded checksum before preparing commands. The durable worker permanently refuses `backup.restore`; a verification drill must not overwrite the live installation.
 6. **Scope retention and serialize file removal.** No unscoped platform prune: require a customer, one schedule or explicit platform scope. Reload the active schedule's retention; manual records follow the owner's longest active retention. Before unlink, exclude readers under `platform-backup-artifact` and check pending/running reader jobs. Commit `PRUNING` first. Under `backup-retention-path` delete the claimed row and unlink only the last reference to the normalized artifact key. An already missing file permits cleanup.
+   VPS retention records `localDeleteRequestedAt` with `PRUNING` under `vps-backup-artifact`. Resume that intent even after a schedule changes or disappears. After unlink, delete the row if no offsite copy remains. Otherwise clear the local path and intent and return the record to `COMPLETED` with its offsite receipt.
 7. **Recover records independently of jobs.** Exclude live work before `LIMIT` and lock candidates with `SKIP LOCKED`. A stale platform pending record without a pending/running create becomes `VOIDED`; an orphaned pending VPS record becomes `FAILED`. A stale running record without a live job lease becomes `FAILED`, preserving the retry path.
 
 ## Tests

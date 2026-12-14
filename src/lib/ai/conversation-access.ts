@@ -111,6 +111,33 @@ export async function assertRequestedAutomationModeAllowed(
 	return { mode, expiresAt: null };
 }
 
+export const HOSTED_ACTION_SELECT = {
+	id: true,
+	conversationId: true,
+	messageId: true,
+	toolCallId: true,
+	serverId: true,
+	targetServerIds: true,
+	teamId: true,
+	actionType: true,
+	actionName: true,
+	params: true,
+	status: true,
+	riskLevel: true,
+	effectiveRisk: true,
+	riskReasons: true,
+	decisionSource: true,
+	modeAtDecision: true,
+	commandRequestId: true,
+	autoApproved: true,
+	result: true,
+	errorMessage: true,
+	createdAt: true,
+	approvedAt: true,
+	executedAt: true,
+	completedAt: true,
+} as const;
+
 export const MESSAGE_TAKE = 500;
 
 export async function loadOwnedConversation(
@@ -134,32 +161,7 @@ export async function loadOwnedConversation(
 				include: {
 					hostedActions: {
 						orderBy: { createdAt: "asc" },
-						select: {
-							id: true,
-							conversationId: true,
-							messageId: true,
-							toolCallId: true,
-							serverId: true,
-							targetServerIds: true,
-							teamId: true,
-							actionType: true,
-							actionName: true,
-							params: true,
-							status: true,
-							riskLevel: true,
-							effectiveRisk: true,
-							riskReasons: true,
-							decisionSource: true,
-							modeAtDecision: true,
-							commandRequestId: true,
-							autoApproved: true,
-							result: true,
-							errorMessage: true,
-							createdAt: true,
-							approvedAt: true,
-							executedAt: true,
-							completedAt: true,
-						},
+						select: HOSTED_ACTION_SELECT,
 					},
 				},
 			},

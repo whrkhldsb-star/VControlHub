@@ -1,8 +1,7 @@
-import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { crc32, deflateSync } from "node:zlib";
 
 import sharp from "sharp";
@@ -55,14 +54,33 @@ vi.mock("@/lib/runtime/work-dirs", () => ({ thumbnailCacheDir: () => cacheRoot }
 
 const { respondWithStorageThumbnail } = await import("../thumbnail-response");
 const noSsh = { host: null, port: null, username: null, hostKeySha256: null, server: null };
+const remoteNode = {
+	...noSsh, teamId: null, id: "node_sftp", driver: "SFTP", basePath: "/data", hostKeySha256: "PIN",
+	server: { teamId: null, id: "srv", origin: "PLATFORM", host: "203.0.113.30", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX", password: "secret", hostKeySha256: "PIN", sshKey: null },
+};
+
+function remoteSource(bytes: number, stream: Readable) {
+	const channel = {
+		realpath: (file: string, done: (error: null, file: string) => void) => done(null, file),
+		open: vi.fn((_path, _mode, done) => done(null, Buffer.from("handle"))),
+		fstat: vi.fn((_handle, done) => done(null, { isFile: () => true, size: bytes })),
+		createReadStream: vi.fn(() => stream),
+		close: vi.fn(),
+		end: vi.fn(),
+	};
+	const client = { sftp: vi.fn(done => done(null, channel)), end: vi.fn() };
+	return { client, channel };
+}
 
 describe("respondWithStorageThumbnail", () => {
 	beforeEach(async () => {
+		connectSshMock.mockReset();
 		tempRoot = await mkdtemp(path.join(os.tmpdir(), "vch-thumb-"));
 		cacheRoot = path.join(tempRoot, "cache");
 		await mkdir(path.join(tempRoot, "pics"), { recursive: true });
 	});
 	afterEach(async () => {
+		vi.useRealTimers();
 		await rm(tempRoot, { recursive: true, force: true });
 	});
 
@@ -124,6 +142,57 @@ describe("respondWithStorageThumbnail", () => {
 		expect(response.headers.get("Content-Type")).toBe("image/jpeg");
 	}, 30_000);
 
+	it.each(["subsystem", "open", "fstat", "read"] as const)("bounds a stalled thumbnail %s and frees its connection on cancellation", async step => {
+		vi.useFakeTimers();
+		for (const reason of ["timeout", "cancel"]) {
+			const source = new PassThrough();
+			const { channel, client } = remoteSource(4, source);
+			const reached = Promise.withResolvers<void>();
+			if (step === "read") {
+				channel.createReadStream.mockImplementationOnce(() => { reached.resolve(); return source; });
+			} else {
+				const stalled = step === "subsystem" ? client.sftp : channel[step];
+				stalled.mockImplementationOnce(() => reached.resolve());
+			}
+			connectSshMock.mockResolvedValueOnce(client);
+			const controller = new AbortController();
+			const pending = respondWithStorageThumbnail({
+				id: step + reason, node: remoteNode, relativePath: "pics/file.png", signal: controller.signal,
+			});
+			await reached.promise;
+			if (reason === "cancel") controller.abort();
+			else await vi.advanceTimersByTimeAsync(step === "read" ? 120_000 : 15_000);
+			expect((await pending).headers.get("X-Thumbnail-Placeholder")).toBe("offline");
+			await vi.advanceTimersByTimeAsync(0);
+			expect(client.end).toHaveBeenCalledOnce();
+			expect(channel.close).toHaveBeenCalledTimes(step === "fstat" ? 1 : 0);
+			if (step === "read") expect(source.destroyed).toBe(true);
+			else expect(channel.createReadStream).not.toHaveBeenCalled();
+		}
+	});
+
+	it("keeps a shared SFTP read alive for the remaining viewer", async () => {
+		const picture = await sharp({ create: { width: 16, height: 16, channels: 3, background: "white" } }).png().toBuffer();
+		const source = new PassThrough();
+		const { client, channel } = remoteSource(picture.length, source);
+		connectSshMock.mockResolvedValueOnce(client);
+		const input = { id: "shared", node: remoteNode, relativePath: "pics/shared.png" };
+		const first = new AbortController();
+		const second = new AbortController();
+		const joined = vi.spyOn(second.signal, "addEventListener");
+		const leaving = respondWithStorageThumbnail({ ...input, signal: first.signal });
+		await vi.waitFor(() => expect(channel.createReadStream).toHaveBeenCalledOnce());
+		const staying = respondWithStorageThumbnail({ ...input, signal: second.signal });
+		await vi.waitFor(() => expect(joined).toHaveBeenCalled());
+		first.abort();
+		await leaving;
+		expect(client.end).not.toHaveBeenCalled();
+		source.end(picture);
+		expect((await staying).headers.get("Content-Type")).toBe("image/jpeg");
+		expect(connectSshMock).toHaveBeenCalledOnce();
+		expect(client.end).toHaveBeenCalledOnce();
+	});
+
 	it("opens at most four connections to a node for the tiles of one folder", async () => {
 		// Every tile opened its own SSH connection at once. sshd drops connections past ten unauthenticated ones
 		// (MaxStartups 10:30:100); one drop opened the breaker and the rest of the folder showed "unavailable" for
@@ -136,19 +205,11 @@ describe("respondWithStorageThumbnail", () => {
 			open += 1;
 			mostOpen = Math.max(mostOpen, open);
 			await new Promise((resolve) => setTimeout(resolve, 15));
-			const client = new EventEmitter() as EventEmitter & { sftp: unknown; end: () => void };
-			client.sftp = (callback: (error: Error | undefined, sftp: unknown) => void) => callback(undefined, {
-				stat: (_path: string, done: (error: Error | undefined, stats: { isFile: () => boolean; size: number }) => void) => done(undefined, { isFile: () => true, size: picture.length }),
-				createReadStream: () => Readable.from([picture]),
-			});
-			client.end = () => { open -= 1; };
+			const { client } = remoteSource(picture.length, Readable.from([picture]));
+			client.end.mockImplementation(() => { open -= 1; });
 			return client;
 		});
-		const node = {
-			teamId: null,
-			id: "node_sftp", driver: "SFTP", basePath: "/data", host: null, port: null, username: null, hostKeySha256: "PIN",
-			server: { teamId: null, id: "srv", origin: "PLATFORM", host: "203.0.113.30", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX", password: "secret", hostKeySha256: "PIN", sshKey: null },
-		};
+		const node = remoteNode;
 		const responses = await Promise.all(Array.from({ length: 12 }, (_, index) => respondWithStorageThumbnail({ id: `tile_${index}`, relativePath: `pics/${index}.png`, node })));
 		expect(responses.map((response) => response.headers.get("Content-Type"))).toEqual(Array.from({ length: 12 }, () => "image/jpeg"));
 		expect(connectSshMock).toHaveBeenCalledTimes(12);

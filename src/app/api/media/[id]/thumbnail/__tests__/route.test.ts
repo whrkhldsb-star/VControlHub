@@ -56,7 +56,11 @@ let cacheRoot: string;
 function fakeSftpClient() {
   return {
     sftp: (cb: (err: Error | null, sftp: unknown) => void) =>
-      cb(null, { stat: sftpStatMock }),
+      cb(null, {
+        realpath: (file: string, done: (error: null, path: string) => void) => done(null, file),
+        open: (_file: string, _mode: string, done: (error: null, handle: Buffer) => void) => done(null, Buffer.from("handle")),
+        fstat: sftpStatMock, close: vi.fn(), end: vi.fn(),
+      }),
     end: vi.fn(),
   };
 }

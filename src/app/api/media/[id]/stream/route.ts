@@ -3,7 +3,8 @@ import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/translations";
 import { Readable } from "node:stream";
-import { Client } from "ssh2";
+import { openSftpRead } from "@/lib/ssh/sftp-transfer";
+import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { z } from "zod";
 
 import { connectSsh, readRemoteFile } from "@/lib/ssh/client";
@@ -21,8 +22,8 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import {
   parseStorageRange,
   storageStreamResponse,
-  type StorageByteRange,
 } from "@/lib/storage/streaming";
+import { openRemoteRead } from "@/lib/storage/remote-read";
 import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
@@ -35,55 +36,6 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 const logger = createLogger("api:media:stream");
-
-/**
- * A live SFTP read that stops producing bytes must not hold the SSH client and
- * the HTTP response open forever — the socket can stay healthy while the remote
- * side never sends another byte. Reset on every chunk, so a slow-but-advancing
- * transfer of a large video is never killed. Same budget as the SFTP service
- * and the download relay.
- */
-const STREAM_IDLE_TIMEOUT_MS = 120_000;
-
-class SftpRangeError extends Error {
-  readonly code = "RANGE_NOT_SATISFIABLE";
-
-  constructor(readonly response: Response) {
-    super("Range Not Satisfiable");
-  }
-}
-
-function openSftpStream(
-  client: Client,
-  remotePath: string,
-  rangeHeader: string | null,
-) {
-  return new Promise<{
-    stream: import("stream").Readable;
-    stat: { size: number };
-    range: StorageByteRange;
-  }>((resolve, reject) => {
-    client.sftp((err, sftp) => {
-      if (err) return reject(err);
-      sftp.stat(remotePath, (statErr, stats) => {
-        if (statErr) return reject(statErr);
-        if (!stats.isFile())
-          return reject(new Error("Target is not a playable file"));
-        const range = parseStorageRange(rangeHeader, stats.size);
-        if (range instanceof Response) return reject(new SftpRangeError(range));
-        const stream = sftp.createReadStream(remotePath, {
-          start: range.start,
-          end: range.end,
-        });
-        resolve({
-          stream: stream as import("stream").Readable,
-          stat: { size: stats.size },
-          range,
-        });
-      });
-    });
-  });
-}
 
 export async function GET(
   request: Request,
@@ -205,7 +157,7 @@ export async function GET(
         if (!entry || entry.isDirectory) return apiError({ code: "NOT_FOUND", message: apiCopy("apiCopy.file.not.found.or.temporarily.cannot.be.read.3cc644d2"), status: 404 });
         const range = parseStorageRange(request.headers.get("range"), entry.size);
         if (range instanceof Response) return range;
-        const stream = Readable.fromWeb(await client.stream(normalizedRelative.path, range.status === 206 ? range : undefined, entry.size, entry.etag) as import("node:stream/web").ReadableStream);
+        const { stream } = await openRemoteRead(client, normalizedRelative.path, entry, range.status === 206 ? range : undefined, request.signal);
         return storageStreamResponse({ stream, range, contentType: item.mimeType, fileName: item.name, fileSize: entry.size, download });
       }
 
@@ -251,7 +203,7 @@ export async function GET(
         });
       }
       try {
-        normalizedRemotePath = await assertRemotePathContained(connectionCredentials, node.basePath, normalizedRemotePath);
+        normalizedRemotePath = await assertRemotePathContained({ ...connectionCredentials, signal: request.signal }, node.basePath, normalizedRemotePath);
       } catch (error) {
         if (error instanceof ValidationError) {
           return jsonResponse(toClientStorageError(error.message), { status: 400 });
@@ -259,7 +211,7 @@ export async function GET(
         throw error;
       }
 
-      let client: Client | null = null;
+      let file: Awaited<ReturnType<typeof openSftpRead>> | undefined;
       try {
         if (connectionCredentials.agentServerId && !connectionCredentials.privateKey && !connectionCredentials.password) {
           const buffer = await readRemoteFile({ ...connectionCredentials, remotePath: normalizedRemotePath });
@@ -275,7 +227,7 @@ export async function GET(
             download,
           });
         }
-        client = await connectSsh({
+        const client = await connectSsh({
           host: connectionCredentials.host,
           pinCustomerHost: connectionCredentials.pinCustomerHost,
           port: connectionCredentials.port,
@@ -289,61 +241,24 @@ export async function GET(
           password: connectionCredentials.password,
           readyTimeout: 15000,
           timeout: 10000,
-        });
-        const {
-          stream,
-          stat: remoteStat,
-          range,
-        } = await openSftpStream(
-          client,
-          normalizedRemotePath,
-          request.headers.get("range"),
-        );
-        // `nodeStreamToWeb` destroys the Node stream when the browser cancels
-        // the response, which lands here — so this is also the disconnect path.
-        let idleTimer: NodeJS.Timeout | null = null;
-        const releaseClient = () => {
-          if (idleTimer) {
-            clearTimeout(idleTimer);
-            idleTimer = null;
-          }
-          client?.end();
-          client = null;
-        };
-        const armIdleTimer = () => {
-          if (idleTimer) clearTimeout(idleTimer);
-          idleTimer = setTimeout(() => {
-            logger.warn("remote media stream stalled, tearing down", {
-              id,
-              nodeId: node.id,
-              idleTimeoutMs: STREAM_IDLE_TIMEOUT_MS,
-            });
-            stream.destroy(
-              new Error(
-                `SFTP media stream stalled (no data for ${STREAM_IDLE_TIMEOUT_MS / 1000}s)`,
-              ),
-            );
-          }, STREAM_IDLE_TIMEOUT_MS);
-        };
-        const response = storageStreamResponse({
-          stream,
+        }, request.signal);
+        file = await openSftpRead(client, normalizedRemotePath, request.signal);
+        const range = parseStorageRange(request.headers.get("range"), file.stats.size);
+        if (range instanceof Response) {
+          file.close();
+          return range;
+        }
+        return storageStreamResponse({
+          stream: file.read(range.status === 206 ? range : undefined),
           range,
           contentType: item.mimeType,
           fileName: item.name,
-          fileSize: remoteStat.size,
+          fileSize: file.stats.size,
           download,
+          idleTimeoutMs: SFTP_TRANSFER_IDLE_TIMEOUT_MS,
         });
-        // Attach only after the response exists: adding a `data` listener puts
-        // the stream into flowing mode, so doing it first would let chunks be
-        // emitted before `nodeStreamToWeb` has subscribed and drop them.
-        stream.on("data", armIdleTimer);
-        stream.on("close", releaseClient);
-        stream.on("error", releaseClient);
-        armIdleTimer();
-        return response;
       } catch (error) {
-        client?.end();
-        if (error instanceof SftpRangeError) return error.response;
+        file?.close();
         // Typed errors already carry the real reason and status — the agent-only
         // read path throws BusinessError("agent-only reads are limited to 5 MB")
         // at 422, and flattening that into the generic 502 below told the user

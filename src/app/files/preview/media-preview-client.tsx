@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { Music2 } from "@/components/icons";
 
 export function MediaPreviewClient({

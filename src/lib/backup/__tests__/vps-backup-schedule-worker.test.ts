@@ -4,7 +4,7 @@ import {
 } from "../vps-backup-schedule-worker";
 
 const io = vi.hoisted(() => ({
-  acquire: vi.fn(), release: vi.fn(), dispatch: vi.fn(), warn: vi.fn(),
+  resume: vi.fn(), acquire: vi.fn(), release: vi.fn(), dispatch: vi.fn(), warn: vi.fn(),
   findFirst: vi.fn(), updateMany: vi.fn(), create: vi.fn(),
   heartbeatJob: vi.fn(), completeJob: vi.fn(), failJobTerminal: vi.fn(), pruneCompletedJobsByType: vi.fn(),
 }));
@@ -12,6 +12,7 @@ vi.mock("@/lib/job/service", () => io);
 vi.mock("@/lib/db", () => ({ prisma: { job: io } }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ warn: io.warn, error: vi.fn() }) }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: io.acquire }));
+vi.mock("../vps-backup-retention", () => ({ resumeVpsBackupRemovals: io.resume }));
 vi.mock("../vps-backup-schedule-service", () => ({ dispatchDueVpsBackupSchedules: io.dispatch }));
 
 const type = "vps-backup-schedule.tick";
@@ -65,6 +66,7 @@ it("keeps the advisory lock from the live tick check through fenced settlement a
   }) });
   expect(io.heartbeatJob).toHaveBeenCalledWith("tick", workerId, expect.objectContaining({ attempts: 1, leaseMs: 120_000 }));
   expect(io.dispatch).toHaveBeenCalledAfter(io.heartbeatJob);
+  expect(io.resume).toHaveBeenCalledWith(expect.any(AbortSignal));
   expect(io.completeJob).toHaveBeenCalledWith("tick", workerId, { dispatched: 3 }, 1);
   expect(io.pruneCompletedJobsByType).toHaveBeenCalledWith({ type, keepLatest: 50 });
   expect(io.pruneCompletedJobsByType).toHaveBeenCalledAfter(io.completeJob);

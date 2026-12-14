@@ -32,18 +32,16 @@ vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
   assertStorageAccess: assertStorageAccessMock,
   lockStorageWriteAccess: assertStorageAccessMock,
   getStorageWriteCapacity: getStorageWriteCapacityMock,
   largestAllowedWrite: largestAllowedWriteMock,
   releaseStorageQuotaGuard: releaseStorageQuotaGuardMock,
-}));
-vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
-vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/storage/service", () => ({
   createFileEntry: createFileEntryMock,
 }));
+vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/http/rate-limit-presets", () => ({
   GENERAL_WRITE_LIMIT: { windowMs: 1, max: 5 },
   withRateLimit: () => ({ allowed: true }),

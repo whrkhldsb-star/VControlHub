@@ -1,10 +1,16 @@
-import { copyVersion, rollbackPublishedCopy } from "@/lib/storage/copy-rollback";
+import {
+  copyStorageFile,
+  copyVersion,
+  createAgentFileClient,
+  deleteBackingObject,
+  getStorageDriverCapabilities,
+  moveBackingObject,
+  rollbackPublishedCopy,
+  statBackingObject,
+  type StorageFileNode,
+} from "@/lib/storage";
 import { randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
-import { createAgentFileClient } from "@/lib/storage/agent-file-client";
-import { getStorageDriverCapabilities } from "@/lib/storage/drivers";
-import { copyStorageFile, type StorageFileNode } from "@/lib/storage/file-content";
-import { deleteBackingObject, moveBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
 
 /** A copy owns its staging file and its rollback copy until the index commits. */
 export function copyWorkspace(node: StorageFileNode, target: string) {

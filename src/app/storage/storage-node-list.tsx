@@ -15,7 +15,7 @@ import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { StorageNodeEditForm } from "./storage-node-edit-form";
 import { StorageNodeDeleteButton } from "./storage-node-delete-button";
 import { getStorageAccessLabel, getStorageConnectionLabel, getStorageDriverLabel } from "@/lib/i18n/domain-labels";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import type { StorageNodeFieldValues } from "./storage-node-fields";
 import { Badge } from "@/components/ui-primitives";
 

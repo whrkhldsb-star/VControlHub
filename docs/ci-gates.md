@@ -92,7 +92,7 @@ exit 0.
 `npm run arch:check` runs in `ci:local` and in the CI `static-gates` job. It measures
 domain and runtime import cycles in `src/lib`, undated re-export shims,
 names forwarded from another domain by non-index `src/lib` files,
-foundation back-edges, `src/app` imports of
+foundation and platform back-edges, private domain imports, `src/app` imports of
 `@/lib/db`, audit-named test files (including a trailing round such as
 `-r20.test.ts`), audit IDs in source and test comments under `src/`, `scripts/`
 and `deploy/` (also in root shell scripts and `prisma/schema.prisma`),
@@ -102,6 +102,12 @@ driver branches, `csrfFetch` call sites, `error.message` matching,
 `'use server'` modules, raw `NextResponse.json`/`Response.json` calls under
 `src/app/api` and UI effects that call `api.get` directly or through a local
 helper. Shared resource and directory hooks are exempt.
+
+`layers.privateDomainImports` counts production imports from outside each
+domain listed in `DOMAIN_PUBLIC_ENTRIES` in `scripts/arch/entries.ts`. It caps
+each caller and private target pair, including relative paths, re-exports,
+dynamic imports and type references. Storage exposes `@/lib/storage` for
+server operations and `@/lib/storage/client` for browser-safe helpers and types.
 
 `compat(remove by YYYY-MM-DD)` remains valid through the named day in UTC.
 The expiry check includes deployment scripts and Go agent comments. Both size

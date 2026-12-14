@@ -113,26 +113,12 @@ describe("/api/dashboard/analytics", () => {
       currentTeamId: "team_a",
       roles: ["viewer"],
     });
-    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv_1" }, { id: "srv_2" }]);
 
     const response = await route.GET(new Request("http://local/api/dashboard/analytics?type=all"));
     expect(response.status).toBe(200);
 
-    // Metric snapshots follow their Server security root, including its
-    // per-user access rule, rather than trusting the snapshot's teamId alone.
-    expect(mocks.prisma.server.findMany).toHaveBeenCalledWith({
-      where: {
-        AND: [
-          { teamId: "team_a" },
-          expect.objectContaining({ team: { deletedAt: null }, OR: expect.arrayContaining([
-            { userAccess: { none: { userId: "u1" } } },
-            { userAccess: { some: { userId: "u1", canRead: true } } },
-          ]) }),
-        ],
-      },
-      select: { id: true },
-    });
-    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), ["srv_1", "srv_2"]);
+    expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
+    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), session);
     expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), "team_a");
     const downloads = downloadQuery();
     expect(downloads.sql).toContain('d."teamId" = ?');
@@ -154,7 +140,7 @@ describe("/api/dashboard/analytics", () => {
 
     expect(response.status).toBe(200);
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
-    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), null);
+    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, roles: ["admin"], currentTeamId: null });
     expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), null);
     const downloads = downloadQuery();
     expect(downloads.sql).toContain('owner.id = d."teamId" AND owner."deletedAt" IS NOT NULL');
@@ -193,8 +179,7 @@ describe("/api/dashboard/analytics", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ servers: [], audit: [], downloads: [], imageBed: [] });
-    expect(mocks.prisma.server.findMany.mock.calls[0]![0].where).toMatchObject({ AND: { id: { in: [] } } });
-    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), []);
+    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, currentTeamId: null });
     expect(mocks.dailyAuditActivity).not.toHaveBeenCalled();
     expect(downloadQuery().sql).toMatch(/\bFALSE\b[\s\S]*\bAND\s*\(FALSE\)/);
     expect(mocks.prisma.imageUpload.findMany.mock.calls[0]![0].where).toMatchObject({ id: { in: [] } });

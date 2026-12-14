@@ -15,6 +15,7 @@
  * disables workers here. Development can still start them through the Next.js
  * instrumentation hook for a single-command local environment.
  */
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import next from "next";
 
@@ -23,7 +24,7 @@ import { closeWebSocketServer, setupWebSocketServer } from "@/lib/ws/notificatio
 import { forwardSshUpgrade } from "@/lib/ws/ssh-upgrade-forwarder";
 import { stampPeerAddress } from "@/lib/http/peer-address";
 import { markPeerAddressStamping } from "@/lib/rate-limit/peer-address";
-import { createLogger } from "@/lib/logging";
+import { createLogger, sanitizedRequestPath } from "@/lib/logging";
 import { parseTcpPort } from "@/lib/runtime/listen-port";
 import { beginWebDrain, getWebDrainSignal } from "@/lib/runtime/web-drain";
 import { disconnectInitializedPrisma } from "@/lib/db";
@@ -92,13 +93,17 @@ async function main() {
 				req.method = "POST";
 			}
 		}
-		const url = req.url ?? "";
+		const target = req.url ?? "";
+		const incoming = req.headers["x-request-id"];
+		const requestId = typeof incoming === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(incoming) ? incoming : randomUUID();
+		req.headers["x-request-id"] = requestId;
 		// A rejection inside Next's handler is otherwise only logged (the
 		// unhandledRejection handler is log-only) and the socket is left
 		// dangling until the client times out — destroy it so the connection
 		// resolves instead of hanging.
 		await handle(req, res).catch((error) => {
-			logger.error("Next request handler rejected", error, { url, method });
+			const cause = error instanceof Error ? error : new Error(String(error));
+			logger.error("Next request handler rejected", cause, { path: sanitizedRequestPath(target), method, requestId });
 			if (!res.destroyed) res.destroy();
 		});
 	});

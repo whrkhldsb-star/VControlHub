@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createNotification, deleteNotification, getUnreadCount, listUserNotifications, markAllAsRead, markAsRead, readUnreadCount } from "../service";
 
+import { readInboxPage } from "../inbox-actions";
 import { getVisibleNotificationForPush } from "../inbox";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -48,6 +49,31 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("transferred
 		expect((await readUnreadCount(userId)).count).toBe(0);
 		const unread = await prisma.notification.findMany({ where: { userId, isRead: false }, select: { title: true } });
 		expect(unread.map(row => row.title).sort()).toEqual(["former", "legacy"]);
+	});
+
+	it.each([false, true])("pages across ties, inserts and a deleted boundary (admin %s)", async admin => {
+		const viewer = { ...session, roles: admin ? ["admin" as const] : [] };
+		const prefix = userId + "-page-";
+		const createdAt = new Date("2099-01-01T00:00:00Z");
+		const row = (key: string) => ({
+			id: prefix + key, userId, teamId: teamB, type: "system", title: key, message: key, createdAt,
+		});
+		const query = { limit: 2, offset: 0 };
+		try {
+			await prisma.notification.createMany({ data: ["a", "b", "c", "d"].map(row) });
+			const first = await readInboxPage(viewer, query);
+			expect(first.notifications.map(n => n.title)).toEqual(["d", "c"]);
+			const last = first.notifications.at(-1)!;
+			await prisma.notification.delete({ where: { id: last.id } });
+			await prisma.notification.createMany({ data: ["e", "f", "g", "h"].map(row) });
+			const second = await readInboxPage(viewer, { ...query, cursorId: last.id, cursorCreatedAt: last.createdAt });
+			expect(second.notifications.map(n => n.title)).toEqual(["b", "a"]);
+			for (const item of [...first.notifications, ...second.notifications]) {
+				expect(item).toMatchObject({ teamId: teamB, teamName: teamB, createdAt: createdAt.toISOString() });
+			}
+		} finally {
+			await prisma.notification.deleteMany({ where: { userId, id: { startsWith: prefix } } });
+		}
 	});
 
 	it("returns the one stored notification for concurrent attempts with the same delivery id", async () => {

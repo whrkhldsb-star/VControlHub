@@ -5,20 +5,20 @@
 import { readdir } from "node:fs/promises";
 import { prisma } from "@/lib/db";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 import {
+  assertNotRecycled,
   assertStorageAccess,
+  createRemoteStorageClient,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
-} from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
-import type { StorageFileNode } from "@/lib/storage/file-content";
-import { resolveManagedLocalEntryPath } from "@/lib/storage/fs-backend";
-import { pathStartsWith } from "@/lib/storage/path-filter";
-import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
-import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
+  normalizeStorageRelativePath,
+  pathStartsWith,
+  resolveManagedLocalEntryPath,
+  resolveStorageRemotePath,
+  storageAccessDeniedCopy,
+  type StorageFileNode,
+} from "@/lib/storage";
+import { storageDirectoryListing } from "@/lib/storage/client";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import type { CopyContext, CopyItem } from "./copy-items";
 

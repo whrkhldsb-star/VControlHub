@@ -70,6 +70,24 @@ describe("logging", () => {
     expect(serialized).not.toContain("postgresql://REDACTED_DATABASE_URL_PLACEHOLDER");
   });
 
+  it.each([
+    ["/api/share/path-credential?token=another-credential", "/api/share/[REDACTED]"],
+    ["/share/path-credential", "/share/[REDACTED]"],
+    ["/quick-services?reveal=reveal-credential&other=another-credential", "/quick-services"],
+  ])("removes credentials from rejected requests to %s in production", async (target, path) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { sanitizedRequestPath } = await import("../index");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = new Error(`Failed GET ${target}`);
+    createLogger("server").error(`rejected ${target}`, error, {
+      path: sanitizedRequestPath(target), method: "GET", requestId: "req-1", nested: { url: target },
+    });
+    const line = String(spy.mock.calls[0]?.[0]);
+    expect(line).not.toContain("-credential");
+    expect(JSON.parse(line).context).toMatchObject({ path, method: "GET", requestId: "req-1" });
+    expect(JSON.parse(line).error).not.toHaveProperty("stack");
+  });
+
   it("keeps the error when logError receives a scope message first", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
 

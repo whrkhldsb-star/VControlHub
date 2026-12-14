@@ -9,8 +9,8 @@ import (
 // polls, so it takes work promptly once the admission opens.
 const AdmissionRecheck = 200 * time.Millisecond
 
-// Admission holds back new work while the update activation that started this
-// process is unconfirmed: an updater can still restore the previous executable
+// Admission holds back new work while an upgrade journal is pending. An
+// updater can still restore the previous executable
 // and stop this one, so it must not claim a command or file write it might not
 // finish. Polls that claim nothing, receipts and heartbeats continue. It opens
 // once and stays open. A nil Admission is always open.

@@ -9,7 +9,7 @@ import { formatBytes as formatBytesShared } from "@/lib/format/bytes";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Download, FolderOpen, RefreshCw } from "@/components/icons";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
-import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
+import { isStorageDriverName } from "@/lib/storage/client";
 import { FileTypeIcon } from "../file-entry-icons";
 import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref, supportsLocalArchives } from "../file-entry-utils";
 

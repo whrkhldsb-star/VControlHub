@@ -21,15 +21,15 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/auth/team-scope", () => ({
   teamWhere: () => ({ teamId: "team" }),
 }));
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/storage")>(),
   assertStorageAccess: mocks.access,
   getStorageAccessCapabilities: async () => new Map([["docs/item", { canDelete: true }]]),
   getStorageAccessCapabilityKey: ({ relativePath }: { relativePath: string }) => relativePath,
+  lockStorageFileOverwrite: mocks.lockPath,
+  lockStorageOperation: mocks.lock,
+  createAgentFileClient: mocks.agent,
 }));
-vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: mocks.lockPath }));
-// The operation lock of the deleted subtree.
-vi.mock("@/lib/storage/operation-lock", () => ({ lockStorageOperation: mocks.lock }));
-vi.mock("@/lib/storage/agent-file-client", () => ({ createAgentFileClient: mocks.agent }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 import { executeDeleteFile } from "../delete-operation";
 it("delete must reauthorize the path changed before acquiring lock", async () => {

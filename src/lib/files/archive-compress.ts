@@ -1,11 +1,29 @@
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import {
+  assertNotRecycled,
+  assertStorageAccess,
+  createFileEntry,
+  expandStorageBasePath,
+  freeBytesOn,
+  getStorageWriteCapacity,
+  largestAllowedWrite,
+  localTarExclusion,
+  lockStorageWriteAccess,
+  normalizeIndexedPath,
+  publishLocalFile,
+  recycledAround,
+  releaseStorageQuotaGuard,
+  resolveStoragePathWithinBase,
+  storageAccessDeniedCopy,
+  storageResult,
+  UPLOAD_DISK_RESERVE_BYTES,
+} from "@/lib/storage";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { localTarForceLocalArgs, resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
-import { publishLocalFile } from "@/lib/storage/publish-local-file";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -14,23 +32,8 @@ import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { compressFilesBodySchema } from "@/lib/files/schema";
-import {
-  assertStorageAccess,
-  getStorageWriteCapacity,
-  largestAllowedWrite,
-  lockStorageWriteAccess,
-  releaseStorageQuotaGuard,
-} from "@/lib/storage/access-control";
-import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { createFileEntry } from "@/lib/storage/service";
-import { assertNotRecycled, recycledAround } from "@/lib/storage/archive-access";
-import { normalizeIndexedPath } from "@/lib/storage/indexed-path";
-import { localTarExclusion } from "@/lib/storage/archive-stream";
-import { expandStorageBasePath, resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
-import { UPLOAD_DISK_RESERVE_BYTES, freeBytesOn } from "@/lib/storage/upload-limits";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { z } from "zod";
-import { storageResult } from "@/lib/storage/operation-result";
 
 const COMPRESS_TIMEOUT_MS = 600_000;
 

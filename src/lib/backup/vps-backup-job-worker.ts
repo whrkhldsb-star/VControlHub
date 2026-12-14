@@ -46,7 +46,7 @@ const worker = defineJob({
   delayFirstTick: true,
   leaseMs: computeLeaseMs("vps-backup"),
   progress: "Running VPS backup",
-  async run({ job, signal }) {
+  async run({ job, claim, signal }) {
     const { payload } = job;
     if (!isRecord(payload) || typeof payload.recordId !== "string" || !payload.recordId) {
       return { terminalError: "Missing recordId in job payload" };
@@ -60,7 +60,7 @@ const worker = defineJob({
       ? payload.paths.filter((p): p is string => typeof p === "string" && p.trim().length > 0).slice(0, 20)
       : undefined;
     const result = await runVpsBackupRecord(recordId, {
-      paths, expectedTeamId: job.teamId, expectedServerId: serverId ?? undefined, signal,
+      claim, paths, expectedTeamId: job.teamId, expectedServerId: serverId ?? undefined, signal,
     });
 
     // A reported failure consumed the record's PENDING claim. Only a new record can retry it.
@@ -71,10 +71,10 @@ const worker = defineJob({
       afterComplete: () => pruneAfterBackup(recordId),
     };
   },
-  async afterFailure({ payload }, message) {
+  async afterFailure({ id, payload }, message) {
     // A throw before the record claim leaves it PENDING, eligible for a retry.
     if (isRecord(payload) && typeof payload.recordId === "string") {
-      await forceFailVpsBackupRecordIfRunning(payload.recordId, `Job worker failed: ${message}`);
+      await forceFailVpsBackupRecordIfRunning(payload.recordId, `Job worker failed: ${message}`, id);
     }
   },
 });

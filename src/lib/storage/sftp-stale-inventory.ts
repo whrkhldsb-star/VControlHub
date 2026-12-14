@@ -77,16 +77,19 @@ export interface SftpStaleInventoryResult {
  * - maxDepth 限制递归深度, 防止超深目录爆栈
  * - dryRun=true 时只 diff, 不写 DB
  *
- * 不 throw, 全部错误塞到 result.errors, 让 worker 能 completeJob 落档。
+ * 除任务取消外，扫描错误记入 result.errors，供 worker 落档。
  */
 export async function detectAndPruneSftpStaleInventory(input: {
   node: SftpSyncNode;
   maxDepth?: number;
   directoryTimeoutMs?: number;
+  signal?: AbortSignal;
   dryRun?: boolean;
 }): Promise<SftpStaleInventoryResult> {
   const startedAt = Date.now();
-  const { node } = input;
+  const { node, signal: lease } = input;
+  const checkDeadline = () => lease?.throwIfAborted();
+  checkDeadline();
   const maxDepth = input.maxDepth ?? 5;
   const dryRun = input.dryRun ?? false;
   const result: Omit<SftpStaleInventoryResult, "durationMs"> = {
@@ -132,26 +135,35 @@ export async function detectAndPruneSftpStaleInventory(input: {
     dirPath: string,
     currentDepth: number,
   ): Promise<void> {
+    checkDeadline();
     if (visitedDirs.has(dirPath)) return;
     visitedDirs.add(dirPath);
 
+    const controller = new AbortController();
+    const signal = lease ? AbortSignal.any([lease, controller.signal]) : controller.signal;
     let entries: SftpListEntry[];
     try {
       entries = await withDirectoryTimeout(
         listRemoteDirectory({
           ...credentials,
+          signal,
           remotePath: dirPath,
           // What is missing from this list gets marked deleted, so an Agent listing cut at 10,000 must fail.
           requireComplete: true,
         }),
         dirPath,
         directoryTimeoutMs,
+        { signal },
       );
     } catch (error) {
+      checkDeadline();
       const msg = error instanceof Error ? error.message : "Unknown error";
       result.errors.push(`Scanning ${dirPath} failed: ${msg}`);
       return;
+    } finally {
+      controller.abort();
     }
+    checkDeadline();
 
     const dirRelative = computeDirectoryRelativePath(basePath, dirPath) ?? "";
     listedDirRelatives.add(keyOf(dirRelative));
@@ -186,6 +198,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
     const stale: ReconcileRow[] = [];
     let cursorId: string | undefined;
     for (;;) {
+      checkDeadline();
       const dbEntries = await prisma.fileEntry.findMany({
         where: {
           storageNodeId: node.id,
@@ -202,6 +215,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
         take: DB_ENTRY_PAGE_SIZE,
         ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
       });
+      checkDeadline();
       for (const dbEntry of dbEntries) {
         if (expectedRelativePaths.has(keyOf(dbEntry.relativePath))) continue;
 
@@ -224,8 +238,9 @@ export async function detectAndPruneSftpStaleInventory(input: {
       // A file removed on the remote was never deleted in the hub: its index row is removed, not sent to
       // the recycle bin. Re-checked at write time: a row rewritten while we compared is live.
       const { deleted: prunedCount } = await removeMissingIndexRows({
-        storageNodeId: node.id, stale, listedAt: listingStartedAt, caseInsensitive,
+        storageNodeId: node.id, stale, listedAt: listingStartedAt, caseInsensitive, checkDeadline,
       });
+      checkDeadline();
       logger.info("Pruned stale SFTP inventory", {
         nodeId: node.id,
         nodeName: node.name,
@@ -242,6 +257,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
       });
     }
   } catch (error) {
+    checkDeadline();
     const msg = error instanceof Error ? error.message : "Unknown error";
     result.errors.push(`DB diff failed: ${msg}`);
   }

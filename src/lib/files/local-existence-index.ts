@@ -1,8 +1,11 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import type { StorageFileNode } from "@/lib/storage/file-content";
-import { resolveManagedLocalEntryPath } from "@/lib/storage/fs-backend";
-import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import {
+  expandStorageBasePath,
+  isCaseInsensitiveStorageNode,
+  resolveManagedLocalEntryPath,
+  type StorageFileNode,
+} from "@/lib/storage";
 
 /**
  * Per-directory name index for LOCAL nodes: one `readdir` per distinct parent

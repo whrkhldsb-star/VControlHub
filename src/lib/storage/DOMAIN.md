@@ -6,7 +6,7 @@ Read this before changing `src/lib/storage`, `src/lib/files`, `src/lib/webdav`, 
 
 Storage nodes (Prisma `StorageNode`, driver `LOCAL | SFTP | WEBDAV | AGENT`) and the file index over them (`FileEntry`): path safety, access and quota, locking, uploads, versions, the recycle bin and directory sync. `offsite/` is the S3 client used by backups. Nothing else in the domain imports it, and it imports nothing from the domain.
 
-There is no single facade. `service.ts` is a small barrel over `service-nodes` and `service-entries` (plus overview, editable and direct-access helpers), and most callers import modules directly.
+Outside this domain, import server operations from `@/lib/storage` and browser-safe metadata, helpers and types from `@/lib/storage/client`. Both entries name their exports explicitly. Within storage, import the owning module directly. The architecture gate caps each existing caller's imports of private modules, including `service.ts`.
 
 | File | Owns |
 |---|---|
@@ -24,9 +24,9 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 
 ## StorageDriver contract
 
-- Browser callers import `storageDriverCapabilities` and `isStorageDriverName` from `drivers/capabilities.ts`. These are serializable defaults for the configured driver. The server registry imports filesystem, SSH and database code and also runs in standalone workers.
+- Browser callers import `storageDriverCapabilities` and `isStorageDriverName` from `@/lib/storage/client`. These are serializable defaults for the configured driver. The server registry imports filesystem, SSH and database code and also runs in standalone workers.
 - For I/O call `getStorageDriver(node)` after loading the authorized node. Keep the result within the operation. Its `capabilities` describe the effective transport. A server with Agent management and usable SSH credentials uses SSH. Only resolved Agent-only credentials select the bounded Linux command transport. That transport keeps SFTP paths, root checks, weak size/mtime versions and download route. A paired AGENT node uses its own root identity, versioned chunks and publication protocol.
-- Drivers own containment, transport credentials, health probes, file operations and publication. Callers own authorization, locks, quota, the index and the recovery journal. `stat` returns null for confirmed absence and propagates other failures. `stream` takes an inclusive range, reports the full size and transfers cleanup to the caller through `close()`. Recovery moves refuse occupied destinations.
+- Drivers own containment, transport credentials, health probes, file operations and publication. Callers own authorization, locks, quota, the index and the recovery journal. `stat` returns null for confirmed absence and propagates other failures. `stream` takes an inclusive range, reports the full size (null for a full WebDAV read without verified length) and transfers cleanup to the caller through `close()`. Recovery moves refuse occupied destinations.
 - Use `publish` for a staged local source. An omitted `expectedVersion` selects normal backend behaviour, null requires an absent destination, and a string pins the recorded version. LOCAL verifies the moved object's identity. SFTP checks weak metadata before rename and can restore a backup when POSIX rename is unavailable. WebDAV uses destination ETags for replacement. The file Agent checks a version at publish time. A raw backing write provides none of these caller-supplied conditions.
 - Preserve `guard.signal` through streaming and `guard.assertHeld` through the publication handoff. Await `beforePublish` immediately before the first public mutation and recheck ownership afterwards. `onPublished` reports a confirmed create or replacement. `onVersion` can describe the stage and never proves publication. A same-filesystem LOCAL publish can consume the supplied source.
 - For conditional WebDAV DELETE, use `renameIfVersion` when the provider can guard the source MOVE. A file Agent supplies a rename-stable identity via `renameIdentity`. Otherwise verify the staged representation before removing index rows.
@@ -65,7 +65,7 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
     - File-operation jobs are idempotent on `requestId`.
     - A paired file Agent on a disabled server or archived customer can submit receipts during suspension. Its polls return HTTP 200 with an empty queue and callers cannot open the channel.
     - A completed receipt remains valid during suspension while the share identity matches. A timed-out write has an unknown outcome unless the queue proves it was never claimed or returns a receipt. Each unresolved write counts once across the call and its logged fence in `agent_file_write_fences`, which outlives the share it was claimed through. Until 2027-03-31 every new fence is also written as the `settings` row (`file-agent-write:<server>:<call>`) that a hub rolled back past the typed table reads, and resolving the write removes both. While the server has a staged Agent credential handover, no new write is queued or claimed, read in a statement that starts after the server row lock is held; claimed writes may still finish, and the handover waits for their receipts. Pairing requires confirmation of the same share's exact outstanding write set under the server lock. Transfer can recover all shares after confirmation that the old executor stopped. Fences whose share is gone are recovered server-wide only after the same confirmation of their exact set. A confirmed recovery clears exactly the writes it confirmed: unmounting a share locks only its node, so its fences can become orphaned after the review. A cleanup failure never replaces a write outcome that is already known. Record the critical audit in the recovery transaction. Unresolved writes block server deletion.
-12. **Sync deletes nothing it cannot prove is gone.** It prunes only after a complete listing. An empty root listing never prunes a non-empty index. Only live rows with no versions and no children are pruned, and each is re-checked against its `updatedAt`.
+12. **Sync deletes nothing it cannot prove is gone.** SFTP workers stop scanning and writing when the job lease is lost. It prunes only after a complete listing. An empty root listing never prunes a non-empty index. Only live rows with no versions and no children are pruned, and each is re-checked against its `updatedAt`.
 
 ## How to change it
 
@@ -82,10 +82,8 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 
 ## Known debt (do not copy)
 
-- **Driver comparisons** remain in other storage consumers, including `src/app/files/file-entry-utils.ts` and `files/copy-operation.ts`.
 - **Path rules differ.** LOCAL refuses `..`, but `normalizeRemoteRelativePath` collapses `a/../b` to `b`.
 - **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
 - **Stale comments** in `service.ts` (call-site list) and `file-versions.ts` ("LOCAL + SFTP").
 - **Misleading names.** `src/app/api/storage/local/route.ts` serves all four drivers. `src/app/api/storage/sftp-ops/route.ts` is 757 lines.
-- **Mutual imports** with `auth`, `files`, `image-bed`, `job`, `media`, `settings`, `ssh`, `upload` and `workers` (`cycles.mutualPairs`). Do not add more.
-- **Files over 500 lines**, capped by `size.oversizedFiles`: `service-nodes.ts`, `service-entries.ts`, `file-versions.ts`, `offsite/s3-client.ts`, `access-control.ts`, `sftp-sync.ts`, `thumbnail-response.ts`.
+- **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json`.

@@ -4,7 +4,6 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { PageShell, PageHeader } from "@/components/page-shell";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { QuickServicesClient } from "./quick-services-client";
-import { InstallReveal } from "./reveal-client";
 
 export const dynamic = "force-dynamic";
 
@@ -30,15 +29,10 @@ export default async function QuickServicesPage({ searchParams }: { searchParams
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("qsPage.eyebrow", locale)} title={t("qsPage.title", locale)} description={t("qsPage.description", locale)} />
-			{/* Always mounted: once it has taken the reveal token out of the address, a re-render without the query must not drop it. */}
-			<InstallReveal
-				key={JSON.stringify([session.userId, session.currentTeamId])}
-				token={typeof query?.reveal === "string" && typeof query.service === "string" ? query.reveal : null}
-				slug={typeof query?.service === "string" ? query.service : null}
-				serverId={server ?? null}
-			/>
 			<QuickServicesClient
-				key={session.currentTeamId ?? "global"}
+				key={JSON.stringify([session.userId, session.currentTeamId])}
+				reveal={typeof query?.reveal === "string" && typeof query.service === "string"
+					? { token: query.reveal, slug: query.service } : null}
 				requestedServer={server}
 				canManage
 				canManageHubHost={isGlobalTeamManager(session)}

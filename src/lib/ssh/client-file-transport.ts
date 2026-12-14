@@ -3,7 +3,7 @@ import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import type { SshConnectionParams } from "./client-connection";
-import { sftpDeadline, sftpRequest } from "./sftp-operations";
+import { openSftpChannel, sftpDeadline } from "./sftp-operations";
 
 /** A file operation requires a successful Agent result. */
 export async function execAgentOnly(input: SshConnectionParams, command: string, timeoutMs = 60_000, signal = input.signal) {
@@ -27,24 +27,15 @@ export async function withSftpChannel<T>(
   client: Client, operation: (sftp: SFTPWrapper, progress: () => void) => Promise<T>,
   signal?: AbortSignal, timeoutMs?: number,
 ): Promise<T> {
-  let closed = false;
-  let channel: SFTPWrapper | undefined;
+  signal?.throwIfAborted();
+  const sftp = await openSftpChannel(client, signal).catch(error => {
+    // A subsystem request without a channel has no independent close handle.
+    client.end();
+    throw error;
+  });
   try {
-    signal?.throwIfAborted();
-    const opening = () => sftpRequest<SFTPWrapper>(done => client.sftp((err, sftp) => {
-      if (!err && closed) { sftp.end(); return; }
-      channel = sftp;
-      done(err, sftp);
-    }));
-    const sftp = await sftpDeadline(opening, signal).catch(error => {
-      // A subsystem request that never produced a channel has no independent
-      // close handle. Retire its transport so it cannot strand a pool slot.
-      if (!channel) client.end();
-      throw error;
-    });
     return await sftpDeadline(progress => operation(sftp, progress), signal, timeoutMs);
   } finally {
-    closed = true;
-    channel?.end();
+    sftp.end();
   }
 }

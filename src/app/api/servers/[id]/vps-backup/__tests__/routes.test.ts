@@ -130,7 +130,7 @@ describe("VPS backup routes", () => {
 			for (const stub of Object.values(group)) (stub as any).mockReset();
 		}
 		mocks.teamAccess.mockReset();
-		mocks.enqueueJob.mockReset();
+		mocks.enqueueJob.mockReset().mockResolvedValue({ id: "job_1" });
 		mocks.auditUserAction.mockReset();
 		mocks.guardCalls.length = 0;
 		mocks.teamAccess.mockResolvedValue({ ok: true, server: { id: "srv_1", teamId: "team_1" } });
@@ -277,7 +277,7 @@ describe("VPS backup routes", () => {
 			const response = await records.GET(json("https://a.test/r", "GET"), serverParams);
 
 			expect(response.status).toBe(200);
-			expect(mocks.backup.listVpsBackupRecords).toHaveBeenCalledWith("srv_1");
+			expect(mocks.backup.listVpsBackupRecords).toHaveBeenCalledWith("srv_1", expect.objectContaining({ userId: "u_1" }));
 			await expect(response.json()).resolves.toMatchObject({ canDownload: true });
 		});
 
@@ -629,7 +629,7 @@ describe("VPS backup routes", () => {
 			const response = await schedules.GET(json("https://a.test/s", "GET"), serverParams);
 
 			expect(response.status).toBe(200);
-			expect(mocks.schedule.listVpsBackupSchedules).toHaveBeenCalledWith("srv_1");
+			expect(mocks.schedule.listVpsBackupSchedules).toHaveBeenCalledWith("srv_1", expect.objectContaining({ userId: "u_1" }));
 		});
 	});
 });

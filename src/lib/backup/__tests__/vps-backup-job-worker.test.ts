@@ -70,7 +70,7 @@ describe("VPS backup worker", () => {
     expect(io.claimNextJob).toHaveBeenCalledWith({ workerId, types: ["vps-backup.create"], leaseMs: 1_800_000 });
     expect(io.heartbeatJob).toHaveBeenCalledWith("job", workerId, expect.objectContaining({ attempts: 4, leaseMs: 1_800_000 }));
     expect(io.run).toHaveBeenCalledWith("record", {
-      expectedTeamId: "team", expectedServerId: "server", signal: expect.any(AbortSignal),
+      claim: { id: "job", workerId, attempts: 4 }, expectedTeamId: "team", expectedServerId: "server", signal: expect.any(AbortSignal),
     });
     expect(io.completeJob).toHaveBeenCalledWith("job", workerId, metadata, 4);
     expect(io.prune).toHaveBeenCalledWith("server", 30, { scheduleId: "schedule" });
@@ -113,7 +113,7 @@ describe("VPS backup worker", () => {
     io.run.mockRejectedValue(new Error("db unavailable"));
     await runVpsBackupJobWorkerOnce();
     expect(io.failJob).toHaveBeenCalledWith("job", expect.any(String), "db unavailable", { attempts: 4 });
-    expect(io.forceFail).toHaveBeenCalledWith("record", "Job worker failed: db unavailable");
+    expect(io.forceFail).toHaveBeenCalledWith("record", "Job worker failed: db unavailable", "job");
     expect(io.forceFail).toHaveBeenCalledAfter(io.failJob);
     expect(io.failJobTerminal).not.toHaveBeenCalled();
   });

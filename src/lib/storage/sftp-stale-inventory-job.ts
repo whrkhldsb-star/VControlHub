@@ -84,6 +84,7 @@ export function parseSftpStaleInventoryJobPayload(
 }
 
 async function scanOneNode(input: {
+  signal: AbortSignal;
   node: Awaited<ReturnType<typeof listSftpNodesForStaleInventory>>[number];
   maxDepth?: number;
   dryRun?: boolean;
@@ -110,6 +111,7 @@ async function scanOneNode(input: {
   }
 
   return detectAndPruneSftpStaleInventory({
+    signal: input.signal,
     node: input.node,
     maxDepth: input.maxDepth,
     dryRun: input.dryRun,
@@ -117,7 +119,7 @@ async function scanOneNode(input: {
 }
 
 /** The runner renews the lease for the whole sweep; progress names the node being scanned. */
-async function executeStaleInventoryJob(job: SftpJob & { title: string }, reportProgress: JobContext["reportProgress"]) {
+async function executeStaleInventoryJob(job: SftpJob & { title: string }, reportProgress: JobContext["reportProgress"], signal: AbortSignal) {
   const payload = parseSftpStaleInventoryJobPayload(job.payload);
   const maxDepth = payload.maxDepth ?? DEFAULT_MAX_DEPTH;
   const dryRun = payload.dryRun ?? false;
@@ -152,6 +154,7 @@ async function executeStaleInventoryJob(job: SftpJob & { title: string }, report
 
   const results: SftpStaleInventoryResult[] = [];
   for (let node of nodes) {
+    signal.throwIfAborted();
     // A previous node may have taken minutes to scan. Recheck before opening
     // the next connection, including when an administrator queued a fleet job.
     if (scope && results.length > 0) {
@@ -162,7 +165,7 @@ async function executeStaleInventoryJob(job: SftpJob & { title: string }, report
     }
     lastSweepAt.set(node.id, Date.now());
     await reportProgress(`Scanning ${node.name} (${results.length + 1}/${nodes.length})`);
-    results.push(await scanOneNode({ node, maxDepth, dryRun }));
+    results.push(await scanOneNode({ node, maxDepth, dryRun, signal }));
   }
 
   const mode = payload.nodeId ? "single" : scope ? "scoped" : "all";
@@ -192,7 +195,7 @@ function realErrorsOf(result: SftpStaleInventoryResult): string[] {
 }
 
 /**
- * scanOneNode never throws — it records per-node failures in `result.errors`
+ * Except for cancellation, scanOneNode records per-node failures in `result.errors`
  * so the job can still completeJob and persist the structured per-node
  * diagnostics (a failJob would drop that payload for a bare error string).
  * The tradeoff is that a sweep whose nodes all failed to scan still reports
@@ -274,9 +277,9 @@ const worker = defineJob({
   retryAfterMs: 5 * 60_000,
   // Without this producer the queue is a pure consumer, and a system-wide sweep only ran when someone used the API.
   beforePoll: (reason) => enqueueSftpStaleInventorySweepIfIdle(reason),
-  async run({ job, reason, reportProgress }) {
+  async run({ job, reason, reportProgress, signal }) {
     try {
-      return { result: await executeStaleInventoryJob(job, reportProgress) };
+      return { result: await executeStaleInventoryJob(job, reportProgress, signal) };
     } catch (error) {
       // A revoked actor or a node that changed hands will not come back on a retry.
       if (!(error instanceof ForbiddenError)) throw error;

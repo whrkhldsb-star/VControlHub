@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
-import { normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
+import { assertStorageAccess, normalizeStorageTargetDirectory } from "@/lib/storage";
 import {
   FILE_OPERATION_JOB_TYPE,
   type FileOperationInput,
@@ -9,7 +9,6 @@ import {
 } from "@/lib/files/operation-schema";
 import { hashToInt32 } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { assertStorageAccess } from "@/lib/storage/access-control";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Locale } from "@/lib/i18n/core";
 

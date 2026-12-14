@@ -136,13 +136,19 @@ prepare_release_inputs() {
 # earlier upgrades count as snapshots. scripts/release-migrate.mjs applies the
 # same rule wherever it may write the snapshot itself.
 prune_pre_migrate_snapshots() {
-  local dir=$1 keep=$2 stamp name
+  local dir=$1 keep=$2 protected=${3:-} stamp name
   [[ ${keep} =~ ^[0-9]+$ ]] || keep=5
   (( keep >= 1 )) || keep=1
+  [[ -z ${protected} ]] || keep=$((keep - 1))
   while read -r stamp name; do
+    [[ ${name} != "${protected}" ]] || continue
+    if (( keep > 0 )); then
+      keep=$((keep - 1))
+      continue
+    fi
     rm -f -- "${dir}/${name}" || warn "Kept older snapshot ${name}"
   done < <(find "${dir}" -maxdepth 1 -type f -printf '%f\n' |
-    sed -nE 's/^pre-(migrate|upgrade)-([0-9]{8}T[0-9]{6}Z)\.sql\.gz$/\2 &/p' | sort -r | tail -n +"$((keep + 1))")
+    sed -nE 's/^pre-(migrate|upgrade)-([0-9]{8}T[0-9]{6}Z)\.sql\.gz$/\2 &/p' | sort -r)
 }
 
 # On a separate mount, copy to an unnamed inode on that mount and link the
@@ -187,7 +193,8 @@ publish_pre_migrate_snapshot() (
     copy_pre_migrate_snapshot "${target}" "${name}" || return 1
   fi
   [[ . -ef ${expected} && ! -L ${name} && -s ${name} ]] || return 1
-  prune_pre_migrate_snapshots . "${keep}"
+  prune_pre_migrate_snapshots . "${keep}" "${name}" || return 1
+  [[ . -ef ${expected} && ! -L ${name} && -f ${name} && -s ${name} ]] || return 1
 )
 
 cleanup_build_stage() {

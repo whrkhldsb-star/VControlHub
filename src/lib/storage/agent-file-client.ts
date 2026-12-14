@@ -39,7 +39,7 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
     const payload = { op, path: checkedPath(path), ...fields };
     return assertHeld ? callFileAgent(nodeId, connection, payload, assertHeld) : callFileAgent(nodeId, connection, payload);
   }
-  async function stat(path: string): Promise<WebDavEntry | null> {
+  async function stat(path: string): Promise<(WebDavEntry & { size: number }) | null> {
     try {
       const entry = row.parse((await call("stat", path)).entry);
       return { ...entry, relativePath: path };
@@ -51,9 +51,10 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
   async function stream(
     path: string,
     range?: { start: number; end: number },
-    expectedSize?: number,
+    expectedSize?: number | null,
     etag?: string,
   ) {
+    expectedSize ??= undefined;
     const entry = etag && expectedSize !== undefined ? { etag, size: expectedSize } : await stat(path);
     if (!entry?.etag || (expectedSize !== undefined && entry.size !== expectedSize)) throw bad();
     const version = entry.etag;

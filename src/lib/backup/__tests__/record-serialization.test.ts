@@ -57,7 +57,7 @@ describe("backup byte counts", () => {
       { id: "a", fileSize: BigInt(0) },
       { id: "b", fileSize: BigInt("9007199254740993") },
     ]);
-    expect(await listVpsBackupRecords("server")).toStrictEqual([
+    expect(await listVpsBackupRecords("server", { userId: "admin", roles: ["admin"], currentTeamId: null })).toStrictEqual([
       { id: "a", fileSize: 0 },
       { id: "b", fileSize: "9007199254740993" },
     ]);

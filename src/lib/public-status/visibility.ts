@@ -1,7 +1,7 @@
 /**
  * The single rule deciding whether a published node may be shown to
  * visitors. Every public read (list, summary, detail, history, availability)
- * goes through `VISIBLE_NODE_SQL` or `isPublicationVisible`, so a revocation,
+ * goes through `VISIBLE_NODE_SQL`, so a revocation,
  * a disabled or deleted server, a server moved to another customer, or a
  * deleted customer all stop the node everywhere at once.
  *
@@ -34,8 +34,4 @@ export function publicationHiddenReason(state: PublicationState): HiddenReason |
 	if ((state.server.teamId ?? null) !== (state.publishedTeamId ?? null)) return "owner_changed";
 	if (state.server.team?.deletedAt) return "customer_deleted";
 	return null;
-}
-
-export function isPublicationVisible(state: PublicationState): boolean {
-	return publicationHiddenReason(state) === null;
 }

@@ -1,4 +1,5 @@
-import type { Job } from "@prisma/client";
+import type { Job, Prisma } from "@prisma/client";
+import { writeJobCheckpoint } from "./checkpoint";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -21,15 +22,26 @@ export type JobContext = {
   reportProgress: (message: string) => Promise<void>;
 };
 
+export type JobAttemptContext = Omit<JobContext, "reportProgress"> & {
+  reportProgress: (message?: string, nextHeartbeat?: string) => Promise<void>;
+  checkpoint: <T>(write: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
+};
+
+type Settlement = () => Promise<{ count: number }>;
+type Failure =
+  | { terminalError: string; result?: JobResult }
+  | { retryError: string; afterFailure?: () => Promise<unknown> }
+  | { settle: Settlement; afterCommit?: () => void | Promise<unknown> };
+
 type Outcome<T> =
   | { result: T; afterComplete?: () => void | Promise<unknown> }
-  | { terminalError: string }
-  | { retryError: string; afterFailure?: () => Promise<unknown> }
+  | Failure
   | { deferUntil: Date };
 
 type AttemptOptions = Pick<PollOptions, "type" | "workerId"> & {
   leaseMs: number;
   progress?: string;
+  runningProgress?: string;
   keepLatest?: number;
 };
 
@@ -38,7 +50,11 @@ type Attempt<T> = AttemptOptions & {
   types?: readonly [string, ...string[]];
   withLock?: (job: Readonly<Job>, work: () => Promise<T | undefined>) => Promise<T | undefined>;
   retryAfterMs?: number;
-  run(context: JobContext): Promise<Outcome<T>>;
+  run(context: JobAttemptContext): Promise<Outcome<T>>;
+  onError?: (error: unknown, job: Readonly<Job>, claim: Claim, deadline: AbortSignal) => Promise<Failure>;
+  onLeaseLost?: (job: Readonly<Job>) => Promise<unknown>;
+  /** Only for a durable domain result that can be acknowledged without replaying work. */
+  recoverCompletion?: (error: unknown, claim: Claim) => Promise<{ count: number }>;
   afterFailure?: (job: Readonly<Job>, message: string, reason: string) => void | Promise<unknown>;
   afterSettled?: () => Promise<unknown>;
 };
@@ -62,27 +78,52 @@ async function runAttempt<T extends JobResult>(
     await definition.afterFailure?.(job, message, reason);
   }
 
+  const progressLost = new AbortController();
+  const run = (signal: AbortSignal) => definition.run({
+    job, claim, signal, reason,
+    checkpoint: write => writeJobCheckpoint(claim, signal, write),
+    async reportProgress(message, nextHeartbeat) {
+      signal.throwIfAborted();
+      if (message !== undefined) progress = message;
+      try {
+        await renew();
+        if (nextHeartbeat !== undefined) progress = nextHeartbeat;
+      } catch {
+        progressLost.abort();
+        throw new LeaseLostError(id);
+      }
+      signal.throwIfAborted();
+    },
+  });
+
   let settling = false;
   async function execute() {
     if (deadline.aborted) throw new LeaseLostError(id);
-    const outcome = await runWithLeaseHeartbeat({
-      jobId: id, attempts, leaseMs, leaseExpiresAt: job.leaseExpiresAt, renewOnStart: true,
-      heartbeat: renew,
-      run: signal => definition.run({
-        job, claim, signal, reason,
-        async reportProgress(message) {
-          signal.throwIfAborted();
-          progress = message;
-          try { await renew(); }
-          catch { throw new LeaseLostError(id); }
-          signal.throwIfAborted();
+    let outcome: Outcome<T>;
+    try {
+      outcome = await runWithLeaseHeartbeat({
+        jobId: id, attempts, leaseMs, leaseExpiresAt: job.leaseExpiresAt, renewOnStart: true,
+        deadline: AbortSignal.any([deadline, progressLost.signal]), heartbeat: renew,
+        run(signal) {
+          progress = definition.runningProgress ?? progress;
+          return run(signal);
         },
-      }),
-    });
+      });
+    } catch (error) {
+      if (!definition.onError || error instanceof LeaseLostError || deadline.aborted) throw error;
+      // A failed error handler may itself have committed a domain transition.
+      settling = true;
+      outcome = await definition.onError(error, job, claim, deadline);
+    }
 
     // An ambiguous settlement or lock release must never trigger a competing write.
     settling = true;
     if (deadline.aborted) throw new LeaseLostError(id);
+    if ("settle" in outcome) {
+      confirm(await outcome.settle());
+      await outcome.afterCommit?.();
+      return;
+    }
     if ("deferUntil" in outcome) {
       confirm(await prisma.job.updateMany({
         where: { ...claim, status: "RUNNING", leaseExpiresAt: { gt: new Date() } },
@@ -94,7 +135,7 @@ async function runAttempt<T extends JobResult>(
       return;
     }
     if ("terminalError" in outcome) {
-      confirm(await failJobTerminal(id, workerId, outcome.terminalError, { attempts }));
+      confirm(await failJobTerminal(id, workerId, outcome.terminalError, { attempts, result: outcome.result }));
       return;
     }
     if ("retryError" in outcome) {
@@ -103,7 +144,13 @@ async function runAttempt<T extends JobResult>(
       return;
     }
 
-    confirm(await completeJob(id, workerId, outcome.result, attempts));
+    try {
+      confirm(await completeJob(id, workerId, outcome.result, attempts));
+    } catch (error) {
+      if (!definition.recoverCompletion || error instanceof LeaseLostError || deadline.aborted) throw error;
+      confirm(await definition.recoverCompletion(error, claim));
+      return;
+    }
     try {
       await outcome.afterComplete?.();
       if (keepLatest !== undefined) {
@@ -135,6 +182,7 @@ async function runAttempt<T extends JobResult>(
   } catch (error) {
     if (mode === "direct" || !(error instanceof LeaseLostError)) throw error;
     logger.warn("Job attempt lost ownership", claim);
+    await definition.onLeaseLost?.(job);
     return;
   }
 }
@@ -157,31 +205,55 @@ export async function executeClaimedJob<T extends JobResult>(
 /** A queued job retries unexpected failures within its persisted attempt budget. */
 export function defineJob<T extends JobResult, Prepared = unknown>(definition: PollOptions & Attempt<T> & {
   beforePoll?: (reason: string) => Promise<Prepared>;
+  afterBatch?: () => Promise<unknown>;
   /** Allow one more claim when the first one missed work just published by this poll. */
   retryOnIdle?: (prepared: Prepared | undefined) => Promise<boolean>;
   onIdle?: (reason: string, prepared: Prepared | undefined) => Promise<void>;
 }) {
   const types = definition.types?.length ? [...definition.types] : [definition.type];
-  const worker = poll(definition, async ({ reason, deadline, drain, claimed }) => {
+  const worker = poll(definition, async ({ reason, deadline, drain, canClaim, capacity, claimed, track }) => {
     const { workerId, leaseMs } = definition;
     const prepared = definition.beforePoll ? await definition.beforePoll(reason) : undefined;
-    const canClaim = () => jobClaimsAllowed() && !deadline.aborted;
+    const batch = definition.fillSlots && !drain;
+    const started: Promise<T | undefined>[] = [];
     let retried = false;
     let last: { result: T | undefined } | undefined;
-    while (canClaim()) {
-      const job = await claimNextJob({ workerId, types, leaseMs });
-      if (!job) {
-        if (last || !canClaim()) break;
-        if (!retried && definition.retryOnIdle && await definition.retryOnIdle(prepared)) {
-          retried = true;
-          continue;
+    try {
+      while (canClaim()) {
+        const job = await claimNextJob({ workerId, types, leaseMs });
+        if (!job) {
+          if (last || started.length || !canClaim()) break;
+          if (!retried && definition.retryOnIdle && await definition.retryOnIdle(prepared)) {
+            retried = true;
+            continue;
+          }
+          if (canClaim()) await definition.onIdle?.(reason, prepared);
+          break;
         }
-        if (canClaim()) await definition.onIdle?.(reason, prepared);
-        break;
+        const claim = { id: job.id, attempts: job.attempts, workerId };
+        const work = track(claim, runAttempt(definition, job, deadline, reason, "queue"));
+        if (batch) {
+          started.push(work.catch(error => {
+            logger.error("Job attempt failed outside its handler", error, claim);
+            return undefined;
+          }));
+          if (started.length === capacity) break;
+        } else {
+          claimed();
+          last = { result: await work };
+          if (!drain) break;
+        }
       }
-      claimed();
-      last = { result: await runAttempt(definition, job, deadline, reason, "queue") };
-      if (!drain) break;
+    } finally {
+      // Even a failed later claim must drain the attempts already dispatched.
+      if (started.length) {
+        claimed();
+        last = { result: (await Promise.all(started)).at(-1) };
+        if (!deadline.aborted && definition.afterBatch) {
+          try { await definition.afterBatch(); }
+          catch (error) { logger.warn("Post-batch cleanup failed", error, { workerId }); }
+        }
+      }
     }
     return last;
   });
@@ -192,8 +264,8 @@ export function defineJob<T extends JobResult, Prepared = unknown>(definition: P
       return (await worker.runOnce())?.result;
     },
     /** Whether we claimed work, including failed attempts and lost leases. */
-    async runNext(reason = "manual", drain = false) {
-      return Boolean(await worker.runOnce(reason, drain));
+    async runNext(reason = "manual", drain = false, concurrency?: number) {
+      return Boolean(await worker.runOnce(reason, drain, concurrency));
     },
   };
 }

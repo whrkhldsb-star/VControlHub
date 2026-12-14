@@ -3,9 +3,8 @@ import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";
-import { DB_UTC_CLOCK_NOW } from "@/lib/db/utc-now";
+import { lockJobAttempt } from "@/lib/job/checkpoint";
 import { enqueueJob } from "@/lib/job/service";
-import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { loadBoundAiOpsProvider, readAiOpsSettings } from "./provider-binding";
 import { pruneReviewedJobs } from "./retention";
 import { aiOpsExecutedActionSchema } from "./schema";
@@ -44,10 +43,7 @@ export function scanActionReceipts(value: unknown): AiOpsExecutedAction[] {
 }
 
 export async function lockScanAttempt(tx: Prisma.TransactionClient, jobId: string, workerId: string, attempts: number) {
-	const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM jobs WHERE id = ${jobId}
-		AND "workerId" = ${workerId} AND attempts = ${attempts} AND status = 'RUNNING'
-		AND "leaseExpiresAt" > ${DB_UTC_CLOCK_NOW} FOR UPDATE`;
-	if (!rows.length) throw new LeaseLostError(jobId);
+	await lockJobAttempt(tx, { id: jobId, workerId, attempts });
 }
 
 export function executeScanAction(

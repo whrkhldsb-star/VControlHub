@@ -13,6 +13,7 @@ const prismaMock = vi.hoisted(() => ({
     delete: vi.fn(),
   },
   vpsBackupRecord: {
+    update: vi.fn(),
     count: vi.fn(),
     updateMany: vi.fn(),
   },
@@ -236,7 +237,7 @@ describe("dispatchDueVpsBackupSchedules overlap guard", () => {
     prismaMock.vpsBackupSchedule.updateMany.mockResolvedValue({ count: 1 }); // CAS claim wins
     prismaMock.vpsBackupSchedule.update.mockResolvedValue({ id: "schedule-1" });
     createVpsBackupRecordMock.mockResolvedValue({ id: "record-1" });
-    enqueueJobMock.mockResolvedValue(undefined);
+    enqueueJobMock.mockResolvedValue({ id: "job-1" });
   });
 
   it("skips dispatch and marks SKIPPED_OVERLAP when a prior run is still in flight", async () => {
@@ -310,6 +311,7 @@ describe("dispatchDueVpsBackupSchedules overlap guard", () => {
     expect(dispatched).toBe(1);
     expect(createVpsBackupRecordMock).toHaveBeenCalledTimes(1);
     expect(enqueueJobMock).toHaveBeenCalledTimes(1);
+    expect(prismaMock.vpsBackupRecord.update).toHaveBeenCalledWith({ where: { id: "record-1" }, data: { jobId: "job-1" } });
   });
 
   it("records a custom schedule's paths on the run, so a retry still has them", async () => {

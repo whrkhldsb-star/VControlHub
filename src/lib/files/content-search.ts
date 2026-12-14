@@ -13,7 +13,12 @@
  */
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
-import { indexedAncestors } from "@/lib/storage/indexed-path";
+import {
+  assertStorageAccess, expandStorageBasePath, hasCaseInsensitiveLocalPaths, indexedAncestors,
+  isStorageStagingPath, normalizeRemotePath, normalizeRemoteRelativePath, openManagedLocalFile,
+  pinLocalArchiveDirectory, resolveLocalAbsolutePath, storageStagingPatterns,
+} from "@/lib/storage";
+import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/client";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import path from "node:path";
 
@@ -22,8 +27,6 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { assertStorageAccess } from "@/lib/storage/access-control";
-import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
 import type { SessionPayload } from "@/lib/auth/session";
 
 type SearchNode = { id: string; name: string; driver: StorageDriverName; basePath: string; teamId: string | null };
@@ -36,11 +39,6 @@ type ContentSearchSession = {
 import { execRemoteCommand } from "@/lib/ssh/client";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
-import { resolveLocalAbsolutePath } from "@/lib/storage/service-entries";
-import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
-import { isStorageStagingPath, storageStagingPatterns } from "@/lib/storage/staging-paths";
-import { expandStorageBasePath, hasCaseInsensitiveLocalPaths } from "@/lib/storage/path-utils";
-import { normalizeRemotePath, normalizeRemoteRelativePath } from "@/lib/storage/remote-path";
 
 import { shellQuote } from "@/lib/shell-quote";
 

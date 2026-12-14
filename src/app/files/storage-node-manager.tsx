@@ -5,7 +5,7 @@ import { useState } from "react";
 import { StorageNodeList } from "@/app/storage/storage-node-list";
 import { StorageNodeCreateForm } from "@/app/storage/storage-node-create-form";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
+import { isStorageDriverName } from "@/lib/storage/client";
 import { ActionButton } from "@/components/action-button";
 import { HardDrive } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";

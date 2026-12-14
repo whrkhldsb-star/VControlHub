@@ -168,21 +168,38 @@ export async function getVisibleNotificationForPush(userId: string, id: string) 
 	}, { isolationLevel: "RepeatableRead" });
 }
 
-export async function listUserNotifications(viewer: TeamSession | string, opts?: { unreadOnly?: boolean; limit?: number; skip?: number }) {
+type InboxOptions = {
+	unreadOnly?: boolean;
+	limit?: number;
+	skip?: number;
+	before?: { createdAt: Date; id: string };
+};
+
+export async function listUserNotifications(viewer: TeamSession | string, opts?: InboxOptions) {
 	const session = typeof viewer === "string" ? await loadApiTokenOwnerSession(viewer) : viewer;
 	if (!session) return [];
 	return prisma.$transaction(async tx => {
+		const before = opts?.before;
+		const skip = before ? 0 : opts?.skip ?? 0;
 		let filter: Pick<Prisma.NotificationFindManyArgs, "where" | "take" | "skip">;
 		if (!isGlobalTeamManager(session)) {
 			const ids = await tx.$queryRaw<{ id: string }[]>`SELECT n.id ${customerInbox(session)}
 				${opts?.unreadOnly ? Prisma.sql`AND NOT n."isRead"` : Prisma.empty}
-				ORDER BY n."createdAt" DESC, n.id DESC LIMIT ${opts?.limit ?? 50} OFFSET ${opts?.skip ?? 0}`;
+				${before ? Prisma.sql`AND (n."createdAt", n.id) < (${before.createdAt}, ${before.id})` : Prisma.empty}
+				ORDER BY n."createdAt" DESC, n.id DESC LIMIT ${opts?.limit ?? 50} OFFSET ${skip}`;
 			filter = { where: { id: { in: ids.map(row => row.id) } } };
 		} else {
 			filter = {
-				where: { ...inboxWhere(session), ...(opts?.unreadOnly ? { isRead: false } : {}) },
+				where: {
+					...inboxWhere(session),
+					...(opts?.unreadOnly && { isRead: false }),
+					...(before && { OR: [
+						{ createdAt: { lt: before.createdAt } },
+						{ createdAt: before.createdAt, id: { lt: before.id } },
+					] }),
+				},
 				take: opts?.limit ?? 50,
-				...(opts?.skip && opts.skip > 0 ? { skip: opts.skip } : {}),
+				...(skip > 0 && { skip }),
 			};
 		}
 		const rows = await tx.notification.findMany({

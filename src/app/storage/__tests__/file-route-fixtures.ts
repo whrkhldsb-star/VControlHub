@@ -5,7 +5,6 @@ const { lockPaths, unlockPaths } = vi.hoisted(() => {
   const unlockPaths = vi.fn(async () => undefined);
   return { lockPaths: vi.fn(async (_nodeId?: string, _dest?: string, _source?: string) => unlockPaths), unlockPaths };
 });
-vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockPaths }));
 const operationLockMock = vi.hoisted(() => vi.fn().mockResolvedValue(async () => undefined));
 // What the recycle bin hands out to be purged when it is emptied.
 const purgeRootsMock = vi.hoisted(() => vi.fn());
@@ -16,12 +15,6 @@ vi.mock("@/lib/files/recycle-bin", async (importOriginal) => ({
 vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
   tryAcquireAdvisoryLock: operationLockMock,
-}));
-// The subtree lock of an operation, stood in for by the lock mock the cases below already steer:
-// one that answers null is an operation still running on the same paths.
-vi.mock("@/lib/storage/operation-lock", () => ({
-  STORAGE_OPERATION_WAIT_MS: 8_000,
-  lockStorageOperation: (nodeId: string) => operationLockMock("storage-file-operation", nodeId),
 }));
 /** LOCAL driver paths resolve through node:path — build expectations natively. */
 const localPath = (...segments: string[]) => path.resolve("/srv/storage", ...segments);
@@ -112,22 +105,19 @@ vi.mock("@/lib/db", () => ({
   prisma: prismaMock,
 }));
 
-vi.mock("@/lib/storage/service", () => ({
-  createFileEntry: createFileEntryMock,
-  restoreFileEntry: restoreFileEntryMock,
-  createStorageNode: vi.fn(),
-  deleteStorageNode: vi.fn(),
-  listStorageNodes: vi.fn(),
-  updateLocalFileContent: vi.fn(),
-  updateStorageNode: vi.fn(),
-}));
-
-vi.mock("@/lib/storage/access-control", async () => {
+vi.mock("@/lib/storage", async (importOriginal) => {
   const assertStorageAccess = vi.fn().mockResolvedValue({ allowed: true, storageNode: { id: "sn_team_alpha", userId: "u_1" } });
   const releaseStorageQuotaGuard = vi.fn(async (decision?: { releaseQuotaGuard?: () => Promise<void> }) => {
     await decision?.releaseQuotaGuard?.();
   });
   return {
+    ...await importOriginal<typeof import("@/lib/storage")>(),
+    createFileEntry: createFileEntryMock,
+    restoreFileEntry: restoreFileEntryMock,
+    lockStorageFileOverwrite: lockPaths,
+    lockStorageOperation: (nodeId: string) => operationLockMock("storage-file-operation", nodeId),
+    localRootIdentity: async () => "local:root",
+    localPathVersion: async () => "version",
     assertStorageAccess,
     lockStorageWriteAccess: vi.fn(async (input: { storageNodeId: string; relativePath: string; sourcePath?: string; withOperationLock?: boolean }) => {
       const decision = await assertStorageAccess(input);
@@ -171,8 +161,6 @@ vi.mock("@/lib/ssh/client", () => ({
 }));
 
 vi.mock("@/lib/ssh/rename-exclusive", () => ({ renameLocalExclusive: renameExclusiveMock }));
-
-vi.mock("@/lib/storage/local-identity", () => ({ localRootIdentity: async () => "local:root", localPathVersion: async () => "version" }));
 
 vi.mock("node:fs/promises", () => ({
   mkdir: mkdirMock,
@@ -252,8 +240,7 @@ async function purgeEntry(form: FormData) {
   return responseBody(await purge(request(`recycle-bin/${id}`, "DELETE", body), context));
 }
 
-const { assertStorageAccess } = await import("@/lib/storage/access-control");
-const { storageAccessDeniedCopy } = await import("@/lib/storage/access-denied");
+const { assertStorageAccess, storageAccessDeniedCopy } = await import("@/lib/storage");
 
 function entryForm(fileEntryId: string, extra?: Record<string, string>) {
   const formData = new FormData();

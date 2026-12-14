@@ -44,7 +44,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 			].map((row) => ({ name: row.id, host: "127.0.0.1", port: 1, username: "root", tags: [], ...row })),
 		});
 		const sample = (serverId: string, createdAt: Date, cpu: number | null, mem: number | null, disk: number | null, isOnline = true) =>
-			({ serverId, createdAt, cpuUsage: cpu, memUsage: mem, diskUsage: disk, isOnline });
+			({ serverId, teamId: serverId === server("x") ? otherTeam : team, createdAt, cpuUsage: cpu, memUsage: mem, diskUsage: disk, isOnline });
 		await prisma.metricSnapshot.createMany({
 			data: [
 				sample(server("a"), at(hourA, 5), 10, 20, 30),
@@ -140,7 +140,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	});
 
 	it("averages the measured samples of the given servers per UTC hour, oldest first", async () => {
-		expect(await hourlyServerUsage(since, [server("a"), server("b")])).toEqual([
+		expect(await hourlyServerUsage(since, { ...session, roles: ["admin"] })).toEqual([
 			{ time: hourA.toISOString(), cpu: 40, memory: 50, disk: 50 },
 			{ time: hourB.toISOString(), cpu: 51, memory: 49, disk: 0 },
 		]);
@@ -194,12 +194,32 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	});
 
 	it("reads one customer's servers apart from another's, and nothing for no servers", async () => {
-		expect(await hourlyServerUsage(since, [server("x")])).toEqual([{ time: hourA.toISOString(), cpu: 100, memory: 100, disk: 100 }]);
-		expect(await hourlyServerUsage(since, [])).toEqual([]);
+		expect(await hourlyServerUsage(since, { ...session, currentTeamId: otherTeam })).toEqual([{ time: hourA.toISOString(), cpu: 100, memory: 100, disk: 100 }]);
+		expect(await hourlyServerUsage(since, { ...session, currentTeamId: null })).toEqual([]);
+	});
+
+	it("checks current grants and rejects samples transferred after access was established", async () => {
+		const serverId = server("x");
+		const viewer = { ...session, currentTeamId: otherTeam };
+		expect(await hourlyServerUsage(since, viewer)).toHaveLength(1);
+		await prisma.userServerAccess.create({ data: { serverId, userId: owner, canRead: false } });
+		try {
+			expect(await hourlyServerUsage(since, viewer)).toEqual([]);
+			await prisma.$transaction([
+				prisma.userServerAccess.deleteMany({ where: { serverId } }),
+				prisma.server.update({ where: { id: serverId }, data: { teamId: team } }),
+				prisma.metricSnapshot.updateMany({ where: { serverId }, data: { teamId: team } }),
+			]);
+			expect(await hourlyServerUsage(since, viewer)).toEqual([]);
+		} finally {
+			await prisma.userServerAccess.deleteMany({ where: { serverId } });
+			await prisma.server.update({ where: { id: serverId }, data: { teamId: otherTeam } });
+			await prisma.metricSnapshot.updateMany({ where: { serverId }, data: { teamId: otherTeam } });
+		}
 	});
 
 	it("includes every server when none are named (an administrator viewing all customers)", async () => {
-		const all = await hourlyServerUsage(since, null);
+		const all = await hourlyServerUsage(since, { ...session, roles: ["admin"], currentTeamId: null });
 		// Other suites' rows may share the database: the hour of this suite's samples is at least there.
 		const row = all.find((entry) => entry.time === hourB.toISOString());
 		expect(row).toBeDefined();
@@ -209,8 +229,8 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	it("excludes archived owners from the global metric average", async () => {
 		await prisma.team.update({ where: { id: otherTeam }, data: { deletedAt: new Date() } });
 		try {
-			expect(await hourlyServerUsage(since, [server("x")])).toEqual([]);
-			const all = await hourlyServerUsage(since, null);
+			expect(await hourlyServerUsage(since, { ...session, currentTeamId: otherTeam })).toEqual([]);
+			const all = await hourlyServerUsage(since, { ...session, roles: ["admin"], currentTeamId: null });
 			expect(all.find(row => row.time === hourA.toISOString())?.cpu).toBe(40);
 		} finally { await prisma.team.update({ where: { id: otherTeam }, data: { deletedAt: null } }); }
 	});

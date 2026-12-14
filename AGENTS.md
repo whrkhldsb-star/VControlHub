@@ -50,7 +50,7 @@ Search before you write a helper (`git grep -n "function <name>"`). If you find 
 | Job or sweep worker | `defineJob` / `defineSweep` from `@/lib/job/runner`: the runner owns claiming, heartbeats, completion, pruning and lease loss; a worker supplies only its unit of work | hand-written claim, heartbeat and completion loops |
 | Storage driver behaviour | the `StorageDriver` interface and its capability flags in `src/lib/storage/drivers/`, the only place that compares driver names | `node.driver === "SFTP"` branches |
 | Platform settings and runtime controls | the settings registry in `src/lib/settings` (`schema.ts`, `runtime-definitions.ts`) | a second key list, store or cache for settings |
-| Release database migration | `node scripts/release-migrate.mjs` in Docker and every installer: reviewed-migration preflight, `prisma migrate deploy`, seed and job detail backfill under one bounded advisory lock | calling `prisma migrate deploy`, the seed or a backfill directly from a deploy script |
+| Release database migration | `node scripts/release-migrate.mjs` in Docker and every installer: reviewed-migration preflight, `prisma migrate deploy` and seed under one bounded advisory lock, then job detail backfill under its own lock after the release lock is released | calling `prisma migrate deploy`, the seed or a backfill directly from a deploy script |
 | Bytes, dates, cookies | `formatBytes` (`@/lib/format/bytes`); `formatDateTime` / `formatTime` (`@/lib/datetime/format`); `readCookie`, or `readCookieFromHeader` for a raw `Cookie` header (`@/lib/http/request-cookie`) | local `formatBytes` / `formatSize` / `formatTime` / `readCookie` / `extractCookie` |
 | Plain-object check | `isRecord` from `@/lib/type-guards` | local `isRecord` copies |
 | UI mutation | a route handler called through `api.*` | new `'use server'` modules |
@@ -94,6 +94,7 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `cycles.staticRuntimeFileCycles`, `cycles.dynamicRuntimeFileCycles` | No new sets of `src/lib` files in static or dynamic runtime cycles, even within one domain | Extract shared code or use `import type` for type dependencies. |
 | `layers.foundationBackEdges` | Foundation imports nothing above it (§1) | Pass the dependency in from the caller. |
 | `layers.platformBackEdges` | Platform imports only foundation and platform modules; both back-edge metrics cap the importing files per edge | Move domain wiring into `src/lib/composition/` or inject a callback. |
+| `layers.privateDomainImports` | Production callers outside a domain use its public entries in `scripts/arch/entries.ts`. Each caller and private target pair has its own cap. | Import server operations from `@/lib/storage` and browser-safe helpers and types from `@/lib/storage/client`. |
 | `layers.appImportsDb` | `src/app` and `src/components` never touch `@/lib/db` | Move the query into a `src/lib/<domain>` function. |
 | `layers.appImportsPrismaClient` | App and component files never import `@prisma/client` | Expose domain types and operations instead. |
 | `layers.libReexportsPrisma` | No `src/lib` module outside `db` re-exports `prisma` | Export the operation, keeping the client private. |

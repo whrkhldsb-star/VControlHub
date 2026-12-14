@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { discardSftpStage, openSftpRead, sftpPipeline } from "@/lib/ssh/sftp-transfer";
 import type { SFTPWrapper, Stats } from "ssh2";
 
 import { ConflictError } from "@/lib/errors";
@@ -10,7 +10,7 @@ import {
   connectSsh, createRemoteDirectory, deleteRemoteFile, listRemoteDirectory,
   readRemoteFile, renameRemoteFile, statRemoteEntry, writeRemoteFile,
 } from "@/lib/ssh/client";
-import { sftpRequest, uploadStageName } from "@/lib/ssh/sftp-operations";
+import { openSftpChannel, timedSftpRequest, uploadStageName } from "@/lib/ssh/sftp-operations";
 import { resolveStorageRemotePath } from "../remote-containment";
 import { normalizeRemotePath, normalizeRemoteRelativePath, normalizeRemoteTargetPath } from "../remote-path";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
@@ -26,19 +26,21 @@ export function managedSftpWriteRoot(remotePath: string, relativePath: string, w
   return { path: root, windows };
 }
 
-async function ensureSftpDirectory(sftp: SFTPWrapper, directory: string) {
+async function ensureSftpDirectory(sftp: SFTPWrapper, directory: string, signal?: AbortSignal) {
   const parts = normalizeRemoteRelativePath(directory).split("/").filter(Boolean);
   let current = directory.startsWith("/") ? "/" : "";
   for (const part of parts) {
     current = path.posix.join(current, part);
     try {
-      await sftpRequest<Stats>(done => sftp.stat(current, done));
-    } catch {
+      await timedSftpRequest<Stats>(done => sftp.stat(current, done), signal);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code !== "ENOENT" && code !== 2) throw error;
       try {
-        await sftpRequest<void>(done => sftp.mkdir(current, done));
+        await timedSftpRequest<void>(done => sftp.mkdir(current, done), signal);
       } catch (error) {
         // A concurrent creator may have won the race.
-        const existing = await sftpRequest<Stats>(done => sftp.stat(current, done)).catch(() => null);
+        const existing = await timedSftpRequest<Stats>(done => sftp.stat(current, done), signal).catch(() => null);
         if (!existing?.isDirectory()) throw error;
       }
     }
@@ -49,9 +51,22 @@ export function createSftpDriver(node: StorageNodeWithCredentials): StorageDrive
   const credentials = resolveStorageSshCredentials(node);
   const agentOnly = Boolean(credentials.agentServerId && !credentials.privateKey && !credentials.password);
   const capabilities = agentOnly ? sftpAgentCapabilities : storageDriverCapabilities.SFTP;
-  const resolve = async (relativePath: string) =>
-    (await resolveStorageRemotePath(node, relativePath, { credentials })).remotePath;
-  const connect = () => connectSsh({ ...credentials, enforceHostKeyPin: true, readyTimeout: 15000, timeout: 10000 });
+  const resolve = async (relativePath: string, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    const connection = { ...credentials, signal };
+    return (await resolveStorageRemotePath(node, relativePath, { credentials: connection })).remotePath;
+  };
+  const connect = (signal?: AbortSignal) => connectSsh({ ...credentials, enforceHostKeyPin: true, readyTimeout: 15000, timeout: 10000 }, signal);
+
+  async function withChannel<T>(signal: AbortSignal | undefined, operation: (sftp: SFTPWrapper) => Promise<T>) {
+    const client = await connect(signal);
+    try {
+      const sftp = await openSftpChannel(client, signal);
+      try { return await operation(sftp); } finally { sftp.end(); }
+    } finally {
+      client.end();
+    }
+  }
 
   async function ensureParent(remotePath: string) {
     const parent = path.posix.dirname(remotePath);
@@ -117,28 +132,21 @@ export function createSftpDriver(node: StorageNodeWithCredentials): StorageDrive
       const remotePath = await resolve(relativePath);
       return readRemoteFile({ ...credentials, remotePath, ...(maxBytes === undefined ? {} : { maxBytes }) });
     },
-    async stream(relativePath, range) {
-      const remotePath = await resolve(relativePath);
+    async stream(relativePath, range, signal) {
+      const remotePath = await resolve(relativePath, signal);
       if (agentOnly) {
         const buffer = await readRemoteFile({ ...credentials, remotePath });
         const selected = range ? buffer.subarray(range.start, range.end + 1) : buffer;
         const stream = Readable.from(selected);
         return { stream, size: buffer.length, close: () => stream.destroy() };
       }
-      const client = await connect();
-      try {
-        const sftp = await sftpRequest<SFTPWrapper>(done => client.sftp(done));
-        const stats = await sftpRequest<Stats>(done => sftp.stat(remotePath, done));
-        return {
-          stream: sftp.createReadStream(remotePath, range),
-          size: stats.size,
-          lastModifiedMs: typeof stats.mtime === "number" ? stats.mtime * 1000 : undefined,
-          close: () => client.end(),
-        };
-      } catch (error) {
-        client.end();
-        throw error;
-      }
+      const file = await openSftpRead(await connect(signal), remotePath, signal);
+      return {
+        stream: file.read(range),
+        size: file.stats.size,
+        lastModifiedMs: typeof file.stats.mtime === "number" ? file.stats.mtime * 1000 : undefined,
+        close: file.close,
+      };
     },
     write,
     async writeBuffer(relativePath, content, assertHeld) {
@@ -154,20 +162,17 @@ export function createSftpDriver(node: StorageNodeWithCredentials): StorageDrive
         const root = managedSftpWriteRoot(destination, relativePath);
         await publishByCommandAgent(target, credentials, root, () => stat(relativePath));
       } else {
-        const client = await connect();
-        try {
-          const sftp = await sftpRequest<SFTPWrapper>(done => client.sftp(done));
-          await ensureSftpDirectory(sftp, path.posix.dirname(destination));
-          await publishBySftp(target, sftp, () => resolve(relativePath));
-        } finally {
-          client.end();
-        }
+        const signal = upload?.guard?.signal;
+        await withChannel(signal, async sftp => {
+          await ensureSftpDirectory(sftp, path.posix.dirname(destination), signal);
+          await publishBySftp(target, sftp, () => resolve(relativePath, signal));
+        });
       }
       return destination;
     },
-    async copy(source, destination, overwrite) {
-      const sourceRemote = await resolve(source);
-      const destRemote = await resolve(destination);
+    async copy(source, destination, overwrite, signal) {
+      const sourceRemote = await resolve(source, signal);
+      const destRemote = await resolve(destination, signal);
       const temporaryPath = path.posix.join(path.posix.dirname(destRemote), `.vch-copy-${randomUUID()}.tmp`);
       if (agentOnly) {
         const content = await readRemoteFile({ ...credentials, remotePath: sourceRemote });
@@ -181,22 +186,18 @@ export function createSftpDriver(node: StorageNodeWithCredentials): StorageDrive
         }
         return { size: content.length };
       }
-      const client = await connect();
-      try {
-        const sftp = await sftpRequest<SFTPWrapper>(done => client.sftp(done));
-        await ensureSftpDirectory(sftp, path.posix.dirname(destRemote));
+      return withChannel(signal, async sftp => {
+        await ensureSftpDirectory(sftp, path.posix.dirname(destRemote), signal);
         try {
-          await pipeline(sftp.createReadStream(sourceRemote), sftp.createWriteStream(temporaryPath));
-          const { size } = await sftpRequest<Stats>(done => sftp.stat(temporaryPath, done));
-          await sftpRequest<void>(done => sftp.rename(temporaryPath, destRemote, done));
+          await sftpPipeline(sftp.createReadStream(sourceRemote), sftp.createWriteStream(temporaryPath), signal);
+          const { size } = await timedSftpRequest<Stats>(done => sftp.stat(temporaryPath, done), signal);
+          await timedSftpRequest<void>(done => sftp.rename(temporaryPath, destRemote, done), signal);
           return { size };
         } catch (error) {
-          await sftpRequest<void>(done => sftp.unlink(temporaryPath, done)).catch(() => undefined);
+          await discardSftpStage(sftp, temporaryPath, error, signal);
           throw error;
         }
-      } finally {
-        client.end();
-      }
+      });
     },
     async delete(relativePath, { isDirectory, emptyOnly }) {
       const remotePath = await resolve(relativePath);

@@ -4,7 +4,7 @@ import { abortableDelay, RATE_LIMIT_MAX_RETRIES } from "@/components/storage/rat
 import { api, ApiError } from "@/lib/http/api-client";
 import { readRefusal } from "@/lib/http/error-message";
 import { mediaUploadResumeKey, uploadContentFingerprint } from "@/lib/upload/content-fingerprint";
-import type { MediaUploadSessionView } from "@/lib/storage/upload-types";
+import type { MediaUploadSessionView } from "@/lib/storage/client";
 
 const MAX_CONCURRENT_CHUNKS = 5;
 const COMPLETE_BUSY_RETRIES = 6;

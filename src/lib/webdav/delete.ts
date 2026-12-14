@@ -5,19 +5,21 @@ import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { getStorageDriver, getStorageDriverCapabilities, type StorageDriver } from "@/lib/storage/drivers";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { purgeFileEntryVersionDirectories } from "@/lib/storage/file-versions";
 import {
+  assertNotRecycled,
   deleteBackingObject,
+  getStorageDriver,
+  getStorageDriverCapabilities,
+  isCaseInsensitiveStorageNode,
+  lockStorageFileOverwrite,
   moveBackingObject,
+  purgeFileEntryVersionDirectories,
   renameBackingObject,
   statBackingObject,
-} from "@/lib/storage/fs-backend";
-import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
-import { WebDavHttpError } from "@/lib/storage/webdav-client";
+  WEBDAV_STAGE_PREFIX,
+  WebDavHttpError,
+  type StorageDriver,
+} from "@/lib/storage";
 import { findEntry, loadNode, parentRelativePath, requireAccess, type WebDavContext } from "./handler-internals";
 import { revokeSharesAt, versionOwnersAt } from "./mutation-paths";
 import { openRepresentation, putConditionsPass } from "./representation";
