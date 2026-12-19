@@ -59,6 +59,19 @@ it.each<[number, string]>([[401, "session"], [403, "denied"], [429, "rate"]])("m
   expect(overlay()).toHaveAttribute("role", "alert");
   expect(Socket.instances).toHaveLength(0);
 });
+it.each([503, 403])("only retries transient ticket failures after disconnect (HTTP %i)", async status => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(ticketResponse)
+    .mockResolvedValueOnce(new Response("{}", { status })).mockImplementation(ticketResponse));
+  renderPanel();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const socket = Socket.instances[0]!;
+  act(() => { socket.onopen?.(); socket.onmessage?.({ data: "0.,4.uuid;" }); socket.onclose?.(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+  expect(fetch).toHaveBeenCalledTimes(status === 503 ? 3 : 2);
+  expect(Socket.instances).toHaveLength(status === 503 ? 2 : 1);
+});
+
 it("auto-reconnects with backoff after a dropped live session", async () => {
   vi.useFakeTimers();
   // A fresh Response per call: the body can only be consumed once.

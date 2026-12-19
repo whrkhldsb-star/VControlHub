@@ -138,7 +138,17 @@ export function startDesktopSession({
 		setPhase("disconnected");
 	};
 
+	const retry = () => {
+		if (disposed || !everConnected || userStopped || finalError || reconnects >= MAX_RECONNECT_ATTEMPTS) return false;
+		reconnects += 1;
+		setReconnectAttempt(reconnects);
+		setPhase("reconnecting");
+		reconnectTimer = setTimeout(() => { dropped = false; void connect(); }, Math.min(3_000 * 2 ** (reconnects - 1), 60_000));
+		return true;
+	};
+
 	const connect = async () => {
+		let transientTicketFailure = true;
 		try {
 			// Ticket refusals use both the HTTP status and the server's localized response.
 			const response = await api.post<Response>("/api/auth/rdp-ticket", { serverId }, {
@@ -147,6 +157,7 @@ export function startDesktopSession({
 				cache: "no-store",
 				signal: abort.signal,
 			});
+			transientTicketFailure = response.status >= 500 || response.status === 408 || response.status === 429;
 			if (!response.ok) {
 				const refusal = await rdpTicketRefusal(response);
 				if (!disposed) { setError(refusal.key); setErrorDetail(refusal.detail); }
@@ -176,6 +187,7 @@ export function startDesktopSession({
 				viewport.dispose();
 				keyboard.dispose();
 				client.onerror = client.onstatechange = null;
+				tunnel.onerror = tunnel.onstatechange = null;
 				setControls(null);
 				client.disconnect();
 			};
@@ -187,13 +199,7 @@ export function startDesktopSession({
 				host.replaceChildren();
 				// Only an established session auto-reconnects — a failed first
 				// connect must leave its error message on screen, not loop.
-				if (everConnected && !userStopped && !finalError && reconnects < MAX_RECONNECT_ATTEMPTS) {
-					reconnects += 1;
-					setReconnectAttempt(reconnects);
-					setPhase("reconnecting");
-					reconnectTimer = setTimeout(() => { dropped = false; void connect(); }, Math.min(3_000 * 2 ** (reconnects - 1), 60_000));
-					return;
-				}
+				if (retry()) return;
 				setPhase("disconnected");
 				if (!userStopped && everConnected) setError(previous => previous ?? "rdp.error.connection");
 			};
@@ -244,6 +250,7 @@ export function startDesktopSession({
 			};
 			client.connect(ticket.token);
 		} catch {
+			if (transientTicketFailure && retry()) return;
 			if (!disposed) {
 				setError(previous => previous ?? "rdp.error.connection");
 				setPhase("disconnected"); cleanup();
