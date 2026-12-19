@@ -83,6 +83,7 @@ export function changedBillingFields(saved: CloudBillingAccountRecord, next: Bil
 
 type Props = {
 	initialAccounts: CloudBillingAccountRecord[];
+	billingMock?: boolean;
 	canManage: boolean;
 	currencies: CostCurrency[];
 	month: string;
@@ -91,6 +92,7 @@ type Props = {
 
 export function CostCloudBillingPanel({
 	initialAccounts,
+	billingMock,
 	canManage,
 	currencies,
 	month,
@@ -99,6 +101,18 @@ export function CostCloudBillingPanel({
 	const { t, locale } = useI18n();
 	const { addToast } = useToast();
 	const [accounts, setAccounts] = useState(initialAccounts);
+	const [nextPage, setNextPage] = useState(initialAccounts.length === 200 ? 2 : null);
+	const more = useAsyncAction();
+	const revision = useRef(0);
+	const loadMore = () => more.run("accounts", async () => {
+		const version = revision.current;
+		if (!nextPage) return;
+		const data = await api.get<{ accounts: CloudBillingAccountRecord[] }>(`/api/cost/billing-accounts?page=${nextPage}`);
+		if (version !== revision.current) return;
+		const seen = new Set(accounts.map(row => row.id));
+		setAccounts([...accounts, ...data.accounts.filter(row => !seen.has(row.id))]);
+		setNextPage(data.accounts.length === 200 ? nextPage + 1 : null);
+	}, { fallback: t("costPage.billing.reloadFailed"), onError: message => addToast("error", message) });
 	const [syncingId, setSyncingId] = useState<string | null>(null);
 	const [review, setReview] = useState<{ id: string; month: string } | null>(null);
 	const toggling = useAsyncAction();
@@ -116,9 +130,17 @@ export function CostCloudBillingPanel({
 	const formRef = useRef<HTMLFormElement>(null);
 
 	const reload = useCallback(async () => {
-		const data = await api.get<{ accounts?: CloudBillingAccountRecord[] }>("/api/cost/billing-accounts");
-		if (Array.isArray(data.accounts)) setAccounts(data.accounts);
-	}, []);
+		const version = ++revision.current;
+		try {
+			const data = await api.get<{ accounts: CloudBillingAccountRecord[] }>("/api/cost/billing-accounts");
+			if (version !== revision.current) return;
+			revision.current++;
+			setNextPage(data.accounts.length === 200 ? 2 : null);
+			setAccounts(data.accounts);
+		} catch {
+			addToast("warning", t("costPage.billing.reloadFailed"));
+		}
+	}, [addToast, t]);
 
 	const update = (change: Partial<BillingFormValues>) => {
 		setFormError(null);
@@ -130,8 +152,9 @@ export function CostCloudBillingPanel({
 		setForm(BLANK_FORM);
 		setFormError(null);
 	};
-	const dirty = editing !== null && Object.keys(changedBillingFields(editing, form)).length > 0;
-	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: closeEdit });
+	const dirty = editing ? Object.keys(changedBillingFields(editing, form)).length > 0
+		: Boolean(form.name || form.sampleCsv || form.billingCsvUrl || form.region || form.provider !== BLANK_FORM.provider || form.currency !== BLANK_FORM.currency);
+	const { requestDiscard, requestAction, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: closeEdit });
 
 	const startEdit = (account: CloudBillingAccountRecord) => {
 		setEditing(account);
@@ -146,14 +169,15 @@ export function CostCloudBillingPanel({
 			setFormError(t("costPage.billing.error.nameRequired"));
 			return;
 		}
-		// A generic CSV account reads its bill from one of the two; the server checks it only when one is added.
-		if (form.provider === "generic_csv" && !form.sampleCsv.trim() && !form.billingCsvUrl.trim()) {
-			setFormError(t("costPage.billing.error.csvRequired"));
+		const generic = form.provider === "generic_csv";
+		const changes = editing ? changedBillingFields(editing, form) : null;
+		const needsSource = generic || (!billingMock && (!editing || (editing.enabled && changes?.config !== undefined)));
+		if (needsSource && !form.sampleCsv.trim() && !form.billingCsvUrl.trim()) {
+			setFormError(t(generic ? "costPage.billing.error.csvRequired" : "costPage.billing.error.providerCsvRequired"));
 			return;
 		}
-		if (editing) {
+		if (editing && changes) {
 			// An edit sends what changed, and nothing when nothing did.
-			const changes = changedBillingFields(editing, form);
 			if (Object.keys(changes).length === 0) {
 				addToast("info", t("costPage.unchanged"));
 				closeEdit();
@@ -267,6 +291,7 @@ export function CostCloudBillingPanel({
 						void submit();
 					}}
 				>
+					<fieldset disabled={editing !== null && submitting} className="contents">
 					{editing ? <h3 className="ui-title-group">{t("costPage.billing.editTitle", { name: editing.name })}</h3> : null}
 					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
 						<FormField label={t("costPage.billing.name")} htmlFor={`${fieldId}-name`}>
@@ -352,6 +377,7 @@ export function CostCloudBillingPanel({
 							</ActionButton>
 						) : null}
 					</div>
+					</fieldset>
 					{discardDialog}
 				</form>
 			) : null}
@@ -375,8 +401,8 @@ export function CostCloudBillingPanel({
 								{canManage ? (
 									<div className="flex flex-wrap gap-2">
 										<ActionButton size="xs" variant="outline"
-											onClick={() => startEdit(account)}
-											disabled={editing !== null}
+											onClick={() => requestAction(() => startEdit(account))}
+											disabled={editing !== null || submitting}
 											title={editing !== null ? t("costPage.editBusy") : undefined}>
 											{t("costPage.edit")}
 										</ActionButton>
@@ -399,7 +425,7 @@ export function CostCloudBillingPanel({
 									? t("costPage.billing.lastSync", {
 										status: account.lastSyncStatus ? t(`costPage.billing.status.${account.lastSyncStatus}`) : "—",
 										at: formatDateTime(account.lastSyncAt, locale),
-										imported: account.lastSyncImported,
+										imported: account.lastSyncImported, skipped: account.lastSyncSkipped,
 									})
 									: t("costPage.billing.neverSynced")}
 							</p>
@@ -423,6 +449,7 @@ export function CostCloudBillingPanel({
 					))
 				)}
 			</div>
+			{nextPage && <ActionButton loading={more.busyKey !== null} onClick={() => void loadMore()}>{t("common.loadMore")}</ActionButton>}
 		</section>
 	);
 }

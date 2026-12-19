@@ -297,6 +297,7 @@ import { parseBillingCsvRows } from "../adapters";
 const parseBillingCsv = (...args: Parameters<typeof parseBillingCsvRows>) => parseBillingCsvRows(...args).items;
 import {
   createCloudBillingAccount,
+  updateCloudBillingAccount,
   deleteCloudBillingAccount,
   getCloudBillingAccount,
   listCloudBillingAccounts,
@@ -596,7 +597,6 @@ describe("cloud billing service", () => {
   });
 
   it("update does not reassign teamId from body", async () => {
-    const { updateCloudBillingAccount } = await import("../service");
     const account = await createCloudBillingAccount(
       {
         name: "stay",
@@ -667,8 +667,7 @@ describe("cloud billing service", () => {
     expect(result.warnings.length).toBeGreaterThan(0);
   });
 
-  it("fails live sync without mock and without sampleCsv", async () => {
-    delete process.env.VCONTROLHUB_CLOUD_BILLING_MOCK;
+  it("allows renaming an older account without a CSV source but refuses a live sync", async () => {
     const account = await createCloudBillingAccount(
       {
         name: "aws-live",
@@ -678,9 +677,9 @@ describe("cloud billing service", () => {
       },
       null,
     );
-    await expect(
-      syncCloudBillingAccount(account.id, "2026-07"),
-    ).rejects.toThrow(/requires config\.billingCsvUrl/);
+    delete process.env.VCONTROLHUB_CLOUD_BILLING_MOCK;
+    await expect(updateCloudBillingAccount(account.id, { name: "Renamed" })).resolves.toMatchObject({ name: "Renamed" });
+    await expect(syncCloudBillingAccount(account.id, "2026-07")).rejects.toThrow(/requires config\.billingCsvUrl/);
     const runs = Array.from(runStore.values());
     expect(runs.some((r) => r.status === "error")).toBe(true);
   });
@@ -830,7 +829,6 @@ describe("cloud billing service", () => {
   });
 
   it("detects overlapping partial credential rotations and permits a fresh merge", async () => {
-    const { updateCloudBillingAccount } = await import("../service");
     const account = await createCloudBillingAccount({ name: "rotate", provider: "aws", credentials: { accessKeyId: "old", sessionToken: "old" } });
     const edits = [{ accessKeyId: "new-key" }, { sessionToken: "new-token" }];
     const result = await Promise.allSettled(edits.map(credentials => updateCloudBillingAccount(account.id, { credentials })));

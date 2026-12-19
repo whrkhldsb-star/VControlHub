@@ -42,6 +42,7 @@ type Props = {
 	initialSnapshots: DailySnapshot[];
 	initialBudgets: CostBudgetRecord[];
 	initialBillingAccounts: CloudBillingAccountRecord[];
+	billingMock?: boolean;
 	canRead: boolean;
 	canManage: boolean;
 	availableCurrencies: CostCurrency[];
@@ -56,6 +57,7 @@ export function CostPageClient({
 	initialSnapshots,
 	initialBudgets,
 	initialBillingAccounts,
+	billingMock,
 	canRead,
 	canManage,
 	availableCurrencies,
@@ -215,6 +217,11 @@ export function CostPageClient({
 				count={state.total}
 				actions={
 					<div className="flex flex-wrap gap-2">
+						<select className={`${inputClass} w-32`} aria-label={t("costPage.list.column.category")}
+							value={state.category} onChange={event => state.onChangeCategory(event.target.value)}>
+							<option value="">{t("costPage.list.allCategories")}</option>
+							{CATEGORIES.map(category => <option key={category} value={category}>{t(`costPage.category.${category}`)}</option>)}
+						</select>
 						<ActionButton variant="secondary" onClick={() => void refreshAll()}>{t("costPage.actions.refresh")}</ActionButton>
 						{canManage ? (
 							<ActionButton variant="secondary" onClick={() => void syncServerCosts()} disabled={syncingSources}>
@@ -301,6 +308,7 @@ export function CostPageClient({
 			) : null}
 			<CostBudgetPanel userId={userId} selectedBudget={selectedBudget} initialBudgets={initialBudgets} canManage={canManage} currencies={availableCurrencies} refreshToken={state.refreshCount} />
 			<CostCloudBillingPanel
+				billingMock={billingMock}
 				initialAccounts={initialBillingAccounts}
 				canManage={canManage}
 				currencies={availableCurrencies}

@@ -104,6 +104,7 @@ function accountBody(overrides: Record<string, unknown> = {}) {
 		name: "aws-prod",
 		provider: "aws",
 		credentials: { accessKeyId: "AKIA...", secretAccessKey: "s3cr3t" },
+		config: { sampleCsv: "date,amount\n2026-01-01,42" },
 		...overrides,
 	};
 }
@@ -155,11 +156,17 @@ describe("cost routes", () => {
 	});
 
 	describe("billing accounts", () => {
+		it("rejects an enabled cloud account without a production billing source", async () => {
+			const res = await accounts.POST(req("POST", accountBody({ config: {}, enabled: true })));
+			expect(res.status).toBe(400);
+			expect(mocks.billing.createCloudBillingAccount).not.toHaveBeenCalled();
+		});
+
 		it("lists through the session-scoped service", async () => {
 			const res = await accounts.GET(req("GET"));
 			expect(res.status).toBe(200);
 			expect(await res.json()).toEqual({ accounts: [accountView] });
-			expect(mocks.billing.listCloudBillingAccounts).toHaveBeenCalledWith(session);
+			expect(mocks.billing.listCloudBillingAccounts).toHaveBeenCalledWith(session, 0);
 		});
 
 		it("creates an account, returns 201 and audits it", async () => {

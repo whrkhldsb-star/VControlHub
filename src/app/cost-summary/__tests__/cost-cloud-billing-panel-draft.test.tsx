@@ -51,11 +51,12 @@ describe("CostCloudBillingPanel last sync", () => {
 
 	it("shows when and how the last sync ended in the application's time zone and the reader's language", () => {
 		const zh = render(<CostCloudBillingPanel initialAccounts={[account]} canManage={false} currencies={["USD"]} month="2026-11" />);
-		expect(screen.getByText("最近同步：部分成功 · 2026/11/11 00:30:00 · 导入 3 条")).toBeInTheDocument();
+		expect(screen.getByText("最近同步：部分成功 · 2026/11/11 00:30:00 · 导入 3 条 · 跳过 1 条")).toBeInTheDocument();
+		expect(screen.getByText(/跳过 1 条/)).toBeInTheDocument();
 		zh.unmount();
 
 		render(<CostCloudBillingPanel initialAccounts={[{ ...account, lastSyncStatus: "error" }]} canManage={false} currencies={["USD"]} month="2026-11" />, { locale: "en" });
-		expect(screen.getByText("Last sync: Failed · 11/11/2026, 00:30:00 · imported 3")).toBeInTheDocument();
+		expect(screen.getByText("Last sync: Failed · 11/11/2026, 00:30:00 · imported 3 · skipped 1")).toBeInTheDocument();
 	});
 });
 
@@ -90,6 +91,20 @@ describe("CostCloudBillingPanel changes", () => {
 		expect(changedBillingFields(account, { ...form, billingCsvUrl: "https://bills.example.com/b.csv" })).toEqual({
 			config: { accountId: "1234", categoryMap: { compute: "vps" }, billingCsvUrl: "https://bills.example.com/b.csv" },
 		});
+	});
+
+	it("asks before replacing a new account draft and distinguishes a failed refresh from a failed change", async () => {
+		const user = userEvent.setup();
+		mocks.get.mockRejectedValueOnce(new Error("offline"));
+		mocks.toast.mockReset();
+		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD"]} month="2026-11" />);
+		await user.click(screen.getByRole("button", { name: "停用" }));
+		await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("warning", expect.stringContaining("刷新失败")));
+		expect(mocks.toast).toHaveBeenCalledWith("success", "已停用“CSV bills”");
+		await user.type(screen.getByLabelText("账户名称"), "Draft");
+		await user.click(screen.getByRole("button", { name: "编辑" }));
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		expect(screen.getByLabelText("账户名称")).toHaveValue("Draft");
 	});
 
 	it("opens an account in the form, keeps its provider and saves the change", async () => {

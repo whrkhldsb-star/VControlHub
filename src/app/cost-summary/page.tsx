@@ -7,6 +7,7 @@
  * and triggers a fresh /api/cost/summary?currency=... fetch.
  */
 import { requireSession } from "@/lib/auth/require-session";
+import { config } from "@/lib/config/env";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { listCostEntryPage, listRecentSnapshots, summarizeMonth, listCostBudgets } from "@/lib/cost/service";
 import { listCloudBillingAccounts } from "@/lib/cost/cloud-billing/service";
@@ -76,6 +77,7 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 				/>
 			)}
 			<CostPageClient
+				billingMock={config.cost.cloudBillingMock}
 				key={JSON.stringify([session.userId, session.currentTeamId ?? null, selected?.id, selected?.periodStart ?? month])}
 				userId={session.userId}
 				initialMonth={month}

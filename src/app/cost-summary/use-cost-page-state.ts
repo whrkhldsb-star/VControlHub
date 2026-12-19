@@ -50,7 +50,8 @@ export function useCostPageState(options: {
   // (a sync started under another month) must load what is on screen, not
   // the month its closure captured — its newer request number made the stale
   // month win.
-  const filters = useRef({ month: initialMonth, currency: initialCurrency });
+  const filters = useRef({ month: initialMonth, currency: initialCurrency, category: "" });
+  const [category, setCategory] = useState("");
   const [summary, setSummary] = useState<CostSummary | null>(initialSummary);
   const [entries, setEntries] = useState<CostEntryRecord[]>(initialEntries);
   const [entryPage, setEntryPage] = useState(1);
@@ -113,6 +114,7 @@ export function useCostPageState(options: {
       const qs = new URLSearchParams({ limit: "200" });
       if (page > 1) qs.set("page", String(page));
       if (m) qs.set("month", m);
+      if (filters.current.category) qs.set("category", filters.current.category);
       const data = await api.get<{ entries: CostEntryRecord[]; page: number; total: number }>(`/api/cost/entries?${qs.toString()}`);
       if (seq !== entriesReqSeq.current) return;
       setEntries(data.entries);
@@ -183,6 +185,15 @@ export function useCostPageState(options: {
       setSyncingSources(false);
     }
   }, [addToast, canManage, month, refreshAll, t]);
+
+  const onChangeCategory = (value: string) => {
+    filters.current.category = value;
+    setCategory(value);
+    setEntries([]);
+    setTotal(0);
+    setEntryPage(1);
+    void fetchEntries(filters.current.month);
+  };
 
   const onChangeMonth = useCallback(
     async (m: string) => {
@@ -316,7 +327,7 @@ export function useCostPageState(options: {
     currency,
     summary,
     entries,
-    entryPage, total, fetchEntries,
+    entryPage, total, fetchEntries, category, onChangeCategory,
     showForm,
     editingId,
     sourceDateLocked,

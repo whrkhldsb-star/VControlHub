@@ -13,6 +13,7 @@ import { createCloudBillingAccountSchema } from "@/lib/cost/cloud-billing/schema
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { redactCloudBillingAccountForReader } from "@/lib/cost/cloud-billing/redact";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { paginationOffset, paginationQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,8 @@ export async function GET(request: Request) {
 			errorMessage: apiCopy("apiCopy.failed.to.list.cloud.billing.accounts.8331aa1c"),
 		},
 		async ({ session }) => {
-			const accounts = (await listCloudBillingAccounts(session)).map((account) => redactCloudBillingAccountForReader(account, session));
+			const { page } = parseSearchParams(request, paginationQuerySchema.pick({ page: true }));
+			const accounts = (await listCloudBillingAccounts(session, paginationOffset(page, 200))).map((account) => redactCloudBillingAccountForReader(account, session));
 			return jsonResponse({ accounts });
 		},
 	);

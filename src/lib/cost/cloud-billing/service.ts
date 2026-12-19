@@ -8,14 +8,14 @@
  *   a SHA-256 digest of the full value, so distinct items never collide
  * - One import per account+month at a time (advisory lock): two concurrent runs
  *   upsert the same unique keys and race each other's counters
- * - Team scope via teamWhere / teamCreateData (multi-tenant)
+ * - Team scope via activeCustomerTeamWhere / teamCreateData (multi-tenant)
  */
 import { createHash } from "node:crypto";
 
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { teamCreateData, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { decryptJsonCredentials, encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
@@ -195,13 +195,11 @@ export async function createCloudBillingAccount(
 	return toAccountRecord(row);
 }
 
-export async function listCloudBillingAccounts(
-	session?: SessionScope,
-): Promise<CloudBillingAccountRecord[]> {
+export async function listCloudBillingAccounts(session?: SessionScope, skip = 0): Promise<CloudBillingAccountRecord[]> {
 	const rows = await prisma.cloudBillingAccount.findMany({
-		where: session ? teamWhere(session) : {},
-		orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }],
-		take: 200,
+		where: session ? activeCustomerTeamWhere(session) : {},
+		orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
+		skip, take: 200,
 	});
 	return rows.map(toAccountRecord);
 }
@@ -211,7 +209,7 @@ export async function getCloudBillingAccount(
 	session?: SessionScope,
 ): Promise<CloudBillingAccountRecord> {
 	const row = await prisma.cloudBillingAccount.findFirst({
-		where: { id, ...(session ? teamWhere(session) : {}) },
+		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}) },
 	});
 	if (!row) throw new NotFoundError(t("backend.cost.cloudBillingAccountNotFound"));
 	return toAccountRecord(row);
@@ -224,20 +222,20 @@ export async function updateCloudBillingAccount(
 ): Promise<CloudBillingAccountRecord> {
 	const parsed = updateCloudBillingAccountSchema.parse(input);
 	const existing = await prisma.cloudBillingAccount.findFirst({
-		where: { id, ...(session ? teamWhere(session) : {}) },
+		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}) },
 	});
 	if (!existing) throw new NotFoundError(t("backend.cost.cloudBillingAccountNotFound"));
 
-	if (existing.provider === "generic_csv" && (parsed.config !== undefined || (parsed.enabled ?? existing.enabled))) {
-		billingSourceSchema.parse({ provider: existing.provider, config: parsed.config ?? existing.config });
+	const sourceRequired = existing.provider === "generic_csv" || (parsed.enabled ?? existing.enabled);
+	if (parsed.enabled === true || (sourceRequired && parsed.config !== undefined)) {
+		billingSourceSchema.parse({ provider: existing.provider, config: parsed.config ?? existing.config ?? {} });
 	}
 	const data: Prisma.CloudBillingAccountUpdateInput = {};
 	if (parsed.name !== undefined) data.name = parsed.name;
 	if (parsed.currency !== undefined) data.currency = parsed.currency;
 	if (parsed.enabled !== undefined) data.enabled = parsed.enabled;
 	if (parsed.config !== undefined) data.config = parsed.config as Prisma.InputJsonValue;
-	// Ignore body teamId — reassignment would let cost:manage users move accounts
-	// into another tenant or null-shared scope (cross-team credential/cost IDOR).
+	// Ignore body teamId to prevent reassignment of billing records and credentials across customers.
 	if (parsed.credentials !== undefined) {
 		const prev = decryptCredentials(existing.credentialsEnc);
 		data.credentialsEnc = encryptCredentials({
@@ -247,7 +245,7 @@ export async function updateCloudBillingAccount(
 	}
 
 	const claimed = await prisma.cloudBillingAccount.updateMany({
-		where: { id, ...(session ? teamWhere(session) : {}), updatedAt: existing.updatedAt,
+		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}), updatedAt: existing.updatedAt,
 			...(parsed.credentials !== undefined ? { credentialsEnc: existing.credentialsEnc } : {}) },
 		data,
 	});
@@ -256,7 +254,7 @@ export async function updateCloudBillingAccount(
 		throw new ConflictError(costMessage("accountChanged", currentCopyLocale()));
 	}
 	const row = await prisma.cloudBillingAccount.findFirst({
-		where: { id, ...(session ? teamWhere(session) : {}) },
+		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}) },
 	});
 	if (!row) throw new NotFoundError(t("backend.cost.cloudBillingAccountNotFound"));
 	return toAccountRecord(row);
@@ -267,7 +265,7 @@ export async function deleteCloudBillingAccount(
 	session?: SessionScope,
 ): Promise<void> {
 	const deleted = await prisma.cloudBillingAccount.deleteMany({
-		where: { id, ...(session ? teamWhere(session) : {}) },
+		where: { id, ...(session ? activeCustomerTeamWhere(session) : {}) },
 	});
 	if (deleted.count === 0) throw new NotFoundError(t("backend.cost.cloudBillingAccountNotFound"));
 }
@@ -288,7 +286,7 @@ export async function syncCloudBillingAccount(
 ): Promise<CloudBillingSyncResult> {
 	// Verify account existence and caller team scope before pinning an advisory-lock connection.
 	const precheck = await prisma.cloudBillingAccount.findFirst({
-		where: { id: accountId, ...(session ? teamWhere(session) : {}) },
+		where: { id: accountId, ...(session ? activeCustomerTeamWhere(session) : {}) },
 		select: { id: true },
 	});
 	if (!precheck) throw new NotFoundError(t("backend.cost.cloudBillingAccountNotFound"));
@@ -435,12 +433,12 @@ async function runCloudBillingSync(
 	confirmLegacyDuplicates: boolean,
 ): Promise<CloudBillingSyncResult> {
 	const account = await prisma.cloudBillingAccount.findFirst({
-		where: { id: accountId, ...(session ? teamWhere(session) : {}) },
+		where: { id: accountId, ...(session ? activeCustomerTeamWhere(session) : {}) },
 	});
 	if (!account) throw new NotFoundError(t("backend.cost.cloudBillingAccountNotFound"));
 
 	// Holding the account/month lock proves any earlier running writer has gone.
-	const scope = { id: accountId, ...(session ? teamWhere(session) : {}) };
+	const scope = { id: accountId, ...(session ? activeCustomerTeamWhere(session) : {}) };
 	const run = await prisma.$transaction(async (tx) => {
 		const finishedAt = new Date();
 		const errorMessage = costMessage("interrupted", currentCopyLocale());

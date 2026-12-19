@@ -2,6 +2,7 @@
  * Zod schemas for cloud billing accounts + sync.
  */
 import { z } from "zod";
+import { config } from "@/lib/config/env";
 
 import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
 
@@ -66,8 +67,9 @@ export const cloudBillingConfigSchema = cloudBillingConfigObjectSchema.transform
 	},
 );
 
-function validateCsvSource(val: { provider: string; config: CloudBillingConfigParsed }, ctx: z.RefinementCtx) {
-	if (val.provider !== "generic_csv" || val.config.sampleCsv?.trim() || val.config.billingCsvUrl?.trim()) return;
+function validateCsvSource(val: { provider: string; enabled?: boolean; config: CloudBillingConfigParsed }, ctx: z.RefinementCtx) {
+	if (val.provider !== "generic_csv" && (val.enabled === false || config.cost.cloudBillingMock)) return;
+	if (val.config.sampleCsv?.trim() || val.config.billingCsvUrl?.trim()) return;
 	for (const field of ["sampleCsv", "billingCsvUrl"]) {
 		ctx.addIssue({ code: "custom", path: ["config", field], message: "At least one field must be provided" });
 	}
