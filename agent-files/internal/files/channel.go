@@ -148,14 +148,15 @@ func (cfg Pairing) Run(ctx context.Context, root *os.Root) error {
 		if held && ((cfg.OnPoll == nil && pending == nil) || time.Now().Before(heldPollDue)) {
 			return supervise.AdmissionRecheck, nil
 		}
-		if cfg.Writable && time.Since(lastCleanup) > time.Hour {
-			s.cleanup(time.Now())
-			lastCleanup = time.Now()
-		}
 		// The hub hands a read-only share reads alone, and the share refuses a
 		// write it was handed anyway.
 		active := s
 		active.writable = s.writable && !held
+		// Recovery can restore public names or finish a recursive deletion.
+		if active.writable && time.Since(lastCleanup) > time.Hour {
+			active.cleanup(time.Now())
+			lastCleanup = time.Now()
+		}
 		pollStarted := time.Now()
 		reply, err := poll(ctx, client, endpoint, cfg.Token, rootIdentity, active.writable, pending)
 		if errors.Is(err, transport.ErrRevoked) {

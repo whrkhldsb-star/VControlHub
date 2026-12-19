@@ -218,7 +218,7 @@ func walkDeletionDirectory(op operation, parent *os.Root, name string, st os.Fil
 	}
 }
 
-// Called with the share's executor lock, before polling and between jobs.
+// Called with the executor lock before the first writable poll and between jobs.
 // Legacy JSON and pre-verification captures can only be restored, never
 // discarded. An occupied live name, malformed intent or unmarked entry stays put.
 func (s share) recoverDeletions() {
