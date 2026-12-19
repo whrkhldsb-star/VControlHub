@@ -72,8 +72,10 @@ export function usePlaybookRunPolling(refreshRuns: (playbookId: string) => Promi
               const target = runs.find((candidate) => candidate.id === runId);
               if (target && isTerminalRunStatus(target.status)) {
                 clearRunPolling(pollKey);
-                if (kind === "dry-run") {
-                  if (target.status === "failed" || target.status === "cancelled") {
+                if (target.status === "cancelled") {
+                  addToast("info", t("playbooksPage.toast.run", { status: statusLabelFor(t, target.status) }));
+                } else if (kind === "dry-run") {
+                  if (target.status === "failed") {
                     addToast("error", t("playbooksPage.toast.run", { status: statusLabelFor(t, target.status) }));
                   } else {
                     const counts = dryRunStepCounts(target);

@@ -7,6 +7,7 @@ import { listServerProfiles } from "@/lib/server/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
 import { PageShell } from "@/components/page-shell";
+import { runSource } from "./playbook-types";
 import { PlaybookListClient } from "./playbook-list-client";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 		id: string;
 		status: string;
 		dryRun: boolean;
+		source?: string;
 		startedAt: string | null;
 		completedAt: string | null;
 		errorMessage: string | null;
@@ -71,6 +73,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 				id: r.id,
 				status: r.status,
 				dryRun: r.dryRun,
+				source: runSource(r.triggerContext),
 				startedAt: r.startedAt ? r.startedAt.toISOString() : null,
 				completedAt: r.completedAt ? r.completedAt.toISOString() : null,
 				errorMessage: r.errorMessage,
@@ -97,6 +100,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 	return (
 		<PageShell>
 			<PlaybookListClient
+				key={JSON.stringify([after, highlightId])}
 				header={{
 					eyebrow: t("playbooksPage.eyebrow", locale),
 					title: t("playbooksPage.title", locale),

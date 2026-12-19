@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { useToast } from "@/components/toast-provider";
+import { useRouter } from "next/navigation";
 import { EmptyState, ListPanel, PageHeader, SurfacePanel, Toolbar } from "@/components/page-shell";
 import { File as FileIcon, Plus } from "@/components/icons";
 import type { SerializedPlaybook, RunSummary, ServerOption } from "./playbook-types";
@@ -13,7 +13,6 @@ import { PlaybookCard } from "./playbook-card";
 import { PlaybookDeleteDialog } from "./playbook-delete-dialog";
 import { usePlaybookActions } from "./use-playbook-actions";
 import { usePlaybookRunPolling } from "./use-playbook-run-polling";
-import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageGuide } from "@/components/page-guide";
@@ -71,9 +70,14 @@ export function PlaybookListClient({
   canManageAlerts = false,
 }: Props) {
   const { t } = useI18n();
-  const { addToast } = useToast();
-  const [playbooks, setPlaybooks] = useState(initial);
+  const router = useRouter();
+  const playbooks = initial;
   const [runsByPlaybook, setRunsByPlaybook] = useState(initialRuns);
+  const [shownRuns, setShownRuns] = useState(initialRuns);
+  if (shownRuns !== initialRuns) {
+    setShownRuns(initialRuns);
+    setRunsByPlaybook(initialRuns);
+  }
   const [showCreate, setShowCreate] = useState(false);
   // The playbook whose changes the form holds; null while it makes a new one.
   const [editing, setEditing] = useState<SerializedPlaybook | null>(null);
@@ -107,15 +111,7 @@ export function PlaybookListClient({
     return data.runs ?? [];
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const data = await api.get<{ playbooks: SerializedPlaybook[] }>("/api/playbooks");
-      setPlaybooks(data.playbooks ?? []);
-    } catch (err) {
-      // The action itself went through; only the list could not be read again.
-      addToast("error", getErrorMessage(err, t("playbooksPage.error.load")));
-    }
-  }, [addToast, t]);
+  const refresh = useCallback(async () => router.refresh(), [router]);
 
   const { startRunPolling, clearRunPolling } = usePlaybookRunPolling(refreshRuns);
   const { busyAction, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete } =
@@ -178,7 +174,10 @@ export function PlaybookListClient({
               playbook={editing ?? undefined}
               servers={servers}
               canRun={canRun}
-              onSaved={refresh}
+              onSaved={() => {
+                if (!editing) origin.current = "new-playbook";
+                return refresh();
+              }}
               onClose={() => { setShowCreate(false); setEditing(null); }}
             />
           </SurfacePanel>

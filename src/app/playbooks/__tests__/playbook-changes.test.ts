@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { changedPlaybookFields, type PlaybookFields, type SerializedPlaybook } from "../playbook-types";
+import { changedPlaybookFields, parseWebhookHeaders, type PlaybookFields, type SerializedPlaybook } from "../playbook-types";
 
 const step = (id: string, command: string) => ({ id, name: `step ${id}`, type: "run_command" as const, config: { command, serverIds: ["srv1"] }, retry: 0, timeoutSec: 60 });
 
@@ -28,6 +28,14 @@ const unchanged = (): PlaybookFields => ({
 	steps: saved.steps.map((s) => ({ ...s, config: { ...s.config } })),
 	chainRetry: 0,
 	enabled: true,
+});
+
+it("round-trips custom webhook headers and distinguishes clearing the field from malformed JSON", () => {
+	expect(parseWebhookHeaders('{"X-Team":"Ops"}')).toEqual({ "X-Team": "Ops" });
+	expect(parseWebhookHeaders(" ")).toBeUndefined();
+	for (const text of ["{", "[]", "null", '{"X-Team":42}', '{"bad key":"invalid"}']) {
+		expect(parseWebhookHeaders(text)).toBeNull();
+	}
 });
 
 describe("changedPlaybookFields", () => {

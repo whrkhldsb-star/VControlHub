@@ -4,7 +4,7 @@ import { memo } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
-import { statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
+import { runSource, statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
 import type { SerializedPlaybook, RunSummary } from "./playbook-types";
 import { ActionButton } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -39,6 +39,7 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
           <p className="text-xs text-[var(--text-muted)]">{t("playbooksPage.runHistory.empty")}</p>
         ) : (
           runs.map((r) => {
+            const source = r.source ?? runSource(r.triggerContext);
             const failedSteps = (r.stepResults ?? []).filter((sr) => sr.status === "failed");
             // Every step that ran a command: its request holds the per-server output.
             const commandSteps = canReadCommands ? (r.stepResults ?? []).filter((sr) => sr.commandRequestId) : [];
@@ -48,7 +49,10 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
                   <StatusBadge tone={r.status === "failed" ? "danger" : r.status === "completed" ? "success" : "neutral"} size="sm">
                     {statusLabelFor(t, r.status)}{r.dryRun ? ` · ${t("playbooksPage.runHistory.dryRun")}` : ""}
                   </StatusBadge>
-                  <span className="text-[var(--text-muted)]">{formatDateTime(r.startedAt, locale)}</span>
+                  {source && <span>{t(`playbooksPage.runSource.${source}`)}</span>}
+                  <span className="text-[var(--text-muted)]">{formatDateTime(r.startedAt, locale)}
+                    {r.completedAt && ` → ${formatDateTime(r.completedAt, locale)}`}
+                  </span>
                   {r.stepResults && r.stepResults.length > 0 && (
                     <span className="flex items-center gap-0.5">
                       {r.stepResults.map((sr, si) => (

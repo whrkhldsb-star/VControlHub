@@ -4,7 +4,7 @@ import { useId, useRef } from "react";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { useUserDirectory } from "@/lib/hooks/use-user-directory";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { fieldInputClass, monoFieldInputClass } from "./playbook-types";
+import { fieldInputClass, monoFieldInputClass, parseStepVariables, parseWebhookHeaders } from "./playbook-types";
 import type { SerializedStep, ServerOption } from "./playbook-types";
 
 export function StepConfigEditor({
@@ -24,7 +24,7 @@ export function StepConfigEditor({
 	// A directory the viewer may not read leaves the plain input.
 	const { users: recipients } = useUserDirectory(step.type === "send_notification");
 	const webhookBodyInvalid = (() => {
-		if (step.type !== "call_webhook") return false;
+		if (step.type !== "call_webhook" || cfg.method === "GET") return false;
 		const raw = String(cfg.body ?? "").trim();
 		if (!raw) return false;
 		try { JSON.parse(raw); return false; } catch { return true; }
@@ -64,7 +64,22 @@ export function StepConfigEditor({
 						className={`${monoFieldInputClass} resize-y`}
 						required
 					/>
-					<EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selected.includes(s.id)), selected.length)} mode="template" editor={editor} onChange={command => onConfigChange({ command })} />
+					<EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selected.includes(s.id)), selected.length)} mode="immediate" editor={editor} onChange={command => onConfigChange({ command })} />
+					<label htmlFor={`${fieldId}-variables`} className="ui-label">{t("playbooksPage.step.variables")}</label>
+					<textarea
+						id={`${fieldId}-variables`}
+						defaultValue={cfg.variables ? JSON.stringify(cfg.variables, null, 2) : ""}
+						placeholder={'{"version":"1.0"}'}
+						className={`${monoFieldInputClass} resize-y`}
+						rows={2}
+						spellCheck={false}
+						onChange={event => {
+							const field = event.currentTarget;
+							const variables = parseStepVariables(field.value);
+							field.setCustomValidity(variables === null ? t("playbooksPage.step.variablesInvalid") : "");
+							if (variables !== null) onConfigChange({ variables });
+						}}
+					/>
 				</div>
 				<div className="space-y-1.5">
 					<div className="flex items-center justify-between gap-2">
@@ -213,18 +228,39 @@ export function StepConfigEditor({
 					</option>
 				))}
 			</select>
-			<label htmlFor={`${fieldId}-webhook-body`} className="ui-label">
-				{t("playbooksPage.step.webhookBody")}
+			<label htmlFor={`${fieldId}-headers`} className="ui-label">
+				{t("playbooksPage.step.webhookHeaders")}
 			</label>
 			<textarea
-				id={`${fieldId}-webhook-body`}
-				value={String(cfg.body ?? "")}
-				onChange={(e) => onConfigChange({ body: e.target.value })}
+				id={`${fieldId}-headers`}
 				rows={2}
-				aria-invalid={webhookBodyInvalid || undefined}
+				autoComplete="off"
+				spellCheck={false}
+				defaultValue={cfg.headers ? JSON.stringify(cfg.headers, null, 2) : ""}
 				className={`${monoFieldInputClass} resize-y`}
+				onChange={event => {
+					const field = event.currentTarget;
+					const headers = parseWebhookHeaders(field.value);
+					field.setCustomValidity(headers === null ? t("playbooksPage.step.webhookHeadersInvalid") : "");
+					if (headers !== null) onConfigChange({ headers });
+				}}
 			/>
-			{webhookBodyInvalid && <p className="text-xs text-[var(--danger)]">{t("playbooksPage.step.webhookBodyInvalid")}</p>}
+			{cfg.method !== "GET" && (
+				<div className="space-y-2">
+					<label htmlFor={`${fieldId}-webhook-body`} className="ui-label">
+						{t("playbooksPage.step.webhookBody")}
+					</label>
+					<textarea
+						id={`${fieldId}-webhook-body`}
+						value={String(cfg.body ?? "")}
+						onChange={(e) => onConfigChange({ body: e.target.value })}
+						rows={2}
+						aria-invalid={webhookBodyInvalid || undefined}
+						className={`${monoFieldInputClass} resize-y`}
+					/>
+					{webhookBodyInvalid && <p className="text-xs text-[var(--danger)]">{t("playbooksPage.step.webhookBodyInvalid")}</p>}
+				</div>
+			)}
 		</div>
 	);
 }

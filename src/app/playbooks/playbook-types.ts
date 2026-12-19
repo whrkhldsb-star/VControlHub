@@ -65,7 +65,16 @@ export function isActiveRunStatus(status: string): boolean {
 	return status === "queued" || status === "running";
 }
 
+export function runSource(context: unknown) {
+	if (!context || typeof context !== "object") return;
+	const value = "type" in context ? context.type : "source" in context ? context.source : null;
+	if (value === "manual" || value === "cron" || value === "metric" || value === "ai_hosted_action") return value;
+	if (value === "alert_rule" || value === "capacity_forecast") return "alert";
+}
+
 export type RunSummary = {
+	source?: string;
+	triggerContext?: unknown;
 	id: string;
 	status: string;
 	dryRun: boolean;
@@ -136,6 +145,31 @@ export type PlaybookFields = {
 	chainRetry: number;
 	enabled: boolean;
 };
+
+/** Blank clears the mapping. Null indicates a malformed draft. */
+export function parseStepVariables(raw: string): Record<string, string> | undefined | null {
+	if (!raw.trim()) return undefined;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+		if (!Object.values(parsed).every(value => typeof value === "string")) return null;
+		return parsed as Record<string, string>;
+	} catch {
+		return null;
+	}
+}
+
+export function parseWebhookHeaders(raw: string) {
+	const headers = parseStepVariables(raw);
+	if (!headers) return headers;
+	try {
+		// Validate field names and values using the same rules as fetch.
+		new Headers(headers);
+		return headers;
+	} catch {
+		return null;
+	}
+}
 
 /** A step as the API takes it (the form's copy carries nothing else, but a saved one may). */
 export function stepPayload(step: SerializedStep): SerializedStep {

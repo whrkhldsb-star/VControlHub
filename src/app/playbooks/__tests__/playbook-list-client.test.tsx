@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,8 +11,9 @@ import { reorderSteps } from "../playbook-types";
 const addToastMock = vi.fn();
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
+const refreshPage = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-	useRouter: () => ({ push: vi.fn() }),
+	useRouter: () => ({ push: vi.fn(), refresh: refreshPage }),
 	usePathname: () => "/playbooks",
 	// The search box lives in the address (?q=…&highlight=…); outside the App Router the list reads the address bar.
 	useSearchParams: () => null,
@@ -159,6 +160,8 @@ describe("Playbook actions that fail", () => {
 		expect(screen.queryByRole("button", { name: "启用" })).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "停用" }));
 		expect(api.patch).toHaveBeenCalledWith("/api/playbooks/pb_1", { id: "pb_1", enabled: false });
+		expect(refreshPage).toHaveBeenCalled();
+		expect(api.get).not.toHaveBeenCalledWith("/api/playbooks");
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "已停用“夜间维护”"));
 		vi.mocked(api.get).mockReset();
 	});
@@ -212,6 +215,11 @@ describe("PlaybookListClient sortable steps", () => {
 		await user.type(commandBoxes[0]!, "echo first");
 		await user.type(commandBoxes[1]!, "echo second");
 		await user.type(commandBoxes[2]!, "echo third");
+		const variables = screen.getAllByLabelText("命令变量（JSON 对象，可选）")[1]!;
+		fireEvent.change(variables, { target: { value: '{"version":2}' } });
+		expect(variables).toBeInvalid();
+		fireEvent.change(variables, { target: { value: '{"version":"2"}' } });
+		expect(variables).toBeValid();
 
 		// Select at least one target VPS per run_command step (required by schema).
 		const checkboxes = screen.getAllByRole("checkbox");
@@ -225,6 +233,7 @@ describe("PlaybookListClient sortable steps", () => {
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/playbooks", expect.anything()));
 		const body = vi.mocked(api.post).mock.calls[0]![1] as { steps: { name: string; config: { serverIds: string[] } }[] };
 		expect(body.steps.map(step => step.name)).toEqual(["第一步", "第二步", "第三步"]);
+		expect(body.steps[1]?.config).toMatchObject({ variables: { version: "2" } });
 		for (const step of body.steps) {
 			expect(step.config.serverIds).toEqual(["srv1"]);
 		}
@@ -370,8 +379,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 	it("U12: hands focus back to the header create button after saving the first playbook from the empty state, and to the card edit button on cancel", async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.post).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
-		vi.mocked(api.get).mockResolvedValue({ playbooks: [playbook] });
-		renderClient();
+		const { rerender } = renderClient();
 
 		await user.click(document.getElementById("empty-new-playbook")!);
 		const nameInput = await screen.findByLabelText("Playbook 名称");
@@ -384,6 +392,8 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		await user.click(screen.getByRole("button", { name: "保存 Playbook" }));
 
 		await waitFor(() => expect(document.getElementById("new-playbook")).toHaveFocus());
+		expect(refreshPage).toHaveBeenCalled();
+		rerender(<PlaybookListClient header={{ title: "运维编排" }} playbooks={[playbook]} runsByPlaybook={{}} servers={testServers} canManage canRun />);
 		expect(document.getElementById("empty-new-playbook")).toBeNull();
 
 		const editBtn = document.getElementById("edit-playbook-pb_1")!;
