@@ -22,10 +22,11 @@ export async function PATCH(request: Request, context: NodeContext) {
   }, async ({ session, body }) => {
     const id = await storageNodeId(context);
     try {
-      await updateStorageNode({ ...body, storageNodeId: id }, session);
+      const node = await updateStorageNode({ ...body, storageNodeId: id }, session);
       await auditUserAction(session.userId, "storage.node.update", { storageNodeId: id }, undefined, session.currentTeamId);
       refreshStorage();
-      return jsonResponse({ success: t("storagePage.action.updateNodeSuccess") });
+      const resetGateway = body.directAccessMode && body.directAccessMode !== "PROXY" && node.directAccessMode === "PROXY";
+      return jsonResponse({ success: resetGateway ? t("storagePage.action.gatewayReset") : t("storagePage.action.updateNodeSuccess") });
     } catch (error) {
       return nodeFailure(error, t("storagePage.action.updateNodeFailed"));
     }

@@ -23,6 +23,7 @@ export function StorageNodeEditForm({ node, servers }: { node: StorageNodeEditVa
     <form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} data-card className="grid gap-4 p-5">
       <input type="hidden" name="storageNodeId" value={node.id} />
       <h3 className="ui-title-section">{t("storagePage.form.editTitle")}</h3>
+      <Notice tone="warning">{t("storagePage.form.rootChange")}</Notice>
       <StorageNodeFields driver={driver} onDriverChange={setDriver} servers={servers} values={node} includeExplicitUncheckedDefault lockDefault={node.isDefault} />
       {state.error ? <Notice tone="danger">{state.error}</Notice> : null}
       {state.success ? <Notice tone="success">{state.success}</Notice> : null}

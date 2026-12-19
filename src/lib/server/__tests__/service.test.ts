@@ -2013,32 +2013,7 @@ describe("server service", () => {
     execRemoteCommandMock
       .mockResolvedValueOnce({ stdout: "", stderr: "caddy is not installed and apt package install failed", exitCode: 1 })
       .mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
-    vi.mocked(prisma.server.findUnique).mockReset();
-    vi.mocked(prisma.server.findUnique).mockResolvedValue({
-      id: "srv_1",
-      host: "203.0.113.10",
-      port: 22,
-      username: "root",
-      password: null,
-      connectionType: "SSH_KEY",
-      sshKeyId: "key_1",
-      fileProxyPort: 0,
-      publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
-      storageNode: {
-        id: "sn_1",
-        basePath: "/root/drive",
-        driver: "SFTP",
-        fileEntries: [],
-        mediaItems: [],
-      },
-    } as any);
-    vi.mocked(prisma.server.update).mockReset();
-    vi.mocked(prisma.server.update).mockResolvedValue({} as any);
-    vi.mocked(prisma.storageNode.updateMany).mockReset();
-    vi.mocked(prisma.storageNode.updateMany).mockResolvedValue({
-      count: 1,
-    } as any);
+    mockGatewayInstallTarget();
 
     await expect(
       setServerDirectGatewayEnabled("srv_1", true, { publicProtocol: "https" }),
@@ -2053,9 +2028,7 @@ describe("server service", () => {
     );
   });
 
-  it("retains the transfer blocker after an inconclusive SSH install", async () => {
-    execRemoteCommandMock.mockReset();
-    execRemoteCommandMock.mockRejectedValue(new Error("connect ETIMEDOUT 203.0.113.10:22"));
+  function mockGatewayInstallTarget() {
     vi.mocked(prisma.server.findUnique).mockReset();
     vi.mocked(prisma.server.findUnique).mockResolvedValue({
       id: "srv_1",
@@ -2082,13 +2055,23 @@ describe("server service", () => {
     vi.mocked(prisma.storageNode.updateMany).mockResolvedValue({
       count: 1,
     } as any);
+  }
+
+  it("retains the transfer blocker after an inconclusive SSH install", async () => {
+    execRemoteCommandMock.mockReset();
+    execRemoteCommandMock.mockRejectedValue(new Error("connect ETIMEDOUT 203.0.113.10:22"));
+    mockGatewayInstallTarget();
 
     await expect(
-      setServerDirectGatewayEnabled("srv_1", true, { publicListen: true }),
+      setServerDirectGatewayEnabled("srv_1", true, { publicListen: true, publicProtocol: "https" }),
     ).rejects.toThrow(/ETIMEDOUT/);
 
     expect(execRemoteCommandMock).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(prisma.server.update).mock.calls.map(([query]) => query.data)).toEqual([{ directGatewayDesiredEnabled: true }]);
+    expect(vi.mocked(prisma.server.update).mock.calls.map(([query]) => query.data)).toEqual([{
+      directGatewayDesiredEnabled: true,
+      directGatewayDesiredProtocol: "HTTPS",
+      directGatewayDesiredDomain: null,
+    }]);
   });
 
   it("advances a legacy v2 gateway only after a confirmed stop, including rows already shown in relay mode", async () => {

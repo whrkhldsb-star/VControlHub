@@ -44,6 +44,13 @@ it("passes WebDAV credentials only to the node service and preserves a blank pas
   expect(await created.text()).not.toContain("secret");
 });
 
+it("reports when a changed root forced the requested gateway back to proxy mode", async () => {
+  mocks.update.mockResolvedValueOnce({ directAccessMode: "PROXY" });
+  const response = await PATCH(request("PATCH", { directAccessMode: "AUTO", basePath: "/new" }), context);
+  expect(response.status).toBe(200);
+  expect((await response.json()).success).toContain("PROXY");
+});
+
 it("distinguishes an omitted connection field from one cleared by the operator", async () => {
   await PATCH(request("PATCH", { name: "Edited", host: null, isDefault: false }), context);
   expect(mocks.update).toHaveBeenCalledWith({ storageNodeId: "dav", name: "Edited", host: null, isDefault: false }, session);

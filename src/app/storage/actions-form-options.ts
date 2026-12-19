@@ -28,6 +28,7 @@ export async function getStorageFormOptions() {
         id: server.id,
         name: server.name,
         host: server.host,
+        operatingSystem: server.operatingSystem,
         canPairFileAgent: server.enabled && server.managementMode === "AGENT" && server.teamId === session.currentTeamId,
         storageNodeId: server.storageNode && nodeIds.has(server.storageNode.id) ? server.storageNode.id : null,
       })),

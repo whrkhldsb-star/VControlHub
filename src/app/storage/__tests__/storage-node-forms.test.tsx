@@ -55,6 +55,16 @@ describe("storage node forms", () => {
 		expect(screen.getByLabelText("用户名")).toHaveValue("deploy");
 	});
 
+	it("preserves inherited SSH settings when renaming a server's storage node", async () => {
+		mocks.patch.mockResolvedValue({});
+		renderWithI18n(<StorageNodeEditForm servers={servers} node={{ id: "node-1", driver: "SFTP", name: "VPS", serverId: "s1", basePath: "/srv", port: null, username: null }} />);
+		fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "Renamed" } });
+		await press("保存修改");
+		expect(mocks.patch).toHaveBeenCalledWith("/api/storage/nodes/node-1", expect.objectContaining({
+			name: "Renamed", port: null, username: null, serverId: "s1",
+		}), { expectedTeamId: "customer" });
+	});
+
 	it("keeps the edits of a node when they are refused", async () => {
 		mocks.patch.mockRejectedValue(new Error("根路径不可写"));
 		renderWithI18n(<StorageNodeEditForm servers={servers} node={{ id: "node-1", driver: "LOCAL", name: "本地", basePath: "/srv/files", isDefault: false }} />);

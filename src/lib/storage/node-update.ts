@@ -81,8 +81,8 @@ async function resolveStorageNodeConfig(
     throw new ValidationError(t("backend.storage.localPathOutsideCustomer"));
   }
   const nextAccessMode = endpointConfig ? "PROXY" : payload.directAccessMode ?? (driverChanged ? "PROXY" : current.directAccessMode);
-  const nextPublicBaseUrl = endpointConfig || driverChanged ? null : payload.publicBaseUrl === undefined
-    ? current.publicBaseUrl : normalizePublicBaseUrl(payload.publicBaseUrl);
+  const nextPublicBaseUrl = endpointConfig || fileShare ? null : payload.publicBaseUrl === undefined
+    ? (driverChanged ? null : current.publicBaseUrl) : normalizePublicBaseUrl(payload.publicBaseUrl);
   if (nextAccessMode !== "PROXY" && !nextPublicBaseUrl) {
     throw new ValidationError(t("backend.storage.urlRequired"));
   }

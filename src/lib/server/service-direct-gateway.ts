@@ -222,7 +222,11 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
     if (input.enabled) {
       await prisma.server.update({
         where: { id: input.serverId, teamId: server.teamId, directGatewayKeyVersion: server.directGatewayKeyVersion },
-        data: { directGatewayDesiredEnabled: true },
+        data: {
+          directGatewayDesiredEnabled: true,
+          directGatewayDesiredProtocol: publicProtocol === "https" ? "HTTPS" : "HTTP",
+          directGatewayDesiredDomain: publicProtocol === "https" ? publicDomain : null,
+        },
       });
     }
     try {

@@ -10,6 +10,7 @@ import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
 
 export type StorageNodeFieldValues = {
+  driver?: string;
   webdavConfig?: { url: string; authType: "basic" | "bearer"; username?: string; hasPassword?: boolean; hasToken?: boolean } | null;
   name?: string;
   basePath?: string;
@@ -45,6 +46,7 @@ export function StorageNodeFields({
   const fid = (name: string) => `${prefix}-${name}`;
   const capabilities = findStorageDriverCapabilities(driver);
   const sshBound = capabilities?.serverBinding === "ssh";
+  const driverLocked = lockDefault || findStorageDriverCapabilities(values.driver ?? "")?.serverBinding === "file-share";
   const [webdavAuthType, setWebdavAuthType] = useState(values.webdavConfig?.authType ?? "basic");
   const [davUrl, setDavUrl] = useState(values.webdavConfig?.url ?? "");
   const [davUsername, setDavUsername] = useState(values.webdavConfig?.username ?? "");
@@ -61,10 +63,10 @@ export function StorageNodeFields({
         <input id={fid("storage-node-name")} name="name" defaultValue={values.name} required className={UI_INPUT} />
       </FormField>
       <FormField label={t("storagePage.form.fieldDriver")} htmlFor={fid("storage-node-driver")}>
-        {lockDefault ? <input type="hidden" name="driver" value={driver} /> : null}
-        <select id={fid("storage-node-driver")} name="driver" value={driver} className={UI_INPUT} disabled={lockDefault} onChange={(event) => onDriverChange(event.target.value)}>
+        {driverLocked ? <input type="hidden" name="driver" value={driver} /> : null}
+        <select id={fid("storage-node-driver")} name="driver" value={driver} className={UI_INPUT} disabled={driverLocked} onChange={(event) => onDriverChange(event.target.value)}>
           <option value="LOCAL">{getStorageDriverLabel(t, "LOCAL")}</option>
-          <option value="AGENT">Agent</option>
+          <option value="AGENT" disabled={Boolean(values.driver) && !driverLocked}>Agent</option>
           <option value="SFTP">{getStorageDriverLabel(t, "SFTP")}</option>
           <option value="WEBDAV">{getStorageDriverLabel(t, "WEBDAV")}</option>
         </select>
@@ -140,10 +142,10 @@ export function StorageNodeFields({
           />
         </FormField>
         <FormField label={t("storagePage.form.fieldPort")} htmlFor={fid("storage-node-port")}>
-          <input id={fid("storage-node-port")} name="port" type="number" min={1} max={65535} defaultValue={values.port ?? 22} className={UI_INPUT} />
+          <input id={fid("storage-node-port")} name="port" type="number" min={1} max={65535} defaultValue={values.port ?? ""} placeholder={t("storagePage.form.portDefault")} className={UI_INPUT} />
         </FormField>
         <FormField label={t("storagePage.form.fieldUsername")} htmlFor={fid("storage-node-username")}>
-          <input id={fid("storage-node-username")} name="username" defaultValue={values.username ?? "root"} className={UI_INPUT} />
+          <input id={fid("storage-node-username")} name="username" defaultValue={values.username ?? ""} placeholder={t("storagePage.form.inheritServer")} className={UI_INPUT} />
         </FormField>
         <FormField label={t("storagePage.form.fieldAccessMode")} htmlFor={fid("storage-node-access-mode")} className="md:col-span-2">
           <select id={fid("storage-node-access-mode")} name="directAccessMode" defaultValue={values.directAccessMode ?? "PROXY"} className={UI_INPUT}>

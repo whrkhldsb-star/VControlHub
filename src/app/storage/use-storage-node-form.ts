@@ -38,7 +38,7 @@ function nodeBody(form: FormData, editing: boolean) {
     serverId: connectionField("serverId"),
     host: connectionField("host"),
     username: connectionField("username"),
-    port: field("port") || undefined,
+    port: connectionField("port"),
     directAccessMode: field("directAccessMode") || undefined,
     publicBaseUrl: form.has("publicBaseUrl") ? field("publicBaseUrl") : undefined,
     directAccessExpiresSeconds: form.has("directAccessExpiresSeconds") ? field("directAccessExpiresSeconds") || 300 : undefined,
