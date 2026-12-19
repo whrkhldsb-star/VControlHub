@@ -25,14 +25,6 @@ export async function getDeploymentRunForSession(id: string, session: SessionSco
   });
 }
 
-/** A deep-linked run follows the same target visibility policy as the history page. */
-export async function getVisibleDeploymentRun(id: string, session: SessionScope) {
-  const run = await getDeploymentRunForSession(id, session);
-  if (!run) return null;
-  const [visible] = await withVisibleDeploymentTargets([run], session);
-  return visible;
-}
-
 /**
  * Load the targets, refusing any that the caller cannot see.
  *

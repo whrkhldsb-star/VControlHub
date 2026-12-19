@@ -1,5 +1,6 @@
 import { containsNul } from "@/lib/text/strip-nul";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
@@ -200,6 +201,9 @@ export async function POST(request: Request) {
           ...(autoApprove ? { autoApproveRequested: true } : {}),
         }, undefined, session.currentTeamId);
         if (wantsHtmlResponse(request)) {
+          if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(deployment.status)) {
+            return redirectToDeployments(request, { error: translatePage("deploymentsPage.launch.errorFallback", await requestLocale(request)) });
+          }
           return redirectToDeployments(request, { success: true });
         }
         return jsonResponse({ deployment }, { status: 201 });

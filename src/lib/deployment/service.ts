@@ -20,14 +20,14 @@ import {
   submitDeploymentCommand,
   type DeploymentApprovalOptions,
 } from "./command-submission";
-import { linkExistingDeploymentCommand, linkOrFailDeploymentRun, sameTargets } from "./run-reconciliation";
+import { linkExistingDeploymentCommand, linkOrFailDeploymentRun, resolveDeploymentRunStatus, sameTargets } from "./run-reconciliation";
 import { deploymentShellForServers, type SessionScope } from "./run-scope";
 import { renderDeploymentCommand } from "./variables";
 
 export { canSelfApproveDeployments, type DeploymentApprovalOptions } from "./command-submission";
 export { canRollbackSourceCommand, createDeploymentRollbackRun } from "./rollback";
-export { listDeploymentRuns } from "./run-reconciliation";
-export { getVisibleDeploymentRun, type SessionScope } from "./run-scope";
+export { getVisibleDeploymentRun, listDeploymentRuns } from "./run-reconciliation";
+export type { SessionScope } from "./run-scope";
 export { getDeploymentTemplate, listDeploymentTemplatePage, listDeploymentTemplates } from "./template-picker";
 
 /** How a multi-server deployment is rolled out. Meaningless (and ignored) for a single target. */
@@ -194,11 +194,16 @@ async function createDeploymentRunFromTemplateUnlocked(
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   const existing = idempotencyKey ? await prisma.deploymentRun.findFirst({
     where: { idempotencyKey: { in: legacyKey ? [idempotencyKey, legacyKey] : [idempotencyKey] }, teamId, ...deploymentRunTeamWhere(session) },
+    include: { commandRequest: { select: { status: true } } },
   }) : null;
   if (existing) {
     if (existing.createdBy !== normalized.requesterId || existing.templateId !== normalized.templateId ||
         !sameTargets(existing.serverIds, normalized.serverIds) || !isDeepStrictEqual(existing.variables, normalized.variables)) {
       throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
+    }
+    if (existing.commandRequest) {
+      const { commandRequest: _command, ...run } = existing;
+      return { ...run, ...resolveDeploymentRunStatus(existing) };
     }
     if (existing.commandRequestId || existing.status !== "PENDING") return existing;
     // Also recover a legacy command whose creation committed before its link. This is bookkeeping,

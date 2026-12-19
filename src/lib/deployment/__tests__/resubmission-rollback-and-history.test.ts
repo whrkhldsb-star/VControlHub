@@ -54,6 +54,15 @@ describe("P1: a deployment that already submitted its command is never submitted
       expect(h.prisma.deploymentRun.updateMany).not.toHaveBeenCalled();
     });
 
+  it("returns a rejected command on replay even before the history page reconciles it", async () => {
+    primeDeploymentLaunch();
+    h.prisma.deploymentRun.findFirst.mockResolvedValueOnce(existing({ commandRequestId: "cmd", commandRequest: { status: "REJECTED" } }));
+    const receipt = await createDeploymentRunFromTemplate(input, teamSession);
+    expect(receipt.status).toBe("REJECTED");
+    expect(receipt).not.toHaveProperty("commandRequest");
+    expect(h.createCommandRequest).not.toHaveBeenCalled();
+  });
+
   it("an unlinked PENDING run submits once, linked inside the command's own transaction", async () => {
     primeDeploymentLaunch();
     h.prisma.deploymentRun.findFirst.mockResolvedValueOnce(existing({})).mockResolvedValueOnce(existing({ commandRequestId: "cmd-r" }));

@@ -54,6 +54,15 @@ describe("DeploymentLaunchForm", () => {
 		expect(screen.queryByRole("button", { name: "提交部署审批" })).not.toBeInTheDocument();
 	});
 
+	it("can reach readable templates after a page of hidden command bodies", async () => {
+		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
+		vi.mocked(api.get).mockResolvedValueOnce({ templates: [templates[1]], nextCursor: null });
+		render(<DeploymentLaunchForm templates={[{ ...templates[0]!, bodyHidden: true }]} nextCursor="t200" />);
+		expect(screen.queryByRole("option", { name: "无变量部署" })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "加载更多部署模板" }));
+		expect(await screen.findByRole("option", { name: "版本部署" })).toBeInTheDocument();
+	});
+
 	it("loads template 201 without resetting the selected template, variables, reason or targets", async () => {
 		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
 		const first = Array.from({ length: 200 }, (_, i) => ({ ...templates[1]!, id: `t${i + 1}`, name: `Template ${i + 1}` }));

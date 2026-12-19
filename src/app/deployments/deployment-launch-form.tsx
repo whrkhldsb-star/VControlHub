@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/http/api-client";
+import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -16,6 +17,7 @@ import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-targ
 import { randomId } from "@/lib/ui/random-id";
 
 type DeploymentTemplateOption = {
+	bodyHidden?: boolean;
 	id: string;
 	name: string;
 	description?: string | null;
@@ -72,8 +74,8 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const [loadingTemplates, setLoadingTemplates] = useState(false);
 	// A fresh server page (including a scope or permission change) supersedes all its old continuations.
 	const current = more?.initial === initialTemplates ? more : null;
-	const pageTemplates = current?.templates ?? initialTemplates;
-	const pinned = verified?.initial === initialTemplates ? verified.template : null;
+	const pageTemplates = (current?.templates ?? initialTemplates).filter(template => !template.bodyHidden);
+	const pinned = verified?.initial === initialTemplates && !verified.template.bodyHidden ? verified.template : null;
 	const templates = pinned && !pageTemplates.some(row => row.id === pinned.id) ? [...pageTemplates, pinned] : pageTemplates;
 	const nextCursor = current ? current.nextCursor : initialCursor;
 	async function loadMoreTemplates() {
@@ -118,7 +120,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const selectedTemplate = templates.find((template) => template.id === templateId);
 	// A rename does not change what was reviewed. An edit or newly redacted body requires a fresh preview.
 	if (review && selectedTemplate && review.templateCommand !== selectedTemplate.command) setReview(null);
-	const variables = useMemo(() => uniqueVariables(selectedTemplate), [selectedTemplate]);
+	const variables = uniqueVariables(selectedTemplate);
 	useEffect(() => {
 		if (!templateId || selectedTemplate) return;
 		const controller = new AbortController();
@@ -134,7 +136,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 		) : Promise.resolve({ template: null });
 		void lookup.then(({ template }) => {
 			if (controller.signal.aborted) return;
-			if (template?.id === templateId) setVerified({ initial: initialTemplates, template });
+			if (template?.id === templateId && !template.bodyHidden) setVerified({ initial: initialTemplates, template });
 			else clearSelection(t("deploymentsPage.launch.noTemplate"));
 		}, err => {
 			if (!controller.signal.aborted) clearSelection(getErrorMessage(err, t("deploymentsPage.launch.loadTemplatesFailed")));
@@ -142,7 +144,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 		return () => controller.abort();
 	}, [initialTemplates, initialCursor, templateId, selectedTemplate, t]);
 
-	if (templates.length === 0) {
+	if (templates.length === 0 && !nextCursor) {
 		return (
 			<Notice tone="warning" className="mt-4">
 				{t("deploymentsPage.launch.noTemplateHint")}
@@ -224,6 +226,12 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				headers: { "Idempotency-Key": lastRequest.current.key },
 			});
 			lastRequest.current = null;
+			if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result?.deployment?.status ?? "")) {
+				const message = t("deploymentsPage.launch.errorFallback");
+				setError(message);
+				addToast("error", message);
+				return;
+			}
 			addToast("success", t(review.preview.requiresApproval && !selfApprove ? "deploymentsPage.launch.toast.success" : "deploymentsPage.launch.toast.started"));
 			setReceipt(result?.deployment?.id ?? "");
 			setReview(null);

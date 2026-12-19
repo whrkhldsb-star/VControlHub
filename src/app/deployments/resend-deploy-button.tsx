@@ -4,6 +4,7 @@ import { randomId } from "@/lib/ui/random-id";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/http/api-client";
+import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -46,8 +47,16 @@ export function ResendDeployButton({ templateId, variables, serverIds, reason, l
 				reason,
 			});
 			if (lastRequest.current?.body !== body) lastRequest.current = { body, key: randomId() };
-			await api.post("/api/deployments", body, { headers: { "Idempotency-Key": lastRequest.current.key } });
+			const result = await api.post<{ deployment: { status: string } }>("/api/deployments", body, {
+				headers: { "Idempotency-Key": lastRequest.current.key },
+			});
 			lastRequest.current = null;
+			if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result?.deployment?.status)) {
+				const message = t("deploymentsPage.resend.toast.failed");
+				setError(message);
+				addToast("error", message);
+				return;
+			}
 			setConfirming(false);
 			addToast("success", t("deploymentsPage.resend.toast.success"));
 			router.refresh();

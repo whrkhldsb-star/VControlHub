@@ -15,8 +15,9 @@ type PickerRow = Prisma.CommandTemplateGetPayload<{ select: typeof pickerSelect 
 
 function pickerTemplate(row: PickerRow, session: SessionScope, translate: (key: string) => string) {
   const { id, name, description, variables } = localizeBuiltinTemplate(row, translate);
-  const showBody = row.isBuiltin || (sessionHasPermission(session, "command:read") && canReadTemplateBody(row, session));
-  return { id, name, description, variables, command: showBody ? row.command : "" };
+  const bodyHidden = !canReadTemplateBody(row, session);
+  const showBody = row.isBuiltin || (sessionHasPermission(session, "command:read") && !bodyHidden);
+  return { id, name, description, variables, ...(bodyHidden && { bodyHidden: true }), command: showBody ? row.command : "" };
 }
 
 export async function getDeploymentTemplate(id: string, session: SessionScope, translate: (key: string) => string) {

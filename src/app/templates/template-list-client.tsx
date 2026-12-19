@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { randomId } from "@/lib/ui/random-id";
+import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { EmptyState, PageHeader, SurfacePanel, Toolbar } from "@/components/page-shell";
@@ -84,6 +86,7 @@ export function TemplateListClient({
 	const searchQuery = filters.q || "";
 	const setFilterTag = (tag: string | null) => setFilter("tag", tag ?? "");
 	const { run: runDeploy, busyKey: deploying } = useAsyncAction();
+	const lastDeploy = useRef<{ body: string; key: string } | null>(null);
 	const [templatePendingDelete, setTemplatePendingDelete] = useState<Template | null>(null);
 
 	const closeDeleteDialog = useCallback(() => setTemplatePendingDelete(null), []);
@@ -145,12 +148,22 @@ export function TemplateListClient({
 				return false;
 			}
 			const submitted = await runDeploy(template.id, async () => {
-				await api.post("/api/deployments", {
+				const request = {
 					templateId: template.id,
 					serverIds,
 					variables: vars,
 					reason: t("templatesPage.deployReason", { name: template.name }),
+				};
+				const body = JSON.stringify(request);
+				if (lastDeploy.current?.body !== body) lastDeploy.current = { body, key: randomId() };
+				const result = await api.post<{ deployment?: { status?: string } }>("/api/deployments", request, {
+					headers: { "Idempotency-Key": lastDeploy.current.key },
 				});
+				lastDeploy.current = null;
+				if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result.deployment?.status ?? "")) {
+					addToast("error", t("templatesPage.toast.submitFailed"));
+					return false;
+				}
 				// Template deployments route through the approval chain — surface
 				// where to go instead of leaving the user to guess.
 				addToast(
@@ -383,7 +396,7 @@ export function TemplateListClient({
 							{/* At the card's foot, so the buttons of a row of cards line up whatever the command's length. */}
 							<div className="mt-auto pt-3">
 								<div className="flex items-center gap-2 border-t border-[var(--border)] pt-2">
-									{canDeploy && (
+									{canDeploy && !tmpl.bodyHidden && (
 										<DeployButton
 											template={tmpl}
 											servers={servers}

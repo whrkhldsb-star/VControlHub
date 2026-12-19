@@ -146,7 +146,7 @@ describe("TemplateListClient", () => {
 		expect(api.post).not.toHaveBeenCalled();
 	});
 
-	it("keeps the deploy panel open and re-enables submit when deployment submission fails", async () => {
+	it.each(["FAILED", "CANCELLED", "REJECTED"])("keeps the draft and renews the key after a %s receipt", async status => {
 		const user = userEvent.setup();
 		vi.mocked(api.post).mockRejectedValueOnce(new Error("部署服务不可用"));
 
@@ -161,6 +161,15 @@ describe("TemplateListClient", () => {
 		expect(screen.getByLabelText("变量 project_dir")).toHaveValue("/srv/app");
 		expect(screen.getByLabelText("生产 VPS")).toBeChecked();
 		await waitFor(() => expect(screen.getByRole("button", { name: "提交部署" })).toBeEnabled());
+		const key = () => vi.mocked(api.post).mock.calls.at(-1)?.[2]?.headers;
+		const first = key();
+		vi.mocked(api.post).mockResolvedValueOnce({ deployment: { status } });
+		await user.click(screen.getByRole("button", { name: "提交部署" }));
+		expect(key()).toEqual(first);
+		expect(screen.getByLabelText("变量 project_dir")).toHaveValue("/srv/app");
+		vi.mocked(api.post).mockResolvedValueOnce({ deployment: { status: "PENDING" } });
+		await user.click(screen.getByRole("button", { name: "提交部署" }));
+		expect(key()).not.toEqual(first);
 	});
 
 	it("creates command templates with visible labels instead of placeholder-only fields", async () => {
@@ -244,6 +253,7 @@ describe("TemplateListClient", () => {
 					variables: { project_dir: "/srv/app" },
 					reason: "从模板中心下发：Docker Compose 更新",
 				},
+				{ headers: { "Idempotency-Key": expect.any(String) } },
 			),
 		);
 		const said = (await screen.findByText("部署已提交，可在部署记录中查看进度")).closest('[role="status"]') as HTMLElement;

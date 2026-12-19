@@ -59,12 +59,14 @@ describe("/api/deployments", () => {
     const row = (i: number) => ({ id: `t${i}`, name: "Tied name", description: null, createdById: "u1", command: `body-${i}`, variables: [], isBuiltin: false });
     const rows = Array.from({ length: 201 }, (_, i) => row(i));
     rows[0]!.isBuiltin = true;
+    rows[2]!.createdById = "another-author";
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", roles: [], permissions: ["deploy:read"], currentTeamId: "team-a" } });
     mocks.templateRows.mockResolvedValueOnce(rows).mockResolvedValueOnce([rows[200]]);
     const first = await (await route.GET(new Request(url))).json();
     expect(first.templates).toHaveLength(200);
     expect(first.templates[0].command).toBe("body-0");
     expect(first.templates[1].command).toBe(""); // Even an author's private body still needs command:read.
+    expect(first.templates[2]).toMatchObject({ command: "", bodyHidden: true });
     expect(first.nextCursor).toBe("t199");
     mocks.templateCursor.mockResolvedValueOnce({ id: "t199" });
     const second = await (await route.GET(new Request(`${url}&after=${first.nextCursor}`))).json();

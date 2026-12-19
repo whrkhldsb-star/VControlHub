@@ -77,16 +77,19 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 		canRun && canReadServers ? listDeploymentTemplatePage(session, tr) : null,
 	]);
 	const hasNextPage = runs.length > RUNS_PAGE_SIZE;
-	const visibleRuns = runs.slice(0, RUNS_PAGE_SIZE).map(run => ({
-		...run, showBody: canReadBodies(run.createdBy),
-	}));
+	const displayRun = (run: (typeof runs)[number]) => ({
+		...run,
+		status: run.commandRequest?.status === "PENDING_APPROVAL" ? "PENDING_APPROVAL" : run.status,
+		showBody: canReadBodies(run.createdBy),
+	});
+	const visibleRuns = runs.slice(0, RUNS_PAGE_SIZE).map(displayRun);
 	const rawRequestedId = typeof params?.deploymentId === "string" ? params.deploymentId.trim() : "";
 	const requestedId = rawRequestedId && rawRequestedId.length <= 64 ? rawRequestedId : undefined;
 	const onPage = visibleRuns.find(run => run.id === requestedId);
 	const requested = requestedId && !onPage ? await getVisibleDeploymentRun(requestedId, session) : null;
-	const hasActiveRuns = visibleRuns.some((run) => ACTIVE_DEPLOYMENT_STATUSES.has(run.status)
+	const hasActiveRuns = (requested ? [...visibleRuns, requested] : visibleRuns).some((run) => ACTIVE_DEPLOYMENT_STATUSES.has(run.status)
 		|| (run.rollbackAttempts ?? []).some((attempt) => ACTIVE_DEPLOYMENT_STATUSES.has(attempt.status)));
-	const latestRun = requestedId ? onPage ?? (requested && { ...requested, showBody: canReadBodies(requested.createdBy) }) : page === 1 ? visibleRuns[0] : undefined;
+	const latestRun = requestedId ? onPage ?? (requested && displayRun(requested)) : page === 1 ? visibleRuns[0] : undefined;
 	return (
 		<PageShell>
 			{/* An approved deployment moves to running and then to its result without a reload. */}
@@ -116,7 +119,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 				</Disclosure>
 			)}
 			{(canRun || requestedId) && latestRun && (
-				<section data-card className="mb-5 p-5">
+				<section key={latestRun.id} data-card className="mb-5 p-5">
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div>
 							<p className="text-xs font-medium text-[var(--text-muted)]">{requestedId ? latestRun.id : tr("deploymentsPage.page.latestDeploy.eyebrow")}</p>
@@ -140,7 +143,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 						{latestRun.commandRequestId && canReadCommands ? (
 							<CommandOutputButton commandRequestId={latestRun.commandRequestId} canCreateCommands={canCreateCommand} size="xs" />
 						) : null}
-						{latestRun.commandRequestId ? (
+						{latestRun.commandRequestId && canReadCommands ? (
 							<Link href={commandRequestHref(latestRun.commandRequestId)} className="text-xs font-medium text-[var(--accent)] underline underline-offset-2">
 								{tr("deploymentsPage.page.status.viewApproval")}
 							</Link>
@@ -183,9 +186,9 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 									/>}
 								</div>
 							)}
-							{r.commandRequestId ? (
+							{r.commandRequestId && canReadCommands ? (
 								<div className="mt-2 flex flex-wrap items-center gap-3">
-									{canReadCommands ? <CommandOutputButton commandRequestId={r.commandRequestId} canCreateCommands={canCreateCommand} size="xs" /> : null}
+									<CommandOutputButton commandRequestId={r.commandRequestId} canCreateCommands={canCreateCommand} size="xs" />
 									<Link href={commandRequestHref(r.commandRequestId)} className="inline-flex text-xs font-medium text-[var(--accent)] underline underline-offset-2">
 										{tr("deploymentsPage.page.status.viewApproval")}
 									</Link>

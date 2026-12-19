@@ -4,6 +4,7 @@ import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { deploymentCommandKey, rollbackCommandKey } from "./command-keys";
+import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "./status";
 import { withVisibleDeploymentTargets, type SessionScope } from "./run-scope";
 
 /**
@@ -96,14 +97,9 @@ const DEPLOYMENT_RUN_INCLUDE = {
   },
 } as const;
 
-const TERMINAL_DEPLOYMENT_STATUSES = new Set([
-  "COMPLETED",
-  "FAILED",
-  "CANCELLED",
-  "REJECTED",
-]);
+const TERMINAL_DEPLOYMENT_STATUSES = new Set(["COMPLETED", ...UNSUCCESSFUL_DEPLOYMENT_STATUSES]);
 
-function resolveDeploymentRunStatus(run: DeploymentRunWithCommand) {
+export function resolveDeploymentRunStatus(run: DeploymentRunWithCommand) {
   const commandStatus = run.commandRequest?.status;
   if (!commandStatus)
     return { status: run.status, errorMessage: run.errorMessage ?? null };
@@ -184,9 +180,9 @@ async function clearRecoveredCompletionTimes(runs: Array<DeploymentRunWithComman
 }
 
 export async function listDeploymentRuns(session: SessionScope,
-  pagination?: { skip?: number; take?: number },) {
+  pagination?: { skip?: number; take?: number; id?: string }) {
   const page = () => prisma.deploymentRun.findMany({
-    where: deploymentRunTeamWhere(session),
+    where: { ...deploymentRunTeamWhere(session), ...(pagination?.id !== undefined && { id: pagination.id }) },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     ...(pagination?.skip ? { skip: pagination.skip } : {}),
     take: pagination?.take ?? 100,
@@ -210,6 +206,11 @@ export async function listDeploymentRuns(session: SessionScope,
     ),
   );
   return withVisibleDeploymentTargets(resolved, session);
+}
+
+export async function getVisibleDeploymentRun(id: string, session: SessionScope) {
+  const [run] = await listDeploymentRuns(session, { id, take: 1 });
+  return run ?? null;
 }
 
 type RollbackRunWithCommand = {
