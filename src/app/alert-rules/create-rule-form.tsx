@@ -94,6 +94,7 @@ export function CreateRuleForm({
 		{ key: "telegram", i18nKey: "alertRulesPage.channel.telegram" },
 		{ key: "webhook", i18nKey: "alertRulesPage.channel.webhook" },
 	].filter(({ key }) => canUsePlatformChannels || !PLATFORM_CHANNELS.includes(key) || grantedPlatformChannels.includes(key));
+	const isOfflineMetric = metric === "server_offline";
 	const capacityMetric = isCapacityMetric(metric);
 	const invertedCapacityRule = capacityMetric && (operator === "gt" || operator === "gte");
 
@@ -149,7 +150,6 @@ export function CreateRuleForm({
 			return;
 		}
 		await run("save", async () => {
-			const isOfflineMetric = metric === "server_offline";
 			// Offline rules compare value 1/0; hidden UI defaults (gte/85) would never fire.
 			const resolvedOperator = isOfflineMetric ? "eq" : operator;
 			const resolvedThreshold = isOfflineMetric ? 1 : Math.min(threshold, thresholdMax);
@@ -203,7 +203,7 @@ export function CreateRuleForm({
 							const next = e.target.value;
 							setMetric(next);
 							const nextMax = percentMetrics.has(next) ? 100 : 100_000;
-							if (isCapacityMetric(next) !== isCapacityMetric(metric)) {
+							if (isOfflineMetric || isCapacityMetric(next) !== isCapacityMetric(metric)) {
 								// Days remaining and a usage level alarm in opposite directions: start each from its own default.
 								const defaults = isCapacityMetric(next) ? CAPACITY_RULE_DEFAULTS : USAGE_RULE_DEFAULTS;
 								setOperator(defaults.operator);
@@ -239,6 +239,7 @@ export function CreateRuleForm({
 							<option value="gte">{t("alertRulesPage.createForm.operator.gte")}</option>
 							<option value="lt">{t("alertRulesPage.createForm.operator.lt")}</option>
 							<option value="lte">{t("alertRulesPage.createForm.operator.lte")}</option>
+							<option value="eq">{t("alertRulesPage.createForm.operator.eq")}</option>
 						</select>
 					</FormField>
 				)}
@@ -330,7 +331,7 @@ export function CreateRuleForm({
 								key={playbook.id}
 								selected={selectedPlaybookIds.includes(playbook.id)}
 								onClick={() => togglePlaybook(playbook.id)}
-								disabled={!playbook.enabled}
+								disabled={!playbook.enabled && !selectedPlaybookIds.includes(playbook.id)}
 							>
 								{playbook.name}
 								{!playbook.enabled

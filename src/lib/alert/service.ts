@@ -564,18 +564,14 @@ export async function testAlertRule(id: string, session?: TeamSession | null): P
 }
 
 /**
- * Idempotent starter pack so alert evaluation is not a no-op on fresh installs.
- * Creates baseline fleet rules only when the (team-scoped) rule table is empty.
- *
- * Channel selection: always include in_app. When SMTP / Telegram are already
- * enabled in settings, also opt default rules into those channels so a fresh
- * install does not silently stay in-app-only after ops configured delivery.
+ * Seed an empty customer once automatically, or again on explicit request.
+ * Starter rules use in-app notifications and any configured SMTP / Telegram channels.
  */
-export async function ensureDefaultAlertRules(session?: TeamSession | null, claim?: SamplingClaim) {
+export async function ensureDefaultAlertRules(session?: TeamSession | null, claim?: SamplingClaim, mode: "automatic" | "manual" = "automatic") {
 	const teamId = session?.currentTeamId ?? null;
 	const markerKey = teamId ? `${DEFAULT_RULES_MARKER}:${teamId}` : DEFAULT_RULES_MARKER;
 	if (session && !teamId && !isGlobalTeamManager(session)) return { created: 0, skipped: true as const };
-	if ((await prisma.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
+	if (mode === "automatic" && (await prisma.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
 	if (await hasDeniedServerReads(session)) return { created: 0, skipped: true as const };
 	const notifyChannels = await resolveDefaultNotifyChannels(session);
 
@@ -626,7 +622,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 		await lockForTransaction(tx, "default-alert-rules", markerKey);
 		await lockForTransaction(tx, "alert-rule-quota", JSON.stringify(teamId));
 		await checkSamplingClaim(tx, claim);
-		if ((await tx.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
+		if (mode === "automatic" && (await tx.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
 		const created = [];
 		if (!await tx.alertRule.count({ where: session ? teamWhere(session) : {} })) {
 			for (const input of defaults) {

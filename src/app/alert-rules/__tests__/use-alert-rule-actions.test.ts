@@ -105,7 +105,7 @@ describe("useAlertRuleActions", () => {
 			const { result } = setup();
 			await settled(result);
 			await act(async () => {
-				const first = result.current.toggleRule("rule_1");
+				const first = result.current.toggleRule("rule_1", false);
 				const second = result.current.triggerNow();
 				gate.resolve({});
 				await Promise.all([first, second]);
@@ -116,7 +116,7 @@ describe("useAlertRuleActions", () => {
 		it("releases the guard so the next action can run", async () => {
 			const { result } = setup();
 			await settled(result);
-			await result.current.toggleRule("rule_1");
+			await result.current.toggleRule("rule_1", false);
 			expect(result.current.busyAction).toBeNull();
 			await result.current.triggerNow();
 			expect(api.put).toHaveBeenCalledOnce();
@@ -127,7 +127,7 @@ describe("useAlertRuleActions", () => {
 			const { result } = setup();
 			await settled(result);
 			await act(async () => {
-				await result.current.toggleRule("rule_1");
+				await result.current.toggleRule("rule_1", false);
 			});
 			expect(result.current.busyAction).toBeNull();
 			expect(result.current.actionError).toBe("offline");
@@ -140,7 +140,7 @@ describe("useAlertRuleActions", () => {
 			await settled(result);
 			let pending: Promise<void> | undefined;
 			await act(async () => {
-				pending = result.current.toggleRule("rule_1");
+				pending = result.current.toggleRule("rule_1", false);
 				await Promise.resolve();
 			});
 			expect(result.current.busyAction).toBe("toggle:rule_1");
@@ -205,11 +205,11 @@ describe("useAlertRuleActions", () => {
 			expect(api.get).toHaveBeenCalledWith("/api/alert-incidents");
 		});
 
-		it("toggles by sending only toggleId", async () => {
+		it("sends the desired disabled state even when another page has already paused the rule", async () => {
 			const { result } = setup();
 			await settled(result);
-			await result.current.toggleRule("rule_1");
-			expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { toggleId: "rule_1" });
+			await result.current.toggleRule("rule_1", false);
+			expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { id: "rule_1", enabled: false });
 		});
 
 		it("clears the pending delete only after the request succeeds", async () => {

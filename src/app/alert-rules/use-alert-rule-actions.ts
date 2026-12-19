@@ -196,12 +196,12 @@ export function useAlertRuleActions({
 	);
 
 	const toggleRule = useCallback(
-		async (id: string) => {
+		async (id: string, enabled: boolean) => {
 			if (!beginBusy(`toggle:${id}`)) return;
 			setActionError(null);
 			setTestResult(null);
 			try {
-				await api.patch("/api/alert-rules", { toggleId: id });
+				await api.patch("/api/alert-rules", { id, enabled });
 				await refresh();
 			} catch (error) {
 				setActionError(errorText(error, "alertRulesPage.error.toggle"));
@@ -258,6 +258,10 @@ export function useAlertRuleActions({
 				await refresh();
 			}
 			const created = Number(data?.created ?? 0);
+			if (!created && !data.rules?.length) {
+				addToast("warning", t("alertRulesPage.toast.defaultsUnavailable"));
+				return;
+			}
 			addToast(
 				"success",
 				created > 0

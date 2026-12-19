@@ -91,14 +91,14 @@ export function AlertIncidentsSection({
 					data-testid="incident-focus-notice"
 					onDismiss={() => setFocusNoticeDismissed(true)}
 					dismissLabel={t("common.close")}
-					title={t(focusedResolved ? "alertRulesPage.incidents.focusResolvedTitle" : "alertRulesPage.incidents.focusMissingTitle")}
+					title={t(focusedResolved ? "alertRulesPage.incidents.focusResolvedTitle" : hasMore ? "alertRulesPage.incidents.loadMore" : "alertRulesPage.incidents.focusMissingTitle")}
 				>
 					{focusedResolved
 						? t(focusedResolved.resolvedAt ? "alertRulesPage.incidents.focusResolvedAt" : "alertRulesPage.incidents.focusResolved", {
 								title: incidentTitle(focusedResolved, t),
 								date: focusedResolved.resolvedAt ? formatDateTime(focusedResolved.resolvedAt, locale) : "",
 							})
-						: t("alertRulesPage.incidents.focusMissing")}
+						: t(hasMore ? "alertRulesPage.incidents.focusMore" : "alertRulesPage.incidents.focusMissing")}
 				</Notice>
 			) : null}
 			<ListPanel
@@ -125,6 +125,7 @@ export function AlertIncidentsSection({
 			>
 				{visible.map((incident) => {
 					const focused = incident.id === focusIncidentId;
+					const openedAt = formatDateTime(incident.createdAt, locale);
 					// Only the owner of the rule may acknowledge: a customer's click on a platform rule's
 					// incident always answered "not found".
 					const managedByPlatform = incident.canAcknowledge === false;
@@ -148,6 +149,11 @@ export function AlertIncidentsSection({
 										{incident.status === "ACKNOWLEDGED"
 											? t("alertRulesPage.incidents.acked")
 											: t("alertRulesPage.incidents.open")}
+									</span>
+									<span className="text-xs text-[var(--text-muted)]">
+										{incident.acknowledgedAt
+											? t("alertRulesPage.incidents.openedAndAckedAt", { openedAt, ackedAt: formatDateTime(incident.acknowledgedAt, locale) })
+											: t("alertRulesPage.incidents.openedAt", { date: openedAt })}
 									</span>
 									{managedByPlatform ? (
 										<Badge title={t("alertRulesPage.incidents.managedByPlatformHint")}>

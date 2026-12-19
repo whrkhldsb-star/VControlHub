@@ -21,7 +21,7 @@ type Props = {
 	rule: AlertRule;
 	canManage: boolean;
 	busyAction: string | null;
-	toggleRule: (id: string) => Promise<void>;
+	toggleRule: (id: string, enabled: boolean) => Promise<void>;
 	testRule: (rule: AlertRule) => Promise<void>;
 	setRulePendingDelete: (rule: AlertRule | null) => void;
 	/** Opens the rule in the form; without it there was only delete-and-recreate. */
@@ -118,7 +118,7 @@ export function AlertRuleCard({
 						<MenuItem onSelect={() => void testRule(rule)} disabled={busyAction === `test:${rule.id}`}>
 							{busyAction === `test:${rule.id}` ? t("alertRulesPage.action.sending") : t("alertRulesPage.action.testSend")}
 						</MenuItem>
-						<MenuItem onSelect={() => void toggleRule(rule.id)} disabled={busyAction === `toggle:${rule.id}`}>
+						<MenuItem onSelect={() => void toggleRule(rule.id, !rule.enabled)} disabled={busyAction === `toggle:${rule.id}`}>
 							{busyAction === `toggle:${rule.id}`
 								? t("alertRulesPage.action.processing")
 								: rule.enabled

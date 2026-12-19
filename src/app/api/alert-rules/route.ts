@@ -299,7 +299,7 @@ export async function PATCH(request: Request) {
         return jsonResponse({ ...result, rule });
       }
       if ("ensureDefaults" in body) {
-        const result = await ensureDefaultAlertRules(session);
+        const result = await ensureDefaultAlertRules(session, undefined, "manual");
         await auditUserAction(session.userId, "alert_rule.ensure_defaults", {
           created: result.created,
           skipped: result.skipped,
