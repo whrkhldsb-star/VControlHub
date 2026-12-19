@@ -19,6 +19,7 @@ import {
 } from "@/components/ssh-terminal-font-size";
 import {
 	SSH_TERMINAL_KEEP_ALIVE_KEY,
+	type createTerminalResumeGroup,
 	sshTerminalResumeStore,
 	parseSshTerminalKeepAlive,
 	readSshTerminalKeepAlive,
@@ -80,6 +81,9 @@ export type SshTerminalPanelHandle = {
 
 export type SshTerminalPanelProps = {
 	ref?: Ref<SshTerminalPanelHandle>;
+	resumeForTab?: ReturnType<typeof createTerminalResumeGroup>;
+	tabId?: string;
+	freshSession?: boolean;
 	serverId: string;
 	serverName: string;
 	host: string;
@@ -89,11 +93,7 @@ export type SshTerminalPanelProps = {
 	visible: boolean;
 	/** Called when the user clicks the close button on this tab, after its shell was ended. */
 	onClose: () => void;
-	/**
-	 * The owner decides about the close button. When given, the button ends nothing and only calls this: the
-	 * owner asks the user first where a live shell would die, and ends it through `endSession` once the close is
-	 * confirmed. Without it the button ends the shell and calls `onClose` at once.
-	 */
+	/** A manager confirms the close before calling endSession. */
 	onCloseRequest?: () => void;
 	/** Called when connection status changes (for tab badge display). */
 	onStatusChange?: (status: TerminalStatus) => void;
@@ -105,6 +105,7 @@ export type SshTerminalPanelProps = {
 
 export function SshTerminalPanel({
 	ref,
+	resumeForTab, tabId, freshSession,
 	serverId,
 	serverName,
 	host,
@@ -117,9 +118,7 @@ export function SshTerminalPanel({
 	onToggleFullscreen,
 }: SshTerminalPanelProps) {
 	const { t } = useI18n();
-	// Keep the translator reachable from async WS callbacks without adding `t`
-	// to the connection effect deps — a locale switch must NOT tear down live
-	// terminals (WebSocket + xterm lifecycle depends on [serverId] only).
+	// Switching locale must not tear down live terminals.
 	const tRef = useRef(t);
 	useEffect(() => { tRef.current = t; }, [t]);
 	const termRef = useRef<HTMLDivElement>(null);
@@ -356,8 +355,7 @@ export function SshTerminalPanel({
 				}
 			},
 			onInputOverflow: () => setInputError(tRef.current("sshTerminalModal.errInputTooLarge")),
-			// A reloaded page continues the shell it had (within the keep-alive window).
-			resumeStore: sshTerminalResumeStore(serverId),
+			resumeStore: resumeForTab?.(serverId, tabId ?? serverId, !!freshSession) ?? sshTerminalResumeStore(serverId),
 			onStrayMouseTracking: () => setSessionNotice("strayMouse"),
 		});
 		connectionRef.current = connection;
@@ -366,7 +364,7 @@ export function SshTerminalPanel({
 			connection.dispose();
 			if (connectionRef.current === connection) connectionRef.current = null;
 		};
-	}, [serverId, terminalGeneration]);
+	}, [serverId, terminalGeneration, resumeForTab, tabId, freshSession]);
 
 	// A phone coming back from the lock screen, or a laptop regaining its
 	// network, retries at once instead of waiting for the next scheduled try.

@@ -19,6 +19,34 @@ export function readSshTerminalKeepAlive(storage: Storage): string | null {
 
 const RESUME_KEY_PREFIX = "ssh-terminal-resume:";
 
+/** A new terminal starts empty. Only the most recent surviving shell is offered on page reload. */
+export function createTerminalResumeGroup(storage?: () => Storage | null) {
+	const shells = new Map<string, { serverId: string; resumeId: string }>();
+	return (serverId: string, tabId: string, fresh: boolean) => {
+		const persisted = sshTerminalResumeStore(serverId, storage);
+		return {
+			load() {
+				const saved = shells.get(tabId);
+				if (saved) return saved.resumeId;
+				const resumeId = fresh ? null : persisted.load();
+				if (resumeId) shells.set(tabId, { serverId, resumeId });
+				return resumeId;
+			},
+			save(resumeId: string | null) {
+				const previous = shells.get(tabId);
+				shells.delete(tabId);
+				if (resumeId) {
+					shells.set(tabId, { serverId, resumeId });
+					persisted.save(resumeId);
+				} else if (previous && persisted.load() === previous.resumeId) {
+					const survivor = Array.from(shells.values()).findLast(shell => shell.serverId === serverId);
+					persisted.save(survivor?.resumeId ?? null);
+				}
+			},
+		};
+	};
+}
+
 /**
  * The resumable shell of one server's terminal, kept in this tab's session
  * storage so a reloaded page continues it. A duplicated tab copies it: the

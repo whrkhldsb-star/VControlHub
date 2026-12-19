@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseSshTerminalKeepAlive, sshTerminalResumeStore } from "../ssh-terminal-keep-alive";
+import { createTerminalResumeGroup, parseSshTerminalKeepAlive, sshTerminalResumeStore } from "../ssh-terminal-keep-alive";
 
 function memoryStorage() {
 	const values = new Map<string, string>();
@@ -28,6 +28,23 @@ describe("SSH terminal keep-alive preferences", () => {
 		expect(store.load()).toBeNull();
 		store.save(null);
 		expect(storage.getItem("ssh-terminal-resume:srv-1")).toBeNull();
+	});
+
+	it.each([true, false])("keeps the surviving shell across reload (close first: %s)", closeFirst => {
+		const storage = memoryStorage();
+		const forTab = createTerminalResumeGroup(() => storage);
+		const first = forTab("srv", "t1", false);
+		const second = forTab("srv", "t2", true);
+		first.save("a".repeat(32));
+		expect(second.load()).toBeNull();
+		second.save("b".repeat(32));
+		forTab("other", "t3", false).save("c".repeat(32));
+		expect(first.load()).toBe("a".repeat(32));
+		expect(forTab("srv", "t2", true).load()).toBe("b".repeat(32));
+		(closeFirst ? first : second).save(null);
+		expect(sshTerminalResumeStore("srv", () => storage).load()).toBe((closeFirst ? "b" : "a").repeat(32));
+		(closeFirst ? second : first).save(null);
+		expect(sshTerminalResumeStore("srv", () => storage).load()).toBeNull();
 	});
 
 	it("works without storage", () => {

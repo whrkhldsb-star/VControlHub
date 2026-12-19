@@ -78,7 +78,7 @@ describe("S2-P2-8 · another shell on the same server, and no misclick that ends
     expect(state.tabs.filter((tab) => tab.kind === "rdp")).toHaveLength(1);
   });
 
-  it("asks before closing a connected SSH tab and sets the stored resume id aside for a new session", async () => {
+  it("asks before closing a connected SSH tab and keeps its resume id when opening a new session", async () => {
     const { SshTerminalManager, closingEndsLiveShell } = await import("@/components/ssh-terminal-manager");
     expect(closingEndsLiveShell({ kind: "ssh", status: "connected" })).toBe(true);
     expect(closingEndsLiveShell({ kind: "ssh", status: "error" })).toBe(false);
@@ -93,7 +93,7 @@ describe("S2-P2-8 · another shell on the same server, and no misclick that ends
       activeTabIndex: 0, onTabSelect: vi.fn(), onTabClose, onClose: vi.fn(), onStatusChange: vi.fn(),
     }), { locale: "en" });
     // The new session never resumes the first tab's shell.
-    expect(window.sessionStorage.getItem("ssh-terminal-resume:srv_1")).toBeNull();
+    expect(window.sessionStorage.getItem("ssh-terminal-resume:srv_1")).toBe("a".repeat(32));
     expect(screen.getByTestId("ssh-terminal-session-ordinal")).toHaveTextContent("2");
     const [firstClose] = screen.getAllByRole("button", { name: /Close web tab/ });
     fireEvent.click(firstClose!);

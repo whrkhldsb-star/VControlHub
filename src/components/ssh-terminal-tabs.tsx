@@ -6,7 +6,7 @@ import { SshTerminalPanel, type SshTerminalPanelHandle, type TerminalStatus } fr
 import { RemoteDesktopPanel, type RemoteDesktopPanelHandle } from "@/components/remote-desktop-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { SshTerminalOperatingSystem } from "@/components/ssh-terminal-types";
-import { sshTerminalResumeStore } from "@/components/ssh-terminal-keep-alive";
+import { createTerminalResumeGroup } from "@/components/ssh-terminal-keep-alive";
 
 export type SshTerminalTab = {
 	id: string; // `${serverId}-${nonce}` to allow re-opening same server
@@ -68,8 +68,7 @@ export function useTerminalSessions({ tabs, onTabClose, onClose }: SshTerminalMa
 	// Closing a tab or the manager on purpose ends those shells; an unmount for
 	// any other reason (navigation, reload) leaves them resumable.
 	const panelHandles = useRef(new Map<string, SshTerminalPanelHandle | RemoteDesktopPanelHandle>());
-	// "New session" tabs whose server's stored resume id was set aside before their shell connected.
-	const freshSessionsPrepared = useRef(new Set<string>());
+	const [resumeForTab] = useState(createTerminalResumeGroup);
 	const closeTab = useCallback((index: number) => {
 		const tab = tabs[index];
 		if (tab) panelHandles.current.get(tab.id)?.endSession();
@@ -99,16 +98,11 @@ export function useTerminalSessions({ tabs, onTabClose, onClose }: SshTerminalMa
 			panelHandles.current.delete(tab.id);
 			return;
 		}
-		// A new tab starts its own shell. The first tab still has its resume id in memory.
-		if (tab.kind !== "rdp" && tab.freshSession && !freshSessionsPrepared.current.has(tab.id)) {
-			freshSessionsPrepared.current.add(tab.id);
-			sshTerminalResumeStore(tab.serverId).save(null);
-		}
 		panelHandles.current.set(tab.id, handle);
 	}
 
 	return {
-		requestCloseTab, requestCloseAll, registerPanel, closeTab,
+		requestCloseTab, requestCloseAll, registerPanel, closeTab, resumeForTab,
 		confirmCloseAll, setConfirmCloseAll, closeAll, confirmCloseTab, confirmCloseIndex, setConfirmCloseTabId,
 	};
 }
@@ -184,6 +178,9 @@ export function TerminalPanels({
 						) : (
 							<SshTerminalPanel
 								{...shared}
+								resumeForTab={sessions.resumeForTab}
+								tabId={tab.id}
+								freshSession={tab.freshSession}
 								ref={(handle) => registerPanel(tab, handle)}
 								operatingSystem={tab.operatingSystem}
 								onClose={() => onTabClose(i)}
