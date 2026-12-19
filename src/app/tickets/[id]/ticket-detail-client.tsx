@@ -156,8 +156,10 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
     setAssigneeId(newAssigneeId);
     await run("assignee", async () => {
       const data = await api.patch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, { assigneeId: newAssigneeId || null });
-      setTicket((prev) => ({ ...prev, ...data.ticket }));
+      const assignee = users.find(user => user.id === data.ticket.assigneeId) ?? null;
+      setTicket((prev) => ({ ...prev, ...data.ticket, assignee }));
       setAssigneeId(data.ticket.assigneeId ?? "");
+      await loadTimeline();
     }, {
       fallback: t("ticketsDetail.error.assignFailed"),
       onError: (message) => {

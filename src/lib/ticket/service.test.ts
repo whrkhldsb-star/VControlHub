@@ -292,7 +292,7 @@ describe("ticket service", () => {
       expect.objectContaining({
         where: {
           id: "tk1",
-          AND: expect.arrayContaining([{ teamId: "team-a" }]),
+          AND: expect.arrayContaining([{ teamId: "team-a", team: { deletedAt: null } }]),
         },
       }),
     );
@@ -314,8 +314,7 @@ describe("ticket service", () => {
     expect(mockPrisma.ticket.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          id: "tk-other",
-          teamId: "team-a",
+          id: "tk-other", teamId: "team-a", team: { deletedAt: null },
         },
       }),
     );
@@ -329,8 +328,7 @@ describe("ticket service", () => {
 
     expect(mockPrisma.ticket.update).toHaveBeenCalledWith({
       where: {
-        id: "tk1",
-        teamId: "team-a",
+        id: "tk1", teamId: "team-a", team: { deletedAt: null },
       },
       data: { status: "IN_PROGRESS", closedAt: null },
     });
@@ -353,14 +351,14 @@ describe("ticket service", () => {
     expect(mockPrisma.ticketComment.create).not.toHaveBeenCalled();
   });
 
-  it("admin viewing all customers does not apply a customer filter on getTicketById", async () => {
+  it("admin viewing all customers excludes archived customers on getTicketById", async () => {
     mockPrisma.ticket.findFirst.mockResolvedValueOnce({ id: "tk1", comments: [] });
 
     await getTicketById("tk1", { ...adminSession, currentTeamId: null });
 
     expect(mockPrisma.ticket.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "tk1", AND: [{}] },
+        where: { id: "tk1", AND: [{ team: { isNot: { deletedAt: { not: null } } } }] },
       }),
     );
   });

@@ -8,9 +8,9 @@ const { prismaMock } = vi.hoisted(() => ({
       update: vi.fn(),
       findMany: vi.fn(),
     },
-    ticketEscalation: { createMany: vi.fn() },
+    ticketEscalation: { createMany: vi.fn(), findFirst: vi.fn() },
     commandRequest: { findUnique: vi.fn(), findFirst: vi.fn() },
-    server: { findUnique: vi.fn() },
+    server: { findUnique: vi.fn(), findMany: vi.fn() },
   },
 }));
 
@@ -22,6 +22,40 @@ import { getTicketTimeline, linkTicketCommand, linkTicketServer, listTicketsForC
 describe("ticket timeline", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("preserves the initial server link of a ticket created before link history", async () => {
+    const createdAt = new Date("2026-07-01T10:00:00Z");
+    prismaMock.ticket.findUnique.mockResolvedValue({ id: "tk", createdAt, relatedServerId: "a", comments: [], escalations: [] });
+    prismaMock.server.findMany.mockResolvedValue([{ id: "a", name: "Alpha" }]);
+    const timeline = await getTicketTimeline("tk");
+    expect(timeline.events.filter(e => e.type === "ticket.linked_server")).toEqual([
+      expect.objectContaining({ at: createdAt.toISOString(), meta: { serverId: "a", serverName: "Alpha" } }),
+    ]);
+  });
+
+  it("does not invent a second close when the original status change is on an older page", async () => {
+    const createdAt = new Date("2026-07-01T10:00:00Z");
+    const comments = Array.from({ length: 201 }, (_, i) => ({ id: String(i), createdAt, body: "comment" }));
+    prismaMock.ticket.findUnique.mockResolvedValue({ id: "tk", createdAt, closedAt: createdAt, comments, escalations: [] });
+    prismaMock.ticketEscalation.findFirst.mockResolvedValueOnce({ id: "close" });
+    const timeline = await getTicketTimeline("tk");
+    expect(timeline.nextCursor).toBeTruthy();
+    expect(timeline.events.some(e => e.type === "ticket.closed")).toBe(false);
+  });
+
+  it("uses the server named by each event without backdating the current link", async () => {
+    const createdAt = new Date("2026-07-01T10:00:00Z");
+    prismaMock.ticket.findUnique.mockResolvedValue({
+      id: "tk", createdAt, comments: [], relatedServerId: "b", creator: null,
+      escalations: ["Linked server a", "Unlinked server a", "Linked server b"].map((reason, i) => ({
+        id: String(i), createdAt: new Date(createdAt.getTime() + i + 1), reason,
+      })),
+    });
+    prismaMock.server.findMany.mockResolvedValue([{ id: "a", name: "Alpha" }, { id: "b", name: "Beta" }]);
+    const timeline = await getTicketTimeline("tk");
+    expect(timeline.events.filter(e => e.type === "ticket.linked_server").map(e => [e.meta?.serverName, e.meta?.unlinked]))
+      .toEqual([["Alpha", false], ["Alpha", true], ["Beta", false]]);
   });
 
   it("merges ticket and command events chronologically", async () => {

@@ -146,6 +146,12 @@ export async function createTicket(input: {
         ...(input.session ? teamCreateData(input.session) : {}),
       },
     });
+    if (ticket.relatedServerId) {
+      await tx.ticketEscalation.create({ data: {
+        ticketId: ticket.id, fromStatus: ticket.status, toStatus: ticket.status,
+        reason: `Linked server ${ticket.relatedServerId}`, escalatedBy: ticket.createdBy,
+      } });
+    }
     if (!input.skipItsmFanOut) await enqueueTicketEvent(tx, ticket, "ticket.created");
     return ticket;
   });
@@ -292,7 +298,7 @@ export async function updateTicketStatus(input: {
       },
     });
     // A priority set by hand is history too: the timeline showed the SLA sweep's raises and not a person's.
-    if (input.status !== undefined || updated.priority !== current.priority) {
+    if (input.status !== undefined || updated.priority !== current.priority || updated.assigneeId !== current.assigneeId) {
       await tx.ticketEscalation.create({ data: {
         ticketId: input.id,
         fromStatus: current.status, toStatus: updated.status,

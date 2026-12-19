@@ -59,23 +59,27 @@ export function TicketTimeline({
       case "ticket.closed":
         return t("ticketsDetail.event.ticket.closed");
       case "ticket.linked_server":
-        return t("ticketsDetail.timeline.linkedServer", {
-          name: timeline?.related.server?.name ?? ev.detail ?? "",
+        return t(meta.unlinked ? "ticketsDetail.timeline.unlinkedServer" : "ticketsDetail.timeline.linkedServer", {
+          name: typeof meta.serverName === "string" ? meta.serverName : ev.detail ?? "",
         });
       case "ticket.status": {
+        const changes: string[] = [];
         if (meta.fromStatus !== meta.toStatus && meta.toStatus) {
-          return t("ticketsDetail.timeline.statusChanged", {
+          changes.push(t("ticketsDetail.timeline.statusChanged", {
             from: codeLabel("status", meta.fromStatus),
             to: codeLabel("status", meta.toStatus),
-          });
+          }));
         }
         if (meta.fromPriority !== meta.toPriority && meta.toPriority) {
-          return t("ticketsDetail.timeline.priorityChanged", {
+          changes.push(t("ticketsDetail.timeline.priorityChanged", {
             from: codeLabel("priority", meta.fromPriority),
             to: codeLabel("priority", meta.toPriority),
-          });
+          }));
         }
-        return t("ticketsDetail.event.ticket.status");
+        if (meta.fromAssignee !== meta.toAssignee) {
+          changes.push(t(meta.toAssignee ? "ticketsDetail.timeline.reassigned" : "ticketsDetail.timeline.unassigned"));
+        }
+        return changes.join(" · ") || t("ticketsDetail.event.ticket.status");
       }
       case "command.created":
         return t("ticketsDetail.timeline.commandRequest", {

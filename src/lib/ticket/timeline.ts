@@ -1,13 +1,4 @@
-/**
- * Ticket ↔ CommandRequest bidirectional timeline.
- *
- * Sources merged chronologically:
- * - ticket created / closed
- * - ticket status transitions (TicketEscalation)
- * - ticket comments
- * - linked command request lifecycle (created, approvals, execution logs, target finish)
- * - reverse: other tickets that point at the same command
- */
+/** Merge ticket history with the lifecycle of its linked command and related tickets. */
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -33,11 +24,6 @@ function ticketParticipantFilter(session?: TeamSession | null): Record<string, u
   return { OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] };
 }
 
-/**
- * Include shape for a related command request on the timeline (TR: used to be
- * duplicated verbatim in the team-scoped findFirst and unscoped findUnique
- * branches below — approvals, execution logs and targets all render events).
- */
 const relatedCommandInclude = {
   requester: { select: { username: true, displayName: true } },
   approvals: {
@@ -266,9 +252,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
       : [],
   );
 
-  const events: TimelineEvent[] = [];
-
-  events.push({
+  const events: TimelineEvent[] = [{
     id: `ticket-created-${ticket.id}`,
     at: ticket.createdAt.toISOString(),
     type: "ticket.created",
@@ -276,7 +260,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
     detail: ticket.title,
     actor: actorName(ticket.creator),
     meta: { priority: ticket.priority, status: ticket.status },
-  });
+  }];
 
   const canReadServer = !session || sessionHasPermission(session, "server:read");
   const serverHistoryId = (reason: string | null) => /^(?:Linked|Unlinked) server (.+)$/.exec(reason ?? "")?.[1];
@@ -290,14 +274,17 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
     : [];
   const serversById = new Map(visibleServers.map((server) => [server.id, server]));
   const relatedServer = ticket.relatedServerId ? serversById.get(ticket.relatedServerId) ?? null : null;
-  if (relatedServer) {
-    events.push({
-      id: `ticket-server-${ticket.id}`,
-      at: ticket.createdAt.toISOString(),
-      type: "ticket.linked_server",
-      title: "Linked VPS",
-      detail: relatedServer.id,
-      meta: { serverId: relatedServer.id },
+  // Before creation started recording the initial link, only subsequent changes had history.
+  // Check older pages before assigning a creation time to the currently visible server.
+  if (!cursor && relatedServer && !ticket.escalations.some(row => serverHistoryId(row.reason))) {
+    const earlier = history.nextCursor && await tx.ticketEscalation.findFirst({
+      where: { ticketId, OR: [{ reason: { startsWith: "Linked server " } }, { reason: { startsWith: "Unlinked server " } }] },
+      select: { id: true },
+    });
+    if (!earlier) events.push({
+      id: `ticket-server-${ticket.id}`, at: ticket.createdAt.toISOString(), type: "ticket.linked_server",
+      title: "Linked server", actor: actorName(ticket.creator),
+      meta: { serverId: relatedServer.id, serverName: relatedServer.name },
     });
   }
 
@@ -313,25 +300,19 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
     if (historicalCommand && !visibleCommandIds.has(historicalCommand)) continue;
     const historicalServer = serverHistoryId(esc.reason);
     if (historicalServer && !serversById.has(historicalServer)) continue;
-    const isLink =
-      (esc.reason ?? "").includes("Linked command") ||
-      (esc.reason ?? "").includes("Unlinked command") ||
-      (esc.reason ?? "").includes("Linked server") ||
-      (esc.reason ?? "").includes("Unlinked server");
+    const isLink = historicalServer || historicalCommand;
     events.push({
       id: `esc-${esc.id}`,
       at: esc.createdAt.toISOString(),
-      type: isLink
-        ? esc.reason?.includes("server")
-          ? "ticket.linked_server"
-          : "ticket.linked_command"
-        : "ticket.status",
+      type: historicalServer ? "ticket.linked_server" : historicalCommand ? "ticket.linked_command" : "ticket.status",
       title: isLink
         ? esc.reason ?? "Link updated"
         : `Status ${esc.fromStatus}${esc.toStatus ? ` → ${esc.toStatus}` : ""}`,
       detail: esc.reason,
       actor: esc.escalatedBy ? actors.get(esc.escalatedBy) ?? esc.escalatedBy : null,
       meta: {
+        ...(historicalServer && { serverId: historicalServer, serverName: serversById.get(historicalServer)?.name }),
+        ...(isLink && { unlinked: esc.reason?.startsWith("Unlinked ") }),
         fromStatus: esc.fromStatus,
         toStatus: esc.toStatus,
         fromPriority: esc.fromPriority,
@@ -353,10 +334,11 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
     });
   }
 
-  // Closing is in the status history now; older tickets only have closedAt.
-  const closeRecorded = ticket.escalations.some((esc) => esc.toStatus === "CLOSED" && esc.fromStatus !== "CLOSED");
-  if (ticket.closedAt && !closeRecorded) {
-    events.push({
+  if (!cursor && ticket.closedAt && !ticket.escalations.some(esc => esc.toStatus === "CLOSED" && esc.fromStatus !== "CLOSED")) {
+    const earlier = history.nextCursor && await tx.ticketEscalation.findFirst({
+      where: { ticketId, toStatus: "CLOSED", fromStatus: { not: "CLOSED" } }, select: { id: true },
+    });
+    if (!earlier) events.push({
       id: `ticket-closed-${ticket.id}`,
       at: ticket.closedAt.toISOString(),
       type: "ticket.closed",
@@ -509,13 +491,7 @@ export async function listTicketsForCommand(
   const teamFilter = ticketTeamFilter(session);
   return prisma.ticket.findMany({
     where: { relatedCommandId: commandRequestId, AND: [teamFilter, ticketParticipantFilter(session)] },
-    select: {
-      id: true,
-      title: true,
-      status: true,
-      priority: true,
-      updatedAt: true,
-    },
+    select: { id: true, title: true, status: true, priority: true, updatedAt: true },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });
