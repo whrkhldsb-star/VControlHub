@@ -54,7 +54,7 @@ export function DownloadToolbar({ filters, canManage, hasTargets, showForm, setS
 }
 
 export function DownloadStatistics({ globalStat, canManageNode, handleGlobalSpeedLimit }: {
-	globalStat: NonNullable<GlobalStat>;
+	globalStat: GlobalStat;
 	canManageNode: boolean;
 	handleGlobalSpeedLimit: (kb: number) => void;
 }) {
@@ -62,18 +62,20 @@ export function DownloadStatistics({ globalStat, canManageNode, handleGlobalSpee
 	return (
 		<SurfacePanel className="mb-5" title={t("downloadsPage.stats.globalSpeed")}>
 			<div className="flex flex-wrap items-center gap-5 text-sm">
-				<div>
-					<span className="text-[var(--text-muted)]">{t("downloadsPage.stats.globalSpeed")}</span>
-					<span className="ml-2 font-mono font-semibold text-[var(--accent)]">{formatSpeed(globalStat.downloadSpeed)}</span>
-				</div>
-				<div>
-					<span className="text-[var(--text-muted)]">{t("downloadsPage.stats.active")}</span>
-					<span className="ml-2 font-medium text-[var(--text-primary)]">{globalStat.numActive}</span>
-				</div>
-				<div>
-					<span className="text-[var(--text-muted)]">{t("downloadsPage.stats.pending")}</span>
-					<span className="ml-2 text-[var(--warning)]">{globalStat.numWaiting}</span>
-				</div>
+				{globalStat && <>
+					<div>
+						<span className="text-[var(--text-muted)]">{t("downloadsPage.stats.globalSpeed")}</span>
+						<span className="ml-2 font-mono font-semibold text-[var(--accent)]">{formatSpeed(globalStat.downloadSpeed)}</span>
+					</div>
+					<div>
+						<span className="text-[var(--text-muted)]">{t("downloadsPage.stats.active")}</span>
+						<span className="ml-2 font-medium text-[var(--text-primary)]">{globalStat.numActive}</span>
+					</div>
+					<div>
+						<span className="text-[var(--text-muted)]">{t("downloadsPage.stats.pending")}</span>
+						<span className="ml-2 text-[var(--warning)]">{globalStat.numWaiting}</span>
+					</div>
+				</>}
 				<div className="ml-auto flex flex-wrap items-center gap-2">
 					<span className="text-xs text-[var(--text-muted)]">{t("downloadsPage.stats.globalLimit")}</span>
 					{canManageNode ? [0, 1024, 5120, 10240].map((kb) => (

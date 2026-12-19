@@ -23,9 +23,8 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
 	const batchLines = form.batchMode
 		? form.batchText.split("\n").map((l) => l.trim()).filter(Boolean)
 		: [];
-	const hasBatchMagnet = batchLines.some((line) => line.startsWith("magnet:?") || line.endsWith(".torrent"));
-	const hasBatchHttp = batchLines.some((line) => line.startsWith("http://") || line.startsWith("https://"));
-	const batchModeError = form.batchMode && batchLines.length > 1 && hasBatchMagnet && hasBatchHttp
+	const hasBatchMagnet = batchLines.some(line => line.startsWith("magnet:?"));
+	const batchModeError = new Set(batchLines).size > 1 && hasBatchMagnet
 		? t("downloadsPage.error.magnetBatchNotice")
 		: null;
 
@@ -55,7 +54,7 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
 			setFormError(t("downloadsPage.error.emptyUrl"));
 			return;
 		}
-		const trimmedFileName = form.fileName.trim();
+		const trimmedFileName = isBatch ? "" : form.fileName.trim();
 		if (trimmedFileName && (trimmedFileName.includes("/") || trimmedFileName.includes("\\") || trimmedFileName.includes(".."))) {
 			setFormError(t("downloadsPage.error.invalidFilename"));
 			return;
@@ -67,12 +66,12 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
 				url: isBatch ? batchUrls?.[0] ?? "" : form.url,
 				serverId: destination?.serverId ?? form.serverId,
 				storageNodeId: destination?.storageNodeId, targetPath: form.targetPath,
-				fileName: form.fileName || undefined, category: form.category || undefined,
-				maxSpeedKb: form.maxSpeedKb ? parseInt(form.maxSpeedKb, 10) : undefined,
+				fileName: trimmedFileName || undefined, category: form.category || undefined,
+				maxSpeedKb: form.maxSpeedKb ? Number(form.maxSpeedKb) : undefined,
 				isBatch, batchUrls,
 			};
-			await api.post("/api/downloads", payload);
-			addToast("success", isBatch ? `${t("downloadsPage.success.batchCreated", { count: batchUrls?.length ?? 0 })}` : t("downloadsPage.success.taskCreated"));
+			const result = await api.post<{ count: number }>("/api/downloads", payload);
+			addToast("success", isBatch ? t("downloadsPage.success.batchCreated", { count: result?.count ?? new Set(batchUrls).size }) : t("downloadsPage.success.taskCreated"));
 			setForm(current => ({ ...current, url: "", fileName: "", category: "", maxSpeedKb: "", batchMode: false, batchText: "" }));
 			setShowForm(false);
 			void refresh();
@@ -143,8 +142,9 @@ export function useDownloadActions({ tasks, refresh, applyManualRefresh, removeT
 				addToast("success", t("downloadsPage.success.recreated") );
 				void refresh();
 			} else if (action.startsWith("limit:")) {
-				const maxSpeedKb = parseInt(action.slice(6));
+				const maxSpeedKb = Number(action.slice(6));
 				await api.patch("/api/downloads", { taskId, maxSpeedKb });
+				applyManualRefresh(taskId, { maxSpeedKb });
 				addToast("success", t("downloadsPage.success.speedSet", { kb: maxSpeedKb }));
 				void refresh();
 			} else {

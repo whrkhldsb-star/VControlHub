@@ -69,12 +69,14 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       await changeOption(targetGid, {
         "max-download-limit": `${maxSpeedKb}K`,
       });
-      await prisma.downloadTask.updateMany({
-        where: whileActive,
+      const changed = await prisma.downloadTask.updateMany({
+        where: { ...whileActive, aria2Gid: task.aria2Gid },
         data: { maxSpeedKb },
       });
+      if (!changed.count) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
       return { success: true };
     } catch (err) {
+      if (err instanceof DownloadOutcomeError) throw err;
       logError("[DownloadAPI] Per-task speed limit failed:", err);
       throw new AppError({ code: "INTERNAL_ERROR", message: t("apiDownloads.setSpeedFailed", locale), status: 500 });
     }

@@ -173,7 +173,8 @@ export function CreateDownloadForm({
 					<label className="ui-label" htmlFor="downloadFileName">{t("common.filenameOptional")}</label>
 					<input
 						id="downloadFileName"
-						value={form.fileName}
+						disabled={form.batchMode}
+						value={form.batchMode ? "" : form.fileName}
 						onChange={(e) => onFormChange({ ...form, fileName: e.target.value })}
 						placeholder={t("downloadsPage.form.fileNamePlaceholder")}
 						className={UI_INPUT}

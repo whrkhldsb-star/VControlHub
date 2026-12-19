@@ -56,7 +56,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 				onServerChange={handleServerChange}
 				onSubmit={handleSubmit}
 			/>
-			{globalStat && (
+			{(globalStat || canManageNode) && (
 				<DownloadStatistics
 					globalStat={globalStat}
 					canManageNode={canManageNode}

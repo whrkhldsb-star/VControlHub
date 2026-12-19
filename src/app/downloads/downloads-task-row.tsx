@@ -134,8 +134,16 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 					<span className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
 						<label htmlFor={`limit-${task.id}`}>{t("downloadsPage.action.limit")}</label>
 						<input id={`limit-${task.id}`} type="number" min={0} step={1024} placeholder="KB/s"
+							key={task.maxSpeedKb ?? "unlimited"}
 							defaultValue={task.maxSpeedKb ?? ""}
-							onBlur={(e) => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 0 && v !== (task.maxSpeedKb ?? 0)) onAction(task.id, `limit:${v}`); }}
+							disabled={Boolean(busyActions[`${task.id}:limit`])}
+							onBlur={(e) => {
+								const requested = Number(e.currentTarget.value);
+								e.currentTarget.value = String(task.maxSpeedKb ?? "");
+								if (Number.isSafeInteger(requested) && requested >= 0 && requested !== (task.maxSpeedKb ?? 0)) {
+									onAction(task.id, `limit:${requested}`);
+								}
+							}}
 							className={cn(UI_INPUT, "w-16 px-1.5 py-0.5 text-xs text-[var(--text-secondary)]")}
 						/>
 					</span>
@@ -211,6 +219,7 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 		p.downloadAccess?.mode === n.downloadAccess?.mode &&
 		p.downloadAccess?.transport === n.downloadAccess?.transport &&
 		p.downloadAccess?.fallbackHref === n.downloadAccess?.fallbackHref &&
+		prev.busyActions[`${p.id}:limit`] === next.busyActions[`${p.id}:limit`] &&
 		prev.busyActions[`${p.id}:refresh`] === next.busyActions[`${p.id}:refresh`] &&
 		prev.busyActions[`${p.id}:retry`] === next.busyActions[`${p.id}:retry`] &&
 		prev.downloadingIds[p.id] === next.downloadingIds[p.id] &&
