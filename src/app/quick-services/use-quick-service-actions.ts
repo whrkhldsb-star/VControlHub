@@ -325,11 +325,21 @@ export function useQuickServiceActions({
     async (sourceId?: string) => {
       setSyncing(sourceId ?? "all");
       try {
-        await api.patch("/api/app-sources", { action: "sync", sourceId });
-        showMessage({ type: "ok", text: t("qsActions.syncDone") });
+        type Receipt = { synced: number; errors: number };
+        const data = await api.patch<{ result?: Receipt; results?: Receipt[] }>("/api/app-sources", { action: "sync", sourceId });
+        const receipts = data.result ? [data.result] : data.results ?? [];
+        const errors = receipts.reduce((sum, row) => sum + row.errors, 0);
+        const synced = receipts.reduce((sum, row) => sum + row.synced, 0);
+        if (errors || !receipts.length) {
+          const partial = synced > 0 || receipts.some(row => row.errors === 0);
+          showMessage({ type: "err", text: partial ? t("qsActions.syncPartial", { synced, errors }) : t("qsActions.syncFailed") });
+        } else {
+          showMessage({ type: "ok", text: t("qsActions.syncDone") });
+        }
         await fetchSources();
         await fetchCatalog();
       } catch (err) {
+        void fetchSources();
         showMessage({
           type: "err",
           text: getErrorMessage(err, t("qsActions.syncFailed")),

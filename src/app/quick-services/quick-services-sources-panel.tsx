@@ -190,7 +190,7 @@ export function SourcesPanel({ sources, actions, onRequestDeleteSource, draft }:
 			</div>
 			<div className="flex items-center justify-between">
 				<p className="text-xs text-[var(--text-muted)]">{t("quickServicesPage.sources.manageDesc")}</p>
-				<ActionButton size="sm" type="button" onClick={() => actions.doSync()} disabled={actions.syncing !== null}>
+				<ActionButton size="sm" type="button" onClick={() => actions.doSync()} disabled={actions.syncing !== null || !sources.some(source => source.enabled)}>
 					{actions.syncing ==="all" ? t("quickServicesPage.sources.syncing") : t("quickServicesPage.sources.syncAll")}
 				</ActionButton>
 			</div>
@@ -235,7 +235,7 @@ export function SourcesPanel({ sources, actions, onRequestDeleteSource, draft }:
 					<div className="flex items-center gap-2 pt-1">
 						<ActionButton size="sm" variant="secondary"
 							onClick={() => actions.doSync(src.id)}
-							disabled={actions.syncing !== null}>
+							disabled={actions.syncing !== null || !src.enabled}>
 							{actions.syncing === src.id ? t("quickServicesPage.sources.syncing") : t("quickServicesPage.sources.syncNow")}
 						</ActionButton>
 						<ActionButton

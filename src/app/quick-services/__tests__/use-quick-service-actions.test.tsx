@@ -240,8 +240,19 @@ describe("useQuickServiceActions", () => {
     expect(lastMessage()?.text).toBe("已卸载，数据目录已保留");
   });
 
+  it.each([
+    [{ result: { synced: 0, errors: 1 } }, "同步失败"],
+    [{ results: [{ synced: 2, errors: 0 }, { synced: 0, errors: 1 }] }, "部分同步失败"],
+  ] as const)("reports errors in a successful HTTP response %o", async (receipt, message) => {
+    vi.mocked(api.patch).mockResolvedValue(receipt);
+    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources }));
+    await act(async () => result.current.doSync("result" in receipt ? "src_1" : undefined));
+    expect(lastMessage()).toMatchObject({ type: "err", text: expect.stringContaining(message) });
+    expect(fetchSources).toHaveBeenCalledTimes(1);
+  });
+
   it("doSync flips syncing state and refreshes both sources and catalog", async () => {
-    vi.mocked(api.patch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockResolvedValue({ result: { synced: 2, errors: 0 } });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );

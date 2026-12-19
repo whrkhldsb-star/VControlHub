@@ -1,5 +1,5 @@
 import { ownedContainer } from "./container-ownership";
-import { collectOptionPages } from "@/lib/server/option-pages";
+import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { open } from "node:fs/promises";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";

@@ -1,8 +1,4 @@
-/**
- * i18n dictionary: `qsPage.*` — Quick Services page (R10G.13).
- * Covers quick-service-card / install-dialog / pending-uninstall-dialog /
- * pending-source-delete-dialog / page.tsx.
- */
+/** Quick Services, application sources and installation dialogs. */
 export const zh: Record<string, string> = {
 	"qsPage.reveal.failureDetail": "请在快捷服务中检查安装状态。",
 	"qsPage.reveal.unavailable": "登录信息不可用：已确认保存、已过期，或你无权查看。",
@@ -200,6 +196,7 @@ export const zh: Record<string, string> = {
 	"qsActions.uninstallFailed": "卸载失败",
 	"qsActions.syncDone": "同步完成，正在刷新应用列表…",
 	"qsActions.syncFailed": "同步失败",
+	"qsActions.syncPartial": "部分同步失败，已同步 {synced} 个应用，发生 {errors} 个错误。",
 	"qsActions.sourceDeleted": "源已删除",
 	"qsActions.deleteFailed": "删除失败",
 	"qsActions.addSourceEmpty": "请先填写完整的源信息",
@@ -559,6 +556,7 @@ export const en: Record<string, string> = {
 	"qsActions.uninstallFailed": "Uninstall failed",
 	"qsActions.syncDone": "Sync completed, refreshing app list…",
 	"qsActions.syncFailed": "Sync failed",
+	"qsActions.syncPartial": "Partial sync. Synced {synced} apps with {errors} errors.",
 	"qsActions.sourceDeleted": "Source deleted",
 	"qsActions.deleteFailed": "Delete failed",
 	"qsActions.addSourceEmpty": "Please fill in complete source info first.",

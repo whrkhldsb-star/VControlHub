@@ -125,6 +125,22 @@ describe("/api/quick-services routes", () => {
     expect(mocks.listQuickServices).not.toHaveBeenCalled();
   });
 
+  it("keeps a removed app manageable and previews the stored image after a catalog change", async () => {
+    const installed = {
+      id: "svc1", slug: "removed", name: "Removed", image: "stored:v1", category: "storage", path: "/",
+      status: "running", containerId: "c1", port: 23456, internalPort: 8096, error: null,
+      volumesJson: '[{"host":"/opt/mount","container":"/data"}]', envJson: '{"PASSWORD":"hidden"}',
+    };
+    mocks.listQuickServices.mockResolvedValueOnce([installed, { ...installed, slug: "alist", id: "svc2" }]);
+    const response = await rootRoute.GET(new Request("http://local/api/quick-services"));
+    const json = await body(response);
+    expect(json.catalog).toEqual(expect.arrayContaining([
+      expect.objectContaining({ slug: "removed", status: "running", port: 23456, internalPort: 8096, envKeyCount: 1 }),
+      expect.objectContaining({ slug: "alist", image: "stored:v1", volumesJson: [{ host: "/opt/mount", container: "/data" }] }),
+    ]));
+    expect(JSON.stringify(json)).not.toContain("hidden");
+  });
+
   it("lists local and remote catalog entries with installed status", async () => {
     mocks.listQuickServices.mockResolvedValueOnce([{ id: "svc1", slug: "alist", status: "running", containerId: "c1", port: 5244, error: null }]);
     mocks.getRemoteApps.mockResolvedValueOnce([{ slug: "jellyfin", name: "Jellyfin", category: "media", icon: "tv", description: "media", image: "jellyfin", defaultPort: 8096, path: "/", sourceName: "LinuxServer", stars: 10, monthlyPulls: 20 }]);
@@ -235,22 +251,11 @@ describe("/api/quick-services routes", () => {
       },
     );
 
-    it("refuses to uninstall a hub-host service", async () => {
-      const response = await slugRoute.DELETE(
-        new Request("http://local/api/quick-services/alist", { method: "DELETE" }),
-        { params: Promise.resolve({ slug: "alist" }) },
-      );
-      expect(response.status).toBe(403);
-      expect(mocks.enqueueQuickServiceJob).not.toHaveBeenCalled();
-    });
-
-    it("refuses a hub-host uninstall that also asks to delete host volumes", async () => {
-      // The worst variant: rm -rf of host paths under /opt or /srv on the
-      // control plane.
+    it.each([false, true])("refuses hub-host uninstall with deleteVolumes=%s", async deleteVolumes => {
       const response = await slugRoute.DELETE(
         new Request("http://local/api/quick-services/alist", {
           method: "DELETE",
-          body: JSON.stringify({ deleteVolumes: true }),
+          body: deleteVolumes ? JSON.stringify({ deleteVolumes }) : undefined,
         }),
         { params: Promise.resolve({ slug: "alist" }) },
       );
@@ -486,29 +491,19 @@ describe("/api/quick-services routes", () => {
     expect(await body(response)).toEqual({ error: "port 5244 is already in use", portConflict: true });
   });
 
-  it("queues slug actions through the guarded route", async () => {
+  it.each(["sync", "update"] as const)("queues %s through the guarded slug route", async action => {
     const response = await slugRoute.PATCH(new Request("http://local/api/quick-services/alist", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "sync" }),
+      body: JSON.stringify({ action }),
     }), { params: Promise.resolve({ slug: "alist" }) });
 
     expect(response.status).toBe(202);
     expect(await body(response)).toMatchObject({ success: true, queued: true, jobId: "job_qs_1", taskId: "job:job_qs_1", status: "PENDING" });
-    expect(mocks.enqueueQuickServiceJob).toHaveBeenCalledWith(expect.objectContaining({ createdBy: "u1", payload: { action: "sync", slug: "alist", instanceKey: "hub-host", serverId: null } }));
+    expect(mocks.enqueueQuickServiceJob).toHaveBeenCalledWith(expect.objectContaining({
+      createdBy: "u1", payload: { action, slug: "alist", instanceKey: "hub-host", serverId: null },
+    }));
     expect(mocks.syncServiceStatus).not.toHaveBeenCalled();
-  });
-
-  it("queues service update through the guarded slug route", async () => {
-    const response = await slugRoute.PATCH(new Request("http://local/api/quick-services/alist", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "update" }),
-    }), { params: Promise.resolve({ slug: "alist" }) });
-
-    expect(response.status).toBe(202);
-    expect(await body(response)).toMatchObject({ success: true, queued: true, jobId: "job_qs_1", taskId: "job:job_qs_1" });
-    expect(mocks.enqueueQuickServiceJob).toHaveBeenCalledWith(expect.objectContaining({ payload: { action: "update", slug: "alist", instanceKey: "hub-host", serverId: null } }));
     expect(mocks.updateService).not.toHaveBeenCalled();
   });
 
