@@ -12,7 +12,7 @@ export type TaskFormValues = {
 	rollbackCommand: string;
 	approvalRequired: boolean;
 	/** The template picked in this form, if one was. */
-	templateId?: string;
+	templateId?: string | null;
 	serverIds: string[];
 };
 
@@ -59,7 +59,7 @@ export function changedTaskFields(saved: SavedTask, next: TaskFormValues): Parti
 	if (next.verificationCommand !== (saved.verificationCommand ?? "")) changes.verificationCommand = next.verificationCommand;
 	if (next.rollbackCommand !== (saved.rollbackCommand ?? "")) changes.rollbackCommand = next.rollbackCommand;
 	if (next.approvalRequired !== (saved.approvalRequired ?? true)) changes.approvalRequired = next.approvalRequired;
-	if ((next.templateId ?? "") !== (saved.templateId ?? "")) changes.templateId = next.templateId ?? "";
+	if ((next.templateId ?? null) !== (saved.templateId ?? null)) changes.templateId = next.templateId || null;
 	const sameServers = (a: string[], b: string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
 	if (!sameServers(next.serverIds, saved.serverIds)) changes.serverIds = next.serverIds;
 	return changes;

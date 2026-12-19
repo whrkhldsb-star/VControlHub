@@ -68,6 +68,22 @@ describe("ScheduledTaskListClient", () => {
     }));
   });
 
+  it.each([false, true])("keeps the saved template snapshot on rename, detach=%s", async (detach) => {
+    const actor = userEvent.setup();
+    const template = { id: "tmpl", name: "Cleanup", description: null, command: "echo {{days}}", rollbackCommand: "echo undo", variables: ["days"], tags: [] };
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
+    render(<ScheduledTaskListClient tasks={[{ ...task, templateId: template.id }]} templates={[template]} servers={servers} canCreate canManage />);
+    await actor.click(screen.getByRole("button", { name: "编辑" }));
+    expect(screen.getByLabelText("命令内容")).toHaveValue(task.command);
+    expect(screen.queryByLabelText("{{days}}")).toBeNull();
+    if (detach) await actor.selectOptions(screen.getByLabelText("命令模板"), "");
+    await actor.type(screen.getByLabelText("任务名称"), "2");
+    await actor.click(screen.getByRole("button", { name: "保存修改" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/scheduled-tasks", {
+      id: task.id, name: task.name + "2", ...(detach ? { templateId: null } : {}),
+    }));
+  });
+
   // A task could not be changed once created: fixing a command meant deleting it and making it again.
   it("opens a task in the form with its values and saves the changes to it", async () => {
     const actor = userEvent.setup();
@@ -200,6 +216,7 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(api.patch).mockRejectedValueOnce(new Error(""));
     await actor.click(screen.getByRole("button", { name: "暂停" }));
     expect(await screen.findByText("切换定时任务状态失败")).toBeInTheDocument();
+    expect(api.patch).toHaveBeenLastCalledWith("/api/scheduled-tasks", { id: task.id, status: "PAUSED" });
   });
 
   it("asks for a target when none is ticked, instead of saying that no server is enabled", async () => {

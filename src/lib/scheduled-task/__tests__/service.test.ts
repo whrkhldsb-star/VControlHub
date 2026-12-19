@@ -196,10 +196,9 @@ describe("scheduled task service", () => {
     mockPrisma.scheduledTask.findMany.mockResolvedValue([]);
 
     await service.listScheduledTasks(200, PLATFORM);
-
     expect(mockPrisma.scheduledTask.findMany).toHaveBeenCalledWith({
       where: { team: { isNot: { deletedAt: { not: null } } } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 200,
       include: { creator: { select: { username: true, displayName: true } } },
     });
@@ -212,7 +211,7 @@ describe("scheduled task service", () => {
 
     expect(mockPrisma.scheduledTask.findMany).toHaveBeenCalledWith({
       where: { teamId: "team_a", team: { deletedAt: null } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
       include: { creator: { select: { username: true, displayName: true } } },
     });

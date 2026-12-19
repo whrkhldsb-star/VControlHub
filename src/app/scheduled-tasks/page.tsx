@@ -24,12 +24,13 @@ export default async function ScheduledTasksPage() {
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canReadPlaybooks = sessionHasPermission(session, "playbook:read");
 
-	const [tasks, servers, templates] = await Promise.all([
-		listScheduledTasks(200, session),
+	const [rows, servers, templates] = await Promise.all([
+		listScheduledTasks(201, session),
 		canCreate && canReadServers ? listServerProfiles(session) : Promise.resolve([]),
 		listTemplates(200, session).then((rows) => rows.map((row) => localizeBuiltinTemplate(row, (key) => t(key, locale)))),
 	]);
 
+	const tasks = rows.slice(0, 200);
 	const mayRead = (owner: string | null) => canReadCommandBody(session.userId, owner, canApprove);
 	// Runs are listed only for a reader who may see what the task runs: their requests carry its output.
 	const recentRuns = await listRecentScheduledTaskRuns(
@@ -82,6 +83,7 @@ export default async function ScheduledTasksPage() {
 	return (
 		<PageShell>
 			<ScheduledTaskListClient
+				initialHasMore={rows.length > tasks.length}
 				header={{ eyebrow: t("scheduledTasksPage.eyebrow", locale), title: tr("scheduledTasksPage.header.title"), description: tr("scheduledTasksPage.header.description") }}
 				tasks={serialized} servers={serverOptions} templates={templateOptions} canCreate={canCreate} canManage={canManage} canApprove={canApprove} canReadServers={canReadServers} canReadPlaybooks={canReadPlaybooks} />
 		</PageShell>

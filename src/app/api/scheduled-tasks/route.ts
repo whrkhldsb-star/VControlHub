@@ -4,7 +4,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
+import { idQuerySchema, paginationOffset, paginationQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { ValidationError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getServerLocale, t } from "@/lib/i18n/translations";
@@ -97,14 +97,16 @@ export async function GET(request: Request) {
     request,
     {
       permission: "command:read",
+      querySchema: paginationQuerySchema.pick({ page: true }),
       optionalTokenPermissions: ["server:read", "command:approve"],
       rateLimit: GENERAL_READ_LIMIT,
       errorMessage: t("api.serverError", await requestLocale(request)),
     },
-    async ({ session }) => {
+    async ({ session, query }) => {
       const locale = await requestLocale(request);
       const canReadServers = sessionHasPermission(session, "server:read");
-      const tasks = await listScheduledTasks(200, session);
+      const rows = await listScheduledTasks(201, session, paginationOffset(query.page, 200));
+      const tasks = rows.slice(0, 200);
       // Runs are listed only for a reader who may see what the task runs: their requests carry its output.
       const readableIds = tasks.filter(task => canReadScheduledTaskBody(task, session)).map(task => task.id);
       const recentRuns = await listRecentScheduledTaskRuns(readableIds, session);
@@ -142,7 +144,7 @@ export async function GET(request: Request) {
         createdAt: task.createdAt.toISOString(),
         creator: task.creator,
       }));
-      return jsonResponse({ tasks: serialized });
+      return jsonResponse({ tasks: serialized, hasMore: rows.length > tasks.length });
     },
   );
 }

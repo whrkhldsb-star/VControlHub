@@ -43,6 +43,7 @@ type Props = {
 	/** Page header; rendered here so the create command sits in its actions. */
 	header?: { eyebrow?: string; title: string; description?: string };
 	tasks: Task[];
+	initialHasMore?: boolean;
 	servers: ServerOption[];
 	templates?: TemplateOption[];
 	canCreate: boolean;
@@ -73,11 +74,14 @@ function matchesTask(task: Task, query: string) {
 		.some((value) => String(value).toLowerCase().includes(needle));
 }
 
-export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, templates = [], canCreate, canManage, canApprove = false, canReadServers = false, canReadPlaybooks = false }: Props) {
-	// Retry/pause/delete: executors always; a creator only for tasks whose every run is approved (matches the API).
-	const canOperate = (task: { approvalRequired?: boolean }) => canManage || (canCreate && task.approvalRequired !== false);
+export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHasMore = false, servers, templates = [], canCreate, canManage, canApprove = false, canReadServers = false, canReadPlaybooks = false }: Props) {
+	const canOperate = (task: { approvalRequired?: boolean }) => canCreate && (canManage || task.approvalRequired !== false);
 	const { t, locale } = useI18n();
 	const [tasks, setTasks] = useState(initialTasks);
+	const [hasMore, setHasMore] = useState(initialHasMore);
+	const [loading, setLoading] = useState(false);
+	const loadedPages = useRef(1);
+	const request = useRef(0);
 	const [showCreate, setShowCreate] = useState(false);
 	// The task whose changes the form holds; null while it makes a new one.
 	const [editing, setEditing] = useState<Task | null>(null);
@@ -96,14 +100,30 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 	const { state: filters, setField: setFilter } = useUrlQueryState({ q: "" });
 	const searchQuery = filters.q;
 
-	const refresh = useCallback(async () => {
+	const refresh = useCallback(async (append = false) => {
+		const generation = ++request.current;
+		const last = loadedPages.current + (append ? 1 : 0);
+		const rows = new Map((append ? tasks : []).map(task => [task.id, task]));
+		setLoading(true);
 		try {
-			const data = await api.get<{ tasks?: Task[] }>("/api/scheduled-tasks");
-			setTasks(data.tasks ?? []);
+			for (let page = append ? last : 1; page <= last; page++) {
+				const url = page === 1 ? "/api/scheduled-tasks" : `/api/scheduled-tasks?page=${page}`;
+				const data = await api.get<{ tasks: Task[]; hasMore?: boolean }>(url);
+				if (generation !== request.current) return;
+				for (const task of data.tasks) rows.set(task.id, task);
+				if (page === last || !data.hasMore) {
+					loadedPages.current = page;
+					setTasks([...rows.values()]);
+					setHasMore(!!data.hasMore);
+					break;
+				}
+			}
 		} catch (err) {
-			addToast("error", getErrorMessage(err, t("scheduledTasks.refreshFailed")));
+			if (generation === request.current) addToast("error", getErrorMessage(err, t("scheduledTasks.refreshFailed")));
+		} finally {
+			if (generation === request.current) setLoading(false);
 		}
-	}, [addToast, t]);
+	}, [addToast, t, tasks]);
 
 	const filteredTasks = useMemo(() => tasks.filter((task) => matchesTask(task, searchQuery)), [tasks, searchQuery]);
 
@@ -112,11 +132,11 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 
 	const toggleTask = useCallback((id: string) => {
 		const target = tasks.find((item) => item.id === id);
+		if (!target) return;
 		return runTaskAction(id, async () => {
-			await api.patch("/api/scheduled-tasks", { toggleId: id });
-			if (target) {
-				addToast("success", t(target.status === "ACTIVE" ? "scheduledTasks.toggledPaused" : "scheduledTasks.toggledActive", { name: target.name }));
-			}
+			const status = target.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+			const { task } = await api.patch<{ task: Task }>("/api/scheduled-tasks", { id, status });
+			addToast("success", t(task.status === "PAUSED" ? "scheduledTasks.toggledPaused" : "scheduledTasks.toggledActive", { name: task.name }));
 			void refresh();
 		}, { fallback: t("scheduledTasks.toggleFailed"), onError: toastFailure });
 	}, [addToast, refresh, runTaskAction, t, tasks, toastFailure]);
@@ -191,7 +211,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 							task={editing ?? undefined}
 							servers={servers}
 							templates={templates}
-							canApprove={canApprove}
+							canApprove={canApprove && canManage}
 							canReadServers={canReadServers}
 							onClose={() => { setShowCreate(false); setEditing(null); void refresh(); }}
 						/>
@@ -330,6 +350,9 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 					))}
 				</PaginatedList>
 			)}
+			{hasMore && <ActionButton loading={loading} disabled={loading} onClick={() => void refresh(true)}>
+				{t("scheduledTasks.loadMore")}
+			</ActionButton>}
 			<ConfirmDialog
 				open={taskPendingRun !== null}
 				title={t("scheduledTasksPage.runNow.confirmTitle", { name: taskPendingRun?.name ?? "" })}

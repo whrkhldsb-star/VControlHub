@@ -1,4 +1,5 @@
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
+import { renderCommand } from "@/lib/command-template/render";
 import { useState, useMemo, useRef } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -60,7 +61,8 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	// A one-off task keeps a placeholder expression: switching it to recurring starts from the usual default.
 	const [cronExpression, setCron] = useState(task && (task.scheduleType ?? "CRON") === "CRON" ? task.cronExpression : "0 3 * * *");
 	const [runAt, setRunAt] = useState(task?.runAt ? appTimeZoneDateTimeLocal(new Date(task.runAt)) : "");
-	const [templateId, setTemplateId] = useState(task?.templateId ?? "");
+	// A saved task holds the rendered commands. Only an explicit template selection should render them again.
+	const [templateId, setTemplateId] = useState<string | null>(task?.templateId ? null : "");
 	const [variables, setVariables] = useState<Record<string, string>>({});
 	const [command, setCommand] = useState(task?.command ?? "");
 	const commandEditor = useRef<HTMLTextAreaElement>(null);
@@ -80,16 +82,9 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	const whatRunsLocked = editing && task.approvalRequired === false && !canApprove;
 	const cronPreview = useMemo(() => describeCronPreview(cronExpression, t), [cronExpression, t]);
 	const selectedTemplate = templates.find((template) => template.id === templateId) ?? null;
-	const renderedCommand = useMemo(() => {
-		let result = selectedTemplate?.command ?? command;
-		for (const [key, value] of Object.entries(variables)) result = result.replaceAll(`{{${key}}}`, () => value);
-		return result;
-	}, [command, selectedTemplate, variables]);
-	const renderedRollback = useMemo(() => {
-		let result = rollbackCommand || selectedTemplate?.rollbackCommand || "";
-		for (const [key, value] of Object.entries(variables)) result = result.replaceAll(`{{${key}}}`, () => value);
-		return result;
-	}, [rollbackCommand, selectedTemplate, variables]);
+	const renderedCommand = selectedTemplate ? renderCommand(selectedTemplate.command, variables) : command;
+	const renderedRollback = selectedTemplate?.rollbackCommand
+		? renderCommand(selectedTemplate.rollbackCommand, variables) : rollbackCommand;
 
 	const toggleServer = (id: string) => {
 		setSelectedServerIds((prev) => {
@@ -118,7 +113,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 				verificationCommand,
 				rollbackCommand: renderedRollback,
 				approvalRequired,
-				templateId: templateId || undefined,
+				templateId: templateId === null ? task?.templateId : templateId || undefined,
 				serverIds: Array.from(selectedServerIds),
 			};
 			// An edit sends what changed, and nothing when nothing did.
@@ -205,19 +200,18 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 				<label htmlFor="scheduled-task-template" className={fieldLabelClass}>{t("scheduledTasks.template")}</label>
 				<select
 					id="scheduled-task-template"
-					value={templateId}
+					value={templateId ?? "saved"}
 					onChange={(e) => {
 						const id = e.target.value;
-						setTemplateId(id);
-						const next = templates.find((item) => item.id === id);
-						if (next) {
-							setCommand(next.command);
-							setRollbackCommand(next.rollbackCommand ?? "");
-						}
+						setTemplateId(id === "saved" ? null : id);
+						setVariables({});
+						setCommand(id === "saved" ? task?.command ?? "" : renderedCommand);
+						setRollbackCommand(id === "saved" ? task?.rollbackCommand ?? "" : id ? "" : renderedRollback);
 					}}
 					disabled={whatRunsLocked}
 					className={fieldInputClass}
 				>
+					{task?.templateId && <option value="saved">{t("scheduledTasks.savedCommand")}</option>}
 					<option value="">{t("scheduledTasks.customCommand")}</option>
 					{templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
 				</select>
@@ -240,16 +234,16 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 				<textarea
 					id="scheduled-task-command"
 					ref={commandEditor}
-					value={selectedTemplate ? renderedCommand : command}
+					value={renderedCommand}
 					onChange={(e) => { if (!selectedTemplate) setCommand(e.target.value); }}
-					readOnly={Boolean(templateId) || whatRunsLocked}
+					readOnly={templateId !== "" || whatRunsLocked}
 					required
 					rows={3}
 					placeholder="df -h"
 					className={`${monoFieldInputClass} resize-y`}
 				/>
 				{whatRunsLocked && <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.unattendedLocked")}</p>}
-				{!templateId && !whatRunsLocked && <EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selectedServerIds.has(s.id)), selectedServerIds.size)} mode="immediate" editor={commandEditor} onChange={value => { setCommand(value); setDirty(true); }} />}
+				{templateId === "" && !whatRunsLocked && <EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selectedServerIds.has(s.id)), selectedServerIds.size)} mode="immediate" editor={commandEditor} onChange={value => { setCommand(value); setDirty(true); }} />}
 			</div>
 			<div className="grid gap-3 md:grid-cols-3">
 				<div className="space-y-1.5">

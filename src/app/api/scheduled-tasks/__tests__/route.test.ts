@@ -104,7 +104,7 @@ describe("/api/scheduled-tasks audit coverage", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ tasks: [{ serverIds: ["visible"] }] });
     expect(mocks.authenticateBearer).toHaveBeenCalledWith(request, ["command:read"], ["server:read", "command:approve"]);
-    expect(mocks.listScheduledTasks).toHaveBeenCalledWith(200, tokenSession);
+    expect(mocks.listScheduledTasks).toHaveBeenCalledWith(201, tokenSession, 0);
   });
 
   it.each(["POST", "PATCH"] as const)("%s interprets a one-off wall-clock time in the configured timezone", async method => {
@@ -165,7 +165,7 @@ describe("/api/scheduled-tasks audit coverage", () => {
     await route.GET(new Request("http://local/api/scheduled-tasks"));
 
     expect(mocks.requireApiPermission).toHaveBeenCalledWith("command:read");
-    expect(mocks.listScheduledTasks).toHaveBeenCalledWith(200, session);
+    expect(mocks.listScheduledTasks).toHaveBeenCalledWith(201, session, 0);
   });
 
   it("accepts create payloads from the current client without legacy cron/serverId fields", async () => {

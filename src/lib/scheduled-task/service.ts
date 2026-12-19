@@ -151,7 +151,7 @@ export async function updateScheduledTask(
 		data.scheduleType = schedule.scheduleType;
 		data.cronExpression = schedule.cronExpression;
 		data.runAt = schedule.runAt;
-		data.nextRunAt = schedule.nextRunAt;
+		data.nextRunAt = existing.status === "ACTIVE" ? schedule.nextRunAt : null;
 		// A pending claim belongs to the old schedule's occurrence.
 		data.claimedOccurrenceAt = null;
 	}

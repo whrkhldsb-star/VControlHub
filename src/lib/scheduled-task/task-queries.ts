@@ -45,10 +45,12 @@ export async function visibleScheduledTargets<T extends { serverIds: string[] }>
 export async function listScheduledTasks(
 	limit = 200,
 	session: SessionScope,
+	offset = 0,
 ) {
 	const tasks = await prisma.scheduledTask.findMany({
 		where: activeCustomerTeamWhere(session),
-		orderBy: { createdAt: "desc" },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+		...(offset && { skip: offset }),
 		take: limit,
 		include: { creator: { select: { username: true, displayName: true } } },
 	});
