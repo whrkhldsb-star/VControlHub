@@ -72,7 +72,12 @@ describe("searchFileContents", () => {
 		accessMock.mockResolvedValue({ allowed: true });
 	});
 
-	// Test that empty query returns empty results
+	it.each(["WEBDAV", "AGENT"])("reports an incomplete search for a readable %s node without a scanner", async driver => {
+		findManyMock.mockResolvedValue([{ id: "remote", name: "private-name", driver, basePath: "/" }]);
+		const result = await searchFileContents({ query: "hello" });
+		expect(result).toEqual({ results: [], totalMatches: 0, truncated: false, incomplete: true });
+	});
+
 	it("returns empty results for empty query", async () => {
 		const result = await searchFileContents({ query: "" });
 		expect(result.results).toEqual([]);

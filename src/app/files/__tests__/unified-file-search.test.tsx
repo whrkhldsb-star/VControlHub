@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { api } from "@/lib/http/api-client";
 
 // Content hits open their folder through the router; the test renders outside the app router.
 vi.mock("next/navigation", () => ({
@@ -20,6 +21,22 @@ function deferred<T>() {
 }
 
 describe("UnifiedFileSearch request lifecycle", () => {
+  it("clears a completed index notice when the search moves to another node or folder", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ ok: true, partial: false, directories: 14, created: 230 });
+    const search = (nodeId: string, searchPath: string) => (
+      <UnifiedFileSearch nodeId={nodeId} searchPath={searchPath} searchInput="report"
+        onSearchInputChange={vi.fn()} onFilenameSearch={vi.fn()} />
+    );
+    const { rerender } = renderWithI18n(search("a", "docs"), { locale: "en" });
+    for (const [nodeId, path] of [["b", "docs"], ["b", "other"]] as const) {
+      fireEvent.click(screen.getByRole("button", { name: "Index subfolders now" }));
+      expect(await screen.findByText(/Index complete/)).toBeVisible();
+      rerender(search(nodeId, path));
+      expect(screen.queryByText(/Index complete/)).toBeNull();
+    }
+    post.mockRestore();
+  });
+
   it("restores the recursive filename scope from navigation", () => {
     const onSearch = vi.fn();
     renderWithI18n(<UnifiedFileSearch searchInput="report" onSearchInputChange={vi.fn()} onFilenameSearch={onSearch} initialScope="all" />, { locale: "en" });

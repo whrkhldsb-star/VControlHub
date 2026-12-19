@@ -54,6 +54,7 @@ export type ContentSearchResult = {
 };
 
 export type ContentSearchResponse = {
+	incomplete?: boolean;
 	results: ContentSearchResult[];
 	totalMatches: number;
 	truncated: boolean;
@@ -67,7 +68,7 @@ const LOCAL_SEARCH_TIME_BUDGET_MS = 10_000;
 const LOCAL_SEARCH_FILE_BUDGET = 5_000;
 
 /** One node's matches, and whether it stopped before finding them all. */
-type NodeSearchOutcome = { results: ContentSearchResult[]; truncated: boolean };
+type NodeSearchOutcome = Omit<ContentSearchResponse, "totalMatches">;
 const MAX_SNIPPETS_PER_FILE = 5;
 const MAX_SNIPPET_LENGTH = 200;
 /** Files above `storage.contentSearchMaxFileBytes` (default 1 MiB) are skipped. */
@@ -206,7 +207,8 @@ async function searchLocalNode(
 		try {
 			entries = await fs.readdir(dir, { withFileTypes: true });
 		} catch {
-			return; // Permission denied or not a directory
+			truncated = true;
+			return;
 		}
 
 		for (const entry of entries) {
@@ -263,7 +265,7 @@ async function searchLocalNode(
 						});
 					}
 				} catch {
-					// Skip files we can't read
+					truncated = true;
 				}
 			}
 		}
@@ -284,15 +286,10 @@ async function searchSftpNode(
 	deletedAmong: (relativePaths: string[]) => Promise<Set<string>> = async () => new Set(),
 ): Promise<NodeSearchOutcome> {
 	const { id: nodeId, name: nodeName, basePath } = target;
-	const none: NodeSearchOutcome = { results: [], truncated: false };
+	const none: NodeSearchOutcome = { results: [], truncated: false, incomplete: true };
 	const sanitizedQuery = sanitizeSearchQuery(query);
 
-	// The node as file operations load it (sftp-node.ts): its own endpoint
-	// overrides, the server's credentials and how it is managed. Built from
-	// the server alone with no key id and no connection type, a key-based
-	// server was treated as a password one without a password, so every
-	// search of it failed and returned nothing; overrides and Agent-managed
-	// servers were ignored too.
+	// Use the same endpoint overrides and credentials as other SFTP operations.
 	const node = await prisma.storageNode.findUnique({
 		where: { id: nodeId, teamId: target.teamId, driver: target.driver, basePath },
 		select: {
@@ -492,6 +489,7 @@ export async function searchFileContents(params: {
 	const pathKey = (nodeId: string, path: string) => insensitiveNodes.has(nodeId) ? path.toLowerCase() : path;
 	const allResults: ContentSearchResult[] = [];
 	let nodeTruncated = false;
+	let incomplete = false;
 
 	for (const node of nodes) {
 		try {
@@ -520,25 +518,24 @@ export async function searchFileContents(params: {
 				const hidden = new Set(rows.map(row => pathKey(node.id, row.relativePath)));
 				return new Set(relativePaths.filter(path => indexedAncestors(path).some(parent => hidden.has(pathKey(node.id, parent)))));
 			};
-			if (capabilities.transport !== "filesystem" && !remoteShell) continue;
+			if (capabilities.transport !== "filesystem" && !remoteShell) {
+				incomplete = true;
+				continue;
+			}
 			const search = remoteShell ? searchSftpNode : searchLocalNode;
 			const matches = await search(node, query, relativePath, deletedAmongForNode);
 			allResults.push(...matches.results);
 			nodeTruncated ||= matches.truncated;
+			incomplete ||= Boolean(matches.incomplete);
 		} catch (err) {
+			incomplete = true;
 			logger.error(`Content search failed for node ${node.name}`, err, {
 				nodeId: node.id,
 			});
 		}
 	}
 
-	// Filter soft-deleted (recycle-bin) entries: their bytes are still on
-	// disk / on the SFTP host, so a raw grep hits them, but the UI never
-	// shows deleted files — surfacing their content would leak deleted data.
-	// Scope the tombstone lookup to the matched paths and their ancestors on each node this search
-	// produced — the previous global scan pulled every tenant's tombstones
-	// with no node/team filter and silently truncated at 10k rows, letting
-	// deleted content from beyond the cap slip back into results.
+	// Deleted files can still be on disk. Check every matched path and its ancestors for tombstones.
 	const pathsByNode = new Map<string, Set<string>>();
 	for (const result of allResults) {
 		const paths = pathsByNode.get(result.nodeId) ?? new Set<string>();
@@ -577,6 +574,7 @@ export async function searchFileContents(params: {
 	return {
 		results,
 		totalMatches: results.length,
+		...(incomplete && { incomplete }),
 		truncated,
 	};
 }

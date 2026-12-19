@@ -24,6 +24,7 @@ export type ContentSearchHit = {
 };
 
 type ContentSearchResponse = {
+	incomplete?: boolean;
 	results: ContentSearchHit[];
 	totalMatches: number;
 	truncated: boolean;
@@ -33,6 +34,7 @@ export type ContentSearchState = {
 	results: ContentSearchHit[];
 	loading: boolean;
 	error: string;
+	incomplete?: boolean;
 	truncated: boolean;
 	/** The query the shown results answer; "" before the first search. */
 	lastQuery: string;
@@ -46,6 +48,12 @@ export type ContentSearchState = {
 export function useContentSearch({ nodeId, searchPath }: { nodeId?: string; searchPath?: string }) {
 	const { t } = useI18n();
 	const [state, setState] = useState<ContentSearchState>({ results: [], loading: false, error: "", truncated: false, lastQuery: "" });
+	const scope = JSON.stringify([nodeId, searchPath]);
+	const [previousScope, setPreviousScope] = useState(scope);
+	if (scope !== previousScope) {
+		setPreviousScope(scope);
+		setState({ results: [], loading: false, error: "", truncated: false, lastQuery: "" });
+	}
 	const abortRef = useRef<AbortController | null>(null);
 	const requestRef = useRef(0);
 
@@ -58,7 +66,7 @@ export function useContentSearch({ nodeId, searchPath }: { nodeId?: string; sear
 	useEffect(() => () => {
 		abortRef.current?.abort();
 		requestRef.current += 1;
-	}, []);
+	}, [scope]);
 
 	const run = useCallback((query: string) => {
 		abortRef.current?.abort();
@@ -73,7 +81,7 @@ export function useContentSearch({ nodeId, searchPath }: { nodeId?: string; sear
 				if (searchPath) params.set("path", searchPath);
 				const data: ContentSearchResponse = await api.get(`/api/files/search-content?${params}`, { signal: controller.signal });
 				if (requestId !== requestRef.current) return;
-				setState({ results: data.results, loading: false, error: "", truncated: data.truncated, lastQuery: query });
+				setState({ results: data.results, loading: false, error: "", truncated: data.truncated, incomplete: data.incomplete, lastQuery: query });
 			} catch (error) {
 				if (isAbortError(error) || requestId !== requestRef.current) return;
 				// With the server's reason: too many searches, a query it does not take, a node it cannot read.
@@ -93,12 +101,13 @@ export function ContentSearchResults({ state, onOpen }: {
 }) {
 	const { t } = useI18n();
 	if (state.error) return <Notice tone="danger" compact>{state.error}</Notice>;
-	if (!state.loading && state.lastQuery && state.results.length === 0) {
+	if (state.loading || !state.lastQuery) return null;
+	if (state.results.length === 0 && !state.incomplete && !state.truncated) {
 		return <p className="text-xs text-[var(--text-muted)]">{t("filesBrowserSpa.contentSearchNoResults", { query: state.lastQuery })}</p>;
 	}
-	if (state.results.length === 0) return null;
 	return (
 		<div className="space-y-2">
+			{(state.incomplete || state.truncated) && <Notice tone="warning" compact>{t("filesBrowserSpa.contentSearchIncomplete")}</Notice>}
 			<p className="text-xs text-[var(--text-secondary)]">
 				{t(state.truncated ? "filesBrowserSpa.contentSearchResultsTruncated" : "filesBrowserSpa.contentSearchResults", { query: state.lastQuery, count: state.results.length })}
 			</p>
@@ -192,7 +201,7 @@ export function UnifiedFileSearch({
 
 			{mode === "content" && <p className="text-xs text-[var(--text-muted)]">{t("filesPage.textEligible")}</p>}
 			{/* A filename search reads the file index: say so, and offer to index the subfolders it has not seen. */}
-			{mode === "filename" && <IndexCoverageNotice nodeId={nodeId} path={nodeId ? searchPath : undefined} />}
+			{mode === "filename" && <IndexCoverageNotice key={JSON.stringify([nodeId, searchPath])} nodeId={nodeId} path={nodeId ? searchPath : undefined} />}
 			<form
 				onSubmit={(event) => {
 					event.preventDefault();
