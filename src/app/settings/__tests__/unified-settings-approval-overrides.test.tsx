@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
@@ -26,15 +26,17 @@ describe("settings — approval policy overrides mount (R20 Item 1)", () => {
       : {}));
     window.history.replaceState(null, "", "#approval-overrides");
     const { container } = render(<UnifiedSettingsPageClient settings={{}} canManage canManagePolicyOverrides />);
+    await act(vi.dynamicImportSettled);
     expect(await screen.findByText("No overrides: every server follows the platform defaults.")).toBeInTheDocument();
     expect(container.querySelector("section#approval-overrides")).not.toBeNull();
     expect(screen.getAllByText("Approval policy overrides").length).toBeGreaterThan(0);
   });
 
-  it("never renders the section (or loads rules) without the platform administrator flag", () => {
+  it("never renders the section (or loads rules) without the platform administrator flag", async () => {
     api.get.mockResolvedValue({});
     window.history.replaceState(null, "", "#approval-overrides");
     const { container } = render(<UnifiedSettingsPageClient settings={{}} canManage />);
+    await act(vi.dynamicImportSettled);
     expect(container.querySelector("section#approval-overrides")).toBeNull();
     expect(api.get.mock.calls.some(([url]) => url === "/api/settings/approval-overrides")).toBe(false);
   });

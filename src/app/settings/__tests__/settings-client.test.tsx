@@ -156,7 +156,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
     // Save is enabled once something in the section changed; every field of it is checked then.
     fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "新名称" } });
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
@@ -223,7 +223,7 @@ describe("SettingsClient", () => {
   });
 
   it("keeps runtime setting labels visible and grouped for visual usability", () => {
-    render(<SettingsClient settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
 
     const runtimeSection = screen.getByRole("heading", { name: /运行参数/ }).closest("section");
     expect(runtimeSection).toHaveAttribute("id", "runtime");
@@ -236,7 +236,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces SSH terminal settings via the new idle-timeout dropdown in the admin Settings UX", () => {
-    render(<SettingsClient settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
 
     // The WS heartbeat stays as a numeric input; the SSH idle timeout is now a select.
     expect(screen.getByLabelText("SSH WebSocket 心跳间隔（毫秒，需重启）")).toHaveValue(25000);
@@ -248,7 +248,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces Operation Tasks and AI list limits as immediately applied runtime settings", () => {
-    render(<SettingsClient settings={{}} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
 
     expect(screen.getByLabelText("任务中心列表上限（条）")).toHaveValue(100);
     expect(screen.getByLabelText("AI 提供商列表上限（条）")).toHaveValue(100);
@@ -257,7 +257,7 @@ describe("SettingsClient", () => {
   });
 
   it("surfaces runtime setting sources, active values, apply locations, and restart boundaries", () => {
-    render(<SettingsClient settings={{}} canManage runtimeSettings={[{
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage runtimeSettings={[{
       key: "runtime.commandReconcileIntervalMs",
       label: "命令维护扫描间隔",
       unit: "毫秒",
@@ -304,7 +304,7 @@ describe("SettingsClient", () => {
     // The date went through the formatter without the language, which then wrote it the Chinese way on the
     // English page as well.
     const updatedAt = new Date("2026-06-02T03:04:05Z");
-    renderWithLocale(<SettingsClient settings={{}} canManage settingUpdateMetadata={{
+    renderWithLocale(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{}} canManage settingUpdateMetadata={{
       "smtp.enabled": { updatedAt, actorId: "u2", actorName: "Ops User" },
     }} />, { locale: "en" });
     expect(formatDateTime(updatedAt, "en")).not.toBe(formatDateTime(updatedAt, "zh"));
@@ -322,7 +322,7 @@ describe("SettingsClient", () => {
   it("makes disabled SMTP fields visually and behaviorally inactive until SMTP is enabled", async () => {
     const user = userEvent.setup();
 
-    render(<SettingsClient settings={{ "smtp.enabled": "false", "smtp.host": "smtp.example.com", "smtp.port": "587" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["smtp", "telegram", "alerts"]} settings={{ "smtp.enabled": "false", "smtp.host": "smtp.example.com", "smtp.port": "587" }} canManage />);
 
     expect(screen.getByText(/SMTP 未启用，连接参数会保留但不会被用于发送邮件/)).toBeInTheDocument();
     const smtpHost = screen.getByLabelText("SMTP 服务器");
@@ -341,7 +341,7 @@ describe("SettingsClient", () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
-    render(<SettingsClient settings={{ "runtime.commandExecutionTimeoutMs": "1", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
+    render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ "runtime.commandExecutionTimeoutMs": "1", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
     fireEvent.change(screen.getByLabelText("命令输出保留上限（字节）"), { target: { value: "300000" } });
     await user.click(within(document.getElementById("runtime")!).getByRole("button", { name: "保存" }));
 
@@ -355,7 +355,7 @@ describe("SettingsClient", () => {
       // Every refusal went to one notice above the whole list: with a section further down open, pressing
       // Save changed nothing on screen.
       const user = userEvent.setup();
-      render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
       fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "新名称" } });
       await user.click(section("platform").getByRole("button", { name: "保存" }));
 
@@ -376,7 +376,7 @@ describe("SettingsClient", () => {
     it("shows the server's refusal in the section that was saved", async () => {
       const user = userEvent.setup();
       vi.mocked(api.patch).mockRejectedValueOnce(new Error("权限不足"));
-      render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "", "session.timeout": "3600", "password.minLength": "12" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "password"]} settings={{ "platform.name": "旧名称", "platform.logo": "", "session.timeout": "3600", "password.minLength": "12" }} canManage />);
       await user.click(section("password").getAllByRole("switch")[0]!);
       await user.click(section("password").getByRole("button", { name: "保存" }));
 
@@ -390,7 +390,7 @@ describe("SettingsClient", () => {
       const user = userEvent.setup();
       let finish: (value: unknown) => void = () => {};
       vi.mocked(api.patch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-      render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "", "runtime.commandExecutionTimeoutMs": "60000" }} canManage />);
+      render(<SettingsClient visibleSectionIds={["platform", "runtime"]} settings={{ "platform.name": "旧名称", "platform.logo": "", "runtime.commandExecutionTimeoutMs": "60000" }} canManage />);
       fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "更新" } });
       // An edit waits in the runtime section too: its Save is enabled, except while another section saves.
       fireEvent.change(screen.getByLabelText("命令执行超时（毫秒）"), { target: { value: "70000" } });
@@ -409,8 +409,9 @@ describe("SettingsClient", () => {
     });
   });
 
-  it("hosts account two-factor controls in system settings", () => {
+  it("hosts account two-factor controls in system settings", async () => {
     render(<SettingsClient settings={{}} canManage twoFactorEnabled={false} />);
+    await act(vi.dynamicImportSettled);
 
     expect(screen.getByRole("heading", { name: /账户安全/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /账户安全/ }).closest("section")).toHaveAttribute("id", "2fa");

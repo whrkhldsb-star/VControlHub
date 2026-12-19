@@ -117,6 +117,8 @@ describe("UnifiedSettingsPageClient", () => {
     window.history.replaceState({}, "", "/settings#commandApproval");
     try {
       renderWithLocale(<UnifiedSettingsPageClient settings={{}} canManage />, { locale: "en" });
+      // The tab shell renders before the dynamically imported settings fields.
+      await act(vi.dynamicImportSettled);
       expect(await screen.findByRole("combobox", { name: /Direct command approval/ })).toBeEnabled();
       expect(screen.getByRole("combobox", { name: /Maximum AI automation mode/ })).toBeDisabled();
       expect(screen.getByRole("combobox", { name: /Allow critical actions in full auto/ })).toBeDisabled();
@@ -147,6 +149,7 @@ describe("UnifiedSettingsPageClient", () => {
   it("preserves unsaved platform fields and router history across tab changes", async () => {
     window.history.replaceState({ marker: "router" }, "", "#platform");
     render(<UnifiedSettingsPageClient settings={{ "platform.name": "Original", ...runtimeDefaults }} canManage />);
+    await act(vi.dynamicImportSettled);
     const input = await screen.findByLabelText("平台名称");
     fireEvent.change(input, { target: { value: "Unsaved draft" } });
     fireEvent.click(screen.getByRole("tab", { name: /个人偏好/ }));
@@ -234,6 +237,7 @@ describe("UnifiedSettingsPageClient", () => {
 
     // ── Tab 2: Platform & appearance (contains platform info) ──
     await user.click(screen.getByRole("tab", { name: /平台与外观/ }));
+    await act(vi.dynamicImportSettled);
 
     const input = await screen.findByLabelText("平台名称");
     await user.clear(input);
