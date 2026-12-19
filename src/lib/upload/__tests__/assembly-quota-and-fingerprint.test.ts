@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { File as NodeFile } from "node:buffer";
 import { randomUUID, webcrypto } from "node:crypto";
 import { cleanup } from "@testing-library/react";

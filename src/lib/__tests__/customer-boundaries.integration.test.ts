@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** Set RUN_DATABASE_INTEGRATION_TESTS=1 and DATABASE_URL to a disposable *_test database. */
 import { createHmac, randomUUID } from "node:crypto";
 import { cleanup } from "@testing-library/react";

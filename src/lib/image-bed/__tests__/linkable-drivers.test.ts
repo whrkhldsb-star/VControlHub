@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Image-bed images keep their linked storage copy on LOCAL/SFTP nodes only:
  * `/api/images/upload`, the chunked `/api/images/upload/[id]/complete` and

@@ -1,13 +1,25 @@
 import { defineConfig } from "vitest/config";
+import { parseCLI } from "vitest/node";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
 const statusIntegration = "src/lib/public-status/__tests__/platform.integration.test.ts";
+const isolateStatus = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
+// Vitest 5 does not forward --exclude or --environment to inline projects.
+// In particular, the two unit shards exclude database integration suites.
+const { options: cli } = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
+// Server suites need Node's native fetch, streams and timers. Avoid booting a
+// DOM per file. Mixed suites that render components opt in with a jsdom pragma.
+const serverTests = [
+  "src/app/api/**/*.test.ts",
+  "src/lib/!(a11y|hooks|http|preferences|ui|ws)/**/*.test.ts",
+  "{deploy,prisma,scripts}/**/*.test.ts",
+];
 
 export default defineConfig({
   plugins: [react()],
   test: {
-    environment: "jsdom",
+    environment: cli.environment ?? "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     // Main-process setup: keeps the bcrypt addon loaded for the whole run.
     globalSetup: ["./src/test/global-setup.ts"],
@@ -15,13 +27,19 @@ export default defineConfig({
     // Exclude Playwright e2e specs — they run via `npx playwright test`, not vitest.
     // Glob `node_modules**`/`dist**` (not bare names) so upgrade/rollback copies
     // (node_modules.previous-*, dist.failed-*, …) are never picked up as tests.
-    exclude: ["**/node_modules*/**", "**/dist*/**", "**/.next*/**", "e2e/**", "playwright.config.*"],
+    exclude: ["**/node_modules*/**", "**/dist*/**", "**/.next*/**", "e2e/**", "playwright.config.*", ...(cli.exclude ?? [])],
     // This suite measures platform-wide server and storage totals. Other files create and delete
     // those rows concurrently. Give it a separate run group on a shared integration database.
-    projects: process.env.RUN_DATABASE_INTEGRATION_TESTS === "1" ? [
-      { extends: true, test: { name: "suite", exclude: [statusIntegration], sequence: { groupOrder: 1 } } },
-      { extends: true, test: { name: "status-integration", include: [statusIntegration], sequence: { groupOrder: 2 } } },
-    ] : undefined,
+    projects: [
+      { extends: true, test: {
+        name: "server", environment: cli.environment ?? "node", include: serverTests,
+        exclude: isolateStatus ? [statusIntegration] : [], sequence: { groupOrder: 1 },
+      } },
+      { extends: true, test: { name: "suite", exclude: serverTests, sequence: { groupOrder: 1 } } },
+      ...(isolateStatus ? [{ extends: true as const, test: {
+        name: "status-integration", include: [statusIntegration], sequence: { groupOrder: 2 },
+      } }] : []),
+    ],
     // Pool config (vitest 4 API: poolOptions removed, use top-level).
     // Keep the suite reliable on two-vCPU CI runners. Four V8 coverage workers
     // oversubscribe them and make timer-driven user-event and bcrypt tests
