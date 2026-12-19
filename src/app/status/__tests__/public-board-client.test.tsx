@@ -117,6 +117,26 @@ describe("PublicBoardClient", () => {
 		expect(window.localStorage.getItem("vch.publicStatus.view")).toBe("table");
 	});
 
+	it("advances twice when page two is still loading and ignores its late response", async () => {
+		const user = userEvent.setup();
+		const initial = board([node("a", "First")], { filteredTotal: 49, totalPages: 3 });
+		const response = (page: number, name: string) => Response.json({
+			...initial, query: { ...initial.query, page }, nodes: [node(String(page), name)],
+		});
+		const second = Promise.withResolvers<Response>();
+		fetchMock.mockReturnValueOnce(second.promise).mockResolvedValueOnce(response(3, "Third"));
+		renderBoard(initial);
+		const next = screen.getByRole("button", { name: "Next" });
+		await user.click(next);
+		expect(window.location.search).toContain("page=2");
+		await user.click(next);
+		expect(window.location.search).toContain("page=3");
+		expect(await screen.findByRole("link", { name: "Third" })).toBeVisible();
+		await act(async () => second.resolve(response(2, "Second")));
+		expect(screen.getByText("Page 3 of 3")).toBeVisible();
+		expect(next).toBeDisabled();
+	});
+
 	it("searches through the URL and the public API only", async () => {
 		const user = userEvent.setup();
 		fetchMock.mockResolvedValue(new Response(JSON.stringify({ ...board([node("aaaaaaaaaaaa", "Tokyo 1")]), filteredTotal: 0, nodes: [] }), { status: 200 }));

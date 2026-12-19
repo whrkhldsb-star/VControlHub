@@ -98,6 +98,9 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 		initialFresh: true,
 	});
 	const board = polling.data;
+	// The rows still describe the last response while a page is loading.
+	// Navigate from the requested page, bounded by the latest page count.
+	const requestedPage = Math.min(query.page, board.totalPages);
 	const site = board.site;
 	const view = storedView ?? site.defaultView;
 
@@ -305,11 +308,11 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 					{board.filteredTotal > 0 ? (
 						<nav aria-label={t("publicStatus.pagination")} className="flex flex-wrap items-center justify-between gap-2 text-sm">
 							<div className="flex items-center gap-2">
-								<ActionButton size="sm" variant="outline" disabled={board.query.page <= 1} onClick={() => patch({ page: String(board.query.page - 1) })}>
+								<ActionButton size="sm" variant="outline" disabled={requestedPage <= 1} onClick={() => patch({ page: String(requestedPage - 1) })}>
 									{t("publicStatus.prev")}
 								</ActionButton>
 								<span className="text-[var(--text-secondary)]">{t("publicStatus.pageOf", { page: board.query.page, pages: board.totalPages })}</span>
-								<ActionButton size="sm" variant="outline" disabled={board.query.page >= board.totalPages} onClick={() => patch({ page: String(board.query.page + 1) })}>
+								<ActionButton size="sm" variant="outline" disabled={requestedPage >= board.totalPages} onClick={() => patch({ page: String(requestedPage + 1) })}>
 									{t("publicStatus.next")}
 								</ActionButton>
 							</div>
