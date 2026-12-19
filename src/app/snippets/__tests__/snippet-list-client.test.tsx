@@ -245,17 +245,29 @@ describe("SnippetList", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("reads the current body for editing a new full-text match, even after an older body was cached", async () => {
+    vi.mocked(api.get).mockImplementation(async (url: unknown) => String(url).includes("?q=")
+      ? { snippets: [{ id: "snip-1", title: "Current", language: "bash", description: "", tags: [], isPrivate: false, contentPreview: "updated" }] }
+      : { snippet: { ...snippets[0], title: "Current", content: "updated script" } });
+    renderList();
+    await userEvent.type(screen.getByRole("searchbox", { name: "搜索代码片段" }), "updated");
+    await screen.findByText("Current");
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+    expect(await screen.findByDisplayValue("updated script")).toBeInTheDocument();
+  });
+
   it("an edit that clears the description and every tag sends the clears", async () => {
     // Left out of a PATCH, both kept their old values while the save "succeeded".
     vi.mocked(api.patch).mockResolvedValue({ snippet: { ...snippets[0], description: null, tags: [] } });
     renderList();
     await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     const dialog = await screen.findByRole("dialog");
+    await userEvent.clear(within(dialog).getByLabelText("语言"));
     await userEvent.clear(within(dialog).getByLabelText("描述（可选）"));
     await userEvent.clear(within(dialog).getByLabelText("标签（用逗号分隔）"));
     await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/snippets", expect.objectContaining({
-      id: "snip-1", description: "", tags: [],
+      id: "snip-1", language: "text", description: "", tags: [],
     })));
   });
 

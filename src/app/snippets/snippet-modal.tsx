@@ -90,7 +90,7 @@ export function SnippetModal({
 				...(mode === "edit" ? { id: snippet.id } : {}),
 				title,
 				content,
-				language: language.trim() || undefined,
+				language: language.trim() || "text",
 				osDialect,
 				// An edit sends cleared fields explicitly ("" / []): left out, a
 				// PATCH keeps the old description and tags.
@@ -146,7 +146,7 @@ export function SnippetModal({
 				</ActionButton>
 			</>}
 		>
-			<div className="space-y-4">
+			<fieldset disabled={saving} className="space-y-4">
 				{error ? <Notice tone="danger" compact>{error}</Notice> : null}
 				{fields.map((field) => (
 					<FormField key={field.name} label={t(field.label)} htmlFor={fieldId(field.name)}>
@@ -169,7 +169,7 @@ export function SnippetModal({
 					<textarea id={fieldId("content")} value={content} onChange={(event) => setContent(event.target.value)} rows={10} className={cn(UI_INPUT, "font-mono text-xs")} />
 				</FormField>
 				<CheckboxField label={t("snippetsPage.modal.field.private")} checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} />
-			</div>
+			</fieldset>
 			{discardDialog}
 		</Dialog>
 	);

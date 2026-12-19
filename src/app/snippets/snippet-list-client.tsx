@@ -117,11 +117,11 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
   // A failed whole-body search is said: swallowed, the preview-only filter was shown as the full result
   // ("no matches") and a snippet that matched further down was hidden, with no way to try again.
   const bodyQuery = search.trim();
-  const bodySearch = useApiResource<Set<string>>({
+  const bodySearch = useApiResource<Snippet[]>({
     key: canManage && bodyQuery ? JSON.stringify([bodyQuery, osDialect ?? ""]) : null,
     fetcher: async (signal) => {
       const data = await api.get<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(bodyQuery)}${osDialect ? `&osDialect=${osDialect}` : ""}`, { signal });
-      return new Set((data.snippets ?? []).map((row) => row.id));
+      return data.snippets ?? [];
     },
     debounceMs: 250,
   });
@@ -134,27 +134,35 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     [],
   );
 
+  const searchableItems = useMemo(() => {
+    if (!bodySearch.data) return items;
+    const rows = new Map(items.map(row => [row.id, row]));
+    for (const match of bodySearch.data) rows.set(match.id, { ...rows.get(match.id), content: undefined, ...match });
+    return [...rows.values()];
+  }, [items, bodySearch.data]);
   const languages = useMemo(() => {
-    const langs = new Set(items.map((s) => s.language));
+    const langs = new Set(searchableItems.map((s) => s.language));
     return ["ALL", ...Array.from(langs).sort()];
-  }, [items]);
+  }, [searchableItems]);
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    const serverMatches = bodySearch.data;
-    return items.filter((s) => {
+    const q = bodyQuery.toLowerCase();
+    const serverMatches = new Set(bodySearch.data?.map(row => row.id));
+    return searchableItems.filter((s) => {
       if (osDialect && osDialect !== (s.osDialect ?? "ANY")) return false;
       if (langFilter !=="ALL" && s.language !== langFilter) return false;
       const searchableContent = (s.content ?? s.contentPreview ?? "").toLowerCase();
       if (q && !serverMatches?.has(s.id) && !s.title.toLowerCase().includes(q) && !searchableContent.includes(q) && !s.description?.toLowerCase().includes(q) && !s.tags.some((t) => t.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [items, search, langFilter, bodySearch.data, osDialect]);
+  }, [searchableItems, bodyQuery, langFilter, bodySearch.data, osDialect]);
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
     await api.delete(`/api/snippets?id=${encodeURIComponent(pendingDelete.id)}`);
     setItems((prev) => prev.filter((s) => s.id !== pendingDelete.id));
+    bodySearch.setData(rows => rows?.filter(row => row.id !== pendingDelete.id) ?? null);
+    if (bodyQuery) void bodySearch.reload();
     setPendingDelete(null);
     addToast("success", t("snippetsPage.toast.deleted"));
   };
@@ -204,6 +212,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
   // Merged: what the list knew of the row (whether it may be changed) stays unless the answer says otherwise.
   const handleSaved = (updated: Snippet) => {
     setItems((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
+    if (bodyQuery) void bodySearch.reload();
   };
 
   return (
