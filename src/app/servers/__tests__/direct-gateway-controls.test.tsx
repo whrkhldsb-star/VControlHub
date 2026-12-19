@@ -343,6 +343,13 @@ describe("server direct gateway controls", () => {
     expect(document.querySelector('[data-server-connection="ssh"]')).toBeInTheDocument();
   });
 
+  it.each([null, "unusable"])("offers only remote desktop when Windows SSH is unavailable (binding %s)", storageNodeId => {
+    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
+      enabled canUseSshTerminal operatingSystem="WINDOWS" storageNodeId={storageNodeId} windowsSshAvailable={false} />);
+    expect(document.querySelector('[data-server-connection="rdp"]')).toBeVisible();
+    expect(document.querySelector('[data-server-connection="ssh"]')).not.toBeInTheDocument();
+  });
+
   it("offers an edit form for managed VPS nodes", async () => {
     const user = userEvent.setup();
     render(

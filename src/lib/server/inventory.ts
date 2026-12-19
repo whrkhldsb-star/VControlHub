@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { getReadableStorageScope } from "@/lib/storage/readable-scope";
 import { prisma } from "@/lib/db";
 import { isGlobalTeamManager, rawServerScope, serverProfileTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
@@ -73,6 +74,7 @@ export async function getServerInventory(session: TeamSession, input: Record<str
     return {
       ...server,
       windowsSshAvailable: Boolean(row.operatingSystem === "WINDOWS" && row.hasPassword && node?.username
+        && findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh"
         && node.teamId === row.teamId && (node.hostKeySha256 || row.hostKeySha256)
         && (!row.hostKeySha256 || !node.hostKeySha256 || row.hostKeySha256 === node.hostKeySha256)
         && (!node.host || node.host.toLowerCase() === row.host.toLowerCase())),

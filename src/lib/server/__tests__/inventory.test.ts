@@ -88,6 +88,24 @@ describe("inventory operating-system filtering before pagination", () => {
     expect(JSON.stringify(servers)).not.toMatch(/denied|private\.example|48163/);
   });
 
+  it.each([
+    { condition: "a verified SSH binding", hasPassword: true, binding: {}, available: true },
+    { condition: "no password", hasPassword: false, binding: {}, available: false },
+    { condition: "no login", hasPassword: true, binding: { username: null }, available: false },
+    { condition: "a different host key", hasPassword: true, binding: { hostKeySha256: "other" }, available: false },
+    { condition: "a different host", hasPassword: true, binding: { host: "other.example" }, available: false },
+    { condition: "a non-SSH drive", hasPassword: true, binding: { driver: "LOCAL" }, available: false },
+  ])("reports Windows SSH availability as $available with $condition", async ({ hasPassword, binding, available }) => {
+    const server = { id: "win", teamId: "team-a", operatingSystem: "WINDOWS", host: "win.example", hostKeySha256: "pin" };
+    const storageNode = { id: "visible", teamId: server.teamId, driver: "SFTP", host: server.host, port: 22,
+      username: "fixture", hostKeySha256: server.hostKeySha256, ...binding };
+    mocks.raw.mockResolvedValueOnce([{ total: 1, matching: 1, enabled: 1, storage: 1 }]).mockResolvedValueOnce([{ id: server.id }]);
+    mocks.findMany.mockResolvedValue([{ ...server, storageNode }]);
+    mocks.projection.mockResolvedValueOnce([{ id: server.id, teamId: server.teamId, hasPassword }]);
+    const { servers } = await getServerInventory(session);
+    expect(servers[0]?.windowsSshAvailable).toBe(available);
+  });
+
   it("clamps against OS matching count, not all-server count", async () => {
     mocks.raw.mockResolvedValueOnce([{ total: 100, matching: 13, enabled: 80, storage: 0 }]).mockResolvedValueOnce([]);
     const result = await getServerInventory(session, { operatingSystem: "WINDOWS", page: 999 });
