@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local parity with GitHub Actions CI job "test" (the gate that blocks e2e/dast).
+# Local static, unit, integration and production build gates.
 # Run before push so main does not go red for typecheck/lint/test/build.
 #
 # Usage:
@@ -67,6 +67,7 @@ npm run audit:high
 
 step "prisma generate"
 npx prisma generate >/dev/null
+npx prisma format --check
 
 step "typecheck (CI gate #1)"
 npm run typecheck
@@ -86,10 +87,17 @@ npm run api-copy:audit
 if [ "$FULL" = "1" ]; then
   step "test:coverage (CI gate #3 — same as GitHub Actions)"
   npm run test:coverage
+  # Next selects its environment files before compilation. Match the
+  # production bundles used by the browser job after the tests finish.
+  export NODE_ENV=production
   step "build"
   npm run build
   step "build:runtime"
   npm run build:runtime
+  if grep -nE "['\"]server-only['\"]" dist/*.js; then
+    echo "Standalone runtime bundles cannot import server-only" >&2
+    exit 1
+  fi
 else
   step "test (unit, no coverage — faster local gate; use --full before push if you touched broad UI/lib)"
   npm test

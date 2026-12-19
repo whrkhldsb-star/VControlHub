@@ -289,13 +289,12 @@ function terminateTree(child, signal) {
   child.kill(signal);
 }
 
-export function runNode(label, args, root, signal) {
+export function runNode(label, args, root, signal, { env = process.env, stopSignal = "SIGTERM" } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    log(`running ${label}`);
     const grouped = Boolean(signal) && process.platform !== "win32";
     const child = spawn(process.execPath, args, {
-      cwd: root, env: process.env, stdio: "inherit", detached: grouped, windowsHide: true,
+      cwd: root, env, stdio: "inherit", detached: grouped, windowsHide: true,
     });
     let forceKill;
     let childError;
@@ -304,7 +303,7 @@ export function runNode(label, args, root, signal) {
     const terminate = () => {
       if (terminating) return;
       terminating = true;
-      terminateTree(child, "SIGTERM");
+      terminateTree(child, stopSignal);
       forceKill = setTimeout(() => terminateTree(child, "SIGKILL"), 5_000);
     };
     const signalHandlers = [];
@@ -345,7 +344,10 @@ async function main() {
     env: process.env,
     root: ROOT,
     review: checkPending,
-    run: (label, args, signal) => runNode(label, args, ROOT, signal),
+    run: (label, args, signal) => {
+      log(`running ${label}`);
+      return runNode(label, args, ROOT, signal);
+    },
     connect: async () => {
       const client = new pg.Client({ connectionString, connectionTimeoutMillis: 15_000 });
       await client.connect();

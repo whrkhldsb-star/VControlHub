@@ -191,6 +191,10 @@ const eslintConfig = defineConfig([
     "build/**",
     "dist/**",
     "coverage/**",
+    // Playwright traces contain compiled application and third-party scripts.
+    ".playwright-output/**",
+    "playwright-report/**",
+    "test-results/**",
     "next-env.d.ts",
     "_test_*.js",
     // k6 load scripts are not Next/React modules; run under k6 runtime only.

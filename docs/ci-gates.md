@@ -40,7 +40,28 @@ make ci-local-full
 # or: npm run ci:local:full
 ```
 
-Both local gates start with `npm run route:catalog -- --check`,
+For the native file Agent transfer test, build `agent-files/` with
+`go build -trimpath` and set `VCH_TEST_FILE_AGENT` to the binary's absolute
+path alongside `TEST_DATABASE_URL`. The fixture uses OpenSSL to issue a
+temporary loopback certificate. On Windows, build this test binary with
+Go 1.27 or later so it can trust that certificate through `SSL_CERT_FILE`.
+
+Run the push browser checks against the full gate's production build. Use
+a PostgreSQL database ending in `_test` at `127.0.0.1` or `localhost` with
+a role that can create databases. On Windows put Git Bash on `PATH`.
+
+```bash
+npx playwright install chromium firefox webkit
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_test npm run ci:local:e2e
+```
+
+The runner seeds a fresh database, starts the custom server on loopback and
+cleans up the server, storage and database on success or test failure. It stops
+at the first failing suite with retries disabled. Traces and logs are in `.playwright-output/local/`.
+Run one group with `npm run ci:local:e2e -- workflows` or substitute `public`,
+`authenticated` or `ui`. Set `UI_FULL_MATRIX=1` to include the nightly Chromium matrix.
+
+Both the fast and full gates start with `npm run route:catalog -- --check`,
 `npm run a11y:audit -- --check`, and `npm run docs:check`. These compare the
 checked-in route catalog, accessibility snapshot, and project documentation
 without rewriting them. Drift stops the gate before generation or a build;
@@ -241,10 +262,11 @@ WebKit after public smoke:
 
 - `prisma/seed.ts` seeds roles/admin so the app can boot cleanly
 - `E2E_ISOLATED_ACCOUNT=1` creates `vcontrolhub_e2e` (ACTIVE, no password reset).
-  It is an administrator with the password written in `package.json`, and
-  teardown deletes its rows by name pattern, so setup refuses any database
-  that is not on loopback **and** named as a test database: `test` or `audit`
-  in the name, or `…_ci` while `CI=true`. To run a `test:e2e:*` script
+  It is an administrator with a test password. Teardown checks ownership
+  and restricts generated usernames and folders to this run's random marker.
+  Setup requires a loopback database with a distinct `test`
+  or `audit` marker in its name, or an `_ci` suffix while `CI=true`.
+  To run a `test:e2e:*` script
   locally, point `DATABASE_URL` at such a database (for example
   `vcontrolhub_test`), never at the one an installation uses.
 - `E2E_DIRECT_SESSION=1` mints a signed session cookie (avoids form-login +

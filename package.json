@@ -23,6 +23,7 @@
     "test:coverage": "vitest run --coverage",
     "ci:local": "bash scripts/ci-local.sh",
     "ci:local:full": "bash scripts/ci-local.sh --full",
+    "ci:local:e2e": "tsx scripts/ci-local-e2e.ts",
     "test:watch": "vitest",
     "test:quick": "npm run typecheck && npm run lint",
     "test:merge": "npm run test:quick && npm test && npm run route:verify && npm run rbac:audit -- --no-write",
