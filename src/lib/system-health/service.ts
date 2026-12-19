@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
+import { isTruthySetting } from "@/lib/settings/channel-values";
 import { serverTeamWhere, teamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { runHealthCheckCommand } from "./command-runner";
 import { deploymentServiceChecks } from "./deployment-services";
@@ -112,9 +113,9 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     id: "storage-inventory",
     label: "Cloud drive storage nodes",
     status: storageNodeCount > 0 ? "healthy" : "warning",
-    message: storageNodeCount > 0 ? `${storageNodeCount} storage nodes configured` : "No storage nodes configured yet",
+    message: storageNodeCount < 0 ? "Unable to read storage nodes" : storageNodeCount > 0 ? `${storageNodeCount} storage nodes configured` : "No storage nodes configured yet",
     params: storageNodeCount > 0 ? { count: storageNodeCount } : undefined,
-    messageCode: storageNodeCount > 0 ? "healthy" : "warning",
+    messageCode: storageNodeCount < 0 ? "unavailable" : storageNodeCount > 0 ? "healthy" : "warning",
   });
 
   const dirChecks = await Promise.all(RUNTIME_DIRS.map((dir) => checkPathExists(projectRoot, dir)));
@@ -168,19 +169,11 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
       take: 100,
     })
     .catch(() => []);
-  // Count only "configured" rows: enabled flags that are true, or non-empty
-  // non-boolean values (host/token/recipients). Empty defaults do not count.
-  const configured = settings.filter((row) => {
-    const key = row.key;
-    const value = String(row.value ?? "").trim();
-    if (!value) return false;
-    if (key.endsWith(".enabled")) {
-      return ["true", "1", "yes", "on"].includes(value.toLowerCase());
-    }
-    // Skip pure port defaults / masked placeholders as "configured"
-    if (value === "587" && key === "smtp.port") return false;
-    return true;
-  });
+  const values = new Map(settings.map(row => [row.key, String(row.value ?? "").trim()]));
+  const configured = [
+    isTruthySetting(values.get("smtp.enabled")) && values.get("smtp.host") && values.get("smtp.from"),
+    isTruthySetting(values.get("telegram.enabled")) && values.get("telegram.botToken") && values.get("telegram.chatId"),
+  ].filter(Boolean);
   checks.push({
     id: "notification-settings",
     label: "Notification channel configuration",

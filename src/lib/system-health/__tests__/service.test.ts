@@ -45,6 +45,23 @@ describe("system health service", () => {
     expect(JSON.stringify(result)).not.toMatch(/postgres:\/\/[^\s]+:[^\s]+@/i);
   });
 
+  it("accepts the same enabled values as the notification transports", async () => {
+    mockPrisma.setting.findMany.mockResolvedValueOnce([
+      { key: "smtp.enabled", value: "YES" }, { key: "smtp.host", value: "smtp.example" }, { key: "smtp.from", value: "n@example.org" },
+      { key: "telegram.enabled", value: "1" }, { key: "telegram.botToken", value: "token" }, { key: "telegram.chatId", value: "123" },
+    ]);
+    const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
+    expect(checks.find(row => row.id === "notification-settings")).toMatchObject({ status: "healthy", params: { count: 2 } });
+  });
+
+  it("distinguishes a failed inventory read and ignores unconfigured notification defaults", async () => {
+    mockPrisma.storageNode.count.mockRejectedValueOnce(new Error("offline"));
+    mockPrisma.setting.findMany.mockResolvedValueOnce([{ key: "smtp.requireTls", value: "false" }]);
+    const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
+    expect(checks.find(row => row.id === "storage-inventory")?.messageCode).toBe("unavailable");
+    expect(checks.find(row => row.id === "notification-settings")?.status).toBe("warning");
+  });
+
   it("reports git-sync healthy when the local HEAD and origin/main are the same commit at different hash lengths", async () => {
     const full = "b27f9b90536ebf3449c280e9fa3e4ec6944c9675";
     mockExecFile.mockImplementation((file: string, args: string[], _options: unknown, cb: ExecFileCallback) => {
