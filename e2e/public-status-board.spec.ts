@@ -16,6 +16,7 @@ import { Client } from "pg";
 import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 
 import { installDirectSession } from "./helpers/direct-session";
+import { isolatedConnectionString } from "./helpers/isolated-account";
 
 test.describe.configure({ mode: "serial" });
 
@@ -52,7 +53,8 @@ const NAMES = {
 const HOST_MARK = "198.51.100.77";
 
 let db: Client;
-let savedSite: Record<string, unknown> | null = null;
+// Undefined means setup failed before we could tell whether a site existed.
+let savedSite: Record<string, unknown> | null | undefined;
 
 function shotDir(testInfo: TestInfo) {
 	const dir = process.env.PUBLIC_STATUS_SCREENSHOT_DIR || testInfo.outputPath("shots");
@@ -79,19 +81,19 @@ async function setSite(enabled: boolean) {
 		`INSERT INTO public_status_sites (id, enabled, title, description, announcement, "defaultView", "refreshSeconds", accent, metrics, "showPlatformStatus", "updatedAt")
 		 VALUES ('default', $1, $2, $3, $4, 'cards', 15, 'indigo', ARRAY['cpu','memory','disk','network','traffic','uptime','load','latency','availability'], true, NOW())
 		 ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, title = EXCLUDED.title, description = EXCLUDED.description,
-		   announcement = EXCLUDED.announcement, accent = EXCLUDED.accent, metrics = EXCLUDED.metrics, "updatedAt" = NOW()`,
+		   announcement = EXCLUDED.announcement, accent = EXCLUDED.accent, metrics = EXCLUDED.metrics, "defaultView" = EXCLUDED."defaultView",
+		   "refreshSeconds" = EXCLUDED."refreshSeconds", "showPlatformStatus" = EXCLUDED."showPlatformStatus", "updatedAt" = NOW()`,
 		[enabled, "Example Cloud Status", "Live status of our public nodes.", "Scheduled maintenance for Paris on Saturday 02:00 UTC."],
 	);
 }
 
 test.beforeAll(async () => {
-	const url = new URL(process.env.DATABASE_URL!);
-	if (process.env.E2E_ISOLATED_ACCOUNT !== "1" || !["127.0.0.1", "localhost"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
-		throw new Error("Isolated test database required");
-	}
-	db = new Client({ connectionString: url.toString() });
+	db = new Client({ connectionString: isolatedConnectionString() });
 	await db.connect();
-	const site = await db.query(`SELECT * FROM public_status_sites WHERE id = 'default'`);
+	// Match Prisma's UTC session when NOW() is stored in timestamp columns.
+	// Otherwise a fresh sample can look hours old on a local PostgreSQL server.
+	await db.query("SET TIME ZONE 'UTC'");
+	const site = await db.query(`SELECT *, "updatedAt"::text AS original_timestamp FROM public_status_sites WHERE id = 'default'`);
 	savedSite = site.rows[0] ?? null;
 
 	const server = (id: string, mode = "DIRECT", seen: string | null = null) =>
@@ -178,14 +180,16 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
 	if (!db) return;
 	try {
-		await db.query(`DELETE FROM servers WHERE id LIKE $1`, [`${prefix}%`]);
+		if (savedSite === undefined) return;
 		if (savedSite) {
-			await db.query(`UPDATE public_status_sites SET enabled = $1, title = $2, description = $3, announcement = $4, accent = $5, metrics = $6, "defaultView" = $7, "refreshSeconds" = $8, "showPlatformStatus" = $9 WHERE id = 'default'`, [
+			await db.query(`UPDATE public_status_sites SET enabled = $1, title = $2, description = $3, announcement = $4, accent = $5, metrics = $6, "defaultView" = $7, "refreshSeconds" = $8, "showPlatformStatus" = $9, "updatedAt" = $10 WHERE id = 'default'`, [
 				savedSite.enabled, savedSite.title, savedSite.description, savedSite.announcement, savedSite.accent, savedSite.metrics, savedSite.defaultView, savedSite.refreshSeconds, savedSite.showPlatformStatus,
+				savedSite.original_timestamp,
 			]);
 		} else {
 			await db.query(`DELETE FROM public_status_sites WHERE id = 'default'`);
 		}
+		await db.query(`DELETE FROM servers WHERE id LIKE $1`, [`${prefix}-%`]);
 	} finally {
 		await db.end();
 	}
