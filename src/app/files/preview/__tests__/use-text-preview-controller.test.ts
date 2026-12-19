@@ -190,7 +190,7 @@ describe("useTextPreviewController", () => {
 			act(() => { result.current.setDraft("ok"); });
 			await act(async () => { await result.current.handleSaveAndReload(); });
 			const reload = mocks.post.mock.calls.find((c) => String(c[0]).includes("/reload"));
-			expect(reload![1]).toEqual({ kind: "systemd", unit: "nginx" });
+			expect(reload![1]).toEqual({ kind: "systemd", unit: "nginx", storageNodeId: "node_1" });
 			expect(result.current.saveStatus).toBe("reloaded");
 		});
 

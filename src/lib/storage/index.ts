@@ -42,7 +42,7 @@ export { findAffectedShareIds, moveSharePaths } from "./share-paths";
 // Callers authorize the node and path before accessing the backing store.
 export { getStorageDriver, getStorageDriverCapabilities, type StorageDriver, type StorageFileNode } from "./drivers";
 export { createAgentFileClient, createRemoteStorageClient } from "./agent-file-client";
-export { copyStorageFile, storageFileNodeSelect, streamStorageFile, writeStorageFileFromLocalPath } from "./file-content";
+export { copyStorageFile, getStorageFileNode, storageFileNodeSelect, streamStorageFile, writeStorageFileFromLocalPath } from "./file-content";
 export {
   createManagedFolder,
   deleteBackingObject,

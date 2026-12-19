@@ -311,7 +311,7 @@ describe("TextPreviewClient editable mode", () => {
     await actor.click(screen.getByRole("button", { name: "保存并重载 nginx" }));
 
     await waitFor(() =>
-      expect(api.post).toHaveBeenCalledWith("/api/servers/srv_1/reload", { kind: "systemd", unit: "nginx" }),
+      expect(api.post).toHaveBeenCalledWith("/api/servers/srv_1/reload", { kind: "systemd", unit: "nginx", storageNodeId: "node_1" }),
     );
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("已保存 42 B · 服务已重载");
@@ -349,8 +349,7 @@ describe("TextPreviewClient editable mode", () => {
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
         "/api/servers/srv_1/reload",
-        // The node's own path travels; the server resolves it against the node's root (/apps/web was never a directory
-        // on a server whose node is rooted at /root/drive).
+        // The server resolves the node-relative path against its root.
         { kind: "compose", composeFile: { storageNodeId: "node_1", relativePath: "apps/web/compose.yaml" } },
       ),
     );

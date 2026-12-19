@@ -105,6 +105,14 @@ describe("POST /api/servers/[id]/reload", () => {
     serverFindUniqueMock.mockReset();
   });
 
+  it.each([{ host: "203.0.113.11" }, { port: 2222 }, { serverId: "srv_2" }])("refuses to reload systemd after a storage endpoint change %o", async (change) => {
+    mockServer();
+    getStorageFileNodeMock.mockResolvedValueOnce({ id: "node_1", serverId: "srv_1", driver: "SFTP", teamId: null, ...change });
+    const response = await POST(request({ kind: "systemd", unit: "nginx", storageNodeId: "node_1" }), params);
+    expect(response.status).toBe(404);
+    expect(execRemoteCommandMock).not.toHaveBeenCalled();
+  });
+
   it("runs systemctl reload <unit> over SSH and returns success", async () => {
     mockServer();
     execRemoteCommandMock.mockResolvedValueOnce({

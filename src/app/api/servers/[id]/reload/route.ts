@@ -19,7 +19,6 @@
  * 5. **超时**：systemd 30s / compose 120s。远端进程在 SSH 内 client.end() 强制断开。
  */
 
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import path from "node:path";
 
 import { z } from "zod";
@@ -42,7 +41,7 @@ import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { getStorageFileNode } from "@/lib/storage/file-content";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
-import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
+import { matchesReloadEndpoint } from "@/lib/server/storage-endpoint";
 import { shellQuote } from "@/lib/shell-quote";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -65,6 +64,7 @@ const PROJECT_DIR_PATTERN = /^\/[A-Za-z0-9._\-/]{0,255}$/;
 const buildReloadBodySchema = (locale: Locale) => z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("systemd"),
+    storageNodeId: z.string().min(1).max(128).optional(),
     unit: z.string().regex(UNIT_NAME_PATTERN, t("apiServersReload.unitNamePatternError", locale)),
   }),
   z.object({
@@ -140,15 +140,16 @@ export async function POST(
         return jsonResponse({ error: t("backend.server.linuxOnly", locale) }, { status: 400 });
       }
 
+      const nodeId = body.kind === "compose" ? body.composeFile?.storageNodeId : body.storageNodeId;
+      const node = nodeId ? await getStorageFileNode(nodeId, session) : null;
+      if (nodeId && (!node || !matchesReloadEndpoint(server, node))) {
+        return jsonResponse({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
+      }
+
       let composeProjectDir = "";
       let composeFile: string | undefined;
       if (body.kind === "compose") {
-        if (body.composeFile) {
-          const node = await getStorageFileNode(body.composeFile.storageNodeId, session);
-          if (!node || node.serverId !== id || findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh" || !isServerStorageEndpoint(server, node) ||
-              (node.username ?? server.username) !== server.username || (node.host && node.hostKeySha256 && node.hostKeySha256 !== server.hostKeySha256)) {
-            return jsonResponse({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
-          }
+        if (body.composeFile && node) {
           try {
             const file = normalizeRemoteTargetPath(node.basePath, body.composeFile.relativePath);
             composeFile = file;

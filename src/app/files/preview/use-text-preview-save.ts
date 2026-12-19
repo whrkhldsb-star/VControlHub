@@ -132,7 +132,7 @@ export function useTextPreviewSave({
   }, [performSave]);
 
   // Only systemd needs a unit. Compose can update the entire project.
-  const reloadReady = (reloadKind === "compose" && Boolean(nodeId && relativePath)) || (reloadKind === "systemd" && Boolean(reloadUnit));
+  const reloadReady = (reloadKind === "compose" && Boolean(nodeId && relativePath)) || (reloadKind === "systemd" && Boolean(reloadUnit && nodeId));
   const canReloadAfterSave = Boolean(sshBound && serverId && reloadReady && editMode);
 
   const handleSaveAndReload = useCallback(async () => {
@@ -151,7 +151,7 @@ export function useTextPreviewSave({
               composeFile: { storageNodeId: nodeId, relativePath },
               ...(reloadUnit ? { service: reloadUnit } : {}),
             }
-          : { kind: "systemd" as const, unit: reloadUnit };
+          : { kind: "systemd" as const, unit: reloadUnit, storageNodeId: nodeId };
       const response = await api.post<{
         success: boolean;
         exitCode: number | null;
