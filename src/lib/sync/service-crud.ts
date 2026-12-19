@@ -1,3 +1,4 @@
+import { SYNC_CANCEL_REQUESTED } from "./cancel";
 import { readSyncRun } from "./run-receipt";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
@@ -287,7 +288,7 @@ export async function visibleSyncPaths(jobs: SyncPaths[], session?: SyncSessionS
 	};
 }
 
-type HistoryRow = SyncPaths & { lastSyncResult: string | null; syncLogs: { errorMessage: string | null }[] };
+type HistoryRow = SyncPaths & { status?: string; lastSyncResult: string | null; syncLogs: { errorMessage: string | null }[] };
 
 export async function filterSyncHistory<T extends HistoryRow>(jobs: T[], session?: SyncSessionScope) {
 	const histories = jobs.map(job => (job.syncLogs ?? []).map(log => readSyncRun(log.errorMessage)));
@@ -299,7 +300,8 @@ export async function filterSyncHistory<T extends HistoryRow>(jobs: T[], session
 			&& receipt.scope.targetServerId === job.targetServerId && allowed(receipt.scope));
 		return {
 			...job,
-			lastSyncResult: readable[0] ? receipts[0]?.result ?? null : null,
+			lastSyncResult: job.status === "RUNNING" && job.lastSyncResult === SYNC_CANCEL_REQUESTED
+				? SYNC_CANCEL_REQUESTED : readable[0] ? receipts[0]?.result ?? null : null,
 			syncLogs: (job.syncLogs ?? []).flatMap((log, j) =>
 				receipts[j] && !readable[j] ? [] : [{ ...log, errorMessage: receipts[j]?.error ?? null }]),
 		};
@@ -429,14 +431,11 @@ export async function updateSyncJob(
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const existing = await getSyncJob(id, session, true);
 		if (!existing) throw new NotFoundError(t("backend.sync.syncJobNotFound"));
+		if (existing.status === "RUNNING") throw new ConflictError(t("backend.sync.cannotEditRunningSyncJob"));
 		// Being in the job's team is not enough to edit it: the editor must reach both servers itself, the same check
 		// createSyncJob makes. Otherwise a member barred from a server could repoint a teammate's job at it.
 		await assertSyncServersInScope([existing.sourceServerId, existing.targetServerId], session);
-		// createSyncJob refuses an endpoint that syncs a path onto itself; a PATCH of
-		// sourcePath/targetPath must not be able to reach that state either. On one
-		// server with the same path and deleteOrphans, the tar fallback pipes
-		// `tar cf - -C <path> .` into a remote `find ... -exec rm -rf` on that very
-		// path — it would wipe the directory while still reading from it.
+		// As on creation, a mirror must never delete from the directory it is reading.
 		assertDisjointSyncEndpoints({
 			sourceServerId: existing.sourceServerId,
 			targetServerId: existing.targetServerId,
@@ -483,7 +482,7 @@ export async function updateSyncJob(
 		const result = await prisma.$transaction(async tx => {
 			const visible = { id, ...syncVisibility(session, true) };
 			const updated = await tx.syncJob.updateMany({
-				where: { ...visible, teamId: existing.teamId, updatedAt: existing.updatedAt,
+				where: { ...visible, teamId: existing.teamId, updatedAt: existing.updatedAt, status: { not: "RUNNING" },
 					sourcePath: existing.sourcePath, targetPath: existing.targetPath, syncType: existing.syncType, deleteOrphans: existing.deleteOrphans },
 				data: patch,
 			});

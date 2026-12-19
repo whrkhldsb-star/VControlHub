@@ -31,7 +31,7 @@ export default async function FilesSyncPage() {
       <SurfacePanel>
         <BidirectionalSyncPanel
           canManage={canManage}
-          servers={formOptions.servers.map((s: { id: string; name: string; host?: string | null }) => ({
+          servers={formOptions.servers.filter(s => s.operatingSystem !== "WINDOWS").map(s => ({
             id: s.id,
             name: s.name,
             host: s.host ?? null,

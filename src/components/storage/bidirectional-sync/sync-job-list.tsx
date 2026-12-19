@@ -63,9 +63,12 @@ export function SyncJobList({
                   className={`${UI_INPUT} !py-1 !text-sm`}
                   aria-label={t("filesPage.syncJobs.scheduleLabel")}
                   value={job.schedule || "manual"}
-                  disabled={busyId === `sch-${job.id}`}
+                  disabled={job.status === "RUNNING" || busyId === `sch-${job.id}`}
                   onChange={(e) => void patchSchedule(job.id, e.target.value)}
                 >
+                  {job.schedule && !SCHEDULES.some(s => s.value === job.schedule) && (
+                    <option value={job.schedule}>{job.schedule}</option>
+                  )}
                   {SCHEDULES.map((s) => (
                     <option key={s.value} value={s.value}>
                       {t(s.key)}
@@ -98,7 +101,7 @@ export function SyncJobList({
                   {t("filesPage.syncJobs.edit")}
                 </ActionButton>
                 <ActionButton size="sm" variant="secondary"
-                  disabled={busyId === job.id}
+                  disabled={job.status === "RUNNING" || busyId === job.id}
                   onClick={() => onDelete(job)}>
                   {t("filesPage.syncJobs.delete")}
                 </ActionButton>

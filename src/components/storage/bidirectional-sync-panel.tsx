@@ -32,8 +32,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const { sameEndpoint, targetPath } = draft;
   // Poll while a run is in progress so its result appears without a reload.
   const [hasRunning, setHasRunning] = useState(false);
-  const [reportJobId, setReportJobId] = useState<string | null>(null);
-  const [report, setReport] = useState<ReportPayload["report"] | null>(null);
+  const [report, setReport] = useState<{ job: SyncJobRow; data: ReportPayload["report"] } | null>(null);
 
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
@@ -53,6 +52,11 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     getErrorMessage: getLoadError,
   });
   const jobs = data?.cursor === cursor ? data?.jobs ?? [] : [];
+  const reportJob = jobs.find(job => job.id === report?.job.id);
+  const reportCurrent = report && reportJob && reportJob.status === report.job.status
+    && reportJob.lastSyncAt === report.job.lastSyncAt && reportJob.lastSyncResult === report.job.lastSyncResult
+    && reportJob.sourcePath === report.job.sourcePath && reportJob.targetPath === report.job.targetPath
+    && reportJob.syncType === report.job.syncType;
   const error = actionError ?? loadError;
 
   const createJob = async (confirmedDelete = false) => {
@@ -188,20 +192,18 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   };
 
   const openReport = async (id: string) => {
+    const job = jobs.find(row => row.id === id);
+    if (!job) return;
     await run(`rep-${id}`, async () => {
       const data = await api.get<ReportPayload>(`/api/sync-jobs/${id}/report`);
-      setReportJobId(id);
-      setReport(data.report);
+      setReport({ job, data: data.report });
     }, { fallback: t("filesPage.syncJobs.reportFailed") });
   };
 
   const removeJob = async (id: string) => {
     await run(id, async () => {
       await api.delete(`/api/sync-jobs/${id}`);
-      if (reportJobId === id) {
-        setReportJobId(null);
-        setReport(null);
-      }
+      if (report?.job.id === id) setReport(null);
       await load();
     }, { fallback: t("filesPage.syncJobs.deleteFailed") });
     setPendingDelete(null);
@@ -232,8 +234,8 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
         loading={loading}
         busyId={busyId}
         canManage={canManage}
-        reportJobId={reportJobId}
-        report={report}
+        reportJobId={report?.job.id ?? null}
+        report={reportCurrent ? report.data : null}
         patchSchedule={patchSchedule}
         openReport={openReport}
         requestRun={requestRun}

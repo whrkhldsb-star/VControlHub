@@ -146,6 +146,9 @@ export function buildSyncReportView(input: {
   logs: SyncLogRow[];
 }) {
   const parsed = parseSyncResultMessage(input.lastSyncResult);
+  if (parsed && !parsed.legs.length && input.syncType.toUpperCase() === "BIDIRECTIONAL") {
+    parsed.mode = "bidirectional";
+  }
   const latest = input.logs[0] ?? null;
   return {
     syncType: input.syncType,

@@ -25,6 +25,7 @@ import { syncResultLabel } from "@/components/storage/sync-result-label";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import * as filesPageCopy from "@/lib/i18n/dictionaries/files-page";
 import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "@/lib/sync/cancel";
+import { filterSyncHistory } from "@/lib/sync/service-crud";
 import { requestSyncJobCancel } from "@/lib/sync/service-runtime";
 
 const source = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -35,6 +36,16 @@ beforeEach(() => {
 
 describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
   const session = { userId: "u1", roles: ["operator"], currentTeamId: "team-1" } as never;
+
+  it("keeps only a running job's cancellation marker when its history is hidden", async () => {
+    const job = { sourceServerId: "a", targetServerId: "b", sourcePath: "/", targetPath: "/", syncLogs: [] };
+    const rows = await filterSyncHistory([
+      { ...job, status: "RUNNING", lastSyncResult: SYNC_CANCEL_REQUESTED },
+      { ...job, status: "RUNNING", lastSyncResult: "hidden" },
+      { ...job, status: "FAILED", lastSyncResult: SYNC_CANCEL_REQUESTED },
+    ]);
+    expect(rows.map(row => row.lastSyncResult)).toEqual([SYNC_CANCEL_REQUESTED, null, null]);
+  });
 
   it("marks the run so that its runner stops it, wherever that runner is", async () => {
     mocks.getSyncJob.mockResolvedValue({ id: "job-1", status: "RUNNING", activeRunId: "run-1~endpoints" });
