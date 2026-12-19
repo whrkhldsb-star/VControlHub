@@ -213,13 +213,24 @@ describe("node publication (admin)", () => {
 		expect(() => normalizePublication({ ...input, countryCode: "JPN" })).toThrow(expect.objectContaining({ code: "VALIDATION_FAILED" }));
 	});
 
+	it("rejects a changed server name before applying any publications", async () => {
+		prismaMock.server.findMany.mockResolvedValue([
+			{ id: "s2", name: "osaka-2", host: "203.0.113.8", teamId: "team_a", publicStatusNode: null },
+		]);
+		await expect(applyNodeBatch({
+			action: "publish_named", serverIds: ["s2"], expectedOwners: { s2: "team_a" }, expectedServerNames: { s2: "old-name" },
+		}, "admin")).rejects.toMatchObject({ status: 409 });
+		expect(prismaMock.publicStatusNode.upsert).not.toHaveBeenCalled();
+	});
+
 	it("publishes with server names: keeps existing public names, names the rest, skips host leaks and unknown ids", async () => {
 		prismaMock.server.findMany.mockResolvedValue([
 			{ id: "s1", name: "tokyo-1", host: "203.0.113.7", teamId: "team_a", publicStatusNode: { displayName: "Tokyo Edge" } },
 			{ id: "s2", name: "osaka-2", host: "203.0.113.8", teamId: "team_a", publicStatusNode: null },
 			{ id: "s3", name: "web 203.0.113.9", host: "203.0.113.9", teamId: null, publicStatusNode: { displayName: "" } },
 		]);
-		const result = await applyNodeBatch({ action: "publish_named", serverIds: ["s1", "s2", "s3", "gone"], expectedOwners: { s1: "team_a", s2: "team_a", s3: null, gone: null } }, "admin");
+		const selection = { action: "publish_named" as const, serverIds: ["s1", "s2", "s3", "gone"], expectedOwners: { s1: "team_a", s2: "team_a", s3: null, gone: null } };
+		const result = await applyNodeBatch({ ...selection, expectedServerNames: { s2: "osaka-2" } }, "admin");
 		expect(result).toEqual({ changed: 2, skipped: ["gone", "s3"] });
 		const calls = prismaMock.publicStatusNode.upsert.mock.calls.map((call) => call[0]);
 		expect(calls).toHaveLength(2);

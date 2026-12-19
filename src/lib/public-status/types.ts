@@ -10,6 +10,8 @@ import type { CounterDto } from "@/lib/monitoring/counters";
 import type { TrafficQuotaMode } from "./billing";
 import type { PublicNodeStatus } from "./status";
 
+export const NODE_PUBLICATION_BATCH_MAX = 200;
+
 export type { PublicNodeStatus };
 
 export type PublicNodeMetrics = {

@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { NODE_PUBLICATION_BATCH_MAX } from "./types";
 import { normalizeCountryCode } from "./region-flag";
 import { cleanPlainText } from "./site-config";
 import { publicationHiddenReason, VISIBLE_NODE_SQL, type HiddenReason } from "./visibility";
@@ -21,7 +22,7 @@ export const REGION_MAX = 40;
 export const TAG_MAX = 24;
 export const TAGS_MAX = 10;
 export const NOTE_MAX = 280;
-export const BATCH_MAX = 200;
+export const BATCH_MAX = NODE_PUBLICATION_BATCH_MAX;
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -63,6 +64,7 @@ export const nodeBatchSchema = z.object({
 	action: z.enum(["publish", "publish_named", "unpublish", "maintenance_on", "maintenance_off"]),
 	serverIds: z.array(z.string().min(1).max(64)).min(1).max(BATCH_MAX),
 	expectedOwners: z.record(z.string(), z.string().min(1).max(64).nullable()).optional(),
+	expectedServerNames: z.record(z.string(), z.string().max(256)).optional(),
 }).strict();
 export type NodeBatchInput = z.infer<typeof nodeBatchSchema>;
 
@@ -293,7 +295,7 @@ async function writePublication(db: Prisma.TransactionClient, serverId: string, 
  * server name. Skips servers that no longer exist and names that contain the
  * host. All-or-nothing, like `publish`.
  */
-async function publishWithServerNames(db: Prisma.TransactionClient, ids: string[], actorId: string) {
+async function publishWithServerNames(db: Prisma.TransactionClient, ids: string[], actorId: string, names: NodeBatchInput["expectedServerNames"]) {
 	const servers = await db.server.findMany({
 		where: { id: { in: ids } },
 		select: { id: true, name: true, host: true, teamId: true, publicStatusNode: { select: PUBLIC_TEXT_SELECT } },
@@ -309,14 +311,17 @@ async function publishWithServerNames(db: Prisma.TransactionClient, ids: string[
 			skipped.push(server.id);
 			continue;
 		}
+		if (!current && (!names || !Object.hasOwn(names, server.id) || names[server.id] !== server.name)) {
+			throw new ConflictError(t("backend.publicStatus.confirmName"));
+		}
 		const published = { published: true, publishedTeamId: server.teamId, publishedAt: now, publishedById: actorId };
-		updates.push(db.publicStatusNode.upsert({
+		updates.push({
 			where: { serverId: server.id },
 			create: { serverId: server.id, publicId: generatePublicId(), displayName: name, ...published },
 			update: current ? published : { displayName: name, ...published },
-		}));
+		});
 	}
-	await Promise.all(updates);
+	for (const update of updates) await db.publicStatusNode.upsert(update);
 	return { changed: updates.length, skipped };
 }
 
@@ -329,12 +334,12 @@ export async function applyNodeBatch(input: NodeBatchInput, actorId: string) {
 				throw new ConflictError(t("backend.publicStatus.confirmOwner"));
 			}
 		}
+		if (input.action === "publish_named") return publishWithServerNames(db, ids, actorId, input.expectedServerNames);
 		return writeBatch(db, input.action, ids, actorId);
 	}, { timeout: 30_000 });
 }
 
 async function writeBatch(db: Prisma.TransactionClient, action: NodeBatchInput["action"], ids: string[], actorId: string) {
-	if (action === "publish_named") return publishWithServerNames(db, ids, actorId);
 	const nodes = await db.publicStatusNode.findMany({
 		where: { serverId: { in: ids } },
 		select: { serverId: true, ...PUBLIC_TEXT_SELECT, server: { select: { teamId: true, host: true } } },

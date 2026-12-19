@@ -9,6 +9,7 @@ import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatAge } from "@/lib/public-status/format";
+import { NODE_PUBLICATION_BATCH_MAX } from "@/lib/public-status/types";
 import type { AdminNodeFilter, AdminNodeRow } from "@/lib/public-status/nodes-admin";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
@@ -42,7 +43,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	const [editing, setEditing] = useState<EditState | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [nowMs, setNowMs] = useState(() => Date.now());
-	const [confirmNamed, setConfirmNamed] = useState(false);
+	const [confirmation, setConfirmation] = useState<AdminNodeRow[] | null>(null);
 
 	// Loading is "what is asked for has not been answered yet": paging, filtering and searching show it like a
 	// reload does, and it cannot stay on (it was a flag only the reload set).
@@ -76,6 +77,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	const rows = useMemo(() => data?.rows ?? [], [data]);
 	const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 	const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.serverId));
+	const exceedsLimit = selected.size + rows.filter(row => !selected.has(row.serverId)).length > NODE_PUBLICATION_BATCH_MAX;
 	const toggle = (row: AdminNodeRow) => setSelected((prev) => {
 		const next = new Map(prev);
 		if (!next.delete(row.serverId)) next.set(row.serverId, row);
@@ -83,14 +85,18 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	});
 
 	const batch = async (action: "publish" | "publish_named" | "unpublish" | "maintenance_on" | "maintenance_off") => {
+		const targets = action === "publish_named" ? confirmation : [...selected.values()];
+		if (!targets?.length) return;
 		setBusy(true);
 		try {
 			const result = await api.post<{ changed: number; skipped: string[] }>("/api/admin/public-status/nodes", {
-				action, serverIds: [...selected.keys()], expectedOwners: Object.fromEntries([...selected].map(([id, row]) => [id, row.teamId ?? null])),
+				action, serverIds: targets.map(row => row.serverId),
+				expectedOwners: Object.fromEntries(targets.map(row => [row.serverId, row.teamId ?? null])),
+				...(action === "publish_named" && { expectedServerNames: Object.fromEntries(unnamed.map(row => [row.serverId, row.serverName])) }),
 			});
 			addToast(result.skipped.length ? "warning" : "success", t("publicStatusAdmin.batch.result", { changed: result.changed, skipped: result.skipped.length }));
 			setSelected(new Map());
-			setConfirmNamed(false);
+			setConfirmation(null);
 			reload();
 		} catch (err) {
 			addToast("error", errorText(err));
@@ -99,7 +105,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 		}
 	};
 	// Servers among the selection that would go public under their server name, on any page.
-	const unnamed = [...selected.values()].filter((row) => !row.publication?.displayName.trim());
+	const unnamed = (confirmation ?? []).filter((row) => !row.publication?.displayName.trim());
 
 	return (
 		<section data-card className="flex flex-col gap-4 p-5" aria-labelledby="nodes-title">
@@ -122,9 +128,9 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 				</div>
 			</div>
 			<div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("publicStatusAdmin.batch.label")}>
-				<span className="text-xs text-[var(--text-muted)]">{t("publicStatusAdmin.batch.selected", { count: selected.size })}</span>
+				<span className="text-xs text-[var(--text-muted)]">{t("publicStatusAdmin.batch.selected", { count: selected.size })} / {NODE_PUBLICATION_BATCH_MAX}</span>
 				<ActionButton size="sm" variant="outline" disabled={!selected.size || busy} onClick={() => batch("publish")}>{t("publicStatusAdmin.batch.publish")}</ActionButton>
-				<ActionButton size="sm" variant="outline" disabled={!selected.size || busy} onClick={() => setConfirmNamed(true)}>{t("publicStatusAdmin.batch.publishNamed")}</ActionButton>
+				<ActionButton size="sm" variant="outline" disabled={!selected.size || busy} onClick={() => setConfirmation([...selected.values()])}>{t("publicStatusAdmin.batch.publishNamed")}</ActionButton>
 				<ActionButton size="sm" variant="outline" disabled={!selected.size || busy} onClick={() => batch("unpublish")}>{t("publicStatusAdmin.batch.unpublish")}</ActionButton>
 				<ActionButton size="sm" variant="ghost" disabled={!selected.size || busy} onClick={() => batch("maintenance_on")}>{t("publicStatusAdmin.batch.maintenanceOn")}</ActionButton>
 				<ActionButton size="sm" variant="ghost" disabled={!selected.size || busy} onClick={() => batch("maintenance_off")}>{t("publicStatusAdmin.batch.maintenanceOff")}</ActionButton>
@@ -141,6 +147,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 									type="checkbox"
 									aria-label={t("publicStatusAdmin.nodes.selectAll")}
 									checked={allSelected}
+									disabled={busy || (!allSelected && exceedsLimit)}
 									onChange={() => setSelected((prev) => {
 										const next = new Map(prev);
 										for (const row of rows) {
@@ -162,7 +169,8 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 						{rows.map((row) => (
 							<tr key={row.serverId} className="border-t border-[var(--border-subtle)]" data-admin-node={row.serverId}>
 								<td className="px-2 py-2">
-									<input type="checkbox" aria-label={t("publicStatusAdmin.nodes.select", { name: row.serverName })} checked={selected.has(row.serverId)} onChange={() => toggle(row)} />
+									<input type="checkbox" aria-label={t("publicStatusAdmin.nodes.select", { name: row.serverName })} checked={selected.has(row.serverId)}
+										disabled={busy || (selected.size >= NODE_PUBLICATION_BATCH_MAX && !selected.has(row.serverId))} onChange={() => toggle(row)} />
 								</td>
 								<td className="px-2 py-2">
 									<span className="block font-medium">{row.serverName}</span>
@@ -215,14 +223,14 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 				{loading ? <span className="text-xs text-[var(--text-muted)]" role="status">{t("publicStatus.refreshing")}</span> : null}
 			</nav>
 			<ConfirmDialog
-				open={confirmNamed}
-				title={t("publicStatusAdmin.batch.publishNamedTitle", { count: selected.size })}
+				open={confirmation !== null}
+				title={t("publicStatusAdmin.batch.publishNamedTitle", { count: confirmation?.length ?? 0 })}
 				description={
 					<>
 						<span className="block">{t("publicStatusAdmin.batch.publishNamedDesc")}</span>
 						{unnamed.length ? (
-							<span className="mt-2 block text-xs">
-								{t("publicStatusAdmin.batch.publishNamedList", { names: [...unnamed.slice(0, 8).map((row) => row.serverName), ...(unnamed.length > 8 ? ["…"] : [])].join(t("common.listSeparator")) })}
+							<span className="mt-2 block max-h-52 overflow-auto break-words text-xs">
+								{t("publicStatusAdmin.batch.publishNamedList", { names: unnamed.map(row => row.serverName).join(t("common.listSeparator")) })}
 							</span>
 						) : null}
 					</>
@@ -230,7 +238,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 				cancelLabel={t("publicStatusAdmin.cancel")}
 				confirmLabel={t("publicStatusAdmin.batch.publishNamedConfirm")}
 				busy={busy}
-				onCancel={() => setConfirmNamed(false)}
+				onCancel={() => setConfirmation(null)}
 				onConfirm={() => void batch("publish_named")}
 			/>
 			{editing ? (

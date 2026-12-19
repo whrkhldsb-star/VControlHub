@@ -210,7 +210,7 @@ function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodePr
 	);
 	const historyPoll = usePublicPolling<PublicHistoryResponse | null>({
 		initial: null,
-		key: `${id}:${range}`,
+		key: `${id}:${range}:${detailPoll.data.site.metrics.join(",")}`,
 		intervalMs: Math.max(60, initial.site.refreshSeconds) * 1000,
 		fetcher: historyFetcher,
 	});
@@ -237,7 +237,8 @@ function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodePr
 		if (!history) return null;
 		const points = history.resources ?? [];
 		const series = (key: "cpu" | "memory" | "disk" | "load" | "processes" | "tcp" | "udp") => points.map((p) => ({ t: Date.parse(p.t), v: p[key] ?? null }));
-		const has = (key: "load" | "processes" | "tcp" | "udp") => points.some((p) => p[key] !== undefined && p[key] !== null);
+		const has = (key: "load" | "processes" | "tcp" | "udp") =>
+			metrics.includes(key === "load" ? "load" : "connections") && points.some(p => p[key] != null);
 		const resources: ChartSeries[] = [];
 		if (history.resources && metrics.includes("cpu")) resources.push({ key: "cpu", label: t("publicStatus.metric.cpu"), color: "var(--board-accent)", points: series("cpu") });
 		if (history.resources && metrics.includes("memory")) resources.push({ key: "memory", label: t("publicStatus.metric.memory"), color: "var(--success)", points: series("memory") });
@@ -428,12 +429,12 @@ function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodePr
 								<TimeSeriesChart ariaLabel={t("publicStatus.history.resources")} from={charts.from} to={charts.to} series={charts.resources} yMax={100} formatY={(v) => `${Math.round(v)}%`} {...chartProps} />
 							</ChartCard>
 						) : null}
-						{history?.network ? (
+						{metrics.includes("network") && history?.network ? (
 							<ChartCard title={t("publicStatus.history.network")}>
 								<TimeSeriesChart ariaLabel={t("publicStatus.history.network")} from={charts.from} to={charts.to} series={charts.network} formatY={(v) => formatIecRate(v)} {...chartProps} />
 							</ChartCard>
 						) : null}
-						{history?.latency ? (
+						{metrics.includes("latency") && history?.latency ? (
 							<ChartCard
 								title={t("publicStatus.history.latency")}
 								note={history.latency.measured
