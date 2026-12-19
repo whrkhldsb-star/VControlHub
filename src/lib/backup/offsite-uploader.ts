@@ -272,7 +272,7 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 		// 7. 写 DB (always persist receipt once the remote object upload succeeded)
 		const uploadedAt = new Date();
 		const receiptKey = PLATFORM_RECEIPT_PREFIX + record.id;
-		const receipt = JSON.stringify({ destination: platformOffsiteDestination(config), key, versionId: receiptVersionId(versionId), type: record.type, uploadedAt });
+		const receipt = JSON.stringify({ destination: platformOffsiteDestination(config), key, versionId: receiptVersionId(versionId), type: record.type, uploadedAt, etag });
 		await prisma.$transaction([prisma.setting.upsert({ where: { key: receiptKey }, create: { key: receiptKey, value: receipt }, update: { value: receipt } }),
 			prisma.backupRecord.update({
 			where: { id: record.id, status: "COMPLETED", offsiteKey: null, offsiteSize: null },

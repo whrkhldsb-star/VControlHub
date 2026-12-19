@@ -75,6 +75,8 @@ describe("pending unversioned offsite deletions", () => {
   });
 
   it("records the object identity and deletes only after the expiry committed", async () => {
+    mocks.vpsRecords.mockImplementation(async ({ select }) =>
+      select.id ? [{ id: "older", offsiteKey: old.key, offsiteVersionId: null, offsiteUploadedAt: new Date(old.lastModified) }] : []);
     mocks.list.mockResolvedValue({ objects: [old] });
     mocks.upsert.mockImplementation(async ({ create }: { create: Record<string, unknown> }) => ({ id: "fresh", ...create }));
     mocks.del.mockImplementation(async () => { mocks.events.push(mocks.inTransaction ? "delete in transaction" : "delete"); return "deleted"; });

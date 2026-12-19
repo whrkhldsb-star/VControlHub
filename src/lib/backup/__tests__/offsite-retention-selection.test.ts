@@ -35,6 +35,9 @@ const NOW = new Date("2026-10-20T00:00:00Z");
 const DESTINATION = JSON.stringify(["s3", "https://s3.test", "r", "b"]);
 const object = (key: string, lastModified = "2026-01-01T00:00:00.000Z", size = 42) => ({ key, size, etag: `etag-${key}`, lastModified });
 const deletedKeys = () => mocks.del.mock.calls.map(([key]) => key).sort();
+const bundle = (day: number) => `vch/recovery/vch_full_2026010${day}_060000-${"a".repeat(64)}.tar.gz`;
+const managedVps = (key: string) => mocks.vpsRecords.mockImplementation(async ({ select }) =>
+  select.id ? [{ id: "older", offsiteKey: key, offsiteVersionId: null, offsiteUploadedAt: new Date("2026-01-02") }] : []);
 /** The newest offsite copy per server and backup type, as the protection query returns it. */
 const newestVpsCopies = (rows: Array<{ offsiteKey: string; offsiteVersionId: string | null }>) =>
   mocks.vpsRecords.mockImplementation(async ({ distinct }: { distinct?: string[] }) => (distinct ? rows : []));
@@ -53,14 +56,13 @@ describe("offsite retention selection", () => {
   it("skips unrepresentable listed keys before expiring references or choosing the newest recovery bundle", async () => {
     mocks.list.mockResolvedValueOnce({ objects: [
       object("vch/./a.gz"), object("vch/recovery/../b.gz", "2026-03-01T00:00:00.000Z"),
-      object("vch/recovery/keep.gz"), object("vch/archive..gz"),
+      object(bundle(1)), object("vch/archive..gz"), object("vch/recovery/notes.txt", "2026-04-01T00:00:00.000Z"),
     ] });
     const summary = await pruneOffsiteObjects({ now: NOW });
     expect(summary.errors).toHaveLength(2);
-    // "../b.gz" is newer but unrepresentable, so "keep.gz" stays the newest bundle and is kept.
-    expect(deletedKeys()).toEqual(["vch/archive..gz"]);
-    expect(summary).toMatchObject({ deleted: 1, listed: 4 });
-    expect(mocks.vpsExpire).toHaveBeenCalledTimes(1);
+    expect(deletedKeys()).toEqual([]);
+    expect(summary).toMatchObject({ deleted: 0, listed: 5 });
+    expect(mocks.vpsExpire).not.toHaveBeenCalled();
   });
 
   it.each([null, "null"])("protects the newest offsite copy with stored version %j, however old", async versionId => {
@@ -72,11 +74,12 @@ describe("offsite retention selection", () => {
       object("vch/2026-01-01/a-database.gz"), object("vch/2026-01-02/b-database.gz"), object("vch/srv/full-c.tar.gz"),
     ] });
     const summary = await pruneOffsiteObjects({ now: NOW });
-    expect(deletedKeys()).toEqual(["vch/2026-01-01/a-database.gz"]);
-    expect(summary.deleted).toBe(1);
+    expect(deletedKeys()).toEqual([]);
+    expect(summary.deleted).toBe(0);
   });
 
   it("expires the references to an object it deletes, keeping its size for catch-up", async () => {
+    managedVps("vch/2026-01-01/a-database.gz");
     mocks.list.mockResolvedValueOnce({ objects: [object("vch/2026-01-01/a-database.gz")] });
     await pruneOffsiteObjects({ now: NOW });
     expect(mocks.vpsExpire).toHaveBeenCalledWith({
@@ -96,7 +99,7 @@ describe("offsite retention selection", () => {
         versionId: "null", type: "DATABASE", key, uploadedAt: `2026-01-0${index + 1}T00:00:00.000Z` }),
     }));
     mocks.receipts.mockResolvedValue(receipts);
-    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? [{ id: "old", offsiteKey: vpsKey, offsiteVersionId: "null" }] : []);
+    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? [{ id: "old", offsiteKey: vpsKey, offsiteVersionId: "null", offsiteUploadedAt: new Date("2026-01-02") }] : []);
     mocks.list.mockResolvedValueOnce({ objects: [] }).mockResolvedValueOnce({ objects: [object(platformKey), object(vpsKey)] });
     expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 0 });
     expect(mocks.del).not.toHaveBeenCalled();
@@ -107,13 +110,33 @@ describe("offsite retention selection", () => {
     for (const key of [platformKey, vpsKey]) expect(mocks.del).toHaveBeenCalledWith(key, null, object(key).etag);
   });
 
+  it("keeps replacements already present when retention first sees unversioned uploads", async () => {
+    const destination = platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" });
+    mocks.receipts.mockResolvedValue(["vch/platform", "vch/latest"].map((key, i) => ({
+      key: PLATFORM_RECEIPT_PREFIX + i,
+      value: JSON.stringify({ destination, key, versionId: null, type: "FULL", etag: "original", uploadedAt: `2026-01-0${i + 1}T00:00:00.000Z` }),
+    })));
+    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? ["vch/changed", "vch/larger"].map(key => ({
+      id: key, offsiteKey: key, offsiteVersionId: null, offsiteUploadedAt: new Date("2026-01-02"), offsiteSize: "42",
+    })) : []);
+    mocks.list.mockResolvedValueOnce({ objects: [
+      object("vch/platform"), object("vch/changed", "2026-02-01T00:00:00Z"), object("vch/larger", undefined, 43),
+    ] });
+    expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 0 });
+    expect(mocks.receiptExpire).not.toHaveBeenCalled();
+    expect(mocks.vpsExpire).not.toHaveBeenCalled();
+    expect(mocks.del).not.toHaveBeenCalled();
+  });
+
   it("counts a delete that only hides the current object as deleted and hidden", async () => {
+    managedVps("vch/legacy");
     mocks.list.mockResolvedValueOnce({ objects: [object("vch/legacy")] });
     mocks.del.mockResolvedValueOnce("hidden");
     expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 1, deletedVersions: 0, hiddenCurrent: 1, errors: [] });
   });
 
   it("keeps the object for a retry when expiring its references fails", async () => {
+    managedVps("vch/old");
     mocks.list.mockResolvedValueOnce({ objects: [object("vch/old", "2026-01-01T00:00:00.000Z", 0)] });
     mocks.vpsExpire.mockRejectedValueOnce(new Error("database unavailable"));
     const summary = await pruneOffsiteObjects({ now: NOW });
@@ -123,17 +146,17 @@ describe("offsite retention selection", () => {
 
   it("keeps the newest disaster-recovery bundle even when every one is past the retention window", async () => {
     mocks.list.mockResolvedValueOnce({ objects: [
-      object("vch/recovery/old-1.tar.gz"), object("vch/recovery/newest-2.tar.gz", "2026-03-01T00:00:00.000Z"),
-      object("vch/recovery/old-3.tar.gz", "2026-02-01T00:00:00.000Z"),
+      object(bundle(1)), object(bundle(3), "2026-03-01T00:00:00.000Z"),
+      object(bundle(2), "2026-02-01T00:00:00.000Z"),
     ] });
     const summary = await pruneOffsiteObjects({ now: NOW });
     expect(summary.deleted).toBe(2);
-    expect(deletedKeys()).toEqual(["vch/recovery/old-1.tar.gz", "vch/recovery/old-3.tar.gz"]);
+    expect(deletedKeys()).toEqual([bundle(1), bundle(2)]);
   });
 
   it("lets old recovery bundles go once a newer one is inside the window", async () => {
-    mocks.list.mockResolvedValueOnce({ objects: [object("vch/recovery/old-1.tar.gz"), object("vch/recovery/fresh.tar.gz", "2026-10-19T00:00:00.000Z")] });
+    mocks.list.mockResolvedValueOnce({ objects: [object(bundle(1)), object(bundle(2), "2026-10-19T00:00:00.000Z")] });
     await pruneOffsiteObjects({ now: NOW });
-    expect(deletedKeys()).toEqual(["vch/recovery/old-1.tar.gz"]);
+    expect(deletedKeys()).toEqual([bundle(1)]);
   });
 });
