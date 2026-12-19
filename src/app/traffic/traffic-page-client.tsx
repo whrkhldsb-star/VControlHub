@@ -290,8 +290,8 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
         description={showHubTraffic ? t("trafficPage.desc") : t("trafficPage.descCustomer")}
       >
         <ActionButton size="sm" type="button" variant="ghost" onClick={refreshAll}>{t("trafficPage.refresh")}</ActionButton>
-        <Chip size="md" tone="success" selected={autoRefresh} onClick={() => setAutoRefresh((v) => !v)} disabled={refreshIntervalSeconds <= 0}>
-          {autoRefresh
+        <Chip size="md" tone="success" selected={autoRefreshing} onClick={() => setAutoRefresh((v) => !v)} disabled={refreshIntervalSeconds <= 0}>
+          {autoRefreshing
             ? t("trafficPage.autoRefreshOn", { label: refreshLabel })
             : refreshIntervalSeconds <= 0
               ? t("trafficPage.autoRefreshOff")

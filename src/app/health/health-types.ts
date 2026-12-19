@@ -56,9 +56,9 @@ export type HealthOverview = {
 };
 
 export type MetricPoint = {
-	cpu: number;
-	mem: number;
-	disk: number;
+	cpu: number | null;
+	mem: number | null;
+	disk: number | null;
 	online: boolean;
 	t: string;
 };

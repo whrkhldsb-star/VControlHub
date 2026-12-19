@@ -18,7 +18,7 @@ import {
 	usageBarTone,
 	usageColor,
 } from "@/app/health/health-dashboard-helpers";
-import type { ServerHealth } from "@/app/health/health-types";
+import type { MetricPoint, ServerHealth } from "@/app/health/health-types";
 import { SparklineChartLazy } from "@/app/health/sparkline-chart-lazy";
 import { Notice, ProgressBar } from "@/components/ui-primitives";
 import { StatusBadge } from "@/components/status-badge";
@@ -98,7 +98,7 @@ export function VpsNodeCard({
 	server: ServerHealth;
 	expanded: boolean;
 	onToggle: () => void;
-	history?: { cpu: number; mem: number; disk: number; online: boolean; t: string }[];
+	history?: MetricPoint[];
 	historyError?: string;
 	locale: "zh" | "en";
 	t: (key: string, vars?: Record<string, string | number>) => string;

@@ -17,17 +17,16 @@ export function SummaryCard({
 	return <StatCard label={label} value={value} accent={Boolean(accentColor)} accentColor={accentColor} />;
 }
 
-function FleetMetricBar({ label, value, unit }: { label: string; value: number; unit: string }) {
+function FleetMetricBar({ label, value, unit }: { label: string; value: number | undefined; unit: string }) {
 	return (
 		<div data-tile className="p-3">
 			<div className="flex items-baseline justify-between">
 				<p className="text-xs text-[var(--text-muted)]">{label}</p>
 				<p className={`text-xl font-bold ${usageColor(value)}`}>
-					{value}
-					{unit}
+					{value === undefined ? "—" : `${value}${unit}`}
 				</p>
 			</div>
-			<ProgressBar label={label} value={value} height="sm" tone={usageBarTone(value)} className="mt-2" />
+			{value !== undefined && <ProgressBar label={label} value={value} height="sm" tone={usageBarTone(value)} className="mt-2" />}
 		</div>
 	);
 }
@@ -39,27 +38,19 @@ export function FleetResourceSummary({
 	overview: HealthOverview;
 	t: TFunc;
 }) {
-	const onlineServers = overview.servers.filter(
-		(s) => s.status !== "offline" && s.cpu !== undefined,
-	);
+	const onlineServers = overview.servers.filter(s => s.status !== "offline");
+	if (!onlineServers.length) return null;
 
-	if (onlineServers.length === 0) return null;
+	const readings = (metric: "cpu" | "mem" | "diskMax" | "loadAvg1m" | "networkInKbps" | "networkOutKbps") =>
+		onlineServers.map(s => s[metric]).filter((n): n is number => n !== undefined && Number.isFinite(n));
+	const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);
+	const avg = (values: number[], scale = 1) => values.length ? Math.round(sum(values) * scale / values.length) / scale : undefined;
+	const avgCpu = avg(readings("cpu"));
+	const avgMem = avg(readings("mem"));
+	const avgDisk = avg(readings("diskMax"));
+	const avgLoad = avg(readings("loadAvg1m"), 100);
 
-	const avg = (arr: number[]) =>
-		arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
-	const cpus = onlineServers.map((s) => s.cpu ?? 0);
-	const mems = onlineServers.map((s) => s.mem ?? 0);
-	const disks = onlineServers.map((s) => s.diskMax ?? 0);
-	const loads = onlineServers.map((s) => s.loadAvg1m ?? 0).filter((v) => v > 0);
-
-	const avgCpu = avg(cpus);
-	const avgMem = avg(mems);
-	const avgDisk = avg(disks);
-	const avgLoad = loads.length
-		? Math.round((loads.reduce((a, b) => a + b, 0) / loads.length) * 100) / 100
-		: 0;
-
-	const top5 = [...onlineServers]
+	const top5 = onlineServers.filter(s => s.cpu !== undefined || s.mem !== undefined || s.diskMax !== undefined)
 		.sort(
 			(a, b) =>
 				(b.cpu ?? 0) +
@@ -69,9 +60,8 @@ export function FleetResourceSummary({
 		)
 		.slice(0, 5);
 
-	const netInTotal = onlineServers.reduce((sum, s) => sum + (s.networkInKbps ?? 0), 0);
-	const netOutTotal = onlineServers.reduce((sum, s) => sum + (s.networkOutKbps ?? 0), 0);
-
+	const incoming = readings("networkInKbps");
+	const outgoing = readings("networkOutKbps");
 
 	return (
 		<section data-card className="space-y-3 p-4">
@@ -96,17 +86,17 @@ export function FleetResourceSummary({
 					<p className="text-xs text-[var(--text-muted)]">
 						{t("healthPage.fleet.avgLoad")}
 					</p>
-					<p className="mt-1 text-xl font-bold text-[var(--text-primary)]">{avgLoad}</p>
+					<p className="mt-1 text-xl font-bold text-[var(--text-primary)]">{avgLoad ?? "—"}</p>
 				</div>
 			</div>
 			<div className="flex flex-wrap gap-4 text-xs text-[var(--text-secondary)]">
 				<span>
 					{t("healthPage.fleet.netIn")}{t("common.colon")}
-					<strong className="text-[var(--text-primary)]">{formatKibPerSecond(netInTotal)}</strong>
+					<strong className="text-[var(--text-primary)]">{formatKibPerSecond(incoming.length ? sum(incoming) : undefined)}</strong>
 				</span>
 				<span>
 					{t("healthPage.fleet.netOut")}{t("common.colon")}
-					<strong className="text-[var(--text-primary)]">{formatKibPerSecond(netOutTotal)}</strong>
+					<strong className="text-[var(--text-primary)]">{formatKibPerSecond(outgoing.length ? sum(outgoing) : undefined)}</strong>
 				</span>
 			</div>
 			{top5.length > 0 && (

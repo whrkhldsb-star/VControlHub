@@ -16,16 +16,22 @@ export type SparklineChartProps = {
 
 function buildPath(
 	data: MetricPoint[],
-	select: (point: MetricPoint) => number,
+	select: (point: MetricPoint) => number | null,
 	toX: (timestamp: number) => number,
 	toY: (value: number) => number,
 ) {
-	return data
-		.map((point, index) => {
-			const command = index === 0 ? "M" : "L";
-			return `${command} ${toX(new Date(point.t).getTime())} ${toY(select(point))}`;
-		})
-		.join(" ");
+	const segments = [];
+	let command = "M";
+	for (const point of data) {
+		const value = select(point);
+		if (!point.online || value == null || !Number.isFinite(value)) {
+			command = "M";
+			continue;
+		}
+		segments.push(`${command} ${toX(new Date(point.t).getTime())} ${toY(value)}`);
+		command = "L";
+	}
+	return segments.join(" ");
 }
 
 export function SparklineChart({ data, locale }: SparklineChartProps) {

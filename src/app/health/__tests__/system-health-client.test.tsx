@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { checksByUrgency, SystemHealthClient } from "../system-health-client";
+import { FleetResourceSummary } from "../health-dashboard-parts";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
@@ -40,6 +41,24 @@ function renderSystem(locale: "zh" | "en" = "zh", initial = systemHealth) {
 		</I18nProvider>,
 	);
 }
+
+it("averages each online reading independently and keeps zero distinct from missing data", () => {
+	const server = { serverName: "node", host: "localhost", enabled: true, lastCheck: "" };
+	render(<FleetResourceSummary t={key => key} overview={{
+		total: 3, online: 2, offline: 1, critical: 0, warning: 0,
+		servers: [
+			{ ...server, serverId: "a", status: "healthy", cpu: 0, loadAvg1m: 0 },
+			{ ...server, serverId: "b", status: "healthy", diskMax: 64, loadAvg1m: 2 },
+			{ ...server, serverId: "c", status: "offline", cpu: 30, mem: 20, loadAvg1m: 8 },
+		],
+	}} />);
+	const metric = (name: string) => screen.getByText(`healthPage.fleet.${name}`).nextElementSibling;
+	expect(metric("avgCpu")).toHaveTextContent("0%");
+	expect(metric("avgDisk")).toHaveTextContent("64%");
+	expect(metric("avgMem")).toHaveTextContent("—");
+	expect(metric("avgLoad")).toHaveTextContent(/^1$/);
+	expect(screen.getByText(/healthPage.fleet.netIn/)).toHaveTextContent("—");
+});
 
 describe("SystemHealthClient (split health surface)", () => {
 	beforeEach(() => {

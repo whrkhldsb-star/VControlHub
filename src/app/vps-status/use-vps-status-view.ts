@@ -82,7 +82,7 @@ export function useVpsStatusView() {
 			return;
 		}
 		setExpandedServer(serverId);
-		if (!history[serverId]) await fetchHistory(serverId);
+		await fetchHistory(serverId);
 	};
 
 	const loading = overview === null && loadError === null;
@@ -101,7 +101,9 @@ export function useVpsStatusView() {
 		lastRefresh,
 		isRefreshing,
 		refreshIntervalSeconds,
-		fetchHealth,
+		fetchHealth: async () => {
+			await Promise.all([fetchHealth(), expandedServer && fetchHistory(expandedServer)]);
+		},
 		expandedServer,
 		setExpandedServer,
 		filter,
