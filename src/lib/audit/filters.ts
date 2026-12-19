@@ -10,6 +10,7 @@ export const auditFilterQuerySchema = z.object({
 	severity: z.enum(["INFO", "WARNING", "CRITICAL"]).optional(),
 	search: z.string().trim().min(1).optional(),
 	actorId: z.string().trim().min(1).max(64).optional(),
+	actorType: z.enum(["USER", "SYSTEM", "ASSISTANT"]).optional(),
 	from: z.coerce.date().optional(),
 	to: z.coerce.date().optional(),
 });

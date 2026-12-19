@@ -86,7 +86,7 @@ export async function GET(request: Request) {
       try {
         ({ batches, truncated } = await prepareAuditExport({
           action: params.action, severity: params.severity, search: params.search,
-          actorId: params.actorId, from: params.from, to: params.to, session,
+          actorId: params.actorId, actorType: params.actorType, from: params.from, to: params.to, session,
         }, request.signal));
       } catch (error) {
         releaseSlot();

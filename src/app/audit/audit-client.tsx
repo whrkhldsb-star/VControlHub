@@ -18,10 +18,6 @@ import { isImeComposition } from "@/lib/ui/keyboard";
 import { Download, X } from "@/components/icons";
 import { AuditResults, enumLabel, formatAction, type AuditListResponse, type SortColumn } from "./audit-results";
 
-type AuditLogClientProps = {
-  initialActionFilter?: string;
-};
-
 /**
  * `useResourcePolling` refetches whenever the fetcher identity changes, so an
  * un-debounced search box fired one list+count query — including an ILIKE join
@@ -67,7 +63,7 @@ function resolveAuditWindow(from: string, to: string) {
   return { start, end, invalidFrom: Boolean(from && !start), invalidTo: Boolean(to && !end) };
 }
 
-type AuditFilters = { severity: string; action: string; search: string; actorId: string; from: string; to: string };
+type AuditFilters = { severity: string; action: string; search: string; actorId: string; actorType?: string; from: string; to: string };
 
 /** The list and CSV share resolved bounds; an invalid bound must never become an unbounded query. */
 export function auditFilterParams(filters: AuditFilters, bounds = resolveAuditWindow(filters.from, filters.to)): URLSearchParams {
@@ -77,6 +73,7 @@ export function auditFilterParams(filters: AuditFilters, bounds = resolveAuditWi
   if (filters.action) params.set("action", filters.action);
   if (filters.search.trim()) params.set("search", filters.search.trim());
   if (filters.actorId) params.set("actorId", filters.actorId);
+  if (filters.actorType) params.set("actorType", filters.actorType);
   if (bounds.start) params.set("from", bounds.start);
   if (bounds.end) params.set("to", bounds.end);
   return params;
@@ -86,12 +83,13 @@ function attachmentName(disposition: string | null, fallback: string): string {
   return /filename="?([^";]+)"?/.exec(disposition ?? "")?.[1] ?? fallback;
 }
 
-export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps) {
+export function AuditLogClient() {
   const { t, locale } = useI18n();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
     page: "1",
     severity: "",
-    action: initialActionFilter || "",
+    action: "",
+    actorType: "",
     q: "",
     sort: "time",
     dir: "desc",
@@ -106,6 +104,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   const bounds = useMemo(() => resolveAuditWindow(fromFilter, toFilter), [fromFilter, toFilter]);
   const invalidWindow = bounds.invalidFrom || bounds.invalidTo;
   const actorIdFilter = urlState.actorId || "";
+  const actorType = urlState.actorType;
   const actorNameFilter = urlState.actorName || "";
   const page = Math.max(1, Number.parseInt(urlState.page || "1", 10) || 1);
   const setPage = (value: number) => setUrlField("page", String(Math.max(1, value)));
@@ -142,13 +141,13 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
 
   const fetchAudit = useCallback(async (): Promise<AuditListResponse | null> => {
     if (invalidWindow) return null;
-    const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: debouncedSearch, actorId: actorIdFilter, from: fromFilter, to: toFilter }, bounds);
+    const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: debouncedSearch, actorId: actorIdFilter, actorType, from: fromFilter, to: toFilter }, bounds);
     params.set("page", String(page));
     params.set("pageSize", "50");
     params.set("sort", sortColumn);
     params.set("direction", sortDir);
     return await api.get<AuditListResponse>(`/api/audit?${params}`);
-  }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, fromFilter, toFilter, bounds, invalidWindow, sortColumn, sortDir]);
+  }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, actorType, fromFilter, toFilter, bounds, invalidWindow, sortColumn, sortDir]);
 
   const getAuditErrorMessage = useCallback(
     (error: unknown) => getErrorMessage(error, t("audit.loadFailed")),
@@ -161,9 +160,9 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     getErrorMessage: getAuditErrorMessage,
   });
 
-  const hasFilters = Boolean(severityFilter || actionFilter || searchQuery.trim() || fromFilter || toFilter || actorIdFilter);
+  const hasFilters = Boolean(severityFilter || actionFilter || searchQuery.trim() || fromFilter || toFilter || actorIdFilter || actorType);
   const clearFilters = () => {
-    patchUrl({ severity: "", action: "", q: "", from: "", to: "", actorId: "", actorName: "", page: "1" });
+    patchUrl({ severity: "", action: "", q: "", from: "", to: "", actorId: "", actorName: "", actorType: "", page: "1" });
     setDebouncedSearch("");
   };
 
@@ -178,7 +177,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     setExportNotice(null);
     try {
       // What the search box shows now: the debounced copy lags 350 ms, so clearing then exporting still sent the old keyword.
-      const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: searchQuery, actorId: actorIdFilter, from: fromFilter, to: toFilter }, bounds);
+      const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: searchQuery, actorId: actorIdFilter, actorType, from: fromFilter, to: toFilter }, bounds);
       const response = await apiRequest<Response>(`/api/audit/export?${params}`, { method: "GET", raw: true });
       if (!response.ok) throw new Error((await readRefusal(response)) || t("audit.export.failed"));
       const blob = await response.blob();
@@ -252,6 +251,16 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             <option value="INFO">{enumLabel(t, "audit.severity", "INFO")}</option>
             <option value="WARNING">{enumLabel(t, "audit.severity", "WARNING")}</option>
             <option value="CRITICAL">{enumLabel(t, "audit.severity", "CRITICAL")}</option>
+          </select>
+          <select
+            aria-label={t("audit.source")}
+            className={cn(UI_INPUT, "w-auto min-w-[10rem]")}
+            value={actorType}
+            onChange={event => patchUrl({ actorType: event.target.value, actorId: "", actorName: "", page: "1" })}
+          >
+            <option value="">{t("audit.allSources")}</option>
+            {["USER", "SYSTEM", "ASSISTANT"].map(value =>
+              <option key={value} value={value}>{enumLabel(t, "audit.actorType", value)}</option>)}
           </select>
           <select
             value={actionFilter}

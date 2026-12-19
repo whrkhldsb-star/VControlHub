@@ -49,9 +49,12 @@ describe("AuditLogClient", () => {
     const actor = userEvent.setup();
     vi.mocked(api.get).mockResolvedValue({ logs: [], total: 0, page: 1, pageSize: 50, totalPages: 0 });
 
-    render(<AuditLogClient initialActionFilter="server.delete" />);
+    window.history.replaceState({}, "", "/audit?action=server.delete&actorType=USER");
+    render(<AuditLogClient />);
 
     expect((await screen.findAllByText("没有匹配的日志")).length).toBeGreaterThan(0);
+    expect(window.location.search).toContain("action=server.delete");
+    expect(window.location.search).toContain("actorType=USER");
     expect(screen.queryByText("暂无审计日志")).not.toBeInTheDocument();
     await actor.click(screen.getAllByRole("button", { name: "清除筛选" })[0]!);
     expect((await screen.findAllByText("暂无审计日志")).length).toBeGreaterThan(0);
@@ -67,7 +70,7 @@ describe("AuditLogClient", () => {
 
     expect(await screen.findByText("删除节点")).toBeInTheDocument();
     expect(screen.getAllByText("警告").length).toBeGreaterThan(1);
-    expect(screen.getByText("用户")).toBeInTheDocument();
+    expect(screen.getAllByText("用户").length).toBeGreaterThan(1);
     expect(screen.queryByText("WARNING")).not.toBeInTheDocument();
     await actor.click(screen.getByRole("button", { name: "刷新" }));
 

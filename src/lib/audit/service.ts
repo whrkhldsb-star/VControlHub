@@ -19,6 +19,7 @@ function normalizeActorTypeSearch(search: string): ActorType | null {
 type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId" | "permissions">;
 
 type ListAuditLogsInput = {
+	actorType?: string;
 	page?: number;
 	pageSize?: number;
 	action?: string;
@@ -89,6 +90,7 @@ export const AUDIT_DETAIL_SEARCH_KEYS = [
  * would be hidden from that customer's own `audit:read` holders.
  */
 function buildAuditWhere(input: {
+	actorType?: string;
 	action?: string;
 	severity?: string;
 	actorId?: string;
@@ -108,6 +110,7 @@ function buildAuditWhere(input: {
 	if (input.action) clauses.push(actionWhere(input.action));
 	if (input.severity) clauses.push({ severity: input.severity });
 	if (input.actorId) clauses.push({ actorId: input.actorId });
+	if (input.actorType) clauses.push({ actorType: input.actorType });
 	if (input.from || input.to) {
 		clauses.push({ createdAt: { ...(input.from ? { gte: input.from } : {}), ...(input.to ? { lte: input.to } : {}) } });
 	}

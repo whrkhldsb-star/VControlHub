@@ -1,5 +1,4 @@
 
-import { firstSearchParams } from "@/lib/http/first-search-param";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { getAuditStats, HIGH_RISK_AUDIT_ACTIONS } from "@/lib/audit/service";
 import { interpolate } from "@/lib/i18n/core";
@@ -16,9 +15,6 @@ export const dynamic = "force-dynamic";
 
 const logger = createLogger("audit:page");
 
-type AuditPageProps = {
-	searchParams?: Promise<{ action?: string }>;
-};
 
 function formatAuditAction(action: string, locale: Locale): string {
 	const key = `audit.action.${action}`;
@@ -41,8 +37,7 @@ function getAuditPageCopy(locale: Locale) {
 	};
 }
 
-export default async function AuditPage({ searchParams }: AuditPageProps) {
-	const params = firstSearchParams(await searchParams);
+export default async function AuditPage() {
 	const locale = await getServerLocale();
 	const copy = getAuditPageCopy(locale);
 
@@ -117,7 +112,7 @@ export default async function AuditPage({ searchParams }: AuditPageProps) {
 							</div>
 						</section>
 					)}
-					<AuditLogClient initialActionFilter={params.action ?? ""} />
+					<AuditLogClient />
 		</PageShell>
 	);
 }

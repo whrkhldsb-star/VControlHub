@@ -19,7 +19,7 @@ const auditQuerySchema = paginationQuerySchema.extend({
 
 export async function GET(request: Request) {
   return withApiRoute(request, { permission: "audit:read" }, async ({ session }) => {
-    const { page, pageSize, action, severity, search, actorId, from, to, sort, direction } =
+    const { page, pageSize, action, severity, search, actorId, actorType, from, to, sort, direction } =
       parseSearchParams(request, auditQuerySchema);
 
     const result = await listAuditLogs({
@@ -29,6 +29,7 @@ export async function GET(request: Request) {
       severity,
       search,
       actorId,
+      actorType,
       from,
       to,
       sort,
