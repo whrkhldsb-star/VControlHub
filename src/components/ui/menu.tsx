@@ -193,7 +193,7 @@ const VIEWPORT_MARGIN = 8;
  * portal with fixed positioning, so a scrolling or clipped container never
  * cuts it off, and it flips above or left when the viewport is short. Items
  * are the same `MenuItem`s as `Menu`; choosing one, Escape, an outside
- * click, scrolling or resizing closes it.
+ * click, scrolling the anchor away or resizing closes it.
  */
 export function AnchoredMenu({
 	anchor,
@@ -248,13 +248,20 @@ export function AnchoredMenu({
 	}, [anchor]);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!anchor) return;
+		const button = anchor instanceof HTMLElement ? anchor : null;
+		const origin = button?.getBoundingClientRect();
 		menuItems(panelRef.current)[0]?.focus({ preventScroll: true });
 		const dismiss = () => close(false);
 		window.addEventListener("resize", dismiss);
-		// Scrolling inside the menu itself keeps it; any other scroll closes it.
 		const onScroll = (event: Event) => {
 			if (event.target instanceof Node && panelRef.current?.contains(event.target)) return;
+			// A scroll queued before the click can arrive after the menu opens.
+			// Keep it if the button is still where we positioned the panel.
+			if (button?.isConnected && origin) {
+				const current = button.getBoundingClientRect();
+				if (current.top === origin.top && current.left === origin.left) return;
+			}
 			dismiss();
 		};
 		window.addEventListener("scroll", onScroll, true);
@@ -262,7 +269,7 @@ export function AnchoredMenu({
 			window.removeEventListener("resize", dismiss);
 			window.removeEventListener("scroll", onScroll, true);
 		};
-	}, [open, close]);
+	}, [anchor, close]);
 
 	if (!open || typeof document === "undefined") return null;
 	const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {

@@ -115,6 +115,25 @@ describe("AnchoredMenu", () => {
 		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 	});
 
+	it("ignores a queued scroll after opening on a button, then closes when the button moves", () => {
+		setViewport(1000, 800);
+		mockPanelSize(180, 120);
+		const button = document.createElement("button");
+		button.dataset.anchor = "button";
+		document.body.append(button);
+		try {
+			render(<Harness anchor={button} />);
+			fireEvent.scroll(document);
+			expect(screen.getByRole("menu")).toBeVisible();
+			const box = button.getBoundingClientRect();
+			vi.spyOn(button, "getBoundingClientRect").mockReturnValue({ ...box, top: box.top - 20 });
+			fireEvent.scroll(document);
+			expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		} finally {
+			button.remove();
+		}
+	});
+
 	it("closes when the page scrolls", () => {
 		setViewport(1000, 800);
 		mockPanelSize(180, 120);
