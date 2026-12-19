@@ -28,7 +28,8 @@ describe("S3-P2-4: an archive on a remote node is downloaded, not opened into an
     expect(isRemoteArchive(entry("SFTP", "application/x-7z-compressed"))).toBe(true);
     // Other files on a remote node keep their preview.
     expect(isRemoteArchive(entry("SFTP", "text/plain"))).toBe(false);
-    expect(isRemoteArchive(entry("SFTP", ""))).toBe(false);
+    expect(isRemoteArchive(entry("SFTP", "", { name: "notes.txt" }))).toBe(false);
+    expect(isRemoteArchive(entry("SFTP", "application/octet-stream; charset=binary"))).toBe(true);
   });
 
   it("builds the download of each kind of node", () => {

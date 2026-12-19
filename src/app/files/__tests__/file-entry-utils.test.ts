@@ -86,6 +86,17 @@ describe("file-entry-utils", () => {
 		);
 	});
 
+	it.each([
+		["index.tsx", "application/typescript"], ["schema.sql", "application/sql"],
+		["settings.tsv", "text/tab-separated-values"], ["backup.rar", "application/vnd.rar"],
+		["sshd_config", "text/plain"], ["my.cnf", "text/plain"], ["plan.doc", "application/msword"],
+	])("opens an older generic index entry for %s in the right viewer", (name, type) => {
+		const entry = toStorageEntry({ ...baseFile, name, mimeType: "application/octet-stream; charset=binary" });
+		const url = new URL(getPreviewHref(entry), "https://local.test");
+		expect(url.pathname).toBe("/files/preview");
+		expect(url.searchParams.get("type")).toBe(type);
+	});
+
 	it("uses managed download links for previews and thumbnails when available", () => {
 		const entry = toStorageEntry(baseFile);
 		expect(getPreviewHref(entry)).toContain("/files/preview?");

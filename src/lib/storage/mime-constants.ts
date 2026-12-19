@@ -3,6 +3,8 @@
  * Single source of truth — all consumers import from here.
  */
 
+import { previewMimeType } from "./mime-inference";
+
 export function isDirectoryEntry(entry: { entryType?: string | null; mimeType?: string | null }) {
 	return entry.entryType === "DIRECTORY" || entry.mimeType === "inode/directory";
 }
@@ -24,6 +26,7 @@ export const ARCHIVE_MIME_TYPES: string[] = [
 	"application/zip",
 	"application/x-zip-compressed",
 	"application/x-rar-compressed",
+	"application/vnd.rar",
 	"application/x-7z-compressed",
 	"application/gzip",
 	"application/x-tar",
@@ -53,6 +56,10 @@ export const MARKDOWN_MIME_SET = new Set<string>(MARKDOWN_MIME_TYPES);
 
 /* ── Extended text (JSON, XML, JS, etc.) ───────────────────── */
 export const EXTENDED_TEXT_MIME_TYPES: string[] = [
+	"application/typescript",
+	"application/sql",
+	"application/x-ndjson",
+	"application/yaml",
 	"application/json",
 	"application/ld+json",
 	"application/xml",
@@ -200,6 +207,8 @@ export function classifyMediaKind(input: {
 export const EDITABLE_TEXT_MIME_PREFIXES = ["text/"];
 
 export const EDITABLE_TEXT_MIME_TYPES = new Set([
+	"application/typescript",
+	"application/sql",
 	"application/json",
 	"application/ld+json",
 	"application/xml",
@@ -234,5 +243,5 @@ export function isPreviewableFile(input: {
 	name?: string | null;
 	relativePath?: string | null;
 }): boolean {
-	return isPreviewableMime(input.mimeType) || classifyMediaKind(input) !== null;
+	return isPreviewableMime(previewMimeType(input.mimeType, input.name || input.relativePath)) || classifyMediaKind(input) !== null;
 }

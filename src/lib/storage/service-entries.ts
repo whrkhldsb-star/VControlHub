@@ -28,6 +28,7 @@ import {
   EDITABLE_TEXT_MIME_TYPES,
   isPreviewableFile,
 } from "./mime-constants";
+import { previewMimeType } from "./mime-inference";
 import {
   createFileEntrySchema,
   fileEntryMutationSchema,
@@ -59,26 +60,11 @@ export function isEditableTextFile(input: {
   name: string;
   mimeType?: string | null;
 }) {
-  if (input.entryType !== "FILE") {
-    return false;
-  }
-
-  if (input.mimeType) {
-    const normalizedMimeType = input.mimeType.toLowerCase();
-    if (
-      EDITABLE_TEXT_MIME_PREFIXES.some((prefix) =>
-        normalizedMimeType.startsWith(prefix),
-      )
-    ) {
-      return true;
-    }
-
-    if (EDITABLE_TEXT_MIME_TYPES.has(normalizedMimeType)) {
-      return true;
-    }
-  }
-
-  return EDITABLE_TEXT_EXTENSIONS.has(path.extname(input.name).toLowerCase());
+  if (input.entryType !== "FILE") return false;
+  const mime = previewMimeType(input.mimeType, input.name);
+  return EDITABLE_TEXT_MIME_PREFIXES.some(prefix => mime.startsWith(prefix)) ||
+    EDITABLE_TEXT_MIME_TYPES.has(mime) ||
+    EDITABLE_TEXT_EXTENSIONS.has(path.extname(input.name).toLowerCase());
 }
 
 export function formatFileSize(bytes: number): string {

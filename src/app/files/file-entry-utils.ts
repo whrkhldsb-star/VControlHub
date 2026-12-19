@@ -5,6 +5,7 @@ import {
   findStorageDriverCapabilities,
   MARKDOWN_MIME_SET,
   OFFICE_MIME_SET,
+  previewMimeType,
 } from "@/lib/storage/client";
 import { formatDate as formatDay, formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/translations";
@@ -56,9 +57,6 @@ export type FileProp = {
 
 const EXTENDED_PREVIEW_MIMES = new Set([
   "image/svg+xml",
-  "application/x-ndjson",
-  "application/sql",
-  "application/yaml",
   ...EXTENDED_TEXT_MIME_SET,
   ...CSV_MIME_SET,
   ...MARKDOWN_MIME_SET,
@@ -95,8 +93,8 @@ export function supportsLocalArchives(driver: string) {
   return findStorageDriverCapabilities(driver)?.transport === "filesystem";
 }
 
-export function isRemoteArchive(entry: Pick<StorageEntry, "mimeType" | "storageNode">) {
-  return ARCHIVE_MIME_SET.has(entry.mimeType ?? "") && !supportsLocalArchives(entry.storageNode.driver);
+export function isRemoteArchive(entry: Pick<StorageEntry, "mimeType" | "storageNode"> & { name?: string }) {
+  return ARCHIVE_MIME_SET.has(previewMimeType(entry.mimeType, entry.name)) && !supportsLocalArchives(entry.storageNode.driver);
 }
 
 /** The menu unpacks into a new folder. Single-file .gz stays in the preview page. */
@@ -186,7 +184,7 @@ export function entryEditable(entry: Pick<StorageEntry, "localEditable" | "capab
 }
 
 export function getPreviewHref(entry: StorageEntry, options: { canWrite?: boolean } = {}) {
-  const mime = entry.mimeType ?? "";
+  const mime = previewMimeType(entry.mimeType, entry.name);
   const editable = entryEditable(entry, options.canWrite);
   const isPreviewableMime =
     mime.startsWith("video/") ||
@@ -228,7 +226,7 @@ export function getPreviewHref(entry: StorageEntry, options: { canWrite?: boolea
 }
 
 export function getPreviewActionCopy(entry: StorageEntry, t: (key: string, vars?: Record<string, string | number>) => string) {
-  const mime = entry.mimeType ?? "";
+  const mime = previewMimeType(entry.mimeType, entry.name);
   if (OFFICE_MIME_SET.has(mime)) {
     return {
       label: t("filesPage.preview.officeAria", { name: entry.name }),
