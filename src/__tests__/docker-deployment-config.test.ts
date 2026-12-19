@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { scanSourceFile } from "../../scripts/arch/scan";
 
 const root = path.resolve(__dirname, "../..");
 
@@ -9,6 +10,35 @@ async function readRootFile(file: string) {
 }
 
 describe("Docker deployment configuration", () => {
+  it("ships every local module imported by the runtime scripts", async () => {
+    const dockerfile = await readRootFile("Dockerfile");
+    const runner = dockerfile.split(/\bAS runner\b/i)[1]!.replace(/\\\r?\n/g, " ");
+    const copied = new Map<string, string>();
+    for (const [, args] of runner.matchAll(/^COPY\s+(.+)$/gim)) {
+      const files = args!.trim().split(/\s+/);
+      const destination = files.pop()!;
+      for (const source of files) {
+        if (!source.endsWith(".mjs")) continue;
+        const target = destination.endsWith("/")
+          ? path.posix.join(destination, path.posix.basename(source))
+          : path.posix.normalize(destination);
+        copied.set(target, source.replace(/^\/app\//, ""));
+      }
+    }
+
+    const modules = new Set([...copied.keys()].filter(file => file.startsWith("scripts/")));
+    expect(modules).toContain("scripts/release-migrate.mjs");
+    for (const file of modules) {
+      const source = await readRootFile(copied.get(file)!);
+      for (const specifier of scanSourceFile(file, source).imports) {
+        if (!specifier.startsWith(".") || !specifier.endsWith(".mjs")) continue;
+        const dependency = path.posix.join(path.posix.dirname(file), specifier);
+        expect(copied.has(dependency), `${file} imports ${dependency}`).toBe(true);
+        modules.add(dependency);
+      }
+    }
+  });
+
   it("runs the bundled custom server and SSH WebSocket proxy in the image", async () => {
     const dockerfile = await readRootFile("Dockerfile");
     const entrypoint = await readRootFile("docker-entrypoint.sh");
