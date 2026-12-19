@@ -143,10 +143,15 @@ describe("NotificationListClient", () => {
     const { fireEvent } = await import("@testing-library/react");
     render(<NotificationListClient initialNotifications={first} initialUnreadCount={0} initialNow={INITIAL_NOW} />);
 
-    for (let i = 0; i < 50; i++) {
+    // Rows are keyed by notification id. Resolve each button once instead of
+    // recomputing the accessible name of every remaining button on every click.
+    const buttons = screen.getAllByRole("button", { name: "删除" });
+    expect(buttons).toHaveLength(first.length);
+    for (const button of buttons) {
       await act(async () => {
-        fireEvent.click(screen.getAllByRole("button", { name: "删除" })[0]!);
+        fireEvent.click(button);
       });
+      expect(button).not.toBeInTheDocument();
     }
 
     expect(await screen.findByText("第 51 条通知")).toBeInTheDocument();
