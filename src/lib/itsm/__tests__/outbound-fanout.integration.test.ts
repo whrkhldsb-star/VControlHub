@@ -15,6 +15,8 @@ import { prisma } from "@/lib/db";
 import { adoptLegacyTicketJobs, enqueueTicketEvent } from "@/lib/ticket";
 import { createTicket, addTicketComment, updateTicketStatus } from "@/lib/ticket/service";
 import { deliverOutbound } from "../adapters";
+import { listItsmEvents, updateItsmConnection } from "../service-connections";
+import { repairStrandedItsmOutboxHeads } from "../outbox";
 import { deliverQueuedEvent, reconcileDelivery } from "../service-outbound";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -87,6 +89,38 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 			[a!.externalId, undefined, "IN_PROGRESS"], [a!.externalId, undefined, "IN_PROGRESS"],
 			[b!.externalId, "first reply", "IN_PROGRESS"], [c!.externalId, undefined, "RESOLVED"],
 		]);
+	});
+
+	it.each([{ enabled: false }, { direction: "inbound" }])("resumes only unsent heads after outbound access returns from %o", async disabled => {
+		const ticketId = prefix + "-paused-" + randomUUID();
+		const id = prefix + "-zz-out";
+		await append(ticketId, "ticket.created");
+		await append(ticketId, "ticket.comment", "OPEN", "queued");
+		const [head, tail] = await events(ticketId);
+		const uncertain = ticketId + "-uncertain";
+		await append(uncertain, "ticket.created");
+		const [unknown] = await events(uncertain);
+		await prisma.itsmEvent.update({ where: { id: unknown!.id }, data: { status: "unknown" } });
+		const connection = await prisma.itsmConnection.update({ where: { id }, data: disabled });
+		try {
+			vi.mocked(deliverOutbound).mockClear();
+			expect(await deliverQueuedEvent(head!.id)).toEqual({ sent: 0, failed: 1 });
+			expect(await deliverQueuedEvent(unknown!.id)).toEqual({ sent: 0, failed: 1 });
+			expect(await prisma.itsmConnection.findUniqueOrThrow({ where: { id } })).toEqual(connection);
+			await expect(reconcileDelivery(session, head!.id, false)).rejects.toMatchObject({ status: 409 });
+			expect((await events(ticketId)).map(event => event.status)).toEqual(["error", "pending"]);
+			expect(await queued(tail!.id)).toBe(0);
+			expect(deliverOutbound).not.toHaveBeenCalled();
+			if (disabled.direction) await prisma.job.deleteMany({ where: { teamId: prefix, payload: { path: ["eventId"], equals: head!.id } } });
+		} finally {
+			await updateItsmConnection(id, { enabled: true, direction: "outbound" }, session);
+		}
+		expect((await events(ticketId)).map(event => event.status)).toEqual(["pending", "pending"]);
+		expect((await events(uncertain))[0]?.status).toBe("unknown");
+		await repairStrandedItsmOutboxHeads();
+		expect(await queued(head!.id)).toBe(1);
+		expect(await deliverQueuedEvent(head!.id)).toEqual({ sent: 1, failed: 0 });
+		expect(await queued(tail!.id)).toBe(1);
 	});
 
 	it("reserves before I/O and requires a scoped reconciliation after a lost receipt", async () => {
@@ -193,7 +227,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 		const job = await prisma.job.create({ data: { teamId: prefix, type: "itsm.outbound", title: "legacy", payload } });
 		const receipt = await prisma.itsmEvent.create({ data: { ticketId: ticket.id, externalId: job.id, connectionId: prefix + "-zz-out",
 			teamId: null, ownerBound: false, direction: "outbound", eventType: payload.eventType, status: "error" } });
+		const review = { ticketId: ticket.id, needsAttention: true, session: { ...session, roles: ["admin" as const], currentTeamId: null } };
+		expect(await listItsmEvents(review)).toEqual([]);
+		expect(await listItsmEvents({ ...review, needsAttention: false })).toMatchObject([{ id: receipt.id }]);
 		expect(await adoptLegacyTicketJobs(ticket.id, job.id)).toEqual([receipt.id]);
+		expect(await listItsmEvents(review)).toMatchObject([{ id: receipt.id }]);
+		expect(await listItsmEvents({ ...review, session })).toEqual([]);
 		expect(await queued(receipt.id)).toBe(0);
 		await append(ticket.id, "ticket.comment", "OPEN", "later");
 		const later = await prisma.itsmEvent.findFirstOrThrow({ where: { ticketId: ticket.id, eventType: "ticket.comment" } });

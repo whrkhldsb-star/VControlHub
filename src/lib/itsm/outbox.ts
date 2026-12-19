@@ -72,14 +72,41 @@ export async function listOutboundBacklog(connectionIds: string[]): Promise<Map<
 }
 
 /** Of these outbound events, the ones a queued job will still retry by itself. */
-export async function eventsWithQueuedDelivery(eventIds: string[]): Promise<Set<string>> {
+export async function eventsWithQueuedDelivery(eventIds: string[], db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma): Promise<Set<string>> {
   if (eventIds.length === 0) return new Set();
-  const rows = await prisma.$queryRaw<{ eventId: string }[]>`
+  const rows = await db.$queryRaw<{ eventId: string }[]>`
     SELECT DISTINCT j.payload->>'eventId' AS "eventId" FROM jobs j
     WHERE j.type = ${ITSM_OUTBOUND_JOB_TYPE} AND j.status IN ('PENDING', 'RUNNING')
       AND j.payload->>'eventId' = ANY(${eventIds}::text[])
   `;
   return new Set(rows.map((row) => row.eventId));
+}
+
+/** Start with the review lists on legacy jobs, not every historical failed receipt. */
+export async function legacyReviewEventIds(): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT e.id FROM jobs j
+    CROSS JOIN LATERAL jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(j.payload->'reviewEventIds') = 'array' THEN j.payload->'reviewEventIds' ELSE '[]'::jsonb END
+    ) AS review(id)
+    JOIN itsm_events e ON e.id = review.id AND e."externalId" = j.id
+    WHERE j.type = ${ITSM_OUTBOUND_JOB_TYPE} AND j.payload ? 'reviewEventIds'
+      AND NOT e."ownerBound" AND e."connectionId" IS NOT NULL AND e.status IN ('unknown', 'error')
+  `;
+  return rows.map(row => row.id);
+}
+
+/** The normal outbox repair pass schedules pending heads without a live job. */
+export async function resumePausedDeliveries(tx: Prisma.TransactionClient, connectionId: string, teamId: string | null) {
+  await tx.$executeRaw`
+    UPDATE itsm_events e SET status = 'pending', "errorMessage" = NULL, payload = e.payload - 'pausedForConnection'
+    WHERE e."connectionId" = ${connectionId} AND e."teamId" IS NOT DISTINCT FROM ${teamId}::text
+      AND e."ownerBound" AND e.direction = 'outbound' AND e."ticketId" IS NOT NULL
+      AND e.status = 'error' AND e.payload->'pausedForConnection' = 'true'::jsonb
+      AND NOT EXISTS (
+        SELECT 1 FROM itsm_events p WHERE p.id = e.payload->>'predecessor' AND p.status NOT IN ('ok', 'ignored')
+      )
+  `;
 }
 
 /**

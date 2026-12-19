@@ -7,7 +7,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { reconcileLegacyDestination } from "./outbox";
+import { eventsWithQueuedDelivery, reconcileLegacyDestination } from "./outbox";
 import { lockOutboundStream, readTicketSnapshot, scheduleDelivery } from "@/lib/ticket";
 import type { ItsmEvent, Prisma } from "@prisma/client";
 
@@ -125,7 +125,7 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
   const snapshot = readTicketSnapshot(payload.snapshot ?? null);
   if (snapshot.teamId !== event.teamId || snapshot.ticketId !== event.ticketId) throw new Error("Invalid ITSM event owner");
   const row = event.connectionId ? await prisma.itsmConnection.findFirst({
-    where: { id: event.connectionId, teamId: event.teamId, enabled: true, direction: { in: ["outbound", "bidirectional"] } },
+    where: { id: event.connectionId, teamId: event.teamId },
   }) : null;
   const live = !event.teamId || await prisma.team.findFirst({ where: { id: event.teamId, deletedAt: null }, select: { id: true } });
   const finish = async (status: string, errorMessage: string | null, receipt: Prisma.InputJsonObject = {}) => {
@@ -146,6 +146,23 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
   if (!row || !live) {
     await finish("ignored", t("backend.itsm.connectionIsDisabled"));
     return { sent: 0, failed: 0 };
+  }
+  if (!row.enabled || !supportsOutbound(row.direction)) {
+    if (event.status === "unknown") return { sent: 0, failed: 1 };
+    const errorMessage = t("backend.itsm.connectionIsDisabled");
+    await prisma.$transaction(async tx => {
+      await lockOutboundStream(tx, snapshot.ticketId);
+      // Serialize the pause with re-enabling this connection. A concurrent enable
+      // that already won the lock leaves the event available to its normal retry.
+      const [paused] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM itsm_connections
+        WHERE id = ${row.id} AND "teamId" IS NOT DISTINCT FROM ${event.teamId}::text
+          AND (NOT enabled OR direction = 'inbound') FOR SHARE`;
+      if (paused) await tx.itsmEvent.updateMany({
+        where: { id, status: event.status },
+        data: { status: "error", errorMessage, payload: { ...payload, pausedForConnection: true } },
+      });
+    });
+    return { sent: 0, failed: 1 };
   }
   let config;
   let credentials;
@@ -211,12 +228,15 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
     if (!canReconcile || !event.ticketId || !payload.snapshot) throw new ConflictError();
     await lockOutboundStream(tx, event.ticketId);
     if (!await predecessorComplete(tx, payload)) throw new ConflictError();
+    if (!received && (!event.connectionId || !await tx.itsmConnection.count({
+      where: { id: event.connectionId, teamId: event.teamId, enabled: true, direction: { in: ["outbound", "bidirectional"] } },
+    }))) throw new ConflictError(t("backend.itsm.connectionIsDisabled"));
     const updated = await tx.itsmEvent.update({ where: { id }, data: {
       status: received ? "ok" : "pending", errorMessage: null,
       payload: { ...payload, reconciledBy: session.userId, reconciledAt: new Date().toISOString(), ...(received ? { terminalAtMs: Date.now() } : {}) },
     } });
     if (received) await advanceStream(tx, updated);
-    else await scheduleDelivery(tx, updated);
+    else if (!(await eventsWithQueuedDelivery([id], tx)).has(id)) await scheduleDelivery(tx, updated);
     return { id, status: updated.status };
   }), 5_000);
 }
