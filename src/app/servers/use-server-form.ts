@@ -18,6 +18,7 @@ export type ServerActionState = {
   previousHostKeySha256?: string;
   /** Windows agent bootstrap one-liner, shown once after issuing a token. */
   installCommand?: string;
+  expiresAt?: string;
 };
 
 type Operation = "create" | "update" | "ssh-key" | "toggle" | "batch-disable" | "delete"
@@ -51,6 +52,7 @@ function send(operation: Operation, data: FormData, currentTeamId?: string | nul
       return api.post<ServerActionState>("/api/servers/ssh-keys", data, options);
     case "toggle":
       return api.post<ServerActionState>(`${url}/toggle`, {
+        enabled: data.get("enabled") === "true",
         approvedHostKeySha256: data.get("approvedHostKeySha256") ?? undefined,
       }, options);
     case "host-key":

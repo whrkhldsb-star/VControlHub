@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getReadableStorageScope } from "@/lib/storage/readable-scope";
 import { prisma } from "@/lib/db";
-import { isGlobalTeamManager, rawServerScope, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, rawServerScope, serverProfileTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { serverCommandCounts } from "./service-profile-includes";
 import { inventoryRows } from "./inventory-projection";
 import { enrichServer } from "./service-internals";
@@ -72,6 +72,10 @@ export async function getServerInventory(session: TeamSession, input: Record<str
     const server = enrichServer({ ...row, storageNode, agentFileShares: row.agentFileShares?.filter(share => share.teamId === row.teamId && share.node.teamId === row.teamId && (!readable || readable.has(share.node.id))) }, counts.get(row.id));
     return {
       ...server,
+      windowsSshAvailable: Boolean(row.operatingSystem === "WINDOWS" && row.hasPassword && node?.username
+        && node.teamId === row.teamId && (node.hostKeySha256 || row.hostKeySha256)
+        && (!row.hostKeySha256 || !node.hostKeySha256 || row.hostKeySha256 === node.hostKeySha256)
+        && (!node.host || node.host.toLowerCase() === row.host.toLowerCase())),
       // The server also stores a copy of its file gateway's public endpoint.
       directGateway: manageStorage && (!node || storageNode) ? server.directGateway
         : { ...server.directGateway, publicUrl: null, port: 0 },
@@ -96,17 +100,18 @@ export async function getServerOperationTargets(session: TeamSession, kind: "com
   const pattern = `%${query.query.replace(/[\\%_]/g, "\\$&")}%`;
   const search = query.query ? Prisma.sql`(s.name ILIKE ${pattern} OR s.host ILIKE ${pattern}
     OR EXISTS (SELECT 1 FROM unnest(s.tags) AS tag WHERE tag ILIKE ${pattern}))` : Prisma.sql`TRUE`;
-  const enabled = kind === "command" ? Prisma.sql`s.enabled` : Prisma.sql`TRUE`;
+  const eligible = kind === "batch" && !isGlobalTeamManager(session)
+    ? Prisma.sql`s.enabled AND s.origin = 'CUSTOMER'` : Prisma.sql`s.enabled`;
   return prisma.$transaction(async (tx) => {
   const [stats] = await tx.$queryRaw<{ matching: number; enabled: number }[]>(Prisma.sql`
-    SELECT count(*) FILTER (WHERE ${search} AND ${enabled})::int AS matching,
-      count(*) FILTER (WHERE s.enabled)::int AS enabled FROM servers s WHERE ${scope}`);
+    SELECT count(*) FILTER (WHERE ${search} AND ${eligible})::int AS matching,
+      count(*) FILTER (WHERE ${eligible})::int AS enabled FROM servers s WHERE ${scope}`);
   const page = Math.min(query.page, Math.max(1, Math.ceil(stats!.matching / pageSize)));
   const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT s.id FROM servers s
-    WHERE ${scope} AND ${search} AND ${enabled} ORDER BY s.name ASC, s.id ASC
+    WHERE ${scope} AND ${search} AND ${eligible} ORDER BY s.name ASC, s.id ASC
     LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
   const rows = ids.length ? await tx.server.findMany({
-    where: { AND: [serverTeamWhere(session, capability), { id: { in: ids.map(({ id }) => id) } }] },
+    where: { AND: [kind === "batch" ? serverProfileTeamWhere(session) : serverTeamWhere(session, capability), { enabled: true, id: { in: ids.map(({ id }) => id) } }] },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true, host: true, enabled: true, ...OPERATION_TARGET_SELECT },
   }) : [];

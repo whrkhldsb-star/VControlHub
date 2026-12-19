@@ -13,13 +13,13 @@ export async function POST(request: Request, context: ServerContext) {
     permission: "server:write",
     enforceExpectedTeam: true,
     rateLimit: GENERAL_WRITE_LIMIT,
-    bodySchema: z.object({ approvedHostKeySha256: z.string().optional() }),
+    bodySchema: z.object({ enabled: z.boolean().optional(), approvedHostKeySha256: z.string().optional() }),
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
   }, async ({ session, body }) => {
     const tr = await serverT();
     const serverId = await serverIdFrom(context);
     try {
-      const updated = await toggleServerEnabled(serverId, session, body.approvedHostKeySha256 || undefined);
+      const updated = await toggleServerEnabled(serverId, session, body.approvedHostKeySha256 || undefined, body.enabled);
       await auditUserAction(session.userId, "server.toggle", { serverId, enabled: updated.enabled }, undefined, session.currentTeamId);
       refreshProfiles(false);
       const warnings = "onboardingWarnings" in updated && Array.isArray(updated.onboardingWarnings)

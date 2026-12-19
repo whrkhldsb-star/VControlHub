@@ -27,17 +27,19 @@ export async function toggleServerEnabled(
   serverId: string,
   session?: TeamSession | null,
   approvedHostKeySha256?: string | null,
+  enabled?: boolean,
 ) {
-  return withServerLifecycleLock(serverId, () => toggleServerEnabledUnderLock(serverId, session, approvedHostKeySha256));
+  return withServerLifecycleLock(serverId, () => toggleServerEnabledUnderLock(serverId, session, approvedHostKeySha256, enabled));
 }
 
 async function toggleServerEnabledUnderLock(
-  serverId: string, session?: TeamSession | null, approvedHostKeySha256?: string | null,
+  serverId: string, session?: TeamSession | null, approvedHostKeySha256?: string | null, enabled?: boolean,
 ) {
   const current = await findServerProfileForSession(serverId, session);
   const t = await serviceT();
   if (!current) throw new NotFoundError(t("backend.server.nodeNotFound"));
 
+  if (current.enabled === enabled) return { ...await enrichServerForSession(current, session), onboardingWarnings: [] as string[] };
   if (!current.enabled) {
     const changedEndpoint = (error: unknown): never => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {

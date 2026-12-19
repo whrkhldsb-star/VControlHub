@@ -58,6 +58,13 @@ describe("re-enabling an Agent host", () => {
     mocks.serverUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...disabledAgentHost, ...data }));
   });
 
+  it("does not re-enable a host when a stale page repeats disable", async () => {
+    mocks.findProfile.mockResolvedValue(disabledAgentHost);
+    await toggleServerEnabled("srv1", null, undefined, false);
+    expect(mocks.serverUpdate).not.toHaveBeenCalled();
+    expect(mocks.installServerAgent).not.toHaveBeenCalled();
+  });
+
   it("keeps the native vch-agent the host runs", async () => {
     mocks.findProfile.mockResolvedValue({ ...disabledAgentHost, agentVersion: "vch-agent/1.4.0" });
     const result = await toggleServerEnabled("srv1");

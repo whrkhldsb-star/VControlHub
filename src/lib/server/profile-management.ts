@@ -22,7 +22,7 @@ export async function disableServerProfiles(
 ) {
   const scope = serverProfileTeamWhere(session);
   const rows = await prisma.server.findMany({
-    where: { id: { in: serverIds }, ...scope },
+    where: { id: { in: serverIds }, enabled: true, ...scope },
     select: { id: true },
   });
   const updatedIds: string[] = [];
@@ -30,7 +30,7 @@ export async function disableServerProfiles(
   try {
     for (const { id } of rows) {
       await withServerLifecycleLock(id, async () => {
-        const updated = await prisma.server.updateMany({ where: { id, ...scope }, data: { enabled: false } });
+        const updated = await prisma.server.updateMany({ where: { id, enabled: true, ...scope }, data: { enabled: false } });
         if (updated.count > 0) updatedIds.push(id);
       });
     }
