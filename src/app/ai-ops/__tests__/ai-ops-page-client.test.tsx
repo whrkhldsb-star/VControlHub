@@ -131,14 +131,15 @@ describe("AiOpsPageClient conditional render audit", () => {
 			const finished = makeLogWithAction("log-new");
 			const running: AiOpsLogRecord = { ...finished, status: "running" };
 			let listReads = 0;
-			api.post.mockResolvedValue({ triggered: true, queued: true, latestLog: null });
+			api.post.mockResolvedValue({ triggered: true, queued: true, jobId: "scan-job", latestLog: null });
 			api.get.mockImplementation(async (url: string) => {
 				if (url.startsWith("/api/ai/ops/logs")) {
 					listReads += 1;
-					const logs = listReads === 1 ? [] : listReads === 2 ? [running] : [finished];
+					const logs = listReads === 1 ? [running] : [finished];
 					return { logs, total: logs.length, hasMore: false };
 				}
-				return { summary: initialSummary };
+				if (listReads > 1) expect(url).toContain("jobId=scan-job");
+				return { summary: initialSummary, jobStatus: listReads < 3 ? "PENDING" : "COMPLETED" };
 			});
 			render(
 				<AiOpsPageClient

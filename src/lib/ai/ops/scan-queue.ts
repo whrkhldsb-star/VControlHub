@@ -18,6 +18,14 @@ export type AiOpsScanWorkerState = SingletonIntervalWorkerState & { dailyDueAt?:
 // Same singleton state as the interval workers, but driven by a setTimeout chain toward the next daily slot (scheduleNextAiOpsScan).
 export const AI_OPS_SCAN_STATE_KEY = "__vcontrolhubAiOpsScanWorker";
 
+export async function readScanJobStatus(id: string) {
+  const job = await prisma.job.findFirst({
+    where: { id, type: AI_OPS_SCAN_JOB_TYPE },
+    select: { status: true },
+  });
+  return job?.status ?? null;
+}
+
 /** Queue a scan for the worker; null when one is already pending or running. */
 export async function requestAiOpsScan(reason: string, notes?: string | null, triggeredById?: string, mode?: AiOpsMode) {
   return enqueueScanJob(reason, notes, triggeredById, mode);

@@ -107,7 +107,7 @@ export function AiOpsPageClient({
 	// Only the latest load may write the list: an earlier filter's answer
 	// arriving late replaced the list under the newer filter.
 	const latestLoad = useRef(0);
-	const loadLogsPage = useCallback(async (targetPage: number): Promise<{ logs: AiOpsLogRecord[]; summary: AiOpsSummary } | null> => {
+	const loadLogsPage = useCallback(async (targetPage: number, jobId?: string) => {
 		const load = ++latestLoad.current;
 		setLoadingLogs(true);
 		try {
@@ -119,7 +119,9 @@ export function AiOpsPageClient({
 			params.set("offset", String(targetPage * 20));
 			const [logsBody, summaryBody] = await Promise.all([
 				api.get<{ logs: AiOpsLogRecord[]; total: number; hasMore: boolean }>(`/api/ai/ops/logs?${params.toString()}`),
-				api.get<{ summary: AiOpsSummary }>("/api/ai/ops/summary"),
+				api.get<{ summary: AiOpsSummary; jobStatus?: string | null }>(
+					jobId ? `/api/ai/ops/summary?jobId=${encodeURIComponent(jobId)}` : "/api/ai/ops/summary",
+				),
 			]);
 			if (load !== latestLoad.current) return null;
 			setLogs(logsBody.logs);
@@ -132,7 +134,7 @@ export function AiOpsPageClient({
 					? prev
 					: (logsBody.logs[0]?.id ?? null),
 			);
-			return { logs: logsBody.logs, summary: summaryBody.summary };
+			return summaryBody.jobStatus;
 		} catch (error) {
 			if (load !== latestLoad.current) return null;
 			addToast("error", describeFailure(t("aiOpsPage.actions.loadFailed"), error));
@@ -143,7 +145,7 @@ export function AiOpsPageClient({
 	}, [modeFilter, statusFilter, triggerFilter, addToast, t]);
 
 	const reload = useCallback(
-		async () => loadLogsPage(logsPage),
+		async (jobId?: string) => loadLogsPage(logsPage, jobId),
 		[loadLogsPage, logsPage],
 	);
 
@@ -159,17 +161,10 @@ export function AiOpsPageClient({
 		void loadLogsPage(0);
 	}, [loadLogsPage]);
 
-	// A queued scan is picked up by the worker within seconds and, with a provider's analysis, takes up to a
-	// couple of minutes. One reload after 15 seconds usually came before its log existed: the list is read
-	// again until a log newer than the one before the request has finished.
+	// Filtered logs may show older or unrelated scans. Follow the actual queued job.
 	const scanWatch = useRef<number | null>(null);
 	const scanWatchGen = useRef(0);
 	const mountedRef = useRef(true);
-	const isUnfilteredFirstPageRef = useRef(true);
-	useEffect(() => {
-		isUnfilteredFirstPageRef.current =
-			logsPage === 0 && modeFilter === "all" && statusFilter === "all" && triggerFilter === "all";
-	}, [logsPage, modeFilter, statusFilter, triggerFilter]);
 	// The list as it is filtered and paged now, not as it was when the scan was requested.
 	const reloadNow = useRef(reload);
 	useEffect(() => {
@@ -183,22 +178,19 @@ export function AiOpsPageClient({
 			if (scanWatch.current !== null) window.clearTimeout(scanWatch.current);
 		};
 	}, []);
-	const watchForScanResult = useCallback((newestBefore: string | null, lastScanAtBefore: string | null) => {
+	const watchForScanResult = useCallback((jobId: string) => {
 		const startedAt = Date.now();
 		const gen = ++scanWatchGen.current;
 		if (scanWatch.current !== null) window.clearTimeout(scanWatch.current);
 		const look = async () => {
 			scanWatch.current = null;
-			const result = await reloadNow.current();
+			const status = await reloadNow.current(jobId);
 			if (!mountedRef.current || gen !== scanWatchGen.current) return;
-			const newest = isUnfilteredFirstPageRef.current ? result?.logs?.[0] : undefined;
-			const summaryFinished = Boolean(
-				result?.summary?.lastScanAt &&
-				result.summary.lastScanAt !== lastScanAtBefore &&
-				((result.summary.byStatus as Record<string, number>).running ?? 0) === 0,
-			);
-			const finished = Boolean(newest && newest.id !== newestBefore && newest.status !== "running") || summaryFinished;
-			if (finished) {
+			if (status === "FAILED" || status === "CANCELLED") {
+				addToast("error", t("aiOpsPage.actions.scanFailed"));
+				return;
+			}
+			if (status === "COMPLETED") {
 				addToast("success", t("aiOpsPage.actions.scanFinished"));
 				return;
 			}
@@ -214,9 +206,8 @@ export function AiOpsPageClient({
 	const triggerScan = useCallback(async () => {
 		if (!canManage) return;
 		setScanning(true);
-		const lastScanAtBefore = summary.lastScanAt;
 		try {
-			const body = await api.post<{ triggered: boolean; queued?: boolean; latestLog: AiOpsLogRecord | null }>("/api/ai/ops/scan", {});
+			const body = await api.post<{ triggered: boolean; jobId: string | null }>("/api/ai/ops/scan", {});
 			// The scan is queued for the worker; the log row appears once it has run.
 			addToast(
 				"success",
@@ -225,13 +216,13 @@ export function AiOpsPageClient({
 					: t("aiOpsPage.actions.scanning"),
 			);
 			await reloadNow.current();
-			if (body.triggered) watchForScanResult(body.latestLog?.id ?? null, lastScanAtBefore);
+			if (body.triggered && body.jobId && mountedRef.current) watchForScanResult(body.jobId);
 		} catch (error) {
 			addToast("error", describeFailure(t("aiOpsPage.actions.triggerFailed"), error));
 		} finally {
 			setScanning(false);
 		}
-	}, [canManage, addToast, t, watchForScanResult, summary.lastScanAt]);
+	}, [canManage, addToast, t, watchForScanResult]);
 
 	const saveSettings = useCallback(async (reauthorize = false) => {
 		if (!canManage) return;

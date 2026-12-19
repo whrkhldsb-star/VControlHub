@@ -13,6 +13,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { summariseAiOps } from "@/lib/ai/ops/service";
+import { readScanJobStatus } from "@/lib/ai/ops/scan-queue";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -30,7 +31,8 @@ export async function GET(request: Request) {
 		async ({ session }) => {
 			assertAiOpsPlatformReader(session);
 			const summary = await summariseAiOps();
-			return jsonResponse({ summary });
+			const jobId = new URL(request.url).searchParams.get("jobId");
+			return jsonResponse({ summary, ...(jobId && { jobStatus: await readScanJobStatus(jobId) }) });
 		},
 	);
 }
