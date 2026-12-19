@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
 
@@ -229,7 +230,7 @@ async function acknowledgeTemporaryPassword(page: Page, username: string, passwo
 }
 
 test("user create, password reset, disable and enable", async ({ page }) => {
-	const username = `qa_${Date.now()}`;
+	const username = `${fixtureNames().user}${Date.now()}`;
 	await page.goto("/users");
 	await page.getByRole("button", { name: /创建用户|Create user/i }).click();
 	await page.getByLabel(/用户名|Username/i).fill(username);

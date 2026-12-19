@@ -1,7 +1,7 @@
 import path from "node:path";
 import { realpath } from "node:fs/promises";
 import { prisma } from "../../src/lib/db";
-import { isDedicatedE2eDatabase } from "./isolated-account";
+import { isolatedConnectionString } from "./isolated-account";
 
 export function childPath(root: string, ...parts: string[]) {
 	const target = path.resolve(root, ...parts);
@@ -11,9 +11,7 @@ export function childPath(root: string, ...parts: string[]) {
 }
 
 export async function requireTestDatabase() {
-	const dsn = process.env.DATABASE_URL;
-	if (!dsn || !isDedicatedE2eDatabase(dsn) || process.env.E2E_ISOLATED_ACCOUNT !== "1") throw Error("Isolated loopback E2E database required");
-	const url = new URL(dsn);
+	const url = new URL(isolatedConnectionString());
 	const [server] = await prisma.$queryRaw<{ db: string; port: number }[]>`SELECT current_database() AS db, inet_server_port() AS port`;
 	if (server?.db !== decodeURIComponent(url.pathname.slice(1)) || server.port !== Number(url.port || 5432)) throw Error("E2E database identity mismatch");
 	return { server, url };

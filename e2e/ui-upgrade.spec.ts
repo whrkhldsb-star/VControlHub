@@ -3,6 +3,7 @@ import { Client } from "pg";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { installDirectSession } from "./helpers/direct-session";
+import { isolatedConnectionString } from "./helpers/isolated-account";
 
 const nodeRequire = createRequire(`${process.cwd()}/package.json`);
 const fixturePrefix = `e2e-ui-upgrade-${randomUUID()}-`;
@@ -12,12 +13,7 @@ const fixturePrefix = `e2e-ui-upgrade-${randomUUID()}-`;
 test.use({ serviceWorkers: "block" });
 
 async function fixtures(create: boolean) {
-  try { process.loadEnvFile(".env.local"); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  const url = new URL(process.env.DATABASE_URL!);
-  if (process.env.E2E_ISOLATED_ACCOUNT !== "1" || !["127.0.0.1", "localhost", "::1"].includes(url.hostname)
-    || !/(audit|test|_ci)/i.test(url.pathname)) throw new Error("UI fixtures require an isolated audit/test database");
-  const client = new Client({ connectionString: url.toString() });
+  const client = new Client({ connectionString: isolatedConnectionString() });
   await client.connect();
   try {
     if (!create) await client.query('DELETE FROM servers WHERE id = ANY($1::text[])', [Array.from({ length: 25 }, (_, i) => fixturePrefix + (i + 1))]);

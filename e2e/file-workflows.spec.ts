@@ -2,12 +2,12 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
 
 const USER = process.env.E2E_USER ?? "admin";
 const PASS = process.env.E2E_PASS ?? "admin123";
-const folder = `qa-files-${Date.now()}`;
 const fileName = "vcontrolhub-e2e.txt";
 
 async function login(page: Page) {
@@ -29,6 +29,7 @@ async function openMore(page: Page, name: string) {
 
 test("local file lifecycle: folder, upload, search, preview, share and delete", async ({ browser, page, context, baseURL }, testInfo) => {
 	test.setTimeout(240_000);
+	const folder = `${fixtureNames().files}${Date.now()}`;
 	await login(page);
 	await page.goto("/files?nodeId=node_local_default");
 	const drive = page.locator("[data-file-browser]");

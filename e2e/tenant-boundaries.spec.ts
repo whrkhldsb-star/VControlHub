@@ -2,12 +2,11 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type BrowserContext } from "@playwright/test";
 import { prisma } from "../src/lib/db";
 import { installDirectSession } from "./helpers/direct-session";
+import { isDedicatedE2eDatabase } from "./helpers/isolated-account";
 
 test("live API permissions follow customer selection, membership moves and role changes", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
-  const database = new URL(process.env.DATABASE_URL!);
-  const dedicatedDatabase = /audit|test/.test(database.pathname) || (process.env.CI === "true" && /_ci$/.test(database.pathname));
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(database.hostname) || !dedicatedDatabase) {
+  if (!isDedicatedE2eDatabase(process.env.DATABASE_URL ?? "")) {
     throw new Error("Tenant regression requires a loopback audit/test database");
   }
   const prefix = `tenant-audit-${randomUUID()}`;

@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import type { ImageItem } from "../src/app/image-bed/image-bed-types";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
@@ -25,14 +26,14 @@ async function login(page: Page) {
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A media card's actions open from its "more" button, named after the item ("More actions for …"). */
-async function openCardActions(page: Page, card: Locator, name: string) {
-	const trigger = card.getByRole("button", { name: new RegExp(`^(?:${escapeRegExp(name)} 的更多操作|More actions for ${escapeRegExp(name)})$`) });
+async function selectCardAction(page: Page, card: Locator, name: string, action: RegExp) {
+	const label = new RegExp(`^(?:${escapeRegExp(name)} 的更多操作|More actions for ${escapeRegExp(name)})$`);
+	const trigger = card.getByRole("button", { name: label });
+	const menu = page.getByRole("menu", { name: label });
+	// History scroll restoration can dismiss the portal between opening it and selecting an item.
 	await expect(async () => {
-		if (!(await page.getByRole("menu").isVisible())) {
-			await trigger.click();
-		}
-		await expect(page.getByRole("menu")).toBeVisible({ timeout: 2_000 });
+		if (!(await menu.isVisible())) await trigger.click({ timeout: 2_000 });
+		await menu.getByRole("menuitem", { name: action }).click({ timeout: 2_000 });
 	}).toPass({ timeout: 15_000 });
 }
 
@@ -44,7 +45,7 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	const panel = page.getByRole("heading", { name: /图片图床工作区|Image.*workspace/i }).locator("xpath=ancestor::section[1]");
 	await panel.getByRole("button", { name: /加载存储节点|Load storage nodes/i }).click();
 	await panel.getByLabel(/存储节点|Storage node/i).selectOption("node_local_default");
-	await panel.getByLabel(/上传到存储目录|Target path/i).fill("qa-media");
+	await panel.getByLabel(/上传到存储目录|Target path/i).fill(fixtureNames().media);
 	const buffer = await readFile(path.join(process.cwd(), "public/icon-192x192.png"));
 	await panel.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: "image/png", buffer });
 	await expect(panel.getByRole("status").last()).toContainText(/上传完成|Upload completed/i, { timeout: 30_000 });
@@ -52,12 +53,12 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 
 	await page.getByRole("searchbox", { name: /搜索媒体|Search media/i }).fill(filename);
 	await page.getByRole("button", { name: /^搜索$|^Search$/i }).click();
-	const card = page.getByRole("link", { name: new RegExp(`${filename}.*(?:预览|preview)`, "i") }).first().locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' group ')][1]");
+	const preview = page.getByRole("link", { name: new RegExp(`${escapeRegExp(filename)}.*(?:预览|preview)`, "i") });
+	const card = page.locator("[data-card]").filter({ has: preview });
 	await expect(card).toBeVisible();
 	await card.getByRole("button", { name: /收藏|Favorite/i }).click();
 	// Tags are edited in a dialog opened from the card's actions menu; each added tag is saved at once.
-	await openCardActions(page, card, filename);
-	await page.getByRole("menuitem", { name: /^(?:编辑标签|Edit tags)$/ }).click();
+	await selectCardAction(page, card, filename, /^(?:编辑标签|Edit tags)$/);
 	const tags = page.getByRole("dialog", { name: new RegExp(`^(?:编辑 ${escapeRegExp(filename)} 的标签|Edit tags for ${escapeRegExp(filename)})$`) });
 	await tags.getByRole("button", { name: /^(?:添加标签|Add tag)$/ }).click();
 	const newTag = tags.getByLabel(/新标签名|New tag name/i);
@@ -71,18 +72,15 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	await tags.getByRole("button", { name: /^(?:关闭|Close)$/ }).click();
 	await expect(tags).toBeHidden();
 
-	const detail = card.getByRole("link", { name: new RegExp(`${filename}.*预览|${filename}.*preview`, "i") }).first();
-	await detail.click();
+	await preview.click();
 	await expect(page).toHaveURL(/\/media\/[^/]+$/);
 	await expect(page.locator("body")).toContainText(filename);
 	await inspectDetailLayouts(page, testInfo, "media-detail");
 	await page.goBack();
 	await expect(page).toHaveURL(/\/media(?:\?|$)/);
 
-	const refreshedCard = page.getByRole("link", { name: new RegExp(`${filename}.*(?:预览|preview)`, "i") }).first().locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' group ')][1]");
-	await openCardActions(page, refreshedCard, filename);
-	await page.getByRole("menuitem", { name: /^(?:图床外链|Image bed link)$/ }).click();
-	await expect(refreshedCard.getByRole("link", { name: /https?:\/\//i })).toBeVisible({ timeout: 20_000 });
+	await selectCardAction(page, card, filename, /^(?:图床外链|Image bed link)$/);
+	await expect(card.getByRole("link", { name: /https?:\/\//i })).toBeVisible({ timeout: 20_000 });
 });
 
 test("image-bed search, preview, copy controls and delete isolated image", async ({ page }) => {

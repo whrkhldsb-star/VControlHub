@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { expect, test } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { isolatedConnectionString } from "./helpers/isolated-account";
 
 test("server inventory searches beyond 500 nodes and restores URL pagination", async ({ page, context }) => {
   test.setTimeout(120_000);
+  const db = new Client({ connectionString: isolatedConnectionString() });
   await installDirectSession(context);
-  const url = new URL(process.env.DATABASE_URL!);
-  if (process.env.E2E_ISOLATED_ACCOUNT !== "1" || !["127.0.0.1", "localhost"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) throw new Error("Isolated audit database required");
   const prefix = `inventory-e2e-${randomUUID()}`;
-  const db = new Client({ connectionString: url.toString() });
   await db.connect();
   try {
     // Place the fixtures in the customer the signed-in administrator works in:

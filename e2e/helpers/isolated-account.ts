@@ -1,10 +1,10 @@
 import { Client } from "pg";
 import bcrypt from "bcrypt";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { readdir, rm } from "node:fs/promises";
 
 export const ISOLATED_E2E_USERNAME = "vcontrolhub_e2e";
-export const ISOLATED_E2E_PASSWORD = "VControlHub-E2E-2026!";
 export const ISOLATED_E2E_SERVER_ID = "e2e-isolated-server";
 export const ISOLATED_E2E_STORAGE_ID = "e2e-isolated-storage";
 
@@ -19,42 +19,66 @@ function loadOptionalEnvLocal() {
 	}
 }
 
-/** The accounts crud-workflows creates (`qa_<timestamp>`); teardown removes these and no other `qa_…` name. */
-export const QA_USERNAME_PATTERN = "^qa_[0-9]+$";
-
-/**
- * Whether the suite's account may be created in this database. The account is an administrator whose password
- * is written in package.json, and teardown deletes rows by name pattern, so the database has to be one made for
- * tests. Loopback alone does not say that: an installation keeps its own database on loopback, with its
- * `.env.local` in the directory the suite is started from. The name must say it — "test" or "audit" in it, or
- * the CI database (`…_ci` while CI=true) — which is what the specs that write fixtures already ask for.
- */
-export function isDedicatedE2eDatabase(connectionString: string, ci = process.env.CI === "true"): boolean {
-	const url = new URL(connectionString);
-	const loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname.toLowerCase());
-	const name = decodeURIComponent(url.pathname.replace(/^\//, ""));
-	return loopback && (/audit|test/i.test(name) || (ci && /_ci$/.test(name)));
+/** Retries create fresh names. Only this run's fixtures belong to its teardown. */
+export function fixtureNames(run = process.env.E2E_FIXTURE_RUN ?? randomBytes(6).toString("hex")) {
+	if (!/^[a-f0-9]{12}$/.test(run)) throw new Error("Invalid E2E fixture run");
+	const files = `qa-files-${run}-`;
+	const media = `qa-media-${run}`;
+	const user = `qa_${run}_`;
+	const folderPattern = `(${files}[0-9]+|${media})`;
+	return {
+		files, media, user,
+		usernamePattern: `^${user}[0-9]+$`,
+		pathPattern: `^${folderPattern}(/|$)`,
+		directory: new RegExp(`^${folderPattern}$`),
+	};
 }
 
-function localConnectionString() {
+/**
+ * The suite creates an administrator and deletes fixtures by name. A local
+ * installation can also be on loopback, so require a separate test/audit
+ * marker in the database name (e.g. "latest" is an ordinary database).
+ */
+export function isDedicatedE2eDatabase(connectionString: string, ci = process.env.CI === "true"): boolean {
+	try {
+		const url = new URL(connectionString);
+		if (!["postgres:", "postgresql:"].includes(url.protocol)) return false;
+		const host = url.hostname.toLowerCase();
+		if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return false;
+		const name = decodeURIComponent(url.pathname.slice(1));
+		if (!/^[a-z0-9_-]{1,63}$/i.test(name)) return false;
+		if (!/(^|[_-])(test|audit)([_-]|$)/i.test(name) && !(ci && /_ci$/.test(name))) return false;
+		// pg accepts endpoint overrides in the query string. Keep every consumer
+		// (including Prisma and fixtures that inspect the URL) on the same target.
+		for (const key of url.searchParams.keys()) {
+			if (/^(host|hostaddr|port|db|dbname|database|connectionstring|service)$/i.test(key)) return false;
+		}
+		const client = new Client({ connectionString });
+		return client.host.toLowerCase() === host && client.database === name && client.port === Number(url.port || 5432);
+	} catch {
+		return false;
+	}
+}
+
+export function isolatedConnectionString() {
+	if (process.env.E2E_ISOLATED_ACCOUNT !== "1") throw new Error("Isolated E2E account required");
 	loadOptionalEnvLocal();
 	const connectionString = process.env.DATABASE_URL;
 	if (!connectionString) throw new Error("DATABASE_URL is required for isolated E2E accounts");
 	if (!isDedicatedE2eDatabase(connectionString)) {
-		const name = decodeURIComponent(new URL(connectionString).pathname.replace(/^\//, ""));
-		throw new Error(
-			`Isolated E2E accounts need a loopback database made for tests: its name must contain "test" or "audit" (or end with _ci in CI). DATABASE_URL points at "${name}".`,
-		);
+		throw new Error("Isolated E2E accounts require a loopback PostgreSQL database with a separate test or audit name segment (or a _ci suffix in CI)");
 	}
 	return connectionString;
 }
 
-export async function createIsolatedE2eAccount() {
-	if (process.env.E2E_ISOLATED_ACCOUNT !== "1") return;
-	const client = new Client({ connectionString: localConnectionString() });
+export async function createIsolatedE2eAccount(storage: string) {
+	const connectionString = isolatedConnectionString();
+	const client = new Client({ connectionString });
 	await client.connect();
 	try {
-		const passwordHash = await bcrypt.hash(process.env.E2E_PASS ?? ISOLATED_E2E_PASSWORD, 10);
+		// Playwright propagates global setup's environment to the test workers.
+		process.env.E2E_PASS ||= randomBytes(24).toString("hex");
+		const passwordHash = await bcrypt.hash(process.env.E2E_PASS, 10);
 		await client.query("BEGIN");
 		const workspace = await client.query<{ id: string }>(
 			`SELECT t.id
@@ -69,13 +93,15 @@ export async function createIsolatedE2eAccount() {
 		if (!teamId) {
 			throw new Error("A seeded customer is required for isolated E2E accounts");
 		}
-		await client.query(
+		const account = await client.query(
 			`INSERT INTO "User" (id, username, "displayName", "passwordHash", status, "mustChangePassword", "currentTeamId", "createdAt", "updatedAt")
 			 VALUES ('e2e-isolated-account', $1, 'Isolated E2E', $2, 'ACTIVE', false, $3, NOW(), NOW())
 			 ON CONFLICT (username) DO UPDATE SET "passwordHash" = EXCLUDED."passwordHash", status = 'ACTIVE',
-			 "mustChangePassword" = false, "currentTeamId" = EXCLUDED."currentTeamId", "updatedAt" = NOW()`,
+			 "mustChangePassword" = false, "currentTeamId" = EXCLUDED."currentTeamId", "updatedAt" = NOW()
+			 WHERE "User".id = EXCLUDED.id`,
 			[ISOLATED_E2E_USERNAME, passwordHash, teamId],
 		);
+		if (account.rowCount !== 1) throw new Error("The E2E username belongs to an unrelated account");
 		await client.query(
 			`INSERT INTO "UserRole" ("userId", "roleId", "assignedAt")
 			 SELECT u.id, r.id, NOW() FROM "User" u CROSS JOIN "Role" r
@@ -94,13 +120,16 @@ export async function createIsolatedE2eAccount() {
 		);
 		await client.query(
 			`INSERT INTO "StorageNode" (id, name, driver, "isDefault", "basePath", "serverId", "healthStatus", "teamId", "createdAt", "updatedAt")
-			 VALUES ($1, 'E2E server storage', 'LOCAL', false, '/tmp/vcontrolhub-e2e-storage', $2, 'UNKNOWN', $3, NOW(), NOW())
+			 VALUES ($1, 'E2E server storage', 'LOCAL', false, $4, $2, 'UNKNOWN', $3, NOW(), NOW())
 			 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, driver = EXCLUDED.driver,
 			 "basePath" = EXCLUDED."basePath", "serverId" = EXCLUDED."serverId",
 			 "teamId" = EXCLUDED."teamId", "updatedAt" = NOW()`,
-			[ISOLATED_E2E_STORAGE_ID, ISOLATED_E2E_SERVER_ID, teamId],
+			[ISOLATED_E2E_STORAGE_ID, ISOLATED_E2E_SERVER_ID, teamId, storage],
 		);
 		await client.query("COMMIT");
+		process.env.E2E_FIXTURE_RUN = randomBytes(6).toString("hex");
+		const names = fixtureNames();
+		return () => removeIsolatedE2eAccount(connectionString, storage, names);
 	} catch (error) {
 		await client.query("ROLLBACK");
 		throw error;
@@ -119,7 +148,7 @@ export async function createIsolatedE2eAccount() {
  */
 export async function restoreIsolatedAccountCustomer(teamId: string | null) {
 	if (process.env.E2E_ISOLATED_ACCOUNT !== "1") return false;
-	const client = new Client({ connectionString: localConnectionString() });
+	const client = new Client({ connectionString: isolatedConnectionString() });
 	await client.connect();
 	try {
 		let target = teamId;
@@ -143,50 +172,50 @@ export async function restoreIsolatedAccountCustomer(teamId: string | null) {
 	}
 }
 
-export async function removeIsolatedE2eAccount() {
-	if (process.env.E2E_ISOLATED_ACCOUNT !== "1") return;
-	const client = new Client({ connectionString: localConnectionString() });
+async function removeIsolatedE2eAccount(connectionString: string, storage: string, names: ReturnType<typeof fixtureNames>) {
+	const client = new Client({ connectionString });
 	await client.connect();
 	try {
+		await client.query("BEGIN");
+		// A second run may have replaced the shared fixture since setup.
+		const owned = await client.query(
+			`SELECT sn.id FROM "StorageNode" sn CROSS JOIN "User" u
+			 WHERE sn.id = $1 AND sn."basePath" = $2
+			   AND u.id = 'e2e-isolated-account' AND u.username = $3 FOR UPDATE`,
+			[ISOLATED_E2E_STORAGE_ID, storage, ISOLATED_E2E_USERNAME],
+		);
+		if (owned.rowCount !== 1) throw new Error("E2E storage fixture ownership changed before teardown");
 		const localStorage = await client.query<{ basePath: string }>(
 			`SELECT "basePath" FROM "StorageNode" WHERE id = 'node_local_default' AND driver = 'LOCAL'`,
 		);
-		await client.query("BEGIN");
 		// Jobs and playbooks retain a nullable creator after user deletion. Remove
 		// them first so failed E2E runs cannot accumulate orphaned operations.
 		await client.query(
-			`DELETE FROM jobs
-			 WHERE "createdBy" IN (SELECT id FROM "User" WHERE username = $1)
-			    OR ("createdBy" IS NULL AND title ~ '^Run playbook E2E-[0-9]+-dry-run$')`,
+			`DELETE FROM jobs WHERE "createdBy" IN (SELECT id FROM "User" WHERE username = $1)`,
 			[ISOLATED_E2E_USERNAME],
 		);
 		await client.query(
-			`DELETE FROM playbooks
-			 WHERE "createdById" IN (SELECT id FROM "User" WHERE username = $1)
-			    OR ("createdById" IS NULL AND name ~ '^E2E-[0-9]+-dry-run$')`,
+			`DELETE FROM playbooks WHERE "createdById" IN (SELECT id FROM "User" WHERE username = $1)`,
 			[ISOLATED_E2E_USERNAME],
 		);
 		await client.query(
 			`DELETE FROM share_links
-			 WHERE path LIKE 'qa-files-%'
+			 WHERE ("storageNodeId" = 'node_local_default' AND path ~ $2)
 			    OR "createdBy" IN (SELECT id FROM "User" WHERE username = $1)`,
-			[ISOLATED_E2E_USERNAME],
+			[ISOLATED_E2E_USERNAME, names.pathPattern],
 		);
 		await client.query(
 			`DELETE FROM audit_logs
 			 WHERE "actorId" IN (SELECT id FROM "User" WHERE username = $1)
-			    OR detail->>'relativePath' LIKE 'qa-files-%'`,
-			[ISOLATED_E2E_USERNAME],
+			    OR detail->>'relativePath' ~ $2`,
+			[ISOLATED_E2E_USERNAME, names.pathPattern],
 		);
-		await client.query(`DELETE FROM media_items WHERE "relativePath" LIKE 'qa-media/%'`);
-		await client.query(
-			`DELETE FROM file_entries WHERE "relativePath" LIKE 'qa-media/%' OR "relativePath" LIKE 'qa-files-%'`,
-		);
-		await client.query(`DELETE FROM "User" WHERE username ~ $1`, [QA_USERNAME_PATTERN]);
+		for (const table of ["media_items", "file_entries"]) {
+			await client.query(`DELETE FROM ${table} WHERE "storageNodeId" = 'node_local_default' AND "relativePath" ~ $1`, [names.pathPattern]);
+		}
+		await client.query(`DELETE FROM "User" WHERE username ~ $1`, [names.usernamePattern]);
 		await client.query(`DELETE FROM "User" WHERE username = $1`, [ISOLATED_E2E_USERNAME]);
-		// The isolated node's root is the storage root, so a media scan of it indexes every fixture under any
-		// relative path. Media items keep their node (the foreign key restricts deletion), and the other rows a
-		// spec leaves on it go with it rather than outliving it with no node.
+		// Media items keep their node (the foreign key restricts deletion).
 		for (const table of ["media_items", "media_upload_sessions", "image_uploads", "file_entries", "share_links"]) {
 			await client.query(`DELETE FROM ${table} WHERE "storageNodeId" = $1`, [ISOLATED_E2E_STORAGE_ID]);
 		}
@@ -199,7 +228,7 @@ export async function removeIsolatedE2eAccount() {
 			const resolvedBase = path.resolve(basePath);
 			const entries = await readdir(resolvedBase, { withFileTypes: true }).catch(() => []);
 			for (const entry of entries) {
-				if (!entry.isDirectory() || !/^qa-files-\d+$/.test(entry.name)) continue;
+				if (!entry.isDirectory() || !names.directory.test(entry.name)) continue;
 				const target = path.resolve(resolvedBase, entry.name);
 				if (path.dirname(target) !== resolvedBase) continue;
 				await rm(target, { recursive: true, force: true });
