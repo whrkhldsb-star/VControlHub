@@ -2,7 +2,6 @@
 
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { ServerConnectionAction } from "./server-connection-action";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ServerCardActions } from "./server-card-actions";
@@ -12,6 +11,8 @@ import { WindowsAgentInstallPanel } from "./windows-agent-install-panel";
 type DiagnosticRun = ServerOverviewDetailsProps["diagnosticRun"];
 
 export function WindowsServerDetails({
+	closeGuard,
+	onConnect,
 	server,
 	canManageServers,
 	canUseSshTerminal,
@@ -19,6 +20,8 @@ export function WindowsServerDetails({
 	diagnosticRun,
 	onRunRealtimeDiagnostics,
 }: {
+	onConnect?: () => void;
+	closeGuard?: ServerOverviewDetailsProps["closeGuard"];
 	server: ServerOverviewDetailsServer;
 	canManageServers: boolean;
 	canUseSshTerminal: boolean;
@@ -63,6 +66,11 @@ export function WindowsServerDetails({
 				{server.storageNode ? <ButtonLink size="sm" variant="secondary" href={`/files?nodeId=${encodeURIComponent(server.storageNode.id)}`} className="mt-3">
 					{t("serversPage.windows.openCloudStorage")} · {server.storageNode.basePath}
 				</ButtonLink> : null}
+				{server.fileDrives?.map(drive => (
+					<ButtonLink key={drive.id} size="sm" variant="secondary" href={`/files?nodeId=${encodeURIComponent(drive.id)}`} className="mt-3">
+						{t("serversPage.windows.openCloudStorage")} · {drive.name}
+					</ButtonLink>
+				))}
 				{agentMode ? (
 					<WindowsAgentInstallPanel
 						serverId={server.id}
@@ -70,7 +78,7 @@ export function WindowsServerDetails({
 						agentVersion={server.agent?.version ?? null}
 						agentLastSeenAt={server.agent?.lastSeenAt ?? null}
 						agentLastError={server.agent?.lastError ?? null}
-						canManageServers={canManageServers && !server.profileLocked}
+						canManageServers={server.enabled && canManageServers && !server.profileLocked}
 					/>
 				) : null}
 				<div className="mt-3 flex flex-wrap gap-2">
@@ -88,14 +96,9 @@ export function WindowsServerDetails({
 						ServerCardActions. */}
 				{canManageServers || canUseSshTerminal ? (
 					<div className="mt-4 border-t border-[var(--border)] pt-4">
-						{/* RDP sits in the bottom action block, mirroring where the
-								Linux card puts its SSH-terminal button. */}
-						{server.enabled && canUseSshTerminal ? (
-							<div className="mb-3">
-								<ServerConnectionAction protocol="rdp" serverId={server.id} serverName={server.name} host={server.host} size="md" block />
-							</div>
-						) : null}
 						<ServerCardActions
+							closeGuard={closeGuard}
+							onSshConnect={onConnect}
 							operatingSystem="WINDOWS"
 							serverId={server.id}
 							serverName={server.name}
@@ -116,9 +119,8 @@ export function WindowsServerDetails({
 							profileLocked={server.profileLocked}
 							canTransfer={server.canTransfer}
 							teamId={server.teamId}
-							// The SSH terminal needs the OpenSSH binding (storageNode);
-							// the proxy resolves the SFTP endpoint for Windows shells.
-							canUseSshTerminal={canUseSshTerminal && Boolean(server.storageNode)}
+							canUseSshTerminal={canUseSshTerminal}
+							windowsSshAvailable={server.windowsSshAvailable}
 							costAutoSync={server.costAutoSync}
 							costMonthlyAmount={server.costMonthlyAmount}
 							costCurrency={server.costCurrency}
@@ -127,7 +129,7 @@ export function WindowsServerDetails({
 							billing={server.billing}
 							storagePath={server.storageNode?.basePath ?? null}
 							storageNodeId={server.storageNode?.id ?? null}
-							windowsSftpPort={server.storageNode?.port ?? 22}
+							windowsSftpPort={server.storageNode?.port ?? undefined}
 							windowsSftpUsername={server.storageNode?.username ?? ""}
 							directGateway={server.directGateway ?? undefined}
 						/>

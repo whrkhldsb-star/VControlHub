@@ -62,10 +62,10 @@ export async function POST(request: Request, context: ServerContext) {
 
     if (body.operation === "install-command") {
       const { prepareWindowsAgentInstall } = await import("@/lib/server/agent-service");
-      const { installCommand } = await prepareWindowsAgentInstall(serverId, current.teamId, serverProfileTeamWhere(session));
+      const { installCommand, expiresAt } = await prepareWindowsAgentInstall(serverId, current.teamId, serverProfileTeamWhere(session));
       await auditUserAction(session.userId, "server.agent_install_command", { serverId }, undefined, session.currentTeamId);
       // The one-time command contains the newly issued token.
-      return jsonResponse({ success: tr("serversPage.action.agentCommandIssued"), installCommand }, {
+      return jsonResponse({ success: tr("serversPage.action.agentCommandIssued"), installCommand, expiresAt }, {
         headers: { "Cache-Control": "private, no-store" },
       });
     }

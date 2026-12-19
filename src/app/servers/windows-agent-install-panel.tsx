@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SubmitButton } from "@/components/submit-button";
@@ -16,7 +16,7 @@ import { copyText } from "@/lib/ui/clipboard";
 /**
  * Windows nodes cannot be pushed an agent over SSH. This panel shows the agent
  * connection state and lets an operator fetch the one-time PowerShell install
- * one-liner (fetching it re-issues the token and revokes the previous one).
+ * one-liner. The candidate token replaces the active token only at handover.
  */
 export function WindowsAgentInstallPanel({
   serverId,
@@ -36,8 +36,14 @@ export function WindowsAgentInstallPanel({
   const { t, locale } = useI18n();
   const [state, formAction] = useServerForm("install-command");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  // Fetching the command re-issues the token and disconnects a running Agent:
-  // an online node asks first instead of dropping on a stray click.
+  const [expiredAt, setExpiredAt] = useState<string | null>(null);
+  const expiresAt = state?.expiresAt;
+  const expired = Boolean(expiresAt && expiresAt === expiredAt);
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = window.setTimeout(() => setExpiredAt(expiresAt), Math.max(0, Date.parse(expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmedRef = useRef(false);
@@ -85,7 +91,8 @@ export function WindowsAgentInstallPanel({
         <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
       ) : null}
 
-      {state?.installCommand ? (
+      {expired && <p role="status" className="text-xs text-[var(--warning)]">{t("serversPage.windows.commandExpired")}</p>}
+      {state?.installCommand && !expired && canManageServers ? (
         <div className="space-y-2">
           <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
           <p className="text-xs font-medium text-[var(--text-primary)]">{t("serversPage.windows.installCommandTitle")}</p>
@@ -98,6 +105,10 @@ export function WindowsAgentInstallPanel({
             variant="secondary"
             icon={<Copy aria-hidden />}
             onClick={() => {
+              if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
+                setExpiredAt(expiresAt);
+                return;
+              }
               void copyText(state.installCommand ?? "").then((copied) => {
                 setCopyState(copied ? "copied" : "failed");
                 if (copied) window.setTimeout(() => setCopyState("idle"), 2000);
@@ -120,6 +131,7 @@ export function WindowsAgentInstallPanel({
               return;
             }
             confirmedRef.current = false;
+            setCopyState("idle");
           }}
         >
           {agentOnline ? <p className="w-full text-xs text-[var(--warning)]">{t("serversPage.windows.reissueWarning")}</p> : null}

@@ -107,7 +107,6 @@ export const zh: Record<string, string> = {
 	"serversPage.agent.reinstallFailed": "Agent 重新安装失败",
 	"serversPage.agent.reinstallUnavailable": "只有使用节点 Agent 的 Linux 服务器可以通过 SSH 重新安装 Agent",
 	"serversPage.windows.agentUpgradeHint": "重新获取安装命令，并在这台 Windows 上以管理员身份执行，即可升级到 {latest}。",
-	"serversPage.windows.reissueWarning": "Agent 当前在线：获取新命令会立即让它断开，直到在 Windows 上执行新命令为止。",
 	"serversPage.windows.reissueConfirmTitle": "重新签发 Agent 令牌？",
 	"serversPage.windows.reissueConfirmAction": "签发新命令",
 	"serversPage.windows.copyFailed": "复制失败，请手动选中上面的命令复制。",

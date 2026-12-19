@@ -95,7 +95,6 @@ export const en: Record<string, string> = {
 	"serversPage.agent.reinstallFailed": "Reinstalling the Agent failed",
 	"serversPage.agent.reinstallUnavailable": "Only Linux servers managed through the node Agent can reinstall it over SSH",
 	"serversPage.windows.agentUpgradeHint": "Get a new install command and run it on this Windows machine as Administrator to upgrade to {latest}.",
-	"serversPage.windows.reissueWarning": "The Agent is online: getting a new command disconnects it immediately, until the new command runs on Windows.",
 	"serversPage.windows.reissueConfirmTitle": "Issue a new Agent token?",
 	"serversPage.windows.reissueConfirmAction": "Issue new command",
 	"serversPage.windows.copyFailed": "Copying failed; select the command above and copy it by hand.",

@@ -53,6 +53,7 @@ export type ServerOverviewDetailsServer = {
 	connectionType: "SSH_KEY" | "PASSWORD";
 	managementMode: "DIRECT" | "AGENT";
 	hasSshCredential?: boolean;
+	windowsSshAvailable?: boolean;
 	fileDrives?: Array<{ id: string; name: string }>;
 	capabilities?: Partial<Record<"metrics" | "command" | "storage" | "fileRead" | "fileWrite", { at: string; channel: string } | null>>;
 	agent?: { online: boolean; lastSeenAt: string | null; metricsAt: string | null; version: string | null; capabilities: string[]; lastError: string | null };
@@ -102,6 +103,8 @@ export type ServerOverviewDetailsServer = {
 };
 
 export type ServerOverviewDetailsProps = {
+	closeGuard?: React.Ref<(close: () => void) => void>;
+	onConnect?: () => void;
 	server: ServerOverviewDetailsServer;
 	canManageServers: boolean;
 	canUseSshTerminal: boolean;
@@ -116,6 +119,8 @@ export type ServerOverviewDetailsProps = {
 };
 
 export function ServerOverviewDetails({
+	closeGuard,
+	onConnect,
 	server,
 	canManageServers,
 	canUseSshTerminal,
@@ -278,7 +283,7 @@ export function ServerOverviewDetails({
 						return <InfoRow key={key} label={t(`serverOverviewDetails.success.${key}`)} value={observation ? `${observation.channel} · ${formatDateTime(new Date(observation.at), locale)}` : t("serverOverviewDetails.noEvidence")} />;
 					})}
 					{server.managementMode === "AGENT" && server.agent?.lastError ? <InfoRow label={t("serversPage.management.lastError")} value={server.agent.lastError} /> : null}
-					{server.managementMode === "AGENT" && canManageServers && !server.profileLocked && server.hasSshCredential !== false ? (
+					{server.enabled && server.managementMode === "AGENT" && canManageServers && !server.profileLocked && server.hasSshCredential !== false ? (
 						<ServerAgentReinstall serverId={server.id} version={server.agent?.version ?? null} />
 					) : null}
 					{server.operatingSystem !== "WINDOWS" ? (
@@ -290,7 +295,7 @@ export function ServerOverviewDetails({
 					) : null}
 					</div>
 					{/* VPS Remote Backup — POSIX shell presets, Linux nodes only */}
-					{canManageServers && server.operatingSystem !== "WINDOWS" ? (
+					{server.operatingSystem !== "WINDOWS" ? (
 					<div className="mt-4">
 						<div className="mb-2 text-xs font-semibold text-[var(--text-muted)]">
 							{t("vpsBackup.sectionTitle")}
@@ -304,6 +309,8 @@ export function ServerOverviewDetails({
 				{canManageServers || canUseSshTerminal ? (
 					<div className="mt-3">
 						<ServerCardActions
+							closeGuard={closeGuard}
+							onSshConnect={onConnect}
 							serverId={server.id}
 							serverName={server.name}
 							host={server.host}
