@@ -291,7 +291,7 @@ describe("executePlaybookChain", () => {
 		expect(mocks.notificationCreate).not.toHaveBeenCalled();
 	});
 
-	it("calls the webhook URL via fetchWebhookSafely and records ok on 2xx", async () => {
+	it.each([undefined, {}])("uses JSON for default webhook headers %j and records ok on 2xx", async headers => {
 		const url = "https://example.com/private-hook?token=sensitive";
 		mocks.fetchWebhookSafely.mockResolvedValueOnce({
 			ok: true,
@@ -302,7 +302,7 @@ describe("executePlaybookChain", () => {
 				id: "s1",
 				name: url,
 				type: "call_webhook",
-				config: { url, method: "POST" },
+				config: { url, method: "POST", headers },
 				retry: 0,
 				timeoutSec: 60,
 			},
@@ -319,7 +319,7 @@ describe("executePlaybookChain", () => {
 		expect(JSON.stringify([results, onProgress.mock.calls, mocks.playbookRunUpdateMany.mock.calls])).not.toMatch(/private-hook|token=/);
 		expect(mocks.fetchWebhookSafely).toHaveBeenCalledWith(
 			url,
-			expect.objectContaining({ method: "POST", signal: expect.any(AbortSignal) }), undefined,
+			expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" }, signal: expect.any(AbortSignal) }), undefined,
 		);
 	});
 
@@ -571,9 +571,7 @@ describe("executePlaybookChain", () => {
 				id: "s1",
 				name: "hook",
 				type: "call_webhook",
-				// retry > 0 used to defeat the at-most-once guard: the guard threw,
-				// the retry loop dropped the marker row and the next attempt called
-				// the webhook anyway.
+				// The retry loop must keep the dispatch marker when the guard throws.
 				retry: 3,
 				timeoutSec: 60,
 				config: { url: "https://example.com/webhook", method: "POST" },

@@ -434,9 +434,7 @@ async function dispatchStep(input: {
       }
     }
     case "call_webhook": {
-      // At-most-once guard (see send_notification): a webhook may be a
-      // non-idempotent action (restart service, send SMS). Never auto-replay a
-      // dispatched-but-unconfirmed webhook on reclaim.
+      // A webhook can have non-idempotent effects. Never replay an unconfirmed dispatch on reclaim.
       const priorWebhook = input.results.find((r) => r.stepId === step.id);
       const label = describeWebhookStep(step);
       if (priorWebhook?.sideEffectDispatched) {
@@ -450,7 +448,7 @@ async function dispatchStep(input: {
         const marker = await markSideEffectDispatched(input, step.id);
         const result = await fetchPlaybookWebhook(step.config.url, {
           method: step.config.method,
-          headers: step.config.headers ?? { "Content-Type": "application/json" },
+          headers: step.config.headers && Object.keys(step.config.headers).length ? step.config.headers : { "Content-Type": "application/json" },
           body: step.config.method === "GET" ? undefined : step.config.body,
           signal: input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal,
         }, input.beforeDispatch).catch((error) => {
