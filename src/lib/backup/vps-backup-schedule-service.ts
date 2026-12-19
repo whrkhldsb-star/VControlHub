@@ -5,6 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 
 import { prisma } from "@/lib/db";
+import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { enqueueJob } from "@/lib/job/service";
 import { createVpsBackupRecord, VPS_BACKUP_CREATE_JOB_TYPE } from "./vps-backup-service";
@@ -36,16 +37,16 @@ function validateVpsRetentionDays(value: number | null | undefined): void {
 
 export async function listVpsBackupSchedules(serverId: string, session: TeamSession) {
 	// Prisma loads included relations separately. Keep them on the same ownership snapshot.
-	return prisma.$transaction(tx => tx.vpsBackupSchedule.findMany({
+	return prisma.$transaction(tx => collectOptionPages(page => tx.vpsBackupSchedule.findMany({
 		where: { serverId, server: serverTeamWhere(session) },
-		orderBy: { createdAt: "desc" },
-		take: 500,
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+		...page,
 		include: {
 			server: { select: { id: true, name: true, host: true } },
 			creator: { select: { status: true, mustChangePassword: true } },
 			_count: { select: { records: true } },
 		},
-	}), { isolationLevel: "RepeatableRead" });
+	})), { isolationLevel: "RepeatableRead" });
 }
 
 /** Reject custom paths a backup could not take as given (see invalidCustomBackupPaths). */

@@ -116,6 +116,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS archive
     const schedules = () => listVpsBackupSchedules(id, session);
     expect((await records()).length).toBeGreaterThan(0);
     expect(await schedules()).toHaveLength(1);
+    await prisma.vpsBackupSchedule.createMany({ data: Array.from({ length: 500 }, (_, i) => ({
+      serverId: id, name: id + i, cronExpression: "0 3 * * *", backupType: "custom", paths: ["/private"], status: "PAUSED",
+    })) });
+    expect(new Set((await schedules()).map(row => row.id)).size).toBe(501);
     await prisma.userServerAccess.create({ data: { userId: id, serverId: id, canRead: false } });
     expect(await records()).toEqual([]);
     expect(await schedules()).toEqual([]);

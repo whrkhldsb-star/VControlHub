@@ -37,6 +37,15 @@ describe("VpsBackupSection", () => {
     expect(screen.getByLabelText("Schedule name")).toHaveValue("Daily Nginx config backup");
     expect(screen.getByLabelText("Backup type")).toHaveValue("nginx-config");
     expect(screen.getByLabelText("Cron expression")).toHaveValue("0 3 * * *");
+    expect(screen.queryByRole("button", { name: /Quick:/ })).toBeNull();
+    const days = screen.getByLabelText("Retention days");
+    fireEvent.change(days, { target: { value: "7.9" } });
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    fireEvent.change(days, { target: { value: "1e2" } });
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+    mockInitialLoad(fetchMock);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(JSON.parse(fetchMock.mock.calls[2]?.[1].body ?? "{}").retentionDays).toBe(100));
   });
 
   it("deletes schedules only after an in-app confirmation", async () => {
@@ -91,6 +100,14 @@ describe("VpsBackupSection", () => {
     expect(screen.getByRole("button", { name: "Save schedule" })).toBeInTheDocument();
     expect(screen.getByLabelText("Cron expression")).toHaveValue("0 3 * * *");
     expect(screen.getAllByLabelText("Custom paths (one per line, only for custom type)")[1]).toHaveValue("/srv/app");
+    const days = screen.getByLabelText("Retention days");
+    fireEvent.change(days, { target: { value: "366" } });
+    expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+    fireEvent.change(days, { target: { value: "" } });
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+    mockInitialLoad(fetchMock);
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    await waitFor(() => expect(JSON.parse(fetchMock.mock.calls[2]?.[1].body ?? "{}").retentionDays).toBeNull());
   });
 
   it("shows a refused deletion in the dialog that asked for it", async () => {

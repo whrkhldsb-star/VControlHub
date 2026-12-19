@@ -18,6 +18,7 @@ import { VALID_PRESET_TYPES } from "@/lib/backup/vps-backup-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { jsonResponse } from "@/lib/http/json-response";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
 
 export const dynamic = "force-dynamic";
 
@@ -42,11 +43,14 @@ export async function GET(
 			const canDownload = sessionHasPermission(session, "server:ssh")
 				&& sessionHasPermission(session, "server:sftp:unrestricted")
 				&& (await assertServerTeamAccess(session, serverId, "fileRead")).ok;
-			const records = await listVpsBackupRecords(serverId, session);
+			const { page } = parseSearchParams(request, z.object({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }));
+			const pageSize = 50;
+			const records = await listVpsBackupRecords(serverId, session, pageSize + 1, (page - 1) * pageSize);
 			// Why a run failed is often a sentence the worker stored; it is said in the reader's language.
 			return jsonResponse({
 				canDownload,
-				records: records.map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
+				hasMore: records.length > pageSize,
+				records: records.slice(0, pageSize).map((record) => ({ ...record, errorMessage: localizeStoredText(record.errorMessage) })),
 			});
 		},
 	);

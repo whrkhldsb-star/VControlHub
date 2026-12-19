@@ -18,7 +18,7 @@ import {
 	type ScheduleForm,
 } from "./vps-backup-schedule-form";
 
-type BackupState = { schedules: BackupSchedule[]; records: BackupRecord[]; canDownload: boolean };
+type BackupState = { schedules: BackupSchedule[]; records: BackupRecord[]; canDownload: boolean; hasMore: boolean };
 
 const NO_SCHEDULES: BackupSchedule[] = [];
 const NO_RECORDS: BackupRecord[] = [];
@@ -28,14 +28,15 @@ export function useVpsBackup(serverId: string) {
 	const { t } = useI18n();
 	// One notice for the section: the latest failure, of a read or of an action, until the next action starts.
 	const [error, setError] = useState<string | null>(null);
+	const [page, setPage] = useState(1);
 	const state = useApiResource<BackupState>({
-		key: serverId,
+		key: JSON.stringify([serverId, page]),
 		fetcher: async (signal) => {
 			const [schedData, recData] = await Promise.all([
 				api.get<{ schedules?: BackupSchedule[] }>(`/api/servers/${serverId}/vps-backup/schedules`, { signal }),
-				api.get<{ records?: BackupRecord[]; canDownload: boolean }>(`/api/servers/${serverId}/vps-backup/records`, { signal }),
+				api.get<Omit<BackupState, "schedules">>(`/api/servers/${serverId}/vps-backup/records${page > 1 ? "?page=" + page : ""}`, { signal }),
 			]);
-			return { schedules: schedData.schedules ?? [], records: recData.records ?? [], canDownload: recData.canDownload === true };
+			return { schedules: schedData.schedules ?? [], records: recData.records ?? [], canDownload: recData.canDownload === true, hasMore: recData.hasMore === true };
 		},
 		onError: (cause) => setError(getErrorMessage(cause, t("vpsBackup.error.unknown"))),
 	});
@@ -84,12 +85,14 @@ export function useVpsBackup(serverId: string) {
 				? { paths: splitPaths(manualPaths) }
 				: {}),
 		});
-		await fetchAll();
+		if (page > 1) setPage(1);
+		else await fetchAll();
 	}, t("vpsBackup.error.trigger"));
 
 	const handleRetry = (recordId: string) => start(retryAction, recordId, async () => {
 		await api.post(`/api/servers/${serverId}/vps-backup/records/${recordId}/retry`);
-		await fetchAll();
+		if (page > 1) setPage(1);
+		else await fetchAll();
 	}, t("vpsBackup.error.trigger"));
 
 	const handleCreate = () => start(createAction, "create", async () => {
@@ -97,9 +100,9 @@ export function useVpsBackup(serverId: string) {
 			name: createForm.name,
 			cronExpression: createForm.cronExpression,
 			backupType: createForm.backupType,
-			paths: createForm.paths ? splitPaths(createForm.paths) : undefined,
+			paths: createForm.backupType === "custom" ? splitPaths(createForm.paths) : undefined,
 			retentionDays: createForm.retentionDays
-				? parseInt(createForm.retentionDays)
+				? Number(createForm.retentionDays)
 				: undefined,
 		});
 		setShowCreate(false);
@@ -124,7 +127,7 @@ export function useVpsBackup(serverId: string) {
 			backupType: editForm.backupType,
 			// Clear stale custom paths when a preset is selected.
 			paths: editForm.backupType === "custom" ? splitPaths(editForm.paths) : [],
-			retentionDays: editForm.retentionDays ? Number.parseInt(editForm.retentionDays, 10) : null,
+			retentionDays: editForm.retentionDays ? Number(editForm.retentionDays) : null,
 		}, t("vpsBackup.error.update"));
 		if (updated) setEditingScheduleId(null);
 	};
@@ -148,12 +151,14 @@ export function useVpsBackup(serverId: string) {
 		await api.delete(deleteTarget.kind === "schedule"
 			? `/api/servers/${serverId}/vps-backup/schedules/${deleteTarget.id}`
 			: `/api/servers/${serverId}/vps-backup/records/${deleteTarget.id}`);
-		await fetchAll();
+		if (deleteTarget.kind === "record" && records.length === 1 && page > 1) setPage(page - 1);
+		else await fetchAll();
 		setDeleteTarget(null);
 	};
 
 	return {
 		schedules, records, canDownload, loading, error, setError, fetchAll,
+		page, setPage, hasMore: state.data?.hasMore ?? false,
 		triggering: triggerAction.busyKey,
 		retrying: retryAction.busyKey,
 		creating: createAction.busyKey !== null,

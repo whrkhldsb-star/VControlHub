@@ -78,10 +78,11 @@ export async function createVpsBackupRecord(input: {
 }
 
 /** List VpsBackupRecords for a server */
-export async function listVpsBackupRecords(serverId: string, session: TeamSession, limit = 50) {
+export async function listVpsBackupRecords(serverId: string, session: TeamSession, limit = 50, offset = 0) {
   const records = await prisma.vpsBackupRecord.findMany({
     where: { serverId, server: serverTeamWhere(session) },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: offset,
     take: limit,
     select: {
       id: true,

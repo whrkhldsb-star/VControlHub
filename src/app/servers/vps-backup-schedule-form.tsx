@@ -114,10 +114,12 @@ export function ScheduleFormFields({
 }) {
 	const { t } = useI18n();
 	const id = useId();
+	const days = Number(form.retentionDays);
+	const validRetention = !form.retentionDays || (Number.isInteger(days) && days >= 1 && days <= 365);
 	const set = (field: keyof ScheduleForm) =>
 		(event: { target: { value: string } }) => onChange({ ...form, [field]: event.target.value });
 	return (
-		<>
+		<fieldset className="contents" disabled={submitting}>
 			<FormField label={t("vpsBackup.scheduleName")} htmlFor={`${id}-scheduleName`}>
 				<input id={`${id}-scheduleName`}
 					type="text"
@@ -175,16 +177,17 @@ export function ScheduleFormFields({
 						max={365}
 						placeholder={t("vpsBackup.retentionDays")}
 						aria-label={t("vpsBackup.retentionDays")}
+						aria-invalid={!validRetention}
 						value={form.retentionDays}
 						onChange={set("retentionDays")}
 						data-input
 						className={`w-32 ${UI_INPUT}`}
 					/>
 				</FormField>
-				<ActionButton size="sm" type="button" onClick={onSubmit} disabled={!form.name.trim() || submitting}>
+				<ActionButton size="sm" type="button" onClick={onSubmit} disabled={!form.name.trim() || !validRetention || submitting}>
 					{submitting ? t("common.submitting") : submitLabel}
 				</ActionButton>
 			</div>
-		</>
+		</fieldset>
 	);
 }

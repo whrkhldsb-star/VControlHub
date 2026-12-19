@@ -265,8 +265,7 @@ describe("VPS backup routes", () => {
 				session.currentTeamId = "team_1";
 			}
 
-			// An unstamped job is `teamId: null`, which `teamWhere` reads as
-			// shared-with-everyone.
+			// Stamp the job with its server's customer.
 			expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team_9" }), expect.anything());
 		});
 
@@ -277,7 +276,7 @@ describe("VPS backup routes", () => {
 			const response = await records.GET(json("https://a.test/r", "GET"), serverParams);
 
 			expect(response.status).toBe(200);
-			expect(mocks.backup.listVpsBackupRecords).toHaveBeenCalledWith("srv_1", expect.objectContaining({ userId: "u_1" }));
+			expect(mocks.backup.listVpsBackupRecords).toHaveBeenCalledWith("srv_1", expect.objectContaining({ userId: "u_1" }), 51, 0);
 			await expect(response.json()).resolves.toMatchObject({ canDownload: true });
 		});
 

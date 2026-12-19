@@ -27,6 +27,7 @@ export function VpsBackupSection({
 	const manualId = useId();
 	const {
 		schedules, records, canDownload, loading, error, setError, fetchAll,
+		page, setPage, hasMore,
 		triggering, retrying, creating, savingScheduleId,
 		showCreate, setShowCreate, manualPaths, setManualPaths, createForm, setCreateForm, requestDiscard, discardDialog,
 		editingScheduleId, setEditingScheduleId, editForm, setEditForm,
@@ -95,6 +96,7 @@ export function VpsBackupSection({
 					</div>
 					{canManage ? (
 						<ActionButton size="sm" variant="outline"
+							disabled={creating}
 							onClick={() => showCreate ? requestDiscard() : setShowCreate(true)}
 							aria-label={showCreate ? t("common.close") : t("vpsBackup.addSchedule")}>
 							{showCreate ? <X size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
@@ -124,7 +126,7 @@ export function VpsBackupSection({
 						<p className="text-xs text-[var(--text-secondary)]">
 							{t("vpsBackup.emptyHint")}
 						</p>
-						{canManage ? (
+						{canManage && !showCreate ? (
 							<div className="flex flex-wrap gap-2">
 								<ActionButton size="sm" variant="primary"
 									onClick={() => {
@@ -208,6 +210,7 @@ export function VpsBackupSection({
 											{canManage ? (
 												<div className="flex shrink-0 items-center gap-1">
 													<IconButton
+														disabled={editingScheduleId !== null || isSaving}
 														label={t("vpsBackup.editSchedule", { name: s.name })}
 														onClick={() => { setEditForm(scheduleFormFrom(s)); setEditingScheduleId(s.id); }}
 														className="h-8 w-8 text-xs"
@@ -298,6 +301,13 @@ export function VpsBackupSection({
 							</div>
 						))}
 					</div>
+				)}
+				{(page > 1 || hasMore) && (
+					<nav aria-label={t("common.pagination.label")} className="flex items-center justify-end gap-2">
+						<ActionButton size="sm" variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>{t("common.pagination.previous")}</ActionButton>
+						<span>{page}</span>
+						<ActionButton size="sm" variant="secondary" disabled={!hasMore} onClick={() => setPage(page + 1)}>{t("common.pagination.next")}</ActionButton>
+					</nav>
 				)}
 			</div>
 			{discardDialog}
