@@ -159,7 +159,7 @@ describe("executeImport", () => {
   it("reports the accumulated counts and no rollback flag on success", async () => {
     const result = await executeImport(FILE, OPTIONS, ACTOR);
 
-    expect(result).toEqual({ created: 22, updated: 0, skipped: 0, errors: [] });
+    expect(result).toEqual({ created: 22, updated: 0, skipped: 0, settingsWritten: 0, errors: [] });
     expect(result).not.toHaveProperty("rolledBack");
   });
 

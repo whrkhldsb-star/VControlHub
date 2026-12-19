@@ -30,6 +30,7 @@ export function previewTotals(preview: Pick<ImportPreview, "summary">): { create
 
 export function SystemConfigSection({
   isPlatformAdmin = false,
+  pendingSettings = 0,
   onSettingsImported,
 }: {
   /**
@@ -38,6 +39,7 @@ export function SystemConfigSection({
    * grant is enough to open this tab), so those controls are not offered.
    */
   isPlatformAdmin?: boolean;
+  pendingSettings?: number;
   onSettingsImported?: () => void;
 }) {
   const { t } = useI18n();
@@ -326,6 +328,11 @@ export function SystemConfigSection({
               confirmVariant={overwrite && totals.update > 0 ? "danger-solid" : "primary"}
               description={<>
                 <span className="block">{t("systemConfig.import.confirm.counts", totals)}</span>
+                {importSettings && pendingSettings > 0 && (
+                  <strong className="mt-2 block text-[var(--danger)]">
+                    {t("systemConfig.import.confirm.discardDrafts", { count: pendingSettings })}
+                  </strong>
+                )}
                 <strong className="mt-2 block font-semibold text-[var(--text-primary)]">
                   {overwrite
                     ? t("systemConfig.import.confirm.overwriteOn", { update: totals.update })

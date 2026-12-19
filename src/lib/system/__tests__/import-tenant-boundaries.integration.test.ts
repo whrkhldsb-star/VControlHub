@@ -64,12 +64,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
   async function comparePreviewAndImport(file: ExportFile, overrides: Partial<typeof options> = {}) {
     const config = { ...options, ...overrides };
     const preview = await previewImport(file, { ...config, dryRun: true });
-    const total = Object.values(preview.summary).reduce(
-      (sum, row) => ({ created: sum.created + row.create, updated: sum.updated + row.update, skipped: sum.skipped + row.skip }),
-      { created: 0, updated: 0, skipped: 0 },
-    );
+    const settings = preview.summary[tableKey("settings")]!;
+    const total = Object.values(preview.summary).reduce((sum, row) => ({
+      created: sum.created + row.create, updated: sum.updated + row.update, skipped: sum.skipped + row.skip,
+    }), { created: 0, updated: 0, skipped: 0 });
     expect(total.created + total.updated + total.skipped).toBe(Object.values(file.tables).reduce((n, rows) => n + rows.length, 0));
-    expect(await executeImport(file, config, await importActor(id("admin")))).toEqual({ ...total, errors: [] });
+    expect(await executeImport(file, config, await importActor(id("admin")))).toEqual({ ...total, settingsWritten: settings.create + settings.update, errors: [] });
     return preview;
   }
 
@@ -185,7 +185,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       expect(await previewImport(blocked, settingsOptions)).toMatchObject({ totalRecords: 0, issues: [{ table: "settings", id: "smtp.pass", reason: "backend.settings.importCredentialRequired", blocking: true }] });
       expect((await executeImport(blocked, settingsOptions, await importActor(id("admin")))).rolledBack).toBe(true);
       expect(getSshEnforceHostKeyPin()).toBe(false);
-      expect((await executeImport(bundle({ settings: [strict] }), settingsOptions, await importActor(id("admin")))).errors).toEqual([]);
+      await comparePreviewAndImport(bundle({ settings: [strict] }), settingsOptions);
       expect(getSshEnforceHostKeyPin()).toBe(true);
       const [enable, clear] = await Promise.allSettled([
         executeImport(bundle({ settings: [{ key: "telegram.enabled", value: "true" }] }), settingsOptions, await importActor(id("admin"))),

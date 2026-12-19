@@ -97,7 +97,7 @@ function useSettingsDraft(initialSettings: Record<string, string>) {
   }, []);
 
   return {
-    settings, setSettings, baselineSettings, commitFields, discardDialog,
+    settings, setSettings, baselineSettings, commitFields, discardDialog, pendingCount: pendingChanges.length,
     blurredHighRiskKeys, handleHighRiskBlur, clearHighRiskBlur,
   };
 }

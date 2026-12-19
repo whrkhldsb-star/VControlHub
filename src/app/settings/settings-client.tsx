@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
@@ -24,6 +24,7 @@ type Props = {
   showCategoryNav?: boolean;
   /** When set, only sections whose id is in this array are rendered. */
   visibleSectionIds?: string[];
+  onPendingChange?: (count: number) => void;
   reveal?: { id: string } | null;
 };
 
@@ -35,14 +36,16 @@ export function SettingsClient({
   twoFactorEnabled = false,
   showCategoryNav = true,
   visibleSectionIds,
+  onPendingChange,
   reveal,
 }: Props) {
   const { t } = useI18n();
   const {
-    settings, baselineSettings, updateField, handleSave, savingSectionId, failure, discardDialog,
+    settings, baselineSettings, updateField, handleSave, savingSectionId, failure, discardDialog, pendingCount,
     blurredHighRiskKeys, handleHighRiskBlur, clearHighRiskBlur, highRiskConfirm, setHighRiskConfirm,
     turnstileProbeRound, turnstileToken, setTurnstileToken, needsTurnstileProbe,
   } = useSettingsEditor(initialSettings);
+  useEffect(() => { onPendingChange?.(pendingCount); }, [onPendingChange, pendingCount]);
   const navigation = useSettingsNavigation(showCategoryNav, reveal);
   const { openSections, handleToggle } = navigation;
   // Per-section diff-pill expanded state

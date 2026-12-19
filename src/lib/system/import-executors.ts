@@ -241,7 +241,7 @@ export async function executeImport(
             const { counts, settings, touchedOverrides } = await prisma.$transaction((tx) => write(tx, verify), { timeout: 120_000, maxWait: 20_000, isolationLevel: "Serializable" });
             rememberSaved(settings);
             if (touchedOverrides) invalidateApprovalPolicyOverrideCache();
-            return { ...counts, errors: [] };
+            return { ...counts, settingsWritten: settings.length, errors: [] };
           } catch (error) {
             if (error instanceof ProviderDefaultBusy && attempt < 3) {
               // Let the normal editor commit before taking the next import snapshot.

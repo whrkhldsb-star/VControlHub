@@ -137,6 +137,7 @@ export function UnifiedSettingsPageClient({
   const panelId = useId();
   const router = useRouter();
   const [settingsRevision, setSettingsRevision] = useState(0);
+  const [pendingSettings, setPendingSettings] = useState(0);
   const [refreshingSettings, startSettingsRefresh] = useTransition();
   const refreshImportedSettings = () => startSettingsRefresh(() => {
     router.refresh();
@@ -343,6 +344,7 @@ export function UnifiedSettingsPageClient({
           <fieldset disabled={refreshingSettings} inert={refreshingSettings} className="min-w-0">
           <SettingsClient
             key={settingsRevision}
+            onPendingChange={setPendingSettings}
             settings={{ ...settings, [AI_POLICY_EDITABLE]: String(editableAiPolicy) }}
             runtimeSettings={runtimeSettings}
             settingUpdateMetadata={settingUpdateMetadata}
@@ -355,7 +357,7 @@ export function UnifiedSettingsPageClient({
           {/* The status board has its own page; monitoring settings link to it. */}
           {isPlatformAdmin && activeTab === "data" ? <PublicStatusSettingsLink /> : null}
           {visited.has(SYSTEM_CONFIG_TAB) && <div id="system-config" className={activeTab === SYSTEM_CONFIG_TAB ? "scroll-mt-24" : "hidden"}>
-            <SystemConfigSection isPlatformAdmin={isPlatformAdmin} onSettingsImported={refreshImportedSettings} />
+            <SystemConfigSection isPlatformAdmin={isPlatformAdmin} onSettingsImported={refreshImportedSettings} pendingSettings={pendingSettings} />
           </div>}
           {canManagePolicyOverrides && visited.has(APPROVAL_OVERRIDES_TAB) && <div hidden={activeTab !== APPROVAL_OVERRIDES_TAB}><ApprovalOverridesSection serverOptions={policyPreviewServers} /></div>}
         </div>}

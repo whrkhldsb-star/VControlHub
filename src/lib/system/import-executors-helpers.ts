@@ -19,6 +19,7 @@ export type Counts = { created: number; updated: number; skipped: number };
 
 /** 导入结果 */
 export type ImportResult = {
+  settingsWritten?: number;
   created: number;
   updated: number;
   skipped: number;

@@ -177,7 +177,7 @@ export function useConfigImport({ onSettingsImported, onPreviewed }: {
     setImportError(null);
     try {
       const data = await api.post<{
-        result?: { created: number; updated: number; skipped: number };
+        result?: { created: number; updated: number; skipped: number; settingsWritten?: number };
         error?: string;
       }>("/api/system/import", {
         file: selectedFile,
@@ -191,7 +191,7 @@ export function useConfigImport({ onSettingsImported, onPreviewed }: {
         // Only a finished import retires its preview. A failed one keeps it: what was about to be written is
         // exactly what the administrator needs next to the reason it was refused.
         setPreview(null);
-        if (importSettings) onSettingsImported?.();
+        if (importSettings && data.result.settingsWritten !== 0) onSettingsImported?.();
       } else {
         setImportError(describeImportFailure(new Error(data.error || "IMPORT_FAILED"), "systemConfig.import.result.error"));
       }
