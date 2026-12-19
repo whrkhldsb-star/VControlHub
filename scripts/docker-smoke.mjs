@@ -16,7 +16,8 @@ const app = `${prefix}-app`;
 const directory = await mkdtemp(path.join(tmpdir(), "vch-docker-smoke-"));
 const password = randomBytes(24).toString("hex");
 const adminPassword = randomBytes(24).toString("hex");
-const docker = async (...args) => (await run("docker", args, { timeout: 180_000, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
+const docker = (...args) => run("docker", args, { timeout: 180_000, maxBuffer: 8 * 1024 * 1024 });
+const redact = text => text.replaceAll(password, "[redacted]").replaceAll(adminPassword, "[redacted]");
 const databaseEnv = path.join(directory, "postgres.env");
 const appEnv = path.join(directory, "app.env");
 
@@ -42,7 +43,7 @@ try {
   }
   if (!databaseReady) throw new Error("Disposable PostgreSQL did not become ready");
   await docker("run", "--detach", "--name", app, "--network", network, "--env-file", appEnv, "--publish", "127.0.0.1::3000", image);
-  const port = (await docker("port", app, "3000/tcp")).split(":").at(-1);
+  const port = (await docker("port", app, "3000/tcp")).stdout.trim().split(":").at(-1);
   const origin = `http://127.0.0.1:${port}`;
   let ready = false;
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -64,7 +65,7 @@ try {
   if (!documentation.ok) throw new Error(`Authenticated route catalogue unavailable: HTTP ${documentation.status}`);
   const specification = await documentation.json();
   if (!specification.paths?.["/servers/{id}/rdp-probe"]) throw new Error("Runtime route catalogue is missing rdp-probe");
-  const processes = await docker("exec", app, "sh", "-c", "for task in /proc/[0-9]*/cmdline; do tr '\\000' ' ' < \"$task\" 2>/dev/null; printf '\\n'; done");
+  const { stdout: processes } = await docker("exec", app, "sh", "-c", "for task in /proc/[0-9]*/cmdline; do tr '\\000' ' ' < \"$task\" 2>/dev/null; printf '\\n'; done");
   for (const entry of ["dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js"]) {
     if (!processes.includes(`node ${entry}`)) throw new Error(`Missing container process: ${entry}`);
   }
@@ -85,10 +86,12 @@ try {
   if (!unavailable) throw new Error("Container still reports ready after the database stopped");
   console.log("docker-smoke-ok: fresh migrations, bundled seed, login, authenticated OpenAPI, web/worker/gateway processes, SSH protocol, platform database backup and production-only dependencies");
 } catch (error) {
-  console.error(error instanceof Error ? error.message : "Docker smoke failed");
+  console.error(redact(error instanceof Error ? error.message : "Docker smoke failed"));
   try {
-    const logs = (await docker("logs", "--tail", "60", app)).replaceAll(password, "[redacted]").replaceAll(adminPassword, "[redacted]");
-    console.error(logs.slice(-8_000));
+    const { stdout, stderr } = await docker("logs", "--tail", "60", app);
+    for (const output of [stdout, stderr]) {
+      if (output) console.error(redact(output).slice(-8_000));
+    }
   } catch { /* Container may not have been created. */ }
   process.exitCode = 1;
 } finally {
