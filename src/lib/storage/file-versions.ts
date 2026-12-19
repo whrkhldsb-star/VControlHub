@@ -353,8 +353,7 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
       logError("file-version:create-failed", err);
       return null;
     }
-    // Outside the try above: a failed retention pass used to land in its
-    // catch, which deleted this version's blob while its row stayed.
+    // Keep retention outside the snapshot catch so failures cannot remove an already recorded blob.
     input.assertHeld?.();
     await enforceRetention(entry.id, input.assertHeld).catch((err) => logError("file-version:retention-failed", err));
     return toView(row);
@@ -372,7 +371,7 @@ export async function listFileVersions(input: {
     session: input.session,
     operation: "read",
   });
-  const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
+  const limit = Math.min(Math.max(input.limit ?? 200, 1), 200);
   const rows = await prisma.fileVersion.findMany({
     where: { fileEntryId: input.fileEntryId },
     orderBy: { versionNumber: "desc" },

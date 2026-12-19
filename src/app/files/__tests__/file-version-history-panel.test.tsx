@@ -37,7 +37,7 @@ describe("FileVersionHistoryPanel restore", () => {
     const unsafe = "无法先保存当前内容的快照";
     vi.mocked(api.get).mockResolvedValue({ versions: [version] });
     vi.mocked(api.post).mockImplementation(async (url) => {
-      if (!String(url).includes("allowWithoutRestorePoint=1")) throw new ApiError(409, { code: "CONFLICT", message: unsafe });
+      if (!String(url).includes("allowWithoutRestorePoint=1")) throw new ApiError(409, { code: "CONFLICT", message: unsafe, details: { reason: "restore-point-unavailable" } });
       return { success: true };
     });
     const onNotify = vi.fn();

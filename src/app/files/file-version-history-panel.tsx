@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { api, ApiError } from "@/lib/http/api-client";
+import { isRecord } from "@/lib/type-guards";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate } from "@/app/files/file-entry-utils";
@@ -107,19 +108,20 @@ export function FileVersionHistoryPanel({
       await load();
       onRestored?.();
     } catch (error) {
-      if (!withoutRestorePoint && error instanceof ApiError && error.status === 409) {
+      if (!withoutRestorePoint && error instanceof ApiError && error.status === 409
+          && isRecord(error.body.details) && error.body.details.reason === "restore-point-unavailable") {
         // No snapshot of the current content could be saved: ask again,
         // saying the restore cannot be undone, instead of failing outright.
         setPendingRestore(null);
         setPendingUnsafeRestore({ ...pending, message: error.message });
         return;
       }
-      onNotify(
-        "error",
-        error instanceof Error
-          ? error.message
-          : t("fileVersionHistory.restoreError"),
-      );
+      if (error instanceof ApiError && error.status === 409) {
+        setPendingRestore(null);
+        setPendingUnsafeRestore(null);
+        await load();
+      }
+      onNotify("error", error instanceof Error ? error.message : t("fileVersionHistory.restoreError"));
     } finally {
       setBusyId(null);
     }

@@ -192,6 +192,8 @@ describe("file-versions service", () => {
       session: { userId: "u1" } as never,
     });
     expect(rows1).toHaveLength(1);
+    const { prisma } = await import("@/lib/db");
+    expect(prisma.fileVersion.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 200 }));
 
     readBufferMock.mockResolvedValue(Buffer.from("hello v2"));
     await mod.snapshotFileVersionBeforeOverwrite({
