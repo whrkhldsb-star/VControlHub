@@ -5,7 +5,7 @@ import { SurfacePanel } from "@/components/page-shell";
 import { FormField } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
-import type { KnowledgeLibrary } from "./use-knowledge-library";
+import { baseLabel, type KnowledgeLibrary } from "./use-knowledge-library";
 
 export function KnowledgeSearchPanel({
   library,
@@ -49,7 +49,7 @@ export function KnowledgeSearchPanel({
       </form>
       {/* The dry run searches the base chosen above, or every base the account can see when none is. */}
       <p className="mt-2 text-xs text-[var(--text-muted)]">
-        {selectedBase ? t("knowledgePage.searchScope", { name: selectedBase.name }) : t("knowledgePage.searchScopeAll")}
+        {selectedBase ? t("knowledgePage.searchScope", { name: baseLabel(selectedBase) }) : t("knowledgePage.searchScopeAll")}
       </p>
       {searchedQuery !== null ? (
         <p className="mt-3 text-xs text-[var(--text-muted)]" role="status">

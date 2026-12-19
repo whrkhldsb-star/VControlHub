@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 export type KnowledgeBase = {
   id: string;
   name: string;
+  team?: { id: string; name: string };
   description: string | null;
   documentCount: number;
   chunkCount: number;
@@ -16,6 +17,10 @@ export type KnowledgeBase = {
   /** A disabled base keeps its documents and answers no search or chat question. */
   isActive?: boolean;
 };
+
+export function baseLabel(base: KnowledgeBase) {
+  return base.team ? `${base.team.name} · ${base.name}` : base.name;
+}
 
 export type DocumentRow = {
   id: string;
@@ -126,12 +131,7 @@ export function useKnowledgeLibrary({ run, setError }: ReturnType<typeof useAsyn
   }
 
   function clearDeletedBase(target: KnowledgeBase) {
-    // Only the open base's documents go: deleting another one emptied the
-    // list on screen, and nothing loaded it again.
-    if (target.id === selectedId) setDocumentPage((current) => current && { ...current, documents: [] });
-    setHits((current) =>
-      current.filter((hit) => hit.knowledgeBaseName !== target.name),
-    );
+    if (target.id === selectedId) clearBaseContent();
   }
 
   async function search(query: string, onError: (message: string) => void) {

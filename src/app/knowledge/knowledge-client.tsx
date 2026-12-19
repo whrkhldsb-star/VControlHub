@@ -16,7 +16,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 import { KnowledgeDocuments, useDocumentEditor } from "./knowledge-documents";
 import { KnowledgeSearchPanel } from "./knowledge-search-panel";
-import { useKnowledgeLibrary, type DocumentRow, type KnowledgeBase } from "./use-knowledge-library";
+import { baseLabel, useKnowledgeLibrary, type DocumentRow, type KnowledgeBase } from "./use-knowledge-library";
 
 export { KNOWLEDGE_UPLOAD_EXTENSIONS, KNOWLEDGE_DOCUMENT_MAX_CHARS, isKnowledgeUploadName } from "./knowledge-documents";
 
@@ -157,7 +157,7 @@ export function KnowledgeClient({
           description={t("knowledgePage.basesDescription")}
         >
           <div className="space-y-3">
-            {panelNotice("bases")}
+            {!baseEdit && panelNotice("bases")}
             {canManage && needsCustomer && (
               // No customer selected: say whose base this will be, instead of failing when it is created.
               customers.length > 0 ? (
@@ -210,7 +210,7 @@ export function KnowledgeClient({
                       className="min-w-0 flex-1 px-3 py-2 text-left text-xs text-[var(--text-secondary)]"
                     >
                       <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-                        <span>{b.name}</span>
+                      <span>{baseLabel(b)}</span>
                         {b.isActive === false ? <Badge tone="warning">{t("knowledgePage.disabledBadge")}</Badge> : null}
                       </div>
                       {b.description ? <div className="mt-0.5 text-xs opacity-80">{b.description}</div> : null}
@@ -221,16 +221,16 @@ export function KnowledgeClient({
                     {canManage && (
                       <ActionButton
                         variant="outline"
-                        aria-label={t("knowledgePage.editBaseAria", { name: b.name })}
+                          aria-label={t("knowledgePage.editBaseAria", { name: baseLabel(b) })}
                         disabled={busy !== null}
-                        onClick={() => setBaseEdit({ id: b.id, name: b.name, description: b.description ?? "" })}>
+                        onClick={() => { setPanelError(null); setBaseEdit({ id: b.id, name: b.name, description: b.description ?? "" }); }}>
                         {t("knowledgePage.edit")}
                       </ActionButton>
                     )}
                     {canManage && (
                       <ActionButton
                         variant={b.isActive === false ? "success" : "warning"}
-                        aria-label={t(b.isActive === false ? "knowledgePage.enableBaseAria" : "knowledgePage.disableBaseAria", { name: b.name })}
+                          aria-label={t(b.isActive === false ? "knowledgePage.enableBaseAria" : "knowledgePage.disableBaseAria", { name: baseLabel(b) })}
                         disabled={busy !== null}
                         onClick={() => void toggleBase(b)}>
                         {t(b.isActive === false ? "knowledgePage.enable" : "knowledgePage.disable")}
@@ -239,7 +239,7 @@ export function KnowledgeClient({
                     {canManage && (
                       <ActionButton
                         variant="danger"
-                        aria-label={t("knowledgePage.deleteBaseAria", { name: b.name })}
+                          aria-label={t("knowledgePage.deleteBaseAria", { name: baseLabel(b) })}
                         disabled={busy !== null}
                         onClick={() => {
                           setDeleteError(null);
@@ -289,12 +289,13 @@ export function KnowledgeClient({
           closeLabel={t("common.close")}
         >
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void saveBase(); }}>
+            {panelNotice("bases")}
             <FormField label={t("knowledgePage.namePlaceholder")} htmlFor="knowledge-base-edit-name">
-              <input id="knowledge-base-edit-name" className={UI_INPUT} maxLength={120} value={baseEdit.name}
+              <input disabled={busy !== null} id="knowledge-base-edit-name" className={UI_INPUT} maxLength={120} value={baseEdit.name}
                 onChange={(e) => setBaseEdit((current) => current ? { ...current, name: e.target.value } : current)} />
             </FormField>
             <FormField label={t("knowledgePage.descPlaceholder")} htmlFor="knowledge-base-edit-description">
-              <input id="knowledge-base-edit-description" className={UI_INPUT} maxLength={500} value={baseEdit.description}
+              <input disabled={busy !== null} id="knowledge-base-edit-description" className={UI_INPUT} maxLength={500} value={baseEdit.description}
                 onChange={(e) => setBaseEdit((current) => current ? { ...current, description: e.target.value } : current)} />
             </FormField>
             <ActionButton type="submit" disabled={!baseEdit.name.trim() || busy !== null}>
@@ -320,7 +321,7 @@ export function KnowledgeClient({
         open={basePendingDelete !== null}
         title={t("knowledgePage.deleteBaseTitle")}
         description={t("knowledgePage.deleteBaseConfirm", {
-          name: basePendingDelete?.name ?? "",
+          name: basePendingDelete ? baseLabel(basePendingDelete) : "",
         })}
         cancelLabel={t("common.cancel")}
         confirmLabel={t("common.confirmDelete")}

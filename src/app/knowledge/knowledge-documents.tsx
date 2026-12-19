@@ -12,7 +12,7 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
-import type { DocumentRow, KnowledgeLibrary } from "./use-knowledge-library";
+import { baseLabel, type DocumentRow, type KnowledgeLibrary } from "./use-knowledge-library";
 
 /** Text files a document can be read from; anything else is pasted. */
 export const KNOWLEDGE_UPLOAD_EXTENSIONS = [".txt", ".md", ".markdown", ".json", ".yaml", ".yml"] as const;
@@ -108,9 +108,9 @@ export function KnowledgeDocuments({
         {notice}
         {/* Which base the document goes into: the one chosen in the list beside this panel. */}
         {selectedBase?.isActive === false ? (
-          <Notice tone="warning" compact>{t("knowledgePage.ingestDisabledBase", { name: selectedBase.name })}</Notice>
+          <Notice tone="warning" compact>{t("knowledgePage.ingestDisabledBase", { name: baseLabel(selectedBase) })}</Notice>
         ) : selectedBase ? (
-          <p className="text-xs text-[var(--text-secondary)]">{t("knowledgePage.ingestTarget", { name: selectedBase.name })}</p>
+          <p className="text-xs text-[var(--text-secondary)]">{t("knowledgePage.ingestTarget", { name: baseLabel(selectedBase) })}</p>
         ) : canManage ? (
           <Notice tone="info" compact>{t("knowledgePage.ingestNeedsBase")}</Notice>
         ) : null}
@@ -202,7 +202,7 @@ export function KnowledgeDocuments({
   );
 }
 
-type DocumentEditor = { id: string; title: string; content: string; original: { title: string; content: string }; loading: boolean; error: string | null };
+type DocumentEditor = { id: string; title: string; content: string; original: { title: string; content: string } | null; loading: boolean; error: string | null };
 
 export function useDocumentEditor({ canManage, library, actions }: DocumentProps) {
   const { t } = useI18n();
@@ -211,30 +211,33 @@ export function useDocumentEditor({ canManage, library, actions }: DocumentProps
   const { run, busyKey: busy } = actions;
   const [editor, setEditor] = useState<DocumentEditor | null>(null);
 
-  async function openDocument(doc: DocumentRow) {
-    setEditor({ id: doc.id, title: doc.title, content: "", original: { title: doc.title, content: "" }, loading: true, error: null });
+  async function openDocument(doc: Pick<DocumentRow, "id" | "title">) {
+    const pending = { id: doc.id, title: doc.title, content: "", original: null, loading: true, error: null };
+    setEditor(pending);
     try {
       const data = await api.post<{ document?: { title?: string; content?: string } }>(
         "/api/knowledge",
         { action: "get_document", documentId: doc.id },
       );
       const title = data.document?.title ?? doc.title;
-      const content = data.document?.content ?? "";
-      setEditor((current) => current?.id === doc.id ? { id: doc.id, title, content, original: { title, content }, loading: false, error: null } : current);
+      const content = data.document?.content;
+      if (typeof content !== "string") throw new Error(t("knowledgePage.error"));
+      setEditor((current) => current === pending ? { id: doc.id, title, content, original: { title, content }, loading: false, error: null } : current);
     } catch (e) {
-      setEditor((current) => current?.id === doc.id ? { ...current, loading: false, error: getErrorMessage(e, t("knowledgePage.error")) } : current);
+      setEditor((current) => current === pending ? { ...current, loading: false, error: getErrorMessage(e, t("knowledgePage.error")) } : current);
     }
   }
 
   async function saveDocument() {
-    if (!editor || !canManage) return;
+    if (!editor?.original || !canManage || busy !== null) return;
     const target = editor;
+    const original = editor.original;
     await run(`edit-doc-${target.id}`, async () => {
       await api.post("/api/knowledge", {
         action: "update_document",
         documentId: target.id,
-        ...(target.title.trim() !== target.original.title ? { title: target.title } : {}),
-        ...(target.content !== target.original.content ? { content: target.content } : {}),
+        ...(target.title.trim() !== original.title ? { title: target.title } : {}),
+        ...(target.content !== original.content ? { content: target.content } : {}),
       });
       setEditor(null);
       addToast("success", t("knowledgePage.documentUpdated"));
@@ -254,18 +257,19 @@ export function useDocumentEditor({ canManage, library, actions }: DocumentProps
     >
       <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void saveDocument(); }}>
         {editor.error ? <Notice tone="danger" compact>{editor.error}</Notice> : null}
+        {!editor.loading && !editor.original && <ActionButton type="button" onClick={() => void openDocument(editor)}>{t("common.retry")}</ActionButton>}
         <FormField label={t("knowledgePage.docTitlePlaceholder")} htmlFor="knowledge-doc-edit-title">
-          <input id="knowledge-doc-edit-title" className={UI_INPUT} maxLength={200} value={editor.title} readOnly={!canManage}
+          <input id="knowledge-doc-edit-title" className={UI_INPUT} maxLength={200} value={editor.title} readOnly={!canManage || !editor.original || busy !== null}
             onChange={(e) => setEditor((current) => current ? { ...current, title: e.target.value } : current)} />
         </FormField>
         <FormField label={t("knowledgePage.docContentLabel")} htmlFor="knowledge-doc-edit-content">
           <textarea id="knowledge-doc-edit-content" className={`${UI_INPUT} min-h-72 font-mono text-xs`}
-            value={editor.loading ? t("knowledgePage.working") : editor.content} readOnly={!canManage || editor.loading}
+            value={editor.loading ? t("knowledgePage.working") : editor.content} readOnly={!canManage || !editor.original || busy !== null}
             onChange={(e) => setEditor((current) => current ? { ...current, content: e.target.value } : current)} />
         </FormField>
         {canManage ? (
           <ActionButton type="submit"
-            disabled={editor.loading || busy !== null || !editor.title.trim() || !editor.content.trim() ||
+            disabled={!editor.original || busy !== null || !editor.title.trim() || !editor.content.trim() ||
               (editor.title.trim() === editor.original.title && editor.content === editor.original.content)}>
             {busy === `edit-doc-${editor.id}` ? t("knowledgePage.working") : t("common.saveChanges")}
           </ActionButton>

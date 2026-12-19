@@ -80,6 +80,7 @@ export async function GET(request: Request) {
         knowledgeBases: bases.map((b) => ({
           id: b.id,
           name: b.name,
+          ...(!session.currentTeamId && b.team ? { team: b.team } : {}),
           description: b.description,
           isActive: b.isActive,
           documentCount: b._count.documents,

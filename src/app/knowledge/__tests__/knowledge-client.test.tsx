@@ -328,6 +328,20 @@ describe("KnowledgeClient — S1-P2-9", () => {
     await waitFor(() => expect(post()).toContainEqual({ action: "update_base", knowledgeBaseId: "kb_1", name: "Runbooks 2026", description: null }));
   });
 
+  it("keeps an unread document read-only until retry loads the original", async () => {
+    seed();
+    api.post.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ document: { title: "Doc", content: "Original" } });
+    renderClient();
+    fireEvent.click(await screen.findByRole("button", { name: "knowledgePage.editDocumentAria:restart nginx" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("offline");
+    expect(dialog.getByLabelText("knowledgePage.docTitlePlaceholder")).toHaveAttribute("readonly");
+    expect(dialog.getByLabelText("knowledgePage.docContentLabel")).toHaveAttribute("readonly");
+    expect(dialog.getByRole("button", { name: "common.saveChanges" })).toBeDisabled();
+    fireEvent.click(dialog.getByRole("button", { name: "common.retry" }));
+    expect(await dialog.findByDisplayValue("Original")).not.toHaveAttribute("readonly");
+  });
+
   it("opens a document with its content and saves only what changed", async () => {
     seed();
     api.post.mockImplementation(async (_url: string, body: { action: string }) => {

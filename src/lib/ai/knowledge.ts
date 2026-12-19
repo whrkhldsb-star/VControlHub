@@ -59,6 +59,7 @@ export async function listKnowledgeBases(
       ...(cursor ? { cursor, skip: 1 } : {}),
       include: {
         _count: { select: { documents: true, chunks: true } },
+        team: { select: { id: true, name: true } },
         creator: { select: { username: true, displayName: true } },
       },
     });
