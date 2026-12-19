@@ -13,6 +13,7 @@
 import { RefreshCw } from "@/components/icons";
 import { PageShell, PageHeader, Toolbar } from "@/components/page-shell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -50,6 +51,8 @@ export default function DockerPage({
 		confirmDisruption,
 		cancelDisruption,
 		projectActionLoading,
+		projectStatus,
+		setProjectStatus,
 		dialogError,
 		logTail,
 		stats,
@@ -168,6 +171,7 @@ export default function DockerPage({
 			{error && <Notice tone="danger" className="mb-4" onDismiss={clearError} dismissLabel={t("common.close")}>{error}</Notice>}
 
 			<DockerContainerList
+				canManage={canInstall}
 				emptyAction={canInstall ? <ButtonLink href={selectedServerId ? `/quick-services?server=${encodeURIComponent(selectedServerId)}` : "/quick-services"}>{t("dockerPage.browseServices")}</ButtonLink> : canReadDeployments ? <ButtonLink href="/deployments">{t("dockerPage.deployments")}</ButtonLink> : undefined}
 				loading={loading}
 				listFailed={listFailed}
@@ -195,7 +199,7 @@ export default function DockerPage({
 			    could not be read has no networks or volumes to show either: the panel said "no networks". */}
 			{(selectedServerId || canManageHubHost) && !invalidTarget && !listFailed ? (
 				<div className="mt-6">
-					<DockerResourcesPanel serverId={selectedServerId} serverLabel={serverList.find((server) => server.id === selectedServerId)?.name} />
+					<DockerResourcesPanel canManage={canInstall} serverId={selectedServerId} serverLabel={serverList.find((server) => server.id === selectedServerId)?.name} />
 				</div>
 			) : null}
 
@@ -230,6 +234,17 @@ export default function DockerPage({
 				closeOnBackdrop={false}
 			/>
 
+			{projectStatus && (
+				<Dialog
+					open
+					size="xl"
+					title={`${projectStatus.project} · ${t("dockerPage.project.ps")}`}
+					closeLabel={t("common.close")}
+					onClose={() => setProjectStatus(null)}
+				>
+					<pre data-inset className="max-h-[65vh] overflow-auto p-3 font-mono text-xs">{projectStatus.output}</pre>
+				</Dialog>
+			)}
 			<DockerLogsDialog
 				logsId={logsId} name={containers.filter(c => c.Id === logsId).map(c => getContainerName(t, c))[0]} tail={logTail} fetchLogs={fetchLogs}
 				logs={logs}

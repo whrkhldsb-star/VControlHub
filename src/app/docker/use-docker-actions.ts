@@ -3,6 +3,7 @@ import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
+import type { ComposeActionResult } from "@/lib/docker/compose-projects";
 import type { Container } from "./docker-helpers";
 
 export type ContainerAction = "start" | "stop" | "restart" | "remove";
@@ -119,6 +120,14 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 	const { addToast } = useToast();
 	const [projectActionLoading, setProjectActionLoading] = useState<string | null>(null);
 	const [pendingProjectDown, setPendingProjectDown] = useState<string | null>(null);
+	const [projectStatus, setProjectStatus] = useState<{ project: string; output: string } | null>(null);
+	const activeRequest = useRef(0);
+	const resetProject = useCallback(() => {
+		activeRequest.current++;
+		setProjectActionLoading(null);
+		setPendingProjectDown(null);
+		setProjectStatus(null);
+	}, []);
 
 	const runProjectAction = async (
 		project: string,
@@ -126,10 +135,11 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 		options: { confirmSelfTarget?: boolean; inDialog?: boolean } = {},
 	) => {
 		const serverAtAction = selectedServerId;
+		const request = ++activeRequest.current;
 		setProjectActionLoading(`${project}:${action}`);
 		setDialogError("");
 		try {
-			const data = await api.post<{ mode?: string; ok?: boolean; error?: string; message?: string }>("/api/docker/compose", {
+			const data = await api.post<ComposeActionResult & { ok?: boolean; error?: string }>("/api/docker/compose", {
 				project,
 				action,
 				...(serverAtAction ? { serverId: serverAtAction } : {}),
@@ -146,13 +156,19 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 				const reason = typeof data.error === "string" ? data.error : typeof data.message === "string" ? data.message : "";
 				throw new Error(reason);
 			}
+			if (action === "ps") {
+				if (request !== activeRequest.current) return;
+				const summary = data.containers?.map(row => [row.name, row.image, row.state, row.status].join("\t")).join("\n");
+				setProjectStatus({ project, output: summary || data.stdout?.trim() || data.message || t("dockerPage.empty") });
+				return;
+			}
 			const msg = t("dockerPage.project.success", { project, message: actionLabel });
 			addToast("success", `${msg} (${modeLabel})`);
 			if (action === "down") setPendingProjectDown(null);
 			setPendingDisruption(null);
 			// Same stale-closure guard as handleAction: never let an action that
 			// started on server A refresh the list after the user moved to B.
-			if (action !== "ps" && selectedServerIdRef.current === serverAtAction) {
+			if (selectedServerIdRef.current === serverAtAction) {
 				await fetchContainers();
 			}
 		} catch (err) {
@@ -165,7 +181,7 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 			} else if (action === "down" || options.inDialog) setDialogError(message);
 			else addToast("error", message);
 		} finally {
-			setProjectActionLoading(null);
+			if (request === activeRequest.current) setProjectActionLoading(null);
 		}
 	};
 
@@ -197,6 +213,7 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 
 	return {
 		projectActionLoading, pendingProjectDown, setPendingProjectDown,
+		projectStatus, setProjectStatus, resetProject,
 		runProjectAction, handleProjectAction, confirmProjectDown,
 	};
 }
@@ -211,16 +228,15 @@ export function useDockerActions(
 	const [dialogError, setDialogError] = useState("");
 	const context = { selectedServerId, selectedServerIdRef, fetchContainers, setPendingDisruption, setDialogError };
 	const containers = useContainerActions(context);
-	const { runProjectAction, ...projects } = useProjectActions(context, grouped);
+	const { runProjectAction, resetProject, ...projects } = useProjectActions(context, grouped);
 	const { closeRemovalDialog } = containers;
-	const { setPendingProjectDown } = projects;
 
 	const resetActions = useCallback(() => {
 		closeRemovalDialog();
-		setPendingProjectDown(null);
+		resetProject();
 		setPendingDisruption(null);
 		setDialogError("");
-	}, [closeRemovalDialog, setPendingProjectDown]);
+	}, [closeRemovalDialog, resetProject]);
 
 	const cancelDisruption = () => {
 		setPendingDisruption(null);

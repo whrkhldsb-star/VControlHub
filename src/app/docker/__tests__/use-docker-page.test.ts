@@ -50,6 +50,7 @@ describe("useDockerPage", () => {
 
 	afterEach(() => {
 		cleanup();
+		window.history.replaceState(null, "", "/docker");
 	});
 
 	describe("destructive confirmation", () => {
@@ -97,7 +98,19 @@ describe("useDockerPage", () => {
 			expect(mocks.post).not.toHaveBeenCalled();
 		});
 
-		it("runs read-only and start project actions without a confirm step", async () => {
+		it("shows compose output or engine status and discards it on target change", async () => {
+			const { result } = await setup();
+			mocks.post.mockResolvedValueOnce({ stdout: "web-1 running\n" });
+			await act(async () => { await result.current.handleProjectAction("stack", "ps"); });
+			expect(result.current.projectStatus).toEqual({ project: "stack", output: "web-1 running" });
+			mocks.post.mockResolvedValueOnce({ stdout: '{"Name":"db-1"}', containers: [{ name: "db-1", image: "postgres", state: "exited", status: "Exited (1)" }] });
+			await act(async () => { await result.current.handleProjectAction("stack", "ps"); });
+			expect(result.current.projectStatus?.output).toContain("Exited (1)");
+			act(() => result.current.setSelectedServerId("another"));
+			expect(result.current.projectStatus).toBeNull();
+		});
+
+		it("runs start project actions without a confirm step", async () => {
 			const { result } = await setup();
 			await act(async () => {});
 			mocks.post.mockClear();

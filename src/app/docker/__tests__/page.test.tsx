@@ -121,6 +121,19 @@ describe("DockerPage", () => {
 		expect(api.get).not.toHaveBeenCalled();
 	});
 
+	it("keeps logs and inspection available without server management rights", async () => {
+		vi.mocked(api.get).mockImplementation(async url => {
+			if (url.includes("type=networks")) return { data: [{ Name: "demo", Driver: "bridge" }] };
+			if (url.includes("type=volumes")) return { data: { Volumes: [] } };
+			if (url.includes("stats=")) return {};
+			return { data: [runningContainer] };
+		});
+		render(wrap(<DockerPageClient initialServers={[{ id: "srv_1", name: "web-01", host: "10.0.0.1", canInstall: false }]} canManageHubHost={false} />));
+		expect(await screen.findByRole("button", { name: "日志" })).toBeInTheDocument();
+		expect(await screen.findByRole("button", { name: "查看网络 demo 的详情" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /重启|停止|删除|创建/ })).not.toBeInTheDocument();
+	});
+
 	it("says why the container list could not be loaded", async () => {
 		// Whatever the server answered (no access to this server, too many requests), the page said it could not
 		// reach the Docker API.

@@ -8,6 +8,7 @@ import { type Container, type ContainerStats } from "./docker-helpers";
 import type { ProjectAction } from "./use-docker-page";
 
 export function DockerContainerList({
+	canManage,
 	emptyAction,
 	loading,
 	listFailed = false,
@@ -26,6 +27,7 @@ export function DockerContainerList({
 	fetchLogs,
 	requestRemoval,
 }: {
+	canManage: boolean;
 	emptyAction?: React.ReactNode;
 	loading: boolean;
 	/** The list could not be loaded; the reason is in the notice above it. */
@@ -49,6 +51,7 @@ export function DockerContainerList({
 	const renderContainerCard = (c: Container, options?: { showComposeLabels?: boolean }) => (
 		<DockerContainerCard
 			key={c.Id}
+			canManage={canManage}
 			c={c}
 			options={options}
 			t={t}
@@ -95,7 +98,7 @@ export function DockerContainerList({
 								{t("dockerPage.group.subtitle", { count: group.containers.length, running: group.containers.filter((c) => c.State === "running").length })}
 							</p>
 						</div>
-						<div className="flex flex-wrap items-center gap-2" aria-label={t("dockerPage.project.actions")}>
+						{canManage && <div className="flex flex-wrap items-center gap-2" aria-label={t("dockerPage.project.actions")}>
 							{(
 								[
 									["ps","dockerPage.project.ps","ghost"],
@@ -119,7 +122,7 @@ export function DockerContainerList({
 									</ActionButton>
 								);
 							})}
-						</div>
+						</div>}
 					</div>
 					<div className="space-y-3">
 						{group.containers.map((c) => renderContainerCard(c, { showComposeLabels: true }))}

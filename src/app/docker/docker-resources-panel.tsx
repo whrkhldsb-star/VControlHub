@@ -41,13 +41,13 @@ function resourceMeta(item: DockerNetwork | DockerVolume) {
   );
   return parts.join(" · ") || "local";
 }
-type HostProps = { serverId?: string; serverLabel?: string };
+type HostProps = { canManage?: boolean; serverId?: string; serverLabel?: string };
 
 export function DockerResourcesPanel(props: HostProps) {
   return <HostResources key={props.serverId || ""} {...props} />;
 }
 
-function HostResources({ serverId, serverLabel }: HostProps) {
+function HostResources({ serverId, serverLabel, canManage = true }: HostProps) {
   const { t } = useI18n();
   const [activeType, setActiveType] = useState<ResourceType>("networks");
   const [name, setName] = useState("");
@@ -233,7 +233,7 @@ function HostResources({ serverId, serverLabel }: HostProps) {
                     disabled={busyKey === `inspect:${key}`}>
                     {t("dockerResources.inspect")}
                   </ActionButton>
-                  {type === "networks" && PREDEFINED_NETWORKS.has(itemName) ? null : (
+                  {!canManage || (type === "networks" && PREDEFINED_NETWORKS.has(itemName)) ? null : (
                   <ActionButton size="sm"
                     type="button"
                     variant="danger"
@@ -296,7 +296,7 @@ function HostResources({ serverId, serverLabel }: HostProps) {
           {renderList("volumes", volumes)}
         </div>
       </div>
-      <div className="mt-4 grid gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+      {canManage && <div className="mt-4 grid gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
         <FormField label={t("dockerResources.field.type")} htmlFor="docker-resource-type">
           <select
             id="docker-resource-type"
@@ -338,9 +338,9 @@ function HostResources({ serverId, serverLabel }: HostProps) {
         >
           {t("dockerResources.create")}
         </ActionButton>
-      </div>
+      </div>}
       <ConfirmDialog
-        open={pendingDelete !== null}
+        open={canManage && pendingDelete !== null}
         title={pendingDelete ? t("dockerResources.confirm.delete", { kind: resourceKind(pendingDelete.type), name: pendingDelete.name }) : ""}
         description={pendingDelete?.type === "volumes" ? (
           // A volume holds data (a database, uploads): deleting it is not undone, and the dialog said only where.

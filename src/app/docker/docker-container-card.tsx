@@ -11,6 +11,7 @@ import {
 } from "./docker-helpers";
 
 export function DockerContainerCard({
+	canManage,
 	c,
 	options,
 	t,
@@ -21,6 +22,7 @@ export function DockerContainerCard({
 	fetchLogs,
 	requestRemoval,
 }: {
+	canManage: boolean;
 	c: Container;
 	options?: { showComposeLabels?: boolean };
 	t: (key: string, vars?: Record<string, string | number>) => string;
@@ -72,17 +74,17 @@ export function DockerContainerCard({
 				</div>
 			)}
 			<div className="flex flex-wrap items-center gap-2">
-				{c.State !=="running" && (
+				{canManage && c.State !== "running" && (
 					<ActionButton size="sm" variant="success" onClick={() => handleAction(c,"start")} disabled={busy}>{t("dockerPage.action.start")}</ActionButton>
 				)}
-				{c.State ==="running" && (
+				{canManage && c.State === "running" && (
 					<>
 						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"stop")} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.stop")}</ActionButton>
 						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"restart")} disabled={busy}>{t("dockerPage.action.restart")}</ActionButton>
 					</>
 				)}
 				<ActionButton size="sm" variant="secondary" onClick={() => fetchLogs(c.Id)}>{t("dockerPage.action.logs")}</ActionButton>
-				<ActionButton size="sm" variant="danger" onClick={() => requestRemoval(c)} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.remove")}</ActionButton>
+				{canManage && <ActionButton size="sm" variant="danger" onClick={() => requestRemoval(c)} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.remove")}</ActionButton>}
 			</div>
 		</div>
 	);
