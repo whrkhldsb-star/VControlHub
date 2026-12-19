@@ -57,9 +57,13 @@ export function useAiProviders(
   }, []);
 
   const refreshProviders = useCallback(async () => {
-    const data = await api.get<{ providers?: Provider[] }>("/api/ai/providers");
-    if (data.providers) setProviders(data.providers);
-  }, []);
+    try {
+      const data = await api.get<{ providers?: Provider[] }>("/api/ai/providers");
+      if (data.providers) setProviders(data.providers);
+    } catch {
+      addToast("warning", t("aiPage.listRefreshFailed"));
+    }
+  }, [addToast, t]);
 
   const { provForm, setProvForm, handleCreateProvider, creating: creatingProvider } = useProviderForm({
     refreshProviders,

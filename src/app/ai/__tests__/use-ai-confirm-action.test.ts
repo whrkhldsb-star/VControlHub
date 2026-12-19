@@ -12,6 +12,7 @@ const args = () => ({
 	activeConvId: "c1",
 	activeConvProviderId: "p1",
 	clearActiveConv: vi.fn(),
+	removeConversation: vi.fn(),
 	refreshConversations: vi.fn(),
 	refreshProviders: vi.fn(),
 	clearMessages: vi.fn(),
@@ -42,6 +43,7 @@ describe("useAiConfirmAction", () => {
 		await act(async () => { await result.current.run(); });
 		expect(api.delete).toHaveBeenLastCalledWith("/api/ai/conversations/c1");
 		expect(given.clearActiveConv).toHaveBeenCalledOnce();
+		expect(given.removeConversation).toHaveBeenCalledWith("c1");
 		expect(given.refreshConversations).toHaveBeenCalledOnce();
 		expect(result.current.action).toBeNull();
 	});

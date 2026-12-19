@@ -23,6 +23,7 @@ export type UseConversationsResult = {
   refreshConversations: () => Promise<void>;
   /** Apply a conversation as a PATCH returned it, without reading the whole list again. */
   upsertConversation: (conversation: ConvItem) => void;
+  removeConversation: (id: string) => void;
 };
 
 /**
@@ -88,14 +89,22 @@ export function useConversations({
 
   const retryMessages = useCallback(() => setReloadTick((tick) => tick + 1), []);
 
+  const listRevision = useRef(0);
   const refreshConversations = useCallback(async () => {
+    const revision = ++listRevision.current;
     const data = await api.get<{ conversations?: ConvItem[] }>(
       "/api/ai/conversations",
     );
-    if (data.conversations) setConversations(data.conversations);
+    if (revision === listRevision.current && data.conversations) setConversations(data.conversations);
+  }, []);
+
+  const removeConversation = useCallback((id: string) => {
+    listRevision.current++;
+    setConversations(current => current.filter(row => row.id !== id));
   }, []);
 
   const upsertConversation = useCallback((conversation: ConvItem) => {
+    listRevision.current++;
     setConversations((prev) =>
       prev.some((item) => item.id === conversation.id)
         ? prev.map((item) => (item.id === conversation.id ? { ...item, ...conversation } : item))
@@ -114,5 +123,6 @@ export function useConversations({
     retryMessages,
     refreshConversations,
     upsertConversation,
+    removeConversation,
   };
 }

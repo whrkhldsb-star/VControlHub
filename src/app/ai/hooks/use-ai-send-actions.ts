@@ -16,7 +16,7 @@ import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import type { FileAttachment, Message, Provider } from "../ai-types";
+import type { ConvItem, FileAttachment, Message, Provider } from "../ai-types";
 import type { SendArgs } from "./use-ai-chat-stream";
 import type { ToastFn } from "@/components/toast-provider";
 import { randomId } from "@/lib/ui/random-id";
@@ -44,6 +44,7 @@ export function useAiSendActions({
   sendMessage,
   providers,
   refreshConversations,
+  upsertConversation,
   setActiveConvId,
   openProviderPanel,
   addToast,
@@ -61,6 +62,7 @@ export function useAiSendActions({
   sendMessage: (args: SendArgs, onAccepted?: (messageId: string | null) => void) => Promise<void>;
   providers: Provider[];
   refreshConversations: () => Promise<void> | void;
+  upsertConversation: (conversation: ConvItem) => void;
   setActiveConvId: (id: string | null) => void;
   openProviderPanel: () => void;
   addToast: ToastFn;
@@ -142,7 +144,7 @@ export function useAiSendActions({
     const pinnedServerIds = options?.pinnedServerIds?.filter(Boolean) ?? [];
     const automationMode = options?.automationMode ?? "ASSISTED";
     try {
-      const data = await api.post<{ conversation?: { id: string } }>("/api/ai/conversations", {
+      const data = await api.post<{ conversation?: ConvItem }>("/api/ai/conversations", {
         providerId: defaultProvider.id,
         model: defaultProvider.defaultModel,
         ...(pinnedServerIds.length > 0
@@ -153,8 +155,9 @@ export function useAiSendActions({
             : { hostingEnabled: false }),
       });
       if (data.conversation) {
-        await refreshConversations();
+        upsertConversation(data.conversation);
         setActiveConvId(data.conversation.id);
+        await refreshConversations();
         return typeof data.conversation.id === "string" ? data.conversation.id : null;
       }
       return null;
@@ -166,6 +169,7 @@ export function useAiSendActions({
   }, [
     providers,
     refreshConversations,
+    upsertConversation,
     setActiveConvId,
     openProviderPanel,
     addToast,

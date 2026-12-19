@@ -64,11 +64,19 @@ export function AiClient({
   const [showProviders, setShowProviders] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [dismissedCapNotice, setDismissedCapNotice] = useState<string | null>(null);
-  const { workspace, initialActiveConvId, highlightActionId } = useAiNavigation({
+  const { workspace: navigation, initialActiveConvId, highlightActionId } = useAiNavigation({
     initialConversations,
     canManageProviders,
     setShowProviders,
   });
+  const refreshList = navigation.refreshConversations;
+  const workspace = {
+    ...navigation,
+    refreshConversations: useCallback(async () => {
+      try { await refreshList(); }
+      catch { addToast("warning", t("aiPage.listRefreshFailed")); }
+    }, [refreshList, addToast, t]),
+  };
   const {
     conversations, activeConvId, setActiveConvId, activeConv, messages,
     setMessages, messagesError, retryMessages, refreshConversations, upsertConversation,
@@ -131,6 +139,7 @@ export function AiClient({
     activeConvId,
     activeConvProviderId: activeConv?.providerId,
     clearActiveConv: () => setActiveConvId(null),
+    removeConversation: workspace.removeConversation,
     refreshConversations,
     refreshProviders,
     clearMessages: () => {

@@ -179,6 +179,21 @@ describe("AiClient destructive actions", () => {
     expect(addToastMock).toHaveBeenCalledWith("success", "对话标题已更新");
   });
 
+  it("keeps a newly created conversation when refreshing the list fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.post).mockResolvedValue({ conversation });
+    vi.mocked(api.get).mockImplementation(async url => {
+      if (url === "/api/ai/conversations") throw new Error("offline");
+      return { conversation: { ...conversation, messages: [] } };
+    });
+    render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[]} />);
+    const [create] = screen.getAllByRole("button", { name: "新对话" });
+    if (!create) throw new Error("Missing new conversation button");
+    await user.click(create);
+    expect(await screen.findByRole("button", { name: "删除对话 生产排障助手" })).toBeInTheDocument();
+    expect(addToastMock).toHaveBeenCalledWith("warning", expect.stringContaining("刷新失败"));
+  });
+
   it("opens the provider setup as an accessible dialog when no enabled provider exists", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockResolvedValue({});

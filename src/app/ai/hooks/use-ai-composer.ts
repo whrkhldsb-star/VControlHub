@@ -77,6 +77,7 @@ export function useAiComposer({
     sendMessage,
     providers,
     refreshConversations,
+    upsertConversation: workspace.upsertConversation,
     setActiveConvId,
     openProviderPanel,
     addToast,
@@ -98,6 +99,11 @@ export function useAiComposer({
     }
     const recovered = recoverChatDraft(lastUser);
     if (recovered.needsFiles) {
+      if (composerDirty) {
+        addToast("info", t("aiPage.keepDraftBeforeRegenerate"));
+        textareaRef.current?.focus();
+        return;
+      }
       setInput(recovered.args.content);
       setImageUrls(recovered.args.imageUrls);
       setFileAttachments(recovered.args.fileAttachments.map((file) => ({ ...file, type: "text", mimeType: "text/plain" })));
@@ -106,7 +112,7 @@ export function useAiComposer({
       return;
     }
     void sendMessage(recovered.args);
-  }, [activeConvId, streaming, messages, sendMessage, lastRequest, setFileAttachments, addToast, t]);
+  }, [activeConvId, streaming, messages, sendMessage, lastRequest, setFileAttachments, addToast, t, composerDirty, textareaRef]);
 
   const handleExample = (prompt: string) => {
     pendingDraftRef.current = prompt;

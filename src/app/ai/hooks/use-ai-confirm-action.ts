@@ -26,6 +26,7 @@ type Args = {
   activeConvId: string | null;
   activeConvProviderId: string | null | undefined;
   clearActiveConv: () => void;
+  removeConversation: (id: string) => void;
   refreshConversations: () => Promise<void> | void;
   refreshProviders: () => Promise<void> | void;
   clearMessages: () => void;
@@ -35,6 +36,7 @@ export function useAiConfirmAction({
   activeConvId,
   activeConvProviderId,
   clearActiveConv,
+  removeConversation,
   refreshConversations,
   refreshProviders,
   clearMessages,
@@ -89,6 +91,7 @@ export function useAiConfirmAction({
     try {
       if (action.type === "delete-conversation") {
         await api.delete(`/api/ai/conversations/${action.id}`);
+        removeConversation(action.id);
         if (activeConvId === action.id) clearActiveConv();
         await refreshConversations();
       } else if (action.type === "delete-provider") {
@@ -115,6 +118,7 @@ export function useAiConfirmAction({
     activeConvId,
     activeConvProviderId,
     clearActiveConv,
+    removeConversation,
     refreshConversations,
     refreshProviders,
     clearMessages,

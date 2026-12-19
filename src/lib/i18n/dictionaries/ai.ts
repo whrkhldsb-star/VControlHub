@@ -1,7 +1,4 @@
-/**
- * i18n dictionary: `aiPage.*` — shared across the AI assistant client.
- * Covers ai-client / ai-sidebar / ai-chat-header (R10G.11).
- */
+/** Shared AI assistant client messages. */
 export const zh: Record<string, string> = {
 	// sidebar (ai-sidebar.tsx)
 	"aiPage.sidebarTitle": "AI 助手",
@@ -174,6 +171,7 @@ export const zh: Record<string, string> = {
 	"aiPage.stopGenTitle": "停止生成",
 	"aiPage.stopRefreshFailed": "生成已停止，但刷新最新消息失败，请稍后重试",
 	"aiPage.refreshMessagesFailed": "消息已生成，但刷新服务器记录失败",
+	"aiPage.listRefreshFailed": "列表刷新失败，请重新加载页面查看最新状态。",
 	"aiPage.historyLoadFailed": "这段对话的记录没有加载出来",
 	"aiPage.model": "模型",
 	"aiPage.loading": "加载中…",
@@ -290,9 +288,9 @@ export const zh: Record<string, string> = {
 	"aiPage.unsupportedFileType": "不支持的文件类型：{name}。当前模型可接受：{types}",
 	"aiPage.unsupportedPasteImage": "当前模型不支持图片输入，请在设置中切换为多模态模型",
 
-	// client — copy / images
 	"aiPage.copy": "复制",
 	"aiPage.reselectLocalAttachments": "请重新选择这条消息中的本地附件。",
+	"aiPage.keepDraftBeforeRegenerate": "重新生成需要恢复原消息并重选附件。请先发送或清空当前草稿。",
 
 	// Automation modes (ai-mode-switcher.tsx, ai-settings-panel.tsx): three tiers, Manual / Auto / Full auto
 	"aiPage.mode.groupLabel": "AI 工作模式",
@@ -701,6 +699,7 @@ export const en: Record<string, string> = {
 	"aiPage.stopGenTitle": "Stop generation",
 	"aiPage.stopRefreshFailed": "Generation stopped, but the latest messages could not be refreshed",
 	"aiPage.refreshMessagesFailed": "The message was generated, but the server record could not be refreshed",
+	"aiPage.listRefreshFailed": "Could not refresh the list. Reload the page to see the latest status.",
 	"aiPage.historyLoadFailed": "This conversation's messages could not be loaded",
 	"aiPage.model": "Model",
 	"aiPage.loading": "Loading…",
@@ -817,9 +816,9 @@ export const en: Record<string, string> = {
 	"aiPage.unsupportedFileType": "Unsupported file type: {name}. Current model accepts: {types}",
 	"aiPage.unsupportedPasteImage": "The current model does not support image input. Switch to a multimodal model in settings.",
 
-	// client — copy / images
 	"aiPage.copy": "Copy",
 	"aiPage.reselectLocalAttachments": "Select the local attachments for this message again.",
+	"aiPage.keepDraftBeforeRegenerate": "Send or clear the current draft before restoring the original message and choosing its attachments again.",
 
 	// Automation modes: three tiers, Manual / Auto / Full auto
 	"aiPage.mode.groupLabel": "AI working mode",
