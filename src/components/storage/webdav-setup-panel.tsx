@@ -4,7 +4,7 @@ import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { copyText } from "@/lib/ui/clipboard";
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -24,14 +24,16 @@ export type WebDavTestResult =
  * the root shows whether that token may list the drive. The token goes to this
  * installation only and is not kept.
  */
-export async function testWebDavEndpoint(url: string, token: string, request: typeof fetch = fetch): Promise<WebDavTestResult> {
+export async function testWebDavEndpoint(url: string, token: string, request: typeof fetch = fetch, signal?: AbortSignal): Promise<WebDavTestResult> {
   try {
-    const options = await request(url, { method: "OPTIONS", credentials: "omit", cache: "no-store" });
+    const options = await request(url, { method: "OPTIONS", credentials: "omit", cache: "no-store", signal });
+    signal?.throwIfAborted();
     if (!options.ok) return { state: "unexpected", status: options.status };
     if (!options.headers.get("dav")) return { state: "notDav", status: options.status };
     if (!token) return { state: "reachable" };
     const listing = await request(url, {
       method: "PROPFIND",
+      signal,
       credentials: "omit",
       cache: "no-store",
       headers: { Authorization: `Bearer ${token}`, Depth: "0" },
@@ -49,8 +51,9 @@ export async function testWebDavEndpoint(url: string, token: string, request: ty
 
 const subscribeToNothing = () => () => undefined;
 
-export function WebDavSetupPanel({ nodes, origin, originSource = "request" }: {
+export function WebDavSetupPanel({ nodes, origin, originSource = "request", canManageTokens }: {
   nodes: NodeOption[];
+  canManageTokens: boolean;
   origin: string;
   /** "configured": the installation's public URL, shown as it is. "request": the server's reading of this request. */
   originSource?: "configured" | "request";
@@ -61,6 +64,14 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request" }: {
   const [token, setToken] = useState("");
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<WebDavTestResult | null>(null);
+  const activeTest = useRef<AbortController | null>(null);
+  useEffect(() => () => activeTest.current?.abort(), []);
+  const resetTest = () => {
+    activeTest.current?.abort();
+    activeTest.current = null;
+    setTesting(false);
+    setResult(null);
+  };
   // Without a configured public URL the address this page was opened at is the one that is known to work:
   // the browser knows its scheme even when the proxy in front did not tell the server.
   const browserOrigin = useSyncExternalStore(subscribeToNothing, () => window.location.origin, () => origin);
@@ -76,10 +87,15 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request" }: {
 
   const insecure = url.startsWith("http://");
   const runTest = async () => {
-    if (!url || testing) return;
+    if (!url || activeTest.current) return;
+    const controller = new AbortController();
+    activeTest.current = controller;
     setTesting(true);
     setResult(null);
-    setResult(await testWebDavEndpoint(url, token.trim()));
+    const answer = await testWebDavEndpoint(url, token.trim(), fetch, controller.signal);
+    if (controller.signal.aborted) return;
+    activeTest.current = null;
+    setResult(answer);
     setTesting(false);
   };
   const succeeded = result?.state === "reachable" || result?.state === "authorized";
@@ -92,7 +108,7 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request" }: {
         <select
           className={`${UI_INPUT} mt-1`}
           value={nodeId}
-          onChange={(e) => { setNodeId(e.target.value); setFeedback(""); setResult(null); }}
+          onChange={(e) => { setNodeId(e.target.value); setFeedback(""); resetTest(); }}
         >
           {nodes.map((n) => (
             <option key={n.id} value={n.id}>
@@ -115,12 +131,11 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request" }: {
         <li>{t("filesPage.webdav.scopes")}</li>
         <li>{t("filesPage.webdav.methods")}</li>
       </ul>
-      <Link
-        href="/api-tokens"
-        className="inline-flex min-h-11 items-center text-[var(--accent)] underline-offset-2 hover:underline"
-      >
-        {t("filesPage.webdav.manageTokens")}
-      </Link>
+      {canManageTokens && (
+        <Link href="/api-tokens" className="inline-flex min-h-11 items-center text-[var(--accent)] underline-offset-2 hover:underline">
+          {t("filesPage.webdav.manageTokens")}
+        </Link>
+      )}
 
       <div data-inset className="space-y-2 p-3">
         <p className="font-medium text-[var(--text-primary)]">{t("filesPage.webdav.test.title")}</p>
@@ -133,7 +148,7 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request" }: {
             className={`${UI_INPUT} mt-1`}
             value={token}
             placeholder={t("filesPage.webdav.test.tokenPlaceholder")}
-            onChange={(e) => { setToken(e.target.value); setResult(null); }}
+            onChange={(e) => { setToken(e.target.value); resetTest(); }}
           />
         </label>
         <ActionButton size="sm" variant="secondary" loading={testing} disabled={!url || testing} onClick={() => void runTest()}>

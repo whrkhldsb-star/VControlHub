@@ -4,6 +4,7 @@ import { resolveWebDavPublicOrigin } from "@/lib/webdav/public-origin";
 import { config } from "@/lib/config/env";
 
 import { requirePagePermission } from "@/lib/auth/page-guard";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { listStorageNodes } from "@/lib/storage/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { PageShell, PageHeader, SurfacePanel } from "@/components/page-shell";
@@ -33,6 +34,7 @@ export default async function FilesWebDavPage() {
       {/* The page's header names it and says what it is for; the panel repeated both. */}
       <SurfacePanel>
         <WebDavSetupPanel
+          canManageTokens={sessionHasPermission(session, "api-token:manage")}
           origin={origin}
           originSource={originSource}
           nodes={nodes

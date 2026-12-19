@@ -72,6 +72,16 @@ describe("S3-P2-10: the WebDAV address and its setup", () => {
     }]);
   });
 
+  it("does not send the token after the selected drive changes during discovery", async () => {
+    const controller = new AbortController();
+    const request = vi.fn(async () => {
+      controller.abort();
+      return reply(204);
+    }) as unknown as typeof fetch;
+    await testWebDavEndpoint("https://hub.example.com/api/webdav/old/", "token", request, controller.signal);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("says what is wrong in the terms of the answer", async () => {
     const url = "https://hub.example.com/api/webdav/node-1/";
     const after = (status: number) => vi.fn().mockResolvedValueOnce(reply(204)).mockResolvedValueOnce(reply(status)) as unknown as typeof fetch;
