@@ -158,7 +158,10 @@ prepare_source() {
     # transport settings. All checkout writes target the private candidate.
     cp -a --no-preserve=ownership -- "${APP_DIR}/.git" "${candidate}/.git"
     local repo=(git --git-dir="${candidate}/.git" --work-tree="${candidate}")
-    "${repo[@]}" reset --hard "${sha}"
+    # Runtime service users need to traverse the tracked deploy and public trees.
+    # Limit this mask to checkout so subsequent private files keep the caller's mask.
+    (umask 022
+     "${repo[@]}" reset --hard "${sha}")
     [[ "$("${repo[@]}" rev-parse HEAD)" == "${sha}" ]] || fail "Candidate commit mismatch"
   else
     discover_archive_state
