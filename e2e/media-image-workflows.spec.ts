@@ -45,10 +45,10 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	const panel = page.getByRole("heading", { name: /图片图床工作区|Image.*workspace/i }).locator("xpath=ancestor::section[1]");
 	await panel.getByRole("button", { name: /加载存储节点|Load storage nodes/i }).click();
 	await panel.getByLabel(/存储节点|Storage node/i).selectOption("node_local_default");
-	await panel.getByLabel(/上传到存储目录|Target path/i).fill(fixtureNames().media);
+	await panel.getByLabel(/上传到存储目录|Upload to directory/i).fill(fixtureNames().media);
 	const buffer = await readFile(path.join(process.cwd(), "public/icon-192x192.png"));
 	await panel.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: "image/png", buffer });
-	await expect(panel.getByRole("status").last()).toContainText(/上传完成|Upload completed/i, { timeout: 30_000 });
+	await expect(panel.getByRole("status").last()).toContainText(/上传完成|Upload complete/i, { timeout: 30_000 });
 	await waitForMediaScan(page.request, (await startMediaScan(page)).id);
 
 	await page.getByRole("searchbox", { name: /搜索媒体|Search media/i }).fill(filename);
@@ -80,6 +80,9 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	await expect(page).toHaveURL(/\/media(?:\?|$)/);
 
 	await selectCardAction(page, card, filename, /^(?:图床外链|Image bed link)$/);
+	const publish = page.getByRole("dialog", { name: /^(?:图床外链|Image bed link)$/ });
+	await expect(publish).toContainText(filename);
+	await publish.getByRole("button", { name: /^(?:公开并获取链接|Make public and get link)$/ }).click();
 	await expect(card.getByRole("link", { name: /https?:\/\//i })).toBeVisible({ timeout: 20_000 });
 });
 

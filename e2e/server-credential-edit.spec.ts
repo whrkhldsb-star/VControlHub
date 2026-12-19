@@ -121,7 +121,11 @@ test("a node's username, password and SSH key can be changed, and a wrong creden
 		// 3. Switching to an SSH key: a key and its account replace the password.
 		form = await openEditForm(context, SERVER_NAME);
 		await form.getByRole("button", { name: "SSH 密钥", exact: true }).click();
-		await form.locator('select[name="sshKeyId"]').selectOption({ label: KEY_NAME });
+		const keySelect = form.locator('select[name="sshKeyId"]');
+		await keySelect.selectOption({ value: keyRow.rows[0]!.id });
+		const selectedKey = keySelect.locator("option:checked");
+		await expect(selectedKey).toContainText(KEY_NAME);
+		await expect(selectedKey).toContainText(keyFingerprint);
 		await form.getByLabel(/^用户名$/).fill("keyed");
 		await form.getByRole("button", { name: /保存并校验连接/ }).click();
 		await expectSaved(form);

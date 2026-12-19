@@ -910,7 +910,7 @@ test.describe("live production acceptance", () => {
       await page.getByLabel(/Playbook 名称|Playbook Name/i).fill(name);
       await page.getByLabel(/步骤名称|Step name/i).fill("write safe marker");
       await page
-        .getByRole("textbox", { name: /命令|Command/i })
+        .getByRole("textbox", { name: /^(?:命令|Command)$/i })
         .fill(`printf '${marker}\\n' > '${markerPath}'`);
       const targets = page.getByRole("group", {
         name: /目标 VPS|Target VPS/i,

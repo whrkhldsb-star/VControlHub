@@ -183,6 +183,8 @@ test("a terminal continues the same shell, without losing or repeating output, w
 		await test.step("closing the terminal ends the shell", async () => {
 			// The terminal window's own close button (the panel toolbar has one too).
 			await page.locator('[data-action-button][aria-label="关闭 SSH 终端"]').click();
+			const confirm = page.getByRole("dialog", { name: `关闭 ${SERVER_NAME} 的会话？` });
+			await confirm.getByRole("button", { name: "关闭会话", exact: true }).click();
 			await expect.poll(() => fake.shells[0]!.closed, { timeout: 15_000 }).toBe(true);
 			expect(await page.evaluate(() => Object.keys(window.sessionStorage).filter((key) => key.startsWith("ssh-terminal-resume:")))).toEqual([]);
 		});

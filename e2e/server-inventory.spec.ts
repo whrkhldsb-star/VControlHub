@@ -14,7 +14,7 @@ test("server inventory searches beyond 500 nodes and restores URL pagination", a
     // Place the fixtures in the customer the signed-in administrator works in:
     // a selected customer shows only its own servers.
     await db.query(`INSERT INTO servers (id,name,host,port,username,tags,enabled,"connectionType","teamId","createdAt","updatedAt")
-      SELECT $1 || lpad(n::text,4,'0'), $1 || n, '192.0.2.1',22,'fixture',ARRAY[$1, CASE WHEN n=1 THEN 'Unique生产%_' ELSE 'ordinary' END],false,'PASSWORD',
+      SELECT $1 || lpad(n::text,4,'0'), $1 || n, '192.0.2.1',22,'fixture',ARRAY[$1, CASE WHEN n=1 THEN 'Unique生产%_' ELSE 'ordinary' END],n = 1,'PASSWORD',
         (SELECT "currentTeamId" FROM "User" WHERE username = $2),NOW(),NOW()
       FROM generate_series(1,513) n`, [prefix, process.env.E2E_DIRECT_USER ?? "vcontrolhub_e2e"]);
     await page.goto(`/servers?query=${prefix}`);
@@ -43,7 +43,8 @@ test("server inventory searches beyond 500 nodes and restores URL pagination", a
     await expect(page.getByRole("spinbutton", { name: /页码|Page number/ })).toHaveValue("43");
     await expect(page.locator("[data-server-card]")).toHaveCount(9);
     await page.getByRole("tab", { name: /批量操作|Batch/ }).click();
-    await expect(page.getByRole("checkbox", { name: new RegExp(`${prefix}1(?:\\s|$)`) }).first()).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: new RegExp(`${prefix}1(?:\\s|$)`) })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: new RegExp(`${prefix}2(?:\\s|$)`) })).toHaveCount(0);
   } finally {
     await db.query('DELETE FROM servers WHERE id LIKE $1', [`${prefix}%`]);
     await db.end();

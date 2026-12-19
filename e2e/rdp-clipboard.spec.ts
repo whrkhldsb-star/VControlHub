@@ -2,25 +2,31 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { expect, test as base, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { startScriptedSshServer } from "./helpers/scripted-ssh-server";
 import { GuacParser, instruction } from "../src/lib/rdp/protocol";
+import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
 
 const test = base.extend<{ prefix: string }>({ prefix: async ({ context }, runFixture) => {
   // Own the fixture in the existing isolated E2E workspace, never a real VPS.
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   const prefix = `rdp-input-${randomUUID()}`;
+  const login = { username: "fixture", password: randomUUID() };
+  const ssh = await startScriptedSshServer(login);
   try {
     const account = await db.query('SELECT "currentTeamId" FROM "User" WHERE username = $1', [process.env.E2E_USER]);
     const teamId = account.rows[0].currentTeamId;
-    for (const os of ["LINUX", "WINDOWS"]) {
-      await db.query(`INSERT INTO servers (id,name,host,port,username,password,"rdpPassword",tags,enabled,"connectionType","operatingSystem","teamId","createdAt","updatedAt")
-        VALUES ($1,$1,'192.0.2.1',$2,'fixture',CASE WHEN $4 = 'WINDOWS' THEN NULL ELSE 'unused' END,'unused',ARRAY[$3],true,'PASSWORD',$4,$5,NOW(),NOW())`,
-      [prefix + os, os === "WINDOWS" ? 3389 : 22, prefix, os, teamId]);
-    }
-    await db.query(`INSERT INTO "StorageNode" (id,name,driver,"basePath","serverId","teamId","createdAt","updatedAt") VALUES ($1,$1,'LOCAL','/tmp/rdp-input-unused',$2,$3,NOW(),NOW())`, [prefix, prefix + "WINDOWS", teamId]);
+    await db.query(`INSERT INTO servers (id,name,host,port,username,password,"hostKeySha256","rdpPassword",tags,enabled,"connectionType","operatingSystem","teamId","updatedAt")
+      VALUES ($1,$1,'192.0.2.1',22,'fixture','unused',NULL,'unused',ARRAY[$3],true,'PASSWORD','LINUX',$4,NOW()),
+             ($2,$2,'127.0.0.1',3389,$5,$6,$7,'unused',ARRAY[$3],true,'PASSWORD','WINDOWS',$4,NOW())`,
+    [prefix + "LINUX", prefix + "WINDOWS", prefix, teamId, login.username, encryptServerPassword(login.password), ssh.fingerprint]);
+    await db.query(`INSERT INTO "StorageNode" (id,name,driver,"basePath","serverId","teamId",host,port,username,"hostKeySha256","updatedAt")
+      VALUES ($1,$1,'SFTP','/rdp-input-unused',$2,$3,'127.0.0.1',$4,$5,$6,NOW())`,
+    [prefix, prefix + "WINDOWS", teamId, ssh.port, login.username, ssh.fingerprint]);
     await installDirectSession(context);
     await runFixture(prefix);
   } finally {
+    await ssh.close();
     await db.query('DELETE FROM "StorageNode" WHERE id=$1', [prefix]);
     await db.query('DELETE FROM servers WHERE id=ANY($1::text[])', [[prefix + "LINUX", prefix + "WINDOWS"]]);
     await db.end();

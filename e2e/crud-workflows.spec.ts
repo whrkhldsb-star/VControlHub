@@ -100,7 +100,7 @@ test("command template create and delete without deployment", async ({ page }) =
 	await page.goto("/templates");
 	await page.getByRole("button", { name: /创建模板|New template/i }).click();
 	await page.getByLabel(/模板名称|Template name/i).fill(marker);
-	await page.getByLabel(/命令内容|Command/i).fill("echo e2e");
+	await page.getByLabel(/^(?:命令内容|Command)$/i).fill("echo e2e");
 	await page.getByRole("button", { name: /^创建模板$|^Create template$/i }).click();
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
 	const card = page.getByText(marker, { exact: true }).locator("xpath=ancestor::*[self::article or @data-card][1]");
@@ -146,7 +146,7 @@ test("scheduled task create, search, pause and delete without execution", async 
 	await expect(targetNodes).toBeVisible();
 	await page.getByRole("textbox", { name: /任务名称|Task name/i }).fill(marker);
 	await page.getByRole("textbox", { name: /Cron 表达式|Cron expression/i }).fill("0 0 31 12 *");
-	await page.getByRole("textbox", { name: /命令内容|Command/i }).fill("echo e2e-safe");
+	await page.getByRole("textbox", { name: /^(?:命令内容|Command)$/i }).fill("echo e2e-safe");
 	const server = targetNodes.locator('input[type="checkbox"]:not(:disabled)').first();
 	await expect(server).toBeEnabled();
 	await server.check();
@@ -166,7 +166,7 @@ async function createPlaybook(page: Page, name: string) {
 	await expect(page.getByText(/当前客户暂无可用 VPS|No VPS available in this customer/i)).toBeHidden();
 	await page.getByLabel(/Playbook 名称|Playbook Name/i).fill(name);
 	await page.getByLabel(/步骤名称|Step name/i).fill("safe dry run");
-	await page.getByRole("textbox", { name: /命令|Command/i }).fill("echo e2e-safe");
+	await page.getByRole("textbox", { name: /^(?:命令|Command)$/i }).fill("echo e2e-safe");
 	const targetVps = page.getByRole("group", { name: /目标 VPS|Target VPS/i }).locator('input[type="checkbox"]:not(:disabled)').first();
 	await expect(targetVps).toBeEnabled();
 	await targetVps.check();
