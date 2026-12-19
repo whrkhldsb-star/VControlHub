@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** The list and the clock it was read at: the client computes the visibility badges against that instant. */
 async function loadAnnouncements(canManage: boolean) {
-	const items = canManage ? await listAnnouncements() : await listActiveAnnouncements();
+	const items = canManage ? await listAnnouncements() : await listActiveAnnouncements(new Date(), undefined, 0);
 	return { items, now: Date.now() };
 }
 

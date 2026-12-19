@@ -75,9 +75,9 @@ export function DashboardAnnouncements({ items, total }: { items: DashboardAnnou
   return (
     <ListPanel
       title={t("dashboard.announcements.title")}
-      count={total}
+      count={total >= 50 ? "50+" : total}
       className="mb-6"
-      actions={total > items.length ? <Link href="/announcements" className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">{t("dashboard.view-all")}<IconChevronRight size={14} /></Link> : undefined}
+      actions={<Link href="/announcements" className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">{t("dashboard.view-all")}<IconChevronRight size={14} /></Link>}
     >
       {items.map((item) => (
         <ListRow key={item.id}>

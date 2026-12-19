@@ -7,6 +7,10 @@ describe("announcement service", () => {
     const now = new Date("2026-05-05T00:00:00Z");
     mockPrisma.announcement.findMany.mockResolvedValue([]);
     await listActiveAnnouncements(now);
-    expect(mockPrisma.announcement.findMany.mock.calls[0]![0]).toMatchObject({ where: { published: true, startsAt: { lte: now } }, orderBy: [{ pinned: "desc" }, { startsAt: "desc" }] });
+    expect(mockPrisma.announcement.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { published: true, startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      orderBy: [{ pinned: "desc" }, { startsAt: "desc" }, { id: "desc" }],
+      take: 50,
+    }));
   });
 });

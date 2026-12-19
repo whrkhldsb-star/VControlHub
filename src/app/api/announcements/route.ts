@@ -1,7 +1,8 @@
-
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { z } from "zod";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
 import {
   createAnnouncement,
   deleteAnnouncement,
@@ -21,9 +22,15 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return withApiRoute(request, { requireAuth: true }, async ({ session }) => {
-    const manage = sessionHasPermission(session, "announcement:manage");
     if (new URL(request.url).searchParams.get("view") === "health") return jsonResponse({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });
-    return jsonResponse({ announcements: manage ? await listAnnouncements() : await listActiveAnnouncements() });
+    const manage = sessionHasPermission(session, "announcement:manage");
+    const { offset } = parseSearchParams(request, z.object({
+      offset: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+    }));
+    if (!manage && offset === undefined) return jsonResponse({ announcements: await listActiveAnnouncements() });
+    const rows = manage ? await listAnnouncements(offset) : await listActiveAnnouncements(new Date(), undefined, offset);
+    const pageSize = manage ? 200 : 50;
+    return jsonResponse({ announcements: rows.slice(0, pageSize), hasMore: rows.length > pageSize });
   });
 }
 

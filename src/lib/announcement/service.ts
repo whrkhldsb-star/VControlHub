@@ -24,19 +24,21 @@ export async function createAnnouncement(input: { title: string; body: string; l
 	return prisma.announcement.create({ data: { title: input.title.trim(), body: input.body.trim(), level: input.level ?? "info", pinned: input.pinned ?? false, published: input.published ?? false, startsAt, expiresAt, createdBy: input.createdBy ?? null } });
 }
 
-export async function listActiveAnnouncements(now = new Date(), levels?: string[]) {
+export async function listActiveAnnouncements(now = new Date(), levels?: string[], offset?: number) {
 	return prisma.announcement.findMany({
 		where: { published: true, ...(levels && { level: { in: levels } }), startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-		orderBy: [{ pinned: "desc" }, { startsAt: "desc" }],
-		take: 50,
+		orderBy: [{ pinned: "desc" }, { startsAt: "desc" }, { id: "desc" }],
+		skip: offset,
+		take: offset === undefined ? 50 : 51,
 		select: { id: true, title: true, body: true, level: true, pinned: true, createdAt: true, startsAt: true, expiresAt: true },
 	});
 }
 
-export async function listAnnouncements() {
+export async function listAnnouncements(offset = 0) {
 	return prisma.announcement.findMany({
-		orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
-		take: 200,
+		orderBy: [{ pinned: "desc" }, { startsAt: "desc" }, { id: "desc" }],
+		skip: offset,
+		take: 201,
 		select: { id: true, title: true, body: true, level: true, pinned: true, published: true, createdAt: true, startsAt: true, expiresAt: true },
 	});
 }

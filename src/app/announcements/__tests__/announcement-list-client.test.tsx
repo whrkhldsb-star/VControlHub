@@ -7,7 +7,7 @@ import { ToastProvider } from "@/components/toast-provider";
 import { AnnouncementList } from "../announcement-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/http/api-client", () => ({ api: { delete: vi.fn() } }));
+vi.mock("@/lib/http/api-client", () => ({ api: { delete: vi.fn(), get: vi.fn() } }));
 
 const announcements = [
   {
@@ -54,6 +54,20 @@ describe("AnnouncementList", () => {
 
     expect(screen.getByText("功能上线")).toBeInTheDocument();
     expect(screen.queryByText("维护公告")).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("loads older matches without showing the lookahead row twice (manage=%s)", async canManage => {
+    const size = canManage ? 200 : 50;
+    const items = Array.from({ length: size }, (_, i) => ({ ...announcements[0]!, id: String(i) }));
+    const older = announcements[1]!;
+    vi.mocked(api.get).mockResolvedValue({ announcements: [items[0], older], hasMore: false });
+    render(<ToastProvider><AnnouncementList items={[...items, older]} canManage={canManage} /></ToastProvider>);
+    await userEvent.type(screen.getByRole("searchbox"), "看板");
+    expect(screen.queryByText(older.title)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "加载更早的公告" }));
+    expect(api.get).toHaveBeenCalledWith(`/api/announcements?offset=${size}`);
+    expect(await screen.findByText(older.title)).toBeInTheDocument();
+    expect(screen.queryByText("加载更早的公告")).not.toBeInTheDocument();
   });
 
   it("uses an accessible confirmation dialog instead of native confirm before deleting", async () => {

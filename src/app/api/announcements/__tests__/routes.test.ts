@@ -32,7 +32,8 @@ const mocks = vi.hoisted(() => ({
 	guardCalls: [] as Record<string, unknown>[],
 }));
 
-vi.mock("@/lib/announcement/service", () => ({
+vi.mock("@/lib/announcement/service", async (original) => ({
+	...await original<typeof import("@/lib/announcement/service")>(),
 	listAnnouncements: mocks.listAnnouncements,
 	listActiveAnnouncements: mocks.listActiveAnnouncements,
 	createAnnouncement: mocks.createAnnouncement,
@@ -141,11 +142,15 @@ describe("/api/announcements routes", () => {
 	});
 
 	describe("GET", () => {
-		it("returns every row, drafts included, to a platform administrator", async () => {
+		it("pages through drafts and published notices at the administrator's current offset", async () => {
 			session.roles = ["admin"];
-			const res = await route.GET(req("GET"));
+			mocks.listAnnouncements.mockResolvedValue(Array.from({ length: 201 }, (_, i) => ({ id: String(i) })));
+			const res = await route.GET(req("GET", undefined, "https://a.test/api/announcements?offset=199"));
 			expect(res.status).toBe(200);
-			expect(mocks.listAnnouncements).toHaveBeenCalledTimes(1);
+			expect(mocks.listAnnouncements).toHaveBeenCalledWith(199);
+			const result = await res.json();
+			expect(result.announcements).toHaveLength(200);
+			expect(result.hasMore).toBe(true);
 			expect(mocks.listActiveAnnouncements).not.toHaveBeenCalled();
 		});
 

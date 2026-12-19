@@ -48,8 +48,7 @@ export function AnnouncementsPageClient({ header, canManage, items, now }: Props
           </SurfacePanel>
         </div>
       ) : null}
-      {/* Keyed by what the server listed: a refresh after a change starts the list from it. */}
-      <AnnouncementList key={items.map((item) => item.id).join("|")} items={items} canManage={canManage} now={now} onCreate={open} />
+      <AnnouncementList key={now} items={items} canManage={canManage} now={now} onCreate={open} />
     </>
   );
 }

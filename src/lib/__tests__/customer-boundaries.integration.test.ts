@@ -484,5 +484,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		expect(res.status).toBe(200);
 		const { announcements } = await res.json();
 		expect(announcements.filter((a: { title: string }) => a.title === prefix).map((a: { level: string }) => a.level).sort()).toEqual(["urgent", "warning"]);
+		io.session.mockResolvedValue(session);
+		for (const query of ["?view=health&offset=0", "?view=all&offset=0&published=false&teamId=other", "?manage=true"]) {
+			const response = await GET(new Request("http://localhost/api/announcements" + query));
+			expect(response.status).toBe(200);
+			const rows = (await response.json()).announcements.filter((row: { title: string }) => row.title === prefix);
+			expect(rows.map((row: { level: string }) => row.level).sort()).toEqual(
+				query.startsWith("?view=health") ? ["urgent", "warning"] : ["info", "urgent", "warning"],
+			);
+		}
 	});
 });

@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useState, useMemo } from "react";
 import { api } from "@/lib/http/api-client";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate, formatDateTime } from "@/lib/datetime/format";
@@ -98,7 +99,10 @@ export function AnnouncementList({
 }) {
   const { t, locale } = useI18n();
   const { addToast } = useToast();
-  const [items, setItems] = useState(initial);
+  const pageSize = canManage ? 200 : 50;
+  const [items, setItems] = useState(() => initial.slice(0, pageSize));
+  const [hasMore, setHasMore] = useState(initial.length > pageSize);
+  const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => initialNow ?? 0);
   const [editing, setEditing] = useState<Announcement | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Announcement | null>(null);
@@ -123,6 +127,23 @@ export function AnnouncementList({
         return new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime();
       });
   }, [items, search, levelFilter]);
+
+  const loadMore = async () => {
+    setLoading(true);
+    try {
+      const data = await api.get<{ announcements: Announcement[]; hasMore: boolean }>(`/api/announcements?offset=${items.length}`);
+      setItems(current => {
+        const seen = new Set(current.map(row => row.id));
+        return [...current, ...data.announcements.filter(row => !seen.has(row.id))];
+      });
+      setHasMore(data.hasMore);
+      setNow(Date.now());
+    } catch (error) {
+      addToast("error", getErrorMessage(error, t("announcementsPage.loadFailed")));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
@@ -179,7 +200,7 @@ export function AnnouncementList({
               ))}
             </select>
           </div>
-          <span className="shrink-0 whitespace-nowrap text-xs text-[var(--text-muted)] sm:pb-2.5">{t("announcementsPage.count", { count: filtered.length })}</span>
+          <span className="shrink-0 text-xs text-[var(--text-muted)] sm:pb-2.5">{t(hasMore ? "announcementsPage.loadedMatches" : "announcementsPage.count", { count: filtered.length })}</span>
         </div>
       ) : null}
 
@@ -213,6 +234,9 @@ export function AnnouncementList({
             ))}
           </PaginatedList>
         )}
+        {hasMore && <ActionButton className="mt-3" loading={loading} disabled={loading} onClick={() => void loadMore()}>
+          {t("announcementsPage.loadMore")}
+        </ActionButton>}
       </div>
 
       {editing && (
