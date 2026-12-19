@@ -1,10 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 
 /** The customer boundary of a ticket read or write. Internal callers without a session see every customer. */
 export function ticketTeamFilter(session?: TeamSession | null): Record<string, unknown> {
-  return session ? teamWhere(session) : {};
+  return session ? activeCustomerTeamWhere(session) : {};
 }
 
 export type TicketListInput =

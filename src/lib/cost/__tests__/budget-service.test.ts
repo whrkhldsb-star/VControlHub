@@ -75,7 +75,7 @@ describe("cost budget service", () => {
 			_count: { _all: true },
 		});
 		await updateCostBudget("budget-1", { name: "更新预算" });
-		expect(prismaMock.costBudget.updateMany).toHaveBeenCalledWith({ where: { id: "budget-1" }, data: { name: "更新预算" } });
+		expect(prismaMock.costBudget.updateMany).toHaveBeenCalledWith({ where: { id: "budget-1", OR: [{ teamId: null }, { team: { deletedAt: null } }] }, data: { name: "更新预算" } });
 		// A new name changes nothing the budget alerts on: the period's receipts stay.
 		expect(resetDeliveries).not.toHaveBeenCalled();
 		await deleteCostBudget("budget-1");
@@ -167,7 +167,7 @@ describe("cost budget service", () => {
 				.mockResolvedValueOnce(budgetRow)
 				.mockResolvedValueOnce({ ...budgetRow, limitAmount: decimal("50.00") });
 			await updateCostBudget("budget-1", { limitAmount: "50.00" });
-			expect(prismaMock.costBudget.updateMany).toHaveBeenCalledWith({ where: { id: "budget-1" }, data: expect.objectContaining({ limitAmount: expect.anything() }) });
+			expect(prismaMock.costBudget.updateMany).toHaveBeenCalledWith({ where: { id: "budget-1", OR: [{ teamId: null }, { team: { deletedAt: null } }] }, data: expect.objectContaining({ limitAmount: expect.anything() }) });
 			expect(resetDeliveries).toHaveBeenCalledWith(prismaMock, "budget-1", expect.stringMatching(/^\d{4}-\d{2}-01$/));
 
 			resetDeliveries.mockClear();

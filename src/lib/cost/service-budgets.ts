@@ -118,7 +118,7 @@ function alertConditionChanged(before: BudgetRow, after: BudgetRow): boolean {
 export async function updateCostBudget(id: string, input: unknown, session?: TeamSession | null): Promise<CostBudgetRecord> {
 	const parsed = updateCostBudgetSchema.parse(input); const data: Prisma.CostBudgetUpdateInput = { ...parsed };
 	if (parsed.limitAmount !== undefined) data.limitAmount = new Prisma.Decimal(parsed.limitAmount);
-	const where = { id, ...(session ? teamWhere(session) : {}) };
+	const where = { id, ...budgetScope(session) };
 	const now = new Date();
 	const row = await prisma.$transaction(async tx => {
 		// The row lock orders this edit against a running alert check (which holds FOR SHARE on the budget
@@ -140,7 +140,7 @@ export async function updateCostBudget(id: string, input: unknown, session?: Tea
 	return budgetToRecord(row, now);
 }
 export async function deleteCostBudget(id: string, session?: TeamSession | null): Promise<void> {
-	if (session) { const claimed = await prisma.costBudget.deleteMany({ where: { id, ...teamWhere(session) } }); if (claimed.count === 0) throw new NotFoundError(t("backend.cost.costBudgetNotFound")); return; }
+	if (session) { const claimed = await prisma.costBudget.deleteMany({ where: { id, ...budgetScope(session) } }); if (claimed.count === 0) throw new NotFoundError(t("backend.cost.costBudgetNotFound")); return; }
 	await prisma.costBudget.delete({ where: { id } });
 }
 

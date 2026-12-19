@@ -3,7 +3,8 @@ import { enqueueTicketEvent } from "./outbox";
 import { projectTicketLinks } from "./visible-links";
 import { prisma } from "@/lib/db";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { liveCustomerRowsWhere, teamWhere } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
+import { ticketListWhere } from "./list-scope";
 import type { RoleKey } from "@/lib/auth/rbac";
 import { createLogger } from "@/lib/logging";
 import { announceStoredNotifications, notificationContentData, STORED_NOTIFICATION_SELECT, type StoredNotification } from "@/lib/notification/service";
@@ -173,13 +174,7 @@ export async function escalateBreachedTickets(input: { teamId?: string | null; s
 }
 
 function ticketVisibilityWhere(session: TicketSession): Record<string, unknown> {
-  if (sessionHasPermission(session, "ticket:manage")) return teamWhere(session);
-  return {
-    AND: [
-      teamWhere(session),
-      { OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] },
-    ],
-  };
+  return ticketListWhere({ session, userId: session.userId, includeAll: sessionHasPermission(session, "ticket:manage") });
 }
 
 export async function listTicketsAdvanced(input: {

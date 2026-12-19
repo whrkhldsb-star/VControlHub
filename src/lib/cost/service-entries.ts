@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { liveCustomerRowsWhere, serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere, serverTeamWhere, teamCreateData, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { costMessage } from "./messages";
 import { prisma } from "@/lib/db";
@@ -28,7 +28,7 @@ export async function createCostEntry(input: unknown, createdById?: string | nul
 		if (sourceId) {
 			await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${sourceId} FOR UPDATE`;
 			const source = await tx.costEntry.findFirst({
-				where: { id: sourceId, ...(session ? teamWhere(session) : {}), sourceType: { in: ["server_monthly", "cloud_billing"] } },
+				where: { id: sourceId, ...(session ? activeCustomerTeamWhere(session) : {}), sourceType: { in: ["server_monthly", "cloud_billing"] } },
 				select: { teamId: true },
 			});
 			if (!source) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
@@ -43,7 +43,7 @@ export async function createCostEntry(input: unknown, createdById?: string | nul
 
 export async function updateCostEntry(id: string, input: unknown, session?: TeamSession | null): Promise<CostEntryRecord> {
 	const parsed = updateCostEntrySchema.parse(input);
-	const teamFilter = session ? teamWhere(session) : {};
+	const teamFilter = session ? activeCustomerTeamWhere(session) : {};
 	const updated = await prisma.$transaction(async (tx) => {
 		await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${id} FOR UPDATE`;
 		const current = await tx.costEntry.findFirst({ where: { id, ...teamFilter } });
@@ -76,7 +76,7 @@ export async function updateCostEntry(id: string, input: unknown, session?: Team
 export async function deleteCostEntry(id: string, session?: TeamSession | null): Promise<void> {
 	await prisma.$transaction(async (tx) => {
 		await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${id} FOR UPDATE`;
-		const where = { id, ...(session ? teamWhere(session) : {}) };
+		const where = { id, ...(session ? activeCustomerTeamWhere(session) : {}) };
 		const source = await tx.costEntry.findFirst({ where, select: { id: true, effectiveDate: true } });
 		if (!source) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
 		if (await tx.costEntry.count({ where: { tags: { has: `adjustment-for:${id}` } } })) {
@@ -125,7 +125,7 @@ async function projectCostEntriesForViewer(records: CostEntryRecord[], session?:
 }
 
 export async function getCostEntry(id: string, session?: TeamSession | null): Promise<CostEntryRecord | null> {
-	const entry = session ? await prisma.costEntry.findFirst({ where: { id, ...teamWhere(session) } }) : await prisma.costEntry.findUnique({ where: { id } });
+	const entry = session ? await prisma.costEntry.findFirst({ where: { id, ...activeCustomerTeamWhere(session) } }) : await prisma.costEntry.findUnique({ where: { id } });
 	if (!entry) return null;
 	const [projected] = await projectCostEntriesForViewer([toRecord(entry)], session);
 	return projected ?? null;
@@ -133,7 +133,7 @@ export async function getCostEntry(id: string, session?: TeamSession | null): Pr
 
 export interface ListCostEntriesOptions { month?: string; category?: CostCategory; limit?: number; session?: TeamSession | null; }
 function entriesWhere(options: ListCostEntriesOptions) {
-	const where: Prisma.CostEntryWhereInput = { ...(options.session ? teamWhere(options.session) : {}) };
+	const where: Prisma.CostEntryWhereInput = { ...(options.session ? activeCustomerTeamWhere(options.session) : {}) };
 	if (options.category) where.category = options.category;
 	if (options.month) where.effectiveDate = { gte: startOfMonthUtc(options.month), lt: endOfMonthUtc(options.month) };
 	return where;
@@ -155,7 +155,7 @@ export async function listCostEntryPage(options: ListCostEntriesOptions & { page
 
 export async function summarizeMonth(month: string, currency: CostCurrency = DEFAULT_CURRENCY, session?: TeamSession | null): Promise<CostSummary> {
 	const start = startOfMonthUtc(month); const end = endOfMonthUtc(month);
-	const monthWhere: Prisma.CostEntryWhereInput = { effectiveDate: { gte: start, lt: end }, ...(session ? teamWhere(session) : {}) };
+	const monthWhere: Prisma.CostEntryWhereInput = { effectiveDate: { gte: start, lt: end }, ...(session ? activeCustomerTeamWhere(session) : {}) };
 	const rows = await prisma.costEntry.groupBy({
 		by: ["category"],
 		where: { ...monthWhere, currency },
@@ -209,7 +209,7 @@ export async function listRecentSnapshots(limit = 30, session?: TeamSession | nu
 			: { gte: new Date(today.getTime() - (days - 1) * 86400000), lte: today };
 		const rows = await prisma.costEntry.groupBy({
 			by: ["effectiveDate", "category"],
-			where: { ...teamWhere(session), currency, effectiveDate: dateFilter },
+			where: { ...activeCustomerTeamWhere(session), currency, effectiveDate: dateFilter },
 			_sum: { amount: true },
 			_count: { _all: true },
 			orderBy: { effectiveDate: "desc" },
