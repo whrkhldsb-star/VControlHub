@@ -25,11 +25,13 @@ import {
 	type ReactNode,
 } from "react";
 
+import { readUserPreferencesCache, USER_PREFERENCES_CHANGED_EVENT, writeUserPreferencesCache } from "@/lib/preferences/browser-cache";
+import { preferencesStorageKey } from "@/lib/preferences/cache-scope";
 import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { DEFAULT_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec } from "@/lib/settings/preference-intervals";
-import { normalizeUserPreferences, type UserPreferences } from "@/lib/settings/user-preferences";
+import type { UserPreferences } from "@/lib/settings/user-preferences";
 
 type AutoProbeContextValue = {
 	enabled: boolean;
@@ -66,29 +68,29 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => {
 		let cancelled = false;
-		// hydration: SSR 默认值挂载后从 /api/preferences 拉真值覆盖；client-only 状态同步。
-		void (async () => {
-			try {
-				const data = await api.get<Partial<UserPreferences>>("/api/preferences");
-				if (cancelled) return;
-				const normalized = normalizeUserPreferences(data);
-				setEnabledState(normalized.autoProbeEnabled);
-				setIntervalSecState(
-					normalizeAutoProbeIntervalSec(
-						normalized.autoProbeIntervalSec,
-						DEFAULT_AUTO_PROBE_INTERVAL_SEC,
-					),
-				);
-				setRdpEnabledState(normalized.rdpAutoProbe);
-			} catch {
-				// 网络/权限失败时继续使用默认值，下一次切换 setEnabled/setIntervalSec
-				// 也会再次触发 PUT，把当前默认值推上去。
-			} finally {
-				if (!cancelled) setHydrated(true);
-			}
-		})();
+		let changed = false;
+		const apply = (preferences: UserPreferences | null) => {
+			setEnabledState(preferences?.autoProbeEnabled ?? false);
+			setRdpEnabledState(preferences?.rdpAutoProbe ?? false);
+			setIntervalSecState(normalizeAutoProbeIntervalSec(preferences?.autoProbeIntervalSec, DEFAULT_AUTO_PROBE_INTERVAL_SEC));
+			setHydrated(true);
+		};
+		const onChange = (event: Event) => {
+			if (event instanceof StorageEvent && event.key !== preferencesStorageKey() && event.key !== null) return;
+			changed = true;
+			apply(readUserPreferencesCache());
+		};
+		window.addEventListener(USER_PREFERENCES_CHANGED_EVENT, onChange);
+		window.addEventListener("storage", onChange);
+		void api.get<Partial<UserPreferences>>("/api/preferences").then(data => {
+			if (!cancelled && !changed) apply(writeUserPreferencesCache(data, { notify: false }));
+		}).catch(() => {
+			if (!cancelled && !changed) apply(readUserPreferencesCache());
+		});
 		return () => {
 			cancelled = true;
+			window.removeEventListener(USER_PREFERENCES_CHANGED_EVENT, onChange);
+			window.removeEventListener("storage", onChange);
 		};
 	}, []);
 
@@ -102,7 +104,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 			setEnabledState(next);
 			void (async () => {
 				try {
-					await api.put("/api/preferences", { autoProbeEnabled: next });
+					writeUserPreferencesCache(await api.put<UserPreferences>("/api/preferences", { autoProbeEnabled: next }));
 				} catch {
 					setEnabledState(prev);
 					addToast("error", t("serversPage.autoProbe.saveFailed"));
@@ -121,7 +123,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 			setIntervalSecState(normalized);
 			void (async () => {
 				try {
-					await api.put("/api/preferences", { autoProbeIntervalSec: normalized });
+					writeUserPreferencesCache(await api.put<UserPreferences>("/api/preferences", { autoProbeIntervalSec: normalized }));
 				} catch {
 					setIntervalSecState(prev);
 					addToast("error", t("serversPage.autoProbe.saveFailed"));
@@ -139,7 +141,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 			setRdpEnabledState(next);
 			void (async () => {
 				try {
-					await api.put("/api/preferences", { rdpAutoProbe: next });
+					writeUserPreferencesCache(await api.put<UserPreferences>("/api/preferences", { rdpAutoProbe: next }));
 				} catch {
 					setRdpEnabledState(prev);
 					addToast("error", t("serversPage.autoProbe.saveFailed"));

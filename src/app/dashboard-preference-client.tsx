@@ -77,7 +77,7 @@ export function DashboardPreferenceClient({
 
 		api.get<Partial<UserPreferences>>("/api/preferences")
 			.then((data) => {
-				if (layoutChangedRef.current) return;
+				if (!active || layoutChangedRef.current || JSON.stringify(readUserPreferencesCache()) !== JSON.stringify(cachedPreferences)) return;
 				const nextPreferences = normalizeUserPreferences(data);
 				writeUserPreferencesCache(nextPreferences, { notify: false });
 				loadPreferences(nextPreferences);
