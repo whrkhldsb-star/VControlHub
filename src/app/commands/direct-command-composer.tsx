@@ -39,7 +39,7 @@ const RECEIPT_IN_FLIGHT = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "C
 const RECEIPT_POLL_MS = 4_000;
 /** About ten minutes of following a receipt; after that the links say where to look. */
 const RECEIPT_POLL_LIMIT = 150;
-type Receipt = { id: string; status: string; riskLevel: string; targets: unknown[]; requiresApproval: boolean };
+type Receipt = { id: string; status: string; riskLevel: string; targets: unknown[]; requiresApproval: boolean; followingEnded?: boolean };
 type Template = { name: string; description?: string; command: string };
 
 export function DirectCommandComposer({ servers, allowDirectExecution, remoteTargets, canReadRequests, canReadTasks, canReadSavedSnippets, initial, canManagePolicy = false }: ComposerProps) {
@@ -121,7 +121,11 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		const timer = setInterval(async () => {
 			// One read at a time: a slow answer that arrived after a newer one moved the receipt back.
 			if (reading || document.visibilityState === "hidden") return;
-			if (++polls > RECEIPT_POLL_LIMIT) return clearInterval(timer);
+			if (++polls > RECEIPT_POLL_LIMIT) {
+				clearInterval(timer);
+				setReceipt(current => current?.id === receiptId ? { ...current, followingEnded: true } : current);
+				return;
+			}
 			reading = true;
 			try {
 				const { command: latest } = await api.get<{ command: { status: string } }>(`/api/commands/${encodeURIComponent(receiptId)}`, { signal: controller.signal });
@@ -166,9 +170,10 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	}
 	if (receipt) return <section data-card className="space-y-3 p-5" aria-live="polite">
 		<h2 className="ui-title-section">{t("commandsPage.receipt")}</h2>
-		<p>{t(receipt.status === "PENDING_APPROVAL" ? "serversPage.command.approvalSuccess" : "serversPage.command.success")}</p>
+		{receipt.status === "PENDING_APPROVAL" && <p>{t("serversPage.command.approvalSuccess")}</p>}
+		{["APPROVED", "RUNNING"].includes(receipt.status) && <p>{t("serversPage.command.success")}</p>}
 		<p><Badge data-receipt-status={receipt.status}>{getDomainStatusLabel(t, receipt.status)}</Badge> {receipt.riskLevel && <Badge>{riskLabel(receipt.riskLevel)}</Badge>} {t("commandsPage.targetCount", { count: receipt.targets.length })}</p>
-		{receiptInFlight && canReadRequests && <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>}
+		{receiptInFlight && !receipt.followingEnded && canReadRequests && <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>}
 		<div className="flex flex-wrap gap-2">{canReadRequests && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && <CommandOutputButton commandRequestId={receipt.id} canCreateCommands size="md" />}
 			{canReadRequests && <ButtonLink href={commandRequestHref(receipt.id)}>{t("commandsPage.openRequest")}</ButtonLink>}
 			{canReadTasks && <ButtonLink variant="secondary" href="/operation-tasks">{t("commandsPage.openTasks")}</ButtonLink>}</div>

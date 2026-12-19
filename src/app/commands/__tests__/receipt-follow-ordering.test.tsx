@@ -66,6 +66,14 @@ it("reads the receipt one request at a time, so an older answer never overwrites
 	expect(api.get).toHaveBeenCalledTimes(2);
 });
 
+it("stops promising live updates and never reports a rejected command as queued", async () => {
+	await dispatch();
+	vi.mocked(api.get).mockResolvedValueOnce({ command: { status: "REJECTED" } });
+	await act(async () => { vi.advanceTimersByTime(4_000); });
+	expect(status()).toBe("REJECTED");
+	expect(screen.queryByText(/submitted to the execution queue|updates by itself/)).toBeNull();
+});
+
 it("abandons a read in flight when the receipt is left", async () => {
 	const view = await dispatch();
 	vi.mocked(api.get).mockReturnValueOnce(new Promise(() => undefined));
