@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"vcontrolhub/agent-files/internal/config"
@@ -99,6 +100,42 @@ func TestAtomicSwapCanRestorePreviousExecutable(t *testing.T) {
 	}
 }
 
+func TestReadinessRetriesFailedPublicationForTheOriginalActivation(t *testing.T) {
+	cfg := config.Config{StateDir: filepath.Join(t.TempDir(), "state"), Update: updatePolicy()}
+	service, want, _ := activatedAgent(t, cfg)
+	ctx, cancel := context.WithCancel(t.Context())
+	var observers sync.WaitGroup
+	defer observers.Wait()
+	defer cancel()
+	onPoll, _, err := service.observe(ctx, cancel, &observers, &supervise.Activity{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Block the first atomic rename, then let another share report success.
+	if err := os.Mkdir(service.ready(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	onPoll()
+	if err := os.Remove(service.ready()); err != nil {
+		t.Fatal(err)
+	}
+	next := readiness{Binary: want.Binary, Generation: "later"}
+	if err := state.WriteJSON(service.activation(), next); err != nil {
+		t.Fatal(err)
+	}
+	onPoll()
+	if ok, err := service.confirmed(want); !ok || err != nil {
+		t.Fatal("failed to retry readiness for the starting generation", err)
+	}
+	if err := state.WriteJSON(service.ready(), next); err != nil {
+		t.Fatal(err)
+	}
+	onPoll()
+	if ok, err := service.confirmed(next); !ok || err != nil {
+		t.Fatal("overwrote a later report after publishing readiness", err)
+	}
+}
+
 func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -159,6 +196,9 @@ func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 	if _, err := os.Stat(queue); !os.IsNotExist(err) {
 		t.Fatal("left the deferred offer executable", err)
 	}
+	// Only the first attempt should time out. Give the real write and its
+	// durable receipt the rest of the test deadline, even on a slow disk.
+	s.policy.DrainTimeoutSeconds = 10
 	time.AfterFunc(50*time.Millisecond, func() { close(release) })
 	launchFailure := errors.New("scheduler unavailable")
 	err = s.launchAfterDrain(ctx, activity, func(context.Context) error {
@@ -176,6 +216,8 @@ func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 	}
 	select {
 	case <-ack:
+	case err := <-done:
+		t.Fatal("file channel stopped before acknowledging the write", err)
 	case <-ctx.Done():
 		t.Fatal("intake did not resume")
 	}
@@ -183,6 +225,50 @@ func TestHelperDefersForBusyShareAndResumesAfterLaunchFailure(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestFailedLaunchWaitsForOfferWithdrawal(t *testing.T) {
+	base := t.TempDir()
+	service := managedAgent(config.Config{StateDir: base, Update: updatePolicy()}, filepath.Join(base, "agent"))
+	service.policy.DrainTimeoutSeconds = 1
+	if err := state.EnsurePrivate(service.dir); err != nil {
+		t.Fatal(err)
+	}
+	offer := filepath.Join(service.dir, "offer.json")
+	if err := state.WriteJSON(offer, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	// A transient failure opening the lock must not leave a runnable offer.
+	lock := filepath.Join(service.dir, "executor.lock")
+	if err := os.Mkdir(lock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		unavailable := errors.New("scheduler unavailable")
+		done := make(chan error, 1)
+		go func() {
+			done <- service.launchAfterDrain(ctx, &supervise.Activity{}, func(context.Context) error {
+				return unavailable
+			}, service.launchRecovery)
+		}()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatal("handoff finished before withdrawing the offer", err)
+		default:
+		}
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; !errors.Is(err, unavailable) || ctx.Err() != nil {
+			t.Fatal("withdrawal did not finish after the lock became available", err)
+		}
+		if _, err := os.Stat(offer); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left the failed offer executable", err)
+		}
+	})
 }
 
 func TestLiveHandoffHoldsIntakeUntilJournalClears(t *testing.T) {

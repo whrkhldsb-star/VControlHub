@@ -232,11 +232,25 @@ func (s managedService) observe(ctx context.Context, cancel context.CancelFunc, 
 			})
 		})
 	}
-	return sync.OnceFunc(func() {
-		if err := state.WriteJSON(s.ready(), report); err != nil {
-			log.Print("cannot confirm update health: ", transport.Redact(err.Error()))
+	// Concurrent shares can all confirm readiness. A failed publication
+	// must leave the startup generation available for the next valid poll.
+	var reportMu sync.Mutex
+	var reportWarning transport.Warning
+	return func() {
+		reportMu.Lock()
+		defer reportMu.Unlock()
+		if report == nil {
+			return
 		}
-	}), admission, nil
+		if err := state.WriteJSON(s.ready(), report); err != nil {
+			// Atomic writes use a fresh temporary name on every attempt.
+			if reportWarning.Due("readiness") {
+				log.Print("cannot confirm update health: ", transport.Redact(err.Error()))
+			}
+			return
+		}
+		report = nil
+	}, admission, nil
 }
 
 func (s managedService) launchAfterDrain(ctx context.Context, activity *supervise.Activity, launch, recoverUpdate func(context.Context) error) error {
@@ -252,13 +266,23 @@ func (s managedService) launchAfterDrain(ctx context.Context, activity *supervis
 	}
 	installer := s.installer()
 	deadline := time.Now().Add(15 * time.Second)
+	var warning transport.Warning
 	waitErr := waitFor(ctx, func() (bool, error) {
 		withdraw := err != nil || time.Now().After(deadline)
 		finished, checkErr := installer.HandoffFinished(withdraw)
-		if finished && withdraw && err == nil && checkErr == nil {
+		// An empty journal cannot rule out a delayed helper taking the offer.
+		// Hold intake until the lock and withdrawal have been confirmed.
+		if checkErr != nil {
+			reason := transport.Redact(checkErr.Error())
+			if warning.Due(reason) {
+				log.Print("cannot confirm update handoff: ", reason)
+			}
+			return false, nil
+		}
+		if finished && withdraw && err == nil {
 			return true, errors.New("update helper did not take the queued offer in time")
 		}
-		return finished, checkErr
+		return finished, nil
 	})
 	// The helper may have released its lock by crashing just before stopping
 	// this process. A surviving journal now needs independent recovery.
