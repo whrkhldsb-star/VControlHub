@@ -330,6 +330,9 @@ export async function respondWithStorageThumbnail(input: {
           const stats = await handle.stat();
           if (!stats.isFile()) throw new Error("Target is not a readable file");
           if (stats.size > MAX_SOURCE_BYTES) throw new ThumbnailSourceTooLargeError();
+          // Opening the file can outlive the last viewer. On Node 22 a stream
+          // created already aborted can emit an unhandled error after iteration.
+          signal.throwIfAborted();
           sourceBuffer = await readThumbnailSource(handle.createReadStream({ autoClose: false, signal }));
         } finally {
           await handle.close();

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -6,6 +6,7 @@ import { crc32, deflateSync } from "node:zlib";
 
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as localFiles from "../open-local-file";
 
 vi.mock("@/lib/logging", () => ({
 	createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }),
@@ -97,6 +98,35 @@ describe("respondWithStorageThumbnail", () => {
 		const second = await respondWithStorageThumbnail(input);
 		expect(second.headers.get("Cache-Control")).toBe("private, no-store");
 		expect(second.headers.get("X-Thumbnail-Cache")).toBe("hit");
+	});
+
+	it("closes the file without starting a stream when the last viewer leaves during open", async () => {
+		const handle = await open(path.join(tempRoot, "cancelled.png"), "w+");
+		const read = vi.spyOn(handle, "createReadStream");
+		const controller = new AbortController();
+		const opening = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const managed = vi.spyOn(localFiles, "openManagedLocalFile").mockImplementationOnce(async () => {
+			opening.resolve();
+			await release.promise;
+			return handle;
+		});
+		try {
+			const response = respondWithStorageThumbnail({
+				id: "cancelled", relativePath: "cancelled.png", signal: controller.signal,
+				node: { ...noSsh, id: "local", driver: "LOCAL", basePath: tempRoot },
+			});
+			await opening.promise;
+			controller.abort();
+			await response;
+			release.resolve();
+			await vi.waitFor(() => expect(handle.fd).toBe(-1));
+			expect(read).not.toHaveBeenCalled();
+		} finally {
+			release.resolve();
+			managed.mockRestore();
+			await handle.close();
+		}
 	});
 
 	it("answers an unreadable source with the placeholder tile by default", async () => {
