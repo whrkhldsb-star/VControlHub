@@ -19,7 +19,7 @@ import { Pagination } from "@/components/pagination";
 import { FormField, InlineLoading, Notice } from "@/components/ui-primitives";
 import { describeFailure } from "@/lib/http/error-message";
 
-export default function ImageBedPage({ canWrite, canDelete, canListAll = false, canReadStorage = true }: { canWrite: boolean; canDelete: boolean; canListAll?: boolean; canReadStorage?: boolean }) {
+export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete, canListAll = false, canReadStorage = true }: { canWrite: boolean; canUpload?: boolean; canDelete: boolean; canListAll?: boolean; canReadStorage?: boolean }) {
 	const {
 		images,
 		total,
@@ -93,7 +93,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 			<PageHeader eyebrow={t("imageBedPage.hero.eyebrow")} title={t("imageBedPage.hero.title")} description={t("imageBedPage.hero.description")}>
 				{canReadStorage && <ButtonLink variant="secondary" href="/media?type=image"><ImageIcon size={16} aria-hidden />{t("imageBedPage.hero.openMedia")}</ButtonLink>}
 				{canWrite && canReadStorage && <ActionButton type="button" onClick={openPublishModal}><HardDrive size={16} aria-hidden />{t("imageBedPage.hero.publishFromStorage")}</ActionButton>}
-				{canWrite && <ActionButton type="button" variant="secondary" aria-expanded={showLegacyUpload} aria-controls="image-bed-upload" onClick={() => { if (!showLegacyUpload) void fetchStorageNodes(false); setShowLegacyUpload(!showLegacyUpload); }}><Plus size={16} aria-hidden />{t("imageBedPage.legacy.title")}</ActionButton>}
+				{canUpload && <ActionButton type="button" variant="secondary" aria-expanded={showLegacyUpload} aria-controls="image-bed-upload" onClick={() => { if (!showLegacyUpload) void fetchStorageNodes(false); setShowLegacyUpload(!showLegacyUpload); }}><Plus size={16} aria-hidden />{t("imageBedPage.legacy.title")}</ActionButton>}
 			</PageHeader>
 			<StatGrid cols={3}>
 				<StatCard label={t("imageBedPage.stat.total")} value={total} />
@@ -157,7 +157,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 			)}
 
 			{/* Upload Area */}
-			{showLegacyUpload && canWrite && (
+			{showLegacyUpload && canUpload && (
 			<section id="image-bed-upload" className="border-b border-[var(--border)] pb-4">
 				<div className="mt-2 grid grid-cols-1 items-center gap-2 text-xs sm:grid-cols-3">
 					<FormField htmlFor="imageBedLegacyNode" label={t("imageBedPage.legacy.nodeLabel")}>

@@ -18,7 +18,7 @@ vi.mock("@/lib/auth/require-session", () => ({
 }));
 
 vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: vi.fn((_session, permission: string) => ["storage:read", "media:manage"].includes(permission)),
+  sessionHasPermission: vi.fn((_session, permission: string) => ["storage:read", "storage:write", "media:manage", "image:write"].includes(permission)),
 }));
 
 const listMediaItemsMock = vi.fn();
@@ -112,6 +112,14 @@ describe("MediaPage", () => {
     expect(searchInput).toHaveValue("demo");
     expect(listMediaItemsMock).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "video", q: "demo" }));
     expect(listMediaTypeCountsMock).toHaveBeenCalledWith(expect.objectContaining({ q: "demo", favorite: undefined, tag: undefined }));
+  });
+
+  it("hides batch uploads from image publishers without write access to storage", async () => {
+    const { sessionHasPermission } = await import("@/lib/auth/authorization");
+    await vi.mocked(sessionHasPermission).withImplementation((_, permission) => permission !== "storage:write", async () => {
+      render(await MediaPage({ searchParams: Promise.resolve({ type: "image" }) }));
+      expect(screen.queryByText("图片批量上传面板")).toBeNull();
+    });
   });
 
   it("shows the image publishing workflow only in image mode", async () => {

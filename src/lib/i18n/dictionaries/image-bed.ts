@@ -20,7 +20,10 @@ export const zh: Record<string, string> = {
 	"imageBed.toast.markdownCopied": "Markdown 已复制",
 	"imageBed.toast.noPublishNodes": "暂无可发布的存储节点",
 	"imageBed.toast.publishError": "发布出错",
-	"imageBed.toast.published": "从云盘发布成功",
+	"imageBed.toast.published": "已从云盘添加图片",
+	"imageBed.toast.reused": "已复用相同图片，保留原文件名和相册",
+	"imageBed.toast.privateImage": "仅授权用户可查看，可在图片列表中设为公开",
+	"imageBed.toast.publicImage": "公开链接",
 	"imageBed.toast.selectFirst": "请先选择图片",
 	"imageBed.toast.urlCopied": "外链已复制",
 };
@@ -40,7 +43,10 @@ export const en: Record<string, string> = {
 	"imageBed.toast.markdownCopied": "Markdown copied",
 	"imageBed.toast.noPublishNodes": "No storage nodes available for publishing",
 	"imageBed.toast.publishError": "Publish failed",
-	"imageBed.toast.published": "Published from cloud",
+	"imageBed.toast.published": "Added from storage",
+	"imageBed.toast.reused": "Reused a matching image with its original name and album",
+	"imageBed.toast.privateImage": "Private. Make it public in the image list to share it",
+	"imageBed.toast.publicImage": "Public link",
 	"imageBed.toast.selectFirst": "Please select images first",
 	"imageBed.toast.urlCopied": "URL copied",
 };

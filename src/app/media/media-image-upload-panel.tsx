@@ -62,7 +62,7 @@ function isImageMime(type: string): boolean {
 	return type.startsWith("image/");
 }
 
-export function MediaImageUploadPanel() {
+export function MediaImageUploadPanel({ canWriteStorage = true, canScan = true }: { canWriteStorage?: boolean; canScan?: boolean }) {
 	const { t } = useI18n();
 	const router = useRouter();
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -236,7 +236,8 @@ export function MediaImageUploadPanel() {
 		setUploading(false);
 		if (fileInputRef.current) fileInputRef.current.value = "";
 		if (success > 0) {
-			setMessage(failure > 0 ? t("mediaUploadPanel.summarySuccessWithFailures", { success, failure }) : t("mediaUploadPanel.summarySuccess", { success }));
+			const summary = failure > 0 ? t("mediaUploadPanel.summarySuccessWithFailures", { success, failure }) : t("mediaUploadPanel.summarySuccess", { success });
+			setMessage(summary + " " + t(storageNodeId && canScan ? "mediaUploadPanel.scanHint" : "mediaUploadPanel.libraryHint"));
 			// Media page is RSC-fed; refresh so newly uploaded images appear without a full reload.
 			router.refresh();
 		} else {
@@ -252,17 +253,19 @@ export function MediaImageUploadPanel() {
 					<p className="mt-0.5 text-xs text-[var(--text-muted)]">{t("mediaUploadPanel.subheading")}</p>
 				</div>
 				<div className="flex flex-wrap items-center gap-2 text-xs">
+					{canWriteStorage && <>
 					{nextCursor && <ActionButton size="sm" variant="secondary" onClick={() => void loadNodes(nextCursor)} disabled={loadingNodes}>{t("mediaUploadPanel.moreNodes")}</ActionButton>}
 					<ActionButton size="sm" variant="secondary" onClick={() => void loadNodes()} disabled={loadingNodes}>
 						{loadingNodes ? t("mediaUploadPanel.loadingNodes") : nodesLoaded ? t("mediaUploadPanel.refreshNodes") : t("mediaUploadPanel.loadNodes")}
 					</ActionButton>
+					</>}
 					<ActionButton variant="success-solid" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
 						{uploading ? t("mediaUploadPanel.uploading") : t("mediaUploadPanel.chooseFiles")}
 					</ActionButton>
 				</div>
 			</div>
 
-			<div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+			{canWriteStorage && <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
 				<div className="text-xs text-[var(--text-secondary)]">
 					<label htmlFor="media-image-storage-node" className="block">{t("mediaUploadPanel.storageNodeLabel")}</label>
 					<select id="media-image-storage-node" value={storageNodeId} onChange={(e) => setStorageNodeId(e.target.value)} onFocus={() => { if (!nodesLoaded && !loadingNodes) void loadNodes(); }} className={cn(UI_INPUT, "mt-1 w-full text-sm")}>
@@ -276,7 +279,7 @@ export function MediaImageUploadPanel() {
 					<label htmlFor="media-image-target-path" className="block">{t("mediaUploadPanel.targetPathLabel")}</label>
 					<input id="media-image-target-path" value={targetPath} onChange={(e) => setTargetPath(e.target.value)} placeholder={t("mediaUploadPanel.targetPathPlaceholder")} className={cn(UI_INPUT, "mt-1 w-full text-sm")} />
 				</div>
-			</div>
+			</div>}
 
 			<p className="mt-2 text-xs text-[var(--text-muted)]">{t("mediaUploadPanel.chunkedSizeHint")}</p>
 

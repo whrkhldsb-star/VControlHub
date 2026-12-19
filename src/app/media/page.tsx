@@ -300,7 +300,7 @@ export default async function Page({
           ))}
         </div>
       )}
-      {canManageMedia && mediaType ==="image" && (
+      {sessionHasPermission(session, "image:write") && sessionHasPermission(session, "storage:write") && mediaType ==="image" && (
         <section data-card className="mb-5 p-5">
           <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
             <div>
@@ -315,7 +315,7 @@ export default async function Page({
               {t("mediaPage.linkHub.open", locale)}
             </ButtonLink>}
           </div>
-          <MediaImageUploadPanel />
+          <MediaImageUploadPanel canWriteStorage canScan={canManageMedia} />
         </section>
       )}
       {grouped.size === 0 && (

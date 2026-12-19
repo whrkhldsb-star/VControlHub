@@ -18,6 +18,8 @@ import {
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
+import { supportsLinkedStorageCopy } from "@/lib/storage/client";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 import {
   buildMediaLinks,
@@ -59,6 +61,7 @@ export function MediaItemCard({
   const [publishError, setPublishError] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
 
   // Saves of one card go out one after another, in click order: two PATCHes
   // in flight could land in either order and leave the older value saved
@@ -124,13 +127,16 @@ export function MediaItemCard({
     if (!item.storageNode || item.mediaType !=="image") return;
     setPublishing(true);
     setPublishError(null);
+    setImageBedUrl(null);
     try {
-      const result = await api.post<{ publicUrl?: string }>("/api/images/publish-from-storage", {
+      const result = await api.post<{ publicUrl?: string; image?: { isPublic: boolean } }>("/api/images/publish-from-storage", {
+        makePublic: true,
         storageNodeId: item.storageNode.id,
         relativePath: item.relativePath,
         filename: item.name,
       });
-      const publicUrl = result.publicUrl ?? "";
+      if (!result.image?.isPublic || !result.publicUrl) throw new Error(t("mediaItemCard.publishErrorFallback"));
+      const publicUrl = result.publicUrl;
       const absoluteUrl = publicUrl.startsWith("http")
         ? publicUrl
         : `${window.location.origin}${publicUrl}`;
@@ -141,6 +147,7 @@ export function MediaItemCard({
       setPublishError(getErrorMessage(error, t("mediaItemCard.publishErrorFallback")));
     } finally {
       setPublishing(false);
+      setConfirmPublish(false);
     }
   };
 
@@ -212,10 +219,10 @@ export function MediaItemCard({
             {t("mediaItemCard.sourceFileButton")}
           </MenuItem>
         ) : null}
-        {canPublish && item.mediaType ==="image" && item.storageNode ? (
+        {canPublish && item.mediaType ==="image" && supportsLinkedStorageCopy(item.storageNode?.driver) ? (
           <MenuItem
             icon={<LinkIcon aria-hidden />}
-            onSelect={() => void publishAsImageBed()}
+            onSelect={() => setConfirmPublish(true)}
             disabled={publishing}
           >
             {publishing
@@ -227,6 +234,12 @@ export function MediaItemCard({
         {!canManage && tags.map(tag => <MenuItem key={tag} href={`/media?tag=${encodeURIComponent(tag)}`}>#{tag}</MenuItem>)}
         </RowActionsMenu>
       </div>
+      {confirmPublish && <ConfirmDialog
+        open title={t("mediaItemCard.publishToImageBed")}
+        description={t("mediaItemCard.publishNotice", { name: item.name })}
+        confirmLabel={t("mediaItemCard.makePublic")} cancelLabel={t("common.cancel")}
+        busy={publishing} onCancel={() => setConfirmPublish(false)} onConfirm={publishAsImageBed}
+      />}
       {imageBedUrl ? (
         <Notice tone="success" compact className="mt-2">
           {t(imageBedUrlCopied ? "mediaItemCard.imageBedUrlCopied" : "mediaItemCard.imageBedUrlGenerated")}:

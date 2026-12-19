@@ -7,6 +7,7 @@ export const imageBatchSchema = z.object({
 });
 
 export const publishImageSchema = z.object({
+  makePublic: z.boolean().optional(),
   storageNodeId: z.string().min(1),
   relativePath: z.string().min(1),
   filename: z.string().optional(),

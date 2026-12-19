@@ -118,15 +118,19 @@ export async function publishImageFromStorage(session: SessionPayload, body: z.i
         checksum,
         ...(effectiveTeamId
           ? { teamId: effectiveTeamId, OR: [{ userId: session.userId }, { isPublic: true }] }
-          : { userId: session.userId }),
+          : { teamId: null, userId: session.userId }),
       },
     });
     if (existing) {
       // Do not expose another member's private storageNodeId/relativePath/album
       // metadata when deduplicating against a teammate's public image.
-      const imagePayload = existing.userId === session.userId
-        ? existing
-        : { id: existing.id, publicUrl: `/api/images/${existing.id}/file` };
+      const owned = existing.userId === session.userId;
+      const imagePayload = owned && body.makePublic && !existing.isPublic
+        ? await prisma.imageUpload.update({
+            where: { id: existing.id, userId: session.userId, teamId: effectiveTeamId, checksum },
+            data: { isPublic: true },
+          })
+        : owned ? existing : { id: existing.id, isPublic: existing.isPublic, publicUrl: `/api/images/${existing.id}/file` };
       return storageResult({
         image: imagePayload,
         publicUrl: `/api/images/${existing.id}/file`,
@@ -165,7 +169,7 @@ export async function publishImageFromStorage(session: SessionPayload, body: z.i
           height: metadata.height,
           checksum,
           album: album?.trim() || undefined,
-          isPublic: false,
+          isPublic: body.makePublic === true,
           storageNodeId,
           relativePath,
           userId: session.userId,

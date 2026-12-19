@@ -18,9 +18,12 @@ const m = vi.hoisted(() => ({
   actor: null as SessionPayload | null, token: vi.fn(), tokenOwner: vi.fn(), node: vi.fn(), lock: vi.fn(),
   free: vi.fn(), shaRead: vi.fn(), stat: vi.fn(), remoteStat: vi.fn(), rename: vi.fn(), unlink: vi.fn(),
   index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(), get: vi.fn(), post: vi.fn(),
-  readable: vi.fn(), after: vi.fn(), release: vi.fn(),
+  readable: vi.fn(), after: vi.fn(), release: vi.fn(), addToast: vi.fn(),
 }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: m.get, post: m.post } }));
+vi.mock("@/components/toast-provider", async importOriginal => ({
+  ...await importOriginal<typeof import("@/components/toast-provider")>(), useToast: () => ({ addToast: m.addToast }),
+}));
 import { useImageBedActions } from "@/app/image-bed/use-image-bed-actions";
 
 const actor: SessionPayload = { userId: "user", username: "owner", roles: ["operator"], mustChangePassword: false,
@@ -53,7 +56,10 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
       result.current.setPublishForm({ storageNodeId: "read-only", relativePath: "existing/image.png", album: "public", filename: "image.png" });
       result.current.setUploadForm({ storageNodeId: "writable", relativePath: "incoming", album: "new" });
     });
+    m.post.mockResolvedValueOnce({ image: { isPublic: false }, publicUrl: "/api/images/one/file", message: "existing" });
     await act(async () => { await result.current.handlePublishFromStorage(); });
+    expect(m.addToast).toHaveBeenCalledWith("success", "imageBed.toast.reused · imageBed.toast.privateImage · /api/images/one/file");
+    expect(result.current.showPublishModal).toBe(false);
     await act(async () => { await result.current.handleUpload([new File(["img"], "new.png", { type: "image/png" })]); });
     expect(m.post.mock.calls.find(([url]) => url === "/api/images/publish-from-storage")![1]).toMatchObject({ storageNodeId: "read-only", relativePath: "existing/image.png" });
     const body = m.post.mock.calls.find(([url]) => url === "/api/images/upload")![1] as FormData;

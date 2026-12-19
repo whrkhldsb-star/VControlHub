@@ -104,7 +104,7 @@ describe("MediaItemCard", () => {
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const execCommand = (document as { execCommand?: unknown }).execCommand;
     const image = { ...item, mediaType: "image" as const, mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" };
-    vi.mocked(api.post).mockResolvedValue({ publicUrl: "/i/abc.png" });
+    vi.mocked(api.post).mockResolvedValue({ publicUrl: "/i/abc.png", image: { isPublic: true } });
     try {
       // A page with no way to copy (plain HTTP in a browser that refuses the old command as well).
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -112,6 +112,9 @@ describe("MediaItemCard", () => {
       const first = render(<MediaItemCard item={image} canManage={false} canPublish />);
       await openActions();
       await userEvent.click(screen.getByRole("menuitem", { name: /图床外链/ }));
+      expect(api.post).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "公开并获取链接" }));
+      expect(api.post).toHaveBeenCalledWith("/api/images/publish-from-storage", expect.objectContaining({ makePublic: true }));
       expect(await screen.findByText(/外链已生成/)).toHaveTextContent(`外链已生成:${window.location.origin}/i/abc.png`);
       first.unmount();
 
@@ -120,6 +123,7 @@ describe("MediaItemCard", () => {
       render(<MediaItemCard item={image} canManage={false} canPublish />);
       await openActions();
       await userEvent.click(screen.getByRole("menuitem", { name: /图床外链/ }));
+      await userEvent.click(screen.getByRole("button", { name: "公开并获取链接" }));
       expect(await screen.findByText(/外链已生成并复制/)).toBeInTheDocument();
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/i/abc.png`);
     } finally {

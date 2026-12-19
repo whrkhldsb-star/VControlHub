@@ -121,7 +121,7 @@ export function useImageBedActions({
 				// not be removed are still there. Say so and keep them selected for
 				// another try, instead of reporting success and clearing the choice.
 				const failedIds: string[] = Array.isArray(data.failedFileIds) ? data.failedFileIds : [];
-				if (action === "delete" && failedIds.length > 0) {
+				if (action === "delete" && !data.cleanupPending && failedIds.length > 0) {
 					showToast(t("imageBed.toast.batchPartial", { deleted: data.deleted ?? 0, failed: failedIds.length }), "alert");
 					setSelectedIds(new Set(failedIds));
 					void fetchImages(page);
@@ -187,8 +187,10 @@ export function useImageBedActions({
 	}, [deleting, fetchImages, page, pendingDelete, runBatchAction, showToast, t]);
 
 	const handlePublishFromStorage = useCallback(() => runPublish("publish", async () => {
-		await api.post("/api/images/publish-from-storage", publishForm);
-		showToast(t("imageBed.toast.published"));
+		const result = await api.post<{ image: { isPublic: boolean }; publicUrl: string; message?: string }>("/api/images/publish-from-storage", publishForm);
+		const visibility = result.image.isPublic ? "imageBed.toast.publicImage" : "imageBed.toast.privateImage";
+		const summary = result.message ? t("imageBed.toast.reused") : t("imageBed.toast.published");
+		showToast(`${summary} · ${t(visibility)} · ${result.publicUrl}`);
 		setShowPublishModal(false);
 		setPublishForm(EMPTY_PUBLISH_FORM);
 		void fetchImages(1);

@@ -11,5 +11,5 @@ export default async function ImageBedPage() {
 	const canDelete = canWrite;
 	const canListAll = sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage");
 	const canReadStorage = sessionHasPermission(session, "storage:read");
-	return <ImageBedPageClient canWrite={canWrite} canDelete={canDelete} canListAll={canListAll} canReadStorage={canReadStorage} />;
+	return <ImageBedPageClient canWrite={canWrite} canUpload={canWrite && sessionHasPermission(session, "storage:write")} canDelete={canDelete} canListAll={canListAll} canReadStorage={canReadStorage} />;
 }
