@@ -12,7 +12,7 @@ import { t } from "@/lib/i18n/service-translations";
  * check is defense-in-depth so a custom DB role that is (mis)granted `ai:ops:read`
  * still cannot read cross-team aggregates without global team-management rights.
  * Admins hold `team:manage`; mutation routes reuse this check in addition to
- * their manage/autonomous permission, which a customer template can also name.
+ * their manage/autonomous permission, including for older custom grants.
  */
 export function assertAiOpsPlatformReader(session: SessionPayload | null): void {
   if (!session || !sessionHasPermission(session, "team:manage")) {

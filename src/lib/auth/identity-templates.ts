@@ -24,13 +24,16 @@ export const PLATFORM_ONLY_PERMISSIONS: ReadonlySet<Permission> = new Set<Permis
 	"user:manage",
 ]);
 
+const PLATFORM_AI_OPS_PREFIX = "ai:ops:";
+
 /** Everything an identity template may grant inside its customer. */
-export const CUSTOMER_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter((permission) => !PLATFORM_ONLY_PERMISSIONS.has(permission));
+export const CUSTOMER_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter((permission) =>
+	!PLATFORM_ONLY_PERMISSIONS.has(permission) && !permission.startsWith(PLATFORM_AI_OPS_PREFIX));
 
 /** Every customer account may read its own customer and colleague directory. */
 const CUSTOMER_BASE_PERMISSIONS: Permission[] = ["team:read", "user:read"];
 
-const fromRole = (role: RoleKey) => DEFAULT_ROLE_PERMISSIONS[role].filter((permission) => !PLATFORM_ONLY_PERMISSIONS.has(permission));
+const fromRole = (role: RoleKey) => normalizeIdentityPermissions(DEFAULT_ROLE_PERMISSIONS[role]);
 
 export const BUILTIN_IDENTITY_TEMPLATES = [
 	{ id: "identity:customer_admin", key: "customer_admin", permissions: CUSTOMER_PERMISSIONS },

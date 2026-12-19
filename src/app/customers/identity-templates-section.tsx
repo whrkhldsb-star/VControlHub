@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -11,7 +11,7 @@ import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
-import { CUSTOMER_PERMISSIONS, identityTemplateName } from "@/lib/auth/identity-templates";
+import { CUSTOMER_PERMISSIONS, identityTemplateName, normalizeIdentityPermissions } from "@/lib/auth/identity-templates";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -51,7 +51,7 @@ export function toggleGroupPermissions(current: string[], group: readonly string
 		: [...current, ...group.filter((permission) => !current.includes(permission))];
 }
 
-export function IdentityTemplatesSection() {
+export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershipRevision?: number }) {
 	const { t } = useI18n();
 	const [draft, setDraft] = useState<Draft | null>(null);
 	// What the dialog opened with: unsaved input is measured against it.
@@ -74,6 +74,10 @@ export function IdentityTemplatesSection() {
 	// A list that could not be read shows as empty, next to the reason.
 	const templates = listing.error !== null ? [] : listing.data;
 	const load = listing.refresh;
+	useEffect(() => {
+		if (membershipRevision) void load();
+	}, [load, membershipRevision]);
+	const affectedMembers = templates?.find(template => template.id === draft?.id)?._count.members ?? draft?.members ?? 0;
 
 	const closeDraft = useCallback(() => {
 		setDraft(null);
@@ -90,7 +94,7 @@ export function IdentityTemplatesSection() {
 	const open = (template: IdentityTemplate | null) => {
 		setError(null);
 		const opened: Draft = template
-			? { id: template.id, name: identityTemplateName(template, t), description: template.description ?? "", permissions: template.permissions, readOnly: template.isBuiltin, members: template._count.members }
+			? { id: template.id, name: identityTemplateName(template, t), description: template.description ?? "", permissions: normalizeIdentityPermissions(template.permissions), readOnly: template.isBuiltin, members: template._count.members }
 			: { id: null, name: "", description: "", permissions: [], readOnly: false, members: 0 };
 		setDraft(opened);
 		setInitialDraft(opened);
@@ -117,7 +121,7 @@ export function IdentityTemplatesSection() {
 	/** A template accounts use changes them as soon as it is saved: ask first, saying how many. */
 	const requestSave = () => {
 		if (!draft || draft.readOnly) return;
-		if (draft.id && draft.members > 0) {
+		if (draft.id && affectedMembers > 0) {
 			setConfirmingSave(true);
 			return;
 		}
@@ -160,7 +164,7 @@ export function IdentityTemplatesSection() {
 								{template.isBuiltin && <Badge tone="neutral">{t("identityTemplatesPage.builtin")}</Badge>}
 							</div>
 							<p className="mt-1 text-xs text-[var(--text-muted)]">
-								{t("identityTemplatesPage.summary", { permissions: template.permissions.length, members: template._count.members })}
+								{t("identityTemplatesPage.summary", { permissions: normalizeIdentityPermissions(template.permissions).length, members: template._count.members })}
 							</p>
 						</div>
 						<div className="flex shrink-0 gap-2">
@@ -205,7 +209,7 @@ export function IdentityTemplatesSection() {
 					footer={<>
 						<ActionButton variant="secondary" onClick={requestClose}>{draft.readOnly ? t("common.close") : t("common.cancel")}</ActionButton>
 						{!draft.readOnly && (
-							<ActionButton variant="primary" onClick={requestSave} loading={busy} disabled={busy || !draft.name.trim() || draft.permissions.length === 0}>
+							<ActionButton variant="primary" onClick={requestSave} loading={busy} disabled={busy || listing.refreshing || !!listing.error || !draft.name.trim() || draft.permissions.length === 0}>
 								{t("identityTemplatesPage.save")}
 							</ActionButton>
 						)}
@@ -213,8 +217,8 @@ export function IdentityTemplatesSection() {
 				>
 					<div className="space-y-4">
 						{error && <Notice tone="danger" compact>{error}</Notice>}
-						{!draft.readOnly && draft.id && draft.members > 0 ? (
-							<Notice tone="warning" compact>{t("identityTemplatesPage.affectsMembers", { members: draft.members })}</Notice>
+						{!draft.readOnly && draft.id && affectedMembers > 0 ? (
+							<Notice tone="warning" compact>{t("identityTemplatesPage.affectsMembers", { members: affectedMembers })}</Notice>
 						) : null}
 						{!draft.readOnly && (
 							<FormGrid>
@@ -234,7 +238,7 @@ export function IdentityTemplatesSection() {
 									value=""
 									onChange={(e) => {
 										const source = builtins.find((template) => template.id === e.target.value);
-										if (source) setDraft({ ...draft, permissions: source.permissions.filter((permission) => (CUSTOMER_PERMISSIONS as string[]).includes(permission)) });
+										if (source) setDraft({ ...draft, permissions: normalizeIdentityPermissions(source.permissions) });
 									}}
 									className={UI_INPUT}
 								>
@@ -277,7 +281,7 @@ export function IdentityTemplatesSection() {
 					<ConfirmDialog
 						open={confirmingSave}
 						title={t("identityTemplatesPage.saveConfirmTitle")}
-						description={t("identityTemplatesPage.saveConfirmDesc", { name: draft.name, members: draft.members })}
+						description={t("identityTemplatesPage.saveConfirmDesc", { name: draft.name, members: affectedMembers })}
 						cancelLabel={t("common.cancel")}
 						confirmLabel={t("identityTemplatesPage.saveConfirmAction")}
 						busy={busy}

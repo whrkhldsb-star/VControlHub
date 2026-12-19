@@ -18,6 +18,11 @@ describe("identity templates", () => {
 		expect(normalizeIdentityPermissions(["user:manage", "server:read", "made:up"])).toEqual(["server:read"]);
 	});
 
+	it("drops platform AI operations from legacy customer templates without granting admins extra scopes", () => {
+		expect(normalizeIdentityPermissions(["ai:ops:read", "ai:ops:manage", "ai:ops:autonomous", "ai:chat"])).toEqual(["ai:chat"]);
+		expect(resolveSessionPermissions({ roles: ["admin"], accountPermissions: ["ai:ops:read"], identityPermissions: null })).toEqual(["ai:ops:read"]);
+	});
+
 	it("gives an administrator every permission and ignores templates", () => {
 		expect(resolveSessionPermissions({ roles: ["admin"], accountPermissions: ALL_PERMISSIONS, identityPermissions: ["server:read"] })).toEqual(ALL_PERMISSIONS);
 	});
