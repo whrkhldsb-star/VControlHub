@@ -13,11 +13,11 @@ const ROOT = join(__dirname, "..");
 const SKIP_DIRS = new Set(["node_modules", ".next", "dist"]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
-	for (const entry of readdirSync(dir)) {
-		if (SKIP_DIRS.has(entry)) continue;
-		const path = join(dir, entry);
-		if (statSync(path).isDirectory()) sourceFiles(path, out);
-		else if (/\.(ts|tsx)$/.test(entry)) out.push(path);
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		if (SKIP_DIRS.has(entry.name)) continue;
+		const path = join(dir, entry.name);
+		if (entry.isDirectory() || (entry.isSymbolicLink() && statSync(path).isDirectory())) sourceFiles(path, out);
+		else if (/\.(ts|tsx)$/.test(entry.name)) out.push(path);
 	}
 	return out;
 }
@@ -46,7 +46,7 @@ function protectedRanges(text: string, fileName: string): Range[] {
 	};
 	visit(source);
 	addComments(ts.getLeadingCommentRanges(text, source.endOfFileToken.getFullStart()));
-	return ranges;
+	return ranges.sort((a, b) => a.start - b.start);
 }
 
 /** Counts tab- and space-indented lines, skipping lines that start inside `ranges`. */
@@ -54,10 +54,13 @@ function indentationStyles(text: string, ranges: Range[] = []): { tabs: number; 
 	let tabs = 0;
 	let spaces = 0;
 	let offset = 0;
+	let range = 0;
 	for (const line of text.split("\n")) {
 		const start = offset;
 		offset += line.length + 1;
-		if (ranges.some((range) => start > range.start && start < range.end)) continue;
+		// Both cursors move forward, including through overlapping comment ranges.
+		while (range < ranges.length && ranges[range]!.end <= start) range++;
+		if (range < ranges.length && start > ranges[range]!.start) continue;
 		const match = /^([ \t]+)\S/.exec(line);
 		if (!match) continue;
 		if (match[1]!.startsWith("\t")) tabs++;
@@ -67,9 +70,17 @@ function indentationStyles(text: string, ranges: Range[] = []): { tabs: number; 
 }
 
 describe("indentation consistency", () => {
-	it("never mixes tabs and spaces for indentation inside one source file", () => {
+	// Bound each synchronous parse batch as the source tree grows. Every file
+	// still gets the same check, including sources outside the main directories.
+	const files = sourceFiles(ROOT);
+	const batchSize = 250;
+	const batches = Array.from({ length: Math.ceil(files.length / batchSize) }, (_, index) => {
+		const start = index * batchSize;
+		return { first: relative(ROOT, files[start]!), files: files.slice(start, start + batchSize) };
+	});
+	it.each(batches)("never mixes tabs and spaces in files starting at $first", ({ files }) => {
 		const offenders: string[] = [];
-		for (const file of sourceFiles(ROOT)) {
+		for (const file of files) {
 			const text = readFileSync(file, "utf8");
 			// Protected ranges only ever remove lines from the count, so a file whose raw lines
 			// indent one way cannot mix. Only the rest need the (slow) TypeScript parse.
