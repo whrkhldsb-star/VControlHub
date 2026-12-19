@@ -32,6 +32,9 @@ vi.mock("ssh2", async () => {
 			connectMock(config);
 			queueMicrotask(() => this.emit("ready"));
 		}
+		exec(_command: string, callback: (error: Error) => void) {
+			callback(new Error("SFTP-only connection"));
+		}
 		sftp(callback: (error: Error | null, sftp?: unknown) => void) {
 			callback(null, {
 				createReadStream: sftpReadStreamMock,
@@ -63,6 +66,8 @@ afterEach(async () => {
 	await closeSshPool();
 	if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
 	tempRoot = null;
+	sftpStatMock.mockReset();
+	sftpMkdirMock.mockReset();
 	vi.clearAllMocks();
 });
 
@@ -127,6 +132,31 @@ describe("storage file content helpers", () => {
 			remotePath: "/srv/media/gallery/upload.png", root: { path: "/srv/media", windows: false }, content: Buffer.from("upload"),
 		}));
 		expect(sftpWriteFileMock).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])("requires a directory at a Windows drive root that refuses mkdir (directory=%s)", async directory => {
+		const node = { ...sftpNode(), basePath: "/E:/media" };
+		const denied = Object.assign(new Error("Permission denied"), { code: 3 });
+		sftpMkdirMock.mockImplementationOnce((_path, callback) => callback(denied));
+		sftpStatMock.mockImplementationOnce((_path, callback: (error?: Error | null, stats?: { isDirectory(): boolean }) => void) =>
+			callback(null, { isDirectory: () => directory }),
+		);
+		const result = writeStorageFileBuffer(node, "gallery/photo.png", Buffer.from("upload"));
+		if (directory) {
+			await expect(result).resolves.toBe("/E:/media/gallery/photo.png");
+			expect(writeRemoteFile).toHaveBeenCalledOnce();
+		} else {
+			await expect(result).rejects.toThrow("SFTP-only connection");
+			expect(writeRemoteFile).not.toHaveBeenCalled();
+		}
+		expect(sftpStatMock).toHaveBeenCalledWith("/E:", expect.any(Function));
+	});
+
+	it("preserves a denied exclusive mkdir even when a directory could already exist", async () => {
+		const denied = Object.assign(new Error("Permission denied"), { code: 3 });
+		sftpMkdirMock.mockImplementationOnce((_path, callback) => callback(denied));
+		await expect(createManagedFolder({ storageNode: sftpNode(), relativePath: "gallery", allowExisting: true })).rejects.toBe(denied);
+		expect(sftpStatMock).not.toHaveBeenCalled();
 	});
 
 	it("treats only an SFTP missing-file status as an empty path", async () => {

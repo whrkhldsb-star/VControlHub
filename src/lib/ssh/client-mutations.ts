@@ -7,22 +7,21 @@ import { execAgentOnly, pythonCommand, withSftpChannel } from "./client-file-tra
 import { execCommandOnClient, withReusableSshClient } from "./client-session";
 import { NO_REPLACE_RENAME_PYTHON } from "./rename-exclusive";
 
-function sftpMkdir(sftp: SFTPWrapper, remotePath: string, acceptExisting: boolean): Promise<void> {
+function sftpMkdir(sftp: SFTPWrapper, remotePath: string, recursive?: boolean): Promise<void> {
   return new Promise((resolve, reject) => {
     sftp.mkdir(remotePath, (mkdirErr) => {
       if (!mkdirErr) {
         resolve();
         return;
       }
-      // SSH_FX_FAILURE (code 4) is a GENERIC failure. Many servers return it for
-      // "already exists", but a real fault (e.g. permission, parent missing)
-      // also surfaces as 4 — blindly resolving would mask it. Confirm the path
-      // is actually an existing directory before treating it as success.
+      // Windows OpenSSH denies mkdir on drive roots such as /E:. A recursive
+      // mkdir may reuse that path only if stat confirms it is a directory.
+      // Other creates must still report permission errors to the caller.
       const sshErr = mkdirErr as { code?: number };
-      if (sshErr.code === 4 || sshErr.code === 11) {
+      if (sshErr.code === 4 || sshErr.code === 11 || (recursive && sshErr.code === 3)) {
         sftp.stat(remotePath, (statErr, stats) => {
           if (!statErr && stats.isDirectory()) {
-            if (acceptExisting) resolve();
+            if (recursive !== false) resolve();
             else reject(new FileSystemError("EEXIST", "Directory already exists"));
           } else {
             reject(mkdirErr); // genuine failure → surface the original error
@@ -71,7 +70,7 @@ except FileExistsError:
       await withSftpChannel(client, async (sftp) => {
         const paths = input.recursive ? buildRemoteDirectoryChain(input.remotePath) : [input.remotePath];
         for (const remotePath of paths) {
-          await sftpMkdir(sftp, remotePath, input.recursive !== false);
+          await sftpMkdir(sftp, remotePath, input.recursive);
         }
       }, input.signal);
     } catch (sftpError) {
