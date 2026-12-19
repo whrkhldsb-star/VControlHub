@@ -10,7 +10,7 @@ type Props = {
   serverName: string;
   size: ButtonSize;
   block: boolean;
-} & ({ protocol: "rdp"; host: string } | { protocol: "ssh"; onClick: () => void });
+} & ({ protocol: "rdp"; host: string; requestConnect?: (open: () => void) => void } | { protocol: "ssh"; onClick: () => void });
 
 /** Same dimensions and icon treatment for both connection protocols. */
 export function ServerConnectionAction(props: Props) {
@@ -30,7 +30,11 @@ export function ServerConnectionAction(props: Props) {
   // The remote desktop opens in the same workbench as SSH terminals; the
   // page link is only for a tree without it.
   return sessions
-    ? <ActionButton {...look} onClick={() => sessions.openRemoteDesktop({ serverId: props.serverId, serverName: props.serverName, host: props.host })}>
+    ? <ActionButton {...look} onClick={() => {
+        const open = () => sessions.openRemoteDesktop({ serverId: props.serverId, serverName: props.serverName, host: props.host });
+        if (props.requestConnect) props.requestConnect(open);
+        else open();
+      }}>
         {t("serversPage.windows.remoteDesktop")}
       </ActionButton>
     : <ButtonLink {...look} href={`/servers/${encodeURIComponent(props.serverId)}/remote-desktop`}>

@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useImperativeHandle, useState } from "react";
 
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { useServerForm } from "./use-server-form";
+import { useServerForm, type ServerActionState } from "./use-server-form";
 import { ServerCardDirectGatewayForm, type ServerCardDirectGateway } from "./server-card-actions-direct-gateway";
 import { ServerCardTransferForm } from "./server-card-transfer-form";
 import { ServerCardDeleteForm } from "./server-card-delete-form";
@@ -53,6 +53,7 @@ type ServerCardActionsProps = {
 	billing?: ServerBillingDto | null;
 	storagePath?: string | null;
 	storageNodeId?: string | null;
+	windowsSshAvailable?: boolean;
 	syncTargetAuth?: ServerSyncTargetAuth;
 	windowsSftpPort?: number;
 	windowsSftpUsername?: string;
@@ -64,8 +65,20 @@ type ServerCardActionsProps = {
 	teamId?: string | null;
 	canUseSshTerminal?: boolean;
 	onSshConnect?: () => void;
+	closeGuard?: React.Ref<(close: () => void) => void>;
 	directGateway?: ServerCardDirectGateway;
 };
+
+function useProfileEditor(editState: ServerActionState) {
+	const [showEdit, setShowEdit] = useState(false);
+	const [dirty, setDirty] = useState(false);
+	const guard = useUnsavedChangesGuard({ dirty, onDiscard: () => { setDirty(false); setShowEdit(false); } });
+	useEffect(() => {
+		// eslint-disable-next-line react-hooks/set-state-in-effect -- a successful save establishes a clean profile
+		if (editState.success) setDirty(false);
+	}, [editState]);
+	return { showEdit, setShowEdit, setDirty, ...guard };
+}
 
 export function ServerCardActions({
 	terminalSize = "md", terminalBlock = true,
@@ -92,8 +105,9 @@ export function ServerCardActions({
 	billing = null,
 	storagePath = null,
 	storageNodeId = null,
+	windowsSshAvailable = Boolean(storageNodeId),
 	syncTargetAuth = "inherit",
-	windowsSftpPort = 22,
+	windowsSftpPort,
 	windowsSftpUsername = "",
 	canManageServers = true,
 	profileLocked = false,
@@ -101,44 +115,41 @@ export function ServerCardActions({
 	teamId = null,
 	canUseSshTerminal = false,
 	onSshConnect,
+	closeGuard,
 	directGateway,
 }: ServerCardActionsProps) {
 	const { t } = useI18n();
-
 	const [toggleState, toggleAction] = useServerForm("toggle");
 	const [deleteState, deleteAction] = useServerForm("delete");
 	const [editState, editAction] = useServerForm("update");
-	const [showEdit, setShowEdit] = useState(false);
-	const [dirty, setDirty] = useState(false);
-	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: () => { setDirty(false); setShowEdit(false); } });
+	const { showEdit, setShowEdit, setDirty, requestDiscard, requestAction, discardDialog } = useProfileEditor(editState);
+	useImperativeHandle(closeGuard, () => requestAction, [requestAction]);
 	const terminal = useSshTerminal();
-	const { openTerminal } = terminal;
 	// Another shell on the same server, once one is open (the terminal button focuses the open tab).
 	const terminalOpen = terminal.hasTerminal?.(serverId) ?? false;
 	const canEditProfile = canManageServers && !profileLocked;
 
-	useEffect(() => {
-		if (editState.success) {
-			// eslint-disable-next-line react-hooks/set-state-in-effect -- clear dirty state once the profile is saved
-			setDirty(false);
-		}
-	}, [editState]);
-
-	const handleOpenTerminal = (newSession = false) => {
+	const requestConnect = (open: () => void) => requestAction(() => {
 		onSshConnect?.();
-		openTerminal({
-			serverId,
-			serverName,
-			host: `${host}:${port}`,
+		open();
+	});
+	const handleOpenTerminal = (newSession = false) => requestConnect(() => {
+		const sshPort = operatingSystem === "WINDOWS" ? windowsSftpPort : port;
+		terminal.openTerminal({
+			serverId, serverName,
+			host: sshPort ? `${host}:${sshPort}` : host,
 			operatingSystem: operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX",
 		}, { newSession });
-	};
+	});
 
 	return (
 		<div className="space-y-3">
-			{/* Windows terminals require the cloud-storage OpenSSH binding
-					(storageNodeId present) — the proxy resolves the SFTP endpoint. */}
-			{enabled && canUseSshTerminal && (operatingSystem !== "WINDOWS" || Boolean(storageNodeId)) ? (
+			{enabled && canUseSshTerminal && operatingSystem === "WINDOWS" && (
+				<ServerConnectionAction protocol="rdp" requestConnect={requestConnect}
+					serverId={serverId} serverName={serverName} host={host} size={terminalSize} block={terminalBlock} />
+			)}
+			{/* Windows terminals use the cloud-storage OpenSSH binding. */}
+			{enabled && canUseSshTerminal && (operatingSystem !== "WINDOWS" || windowsSshAvailable) ? (
 				<>
 					<ServerConnectionAction protocol="ssh" serverId={serverId} serverName={serverName}
 						size={terminalSize} block={terminalBlock} onClick={() => handleOpenTerminal()} />
@@ -175,6 +186,7 @@ export function ServerCardActions({
 
 			{canEditProfile && showEdit ? (
 				<ServerCardEditForm
+					teamId={teamId}
 					onDirty={() => setDirty(true)}
 					operatingSystem={operatingSystem} rdpDomain={rdpDomain} rdpIgnoreCertificate={rdpIgnoreCertificate} rdpCertificateSha256={rdpCertificateSha256}
 					serverId={serverId}
@@ -208,6 +220,7 @@ export function ServerCardActions({
 
 				{canEditProfile ? (
 					<form action={toggleAction} className="space-y-2">
+						<input type="hidden" name="enabled" value={String(!enabled)} />
 						<input type="hidden" name="serverId" value={serverId} />
 						{!enabled && toggleState.hostKeySha256 ? (
 							<Notice tone="warning" role="group" compact>

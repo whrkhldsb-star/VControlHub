@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -46,12 +46,17 @@ export function ServerOverviewCard({
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [portalReady, setPortalReady] = useState(false);
+  const closeGuard = useRef<((close: () => void) => void) | null>(null);
   const closeDialog = useCallback(() => {
     setExpanded(false);
   }, []);
   const openDialog = useCallback(() => {
     setExpanded(true);
   }, []);
+  const requestClose = useCallback(() => {
+    if (closeGuard.current) closeGuard.current(closeDialog);
+    else closeDialog();
+  }, [closeDialog]);
   // Probe transport per node type: Linux uses SSH metrics, Windows+AGENT uses
   // agent metrics (both via /monitor), and direct-mode Windows falls back to
   // the RDP reachability check — no SSH channel exists there, but the RDP
@@ -229,7 +234,7 @@ export function ServerOverviewCard({
           />
         ) : null}
         <ActionButton size="sm" variant="secondary"
-          onClick={() => (expanded ? closeDialog() : openDialog())}
+          onClick={expanded ? requestClose : openDialog}
           aria-expanded={expanded}
           aria-controls={detailsId}
           aria-haspopup="dialog">
@@ -245,7 +250,7 @@ export function ServerOverviewCard({
               placement="top"
               backdrop="strong"
               open={expanded}
-              onClose={closeDialog}
+              onClose={requestClose}
               eyebrow={t("serverOverviewCard.eyebrow")}
               title={server.name}
               closeLabel={t("serverOverviewCard.collapseDetails")}
@@ -253,6 +258,8 @@ export function ServerOverviewCard({
             >
                   {isWindows ? (
                     <WindowsServerDetails
+                      closeGuard={closeGuard}
+                      onConnect={closeDialog}
                       server={server}
                       canManageServers={canManageServers}
                       canUseSshTerminal={canUseSshTerminal}
@@ -262,6 +269,8 @@ export function ServerOverviewCard({
                     />
                   ) : (
                     <ServerOverviewDetails
+                      closeGuard={closeGuard}
+                      onConnect={closeDialog}
                       server={server}
                       canManageServers={canManageServers}
                       canUseSshTerminal={canUseSshTerminal}

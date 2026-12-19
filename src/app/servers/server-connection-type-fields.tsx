@@ -58,7 +58,7 @@ export function ConnectionTypeFields({
               <option value="">{t("serversPage.create.selectKey")}</option>
               {sshKeys.map((key) => (
                 <option key={key.id} value={key.id}>
-                  {key.name}
+                  {key.name} · {key.fingerprint}
                 </option>
               ))}
             </select>

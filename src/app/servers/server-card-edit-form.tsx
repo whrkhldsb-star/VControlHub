@@ -48,6 +48,7 @@ type Props = {
   billing?: ServerBillingDto | null;
   storagePath?: string | null;
   storageNodeId?: string | null;
+  teamId?: string | null;
   /** How sync logs in to this server as a target. */
   syncTargetAuth?: ServerSyncTargetAuth;
   windowsSftpPort?: number;
@@ -79,6 +80,7 @@ export function ServerCardEditForm({
   billing,
   storagePath = null,
   storageNodeId = null,
+  teamId,
   syncTargetAuth = "inherit",
   windowsSftpPort = 22,
   windowsSftpUsername = "",
@@ -101,7 +103,8 @@ export function ServerCardEditForm({
   // Windows: another account needs its own password — the stored one belongs
   // to the account the node used before.
   const [rdpAccountChanged, setRdpAccountChanged] = useState(false);
-  const sshKeys = useSshKeyOptions();
+  const availableKeys = useSshKeyOptions();
+  const sshKeys = teamId === undefined ? availableKeys : availableKeys.filter(key => key.teamId === teamId);
   // Switching the login type keeps nothing of the old credential (also under
   // Agent mode, where saving without one would drop it): the new one is required.
   const switchingMode = selectedManagementMode !== managementMode;
@@ -205,7 +208,7 @@ export function ServerCardEditForm({
         className={UI_INPUT}
       />
       {windows ? <><RdpCredentialFields idPrefix={`edit-rdp-${serverId}`} editing passwordRequired={rdpAccountChanged || (switchingMode && selectedManagementMode === "DIRECT")} certificateSha256={rdpCertificateSha256} domain={rdpDomain} ignoreCertificate={rdpIgnoreCertificate} />
-      <WindowsSftpFields editing configured={Boolean(storageNodeId)} port={windowsSftpPort} username={windowsSftpUsername} basePath={storagePath ?? "/C:/VControlHub/Files"} />
+      <WindowsSftpFields editing configured={Boolean(storageNodeId && windowsSftpUsername && storagePath)} port={windowsSftpPort} username={windowsSftpUsername} basePath={storagePath || "/C:/VControlHub/Files"} />
       {observedHostKeySha256 ? <Notice tone="warning" role="group" compact>
         <p className="font-medium text-[var(--text-primary)]">{t(previousHostKeySha256 ? "serversPage.hostKey.changedTitle" : "serverCardActions.edit.hostKeyTrustTitle")}</p>
         {previousHostKeySha256 ? <p className="mb-2">{t("serversPage.hostKey.changedDesc")}</p> : null}
@@ -271,7 +274,7 @@ export function ServerCardEditForm({
           >
             <option value="">{t("serversPage.create.selectKey")}</option>
             {sshKeys.map((key) => (
-              <option key={key.id} value={key.id}>{key.name}</option>
+              <option key={key.id} value={key.id}>{key.name} · {key.fingerprint}</option>
             ))}
             {/* A key outside this account's library (e.g. another customer's) stays selectable as is. */}
             {connectionType === "SSH_KEY" && sshKeyId && !sshKeys.some((key) => key.id === sshKeyId) ? (

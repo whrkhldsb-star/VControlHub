@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { renderWithI18n as render, renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 
@@ -38,9 +39,11 @@ vi.mock("@/components/submit-button", () => ({
   ),
 }));
 
+const { openTerminal, openRemoteDesktop } = vi.hoisted(() => ({ openTerminal: vi.fn(), openRemoteDesktop: vi.fn() }));
 vi.mock("../ssh-terminal-context", () => ({
+  useOptionalSshTerminal: () => ({ openRemoteDesktop }),
   useSshTerminal: () => ({
-    openTerminal: vi.fn(),
+    openTerminal,
     isOpen: false,
   }),
 }));
@@ -302,6 +305,42 @@ describe("server direct gateway controls", () => {
       screen.getByLabelText("Type VPS name “prod” to confirm delete"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it.each(["LINUX", "WINDOWS"] as const)("guards both closing and connecting while editing %s", async operatingSystem => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    const closeGuard = createRef<(action: () => void) => void>();
+    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={22}
+      enabled canManageServers canUseSshTerminal operatingSystem={operatingSystem} onSshConnect={close} closeGuard={closeGuard} />);
+    await user.click(screen.getByRole("button", { name: "编辑节点" }));
+    await user.type(screen.getByLabelText("节点名称"), "-draft");
+    act(() => closeGuard.current?.(close));
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(screen.getByLabelText("节点名称")).toHaveValue("node-draft");
+    const protocol = operatingSystem === "WINDOWS" ? "rdp" : "ssh";
+    const connect = operatingSystem === "WINDOWS" ? openRemoteDesktop : openTerminal;
+    await user.click(document.querySelector(`[data-server-connection="${protocol}"]`)!);
+    expect(close).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "放弃并离开" }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(connect).toHaveBeenCalledOnce();
+  });
+
+  it("keeps hidden Windows SFTP fields out of an ordinary profile edit", async () => {
+    const user = userEvent.setup();
+    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
+      enabled canManageServers canUseSshTerminal operatingSystem="WINDOWS" storageNodeId="masked" storagePath="" />);
+    await user.click(screen.getByRole("button", { name: "编辑节点" }));
+    expect(document.querySelector('[name="windowsSftpEnabled"]')).not.toBeChecked();
+    expect(document.querySelector('[name="windowsSftpUsername"]')).toBeNull();
+  });
+
+  it("displays a Windows shell without disclosing its storage node", () => {
+    render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
+      enabled canUseSshTerminal windowsSshAvailable operatingSystem="WINDOWS" />);
+    expect(document.querySelector('[data-server-connection="ssh"]')).toBeInTheDocument();
   });
 
   it("offers an edit form for managed VPS nodes", async () => {

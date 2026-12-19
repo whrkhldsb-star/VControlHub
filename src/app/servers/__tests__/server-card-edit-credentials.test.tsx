@@ -50,7 +50,7 @@ describe("server edit form credentials", () => {
     const select = screen.getByLabelText("SSH 密钥") as HTMLSelectElement;
     expect(select.value).toBe("key-2");
     expect(select).toBeRequired();
-    expect([...select.options].map((option) => option.textContent)).toEqual(["请选择已有密钥", "deploy", "ops"]);
+    expect([...select.options].map((option) => option.textContent)).toEqual(["请选择已有密钥", "deploy · SHA256:one", "ops · SHA256:two"]);
     await userEvent.selectOptions(select, "key-1");
     expect(select.value).toBe("key-1");
     expect(connectionType(container)).toBe("SSH_KEY");
