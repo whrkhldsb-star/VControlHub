@@ -4,7 +4,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseEnvFile, restoreNodeInvocation } from "../lib/backup-common.mjs";
+import { inspectArchive, INTEGRITY_MANIFEST, parseEnvFile, restoreNodeInvocation } from "../lib/backup-common.mjs";
+import { createBackupKeyCheck } from "../lib/backup-key.mjs";
 import { resolveLocalTarBinary } from "../../src/lib/runtime/tar-binary";
 const roots: string[] = [];
 function fixture() {
@@ -15,6 +16,20 @@ function fixture() {
 afterEach(() => { for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 describe("Round 3B restore privilege boundary", () => {
+	it("validates both parts of a salted key check when inspecting a full archive", async () => {
+		const dir = fixture();
+		const check = createBackupKeyCheck("original");
+		function inspect(encryptionKeyCheck: unknown) {
+			writeFileSync(path.join(dir, INTEGRITY_MANIFEST), JSON.stringify({ version: 1, encryptionKeyCheck }));
+			const tar = spawnSync(resolveLocalTarBinary(), ["-czf", "archive.tar.gz", INTEGRITY_MANIFEST], { cwd: dir });
+			expect(tar.status).toBe(0);
+			return inspectArchive(path.join(dir, "archive.tar.gz"));
+		}
+		await expect(inspect(check)).resolves.toMatchObject({ encryptionKeyCheck: check });
+		await expect(inspect({ ...check, salt: "00" })).rejects.toThrow("ENCRYPTION_KEY");
+		await expect(inspect({ ...check, digest: "x".repeat(64) })).rejects.toThrow("ENCRYPTION_KEY");
+	});
+
 	it("inspects and extracts a real archive using only the shipped restore scripts and Node built-ins", () => {
 		const dir = fixture();
 		cpSync("scripts/lib", path.join(dir, "lib"), { recursive: true });

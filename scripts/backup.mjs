@@ -48,6 +48,7 @@ import {
 } from "./lib/backup-common.mjs";
 
 import { expectedArchiveFiles, verifyArchiveFiles } from "./lib/backup-file-integrity.mjs";
+import { createBackupKeyCheck } from "./lib/backup-key.mjs";
 
 const { log, fail } = makeLogger("backup");
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -381,11 +382,7 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
       }
       if (env.ENCRYPTION_KEY?.trim()) {
         const key = env.ENCRYPTION_KEY;
-        const payload = {
-          version: 1,
-          key,
-          sha256: createHash("sha256").update(key).digest("hex"),
-        };
+        const payload = { version: 1, key, sha256: createHash("sha256").update(key).digest("hex") };
         await fs.writeFile(path.join(extraDir, RECOVERY_KEY_MEMBER), JSON.stringify(payload, null, 2), { mode: 0o600 });
         args.push("-C", extraDir, RECOVERY_KEY_MEMBER);
       }
@@ -394,6 +391,7 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
       // Publication is conditional on the post-pack verification below.
       await fs.writeFile(path.join(extraDir, INTEGRITY_MANIFEST), JSON.stringify({
         version: 1, databaseSchema: applicationSchema(env), databaseFileReferences: "verified", tarWarningsAllowed: false,
+        encryptionKeyCheck: env.ENCRYPTION_KEY?.trim() ? createBackupKeyCheck(env.ENCRYPTION_KEY) : undefined,
       }));
       args.push("-C", extraDir, INTEGRITY_MANIFEST);
     }

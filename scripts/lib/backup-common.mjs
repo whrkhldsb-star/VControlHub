@@ -1,12 +1,4 @@
-/**
- * Shared runtime for the Node backup/restore runners (scripts/backup.mjs,
- * scripts/restore.mjs).
- *
- * Both runners need the same primitives on Windows hosts where bash and the
- * GNU toolchain are not guaranteed: .env parsing, PATH+install-root binary
- * discovery, bounded child-process execution, and connection-string
- * redaction. Keep them here so the two entrypoints cannot drift.
- */
+/** Shared backup and restore runtime, including Windows hosts without bash or GNU utilities. */
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -14,6 +6,7 @@ import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
+import { readBackupKeyCheck } from "./backup-key.mjs";
 import path from "node:path";
 
 const runtimeOs = () => process.getBuiltinModule("node:os");
@@ -615,7 +608,9 @@ export async function inspectArchive(archive, signal) {
       throw new Error("archive contains an unrecognized installation member");
     }
   }
-  return { databaseMember, files, history, externalRoots: roots, sourceSchema: metadata.get(INTEGRITY_MANIFEST)?.databaseSchema };
+  const integrity = metadata.get(INTEGRITY_MANIFEST);
+  const encryptionKeyCheck = readBackupKeyCheck(integrity?.encryptionKeyCheck);
+  return { databaseMember, files, history, externalRoots: roots, sourceSchema: integrity?.databaseSchema, encryptionKeyCheck };
 }
 
 /** Extract only exact planned members into private staging. */

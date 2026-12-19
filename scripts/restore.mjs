@@ -32,6 +32,7 @@
  * See docs/windows-development.md for cross-platform restore examples.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { createBackupKeyCheck, matchesBackupKey, setRecoveryKey } from "./lib/backup-key.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
@@ -79,6 +80,7 @@ const APP_DIR = process.env.APP_DIR?.trim() || path.resolve(SCRIPT_DIR, "..");
 function targetEnvPath(appDir) {
   return path.resolve(appDir, process.env.ENV_FILE?.trim() || ".env.local");
 }
+const runtimeEnvPath = appDir => path.resolve(appDir, process.env.RUNTIME_ENV_FILE?.trim() || ".env.runtime");
 
 /** Unlike backup, a missing explicitly named env file is fatal; without ENV_FILE, an explicit process DATABASE_URL is accepted (e.g. Compose recovery container). */
 async function loadEnvFile(appDir) {
@@ -154,7 +156,7 @@ async function assertPlatformServicesStopped(appDir) {
     return;
   }
   const env = configured === undefined ? await readEnvFile(targetEnvPath(appDir)) : null;
-  const runtime = configured === undefined && !process.env.SERVICE_PREFIX ? await readEnvFile(path.join(appDir, ".env.runtime")) : null;
+  const runtime = configured === undefined && !process.env.SERVICE_PREFIX ? await readEnvFile(runtimeEnvPath(appDir)) : null;
   const inventory = configured === undefined ? restoreServiceUnits(restorePrefix(runtime, env)) : null;
   const units = inventory ? inventory.services : configured.split(/[\s,]+/).filter(Boolean);
   if (units.length === 0) fail(`VCONTROLHUB_SERVICE_UNITS is empty. List the platform's systemd units. ${NON_SYSTEMD_HINT}`);
@@ -336,7 +338,7 @@ async function prepareDatabaseRestore(appDir, { importing = false } = {}) {
   const { connArgs, childEnv } = pgConnection(env);
   let appUser;
   if (importing) {
-    const runtime = await readEnvFile(path.join(appDir, ".env.runtime"));
+    const runtime = await readEnvFile(runtimeEnvPath(appDir));
     const systemd = process.platform !== "win32" && process.env.VCONTROLHUB_SERVICE_UNITS?.trim().toLowerCase() !== "none";
     appUser = await resolveRestoreAppUser({
       explicit: process.env.APP_USER, runtime, env: envFile, prefix: restorePrefix(runtime, envFile), systemd, uid: process.getuid?.(),
@@ -410,23 +412,10 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   log("Restore completed");
 }
 
-// Match whole dotenv assignments so a key-looking line inside a different
-// multiline value is preserved. Keep target comments and surrounding layout.
-function setRecoveryKey(content, quotedKey) {
-  const assignment = /^([ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*)('(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`|[^#\r\n]*)([ \t]*(?:#[^\r\n]*)?)$/gm;
-  let replaced = false;
-  const result = content.replace(assignment, (line, prefix, name, _value, comment) => {
-    if (name !== "ENCRYPTION_KEY") return line;
-    replaced = true;
-    return prefix + quotedKey + comment;
-  });
-  return replaced ? result : `${content}${content && !content.endsWith("\n") ? "\n" : ""}ENCRYPTION_KEY=${quotedKey}\n`;
-}
-
 // The archive's deployment settings belong to its source host. Render only
 // the data-encryption key into the target's own environment text. Defer this
 // preparation until the archive has been validated, before any database write.
-export async function prepareRecoveryEnvironment(staging, appDir, installKey) {
+export async function prepareRecoveryEnvironment(staging, appDir, installKey, { encryptionKeyCheck, databaseOnly } = {}) {
   let key;
   const sourceMembers = new Set();
   const recoveryKeyFile = path.join(staging, RECOVERY_KEY_MEMBER);
@@ -455,16 +444,28 @@ export async function prepareRecoveryEnvironment(staging, appDir, installKey) {
   for (const name of await fs.readdir(staging)) {
     if (/^\.env(?:$|\.)/i.test(name)) await fs.rm(path.join(staging, name), { recursive: true, force: true });
   }
-  // For a split restore, the operator supplies the known fingerprint of the
-  // key for the restored database. Keep the current environment by default.
+  if (key && encryptionKeyCheck && !matchesBackupKey(key, encryptionKeyCheck)) {
+    fail("Archived ENCRYPTION_KEY does not match the backup manifest");
+  }
+  const check = encryptionKeyCheck ?? (key && createBackupKeyCheck(key));
   if (installKey && isComposeRestore()) {
     const runtime = process.env.ENCRYPTION_KEY;
-    const fingerprint = value => createHash("sha256").update(value).digest("hex");
-    if (!key || !runtime || fingerprint(key) !== fingerprint(runtime)) {
+    if (!runtime || !check || !matchesBackupKey(runtime, check)) {
       fail("Cannot verify the archived ENCRYPTION_KEY against the recovery container. Set ENCRYPTION_KEY in the host Compose .env (or its overriding shell environment) to the original backup key, then retry before starting app.");
     }
     return; // Compose injects the verified host key; container env files are not authoritative.
   }
+  // Database-only restores and archives without key material retain the target's key.
+  if (installKey && (databaseOnly || !key)) {
+    if (!check) return;
+    const local = (await loadEnvFile(appDir)).ENCRYPTION_KEY ?? process.env.ENCRYPTION_KEY;
+    const runtime = (await readEnvFile(runtimeEnvPath(appDir)))?.ENCRYPTION_KEY ?? local;
+    if (!local || !runtime || !matchesBackupKey(local, check) || (runtime !== local && !matchesBackupKey(runtime, check))) {
+      fail("Set ENCRYPTION_KEY in the target environment to the original backup key before restore");
+    }
+    return;
+  }
+  // A split restore installs archived key material only on explicit request.
   if (!installKey) {
     const expected = process.env.RESTORE_DATABASE_KEY_SHA256;
     if (expected === undefined) return;
@@ -533,7 +534,7 @@ async function stageFiles(archive, appDir, parent, plan, installKey = false) {
   const inspected = plan ?? await inspectArchive(archive);
   for (const root of inspected.externalRoots) log(`External data retained in the archive: ${root}`);
   await extractRestoreFiles(archive, staging, inspected);
-  await prepareRecoveryEnvironment(staging, appDir, installKey);
+  await prepareRecoveryEnvironment(staging, appDir, installKey, inspected);
   return staging;
 }
 
@@ -597,13 +598,11 @@ async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
     return;
   }
   try {
-    const runtimeEnv = (await readEnvFile(path.join(appDir, ".env.runtime"))) ?? {};
-    // runuser sets the account's supplementary groups too. Never retry as
-    // root if the configured account or the privilege drop is unavailable.
+    const runtimeEnv = (await readEnvFile(runtimeEnvPath(appDir))) ?? {};
+    // Never retry as root if the privilege drop fails.
     const [binary, argv] = restoreNodeInvocation([releaseMigrate, "--seed"], appUser, process.getuid?.());
     log("Applying this installation's release migration to the restored database");
-    // The environment the installers migrate with (.env.runtime when present),
-    // pinned to the database just restored.
+    // Pin the installer's runtime environment to the restored database.
     await runBinary(binary, argv, { cwd: appDir, env: { ...childEnv, ...runtimeEnv, DATABASE_URL: childEnv.DATABASE_URL } });
   } catch (error) {
     fail(`DATABASE RESTORED, NOT UPGRADED: ${error instanceof Error ? error.message : String(error)}. The restored schema may be older than this installation: ${manual}.`);
@@ -706,9 +705,8 @@ async function runRestore(component, archive, componentArg, targetDir) {
       // failing dump leaves both database and files exactly as they were.
       // Even a database-only import from a FULL archive must verify its key.
       // Extract only key material for that case, not the full file tree.
-      const keyOnly = { ...plan, files: new Set([...ENV_MEMBERS, RECOVERY_KEY_MEMBER]), history: null };
-      const stagedFiles = which === "all" || isComposeRestore()
-        ? await stageFiles(archive, targetDir, staging, which === "all" ? plan : keyOnly, true) : null;
+      const keyOnly = { ...plan, databaseOnly: true, files: new Set([...ENV_MEMBERS, RECOVERY_KEY_MEMBER]), history: null };
+      const stagedFiles = await stageFiles(archive, targetDir, staging, which === "all" ? plan : keyOnly, true);
       await restoreDatabase(databaseDump, databaseTarget);
       if (which === "all" && stagedFiles) {
         try {

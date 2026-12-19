@@ -1,3 +1,4 @@
+import { createBackupKeyCheck } from "../lib/backup-key.mjs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -97,9 +98,36 @@ describe("AW6 restore and retention boundaries", () => {
       const err = await prepareRecoveryEnvironment(dir, dir, true).then(() => "", (e: Error) => e.message);
       expect(err).toContain("host Compose .env"); expect(err).not.toMatch(/source-private|runtime-private/);
       await expect(prepareRecoveryEnvironment(dir, dir, true)).rejects.toThrow("ENCRYPTION_KEY");
+      const encryptionKeyCheck = createBackupKeyCheck("runtime-private");
+      const fresh = createBackupKeyCheck("runtime-private");
+      expect(fresh.salt).not.toBe(encryptionKeyCheck.salt);
+      expect(fresh.digest).not.toBe(encryptionKeyCheck.digest);
+      await expect(prepareRecoveryEnvironment(dir, dir, true, { encryptionKeyCheck })).resolves.toBeUndefined();
+      await expect(prepareRecoveryEnvironment(dir, dir, true, { encryptionKeyCheck: { ...fresh, digest: "0".repeat(64) } })).rejects.toThrow("ENCRYPTION_KEY");
       await writeFile(path.join(dir, ".env.local"), "ENCRYPTION_KEY=runtime-private");
       await expect(prepareRecoveryEnvironment(dir, dir, true)).resolves.toBeUndefined();
     } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+  it.each([".env.runtime", "worker.env"])("checks both native target keys before a database-only restore using %s", async name => {
+    const target = await mkdtemp(path.join(tmpdir(), "restore-target-"));
+    const staging = await mkdtemp(path.join(tmpdir(), "restore-stage-"));
+    vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "native");
+    vi.stubEnv("RUNTIME_ENV_FILE", name === ".env.runtime" ? "" : name);
+    vi.stubEnv("ENV_FILE", ".env.local");
+    const check = async () => {
+      await writeFile(path.join(staging, ".env.local"), "ENCRYPTION_KEY=original");
+      return prepareRecoveryEnvironment(staging, target, true, { databaseOnly: true });
+    };
+    try {
+      await writeFile(path.join(target, ".env.local"), "ENCRYPTION_KEY=original");
+      await writeFile(path.join(target, name), "ENCRYPTION_KEY=different");
+      await expect(check()).rejects.toThrow("ENCRYPTION_KEY");
+      await writeFile(path.join(target, name), "ENCRYPTION_KEY=original");
+      await expect(check()).resolves.toBeUndefined();
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+      await rm(target, { recursive: true, force: true });
+    }
   });
   it("S6-P2-1: guards both phases with the same fail-closed backend classification", async () => {
     expect(OTHER_CLIENTS_SQL).toContain("backend_type IS NULL OR");
