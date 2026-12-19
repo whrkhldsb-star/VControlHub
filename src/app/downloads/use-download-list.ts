@@ -158,17 +158,9 @@ export function useDownloadList() {
 			listControllerRef.current?.abort();
 			pendingRefreshRef.current = true;
 		}
-		setTasks((current) => current.map((task) => task.id === taskId ? {
-			...task,
-			status: result.status ?? task.status,
-			progress: result.progress ?? task.progress,
-			completedBytes: result.completedBytes ?? task.completedBytes,
-			totalBytes: result.totalBytes ?? task.totalBytes,
-			downloadSpeed: result.downloadSpeed ?? task.downloadSpeed,
-			fileSize: result.fileSize ?? task.fileSize,
-			downloadAccess: result.downloadAccess ?? task.downloadAccess,
-			errorMessage: result.errorMessage ?? task.errorMessage,
-		} : task));
+		// A refresh can resolve a file name or explicitly withdraw a download
+		// link with null. Only fields omitted from the snapshot keep their value.
+		setTasks((current) => current.map((task) => task.id === taskId ? { ...task, ...result } : task));
 	}
 
 	const filteredTasks = tasks

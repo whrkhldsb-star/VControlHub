@@ -104,6 +104,7 @@ describe("DownloadsClient", () => {
     vi.mocked(api.patch).mockResolvedValueOnce({
       status: "COMPLETED",
       progress: "下载完成",
+      fileName: "resolved.iso",
       fileSize: "2048",
       totalBytes: "2048",
       completedBytes: "2048",
@@ -111,8 +112,8 @@ describe("DownloadsClient", () => {
       downloadAccess: {
         mode: "direct-url",
         transport: "direct",
-        href: "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fa.iso&download=1",
-        fallbackHref: "/api/storage/sftp-download?nodeId=store_1&path=downloads%2Fa.iso&download=1",
+        href: "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fresolved.iso&download=1",
+        fallbackHref: "/api/storage/sftp-download?nodeId=store_1&path=downloads%2Fresolved.iso&download=1",
         label: "下载文件",
         statusLabel: "当前：直连",
         description: "远端文件可切换为存储服务器直连（自动优先直连），不可用时回退到管理端 SFTP 中转。" } });
@@ -124,13 +125,19 @@ describe("DownloadsClient", () => {
     await actor.click(screen.getByRole("button", { name: "刷新" }));
 
     await screen.findAllByText("已完成");
+    expect(screen.getByText("resolved.iso")).toBeInTheDocument();
     expect(screen.getByText("2.0 KB")).toBeInTheDocument();
     expect(screen.getByText("当前：直连")).toBeInTheDocument();
     const downloadLink = screen.getByRole("link", { name: "下载文件" });
-    expect(downloadLink).toHaveAttribute("href", "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fa.iso&download=1");
+    expect(downloadLink).toHaveAttribute("href", "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fresolved.iso&download=1");
     expect(screen.queryByText("0.1% ·")).not.toBeInTheDocument();
     expect(api.get).toHaveBeenCalledOnce();
     expect(api.patch).toHaveBeenCalledOnce();
+
+    vi.mocked(api.patch).mockResolvedValueOnce({ status: "COMPLETED", downloadAccess: null });
+    await actor.click(screen.getByRole("button", { name: "刷新" }));
+    expect(screen.queryByRole("link", { name: "下载文件" })).not.toBeInTheDocument();
+    expect(screen.getByText("resolved.iso")).toBeInTheDocument();
   });
 
   it("surfaces download create failures with backend details and keeps the form open", async () => {
