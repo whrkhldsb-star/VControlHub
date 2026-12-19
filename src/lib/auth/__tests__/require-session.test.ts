@@ -24,7 +24,7 @@ describe("requireSession", () => {
 	});
 	it("keeps the mandatory password change gate", async () => {
 		getCurrentSession.mockResolvedValue({ userId: "u1", mustChangePassword: true });
-		await expect(requireSession("/servers")).rejects.toThrow("redirect:/account/password");
+		await expect(requireSession("/servers")).rejects.toThrow("redirect:/account/password?next=%2Fservers");
 		expect(await requireSession("/account/password")).toMatchObject({ mustChangePassword: true });
 	});
 });
