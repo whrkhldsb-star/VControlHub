@@ -47,7 +47,7 @@ class SyncRunLostError extends LeaseLostError {
 	}
 }
 
-/** Runs of this process, to stop one at once instead of at its next look at the job row. */
+/** A delayed cancellation acknowledgement must never stop a newer run of the same job. */
 const activeSyncCancels = new Map<string, AbortController>();
 
 export type ExecuteSyncJobResult = {
@@ -136,7 +136,7 @@ function monitorRun({ jobId, owner }: SyncRun) {
 	// A person's request to stop. Kept apart from `controller`, which ends everything when the run
 	// lost its job: a cancelled run still removes its keys and leases from both servers.
 	const cancel = new AbortController();
-	activeSyncCancels.set(jobId, cancel);
+	activeSyncCancels.set(owner.activeRunId, cancel);
 	// The lease is the job row's `updatedAt`, which recovery reclaims once it is older than STALE_SYNC_RUNNING_MS.
 	const renew = async () => {
 		if (!(await prisma.syncJob.updateMany({ where: owner, data: { updatedAt: new Date() } })).count) throw new SyncRunLostError(jobId);
@@ -168,7 +168,7 @@ function monitorRun({ jobId, owner }: SyncRun) {
 		runDone.resolve();
 		await heartbeat;
 		clearInterval(cancelPoll);
-		if (activeSyncCancels.get(jobId) === cancel) activeSyncCancels.delete(jobId);
+		if (activeSyncCancels.get(owner.activeRunId) === cancel) activeSyncCancels.delete(owner.activeRunId);
 	}
 	return { signal: controller.signal, cancelSignal: cancel.signal, refresh, stop };
 }
@@ -303,7 +303,7 @@ export async function requestSyncJobCancel(id: string, session?: Parameters<type
 		data: { lastSyncResult: SYNC_CANCEL_REQUESTED },
 	});
 	if (!marked.count) throw new ValidationError(t("backend.storageHardening.sync.notRunning"));
-	activeSyncCancels.get(id)?.abort(new SyncCancelledError());
+	activeSyncCancels.get(job.activeRunId)?.abort(new SyncCancelledError());
 	return { id, runId: job.activeRunId };
 }
 

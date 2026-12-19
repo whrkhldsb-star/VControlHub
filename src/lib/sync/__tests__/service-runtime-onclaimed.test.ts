@@ -42,7 +42,11 @@ const getSyncJobForExecution = vi.fn(async () => ({
   deleteOrphans: false,
   compress: false,
 }));
-vi.mock("../service-crud", () => ({ getSyncJobForExecution, assertSyncEndpointsWithinReach: vi.fn(async () => {}), assertDisjointSyncEndpoints: vi.fn() }));
+const getSyncJob = vi.fn();
+vi.mock("../service-crud", () => ({
+  getSyncJobForExecution, getSyncJob, assertExistingSyncJobReach: vi.fn(),
+  assertSyncEndpointsWithinReach: vi.fn(async () => {}), assertDisjointSyncEndpoints: vi.fn(),
+}));
 
 // First external call inside runOneWayRsync — throw here so the job fails
 // fast right after onClaimed, without touching the real SSH/rsync layer.
@@ -61,7 +65,7 @@ vi.mock("@/lib/logging", () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 
-const { executeSyncJob } = await import("../service-runtime");
+const { claimSyncJob, executeSyncJob, requestSyncJobCancel } = await import("../service-runtime");
 
 beforeEach(() => {
   order.length = 0;
@@ -78,6 +82,37 @@ beforeEach(() => {
 });
 
 describe("executeSyncJob onClaimed ordering", () => {
+  it("stops the matching local run before the next cancellation poll", async () => {
+    const run = await claimSyncJob("job-1", {
+      async onClaimed() {
+        await requestSyncJobCancel("job-1");
+        throw new Error("transfer stopped");
+      },
+    });
+    getSyncJob.mockResolvedValueOnce({ id: "job-1", status: "RUNNING", activeRunId: run.runId });
+    expect(await run.execute()).toMatchObject({ ok: false, status: "IDLE" });
+  });
+
+  it("ignores a delayed cancellation acknowledgement for the previous run of this job", async () => {
+    const marked = Promise.withResolvers<void>();
+    const acknowledged = Promise.withResolvers<{ count: number }>();
+    getSyncJob.mockResolvedValueOnce({ id: "job-1", status: "RUNNING", activeRunId: "old-run" });
+    prismaMock.syncJob.updateMany.mockImplementationOnce(() => {
+      marked.resolve();
+      return acknowledged.promise;
+    });
+    const cancellation = requestSyncJobCancel("job-1");
+    await marked.promise;
+    const result = await executeSyncJob("job-1", {
+      async onClaimed() {
+        acknowledged.resolve({ count: 1 });
+        await cancellation;
+        throw new Error("successor failed independently");
+      },
+    });
+    expect(result).toMatchObject({ status: "ERROR", errorMessage: "successor failed independently" });
+  });
+
   it("invokes onClaimed after the CAS claim and before any rsync side effect", async () => {
     const onClaimed = vi.fn(async () => {
       order.push("onClaimed");
