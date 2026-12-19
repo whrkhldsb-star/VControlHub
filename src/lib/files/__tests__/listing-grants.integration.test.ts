@@ -30,6 +30,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file listin
     expect(listing.stats.totalEntries).toBe(1);
     expect(listing.nodes[0]?.fileCount).toBe(1);
   });
+  it("keeps uploads off in a read-only directory despite role-level write access", async () => {
+    const writer: SessionPayload = { ...session, permissions: ["storage:read", "storage:write"] };
+    const { listing } = await getFilesListing(writer, listFilesQuerySchema.parse({ nodeId: id, path: "public/nested", sync: "0" }));
+    expect(listing.permissions.canEditLocalFiles).toBe(true);
+    expect(listing.nodes[0]?.canWrite).toBe(false);
+  });
   it("permits traversal to a readable descendant without exposing sibling metadata", async () => {
     const { listing } = await getFilesListing(session, listFilesQuerySchema.parse({ nodeId: id, path: "public", sync: "1" }));
     expect(listing.files).toEqual([]);

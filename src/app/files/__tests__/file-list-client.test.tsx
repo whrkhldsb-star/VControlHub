@@ -21,6 +21,14 @@ import { FileListClient } from "../file-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 describe("FileListClient", () => {
+	it("lets a share-only reader select multiple files without offering moves or deletion", () => {
+		renderFileList({ canEditLocalFiles: false, canDelete: false, canShare: true, folders: [], files: [imageFile, archiveFile] });
+		fireEvent.click(checkbox("cover.jpg"));
+		fireEvent.click(checkbox("archive.zip"));
+		expect(screen.getByRole("button", { name: "分享" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: /^(移动|删除)$/ })).toBeNull();
+	});
+
 	it("shows server thumbnails for image files and never for folders", () => {
 		window.localStorage.setItem("app-file-view-mode", "grid");
 		const { container } = renderFileList();

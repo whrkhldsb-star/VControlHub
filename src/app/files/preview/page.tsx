@@ -1,7 +1,11 @@
 import { firstSearchParams } from "@/lib/http/first-search-param";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { matchesReloadEndpoint } from "@/lib/server/storage-endpoint";
+import { getStorageFileNode } from "@/lib/storage";
 import { requireSession } from "@/lib/auth/require-session";
 import type { SessionPayload } from "@/lib/auth/session";
 import { assertStorageAccess } from "@/lib/storage/access-control";
+import { previewMimeType } from "@/lib/storage/client";
 import { OFFICE_MIME_TYPES, ARCHIVE_MIME_TYPES, CSV_MIME_TYPES, MARKDOWN_MIME_TYPES, EXTENDED_TEXT_MIME_TYPES } from "@/lib/storage/mime-constants";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
@@ -84,14 +88,13 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 	const href = isAllowedPreviewHref(requestedHref) ? requestedHref :"";
 	const invalidHref = Boolean(requestedHref && !href);
 	const name = params?.name ?? t("textPreview.preview.unknownFile", locale);
-	const mimeType = params?.type ?? "";
+	const mimeType = previewMimeType(params?.type, name);
 	const driver = params?.driver ?? "LOCAL";
 	const size = params?.size ? Number(params.size) : 0;
 	const nodeId = params?.nodeId ?? "";
 	const relativePath = params?.relativePath ?? "";
 	const fileEntryId = params?.fileEntryId ?? "";
 	const editable = params?.editable === "1" && Boolean(fileEntryId) && await mayEditPreviewedFile(session, nodeId, relativePath);
-	const serverId = params?.serverId ?? "";
 	const reloadUnit = params?.reloadUnit ?? "";
 	const reloadKind:"systemd" |"compose" | undefined =
 		params?.reloadKind ==="compose"
@@ -100,6 +103,11 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 				?"systemd"
 				: undefined;
 
+	const source = editable && params?.serverId && reloadKind && sessionHasPermission(session, "server:ssh")
+		&& (reloadKind !== "compose" || sessionHasPermission(session, "docker:manage"))
+		? await getStorageFileNode(nodeId, session) : null;
+	const serverId = source?.server && source.server.id === params?.serverId && matchesReloadEndpoint(source.server, source)
+		? source.server.id : undefined;
 	const downloadUrl = href ? `${href}${href.includes("?") ?"&" :"?"}download=1` :"";
 	// Back to the folder the file was opened from, not the root of every node.
 	const backHref = nodeId ? buildSearchHref(containingFolderPath(relativePath), { nodeId }) : "/files";
@@ -182,11 +190,12 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 					) : resolvedIsCsv && href ? (
 						<CsvPreviewClient href={href} name={name} mimeType={mimeType} />
 					) : resolvedIsText && href ? (
-							<TextPreviewClient href={href} name={name} fileEntryId={fileEntryId} editable={editable} driver={driver} nodeId={nodeId} relativePath={relativePath} serverId={serverId || undefined} reloadUnit={reloadUnit || undefined} reloadKind={reloadKind} />
+							<TextPreviewClient href={href} name={name} fileEntryId={fileEntryId} editable={editable} driver={driver} nodeId={nodeId} relativePath={relativePath} serverId={serverId} reloadUnit={reloadUnit || undefined} reloadKind={reloadKind} />
 					) : isOffice && href ? (
 						<OfficePreviewClient href={href} name={name} />
 					) : isArchive ? (
 						<ArchivePreviewClient
+							mayExtract={await mayEditPreviewedFile(session, nodeId, containingFolderPath(relativePath) || ".")}
 							name={name}
 							nodeId={nodeId}
 							relativePath={relativePath}

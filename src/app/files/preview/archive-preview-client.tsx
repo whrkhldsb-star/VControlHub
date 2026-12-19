@@ -28,7 +28,9 @@ export function ArchivePreviewClient({
 	nodeId,
 	relativePath,
 	driver,
+	mayExtract,
 }: {
+	mayExtract: boolean;
 	name: string;
 	nodeId: string;
 	relativePath: string;
@@ -73,7 +75,7 @@ export function ArchivePreviewClient({
 		});
 	}
 
-	const canExtract = !remote && EXTRACTABLE.test(name) && Boolean(entries?.length);
+	const canExtract = mayExtract && !remote && EXTRACTABLE.test(name) && Boolean(entries?.length);
 
 	if (remote) {
 		const downloadHref = isStorageDriverName(driver) && nodeId && relativePath

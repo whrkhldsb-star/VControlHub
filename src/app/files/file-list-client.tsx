@@ -119,7 +119,7 @@ function useDriveRows(props: BodyProps) {
       thumbUrl: canRead ? getThumbnailUrl(entry) : null,
       openHref: previewHref,
       onOpen: open,
-      selectable: canWrite || entryCanDelete(file),
+      selectable: canWrite || entryCanDelete(file) || (canShare && canRead),
       selected: effectiveSelectedIdSet.has(file.id),
       draggable: canWrite,
       nodeId: file.storageNodeId,

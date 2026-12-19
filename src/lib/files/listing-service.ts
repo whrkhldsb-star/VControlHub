@@ -144,6 +144,7 @@ export async function getFilesListing(
     ...fileIds,
     ...folderRows.flatMap((row) => (row.entryId ? [row.entryId] : [])),
   ];
+  const uploadTarget = (node: { id: string }) => ({ storageNodeId: node.id, relativePath: node.id === nodeId ? currentPath : "" });
   const [folderCounts, entries, capabilities, favoriteIds] = await Promise.all([
     queryFolderCounts([...folderRows, ...ancestorFolders, ...nodes.map((node) => ({ storageNodeId: node.id, relativePath: "" }))], readable),
     fileIds.length
@@ -155,10 +156,7 @@ export async function getFilesListing(
       : Promise.resolve([]),
     getStorageAccessCapabilities({
       session,
-      targets: rows.map((row) => ({
-        storageNodeId: row.storageNodeId,
-        relativePath: row.relativePath,
-      })),
+      targets: [...rows, ...nodes.map(uploadTarget)],
     }),
     // The viewer's stars on this page, so rows show them without a request each.
     preferenceIds.length
@@ -297,6 +295,7 @@ export async function getFilesListing(
       },
       nodes: countedNodes.map((node) => ({
         id: node.id,
+        canWrite: node.fileAgent?.writable !== false && capabilities.get(getStorageAccessCapabilityKey(uploadTarget(node)) ?? "")?.canWrite === true,
         name: node.name,
         driver: node.driver,
         // A server path: only for whoever manages nodes (nothing in the browser reads it otherwise).

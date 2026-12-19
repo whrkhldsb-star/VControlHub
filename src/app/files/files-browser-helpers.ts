@@ -60,7 +60,7 @@ export type FilesApiResponse = {
     canShare?: boolean;
     canManageNodes: boolean;
   };
-  nodes: { id: string; name: string; driver: string; basePath?: string; isDefault?: boolean; healthStatus?: string | null; teamName?: string | null; fileCount?: JsonInteger }[];
+  nodes: { id: string; name: string; driver: string; canWrite?: boolean; basePath?: string; isDefault?: boolean; healthStatus?: string | null; teamName?: string | null; fileCount?: JsonInteger }[];
 };
 
 /* ── Helpers ────────────────────────────────────────────────────── */

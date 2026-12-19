@@ -42,6 +42,7 @@ export function useFileListSelection(props: FileListClientProps) {
     folders,
     files,
     canEditLocalFiles,
+    canShare,
     canDelete,
     currentPath,
     searchQuery,
@@ -50,8 +51,8 @@ export function useFileListSelection(props: FileListClientProps) {
   } = props;
 
   const capabilityFallbacks = useMemo(
-    () => ({ canEditLocalFiles, canDelete }),
-    [canEditLocalFiles, canDelete],
+    () => ({ canEditLocalFiles, canDelete, canShare }),
+    [canEditLocalFiles, canDelete, canShare],
   );
   const visibleFiles = useMemo(() => getVisibleFiles(files), [files]);
   const currentSelectionScopeKey = selectionScopeSeed ?? `${currentPath}\u0000${searchQuery}`;

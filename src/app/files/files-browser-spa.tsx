@@ -58,12 +58,12 @@ export function FilesBrowserSpa({
 
   useDriveShortcuts({ searchInputRef, mobileSidebarOpen, setMobileSidebarOpen });
 
-  const canEdit = data.permissions.canEditLocalFiles;
-  const uploadNodes = data.nodes.filter((node) => isStorageDriverName(node.driver));
-  const selectedNode = uploadNodes.find((node) => node.id === data.nodeIdFilter);
+  const selectedNode = data.nodes.find((node) => node.id === data.nodeIdFilter);
+  const uploadNodes = data.nodes.filter((node) => isStorageDriverName(node.driver) && node.canWrite !== false);
+  const canEdit = data.permissions.canEditLocalFiles && (!data.nodeIdFilter || uploadNodes.some(node => node.id === data.nodeIdFilter));
   // Without a node filter, start uploads on a node that can take them: the
   // newest node is often a draft server's storage that has never connected.
-  const preferredUploadNode = selectedNode?.id ?? pickPreferredStorageNode(uploadNodes)?.id ?? pickPreferredStorageNode(data.nodes)?.id;
+  const preferredUploadNode = selectedNode?.id ?? pickPreferredStorageNode(uploadNodes)?.id;
   const currentPathDisplay = getCurrentPathDisplay(t, data.currentPath, data.nodes, data.nodeIdFilter);
   // The node and directory a new folder or upload lands in, also when the user
   // drilled into a node from the "all locations" view.
@@ -350,7 +350,7 @@ export function FilesBrowserSpa({
             setUploadOpen(false);
             setPendingUploadFiles([]);
           }}
-          nodes={data.nodes}
+          nodes={uploadNodes}
           nodeId={location.nodeId && uploadNodes.some((node) => node.id === location.nodeId) ? location.nodeId : preferredUploadNode}
           relativeDir={location.nodeId ? location.relativePath : undefined}
           uploadPathLabel={currentPathDisplay.uploadPathLabel}
@@ -369,10 +369,10 @@ export function FilesBrowserSpa({
         />
       ) : null}
 
-      {newFolderOpen ? (
+      {newFolderOpen && canEdit ? (
         <NewFolderDialog
           onClose={() => setNewFolderOpen(false)}
-          nodes={data.nodes}
+          nodes={uploadNodes}
           nodeId={location.nodeId}
           currentPath={location.relativePath}
           onCreated={() => void refreshCurrentListing()}

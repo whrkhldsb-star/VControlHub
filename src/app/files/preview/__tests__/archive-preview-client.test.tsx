@@ -27,7 +27,7 @@ const props = {
 	name: "bundle.tar.gz",
 	nodeId: "node_1",
 	relativePath: "backups/bundle.tar.gz",
-	driver: "LOCAL",
+	driver: "LOCAL", mayExtract: true,
 };
 
 function renderPanel() {
@@ -97,6 +97,12 @@ describe("ArchivePreviewClient", () => {
 		renderPanel();
 		await clickExtract();
 		expect(await screen.findByRole("link", { name: "archivePreview.openFolder" })).toHaveAttribute("href", "/files?path=backups%2Fbundle&nodeId=node_1");
+	});
+
+	it("lets read-only viewers list entries without offering extraction", async () => {
+		render(<ArchivePreviewClient {...props} mayExtract={false} />);
+		await screen.findByText("a.txt");
+		expect(screen.queryByRole("button", { name: /archivePreview\.extract/ })).not.toBeInTheDocument();
 	});
 
 	it("offers extraction only for formats the server can unpack", async () => {

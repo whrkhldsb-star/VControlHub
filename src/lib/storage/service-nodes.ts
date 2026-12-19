@@ -5,6 +5,7 @@ import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, teamCre
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
+import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { normalizePublicBaseUrl } from "./direct-access-url";
@@ -229,16 +230,16 @@ export function listStorageNodes(session: TeamSession, operation: "read" | "writ
 }
 
 async function detailedNodes(session: TeamSession, operation: "read" | "write") {
-  const nodes = await prisma.storageNode.findMany({
+  const nodes = await collectOptionPages(page => prisma.storageNode.findMany({
     where: storageListWhere(session, operation),
     orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }, { id: "asc" }],
-    take: 500,
+    ...page,
     include: {
       ...STORAGE_NODE_SERVER_INCLUDE,
       _count: { select: { fileEntries: { where: { isDeleted: false } } } },
       team: { select: { name: true } },
     },
-  });
+  }));
   // Administrators may list every customer's nodes; name the owner for them.
   const showCustomer = session ? isGlobalTeamManager(session) : false;
 
