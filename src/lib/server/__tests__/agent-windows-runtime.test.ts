@@ -42,6 +42,7 @@ function parseErrors(name: string, script: string) {
   writeFileSync(file, script, "utf8");
   const check = `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${file}', [ref]$null, [ref]$errors); $errors | ForEach-Object { $_.Message }`;
   const result = powershell(["-Command", check]);
+  expect(result.status, result.error?.message ?? result.stderr).toBe(0);
   return `${result.stdout}${result.stderr}`.trim();
 }
 
@@ -139,6 +140,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(receipt.stdout.trim()).toBe("finished");
   }, 30_000);
 
+  // Three cold PowerShell launches each compile the agent's output reader.
   it("restores the terminal receipt in a fresh PowerShell process", () => {
     const script = buildAgentPowerShell(HUB, TOKEN);
     const main = script.search(/^while \(\$true\) \{/m);
@@ -154,7 +156,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(JSON.parse(run(["$pending | ConvertTo-Json -Compress", "[IO.File]::Delete($receiptPath)"])))
       .toMatchObject({ jobId: "fixture", stdout: "done", exitCode: 0 });
     expect(run(["if ($pending) { exit 1 }"])).toBe("");
-  });
+  }, 60_000);
 
   /** Runs the installer's handover wait against a hub that drains for `draining` rounds and answers `activation` to the build heartbeat. */
   function runHandover(draining: number, activation: number, seconds: number, waitingReply = "@{ drained = $false }") {
