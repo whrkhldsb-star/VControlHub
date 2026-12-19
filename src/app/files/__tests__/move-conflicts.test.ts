@@ -61,11 +61,35 @@ describe("PATCH /api/files/[id] move", () => {
       expect(prisma.fileEntry.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ relativePath: "team-b/a (2).txt", name: "a (2).txt" }) }));
     });
 
-    it("moves under its own name when it is free, whatever the policy", async () => {
+    it.each(["rename", "skip", "overwrite"])("moves under its free name with %s", async policy => {
       mockOccupied();
-      await moveFile(moveForm("rename"));
+      await moveFile(moveForm(policy));
       expect(moveBackingObjectMock).toHaveBeenCalledWith(expect.objectContaining({ newRelativePath: "team-b/a.txt" }));
       expect(copyFileEntryMock).not.toHaveBeenCalled();
+      expect(executeDeleteFileMock).not.toHaveBeenCalled();
+    });
+
+    it("does not move a directory into itself through a Windows case alias", async () => {
+      mockEntryLookup({
+        ...baseEntry, name: "Folder", relativePath: "Folder", entryType: "DIRECTORY",
+        storageNode: { ...baseEntry.storageNode, basePath: "C:/data" },
+      });
+      const form = moveForm("overwrite");
+      form.set("targetDir", "folder/sub");
+      expect(await moveFile(form)).toHaveProperty("error");
+      expect(moveBackingObjectMock).not.toHaveBeenCalled();
+      expect(copyFileEntryMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps an unconfirmed recycle out of ordinary retries", async () => {
+      mockOccupied("team-b/a.txt");
+      copyFileEntryMock.mockResolvedValueOnce({ path: "team-b/a.txt", skipped: false, copied: 1, verifySource: vi.fn() });
+      executeDeleteFileMock.mockRejectedValueOnce(new Error("private database detail"));
+      const result = await moveFile(moveForm("overwrite"));
+      expect(result.details?.needsReconcile).toBe(true);
+      expect(result.error).toContain("team-b/a.txt");
+      expect(result.error).not.toContain("private database detail");
+      expect(copyFileEntryMock.mock.calls[0]![1].lock.release).toHaveBeenCalledOnce();
     });
 
     it("replaces by copying over the item and recycling the original", async () => {
@@ -74,13 +98,23 @@ describe("PATCH /api/files/[id] move", () => {
       vi.mocked(requireApiPermission).mockResolvedValueOnce({ session: {
         userId: "admin", username: "admin", roles: ["admin"], currentTeamId: null, mustChangePassword: false,
       } });
-      copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1 });
+      const verifySource = vi.fn();
+      copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1, verifySource });
       executeDeleteFileMock.mockResolvedValue({ success: "ok" });
       const result = await moveFile(moveForm("overwrite"));
       // A rename onto an occupied path would destroy what is there: the bytes never move that way.
       expect(moveBackingObjectMock).not.toHaveBeenCalled();
-      expect(copyFileEntryMock).toHaveBeenCalledWith(expect.objectContaining({ fileEntryId: "file-1", targetDir: "team-b", policy: "overwrite" }));
+      const move = copyFileEntryMock.mock.calls[0]![1];
+      expect(copyFileEntryMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fileEntryId: "file-1", targetDir: "team-b", policy: "overwrite" }),
+        expect.objectContaining({ lock: expect.objectContaining({ nodeId: "node-1", hasQuotaLock: true }) }),
+      );
       expect((executeDeleteFileMock.mock.calls[0]![1] as FormData).get("fileEntryId")).toBe("file-1");
+      const replacement = executeDeleteFileMock.mock.calls[0]![3].replacement;
+      expect(replacement.lock).toBe(move.lock);
+      expect(replacement.verifySource).toBe(verifySource);
+      expect(move.lock.release).toHaveBeenCalledOnce();
+      expect(executeDeleteFileMock).toHaveBeenCalledBefore(move.lock.release);
       expect(result.error).toBeUndefined();
       expect(result.success).toContain("/team-b/a.txt");
       expect(auditUserAction).toHaveBeenCalledExactlyOnceWith("admin", "storage.file_move", {
@@ -90,7 +124,7 @@ describe("PATCH /api/files/[id] move", () => {
 
     it("says so when the destination was replaced but the original could not be recycled", async () => {
       mockOccupied("team-b/a.txt");
-      copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1 });
+      copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1, verifySource: vi.fn() });
       executeDeleteFileMock.mockResolvedValue({ error: "没有删除权限" });
       const result = await moveFile(moveForm("overwrite"));
       expect(result.details.needsReconcile).toBe(true);

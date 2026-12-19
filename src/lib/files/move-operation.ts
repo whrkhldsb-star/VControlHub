@@ -9,6 +9,8 @@ import {
   moveSharePaths,
   pathStartsWith,
   releaseStorageQuotaGuard,
+  RetryWithQuotaLockError,
+  sessionHasQuotaGrantsOnNode,
   statBackingObject,
   storageAccessDeniedCopy,
   type StorageAccessDecision,
@@ -25,7 +27,9 @@ import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
-import { checkMoveConflict, resolveMoveTarget, RETRY_WITH_NEW_NAME, type MoveTarget } from "./move-target";
+import { lockJobAttempt } from "@/lib/job/checkpoint";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { checkMoveConflict, resolveMoveTarget, RETRY_WITH_NEW_NAME, type LockedMove, type MoveTarget } from "./move-target";
 
 export type MoveFileActionState = {
   error?: string;
@@ -44,11 +48,18 @@ export type MoveFileActionState = {
 /** What a move does when the destination already has an item of that name. Without one it is refused. */
 export type MoveConflictPolicy = "rename" | "skip" | "overwrite";
 
+type MoveOptions = {
+  lockWaitMs?: number;
+  signal?: AbortSignal;
+  claim?: LockedMove["claim"];
+  replace?: (move: LockedMove) => Promise<MoveFileActionState>;
+};
+
 export async function executeMoveFile(
   session: SessionPayload,
   formData: FormData,
   locale?: Locale,
-  options: { lockWaitMs?: number } = {},
+  options: MoveOptions = {},
 ): Promise<MoveFileActionState> {
   // "Keep both" picks a free name before the paths are locked. When that name
   // is taken by the time the lock is held, nothing has moved: pick again.
@@ -102,8 +113,18 @@ async function authorizeDescendants(
   }
 }
 
-async function updateMoveIndex({ entry, newRelativePath, caseInsensitive }: MoveTarget) {
+function sourceBinding({ entry }: MoveTarget) {
+  return {
+    id: entry.id, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath,
+    isDeleted: false, updatedAt: entry.updatedAt,
+  };
+}
+
+async function updateMoveIndex({ target, signal, claim }: LockedMove) {
+  const { entry, newRelativePath, caseInsensitive } = target;
   await prisma.$transaction(async (tx) => {
+    if (claim) await lockJobAttempt(tx, claim);
+    signal.throwIfAborted();
     // Update the root first so the unique constraint reserves the target
     // path before any descendant rows are changed. A file whose extension
     // changed gets its type from the new name: previews and icons
@@ -112,7 +133,7 @@ async function updateMoveIndex({ entry, newRelativePath, caseInsensitive }: Move
     const oldName = entry.relativePath.split("/").pop() ?? entry.relativePath;
     const extensionChanged = entry.entryType === "FILE" && fileExtension(oldName) !== fileExtension(newName);
     await tx.fileEntry.update({
-      where: { id: entry.id },
+      where: sourceBinding(target),
       data: { relativePath: newRelativePath, name: newName, ...(extensionChanged ? { mimeType: guessContentType(newName) } : {}) },
     });
 
@@ -126,12 +147,17 @@ async function updateMoveIndex({ entry, newRelativePath, caseInsensitive }: Move
       isDirectory: entry.entryType === "DIRECTORY",
       caseInsensitive,
     });
+    signal.throwIfAborted();
   }, { timeout: 60_000 });
 }
 
-async function moveAndRecord(session: SessionPayload, target: MoveTarget, tr: TFn) {
+async function moveAndRecord(session: SessionPayload, move: LockedMove, tr: TFn) {
+  const { target, lock } = move;
   const { entry, sourcePath, newRelativePath } = target;
-  // LOCAL/SFTP 节点：在磁盘/远端实际移动文件，成功后再更新 DB，避免 DB/磁盘路径不一致
+  // Recheck after a potentially long inventory without holding a row lock
+  // across remote I/O. The index transaction fences the same attempt again.
+  if (move.claim) await lockJobAttempt(prisma, move.claim);
+  move.signal.throwIfAborted();
   try {
     await moveBackingObject({
       storageNode: entry.storageNode,
@@ -153,12 +179,18 @@ async function moveAndRecord(session: SessionPayload, target: MoveTarget, tr: TF
   }
 
   try {
-    await updateMoveIndex(target);
+    await updateMoveIndex(move);
   } catch (databaseError) {
     // The backing move already succeeded. Compensate it if the atomic DB
     // update fails so storage and metadata do not remain permanently split.
     try {
+      // A lost commit acknowledgement or a newer binding makes a reverse
+      // move unsafe. Leave the bytes in place until they can be reconciled.
+      lock.assertHeld();
+      const previous = await prisma.fileEntry.findFirst({ where: sourceBinding(target), select: { id: true } });
+      if (!previous) throw new Error(apiCopy("apiCopy.files.op.changed"));
       if (await statBackingObject({ storageNode: entry.storageNode, relativePath: sourcePath })) throw new Error(apiCopy("apiCopy.files.op.exists", { v0: sourcePath }));
+      lock.assertHeld();
       await moveBackingObject({
         storageNode: entry.storageNode,
         oldRelativePath: newRelativePath,
@@ -186,7 +218,7 @@ async function moveOnce(
   session: SessionPayload,
   formData: FormData,
   locale: Locale | undefined,
-  options: { lockWaitMs?: number },
+  options: MoveOptions,
 ): Promise<MoveFileActionState | typeof RETRY_WITH_NEW_NAME> {
   const tr = await serviceT(locale);
   const requestedPolicy = String(formData.get("conflictPolicy") ?? "");
@@ -199,9 +231,17 @@ async function moveOnce(
     const target = await resolveMoveTarget(session, formData, tr, policy);
     if ("error" in target) return { error: target.error };
     const { entry, sourcePath, newRelativePath } = target;
-    const moveLock = await lockStorageMove(entry.storageNodeId, sourcePath, newRelativePath, { operationWaitMs: options.lockWaitMs });
+    const moveLock = await lockStorageMove(entry.storageNodeId, sourcePath, newRelativePath, {
+      operationWaitMs: options.lockWaitMs,
+      withQuota: await sessionHasQuotaGrantsOnNode(session, entry.storageNodeId),
+    });
     release = moveLock.release;
-    const current = await prisma.fileEntry.findFirst({ where: { id: entry.id, isDeleted: false }, select: { relativePath: true } });
+    const signal = options.signal ? AbortSignal.any([options.signal, moveLock.signal]) : moveLock.signal;
+    signal.throwIfAborted();
+    const current = await prisma.fileEntry.findFirst({
+      where: sourceBinding(target),
+      select: { relativePath: true },
+    });
     if (!current || current.relativePath !== entry.relativePath) throw new Error(apiCopy("apiCopy.files.op.changed"));
 
     // A write-only drop box must not let callers move its contents to a readable path.
@@ -212,19 +252,34 @@ async function moveOnce(
       if (!access.allowed) return { error: storageAccessDeniedCopy(access.reason, locale) };
     }
 
-    // What arrives counts against the destination's per-file limit and quota,
-    // as an upload there would (bytes already under the same grant excepted).
-    const movedBytes = entry.size ?? BigInt(0);
-    destinationAccess = await assertStorageAccess({
+    const destination = {
       session,
       storageNodeId: entry.storageNodeId,
       relativePath: newRelativePath,
-      operation: "write",
+      operation: "write" as const,
+      quotaLock: moveLock,
+    };
+    // Resolve overwrite conflicts before measuring capacity. A replacement keeps the
+    // source in the bin and only the replaced destination bytes can be deducted.
+    const canReplace = policy === "overwrite" && options.replace;
+    let conflict: Awaited<ReturnType<typeof checkMoveConflict>>;
+    if (canReplace) {
+      const permission = await assertStorageAccess(destination);
+      if (!permission.allowed) return { error: storageAccessDeniedCopy(permission.reason, locale) };
+      conflict = await checkMoveConflict(target, policy, tr);
+      if (conflict && (conflict === RETRY_WITH_NEW_NAME || !conflict.conflict)) return conflict;
+      if (conflict) {
+        const deletion = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: sourcePath, operation: "delete" });
+        if (!deletion.allowed) return { error: storageAccessDeniedCopy(deletion.reason, locale) };
+      }
+    }
+    const movedBytes = entry.size ?? BigInt(0);
+    destinationAccess = await assertStorageAccess({
+      ...destination,
       writeBytes: movedBytes,
       largestFileBytes: movedBytes,
-      quotaLock: moveLock,
-      measureMove: moveMeasurement(entry.storageNode, entry),
-      movedFrom: sourcePath,
+      measureMove: moveMeasurement(entry.storageNode, entry, conflict ? newRelativePath : undefined),
+      movedFrom: conflict ? undefined : sourcePath,
     });
 
     if (!destinationAccess.allowed) {
@@ -233,14 +288,23 @@ async function moveOnce(
       } satisfies MoveFileActionState;
     }
 
-    const conflict = await checkMoveConflict(target, policy, tr);
-    if (conflict) return conflict;
+    const move = { target, lock: moveLock, signal, claim: options.claim };
+    if (conflict && canReplace) {
+      signal.throwIfAborted();
+      return await canReplace(move);
+    }
+    if (!canReplace) {
+      conflict = await checkMoveConflict(target, policy, tr);
+      if (conflict) return conflict;
+    }
     await authorizeDescendants(session, target, tr, locale);
     await destinationAccess.verifyMove?.();
-    return await moveAndRecord(session, target, tr);
+    return await moveAndRecord(session, move, tr);
   } catch (error) {
-    if (error instanceof FileOperationUncertainError) throw error;
-    if (error instanceof AdvisoryLockBusyError) {
+    if (error instanceof FileOperationUncertainError || error instanceof LeaseLostError) throw error;
+    // A quota grant can appear between preflight and admission. Release the
+    // path locks and let the caller repeat admission with the current grants.
+    if (error instanceof AdvisoryLockBusyError || error instanceof RetryWithQuotaLockError) {
       return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies MoveFileActionState;
     }
     return {

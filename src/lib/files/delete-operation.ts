@@ -21,9 +21,14 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError, BusinessError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { serviceT } from "@/lib/i18n/service-locale";
-import type { Locale } from "@/lib/i18n/core";
+import type { Locale, TFn } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { lockJobAttempt } from "@/lib/job/checkpoint";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import type { JobContext } from "@/lib/job/runner";
+import type { captureMoveSource } from "./copy-source";
+import type { LockedMove } from "./move-target";
 
 /** What deleting one file entry did: the storage page's delete action returns it as its state. */
 export type DeleteFileResult = {
@@ -37,11 +42,30 @@ export type DeleteFileResult = {
   busy?: boolean;
 };
 
+async function authorizeDeleteDescendants(
+  session: SessionPayload, storageNodeId: string, descendants: { relativePath: string }[], t: TFn,
+) {
+  if (!descendants.length) return;
+  if (descendants.length > 10000) throw new BusinessError(t("backend.storageHardening.files.tooManyChildren"));
+  const targets = descendants.map(({ relativePath }) => ({ storageNodeId, relativePath }));
+  const capabilities = await getStorageAccessCapabilities({ session, targets });
+  for (const target of targets) {
+    const key = getStorageAccessCapabilityKey(target);
+    if (!key || capabilities.get(key)?.canDelete !== true) {
+      throw new ForbiddenError(t("backend.storageHardening.files.childDeleteDenied"));
+    }
+  }
+}
+
 export async function executeDeleteFile(
   session: SessionPayload,
   formData: FormData,
   locale?: Locale,
-  options: { lockWaitMs?: number } = {},
+  options: {
+    lockWaitMs?: number;
+    attempt?: Pick<JobContext, "claim" | "signal">;
+    replacement?: LockedMove & { verifySource: Awaited<ReturnType<typeof captureMoveSource>> };
+  } = {},
 ): Promise<DeleteFileResult> {
 
   const t = await serviceT(locale);
@@ -83,11 +107,22 @@ export async function executeDeleteFile(
     if (!entry) {
       return { error: t("storagePage.action.fileEntryNotFound") } satisfies DeleteFileResult;
     }
-    // Only this entry's subtree is locked: a delete no longer fails as busy
-    // because a copy is running somewhere else on the node.
-    release = await lockStorageOperation(entry.storageNodeId, entry.relativePath, { waitMs: options.lockWaitMs });
-    if (!release) return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies DeleteFileResult;
-    unlockPath = await lockStorageFileOverwrite(entry.storageNodeId, entry.relativePath);
+    const { replacement, attempt } = options;
+    const signal = replacement?.signal ?? attempt?.signal;
+    signal?.throwIfAborted();
+    if (replacement) {
+      replacement.lock.assertHeld();
+      const source = replacement.target.entry;
+      if (replacement.lock.nodeId !== entry.storageNodeId || entry.id !== source.id || entry.storageNodeId !== source.storageNodeId ||
+          entry.relativePath !== source.relativePath || entry.entryType !== source.entryType) {
+        throw new Error(apiCopy("apiCopy.files.op.changed"));
+      }
+    } else {
+      release = await lockStorageOperation(entry.storageNodeId, entry.relativePath, { waitMs: options.lockWaitMs });
+      if (!release) return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies DeleteFileResult;
+      signal?.throwIfAborted();
+      unlockPath = await lockStorageFileOverwrite(entry.storageNodeId, entry.relativePath);
+    }
     const current = await prisma.fileEntry.findFirst({
       where: { id: fileEntryId, isDeleted: false, storageNode: teamWhere(session) },
       select: { relativePath: true, storageNodeId: true, entryType: true, updatedAt: true },
@@ -115,33 +150,7 @@ export async function executeDeleteFile(
           take: 10001,
         })
       : [];
-    if (descendants.length) {
-      if (descendants.length > 10000) {
-        throw new BusinessError(t("backend.storageHardening.files.tooManyChildren"));
-      }
-      // Authorize every descendant in ONE batched check instead of one
-      // `assertStorageAccess` round-trip per child — that loop ran up to 10k
-      // queries (node lookup + paged grants each) for a single delete and was
-      // the slowest write path in the file manager.
-      const capabilities = await getStorageAccessCapabilities({
-        session,
-        targets: descendants.map((child) => ({
-          storageNodeId: entry.storageNodeId,
-          relativePath: child.relativePath,
-        })),
-      });
-      for (const child of descendants) {
-        const key = getStorageAccessCapabilityKey({
-          storageNodeId: entry.storageNodeId,
-          relativePath: child.relativePath,
-        });
-        if (!key || capabilities.get(key)?.canDelete !== true) {
-          // Distinguish "no permission on a child" from "entry not found" —
-          // the old not-found copy told the user the directory had vanished.
-          throw new ForbiddenError(t("backend.storageHardening.files.childDeleteDenied"));
-        }
-      }
-    }
+    await authorizeDeleteDescendants(session, entry.storageNodeId, descendants, t);
 
     const affectedShareIds = await findAffectedShareIds({
       storageNodeId: entry.storageNodeId,
@@ -155,12 +164,14 @@ export async function executeDeleteFile(
     const versions = new Map<string, string>();
     if (local) {
       for (const member of [entry, ...descendants]) {
+        signal?.throwIfAborted();
         versions.set(member.id, await localPathVersion(entry.storageNode.basePath, member.relativePath) ?? "absent");
       }
     } else if (rootIdentity === "paired-root") {
       if (!deletedAgentRoot?.startsWith("v2:")) throw new Error(apiCopy("apiCopy.files.op.changed"));
       const agent = createAgentFileClient(entry.storageNodeId, undefined, deletedAgentRoot);
       for (const member of [entry, ...descendants]) {
+        signal?.throwIfAborted();
         const physical = await agent.stat(member.relativePath);
         if (!physical?.etag || physical.isDirectory !== (member.entryType === "DIRECTORY")) {
           throw new Error(apiCopy("apiCopy.files.op.changed"));
@@ -169,33 +180,54 @@ export async function executeDeleteFile(
       }
     }
 
+    if (replacement) {
+      await replacement.verifySource([{ id: entry.id, ...current }, ...descendants], versions);
+      replacement.signal.throwIfAborted();
+      replacement.lock.assertHeld();
+    }
     const deleted = { isDeleted: true, deleteBatchId: crypto.randomUUID(), deletedAgentRoot };
     const storageNodeId = entry.storageNodeId;
-    const children: Prisma.PrismaPromise<unknown>[] = [];
-    if (versions.size) {
-      for (const child of descendants) {
-        children.push(prisma.fileEntry.update({
-          where: { id: child.id, storageNodeId, relativePath: child.relativePath, isDeleted: false, updatedAt: child.updatedAt },
-          data: { ...deleted, storageVersion: versions.get(child.id) },
+    const deleteWrites = (db: Pick<Prisma.TransactionClient, "fileEntry" | "shareLink">) => {
+      const children: Prisma.PrismaPromise<unknown>[] = [];
+      if (versions.size || replacement) {
+        for (const child of descendants) {
+          children.push(db.fileEntry.update({
+            where: { id: child.id, storageNodeId, relativePath: child.relativePath, isDeleted: false, updatedAt: child.updatedAt },
+            data: { ...deleted, storageVersion: versions.get(child.id) },
+          }));
+        }
+      } else if (descendants.length) {
+        children.push(db.fileEntry.updateMany({
+          where: { id: { in: descendants.map(child => child.id) }, storageNodeId, isDeleted: false },
+          data: deleted,
         }));
       }
-    } else if (descendants.length) {
-      children.push(prisma.fileEntry.updateMany({
-        where: { id: { in: descendants.map(child => child.id) }, storageNodeId, isDeleted: false },
-        data: deleted,
-      }));
+      return [
+        ...children,
+        db.fileEntry.update({
+          where: { id: fileEntryId, storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt: current.updatedAt },
+          data: { ...deleted, storageVersion: versions.get(fileEntryId) },
+        }),
+        db.shareLink.updateMany({
+          where: { id: { in: affectedShareIds }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+      ];
+    };
+    if (signal) {
+      await prisma.$transaction(async tx => {
+        // A reclaim can precede the next heartbeat. Serialize the actual
+        // recycle write with that transition, including after a long copy.
+        signal.throwIfAborted();
+        if (attempt) await lockJobAttempt(tx, attempt.claim);
+        signal.throwIfAborted();
+        for (const write of deleteWrites(tx)) await write;
+        signal.throwIfAborted();
+        replacement?.lock.assertHeld();
+      }, { timeout: 60_000 });
+    } else {
+      await prisma.$transaction(deleteWrites(prisma));
     }
-    await prisma.$transaction([
-      ...children,
-      prisma.fileEntry.update({
-        where: { id: fileEntryId, storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt: current.updatedAt },
-        data: { ...deleted, storageVersion: versions.get(fileEntryId) },
-      }),
-      prisma.shareLink.updateMany({
-        where: { id: { in: affectedShareIds }, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
 
     await auditUserAction(
       session.userId,
@@ -217,6 +249,7 @@ export async function executeDeleteFile(
       needsReconcile: false,
     } satisfies DeleteFileResult;
   } catch (error) {
+    if (error instanceof LeaseLostError) throw error;
     return {
       error: getErrorMessage(error, t("storagePage.action.fileDeleteFailed")),
     } satisfies DeleteFileResult;

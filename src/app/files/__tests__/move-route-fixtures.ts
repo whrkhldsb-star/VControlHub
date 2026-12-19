@@ -35,6 +35,7 @@ vi.mock("@/lib/db", () => {
   return {
     prisma: {
       fileEntry: fileEntryMock,
+      userStorageAccess: { findMany: vi.fn().mockResolvedValue([]) },
       shareLink: shareLinkMock,
       $executeRaw: executeRaw,
       $transaction: vi.fn(async (callback) => callback({ fileEntry: fileEntryMock, shareLink: shareLinkMock, $executeRaw: executeRaw })),
@@ -54,7 +55,11 @@ vi.mock("@/lib/storage/fs-backend", () => ({
   moveBackingObject: moveBackingObjectMock,
   statBackingObject: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageMove: vi.fn(async (nodeId: string) => ({ nodeId, release: vi.fn() })) }));
+vi.mock("@/lib/storage/mutation-lock", () => ({
+  lockStorageMove: vi.fn(async (nodeId: string) => ({
+    nodeId, hasQuotaLock: true, signal: new AbortController().signal, assertHeld: vi.fn(), release: vi.fn(),
+  })),
+}));
 // "Replace" on a move is a copy over the existing item followed by recycling the original.
 const { copyFileEntryMock, executeDeleteFileMock } = vi.hoisted(() => ({ copyFileEntryMock: vi.fn(), executeDeleteFileMock: vi.fn() }));
 vi.mock("@/lib/files/copy-operation", async (importOriginal) => ({
@@ -71,6 +76,7 @@ const { assertStorageAccess } = await import("@/lib/storage/access-control");
 
 const baseEntry = {
   id: "file-1",
+  updatedAt: new Date("2026-01-01T00:00:00Z"),
   name: "a.txt",
   relativePath: "team-a/a.txt",
   entryType: "FILE",

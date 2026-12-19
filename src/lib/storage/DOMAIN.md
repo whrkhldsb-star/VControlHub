@@ -45,6 +45,9 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
    - Overwrites take the path lock. Delete, move, copy, new folder and permanent delete take `lockStorageOperation`.
    - Re-rooting a node takes `<nodeId>:` exclusively, which blocks every path lock on that node.
    - `lockStorageWrite` / `lockStorageMove` also take the node-wide quota lock unless the caller passes `withQuota: false`.
+   - An overwrite move keeps both subtrees locked through copying and recycling. Take the node-wide quota lock on that same connection only for sessions with quota-bearing grants. Reuse the locks for each destination write and the source delete. If source membership, versions, indexed identities or ownership change after copying, retain the source for reconciliation.
+   - Queued copies, moves and deletes lock the current job attempt inside the index or recycle transaction. Check the attempt before publishing copied bytes or renaming. An ordinary move can compensate only while the source index binding and storage locks are intact. A busy retry reloads the owner's permissions before it can change any files.
+   - Verify the backing object's type before merging or replacing it. A file backup must never be a directory, even if the index calls the target a file.
 7. **Quota.** Quotas live on grants. Usage counts live files and recycled files, because recycled bytes stay on disk until they are purged. An overwrite is charged only the difference. Checks are serialized per node, and the quota lock is held until the `FileEntry` row is written. Upload init only pre-checks; finalization checks again under the lock.
 8. **Deleting happens in two phases.**
    - A delete only marks index rows (`isDeleted`, `deleteBatchId`) and revokes the affected share links in the same transaction. The bytes stay on disk.

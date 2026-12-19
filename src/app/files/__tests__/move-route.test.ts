@@ -12,6 +12,10 @@ import {
 } from "./move-route-fixtures";
 
 describe("PATCH /api/files/[id] move", () => {
+  const originalBinding = {
+    id: baseEntry.id, storageNodeId: baseEntry.storageNodeId, relativePath: baseEntry.relativePath,
+    isDeleted: false, updatedAt: baseEntry.updatedAt,
+  };
   it("loads WebDAV credentials, pinned host keys and Agent routing for the backing move", async () => {
     mockEntryLookup({ ...baseEntry, storageNode: { ...baseEntry.storageNode, driver: "WEBDAV", webdavConfigEncrypted: "encrypted" } });
     const form = new FormData();
@@ -161,7 +165,7 @@ describe("PATCH /api/files/[id] move", () => {
     });
     expect(prisma.fileEntry.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "file-1" },
+        where: originalBinding,
         data: expect.objectContaining({ relativePath: "team-b/a.txt" }),
       }),
     );
@@ -188,7 +192,7 @@ describe("PATCH /api/files/[id] move", () => {
     });
     expect(prisma.fileEntry.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "file-1" },
+        where: originalBinding,
         data: expect.objectContaining({ relativePath: "team-b/a.txt" }),
       }),
     );
@@ -243,7 +247,7 @@ describe("PATCH /api/files/[id] move", () => {
     });
     expect(prisma.fileEntry.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "file-1" },
+        where: originalBinding,
         data: expect.objectContaining({ relativePath: "team-b/nested/a.txt" }),
       }),
     );

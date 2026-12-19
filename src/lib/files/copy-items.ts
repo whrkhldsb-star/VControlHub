@@ -1,16 +1,13 @@
-/**
- * Writing a copy, item by item, once `copyFileEntry` (./copy-operation) has
- * listed the source, chosen the destination root and taken the locks: folders
- * are created and indexed, files staged next to their destination, the old
- * bytes backed up, the copy promoted, and every failure either rolled back or
- * reported as uncertain.
- */
+/** Write each copy under its operation lock, retaining the old bytes until the index commits. */
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
+import type { Claim } from "@/lib/job/claim-context";
+import { lockJobAttempt } from "@/lib/job/checkpoint";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import {
+  assertStorageAccess,
   createManagedFolder,
   FileOperationUncertainError,
   lockStorageWriteAccess,
@@ -24,6 +21,7 @@ import {
   type storageFileNodeSelect,
 } from "@/lib/storage";
 import { copyWorkspace } from "./copy-workspace";
+import type { LockedMove } from "./move-target";
 
 export type ConflictPolicy = "skip" | "rename" | "overwrite";
 export type CopyItem = { path: string; directory: boolean };
@@ -31,6 +29,8 @@ export type CopyItem = { path: string; directory: boolean };
 /** What every step of one copy reads: the request, the source and the node it stays on. */
 export type CopyContext = {
   session: SessionPayload;
+  claim?: Claim;
+  moveLock?: LockedMove["lock"];
   policy: ConflictPolicy;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => Promise<void>;
@@ -80,6 +80,24 @@ async function prefetchOccupants(context: CopyContext, destinations: string[]): 
   return occupantsByPath;
 }
 
+// A scan can lag the backing store. An unindexed collection must never enter
+// the single-file backup path, where a WebDAV DELETE would remove its children.
+async function assertOverwriteType(context: CopyContext, destination: string, directory: boolean) {
+  const actual = await statBackingObject({ storageNode: context.node, relativePath: destination });
+  if (!actual) throw new Error(apiCopy("apiCopy.files.op.changed"));
+  if (actual.isDirectory !== directory) throw new Error(apiCopy("apiCopy.files.op.type", { v0: destination }));
+}
+
+async function indexCopy(context: CopyContext, write: (tx: Prisma.TransactionClient) => Promise<unknown>, file?: FileWrite) {
+  await prisma.$transaction(async tx => {
+    if (context.claim) await lockJobAttempt(tx, context.claim);
+    context.signal?.throwIfAborted();
+    await write(tx);
+    context.signal?.throwIfAborted();
+    if (file) file.commitPending = true;
+  });
+}
+
 async function copyDirectoryItem(
   context: CopyContext,
   destinationRoot: CopyDestination,
@@ -92,6 +110,8 @@ async function copyDirectoryItem(
   let creationAttempted = false;
   let folder: Awaited<ReturnType<typeof createManagedFolder>> | undefined;
   try {
+    if (!physical && context.claim) await lockJobAttempt(prisma, context.claim);
+    context.signal?.throwIfAborted();
     if (!physical) {
       creationAttempted = true;
       folder = await createManagedFolder({
@@ -99,18 +119,14 @@ async function copyDirectoryItem(
         relativePath: destination,
       });
       if (local) await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: destination });
-    } else if (!occupant || context.policy !== "overwrite")
-      throw new Error(
-        apiCopy("apiCopy.files.op.exists", { v0: destination }),
-      );
+    } else {
+      if (!occupant || context.policy !== "overwrite") throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
+      await assertOverwriteType(context, destination, true);
+    }
     const indexedDirPath = occupant?.relativePath ?? destination;
-    await prisma.fileEntry.upsert({
-      where: {
-        storageNodeId_relativePath: {
-          storageNodeId: node.id,
-          relativePath: indexedDirPath,
-        },
-      },
+    context.signal?.throwIfAborted();
+    await indexCopy(context, tx => tx.fileEntry.upsert({
+      where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: indexedDirPath } },
       create: {
         storageNodeId: node.id,
         relativePath: indexedDirPath,
@@ -119,7 +135,7 @@ async function copyDirectoryItem(
         mimeType: "inode/directory",
       },
       update: {},
-    });
+    }));
   } catch (error) {
     if (creationAttempted && !local) {
       // Remote mkdir/DB responses may be lost after commit. Never use a
@@ -151,9 +167,11 @@ async function copyDirectoryItem(
 
 type FileWrite = {
   workspace: ReturnType<typeof copyWorkspace>;
+  assertHeld: () => void;
   backupAttempted: boolean;
   backedUp: boolean;
   promoted: boolean;
+  commitPending: boolean;
   remotePromotionAttempted: boolean;
 };
 
@@ -182,11 +200,10 @@ async function stageAndPromoteFile(
   if (occupant?.isDeleted) throw new Error(apiCopy("apiCopy.files.op.trashPath", { v0: destination }));
   if (occupant?.entryType === "DIRECTORY") throw new Error(apiCopy("apiCopy.files.op.type", { v0: destination }));
   if ((occupant || physical) && context.policy !== "overwrite") throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
+  write.assertHeld();
   const result = await workspace.stage(item.path);
-  const afterCopy = await statBackingObject({
-    storageNode: node,
-    relativePath: item.path,
-  });
+  write.assertHeld();
+  const afterCopy = await statBackingObject({ storageNode: node, relativePath: item.path });
   if (
     result.size !== sourceStat.size ||
     !afterCopy ||
@@ -194,84 +211,77 @@ async function stageAndPromoteFile(
     afterCopy.lastModifiedMs !== sourceStat.lastModifiedMs
   )
     throw new Error(apiCopy("apiCopy.files.op.changed"));
-  context.signal?.throwIfAborted();
+  write.assertHeld();
+  if (physical) await assertOverwriteType(context, destination, false);
   if (occupant && physical)
     await snapshotFileVersionBeforeOverwrite({
       fileEntryId: occupant.id,
       userId: context.session.userId,
       reason: "UPLOAD",
+      assertHeld: write.assertHeld,
     });
+  if (context.claim) await lockJobAttempt(prisma, context.claim);
   if (physical) {
+    write.assertHeld();
     write.backupAttempted = true;
     await workspace.backup();
+    // A confirmed MOVE must be undone even if the next probe cannot see it.
     write.backedUp = true;
+    await workspace.verifyBackup?.();
   }
+  write.assertHeld();
   write.remotePromotionAttempted = !destinationRoot.local;
   await workspace.promote();
   write.promoted = true;
   const sourceIndex = await prisma.fileEntry.findUnique({
-    where: {
-      storageNodeId_relativePath: {
-        storageNodeId: node.id,
-        relativePath: item.path,
-      },
-    },
+    where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: item.path } },
     select: { mimeType: true },
   });
   const indexedDestPath = occupant?.relativePath ?? destination;
-  await prisma.fileEntry.upsert({
-    where: {
-      storageNodeId_relativePath: {
+  await indexCopy(context, async tx => {
+    write.assertHeld();
+    await tx.fileEntry.upsert({
+      where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: indexedDestPath } },
+      create: {
         storageNodeId: node.id,
         relativePath: indexedDestPath,
+        name: path.posix.basename(indexedDestPath),
+        entryType: "FILE",
+        size: BigInt(result.size),
+        mimeType: sourceIndex?.mimeType,
       },
-    },
-    create: {
-      storageNodeId: node.id,
-      relativePath: indexedDestPath,
-      name: path.posix.basename(indexedDestPath),
-      entryType: "FILE",
-      size: BigInt(result.size),
-      mimeType: sourceIndex?.mimeType,
-    },
-    update: {
-      size: BigInt(result.size),
-      mimeType: sourceIndex?.mimeType,
-      checksumSha256: null,
-    },
-  });
+      update: {
+        size: BigInt(result.size),
+        mimeType: sourceIndex?.mimeType,
+        checksumSha256: null,
+      },
+    });
+    write.assertHeld();
+  }, write);
 }
 
 /** Undo a failed file write; when that cannot be done safely the outcome is uncertain. */
-async function recoverFailedFileWrite(context: CopyContext, destination: string, write: FileWrite) {
+async function recoverFailedFileWrite(context: CopyContext, destination: string, write: FileWrite, error: unknown) {
   const { node } = context;
   const { workspace } = write;
   try {
-    if (
-      write.remotePromotionAttempted &&
-      !write.promoted &&
-      (await statBackingObject({
-        storageNode: node,
-        relativePath: destination,
-      }))
-    )
-      throw new Error(apiCopy("apiCopy.files.op.changed"));
+    // A lost COMMIT reply can leave a live index row. Preserve both versions for reconciliation.
+    if (write.commitPending) throw error;
+    if (write.remotePromotionAttempted && !write.promoted) {
+      const published = await statBackingObject({ storageNode: node, relativePath: destination });
+      if (published) throw new Error(apiCopy("apiCopy.files.op.changed"));
+    }
     if (write.promoted) await workspace.rollback();
     // A remote rename may commit before its response is lost. Probe the
     // unique backup path before deciding the old bytes never moved.
-    if (
-      write.backedUp ||
-      (write.backupAttempted && await workspace.hasBackup())
-    ) {
-      if (
-        await statBackingObject({
-          storageNode: node,
-          relativePath: destination,
-        })
-      )
-        throw new Error(
-          apiCopy("apiCopy.files.op.exists", { v0: destination }),
-        );
+    if (write.backupAttempted) {
+      const saved = write.backedUp || await workspace.hasBackup();
+      const occupied = await statBackingObject({ storageNode: node, relativePath: destination });
+      if (!saved) {
+        if (!occupied) throw new Error(apiCopy("apiCopy.files.op.changed"));
+        return;
+      }
+      if (occupied) throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
       await workspace.restore();
     }
   } catch (recoveryError) {
@@ -294,38 +304,43 @@ async function copyFileItem(
   physical: boolean,
 ) {
   const { node } = context;
-  if ((occupant || physical) && context.policy !== "overwrite")
-    throw new Error(
-      apiCopy("apiCopy.files.op.exists", { v0: destination }),
-    );
-  const sourceStat = await statBackingObject({
-    storageNode: node,
-    relativePath: item.path,
-  });
-  if (!sourceStat)
-    throw new Error(
-      apiCopy("apiCopy.files.op.sourceMissing", { v0: item.path }),
-    );
-  const access = await lockStorageWriteAccess({
+  if ((occupant || physical) && context.policy !== "overwrite") {
+    throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
+  }
+  const sourceStat = await statBackingObject({ storageNode: node, relativePath: item.path });
+  if (!sourceStat) throw new Error(apiCopy("apiCopy.files.op.sourceMissing", { v0: item.path }));
+  const request = {
     session: context.session,
     storageNodeId: node.id,
     relativePath: destination,
-    operation: "write",
+    operation: "write" as const,
     writeBytes: sourceStat.size,
-  });
+  };
+  // A replacement already holds both subtrees and any required quota lock.
+  const { moveLock } = context;
+  const access = moveLock ? {
+    ...await assertStorageAccess({ ...request, quotaLock: moveLock }),
+    signal: moveLock.signal, assertHeld: moveLock.assertHeld,
+  } : await lockStorageWriteAccess(request);
   if (!access.allowed)
     throw new Error(storageAccessDeniedCopy(access.reason));
+  const signal = context.signal ? AbortSignal.any([context.signal, access.signal]) : access.signal;
   const write: FileWrite = {
-    workspace: copyWorkspace(node, destination),
+    workspace: copyWorkspace(node, destination, signal),
+    assertHeld() {
+      access.assertHeld();
+      signal.throwIfAborted();
+    },
     backupAttempted: false,
     backedUp: false,
     promoted: false,
+    commitPending: false,
     remotePromotionAttempted: false,
   };
   try {
     await stageAndPromoteFile(context, destinationRoot, item, destination, sourceStat, write);
   } catch (error) {
-    await recoverFailedFileWrite(context, destination, write);
+    await recoverFailedFileWrite(context, destination, write, error);
     throw error;
   } finally {
     await releaseStorageQuotaGuard(access);

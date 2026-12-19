@@ -20,7 +20,8 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { FileOperationBusyError } from "./operation-schema";
 import { copyItems, type ConflictPolicy, type CopyContext, type CopyDestination } from "./copy-items";
-import { collectCopyItems, ensureAccessBatched } from "./copy-source";
+import { captureMoveSource, collectCopyItems, ensureAccessBatched } from "./copy-source";
+import type { LockedMove } from "./move-target";
 
 export function copyCandidateName(name: string, index: number, directory: boolean) {
   if (!index) return name;
@@ -30,6 +31,7 @@ export function copyCandidateName(name: string, index: number, directory: boolea
 
 type CopyInput = {
   session: SessionPayload;
+  claim?: CopyContext["claim"];
   fileEntryId: string;
   targetDir: string;
   policy: ConflictPolicy;
@@ -45,7 +47,10 @@ type CopyPlan = CopyContext & {
   candidatePath: (index: number) => string;
 };
 
-type CopyOutcome = { path: string; skipped: boolean; copied: number };
+type CopyOutcome = {
+  path: string; skipped: boolean; copied: number;
+  verifySource?: Awaited<ReturnType<typeof captureMoveSource>>;
+};
 
 async function planCopy(input: CopyInput): Promise<CopyPlan> {
   const entry = await prisma.fileEntry.findFirst({
@@ -61,17 +66,18 @@ async function planCopy(input: CopyInput): Promise<CopyPlan> {
   if (!target.ok) throw new Error(target.reason);
   const source = normalizeStorageRelativePath(entry.relativePath);
   if (!source.ok) throw new Error(source.reason);
-  if (
-    entry.entryType === "DIRECTORY" &&
-    (target.path === source.path || target.path.startsWith(`${source.path}/`))
-  )
-    throw new Error(apiCopy("apiCopy.files.op.descendant"));
   const node = entry.storageNode;
   const caseInsensitive = isCaseInsensitiveStorageNode(node);
+  const keyOf = (path: string) => caseInsensitive ? path.toLowerCase() : path;
+  if (
+    entry.entryType === "DIRECTORY" &&
+    (keyOf(target.path) === keyOf(source.path) || keyOf(target.path).startsWith(`${keyOf(source.path)}/`))
+  )
+    throw new Error(apiCopy("apiCopy.files.op.descendant"));
   return {
-    session: input.session, policy: input.policy, signal: input.signal, onProgress: input.onProgress,
+    session: input.session, policy: input.policy, signal: input.signal, claim: input.claim, onProgress: input.onProgress,
     entry, node, sourcePath: source.path, caseInsensitive,
-    keyOf: (p: string) => (caseInsensitive ? p.toLowerCase() : p),
+    keyOf,
     candidatePath: (index: number) =>
       [target.path, copyCandidateName(entry.name, index, entry.entryType === "DIRECTORY")]
         .filter(Boolean)
@@ -174,7 +180,7 @@ async function chooseCopyRoot(
   return { root };
 }
 
-async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release: () => Promise<void>): Promise<CopyOutcome | { relock: string }> {
+async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release?: () => Promise<void>): Promise<CopyOutcome | { relock: string }> {
   const progress = { copied: 0 };
   try {
     await assertEntryUnchanged(plan);
@@ -216,8 +222,9 @@ async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release: () => 
     // during the copy. The occupant query in copyItems also covers its children.
     await assertNotRecycled(node.id, root, "write", node.driver, caseInsensitive);
     const destination: CopyDestination = { root, local, physicalExists };
+    const verifySource = plan.moveLock ? await captureMoveSource(plan, items) : undefined;
     await copyItems(plan, destination, items, progress);
-    return { path: root, skipped: false, copied: progress.copied };
+    return { path: root, skipped: false, copied: progress.copied, ...(verifySource && { verifySource }) };
   } catch (error) {
     if (progress.copied > 0 && !(error instanceof FileOperationUncertainError))
       throw new FileOperationUncertainError(
@@ -228,11 +235,11 @@ async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release: () => 
       );
     throw error;
   } finally {
-    await release();
+    await release?.();
   }
 }
 
-export async function copyFileEntry(input: CopyInput) {
+export async function copyFileEntry(input: CopyInput, move?: LockedMove) {
   const plan = await planCopy(input);
   const { node, sourcePath } = plan;
   const audit = (targetPath: string, status: string, copied?: number) =>
@@ -241,17 +248,27 @@ export async function copyFileEntry(input: CopyInput) {
       status, ...(copied !== undefined && { count: copied }),
     }, status === "failed" || status === "uncertain" ? "WARNING" : "INFO", node.teamId);
   let lockedRoot = await probeRoot(plan);
+  if (move) {
+    move.lock.assertHeld();
+    const { entry, newRelativePath } = move.target;
+    if (move.lock.nodeId !== node.id || input.policy !== "overwrite" || entry.id !== plan.entry.id || entry.storageNodeId !== node.id ||
+        entry.relativePath !== sourcePath || entry.entryType !== plan.entry.entryType || newRelativePath !== lockedRoot) {
+      throw new Error(apiCopy("apiCopy.files.op.changed"));
+    }
+    plan.moveLock = move.lock;
+  }
   for (let attempt = 0; attempt < 4; attempt++) {
-    const release = await lockStorageOperation(plan.entry.storageNodeId, lockedRoot, {
+    const release = move ? undefined : await lockStorageOperation(plan.entry.storageNodeId, lockedRoot, {
       sourcePath,
       waitMs: input.lockWaitMs,
     });
-    if (!release) throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
+    if (release === null) throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
     const outcome = await copyUnderLock(plan, lockedRoot, release).catch(async (error: unknown) => {
       await audit(lockedRoot, error instanceof FileOperationUncertainError ? "uncertain" : "failed");
       throw error;
     });
     if ("relock" in outcome) {
+      if (move) throw new Error(apiCopy("apiCopy.files.op.changed"));
       lockedRoot = outcome.relock;
       continue;
     }

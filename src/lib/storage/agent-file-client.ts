@@ -201,8 +201,10 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
         await f.close();
       }
     },
-    async copyStep(target: string, copyId: string, step: string, source?: string, version?: string) {
-      const reply = await call("copy-step", target, { copyId, step, ...(version ? { version } : {}), ...(source ? { destination: checkedPath(source) } : {}) });
+    async copyStep(target: string, copyId: string, step: string, source?: string, version?: string, assertHeld?: () => void) {
+      const reply = await call("copy-step", target, {
+        copyId, step, ...(version ? { version } : {}), ...(source ? { destination: checkedPath(source) } : {}),
+      }, assertHeld);
       if (typeof reply.offset !== "number" || !Number.isSafeInteger(reply.offset) || reply.offset < 0) throw bad();
       return { offset: reply.offset, version: reply.entry ? row.parse(reply.entry).etag : undefined };
     },

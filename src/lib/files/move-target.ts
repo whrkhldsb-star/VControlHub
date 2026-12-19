@@ -2,6 +2,7 @@ import {
   assertNotRecycled,
   isCaseInsensitiveStorageNode,
   joinStoragePath,
+  type lockStorageMove,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
   pathEquals,
@@ -9,6 +10,7 @@ import {
   statBackingObject,
 } from "@/lib/storage";
 import type { SessionPayload } from "@/lib/auth/session";
+import type { Claim } from "@/lib/job/claim-context";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -34,6 +36,7 @@ function findMoveSource(session: SessionPayload, fileEntryId: string) {
       id: true,
       name: true,
       entryType: true,
+      updatedAt: true,
       size: true,
       relativePath: true,
       storageNodeId: true,
@@ -90,7 +93,13 @@ export async function resolveMoveTarget(session: SessionPayload, formData: FormD
     } satisfies MoveFileActionState;
   }
   const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
-  if (policy === "rename" && newRelativePath !== entry.relativePath) {
+  const sourceKey = caseInsensitive ? normalizedCurrentPath.path.toLowerCase() : normalizedCurrentPath.path;
+  const targetKey = caseInsensitive ? newRelativePath.toLowerCase() : newRelativePath;
+  if (sourceKey === targetKey) return { error: tr("filesPage.move.errorSamePath") };
+  if (entry.entryType === "DIRECTORY" && targetKey.startsWith(`${sourceKey}/`)) {
+    return { error: tr("filesPage.move.errorDescendant") };
+  }
+  if (policy === "rename") {
     // Keep both: the first "name (n)" nothing holds, in the index (the recycle bin included) or on the node.
     let free: string | null = null;
     for (let index = 0; index < 1000 && free === null; index++) {
@@ -109,18 +118,16 @@ export async function resolveMoveTarget(session: SessionPayload, formData: FormD
 }
 
 export type MoveTarget = Extract<Awaited<ReturnType<typeof resolveMoveTarget>>, { entry: object }>;
+export type LockedMove = {
+  target: MoveTarget;
+  claim?: Claim;
+  lock: Awaited<ReturnType<typeof lockStorageMove>>;
+  signal: AbortSignal;
+};
 
 export async function checkMoveConflict(
   { entry, sourcePath, newRelativePath, caseInsensitive }: MoveTarget, policy: MoveConflictPolicy | null, tr: TFn,
 ): Promise<MoveFileActionState | typeof RETRY_WITH_NEW_NAME | undefined> {
-  if (newRelativePath === entry.relativePath) {
-    return { error: tr("filesPage.move.errorSamePath") } satisfies MoveFileActionState;
-  }
-
-  if (entry.entryType === "DIRECTORY" && newRelativePath.startsWith(`${sourcePath}/`)) {
-    return { error: tr("filesPage.move.errorDescendant") } satisfies MoveFileActionState;
-  }
-
   // 检查目标路径是否已存在。必须同时考虑软删除（回收站）行：物理 move 会
   // 直接覆盖目标位置的字节，而软删行的物理文件仍在磁盘上。若只查 isDeleted:false，
   // move 会覆盖并永久销毁回收站里同名文件的字节，之后 DB 更新还会撞唯一约束

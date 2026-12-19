@@ -1,11 +1,13 @@
 import type { SessionPayload } from "@/lib/auth/session";
+import type { Claim } from "@/lib/job/claim-context";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import type { Locale } from "@/lib/i18n/core";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { copyFileEntry } from "./copy-operation";
 import { executeDeleteFile } from "./delete-operation";
 import { executeMoveFile, type MoveConflictPolicy, type MoveFileActionState } from "./move-operation";
-import { FileOperationBusyError } from "./operation-schema";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { FileOperationUncertainError } from "@/lib/storage";
 
 /**
  * Move one entry, doing what `policy` says when the destination already has an
@@ -25,6 +27,7 @@ export async function moveFileWithPolicy(input: {
   policy?: MoveConflictPolicy | null;
   locale?: Locale;
   signal?: AbortSignal;
+  claim?: Claim;
   lockWaitMs?: number;
   onProgress?: (done: number, total: number) => Promise<void>;
 }): Promise<MoveFileActionState> {
@@ -32,35 +35,42 @@ export async function moveFileWithPolicy(input: {
   form.set("fileEntryId", input.fileEntryId);
   form.set("targetDir", input.targetDir);
   if (input.policy) form.set("conflictPolicy", input.policy);
-  const moved = await executeMoveFile(input.session, form, input.locale, { lockWaitMs: input.lockWaitMs });
-  if (!moved.conflict || input.policy !== "overwrite") return moved;
-
-  const tr = await serviceT(input.locale);
-  let copied: Awaited<ReturnType<typeof copyFileEntry>>;
-  try {
-    copied = await copyFileEntry({
-      session: input.session,
-      fileEntryId: input.fileEntryId,
-      targetDir: input.targetDir,
-      policy: "overwrite",
-      signal: input.signal,
-      lockWaitMs: input.lockWaitMs,
-      onProgress: input.onProgress,
-    });
-  } catch (error) {
-    if (error instanceof FileOperationBusyError) return { error: error.message, busy: true };
-    throw error;
-  }
-  const remove = new FormData();
-  remove.set("fileEntryId", input.fileEntryId);
-  const removed = await executeDeleteFile(input.session, remove, input.locale, { lockWaitMs: input.lockWaitMs });
-  if (removed.error) {
-    // The destination holds the new content; only the original is still where it was.
-    return { error: tr("filesPage.move.replacedSourceKept", { path: `/${copied.path}`, message: removed.error }), needsReconcile: true };
-  }
-  await auditUserAction(input.session.userId, "storage.file_move", {
-    entryId: input.fileEntryId, storageNodeId: moved.source.storageNodeId,
-    oldPath: moved.source.oldPath, newPath: copied.path, overwrite: true,
-  }, undefined, moved.source.teamId);
-  return { success: tr("filesPage.move.replaced", { path: `/${copied.path}` }) };
+  return executeMoveFile(input.session, form, input.locale, {
+    lockWaitMs: input.lockWaitMs,
+    signal: input.signal,
+    claim: input.claim,
+    async replace(move) {
+      const tr = await serviceT(input.locale);
+      const copied = await copyFileEntry({
+        session: input.session,
+        claim: move.claim,
+        fileEntryId: input.fileEntryId,
+        targetDir: input.targetDir,
+        policy: "overwrite",
+        signal: move.signal,
+        onProgress: input.onProgress,
+      }, move);
+      if (!copied.verifySource) throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.changed"));
+      const removed = await executeDeleteFile(input.session, form, input.locale, {
+        attempt: input.claim && { claim: input.claim, signal: move.signal },
+        replacement: { ...move, verifySource: copied.verifySource },
+      }).catch(() => {
+        throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.moveUnconfirmed", {
+          v0: move.target.sourcePath, v1: copied.path, v2: tr("storagePage.action.fileDeleteFailed"),
+        }));
+      });
+      if (removed.error) {
+        return {
+          error: tr("filesPage.move.replacedSourceKept", { path: `/${copied.path}`, message: removed.error }),
+          needsReconcile: true,
+        };
+      }
+      const { entry } = move.target;
+      await auditUserAction(input.session.userId, "storage.file_move", {
+        entryId: input.fileEntryId, storageNodeId: entry.storageNodeId,
+        oldPath: entry.relativePath, newPath: copied.path, overwrite: true,
+      }, undefined, entry.storageNode.teamId);
+      return { success: tr("filesPage.move.replaced", { path: `/${copied.path}` }) };
+    },
+  });
 }

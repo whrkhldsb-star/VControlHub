@@ -8,6 +8,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import {
   assertNotRecycled,
   assertStorageAccess,
+  copyVersion,
   createRemoteStorageClient,
   getStorageAccessCapabilities,
   getStorageAccessCapabilityKey,
@@ -15,12 +16,73 @@ import {
   pathStartsWith,
   resolveManagedLocalEntryPath,
   resolveStorageRemotePath,
+  statBackingObject,
   storageAccessDeniedCopy,
   type StorageFileNode,
 } from "@/lib/storage";
 import { storageDirectoryListing } from "@/lib/storage/client";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import type { CopyContext, CopyItem } from "./copy-items";
+
+type IndexedSource = { id: string; relativePath: string; entryType: string; updatedAt: Date };
+
+/** Only recycle the exact tree that was copied. Every physical member needs an index row for purge. */
+export async function captureMoveSource(context: CopyContext, items: CopyItem[]) {
+  const { node, sourcePath, caseInsensitive, keyOf, signal } = context;
+  const directory = items[0]!.directory;
+  const changed = () => new Error(apiCopy("apiCopy.files.op.changed"));
+  const indexed = await prisma.fileEntry.findMany({
+    where: {
+      storageNodeId: node.id, isDeleted: false,
+      OR: [
+        { relativePath: sourcePath },
+        ...(directory ? [{ relativePath: pathStartsWith(sourcePath + "/", caseInsensitive) }] : []),
+      ],
+    },
+    select: { id: true, relativePath: true, entryType: true, updatedAt: true },
+    take: 10001,
+  });
+  const originals = new Map(indexed.map(row => [row.id, row]));
+  if (indexed.length !== items.length || new Set(indexed.map(row => keyOf(row.relativePath))).size !== items.length) {
+    throw changed();
+  }
+  const physical = new Map<string, { directory: boolean; version: string }>();
+  async function version(item: CopyItem) {
+    const identity = await copyVersion(node, item.path);
+    if (identity) return identity;
+    // SFTP and WebDAV without an ETag expose only weak metadata.
+    const stat = await statBackingObject({ storageNode: node, relativePath: item.path });
+    if (!stat || stat.isDirectory !== item.directory) throw changed();
+    return `${stat.size}:${stat.lastModifiedMs}`;
+  }
+  for (const item of items) {
+    signal?.throwIfAborted();
+    physical.set(keyOf(item.path), { directory: item.directory, version: await version(item) });
+  }
+  if (physical.size !== items.length || indexed.some(row =>
+    physical.get(keyOf(row.relativePath))?.directory !== (row.entryType === "DIRECTORY")
+  )) throw changed();
+
+  return async (members: IndexedSource[], versions: Map<string, string>) => {
+    if (members.length !== originals.size) throw changed();
+    const currentVersions = new Map<string, string | undefined>();
+    for (const member of members) {
+      const before = originals.get(member.id);
+      if (!before || member.relativePath !== before.relativePath || member.entryType !== before.entryType ||
+        member.updatedAt.getTime() !== before.updatedAt.getTime()) throw changed();
+      currentVersions.set(keyOf(member.relativePath), versions.get(member.id));
+    }
+    const current = directory ? await collectCopyItems(context, true) : items;
+    if (current.length !== physical.size) throw changed();
+    for (const item of current) {
+      signal?.throwIfAborted();
+      const key = keyOf(item.path);
+      const before = physical.get(key);
+      if (!before || before.directory !== item.directory ||
+        before.version !== (currentVersions.get(key) ?? await version(item))) throw changed();
+    }
+  };
+}
 
 async function listChildren(
   node: StorageFileNode,
@@ -138,7 +200,7 @@ export async function collectCopyItems(context: CopyContext, rootIsDirectory: bo
   if (deleted.length > 10000)
     throw new Error(apiCopy("apiCopy.files.op.entries"));
   const deletedPaths = new Set(deleted.map((item) => keyOf(item.relativePath)));
-  const seen = new Set([sourcePath]);
+  const seen = new Set([keyOf(sourcePath)]);
   for (let index = 0; index < items.length; index++) {
     context.signal?.throwIfAborted();
     const current = items[index]!;
@@ -158,10 +220,11 @@ export async function collectCopyItems(context: CopyContext, rootIsDirectory: bo
         throw new Error(apiCopy("apiCopy.files.op.invalid"));
       // Deleted directories are excluded before traversal, so descendants
       // never enter the queue and only exact membership is needed here.
-      if (deletedPaths.has(keyOf(child.path))) continue;
-      if (seen.has(child.path))
+      const key = keyOf(child.path);
+      if (deletedPaths.has(key)) continue;
+      if (seen.has(key))
         throw new Error(apiCopy("apiCopy.files.op.repeated"));
-      seen.add(child.path);
+      seen.add(key);
       accepted.push(child);
     }
     // ONE capabilities lookup authorizes every child discovered in this

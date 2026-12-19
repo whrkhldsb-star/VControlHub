@@ -14,7 +14,7 @@ const limit = 10_000;
 const incomplete = () => new BusinessError(storageAccessDeniedCopy("unmetered_tree_write"));
 
 /** Called only for capacity-limited destinations. Bytes must also be fully represented in future quota sums. */
-export function moveMeasurement(node: StorageNodeWithCredentials & { id: string }, entry: MoveEntry) {
+export function moveMeasurement(node: StorageNodeWithCredentials & { id: string }, entry: MoveEntry, mergeTarget?: string) {
   return async () => {
     if (entry.entryType !== "DIRECTORY") {
       const physical = await statBackingObject({ storageNode: node, relativePath: entry.relativePath });
@@ -34,6 +34,7 @@ export function moveMeasurement(node: StorageNodeWithCredentials & { id: string 
     const root = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: entry.relativePath });
     const digest = createHash("sha256");
     let bytes = BigInt(0), largest = BigInt(0);
+    const destinations = new Set<string>();
     const pending = [{ absolute: root.absolutePath, relative: entry.relativePath }];
     while (pending.length) {
       const dir = pending.pop()!;
@@ -50,6 +51,7 @@ export function moveMeasurement(node: StorageNodeWithCredentials & { id: string 
         digest.update(JSON.stringify([relative, String(stat.dev), String(stat.ino), String(stat.ctimeNs), String(stat.size)]));
         if (stat.isDirectory() && row.entryType === "DIRECTORY") pending.push({ absolute, relative });
         else if (stat.isFile() && row.entryType === "FILE" && row.size === stat.size) {
+          if (mergeTarget) destinations.add(keyOf(mergeTarget + relative.slice(entry.relativePath.length)));
           bytes += stat.size;
           if (stat.size > largest) largest = stat.size;
         } else throw incomplete();
@@ -59,6 +61,21 @@ export function moveMeasurement(node: StorageNodeWithCredentials & { id: string 
       digest.update(JSON.stringify([dir.relative, String(after.dev), String(after.ino), String(after.ctimeNs)]));
     }
     if (indexed.size) throw incomplete();
+    // A merge preserves unrelated destination members. Deduct only live files
+    // that will be replaced, once per physical path even on legacy Windows indexes.
+    if (destinations.size) {
+      const replaced = await prisma.fileEntry.findMany({
+        where: {
+          storageNodeId: node.id, isDeleted: false, entryType: "FILE",
+          relativePath: { in: [...destinations], ...(caseInsensitive && { mode: "insensitive" as const }) },
+        },
+        select: { relativePath: true, size: true },
+      });
+      for (const member of replaced) {
+        if (!destinations.delete(keyOf(member.relativePath))) throw incomplete();
+        bytes -= member.size ?? BigInt(0);
+      }
+    }
     return { bytes, largest, version: digest.digest("hex") };
   };
 }

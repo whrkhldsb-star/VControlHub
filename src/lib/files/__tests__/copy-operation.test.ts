@@ -27,10 +27,16 @@ const mocks = vi.hoisted(() => ({
   releaseLock: vi.fn(),
   lock: vi.fn(),
   snapshot: vi.fn(),
+  getFileChannel: vi.fn(),
+  callFileAgent: vi.fn(),
+}));
+vi.mock("@/lib/storage/agent-file-queue", () => ({
+  getFileChannel: mocks.getFileChannel, callFileAgent: mocks.callFileAgent,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run({ fileEntry: { upsert: mocks.upsert } }),
     fileEntry: {
       findFirst: (query: { where: { isDeleted?: boolean; relativePath?: { in?: string[]; equals?: string; mode?: string } } }) => {
         if (query.where.isDeleted) {
@@ -76,6 +82,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: async () => async () => {},
 }));
 import { copyFileEntry, copyCandidateName } from "../copy-operation";
+import { copyWorkspace } from "../copy-workspace";
 let root: string;
 const session = { userId: "user", currentTeamId: "team" } as SessionPayload;
 type Entry = {
@@ -147,7 +154,7 @@ beforeEach(async () => {
     index.set(create.relativePath, entry);
     return entry;
   });
-  mocks.access.mockResolvedValue({ allowed: true });
+  mocks.access.mockResolvedValue({ allowed: true, signal: new AbortController().signal, assertHeld: vi.fn() });
   mocks.lock.mockResolvedValue(mocks.releaseLock);
   await writeFile(path.join(root, "source.txt"), "source bytes");
   await mkdir(path.join(root, "destination"));
@@ -207,6 +214,23 @@ const copy = (policy: "rename" | "skip" | "overwrite" = "rename") =>
     policy,
   });
 
+it("fences Agent copy handoff while allowing private stage cleanup after cancellation", async () => {
+  const controller = new AbortController();
+  const node = { id: "node", driver: "AGENT", basePath: "/", host: null, port: null, username: null, hostKeySha256: null, server: null };
+  const workspace = copyWorkspace(node, "target", controller.signal);
+  mocks.getFileChannel.mockResolvedValue({ id: "channel" });
+  mocks.callFileAgent.mockResolvedValue({ offset: 4 });
+  await workspace.stage("source");
+  const guard = mocks.callFileAgent.mock.calls[0]![3];
+  expect(guard).toBeTypeOf("function");
+  const promotion = workspace.promote();
+  controller.abort(new Error("lost while awaiting channel"));
+  await expect(promotion).rejects.toThrow("lost while awaiting channel");
+  expect(guard).toThrow("lost while awaiting channel");
+  await workspace.dropStage();
+  expect(mocks.callFileAgent.mock.calls.map(call => call[2].step)).toEqual(["stage", "drop-stage"]);
+});
+
 it("requires a complete SFTP directory before filtering members and writing the copy", async () => {
   const remote = await import("@/lib/storage");
   const ssh = await import("@/lib/ssh/client");
@@ -224,6 +248,26 @@ it("requires a complete SFTP directory before filtering members and writing the 
 });
 
 describe("copyFileEntry with real local files", () => {
+  it("refuses to borrow another storage node's move lock", async () => {
+    const signal = new AbortController().signal;
+    const entry = await mocks.first();
+    await expect(copyFileEntry({ session, fileEntryId: entry.id, targetDir: "destination", policy: "overwrite" }, {
+      signal,
+      target: { entry, sourcePath: entry.relativePath, newRelativePath: "destination/source.txt", caseInsensitive: false },
+      lock: { nodeId: "another-node", signal, hasQuotaLock: true, assertHeld: vi.fn(), release: vi.fn() },
+    })).rejects.toThrow(apiCopy("apiCopy.files.op.changed"));
+    expect(mocks.many).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+  it("rejects a descendant through a case alias on Windows SFTP before listing", async () => {
+    mocks.first.mockResolvedValue({
+      id: "source", storageNodeId: "node", entryType: "DIRECTORY", name: "Folder", relativePath: "Folder",
+      storageNode: { id: "node", driver: "SFTP", basePath: "C:/files" },
+    });
+    await expect(copyFileEntry({ session, fileEntryId: "source", targetDir: "folder/sub", policy: "overwrite" }))
+      .rejects.toThrow(apiCopy("apiCopy.files.op.descendant"));
+    expect(mocks.lock).not.toHaveBeenCalled();
+  });
   it.skipIf(process.platform === "win32").each([Buffer.from("part\\name.txt"), Buffer.from([0xff])])("rejects a member that cannot round-trip through a storage path (%s)", async (name) => {
     await mkdir(path.join(root, "folder"));
     await writeFile(Buffer.concat([Buffer.from(path.join(root, "folder") + "/"), name]), "literal name");
@@ -293,6 +337,34 @@ describe("copyFileEntry with real local files", () => {
     expect(await readdir(path.join(root, "destination"))).toEqual([
       "source.txt",
     ]);
+  });
+  it.each(["job", "lock"])("preserves the destination when the %s is lost during the version snapshot", async lost => {
+    const job = new AbortController();
+    const lock = new AbortController();
+    mocks.access.mockResolvedValue({ allowed: true, signal: lock.signal, assertHeld: () => lock.signal.throwIfAborted() });
+    const target = "destination/source.txt";
+    await writeFile(path.join(root, target), "old bytes");
+    index.set(target, { ...index.get("source.txt")!, id: "target", relativePath: target });
+    const failure = new Error("ownership lost");
+    mocks.snapshot.mockImplementationOnce(async () => (lost === "job" ? job : lock).abort(failure));
+    await expect(copyFileEntry({
+      session, fileEntryId: "source", targetDir: "destination", policy: "overwrite", signal: job.signal,
+    })).rejects.toBe(failure);
+    expect(await readFile(path.join(root, target), "utf8")).toBe("old bytes");
+    expect(await readdir(path.join(root, "destination"))).toEqual(["source.txt"]);
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(mocks.releaseQuota).toHaveBeenCalledOnce();
+  });
+  it("rolls back a promoted file if the lock is lost during its index transaction", async () => {
+    const lock = new AbortController();
+    const failure = new Error("lock lost during index update");
+    mocks.access.mockResolvedValue({ allowed: true, signal: lock.signal, assertHeld: () => lock.signal.throwIfAborted() });
+    await writeFile(path.join(root, "destination/source.txt"), "old bytes");
+    mocks.upsert.mockImplementationOnce(async () => lock.abort(failure));
+    await expect(copy("overwrite")).rejects.toBe(failure);
+    expect(await readFile(path.join(root, "destination/source.txt"), "utf8")).toBe("old bytes");
+    expect(await readdir(path.join(root, "destination"))).toEqual(["source.txt"]);
+    expect(mocks.releaseQuota).toHaveBeenCalledOnce();
   });
   it("refuses overwrite of recycle-bin files", async () => {
     index.set("destination/source.txt", {
