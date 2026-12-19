@@ -23,7 +23,8 @@ export type JobContext = {
 };
 
 export type JobAttemptContext = Omit<JobContext, "reportProgress"> & {
-  reportProgress: (message?: string, nextHeartbeat?: string) => Promise<void>;
+  /** A null nextHeartbeat sends a one-off update without repeating it on future renewals. */
+  reportProgress: (message?: string, nextHeartbeat?: string | null) => Promise<void>;
   checkpoint: <T>(write: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
 };
 
@@ -69,8 +70,8 @@ async function runAttempt<T extends JobResult>(
     if (update.count !== 1 || deadline.aborted) throw new LeaseLostError(id);
   };
   let progress = definition.progress;
-  const renew = async () => {
-    confirm(await heartbeatJob(id, workerId, { attempts, leaseMs, progress }));
+  const renew = async (message = progress) => {
+    confirm(await heartbeatJob(id, workerId, { attempts, leaseMs, progress: message }));
   };
 
   async function retry(message: string) {
@@ -84,10 +85,11 @@ async function runAttempt<T extends JobResult>(
     checkpoint: write => writeJobCheckpoint(claim, signal, write),
     async reportProgress(message, nextHeartbeat) {
       signal.throwIfAborted();
-      if (message !== undefined) progress = message;
+      if (nextHeartbeat === null) progress = undefined;
+      else if (message !== undefined) progress = message;
       try {
-        await renew();
-        if (nextHeartbeat !== undefined) progress = nextHeartbeat;
+        await renew(message);
+        if (nextHeartbeat != null) progress = nextHeartbeat;
       } catch {
         progressLost.abort();
         throw new LeaseLostError(id);
@@ -103,7 +105,7 @@ async function runAttempt<T extends JobResult>(
     try {
       outcome = await runWithLeaseHeartbeat({
         jobId: id, attempts, leaseMs, leaseExpiresAt: job.leaseExpiresAt, renewOnStart: true,
-        deadline: AbortSignal.any([deadline, progressLost.signal]), heartbeat: renew,
+        deadline: AbortSignal.any([deadline, progressLost.signal]), heartbeat: () => renew(),
         run(signal) {
           progress = definition.runningProgress ?? progress;
           return run(signal);

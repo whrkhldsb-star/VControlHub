@@ -243,8 +243,8 @@ export async function cancelJobInTx(
   return { count, afterCommit: () => { if (count) emitJobInvalidation(jobId); } };
 }
 
-export async function cancelJob(jobId: string, session: CancellationSession) {
-  const { count, afterCommit } = await runJobTx(tx => cancelJobInTx(tx, jobId, session));
+export async function cancelJob(jobId: string, session: CancellationSession, expected?: Prisma.JobWhereInput) {
+  const { count, afterCommit } = await runJobTx(tx => cancelJobInTx(tx, jobId, session, expected));
   afterCommit();
   return { count };
 }

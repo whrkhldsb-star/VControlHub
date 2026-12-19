@@ -48,6 +48,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.claim.mockResolvedValue({
     id: "job",
+    attempts: 2,
     payload,
     createdBy: "user",
     teamId: "original-team",
@@ -64,12 +65,39 @@ beforeEach(() => {
   mocks.heartbeat.mockResolvedValue({ count: 1 });
   mocks.complete.mockResolvedValue({ count: 1 });
   mocks.fail.mockResolvedValue({ count: 1 });
+  mocks.cancel.mockResolvedValue({ count: 1 });
   mocks.copy.mockResolvedValue({ path: "destination/a", skipped: false });
 });
 /** The runner also passes the claimed attempt; these tests pin the job, worker and outcome. */
 const settledWith = (mock: ReturnType<typeof vi.fn>) => (...args: unknown[]) =>
   expect(mock.mock.calls.map((call) => call.slice(0, args.length))).toContainEqual(args);
 describe("durable file operation worker", () => {
+  it("does not replay the previous folder's progress when the next item needs a heartbeat", async () => {
+    vi.useFakeTimers();
+    let visible: string | undefined;
+    let duringSecond: string | undefined;
+    mocks.heartbeat.mockImplementation(async (_job, _worker, { progress }) => {
+      if (progress !== undefined) visible = progress;
+      return { count: 1 };
+    });
+    mocks.checkpoint.mockImplementation(async ({ data }) => {
+      visible = data.progress;
+      return { count: 1 };
+    });
+    mocks.copy.mockImplementationOnce(async ({ onProgress }) => {
+      await onProgress(3, 3);
+      return { path: "destination/a", skipped: false };
+    }).mockImplementationOnce(async () => {
+      await vi.advanceTimersByTimeAsync(41_000);
+      duringSecond = visible;
+      return { path: "destination/b", skipped: false };
+    });
+    await runFileOperationWorkerOnce();
+    expect(mocks.heartbeat.mock.calls.map(([, , options]) => options.progress)).toEqual([undefined, "0/2 (3/3)", undefined]);
+    expect(duringSecond).toBe("1/2");
+    expect(visible).toBe("2/2");
+  });
+
   it("keeps ambiguous copy outcomes unconfirmed and excluded from safe retries", async () => {
     const checkpoints: unknown[] = [];
     mocks.checkpoint.mockImplementation(async ({ data }) => {
@@ -158,12 +186,27 @@ describe("durable file operation worker", () => {
     expect(mocks.cancel).toHaveBeenCalledWith(
       "job",
       expect.objectContaining({ currentTeamId: "original-team" }),
+      expect.objectContaining({ attempts: 2, status: "RUNNING", workerId: expect.any(String), leaseExpiresAt: { gt: expect.any(Date) } }),
     );
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(mocks.fail).not.toHaveBeenCalled();
   });
   it("does not start writes if its checkpoint loses the job lease", async () => {
     mocks.checkpoint.mockResolvedValue({ count: 0 });
     await runFileOperationWorkerOnce();
     expect(mocks.copy).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(mocks.fail).not.toHaveBeenCalled();
+  });
+  it("stops the batch if the item result can no longer be saved by this attempt", async () => {
+    mocks.checkpoint.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await runFileOperationWorkerOnce();
+    expect(mocks.copy).toHaveBeenCalledOnce();
+    for (const [{ where }] of mocks.checkpoint.mock.calls) {
+      expect(where).toMatchObject({ id: "job", attempts: 2, status: "RUNNING", workerId: expect.any(String), leaseExpiresAt: { gt: expect.any(Date) } });
+    }
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(mocks.fail).not.toHaveBeenCalled();
   });
 });
 
@@ -179,6 +222,17 @@ it("keeps an uncertain move excluded from normal failed-item retries", async () 
   ]);
   expect(mocks.fail).toHaveBeenCalled();
   expect(mocks.complete).not.toHaveBeenCalled();
+});
+
+it("keeps a replacement that retained the source out of automatic retries", async () => {
+  const movePayload = { ...payload, action: "move", policy: "overwrite", fileEntryIds: ["a"] };
+  mocks.claim.mockResolvedValue({ id: "job", attempts: 1, payload: movePayload, createdBy: "user", teamId: "original-team" });
+  mocks.move.mockResolvedValueOnce({ needsReconcile: true, error: "source retained" });
+  await runFileOperationWorkerOnce();
+  expect(mocks.checkpoint.mock.calls.at(-1)?.[0].data.result.items).toEqual([
+    expect.objectContaining({ id: "a", state: "running", error: "source retained" }),
+  ]);
+  expect(mocks.fail).toHaveBeenCalledOnce();
 });
 
 describe("several jobs and a busy path (S3-P2-2)", () => {
@@ -240,6 +294,44 @@ describe("several jobs and a busy path (S3-P2-2)", () => {
       await run;
       expect(mocks.copy).toHaveBeenCalledTimes(1);
       expect(mocks.checkpoint.mock.calls.at(-1)?.[0].data.result.items).toEqual([expect.objectContaining({ id: "a", state: "error", error: "busy" })]);
+      expect(mocks.cancel).toHaveBeenCalledOnce();
+      expect(mocks.fail).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("rechecks the owner's permissions before retrying a busy item", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.claim.mockResolvedValue({ id: "job", attempts: 1, payload: single, createdBy: "user", teamId: "original-team" });
+      mocks.permission.mockReturnValueOnce(true).mockReturnValue(false);
+      mocks.copy.mockRejectedValueOnce(new FileOperationBusyError("busy"));
+      const run = runFileOperationWorkerOnce();
+      await vi.advanceTimersByTimeAsync(2_100);
+      await run;
+      expect(mocks.copy).toHaveBeenCalledOnce();
+      expect(mocks.user).toHaveBeenCalledTimes(2);
+      expect(mocks.checkpoint.mock.calls.at(-1)?.[0].data.result.items[0].state).toBe("error");
+      expect(mocks.fail).toHaveBeenCalledOnce();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not retry a busy item when the claim disappears during the wait", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.latest.mockResolvedValueOnce({ payload: single }).mockResolvedValueOnce(null);
+      mocks.copy.mockRejectedValueOnce(new FileOperationBusyError("busy"));
+      const run = runFileOperationWorkerOnce();
+      await vi.advanceTimersByTimeAsync(2_100);
+      await run;
+      expect(mocks.copy).toHaveBeenCalledOnce();
+      expect(mocks.checkpoint).toHaveBeenCalledOnce();
+      expect(mocks.fail).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+      expect(mocks.cancel).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

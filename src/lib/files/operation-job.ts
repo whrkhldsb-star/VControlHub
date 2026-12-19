@@ -1,6 +1,7 @@
 import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { cancelJob } from "@/lib/job/service";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { defineJob } from "@/lib/job/runner";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -83,125 +84,129 @@ const worker = defineJob({
   intervalMs: 3000,
   leaseMs,
   concurrency: FILE_OPERATION_CONCURRENCY,
-  run: ({ job, signal, reportProgress }) => withApiCopyLocale(
+  run: ({ job, claim, signal, reportProgress }) => withApiCopyLocale(
     (job.payload as Record<string, unknown>)?.locale === "zh" ? "zh" : "en",
     async () => {
-          const input = fileOperationSchema.parse(job.payload);
-          const results: FileOperationResult[] = [];
-          let progress = `0/${input.fileEntryIds.length}`;
-          await (async () => {
-              for (const id of input.fileEntryIds) {
-                signal.throwIfAborted();
-                const latest = await prisma.job.findUnique({
-                  where: { id: job.id },
-                  select: { payload: true, status: true },
-                });
-                if (!latest || latest.status !== "RUNNING") return;
-                // A job without a customer is an administrator's from the
-                // all-customers view and runs across all customers, as every
-                // other job kind does. It used to be refused as a revoked
-                // membership, so no bulk copy, move or delete started there
-                // ever ran.
-                const session = job.createdBy
-                  ? await loadJobOwnerSession(job.createdBy, job.teamId)
-                  : null;
-                if (
-                  !session ||
-                  !sessionHasPermission(
-                    session,
-                    input.action === "delete"
-                      ? "storage:delete"
-                      : "storage:write",
-                  )
-                )
-                  throw new Error(apiCopy("apiCopy.files.op.revoked"));
-                if (
-                  (latest.payload as Record<string, unknown>).cancelRequested
-                ) {
-                  await cancelJob(job.id, session);
-                  return;
-                }
-                const names = (job.payload as Record<string, unknown>).names as
-                  Record<string, string> | undefined;
-                const result: FileOperationResult = {
-                  id,
-                  name: names?.[id],
-                  state: "running",
-                };
-                results.push(result);
-                const checkpoint = await prisma.job.updateMany({
-                  where: { id: job.id, status: "RUNNING", workerId },
-                  data: { result: { items: results }, progress },
-                });
-                if (!checkpoint.count) return;
-                const locale = (job.payload as Record<string, unknown>).locale === "zh" ? "zh" : "en";
-                const busySince = Date.now();
-                for (;;) try {
-                  if (input.action === "copy") {
-                    const copied = await copyFileEntry({
-                      session,
-                      fileEntryId: id,
-                      targetDir: input.targetDir,
-                      policy: input.policy,
-                      signal,
-                      lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
-                      onProgress: async (done, total) => {
-                        progress = `${results.length - 1}/${input.fileEntryIds.length} (${done}/${total})`;
-                        await reportProgress(progress);
-                      },
-                    });
-                    result.state = copied.skipped ? "skipped" : "success";
-                    result.path = copied.path;
-                  } else if (input.action === "move") {
-                    const outcome = await moveFileWithPolicy({
-                      session,
-                      fileEntryId: id,
-                      targetDir: input.targetDir,
-                      policy: input.policy,
-                      locale,
-                      signal,
-                      lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
-                    });
-                    if (outcome.busy) throw new FileOperationBusyError(outcome.error);
-                    if (outcome.error) throw new Error(outcome.error);
-                    result.state = outcome.skipped ? "skipped" : "success";
-                  } else {
-                    const form = new FormData();
-                    form.set("fileEntryId", id);
-                    form.set("targetDir", input.targetDir);
-                    const outcome = await executeDeleteFile(session, form, locale, { lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS });
-                    if (outcome.busy) throw new FileOperationBusyError(outcome.error);
-                    if (outcome.error) throw new Error(outcome.error);
-                    result.state = "success";
-                  }
-                  break;
-                } catch (error) {
-                  // Another operation holds the same paths and nothing was changed: wait for it and try again.
-                  if (error instanceof FileOperationBusyError && !signal.aborted && Date.now() - busySince < BUSY_RETRY_BUDGET_MS) {
-                    await pause(BUSY_RETRY_PAUSE_MS, signal);
-                    const waiting = await prisma.job.findUnique({ where: { id: job.id }, select: { payload: true, status: true } });
-                    if (waiting?.status === "RUNNING" && !(waiting.payload as Record<string, unknown>).cancelRequested) continue;
-                  }
-                  result.state =
-                    error instanceof FileOperationUncertainError
-                      ? "running"
-                      : "error";
-                  result.error = (
-                    error instanceof Error ? error.message : String(error)
-                  ).slice(0, 1000);
-                  break;
-                }
-                progress = `${results.length}/${input.fileEntryIds.length}`;
-                await prisma.job.updateMany({
-                  where: { id: job.id, status: "RUNNING", workerId },
-                  data: { result: { items: results }, progress },
-                });
-              }
-          })();
-          const unsettled = results.filter((item) => item.state === "error" || item.state === "running").length;
-          // Failed and ambiguous items stay in the result for the retry dialog; the attempt is retried within its budget.
-          if (unsettled) return { retryError: apiCopy("apiCopy.files.op.failedCount", { v0: unsettled }) };
-          return { result: { items: results } };
+      const input = fileOperationSchema.parse(job.payload);
+      const results: FileOperationResult[] = [];
+      let progress = `0/${input.fileEntryIds.length}`;
+      const liveAttempt = () => ({ ...claim, status: "RUNNING" as const, leaseExpiresAt: { gt: new Date() } });
+      const cancel = (session: SessionPayload) => ({ settle: () => cancelJob(job.id, session, liveAttempt()) });
+      async function cancellationRequested() {
+        signal.throwIfAborted();
+        const current = await prisma.job.findUnique({ where: liveAttempt(), select: { payload: true } });
+        if (!current) throw new LeaseLostError(job.id);
+        signal.throwIfAborted();
+        return Boolean((current.payload as Record<string, unknown>).cancelRequested);
+      }
+      async function saveProgress() {
+        signal.throwIfAborted();
+        const saved = await prisma.job.updateMany({
+          where: liveAttempt(),
+          data: { result: { items: results }, progress },
+        });
+        if (!saved.count) throw new LeaseLostError(job.id);
+        signal.throwIfAborted();
+      }
+      const onProgress = (done: number, total: number) =>
+        reportProgress(`${results.length - 1}/${input.fileEntryIds.length} (${done}/${total})`, null);
+
+      async function requireOwner(waiting?: FileOperationResult) {
+        // A null team denotes the administrator's all-customers view.
+        const session = job.createdBy ? await loadJobOwnerSession(job.createdBy, job.teamId) : null;
+        signal.throwIfAborted();
+        if (session && sessionHasPermission(session, input.action === "delete" ? "storage:delete" : "storage:write")) {
+          return session;
+        }
+        const message = apiCopy("apiCopy.files.op.revoked");
+        if (waiting) {
+          // The busy attempt made no changes, so this item can safely be retried later.
+          waiting.state = "error";
+          waiting.error = message;
+          await saveProgress();
+        }
+        throw new Error(message);
+      }
+
+      const payload = job.payload as Record<string, unknown>;
+      const names = payload.names as Record<string, string> | undefined;
+      const locale = payload.locale === "zh" ? "zh" : "en";
+      for (const id of input.fileEntryIds) {
+        const cancelled = await cancellationRequested();
+        let session = await requireOwner();
+        if (cancelled) return cancel(session);
+
+        const result: FileOperationResult = { id, name: names?.[id], state: "running" };
+        results.push(result);
+        await saveProgress();
+        const busySince = Date.now();
+        for (;;) try {
+          if (input.action === "copy") {
+            const copied = await copyFileEntry({
+              session,
+              claim,
+              fileEntryId: id,
+              targetDir: input.targetDir,
+              policy: input.policy,
+              signal,
+              lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
+              onProgress,
+            });
+            result.state = copied.skipped ? "skipped" : "success";
+            result.path = copied.path;
+          } else if (input.action === "move") {
+            const outcome = await moveFileWithPolicy({
+              session,
+              fileEntryId: id,
+              targetDir: input.targetDir,
+              policy: input.policy,
+              locale,
+              signal,
+              claim,
+              onProgress,
+              lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
+            });
+            if (outcome.busy) throw new FileOperationBusyError(outcome.error);
+            if (outcome.needsReconcile) throw new FileOperationUncertainError(outcome.error);
+            if (outcome.error) throw new Error(outcome.error);
+            result.state = outcome.skipped ? "skipped" : "success";
+          } else {
+            const form = new FormData();
+            form.set("fileEntryId", id);
+            form.set("targetDir", input.targetDir);
+            const outcome = await executeDeleteFile(session, form, locale, {
+              lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS, attempt: { claim, signal },
+            });
+            if (outcome.busy) throw new FileOperationBusyError(outcome.error);
+            if (outcome.error) throw new Error(outcome.error);
+            result.state = "success";
+          }
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (error instanceof LeaseLostError) throw error;
+          // A busy item has made no changes. Keep it eligible for retry after cancellation.
+          if (error instanceof FileOperationBusyError && Date.now() - busySince < BUSY_RETRY_BUDGET_MS) {
+            await pause(BUSY_RETRY_PAUSE_MS, signal);
+            if (!await cancellationRequested()) {
+              session = await requireOwner(result);
+              continue;
+            }
+            result.state = "error";
+            result.error = error.message.slice(0, 1000);
+            await saveProgress();
+            return cancel(session);
+          }
+          result.state = error instanceof FileOperationUncertainError ? "running" : "error";
+          result.error = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+          break;
+        }
+        progress = `${results.length}/${input.fileEntryIds.length}`;
+        await saveProgress();
+      }
+      const unsettled = results.filter((item) => item.state === "error" || item.state === "running").length;
+      if (unsettled) return { retryError: apiCopy("apiCopy.files.op.failedCount", { v0: unsettled }) };
+      return { result: { items: results } };
     },
   ),
   afterFailure(job, error) {
