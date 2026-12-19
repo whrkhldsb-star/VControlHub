@@ -10,6 +10,8 @@ export {
   releaseStorageQuotaGuard,
   type StorageAccessDecision,
 } from "./access-control";
+export { sessionHasQuotaGrantsOnNode } from "./access-grants";
+export { RetryWithQuotaLockError } from "./access-quota";
 export { storageAccessDeniedCopy } from "./access-denied";
 export {
   getReadableStorageScope,
@@ -76,6 +78,7 @@ export {
   expandStorageBasePath,
   hasCaseInsensitiveLocalPaths,
   isCaseInsensitiveStorageNode,
+  isWindowsStorageBasePath,
   joinStoragePath,
   normalizeStorageEntryName,
   normalizeStorageRelativePath,
