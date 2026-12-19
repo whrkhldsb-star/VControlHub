@@ -46,7 +46,8 @@ describe("S4-P2-7: an ITSM connection is edited without retyping what it already
 		hasCredentials: true, teamId: "team_a", lastOutboundAt: null, lastInboundAt: null, lastError: null, createdById: "u1",
 		createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
 	};
-	const blank = { name: "Ops hook v2", provider: "generic_webhook" as const, direction: "outbound" as const, webhookUrl: "", chatId: "", webhookSecret: "", botToken: "", workspace: "ops", createOnInbound: false };
+	const blank = { name: "Ops hook v2", provider: "generic_webhook" as const, direction: "outbound" as const, webhookUrl: "", chatId: "", webhookSecret: "", botToken: "", workspace: "ops", createOnInbound: false,
+		defaultPriority: "HIGH", defaultCategory: "infra" };
 
 	it("sends no secret that was left blank, and gives back the settings the form does not show", () => {
 		expect(buildItsmConnectionUpdate(connection, blank)).toEqual({
@@ -55,6 +56,14 @@ describe("S4-P2-7: an ITSM connection is edited without retyping what it already
 			// No `credentials`, no `webhookUrl`: the API keeps what is stored.
 			config: { idempotentDelivery: true, defaultPriority: "HIGH", defaultCategory: "infra", workspace: "ops", createOnInbound: false },
 		});
+	});
+
+	it("replaces inbound defaults and allows clearing both fields", () => {
+		expect(buildItsmConnectionUpdate(connection, { ...blank, defaultPriority: "LOW", defaultCategory: " help " }))
+			.toMatchObject({ config: { defaultPriority: "LOW", defaultCategory: "help" } });
+		const cleared = buildItsmConnectionUpdate(connection, { ...blank, defaultPriority: "", defaultCategory: "" });
+		expect(cleared.config).not.toHaveProperty("defaultPriority");
+		expect(cleared.config).not.toHaveProperty("defaultCategory");
 	});
 
 	it("rotates exactly the secret that was typed", () => {
