@@ -68,7 +68,8 @@ export function OperationTaskListClient({
 
   const { state: urlState, setField: setUrlField, patch: setUrlFields } = useUrlQueryState({
     status: "all",
-    type: "all",
+    type: "",
+    taskType: "",
     sort: "recent",
     q: "",
     task: "",
@@ -78,8 +79,8 @@ export function OperationTaskListClient({
   const awaitingApprovalOnly = urlState.awaitingApproval === "1" || urlState.awaitingApproval === "true";
   const setStatusFilter = (value: (typeof statusFilters)[number]["value"]) =>
     setUrlFields({ status: value, awaitingApproval: "" });
-  const taskTypeFilter = urlState.type || "all";
-  const setTaskTypeFilter = (value: string) => setUrlField("type", value);
+  const taskTypeFilter = urlState.type || urlState.taskType || "all";
+  const setTaskTypeFilter = (value: string) => setUrlFields({ type: value === "all" ? "" : value, taskType: "" });
   const sort = (urlState.sort || "recent") as (typeof sortOptions)[number]["value"];
   const setSort = (value: (typeof sortOptions)[number]["value"]) => setUrlField("sort", value);
   const needle = urlState.q || "";

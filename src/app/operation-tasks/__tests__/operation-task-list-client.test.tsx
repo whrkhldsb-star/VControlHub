@@ -188,6 +188,22 @@ describe("OperationTaskListClient", () => {
     expect(screen.getByText("告警规则评估失败")).toBeInTheDocument();
   });
 
+  it("keeps a taskType deep link on refresh and CSV export until the filter is cleared", async () => {
+    window.history.replaceState({}, "", "/operation-tasks?taskType=alert.evaluate");
+    const actor = userEvent.setup();
+    const tasks = initialTasks.map(task => ({ ...task, taskType: "alert.evaluate" }));
+    vi.mocked(api.get).mockResolvedValue({ tasks });
+    render(<OperationTaskListClient initialTasks={tasks} initialSourceSummary={[]} initialFailureSummary={[]} />);
+
+    const csv = screen.getByRole("link", { name: "导出当前结果 CSV" });
+    expect(csv).toHaveAttribute("href", "/api/operation-tasks?taskType=alert.evaluate&format=csv");
+    await actor.click(await screen.findByRole("button", { name: "刷新" }));
+    expect(api.get).toHaveBeenLastCalledWith("/api/operation-tasks?taskType=alert.evaluate", expect.anything());
+    await actor.selectOptions(screen.getByLabelText("任务类型"), "all");
+    expect(csv).toHaveAttribute("href", "/api/operation-tasks?format=csv");
+    expect(window.location.search).toBe("");
+  });
+
   it("links CSV export to the current task filters", async () => {
     const actor = userEvent.setup();
 
