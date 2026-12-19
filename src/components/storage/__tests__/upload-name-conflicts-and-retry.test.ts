@@ -149,8 +149,8 @@ describe("S3-P2-12: an upload with an unconfirmed result can be sent again", () 
     expect(queue.getSnapshot()).toHaveLength(2);
     await vi.waitFor(() => expect(queue.getSnapshot().every((item) => item.state === "success")).toBe(true));
     const resent = sentForms().slice(2);
-    // The unconfirmed one may have been written and is replaced; the refused one was not, and keeps its guard.
-    expect(resent.find((form) => form.get("relativePath") === "docs/a.txt")!.get("ifExists")).toBeNull();
+    // A new selection grants no replacement consent, even after an unknown result.
+    expect(resent.find((form) => form.get("relativePath") === "docs/a.txt")!.get("ifExists")).toBe("fail");
     expect(resent.find((form) => form.get("relativePath") === "docs/b.txt")!.get("ifExists")).toBe("fail");
   });
 

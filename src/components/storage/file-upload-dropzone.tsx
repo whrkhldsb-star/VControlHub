@@ -73,6 +73,7 @@ export function FileUploadDropzone({
   const [dragActive, setDragActive] = useState(false);
   const [message, setMessage] = useState<UploadMessage>(null);
   const [ids, setIds] = useState<string[]>([]);
+  const [selection, setSelection] = useState<{ ids: string[]; rejected: string[] }>({ ids: [], rejected: [] });
   const completed = useRef(new Set<string>());
   const effectiveRelativeDir = uploadDir ?? relativeDir;
   const selectedNode = useMemo(
@@ -86,9 +87,9 @@ export function FileUploadDropzone({
   }, [onUploadComplete, router]);
   useEffect(() => {
     const notify = () => {
-      const batch = queue.getSnapshot().filter((item) => ids.includes(item.id));
-      for (const item of batch) {
-        if (item.state !== "success" || completed.current.has(item.id))
+      const items = queue.getSnapshot();
+      for (const item of items) {
+        if (item.state !== "success" || completed.current.has(item.id) || !ids.includes(item.id))
           continue;
         completed.current.add(item.id);
         if (latest.current.onUploadComplete)
@@ -98,6 +99,8 @@ export function FileUploadDropzone({
           });
         else latest.current.router.refresh();
       }
+      const batch = items.filter(item => selection.ids.includes(item.id));
+      const { rejected } = selection;
       if (
         !batch.length ||
         batch.some((item) =>
@@ -106,9 +109,10 @@ export function FileUploadDropzone({
       )
         return;
       const success = batch.filter((item) => item.state === "success").length;
-      const failure = batch.length - success;
+      const total = batch.length + rejected.length;
+      const failure = total - success;
       const key =
-        batch.length === 1 && success === 1
+        total === 1 && success === 1
           ? "singleSuccess"
           : failure === 0
             ? "allSuccess"
@@ -123,14 +127,14 @@ export function FileUploadDropzone({
           size: batch[0]!.size,
           success,
           failure,
-          total: batch.length,
-        }),
+          total,
+        }) + (rejected.length ? ` · ${rejected[0]}` : ""),
       });
     };
     const unsubscribe = queue.subscribe(notify);
     notify();
     return unsubscribe;
-  }, [queue, ids, t]);
+  }, [queue, ids, selection, t]);
 
   function uploadFiles(files: File[]) {
     try {
@@ -145,7 +149,7 @@ export function FileUploadDropzone({
       const base = normalizeRelativePath(effectiveRelativeDir);
       if (!base.ok)
         throw new Error(t(`fileUploadDropzone.pathError.${base.reason}`));
-      const valid: Array<{ file: File; path: string }> = [];
+      const valid: Array<{ file: File; path: string; replace: false }> = [];
       const errors: string[] = [];
       for (const file of files) {
         const normalized = normalizeRelativePath(
@@ -153,16 +157,16 @@ export function FileUploadDropzone({
         );
         if (!normalized.ok)
           errors.push(t(`fileUploadDropzone.pathError.${normalized.reason}`));
-        else valid.push({ file, path: normalized.path });
+        else valid.push({ file, path: normalized.path, replace: false });
       }
-      if (valid.length) {
-        const nextIds = queue.enqueue(valid, selectedNodeId);
-        setIds((prev) => [...prev, ...nextIds]);
-      }
+      const nextIds = valid.length ? queue.enqueue(valid, selectedNodeId) : [];
+      setSelection({ ids: nextIds, rejected: errors });
+      setIds((prev) => [...prev, ...nextIds]);
       setMessage(
         errors.length ? { type: "error", text: errors.join(t("common.sentenceSeparator")) } : null,
       );
     } catch (error) {
+      setSelection({ ids: [], rejected: [] });
       const text =
         error instanceof Error
           ? error.message

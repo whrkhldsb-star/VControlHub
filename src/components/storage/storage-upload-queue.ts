@@ -104,14 +104,12 @@ export class StorageUploadQueue {
         throw new Error("storageUpload.duplicate");
       destinations.add(path);
     }
-    // An unconfirmed upload may have been written: what takes its place replaces whatever is there.
-    const mayExist = new Set(this.snapshot.filter((item) => superseded.has(item.id) && (item.state === "unknown" || item.conflict)).map((item) => item.path));
     for (const id of superseded) this.records.delete(id);
     this.snapshot = this.snapshot.filter((item) => !superseded.has(item.id));
     const ids: string[] = [];
     for (const { file, path, replace } of files) {
       const id = randomId();
-      this.records.set(id, { file, refuseExisting: replace === false && !mayExist.has(path) });
+      this.records.set(id, { file, refuseExisting: replace === false });
       this.snapshot = [
         ...this.snapshot,
         {

@@ -14,6 +14,21 @@ vi.mock("next/navigation", () => ({
 const localNode = { id: "node_local", name: "本机存储", driver: "LOCAL" };
 const sftpNode = { id: "node_sftp", name: "远端媒体库", driver: "SFTP" };
 
+function renderLocalUpload(onUploadComplete: () => void) {
+  return render(
+    <FileUploadDropzone
+      nodes={[localNode]}
+      initialNodeId="node_local"
+      initialRelativeDir="docs"
+      title="上传"
+      description="上传文件"
+      submitLabel="选择文件"
+      pathLabel="上传目录路径"
+      onUploadComplete={onUploadComplete}
+    />,
+  );
+}
+
 describe("FileUploadDropzone", () => {
   beforeEach(() => {
     refreshMock.mockClear();
@@ -27,18 +42,7 @@ describe("FileUploadDropzone", () => {
       json: async () => ({ relativePath: "docs/report.txt", size: 12 }),
     } as Response);
 
-    render(
-      <FileUploadDropzone
-        nodes={[localNode]}
-        initialNodeId="node_local"
-        initialRelativeDir="docs"
-        title="上传"
-        description="上传文件"
-        submitLabel="选择文件"
-        pathLabel="上传目录路径"
-        onUploadComplete={onUploadComplete}
-      />,
-    );
+    renderLocalUpload(onUploadComplete);
 
     const input = document.querySelector(
       'input[type="file"]',
@@ -183,18 +187,7 @@ describe("FileUploadDropzone", () => {
         } as Response;
       });
 
-    render(
-      <FileUploadDropzone
-        nodes={[localNode]}
-        initialNodeId="node_local"
-        initialRelativeDir="docs"
-        title="上传"
-        description="上传文件"
-        submitLabel="选择文件"
-        pathLabel="上传目录路径"
-        onUploadComplete={onUploadComplete}
-      />,
-    );
+    renderLocalUpload(onUploadComplete);
 
     const input = document.querySelector(
       'input[type="file"]',
@@ -221,6 +214,22 @@ describe("FileUploadDropzone", () => {
     expect(screen.getByText(/b\.txt/)).toBeInTheDocument();
   });
 
+  it("counts a locally refused path only in the selection that contained it", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const relativePath = (init?.body as FormData).get("relativePath");
+      return new Response(JSON.stringify({ relativePath, size: 2 }));
+    });
+    render(<FileUploadDropzone nodes={[localNode]} initialNodeId="node_local" initialRelativeDir=""
+      title="上传" description="上传文件" submitLabel="选择文件" pathLabel="上传目录路径" onUploadComplete={vi.fn()} />);
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Missing upload input");
+    fireEvent.change(input, { target: { files: [new File(["ok"], "ok.txt"), new File(["bad"], "a\u0001b")] } });
+    expect(await screen.findByText(/上传完成 1\/2 个文件，1 个失败/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { files: [new File(["ok"], "next.txt")] } });
+    expect(await screen.findByText(/上传完成：next\.txt/)).toBeInTheDocument();
+    expect(screen.queryByText(/1 个失败/)).not.toBeInTheDocument();
+  });
+
   it("keeps uploading remaining files and summarizes partial failures", async () => {
     const onUploadComplete = vi.fn();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
@@ -239,18 +248,7 @@ describe("FileUploadDropzone", () => {
       } as Response;
     });
 
-    render(
-      <FileUploadDropzone
-        nodes={[localNode]}
-        initialNodeId="node_local"
-        initialRelativeDir="docs"
-        title="上传"
-        description="上传文件"
-        submitLabel="选择文件"
-        pathLabel="上传目录路径"
-        onUploadComplete={onUploadComplete}
-      />,
-    );
+    renderLocalUpload(onUploadComplete);
 
     const input = document.querySelector(
       'input[type="file"]',
@@ -318,6 +316,7 @@ describe("FileUploadDropzone", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const formData = fetchMock.mock.calls[0]?.[1]?.body as FormData;
     expect(formData.get("storageNodeId")).toBe("node_sftp");
+    expect(formData.get("ifExists")).toBe("fail");
     expect(formData.get("relativePath")).toBe("remote/uploads/remote.txt");
     expect(onUploadComplete).toHaveBeenCalledWith({
       relativePath: "remote/uploads/remote.txt",
@@ -576,18 +575,7 @@ describe("FileUploadDropzone", () => {
       throw new Error(`unexpected fetch ${url}`);
     });
 
-    render(
-      <FileUploadDropzone
-        nodes={[localNode]}
-        initialNodeId="node_local"
-        initialRelativeDir="docs"
-        title="上传"
-        description="上传文件"
-        submitLabel="选择文件"
-        pathLabel="上传目录路径"
-        onUploadComplete={onUploadComplete}
-      />,
-    );
+    renderLocalUpload(onUploadComplete);
 
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const big = new File([new Uint8Array(5 * 1024 * 1024)], "big.bin", {
