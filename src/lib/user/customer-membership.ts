@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { DEFAULT_IDENTITY_TEMPLATE_ID } from "@/lib/auth/identity-templates";
 import { lockLiveCustomer } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { revokeDepartingCreatorShareLinks } from "./share-link-exit";
 
@@ -24,8 +24,10 @@ export async function resolveCustomerMembershipTarget(teamId: string, identityTe
 export async function applyCustomerMembership(
   tx: Prisma.TransactionClient,
   input: { teamId: string; userId: string; identityTemplateId: string },
+  onlyIfUnassigned = false,
 ) {
   const previous = await tx.teamMember.findUnique({ where: { userId: input.userId }, select: { teamId: true } });
+  if (previous && onlyIfUnassigned) throw new ConflictError(t("backend.customer.alreadyAssigned"));
   if (previous && previous.teamId !== input.teamId) {
     await tx.teamMember.delete({ where: { userId: input.userId } });
     await tx.userServerAccess.deleteMany({ where: { userId: input.userId } });

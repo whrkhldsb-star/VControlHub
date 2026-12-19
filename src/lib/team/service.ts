@@ -187,7 +187,7 @@ export async function restoreTeam(teamId: string, session: SessionPayload) {
  * account has at most one customer, so this also moves it between customers.
  */
 export async function setCustomerMembership(
-  input: { teamId: string; userId: string; identityTemplateId?: string | null },
+  input: { teamId: string; userId: string; identityTemplateId?: string | null; onlyIfUnassigned?: boolean },
   session: SessionPayload,
 ) {
   assertPlatformAdmin(session);
@@ -203,7 +203,7 @@ export async function setCustomerMembership(
     }
     const target = await resolveCustomerMembershipTarget(input.teamId, input.identityTemplateId, tx);
     const member = { userId: user.id, ...target };
-    await applyCustomerMembership(tx, member);
+    await applyCustomerMembership(tx, member, input.onlyIfUnassigned);
     return member;
   });
   await auditUserAction(session.userId, "team.member.set", member, undefined, member.teamId);

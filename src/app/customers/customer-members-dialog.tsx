@@ -86,7 +86,10 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 			setMessage({ tone: "success", text: success });
 			await load();
 			onChanged();
-		}, { fallback: t("customersPage.error.members"), onError: (text) => setMessage({ tone: "danger", text }) });
+		}, { fallback: t("customersPage.error.members"), onError: (text) => {
+			setMessage({ tone: "danger", text });
+			void load();
+		} });
 	}
 
 	async function confirmRemove() {
@@ -185,7 +188,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 								{templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
 							</select>
 							<ActionButton size="sm" variant="primary" disabled={busy || !addUserId} onClick={() => void run(
-								() => api.post(base, { userId: addUserId, identityTemplateId: addTemplateId }),
+								() => api.post(base, { userId: addUserId, identityTemplateId: addTemplateId, onlyIfUnassigned: true }),
 								t("customersPage.memberAdded"),
 							)}>{t("customersPage.action.addMember")}</ActionButton>
 						</div>

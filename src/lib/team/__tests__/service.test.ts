@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 
 const { prismaMock, auditUserActionMock, writeAuditLog } = vi.hoisted(() => ({
 	prismaMock: {
@@ -175,6 +175,15 @@ describe("customer service", () => {
 		beforeEach(() => {
 			prismaMock.user.findUnique.mockResolvedValue({ id: "u_x", username: "x", roles: [] });
 			prismaMock.identityTemplate.findUnique.mockResolvedValue({ id: "identity:operator" });
+		});
+
+		it("refuses a stale unassigned picker before moving the account or revoking its grants", async () => {
+			prismaMock.teamMember.findUnique.mockResolvedValueOnce(null).mockResolvedValue({ teamId: "team_old" });
+			await expect(setCustomerMembership({ teamId: "team_a", userId: "u_x", onlyIfUnassigned: true }, admin))
+				.rejects.toBeInstanceOf(ConflictError);
+			expect(prismaMock.teamMember.delete).not.toHaveBeenCalled();
+			expect(prismaMock.teamMember.upsert).not.toHaveBeenCalled();
+			expect(prismaMock.shareLink.updateMany).not.toHaveBeenCalled();
 		});
 
 		it("puts an account into a customer with its template and makes it current", async () => {

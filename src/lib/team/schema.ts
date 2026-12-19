@@ -14,6 +14,7 @@ export const switchTeamSchema = z.object({
 /** Put an account into the customer (moving it from any other customer). */
 export const setTeamMemberSchema = z.object({
 	userId: z.string().trim().min(1),
+	onlyIfUnassigned: z.boolean().optional(),
 	identityTemplateId: z.string().trim().min(1).nullable().optional(),
 });
 

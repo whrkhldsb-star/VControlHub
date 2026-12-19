@@ -194,9 +194,10 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   const narrowingEditable = accountType === "customer" && Boolean(payload?.user.teamId) && teamId === payload?.user.teamId;
   const previewPermissions = accountType === "admin" ? null : groupPermissionsByDomain(selectedTemplate?.permissions ?? []);
   // What a save would send, compared with what was read: Cancel and × used to drop every change without a word.
+  const normalizedGrants = narrowingEditable ? normalizeStorageGrants(grants) : [];
   const draftChanges = payload && narrowingEditable ? permissionChanges(payload, {
     userId,
-    storageAccess: grants,
+    storageAccess: normalizedGrants ?? grants,
     storageAccessScopeIds: [...payload.user.storageAccess, ...grants].map(grant => grant.storageNodeId),
     serverAccess: serverGrants,
     serverAccessScopeIds: [...payload.user.serverAccess, ...serverGrants].map(grant => grant.serverId),
@@ -227,14 +228,21 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   };
 
   const updateGrant = (index: number, patch: Partial<StorageGrant>) => {
-    setGrants((current) => current.map((grant, i) => i === index ? { ...grant, ...patch } : grant));
+    setGrants(current => current.map((grant, i) => {
+      if (i !== index) return grant;
+      const next = { ...grant, ...patch };
+      if (next.storageNodeId !== grant.storageNodeId || next.pathPrefix !== grant.pathPrefix) {
+        next.usedBytes = payload?.user.storageAccess.find(savedGrant =>
+          savedGrant.storageNodeId === next.storageNodeId && savedGrant.pathPrefix === next.pathPrefix)?.usedBytes;
+      }
+      return next;
+    }));
   };
 
   const save = async () => {
     if (!payload || incompleteDestination) return;
     setSaving(true);
     setMessage(null);
-    const normalizedGrants = normalizeStorageGrants(grants);
     if (!normalizedGrants) {
       setMessage({ type: "error", text: t("usersPerm.error.invalidQuota") });
       setSaving(false);
@@ -253,7 +261,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       });
       const { version } = await api.patch<{ version: string }>("/api/users/permissions", patch);
       // Keep the snapshot that was actually committed, including normalized byte limits.
-      setPayload({
+      if (narrowingEditable) setPayload({
         ...payload, version,
         user: { ...payload.user, storageAccess: grants.map((grant, i) => ({ ...grant, ...normalizedGrants[i] })), serverAccess: serverGrants },
       });
@@ -430,7 +438,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
                         <label><input type="checkbox" checked={grant.canRead} onChange={(e) => updateGrant(index, { canRead: e.target.checked })} /> {t("usersPerm.grants.read")}</label>
                         <label><input type="checkbox" checked={grant.canWrite} onChange={(e) => updateGrant(index, { canWrite: e.target.checked })} /> {t("usersPerm.grants.write")}</label>
                         <label><input type="checkbox" checked={grant.canDelete} onChange={(e) => updateGrant(index, { canDelete: e.target.checked })} /> {t("usersPerm.grants.delete")}</label>
-                        <span>{t("usersPerm.grants.used", { value: formatBytes(grant.usedBytes, { zero: t("usersPerm.bytes.unlimited"), fallback: t("usersPerm.bytes.unlimited") }) })}</span>
+                        <span>{t("usersPerm.grants.used", { value: formatBytes(grant.usedBytes) })}</span>
                         {node && <span className="text-[var(--text-muted)]">{t("usersPerm.grants.basePath", { path: node.basePath })}</span>}
                       </div>
                     </div>

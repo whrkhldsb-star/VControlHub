@@ -91,6 +91,7 @@ export function CustomersClient() {
 	const loadError = directory.error;
 	const load = directory.refresh;
 	const [search, setSearch] = useState("");
+	const [membershipRevision, setMembershipRevision] = useState(0);
 	const [page, setPage] = useState(1);
 	const [deletedPage, setDeletedPage] = useState(1);
 	const matches = (customer: Customer) => [customer.name, customer.slug].some(text => text.toLowerCase().includes(search.trim().toLowerCase()));
@@ -359,9 +360,12 @@ export function CustomersClient() {
 				</Disclosure>
 			)}
 
-			<div id="customer-identity-templates" tabIndex={-1} className="scroll-mt-24"><IdentityTemplatesSection /></div>
+			<div id="customer-identity-templates" tabIndex={-1} className="scroll-mt-24"><IdentityTemplatesSection membershipRevision={membershipRevision} /></div>
 
-			{membersOf && <CustomerMembersDialog customer={membersOf} onClose={() => setMembersOf(null)} onChanged={load} />}
+			{membersOf && <CustomerMembersDialog customer={membersOf} onClose={() => setMembersOf(null)} onChanged={() => {
+				setMembershipRevision(value => value + 1);
+				void load();
+			}} />}
 
 			{deleting && (
 				<Dialog
