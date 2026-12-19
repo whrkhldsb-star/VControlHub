@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T15:51:13.551Z",
+  "generatedAt": "2026-12-19T19:05:56.941Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -432,8 +432,14 @@
       "file": "src/app/files/preview/page.tsx",
       "inSidebarMain": false,
       "inSidebarSystem": false,
-      "declaredPermissions": [],
-      "navigationPermissions": []
+      "declaredPermissions": [
+        "docker:manage",
+        "server:ssh"
+      ],
+      "navigationPermissions": [
+        "docker:manage",
+        "server:ssh"
+      ]
     },
     {
       "path": "/files/recent-downloads",
@@ -491,6 +497,7 @@
       "inSidebarMain": false,
       "inSidebarSystem": false,
       "declaredPermissions": [
+        "api-token:manage",
         "storage:read"
       ],
       "navigationPermissions": [
@@ -515,6 +522,7 @@
         "image:write",
         "media:manage",
         "storage:read",
+        "storage:write",
         "team:manage"
       ],
       "navigationPermissions": [
@@ -583,7 +591,8 @@
         "image:read",
         "image:write",
         "media:manage",
-        "storage:read"
+        "storage:read",
+        "storage:write"
       ],
       "navigationPermissions": [
         "storage:read"
