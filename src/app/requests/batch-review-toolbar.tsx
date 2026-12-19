@@ -18,6 +18,7 @@ import { cn } from "@/lib/ui/cn";
 import { useCommandReview } from "./use-command-review";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useToast } from "@/components/toast-provider";
 
 type BatchReviewToolbarProps = {
 	pendingIds: string[];
@@ -51,22 +52,10 @@ export function BatchSelectCheckbox({ id }: { id: string }) {
 	);
 }
 
-export function BatchReviewToolbar({
-	pendingIds,
-	children,
-}: BatchReviewToolbarProps) {
-	const { t } = useI18n();
+function useBatchSelection(pendingIds: string[]) {
+	const { state, submit, isPending } = useCommandReview("batch");
 	const [selected, setSelected] = useState<Set<string>>(() => new Set());
 	const [comment, setComment] = useState("");
-	const [pendingDecision, setPendingDecision] = useState<"approve" | "reject" | null>(null);
-	const formRef = useRef<HTMLFormElement>(null);
-	const commentId = useId();
-
-	const allSelected = useMemo(
-		() => pendingIds.length > 0 && pendingIds.every((id) => selected.has(id)),
-		[pendingIds, selected],
-	);
-	const someSelected = selected.size > 0;
 
 	// Reset selection if the underlying pending list shrinks (e.g. after revalidate)
 	useEffect(() => {
@@ -80,16 +69,17 @@ export function BatchReviewToolbar({
 		return () => window.clearTimeout(timer);
 	}, [pendingIds]);
 
-	const { state, submit, isPending } = useCommandReview("batch");
+	const handled = useRef<typeof state | null>(null);
 
 	// After each reviewed batch: on full success clear selection & comment; on partial failure
 	// keep only the failed IDs selected so the reviewer can inspect or retry them without re-selecting.
 	useEffect(() => {
-		if (!state.success && !state.error) return;
+		if (handled.current === state || (!state.success && !state.error)) return;
 		const failedIds = Object.entries(state.results ?? {})
 			.filter(([, outcome]) => outcome !== "ok")
 			.map(([id]) => id);
 		const timer = window.setTimeout(() => {
+			handled.current = state;
 			if (failedIds.length > 0) {
 				setSelected(new Set(failedIds.filter((id) => pendingIds.includes(id))));
 			} else if (state.success && !state.error) {
@@ -100,11 +90,42 @@ export function BatchReviewToolbar({
 		return () => window.clearTimeout(timer);
 	}, [state, pendingIds]);
 
-	const submitDecision = (decision: "approve" | "reject") => {
-		if (!formRef.current) return;
-		const formData = new FormData(formRef.current);
-		formData.set("decision", decision);
-		setPendingDecision(null);
+	return { state, submit, isPending, selected, setSelected, comment, setComment };
+}
+
+export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarProps) {
+	const { t } = useI18n();
+	const { addToast } = useToast();
+	const { state, submit, isPending, selected, setSelected, comment, setComment } = useBatchSelection(pendingIds);
+	const [confirmation, setConfirmation] = useState<{
+		decision: "approve" | "reject"; ids: string[]; comment: string;
+	} | null>(null);
+	const pendingDecision = confirmation?.decision ?? null;
+	const commentId = useId();
+	const allSelected = pendingIds.length > 0 && pendingIds.every((id) => selected.has(id));
+	const someSelected = selected.size > 0;
+
+	const requestDecision = (decision: "approve" | "reject") => {
+		setConfirmation({ decision, ids: [...selected], comment });
+	};
+	const stillCurrent = confirmation !== null && confirmation.comment === comment
+		&& confirmation.ids.length === selected.size
+		&& confirmation.ids.every(id => selected.has(id) && pendingIds.includes(id));
+	useEffect(() => {
+		if (!confirmation || stillCurrent) return;
+		const timer = window.setTimeout(() => {
+			setConfirmation(null);
+			addToast("warning", t("requestsPage.batch.selectionChanged"));
+		}, 0);
+		return () => window.clearTimeout(timer);
+	}, [confirmation, stillCurrent, addToast, t]);
+	const submitDecision = () => {
+		setConfirmation(null);
+		if (!confirmation || !stillCurrent || isPending) return;
+		const formData = new FormData();
+		for (const id of confirmation.ids) formData.append("commandRequestId", id);
+		formData.set("comment", confirmation.comment);
+		formData.set("decision", confirmation.decision);
 		void submit(formData);
 	};
 
@@ -127,7 +148,7 @@ export function BatchReviewToolbar({
 		});
 	}
 
-	const selectionContext = useMemo(() => ({ selected, toggle: toggleOne, pendingIds }), [selected, pendingIds]);
+	const selectionContext = { selected, toggle: toggleOne, pendingIds };
 
 	if (pendingIds.length === 0) {
 		return <>{children}</>;
@@ -172,15 +193,11 @@ export function BatchReviewToolbar({
 
 			{someSelected && (
 				<form
-					ref={formRef}
 					onSubmit={(event) => event.preventDefault()}
 					data-action-bar=""
 					className="sticky bottom-3 z-20 flex-col items-stretch sm:flex-row sm:items-center"
 					aria-label={t("requestsPage.batch.toolbarAria")}
 				>
-					{Array.from(selected).map((id) => (
-						<input key={id} type="hidden" name="commandRequestId" value={id} />
-					))}
 					<label htmlFor={commentId} className="sr-only">
 						{t("requestsPage.batch.commentLabel")}
 					</label>
@@ -199,19 +216,19 @@ export function BatchReviewToolbar({
 					<ActionButton variant="success"
 						type="button"
 						disabled={isPending}
-						onClick={() => setPendingDecision("approve")}>
+						onClick={() => requestDecision("approve")}>
 						{isPending ? t("requestsPage.batch.pending") : t("requestsPage.batch.approve", { count: selected.size })}
 					</ActionButton>
 					<ActionButton variant="danger"
 						type="button"
 						disabled={isPending}
-						onClick={() => setPendingDecision("reject")}>
+						onClick={() => requestDecision("reject")}>
 						{isPending ? t("requestsPage.batch.pending") : t("requestsPage.batch.reject", { count: selected.size })}
 					</ActionButton>
 				</form>
 			)}
 			<ConfirmDialog
-				open={pendingDecision !== null}
+				open={stillCurrent}
 				title={
 					pendingDecision === "reject"
 						? t("requestsPage.batch.confirmRejectTitle", { count: selected.size })
@@ -230,10 +247,8 @@ export function BatchReviewToolbar({
 				}
 				confirmVariant={pendingDecision === "reject" ? "danger-solid" : "primary"}
 				busy={isPending}
-				onCancel={() => setPendingDecision(null)}
-				onConfirm={() => {
-					if (pendingDecision) submitDecision(pendingDecision);
-				}}
+				onCancel={() => setConfirmation(null)}
+				onConfirm={submitDecision}
 			/>
 		</div>
 	);

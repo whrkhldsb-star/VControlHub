@@ -35,6 +35,18 @@ describe("BatchReviewToolbar", () => {
 		post.mockReset();
 	});
 
+	it("warns and forgets the pending decision when the last requests disappear", async () => {
+		const view = renderToolbar();
+		fireEvent.click(screen.getByRole("checkbox", { name: "全选待审批请求" }));
+		fireEvent.click(screen.getByRole("button", { name: /^批量批准/ }));
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+		view.rerender(<BatchReviewToolbar pendingIds={[]}>{null}</BatchReviewToolbar>);
+		expect(await screen.findByText("待审批请求已变化，请重新核对后确认。")).toBeInTheDocument();
+		view.rerender(<BatchReviewToolbar pendingIds={["c1", "c2"]}>{null}</BatchReviewToolbar>);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(post).not.toHaveBeenCalled();
+	});
+
 	it("says why the requests that were not reviewed were refused", async () => {
 		// The action answers with a reason for each request; only "1 succeeded, 1 failed" was shown.
 		post.mockResolvedValue({

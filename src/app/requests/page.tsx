@@ -257,7 +257,12 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						description={t(`requestsPage.tabs.desc.${tab}`, locale)}
 						count={visibleListRequests.length}
 						actions={<StatusBadge tone="warning">{t("requestsPage.cmd.scopeBadge", locale)}</StatusBadge>}
-						empty={listEmpty ? (
+						bodyClassName={visibleListRequests.length === 0 ? undefined : "!divide-y-0 space-y-0 bg-transparent p-3"}
+					>
+						<BatchReviewToolbar pendingIds={batchReviewableIds}>
+							{activeRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}
+						</BatchReviewToolbar>
+						{listEmpty ? (
 							origin ? (
 								<EmptyState text={t("requestsPage.tabs.emptyFiltered", locale)} />
 							) : (
@@ -280,16 +285,8 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 									) : undefined}
 								/>
 							)
-						) : undefined}
-						bodyClassName={visibleListRequests.length === 0 ? undefined : "!divide-y-0 space-y-0 bg-transparent p-3"}
-						>
-						{activeRequests.length > 0 ? (
-						<BatchReviewToolbar
-							pendingIds={batchReviewableIds}
-						>
-							{activeRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}
-						</BatchReviewToolbar>
-						) : tab !== "history" && visibleListRequests.length > 0 ? <EmptyState text={t("requestsPage.cmd.noActive", locale)} /> : null}
+						) : activeRequests.length === 0 && tab !== "history" && visibleListRequests.length > 0
+							? <EmptyState text={t("requestsPage.cmd.noActive", locale)} /> : null}
 						{handledRequests.length > 0 ? (
 							tab === "history" ? (
 								<PaginatedList pageSize={20}>{handledRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}</PaginatedList>
