@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
-export type SshKeyOption = { id: string; name: string; fingerprint: string; description: string | null };
+export type SshKeyOption = { id: string; name: string; fingerprint: string; description: string | null; teamId?: string | null };
 
 const SshKeyOptionsContext = createContext<SshKeyOption[]>([]);
 

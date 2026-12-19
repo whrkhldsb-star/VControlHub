@@ -3,8 +3,9 @@ import { parsePrivateKey } from "sshpk";
 import { utils } from "ssh2";
 import { describe, expect, it, vi } from "vitest";
 import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
-vi.mock("@/lib/db", () => ({ prisma: {} }));
-import { normalizeImportedSshKey } from "../ssh-keys";
+const findKeys = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/db", () => ({ prisma: { sshKey: { findMany: findKeys } } }));
+import { listSshKeys, normalizeImportedSshKey } from "../ssh-keys";
 
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const ec = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -22,6 +23,18 @@ const cases = [
   ["encrypted PKCS8 DER", ed.privateKey.export({ format: "der", type: "pkcs8", cipher: "aes-256-cbc", passphrase: password }), ed.publicKey],
   ["encrypted legacy RSA PEM", rsa.privateKey.export({ format: "pem", type: "pkcs1", cipher: "aes-256-cbc", passphrase: password }), rsa.publicKey],
 ] as const;
+
+it("keeps older customer keys selectable past 500 newer entries with tied timestamps", async () => {
+  const rows = Array.from({ length: 501 }, (_, i) => ({ id: String(501 - i), name: "prod", fingerprint: String(i) }));
+  findKeys.mockImplementation(({ take, cursor, skip, where, orderBy }) => {
+    expect(where).toEqual({ teamId: "customer" });
+    expect(orderBy).toEqual([{ createdAt: "desc" }, { id: "desc" }]);
+    const start = cursor ? rows.findIndex(row => row.id === cursor.id) + skip : 0;
+    return rows.slice(start, start + take);
+  });
+  const keys = await listSshKeys({ userId: "operator", currentTeamId: "customer", roles: ["operator"] });
+  expect(keys).toEqual(rows);
+});
 
 describe("SSH key import", () => {
   it.each(cases)("imports %s into usable SSH credentials", async (_name, source, publicKey) => {

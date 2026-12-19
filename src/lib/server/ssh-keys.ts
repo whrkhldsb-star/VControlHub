@@ -8,6 +8,7 @@ import { teamCreateData, teamWhere } from "@/lib/auth/team-scope";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { RateLimitError, ValidationError } from "@/lib/errors";
 import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
+import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { t } from "@/lib/i18n/service-translations";
 
 type TeamSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null };
@@ -19,12 +20,12 @@ type ImportedKey = {
 };
 
 export async function listSshKeys(session?: TeamSession | null) {
-  return prisma.sshKey.findMany({
+  return collectOptionPages(page => prisma.sshKey.findMany({
     where: session ? teamWhere(session) : {},
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, name: true, fingerprint: true, description: true, teamId: true },
-    take: 500, // P2: ssh key 总数有限
-  });
+    ...page,
+  }));
 }
 
 /** Headerless DER has no filename-defined type. Try the three standard
