@@ -3,10 +3,23 @@ import path from "node:path";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
+import { isWindowsStorageBasePath, normalizeStorageTargetDirectory } from "@/lib/storage";
+
+function windowsRoot(value: string | null | undefined) {
+  const root = value?.trim() ?? "";
+  return isWindowsStorageBasePath(root) || /^(?:\\\\|\/\/)[^\\/]/.test(root);
+}
+
+// Windows OpenSSH uses /C:/folder. Older tasks can also contain /C:\folder.
+function portableWindowsPath(value: string) {
+  const portable = value.replaceAll("\\", "/");
+  return isWindowsStorageBasePath(portable) && !portable.startsWith("/") ? "/" + portable : portable;
+}
 
 function normalizeBasePath(basePath: string | null | undefined): string {
   const requested = (basePath ?? "").trim() || "/root/downloads";
-  const withLeadingSlash = requested.startsWith("/") ? requested : `/${requested}`;
+  const portable = windowsRoot(requested) ? portableWindowsPath(requested) : requested;
+  const withLeadingSlash = portable.startsWith("/") ? portable : "/" + portable;
   const normalized = path.posix.normalize(withLeadingSlash).replace(/\/+$/, "");
   return normalized || "/";
 }
@@ -23,23 +36,24 @@ export function getDownloadTargetRelativePath(
   resolvedTargetPath: string,
 ): string {
   const base = normalizeBasePath(basePath);
-  const normalizedTarget = path.posix.normalize(resolvedTargetPath).replace(/\/+$/, "") || "/";
+  const windows = windowsRoot(basePath);
+  const target = windows ? portableWindowsPath(resolvedTargetPath) : resolvedTargetPath;
+  const normalizedTarget = path.posix.normalize(target).replace(/\/+$/, "") || "/";
 
-  if (!isPathWithinBase(normalizedTarget, base)) {
+  const withinBase = windows
+    ? isPathWithinBase(normalizedTarget.toLowerCase(), base.toLowerCase())
+    : isPathWithinBase(normalizedTarget, base);
+  if (!withinBase || target.split("/").includes("..")) {
     throw new ValidationError(t("backend.downloads.downloadTargetPathExceedsStorageNodeRoot"));
   }
 
-  if (normalizedTarget === base) {
-    return "";
-  }
-
-  // Whole-disk base ("/") has no prefix to strip; every other base strips
-  // `base + "/"` (safe: isPathWithinBase guarantees the separator).
-  if (base === "/") {
-    return normalizedTarget.slice(1);
-  }
-
-  return normalizedTarget.slice(base.length + 1);
+  const relative = normalizedTarget.slice(base === "/" ? 1 : base.length + 1);
+  const checked = normalizeStorageTargetDirectory(relative, windows);
+  if (!checked.ok) throw new ValidationError(checked.reason);
+  // A literal backslash on a POSIX disk names a different object from the
+  // slash-separated path checked by grants. Never redirect a stored task.
+  if (checked.path !== relative) throw new ValidationError(t("backend.downloads.downloadTargetPathExceedsStorageNodeRoot"));
+  return relative;
 }
 
 /**
@@ -64,33 +78,24 @@ export function resolveDownloadTargetPath(
   options: { nodeRelative?: boolean } = {},
 ): string {
   const base = normalizeBasePath(basePath);
-  const requested = (requestedPath ?? "").trim();
+  const requested = (requestedPath ?? "").trim().replaceAll("\\", "/");
 
   if (!requested || requested === "/") {
     return base;
   }
 
-  if (options.nodeRelative) {
-    const inside = requested.replace(/^\/+/, "");
-    if (!inside) return base;
-    const candidate = path.posix.normalize(path.posix.join(base, inside)).replace(/\/+$/, "") || "/";
-    // ".." segments are still refused: join() resolved them, and the result must stay under the root.
-    if (inside.split("/").includes("..") || !isPathWithinBase(candidate, base)) {
-      throw new ValidationError(t("backend.downloads.downloadTargetPathExceedsStorageNodeRoot"));
-    }
-    return candidate;
-  }
-
-  const normalized = path.posix.normalize(requested);
-  const candidate = path.posix.isAbsolute(requested)
-    ? normalized.replace(/\/+$/, "") || "/"
-    : path.posix.normalize(path.posix.join(base, normalized));
-
-  if (!isPathWithinBase(candidate, base)) {
+  if (requested.split("/").includes("..")) {
     throw new ValidationError(t("backend.downloads.downloadTargetPathExceedsStorageNodeRoot"));
   }
-
-  return candidate;
+  const windows = windowsRoot(basePath);
+  const portable = windows ? portableWindowsPath(requested) : requested;
+  if (!options.nodeRelative && portable.startsWith("/")) {
+    return path.posix.join(base, getDownloadTargetRelativePath(basePath, portable));
+  }
+  const inside = portable.replace(/^\/+/, "");
+  const directory = normalizeStorageTargetDirectory(path.posix.normalize(inside), windows);
+  if (!directory.ok) throw new ValidationError(directory.reason);
+  return path.posix.join(base, directory.path);
 }
 
 /** Enter each directory from its verified parent. Only the configured root may be a link. */

@@ -39,7 +39,10 @@ const helpers = {
 vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
 vi.mock("@/lib/downloads/publication-lock", () => ({ lockDownloadPublication: vi.fn(async () => Object.assign(vi.fn(), { assertHeld: vi.fn(), signal: new AbortController().signal })) }));
 vi.mock("@/lib/downloads/helpers", () => helpers);
-vi.mock("@/lib/logging", () => ({ logError: vi.fn() }));
+vi.mock("@/lib/logging", async original => ({
+  ...await original<typeof import("@/lib/logging")>(),
+  logError: vi.fn(),
+}));
 
 const { reconcileStaleRunningDownloadTasks, resetReconcileCursorForTests } = await import("../reconcile");
 

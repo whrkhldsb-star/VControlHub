@@ -99,8 +99,10 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 				{task.fileSize && <span className="inline-flex items-center gap-1.5"><File size={14} aria-hidden />{formatBytes(task.fileSize)}</span>}
 				{task.status === "COMPLETED" && task.server.storageNode && (() => {
 					const node = task.server.storageNode!;
-					const base = (node.basePath || "").replace(/\/+$/, "");
-					let rel = task.targetPath || "";
+					// The node may expose a native drive path, an OpenSSH path or a hidden root.
+					const folder = (value: string) => value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+					const base = folder(node.basePath || "");
+					let rel = folder(task.targetPath || "");
 					if (base && (rel === base || rel.startsWith(`${base}/`))) {
 						rel = rel.slice(base.length).replace(/^\/+/, "");
 					}

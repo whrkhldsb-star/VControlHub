@@ -103,10 +103,11 @@ test("settings tabs and personal preference persistence", async ({ page }) => {
 	await expect(notificationSwitch).toHaveAttribute("aria-checked", original ?? "false");
 });
 
-/**
- * A message built from `await response.text()` was evaluated even when the status was 200, and a response whose
- * page has navigated away no longer has a body: the lifecycle failed with "No resource with given identifier".
- */
+function waitForPost(page: Page, path: string) {
+	return page.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === "POST");
+}
+
+// A successful response can lose its body on navigation. Only read failed responses.
 async function expectOk(response: PlaywrightResponse, what: string) {
 	if (response.status() === 200) return;
 	const body = await response.text().catch(() => "(no body)");
@@ -132,12 +133,9 @@ test("two-factor setup, password login, TOTP verification and disable lifecycle"
 	// Enrolment consumes its code's 30 s step like a login does (R0-04): the login below needs the next step.
 	const setupCode = await freshTotp(secret!, { spends: true });
 	await section.getByLabel(/6位验证码|6-digit code/i).fill(setupCode);
-	const enableResponse = page.waitForResponse((response) =>
-		new URL(response.url()).pathname === "/api/auth/2fa/enable" && response.request().method() === "POST",
-	);
+	const enableResponse = waitForPost(page, "/api/auth/2fa/enable");
 	await section.getByRole("button", { name: /确认启用|Verify and enable/i }).click();
-	const enabled = await enableResponse;
-	await expectOk(enabled, "2FA enable");
+	await expectOk(await enableResponse, "2FA enable");
 	await expect(section.locator("code")).toHaveCount(10);
 	const done = section.getByRole("button", { name: /^(完成|Done)$/i });
 	await expect(done).toBeDisabled();
@@ -154,15 +152,11 @@ test("two-factor setup, password login, TOTP verification and disable lifecycle"
 	await inspectDetailLayouts(page, testInfo, "two-factor-login");
 
 	const loginCode = await freshTotp(secret!, { spends: true });
-	const verificationResponse = page.waitForResponse((response) =>
-		new URL(response.url()).pathname === "/api/auth/2fa/verify-login" && response.request().method() === "POST",
-	);
+	const verificationResponse = waitForPost(page, "/api/auth/2fa/verify-login");
 	for (let index = 0; index < loginCode.length; index += 1) {
 		await page.getByLabel(new RegExp(`(?:验证码第 ${index + 1} 位|Verification code digit ${index + 1})`, "i")).fill(loginCode[index]!);
 	}
-	const verified = await verificationResponse;
-	// The page navigates away at once on success: the body is gone by then, so it is read only for a failure.
-	await expectOk(verified, "2FA verification");
+	await expectOk(await verificationResponse, "2FA verification");
 	await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
 	await page.goto("/account/security");
@@ -170,12 +164,9 @@ test("two-factor setup, password login, TOTP verification and disable lifecycle"
 	await section.getByRole("button", { name: /关闭两步验证|Disable 2FA/i }).click();
 	const disableCode = await freshTotp(secret!, { spends: true });
 	await section.getByLabel(/验证码或恢复码|Authenticator or recovery code/i).fill(disableCode);
-	const disableResponse = page.waitForResponse((response) =>
-		new URL(response.url()).pathname === "/api/auth/2fa/disable" && response.request().method() === "POST",
-	);
+	const disableResponse = waitForPost(page, "/api/auth/2fa/disable");
 	await section.getByRole("button", { name: /确认关闭|^Disable 2FA$/i }).click();
-	const disabled = await disableResponse;
-	await expectOk(disabled, "2FA disable");
+	await expectOk(await disableResponse, "2FA disable");
 	await expect(section.getByRole("button", { name: /开启两步验证|Enable 2FA/i })).toBeVisible();
 });
 
@@ -405,14 +396,22 @@ test("download task create, cancel and purge lifecycle", async ({ page }) => {
 	await page.locator("#download-url").fill(`https://example.com/${marker}`);
 	await page.locator("#downloadFileName").fill(marker);
 	const target = page.locator("#downloadTargetPath");
-	if (!(await target.inputValue()).trim()) await target.fill("/tmp/vcontrolhub-qa-downloads");
+	const root = (await target.inputValue()).trim().replace(/[\\/]+$/, "");
+	await target.fill(`${root}/vcontrolhub-qa-downloads`);
+	const created = waitForPost(page, "/api/downloads");
 	await page.getByRole("button", { name: /提交下载|Submit download|开始下载/i }).click();
+	await expectOk(await created, "Download creation");
 	const task = page.locator("article").filter({ hasText: marker }).first();
 	await expect(task).toBeVisible({ timeout: 20_000 });
-	const cancel = task.getByRole("button", { name: /取消|Cancel/i });
-	await expect(cancel).toBeVisible();
-	await cancel.click();
-	await expect(task).toContainText(/已取消|Cancelled|失败|Failed/i, { timeout: 20_000 });
+	await expect(task).toContainText("vcontrolhub-qa-downloads");
+	// The worker can reject the unreachable fixture before the first list response or during the click.
+	const failed = task.getByText(/^(失败|Failed)$/i);
+	if (!await failed.isVisible()) {
+		await task.getByRole("button", { name: /取消|Cancel/i }).click({ timeout: 5_000 }).catch(async error => {
+			if (!await failed.isVisible()) throw error;
+		});
+	}
+	await expect(task.getByText(/^(已取消|Cancelled|失败|Failed)$/i)).toBeVisible({ timeout: 20_000 });
 	await task.getByRole("button", { name: /删除|Delete/i }).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText(marker);

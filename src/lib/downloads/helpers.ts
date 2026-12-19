@@ -9,7 +9,7 @@ import { type Aria2Status, computeProgress } from "@/lib/aria2/service";
 import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { ValidationError } from "@/lib/errors";
 import { isSshAuthenticationFailure } from "@/lib/ssh/host-key-error";
-import { resolveDownloadTargetPath } from "@/lib/downloads/target-path";
+import { getDownloadTargetRelativePath } from "@/lib/downloads/target-path";
 import { toRemoteChildPath } from "@/lib/downloads/remote-command";
 import path from "path";
 import { isPlainDownloadName } from "@/lib/downloads/file-name";
@@ -58,13 +58,12 @@ export function relativePathFromDownloadTarget(
  targetPath: string,
  fileName: string,
 ): string | null {
- const base = resolveDownloadTargetPath(basePath, "");
- const fullPath = toRemoteChildPath(targetPath, fileName);
- const relative = path.posix.relative(base, fullPath);
- if (!relative || (relative === ".." || relative.startsWith("../")) || path.posix.isAbsolute(relative)) {
-  return null;
+ try {
+  return getDownloadTargetRelativePath(basePath, toRemoteChildPath(targetPath, fileName)) || null;
+ } catch (error) {
+  if (error instanceof ValidationError) return null;
+  throw error;
  }
- return relative;
 }
 
 /* ── File entry indexing ───────────────────────────────── */

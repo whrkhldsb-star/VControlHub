@@ -37,9 +37,15 @@ const task: DownloadTask = {
 };
 
 describe("DownloadTaskRow file-manager link", () => {
-  it("opens the completed task target directory on its mapped storage node", () => {
+  it.each([
+    ["/srv/cloud", "/srv/cloud/releases/2026 Q3"],
+    ["C:\\Storage", "/C:/Storage/releases/2026 Q3"],
+    ["C:/Storage", "/C:\\Storage/releases/2026 Q3"],
+    ["", "/releases/2026 Q3"],
+    ["/", "/releases/2026 Q3"],
+  ])("opens %s at the completed task's node-relative directory", (basePath, targetPath) => {
     render(<DownloadTaskRow
-      task={task}
+      task={{ ...task, targetPath, server: { ...task.server, storageNode: { id: "node_1", basePath } } }}
       t={(key) => key === "downloadsPage.action.openFolder" ? "打开文件夹" : key}
       canManage={false}
       busyActions={{}}
