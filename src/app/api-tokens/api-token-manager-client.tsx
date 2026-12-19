@@ -65,11 +65,19 @@ function scopeLabel(t: Translate, scope: string): string {
  * How to use the token just made: a request with a placeholder where the token goes, so copying the example
  * never puts the secret anywhere it was not meant to go, and the way to the API reference.
  */
-function TokenUsageExample() {
+function TokenUsageExample({ scopes, allowed }: { scopes: string[]; allowed: readonly string[] }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const example = `curl -H "Authorization: Bearer <TOKEN>" ${origin}/api/health`;
+  const paths = [
+    ["health:read", "/api/health"], ["image:read", "/api/images/list"],
+    ["storage:read", "/api/storage/nodes"], ["server:read", "/api/system/uptime/all"],
+  ] as const;
+  const path = paths.find(([scope]) => scopes.includes(scope) || (scopes.includes("read") && allowed.includes(scope)))?.[1];
+  if (!path) {
+    return <ButtonLink href="/api-docs" size="sm" variant="secondary">{t("apiTokensPage.example.docs")}</ButtonLink>;
+  }
+  const example = `curl -H "Authorization: Bearer <TOKEN>" ${origin}${path}`;
   return (
     <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
       <h3 className="ui-title-group">{t("apiTokensPage.example.title")}</h3>
@@ -98,7 +106,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
   allowedScopes: readonly string[];
   currentCustomerName: string | null;
   /** `close` is false when the fields were changed while the token was being created: a next one is being written. */
-  onCreated: (plaintext: string, close: boolean) => void;
+  onCreated: (plaintext: string, close: boolean, scopes: string[]) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -141,7 +149,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
         : null;
       const data = await api.post<{ token: string }>("/api/api-tokens", { name, scopes: selectedScopes, expiresAt: expiresAtIso });
       const now = latest.current;
-      onCreated(data.token, now.name === submitted.name && now.expiresAt === submitted.expiresAt && now.scopes.join() === submitted.scopes);
+      onCreated(data.token, now.name === submitted.name && now.expiresAt === submitted.expiresAt && now.scopes.join() === submitted.scopes, selectedScopes);
     } catch (err) {
       setError(getErrorMessage(err, t("apiTokensPage.create.failed")));
     } finally {
@@ -220,6 +228,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
   const panelRef = useRef<HTMLDivElement>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [createdPlaintext, setCreatedPlaintext] = useState<string | null>(null);
+  const [createdScopes, setCreatedScopes] = useState<string[]>([]);
   // The plaintext is shown once: whether the copy worked has to be said.
   const [copyOutcome, setCopyOutcome] = useState<"copied" | "failed" | null>(null);
   // A refused revoke is explained in its dialog: on the page it was covered by the dialog.
@@ -251,8 +260,9 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     setCreating(true);
   }, [wantsCreate]);
 
-  const handleCreated = useCallback((plaintext: string, close: boolean) => {
+  const handleCreated = useCallback((plaintext: string, close: boolean, scopes: string[]) => {
     refresh();
+    setCreatedScopes(scopes);
     setCreatedPlaintext(plaintext);
     setCopyOutcome(null);
     if (close) setCreating(false);
@@ -333,7 +343,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
               {t(copyOutcome === "copied" ? "apiTokensPage.plaintext.copied" : "apiTokensPage.plaintext.copyFailed")}
             </p>
           ) : null}
-          <TokenUsageExample />
+          <TokenUsageExample scopes={createdScopes} allowed={allowedScopes} />
         </section>
       )}
 

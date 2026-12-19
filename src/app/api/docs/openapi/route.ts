@@ -168,6 +168,15 @@ function objectBody(mediaType: string, required: string[], properties: Record<st
 
 function accountAndStoragePaths(t: TFunction) {
   const summary = operationSummary(t);
+  const factorProof = {
+    required: true,
+    content: { "application/json": { schema: { oneOf: [
+      { type: "object", additionalProperties: false, required: ["code"], properties: { code: { type: "string", minLength: 1 } } },
+      { type: "object", additionalProperties: false, required: ["currentPassword"], properties: {
+        currentPassword: { type: "string", format: "password", minLength: 1, maxLength: 128, description: t("openapiSpec.factorGrace") },
+      } },
+    ] } } },
+  };
   return {
     "/login": {
       post: {
@@ -186,7 +195,12 @@ function accountAndStoragePaths(t: TFunction) {
       },
     },
     "/auth/signout": { post: summary("auth", "/auth/signout.post") },
-    "/auth/2fa/setup": { post: summary("auth", "/auth/2fa/setup.post") },
+    "/auth/2fa/setup": { post: {
+      ...summary("auth", "/auth/2fa/setup.post"),
+      requestBody: objectBody("application/json", ["currentPassword"], {
+        currentPassword: { type: "string", format: "password", minLength: 1, maxLength: 128 },
+      }),
+    } },
     "/auth/2fa/enable": {
       post: {
         ...summary("auth", "/auth/2fa/enable.post"),
@@ -200,9 +214,10 @@ function accountAndStoragePaths(t: TFunction) {
     "/auth/2fa/disable": {
       post: {
         ...summary("auth", "/auth/2fa/disable.post"),
-        requestBody: objectBody("application/json", ["code"], { code: { type: "string" } }),
+        requestBody: factorProof,
       },
     },
+    "/auth/2fa/recovery-codes": { post: { ...summary("auth", "/auth/2fa/recovery-codes.post"), requestBody: factorProof } },
     "/servers/monitor": {
       get: {
         ...summary("servers", "/servers/monitor.get"),
@@ -216,7 +231,9 @@ function accountAndStoragePaths(t: TFunction) {
       get: {
         ...summary("files", "/storage/local.get"),
         parameters: [{
-          name: "path", in: "query", schema: { type: "string" },
+          name: "nodeId", in: "query", required: true, schema: { type: "string" },
+        }, {
+          name: "path", in: "query", required: true, schema: { type: "string" },
           description: t("openapiSpec.paths./storage/local.get.parameters.path"),
         }],
       },

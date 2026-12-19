@@ -136,15 +136,28 @@ describe("ApiTokenManagerClient", () => {
 		expect(screen.getByRole("button", { name: "Create API token" })).toBeInTheDocument();
 	});
 
+	it("links to the docs without a public status request when the token has no matching protected example", async () => {
+		const created = { ...token, id: "tok_status", name: "mobile", scopes: ["status:read"] };
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ token: "whr_plain_once", apiToken: created }, 201))
+			.mockResolvedValueOnce(json(page([created, token]))));
+		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read", "status:read"]} currentCustomerName="Ops" />, { locale: "en" });
+		fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
+		fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "mobile" } });
+		fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+		expect(await screen.findByRole("link", { name: "Open API docs" })).toHaveAttribute("href", "/api-docs");
+		expect(screen.queryByText(/Authorization: Bearer/)).toBeNull();
+	});
+
 	it("shows how to call the API with the new token, without the secret in the example", async () => {
 		const created = { ...token, id: "tok_2", name: "mobile" };
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ token: "whr_plain_once", apiToken: created }, 201))
 			.mockResolvedValueOnce(json(page([created, token]))));
-		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read"]} currentCustomerName="Ops" />, { locale: "en" });
+		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25} allowedScopes={["read", "health:read"]} currentCustomerName="Ops" />, { locale: "en" });
 		fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
 		fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "mobile" } });
 		fireEvent.click(screen.getByRole("button", { name: "Create token" }));
 		const example = await screen.findByText(/Authorization: Bearer <TOKEN>/);
+		expect(example.textContent).toContain("/api/health");
 		expect(example.textContent).not.toContain("whr_plain_once");
 		expect(screen.getByRole("link", { name: "Open API docs" })).toHaveAttribute("href", "/api-docs");
 	});
