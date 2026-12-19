@@ -36,6 +36,24 @@ describe("NotificationBell", () => {
     vi.mocked(api.get).mockResolvedValue({ unreadCount: 1, notifications: [] });
   });
 
+  it("applies notification preferences to new alerts while keeping the inbox count", async () => {
+    ws.state = { ...ws.state, connected: true, hasInitialCount: true };
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ notificationsEnabled: false }));
+    const view = render(<NotificationBell />, { locale: "en" });
+    const note = { id: "quiet", title: "Silent item", message: "body", createdAt: new Date().toISOString() };
+    ws.state = { ...ws.state, lastNotification: note, unreadCount: 1 };
+    view.rerender(<NotificationBell />);
+    expect(screen.queryByText("Silent item")).not.toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ notificationsEnabled: true, notificationSound: false }));
+    ws.state = { ...ws.state, lastNotification: { ...note, id: "loud", title: "New alert" } };
+    view.rerender(<NotificationBell />);
+    expect(await screen.findByText("New alert")).toBeInTheDocument();
+    ws.state = { ...ws.state, lastNotification: note };
+    view.rerender(<NotificationBell />);
+    expect(screen.queryByText("Silent item")).not.toBeInTheDocument();
+  });
+
   it("surfaces notification list load errors in the dropdown", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockRejectedValue(new Error("Notification API unavailable"));

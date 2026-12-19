@@ -7,6 +7,8 @@ import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
+import { readUserPreferencesCache } from "@/lib/preferences/browser-cache";
+import { defaultUserPreferences } from "@/lib/settings/user-preferences";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
@@ -16,6 +18,27 @@ import { useNotificationLink } from "@/components/use-notification-link";
 import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
 import { IconBell } from "./nav-icons";
 import { useDismiss } from "./ui/menu";
+import { useToast } from "./toast-provider";
+
+function playNotificationSound() {
+	if (!window.AudioContext) return;
+	try {
+		const context = new AudioContext();
+		const close = () => void context.close().catch(() => {});
+		if (context.state !== "running") return close();
+		const tone = context.createOscillator();
+		const volume = context.createGain();
+		tone.frequency.value = 740;
+		volume.gain.setValueAtTime(0.035, context.currentTime);
+		volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.14);
+		tone.connect(volume).connect(context.destination);
+		tone.onended = close;
+		tone.start();
+		tone.stop(context.currentTime + 0.15);
+	} catch {
+		// Browsers can disallow audio before a user gesture.
+	}
+}
 
 /* ── Notification bell with real-time WebSocket push ──────── */
 
@@ -124,7 +147,20 @@ export function NotificationBell() {
 		!wsReady && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
 	);
 
-	// Toast effect when new notification arrives via WS
+	const { addToast } = useToast();
+	const announced = useRef(new Set(lastNotification ? [lastNotification.id] : []));
+	useEffect(() => {
+		if (!lastNotification || announced.current.has(lastNotification.id)) return;
+		const ids = announced.current;
+		ids.add(lastNotification.id);
+		if (ids.size > 100) ids.delete(ids.values().next().value!);
+		const preferences = readUserPreferencesCache() ?? defaultUserPreferences;
+		if (!preferences.notificationsEnabled) return;
+		const { title, message } = localizeNotification(lastNotification, t);
+		if (!isOpen) addToast("info", title || message);
+		if (preferences.notificationSound) playNotificationSound();
+	}, [lastNotification, t, addToast, isOpen]);
+
 	useEffect(() => {
 		if (lastNotification) {
 			// Prepend to the local list. The row is in the database before it is pushed, so a list loaded in
