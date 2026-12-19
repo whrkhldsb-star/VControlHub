@@ -11,14 +11,21 @@ import { ActionButton } from "@/components/action-button";
 import { getBackupTypeLabel } from "@/lib/i18n/domain-labels";
 
 type Props = {
-  completedBackups: Array<{ id: string; type: string; filePath: string; label: string }>;
+  completedBackups: Array<{ id: string; type: string; filePath: string; label?: string }>;
+  nextCursor?: string | null;
   canCreate: boolean;
 };
 
-export function MigrationWizardPanel({ completedBackups, canCreate }: Props) {
+export function MigrationWizardPanel({ completedBackups: first, nextCursor, canCreate }: Props) {
   const router = useRouter();
   const { t } = useI18n();
-  const [backupId, setBackupId] = useState(completedBackups[0]?.id ?? "");
+  type Page = { backups: Props["completedBackups"]; nextCursor: string | null };
+  const [more, setMore] = useState<(Page & { first: Props["completedBackups"] }) | null>(null);
+  const current = more?.first === first ? more : null;
+  const completedBackups = current?.backups ?? first;
+  const after = current ? current.nextCursor : nextCursor;
+  const [selection, setBackupId] = useState(completedBackups[0]?.id ?? "");
+  const backupId = completedBackups.some(backup => backup.id === selection) ? selection : "";
   const [packageRef, setPackageRef] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -114,6 +121,21 @@ export function MigrationWizardPanel({ completedBackups, canCreate }: Props) {
     [backupId, canCreate, note, packageRef, router, t],
   );
 
+  async function loadMore() {
+    if (!after || busy) return;
+    setBusy("more");
+    setError(null);
+    try {
+      const page = await api.get<Page>(`/api/backups?view=completed&after=${encodeURIComponent(after)}`);
+      const unique = new Map([...completedBackups, ...page.backups].map(row => [row.id, row]));
+      setMore({ first, backups: [...unique.values()], nextCursor: page.nextCursor });
+    } catch (cause) {
+      setError(getErrorMessage(cause, t("backupsPage.migration.error")));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (!canCreate) {
     return (
       <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.migration.noPermission")}</p>
@@ -138,17 +160,19 @@ export function MigrationWizardPanel({ completedBackups, canCreate }: Props) {
               onChange={(e) => setBackupId(e.target.value)}
               className={`${UI_INPUT} mt-1`}
             >
-              {completedBackups.length === 0 ? (
-                <option value="">{t("backupsPage.migration.noCompleted")}</option>
-              ) : (
-                completedBackups.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.label}
-                  </option>
-                ))
+              {!backupId && (
+                <option value="" disabled>
+                  {t(completedBackups.length ? "backupsPage.migration.needBackup" : "backupsPage.migration.noCompleted")}
+                </option>
               )}
+              {completedBackups.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label ?? `${getBackupTypeLabel(t, b.type)} · ${b.filePath} · ${b.id.slice(0, 8)}`}
+                </option>
+              ))}
             </select>
           </label>
+          {after && <ActionButton size="sm" variant="secondary" disabled={Boolean(busy)} onClick={loadMore}>{t("common.loadMore")}</ActionButton>}
           <label className="ui-label block">
             {t("backupsPage.migration.note")}
             <input

@@ -101,10 +101,23 @@ function backupRecordScope(session?: Pick<SessionPayload, "userId" | "roles" | "
 	return teamScope;
 }
 
-export async function listBackupRecords(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, take = 500) {
+export async function listCompletedBackupOptions(session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, after?: string) {
+	const rows = await prisma.backupRecord.findMany({
+		where: { ...backupRecordScope(session), status: "COMPLETED" },
+		select: { id: true, type: true, typeV2: true, filePath: true },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+		...(after && { cursor: { id: after }, skip: 1 }),
+		take: 101,
+	});
+	const backups = rows.slice(0, 100).map(({ id, type, typeV2, filePath }) => ({ id, type: typeV2 ?? type, filePath }));
+	return { backups, nextCursor: rows.length > 100 ? backups.at(-1)?.id ?? null : null };
+}
+
+export async function listBackupRecords(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, take = 500, skip = 0) {
 	const rows = prisma.backupRecord.findMany({
 		where: backupRecordScope(session),
-		orderBy: { createdAt: "desc" },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+		...(skip && { skip }),
 		take,
 		include: { creator: { select: { username: true, displayName: true } } },
 	});

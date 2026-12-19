@@ -48,7 +48,7 @@ describe("S4-P2-11: a running backup is followed without reloading the page", ()
 	it("keeps the page refreshing while a record is queued or running, and only then", () => {
 		expect([...ACTIVE_BACKUP_STATUSES]).toEqual(["PENDING", "RUNNING"]);
 		for (const status of ["COMPLETED", "FAILED", "VOIDED", "REJECTED"]) expect(isActiveBackupStatus(status)).toBe(false);
-		expect(text("src/app/backups/page.tsx")).toContain("<BackupsAutoRefresh active={backups.some((backup) => isActiveBackupStatus(backup.status))} />");
+		expect(text("src/app/backups/page.tsx")).toContain("<BackupsAutoRefresh active={summary.runningRecords > 0 || backups.some((backup) => isActiveBackupStatus(backup.status))} />");
 	});
 });
 

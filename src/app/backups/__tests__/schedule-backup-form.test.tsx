@@ -7,6 +7,7 @@ import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { ScheduleBackupForm } from "../schedule-backup-form";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const schedulesResponse = {
     schedules: [
@@ -39,6 +40,22 @@ describe("ScheduleBackupForm", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("调度器不可用"));
     expect(screen.queryByText("暂无备份计划")).not.toBeInTheDocument();
+  });
+
+  it("updates only the edited schedule fields, clears retention and preserves the new-schedule draft", async () => {
+    const user = userEvent.setup();
+    const existing = { ...schedulesResponse.schedules[0]!, retentionDays: 14, status: "PAUSED", nextRunAt: null };
+    vi.mocked(api.get).mockResolvedValueOnce({ schedules: [existing] }).mockResolvedValueOnce(schedulesResponse);
+    vi.mocked(api.patch).mockResolvedValueOnce({});
+    renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
+    await user.type(screen.getByLabelText("计划名称"), "另一项计划");
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("计划名称")).toHaveValue(existing.name);
+    await user.clear(dialog.getByRole("spinbutton"));
+    await user.click(dialog.getByRole("button", { name: "保存修改" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/backup-schedules", { id: existing.id, retentionDays: null }));
+    expect(screen.getByLabelText("计划名称")).toHaveValue("另一项计划");
   });
 
   it("surfaces toggle failures instead of silently swallowing them", async () => {

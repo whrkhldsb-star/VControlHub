@@ -1,8 +1,10 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { screen, act } from "@testing-library/react";
+import { screen, act, fireEvent } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { backupRunnerSpec, restoreRunnerSpec } from "@/lib/backup/platform-runner";
+import { api } from "@/lib/http/api-client";
+import { MigrationWizardPanel } from "../migration-wizard-panel";
 
 const { loadOffsiteConfigMock, coverageMock } = vi.hoisted(() => ({
   loadOffsiteConfigMock: vi.fn(),
@@ -41,6 +43,11 @@ vi.mock("@/lib/backup/service", async () => {
   return {
     ...actual,
     getBackupPolicySummary: vi.fn(),
+    listCompletedBackupOptions: vi.fn().mockResolvedValue({ backups: [
+      { id: "bak-db", type: "DATABASE", filePath: "backups/database.sql.gz" },
+      { id: "bak-files", type: "FILES", filePath: "backups/files.tar.gz" },
+      { id: "bak-full", type: "FULL", filePath: "backups/full.tar.gz" },
+    ], nextCursor: null }),
     listBackupRecords: vi.fn().mockResolvedValue([
       {
         id: "bak-db",
@@ -116,8 +123,29 @@ describe("BackupsPage", () => {
     coverageMock.mockResolvedValue({ uncovered: [], fullOnly: [] });
   });
 
+  it("requires a new export choice when a refresh drops the selected later page", async () => {
+    const first = { id: "first", type: "FULL", filePath: "first.tar.gz" };
+    const earlier = { ...first, id: "earlier", filePath: "earlier.tar.gz" };
+    const get = vi.spyOn(api, "get").mockResolvedValueOnce({ backups: [earlier], nextCursor: null });
+    const panel = () => <MigrationWizardPanel completedBackups={[first]} nextCursor="first" canCreate />;
+    const { rerender } = render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
+    await screen.findByRole("option", { name: /earlier.tar.gz/ });
+    expect(get).toHaveBeenCalledWith("/api/backups?view=completed&after=first");
+    const select = screen.getByRole("combobox", { name: /选择已完成备份/ });
+    fireEvent.change(select, { target: { value: "earlier" } });
+    expect(select).toHaveValue("earlier");
+    rerender(panel());
+    expect(select).toHaveValue("");
+    const button = screen.getByRole("button", { name: "导出迁移包" });
+    expect(button).toBeDisabled();
+    fireEvent.change(select, { target: { value: "first" } });
+    expect(button).toBeEnabled();
+    get.mockRestore();
+  });
+
   it("shows backup commands that match each recorded backup type", async () => {
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
 
     expect(screen.getByText("创建并执行备份")).toBeInTheDocument();
     expect(screen.getByText(/创建可审计备份记录并排入后台队列/)).toBeInTheDocument();
@@ -176,12 +204,12 @@ describe("BackupsPage", () => {
   it("says which local storage directories its backups do not hold", async () => {
     // The installer keeps file storage outside the application directory: a
     // files or full backup completed without one stored file, and nothing said so.
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
     expect(document.querySelector("[data-backup-coverage]")).toBeNull();
 
     coverageMock.mockResolvedValue({ uncovered: ["/var/lib/vcontrolhub/storage"], fullOnly: [] });
     document.body.innerHTML = "";
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
     const uncovered = document.querySelector('[data-backup-coverage="uncovered"]');
     expect(uncovered).toHaveTextContent("平台备份不包含本地存储中的文件");
     expect(uncovered).toHaveTextContent("/var/lib/vcontrolhub/storage");
@@ -189,7 +217,7 @@ describe("BackupsPage", () => {
 
     coverageMock.mockResolvedValue({ uncovered: [], fullOnly: ["/data/a", "/data/b", "/data/c", "/data/d"] });
     document.body.innerHTML = "";
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
     expect(document.querySelector('[data-backup-coverage="uncovered"]')).toBeNull();
     const fullOnly = document.querySelector('[data-backup-coverage="full-only"]');
     expect(fullOnly).toHaveTextContent("/data/a、/data/b、/data/c 等 4 个目录");
@@ -198,7 +226,7 @@ describe("BackupsPage", () => {
 
   it("still renders when the storage directories cannot be read", async () => {
     coverageMock.mockRejectedValue(new Error("database unavailable"));
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
     expect(screen.getByText("创建并执行备份")).toBeInTheDocument();
     expect(document.querySelector("[data-backup-coverage]")).toBeNull();
     expect(document.querySelector('[data-backup-coverage-error="true"]')).toBeInTheDocument();
@@ -207,7 +235,7 @@ describe("BackupsPage", () => {
   it("shows an explicit error when the offsite configuration cannot be loaded", async () => {
     loadOffsiteConfigMock.mockRejectedValueOnce(new Error("settings unavailable"));
 
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
 
     expect(screen.getByText(/异地备份配置加载失败/).closest('[role="alert"]')).toBeInTheDocument();
     expect(screen.queryByText("尚未测试连通性")).not.toBeInTheDocument();
@@ -227,9 +255,9 @@ describe("BackupsPage", () => {
     vi.mocked(listBackupRecords).mockClear().mockResolvedValueOnce([] as never);
     vi.mocked(getBackupPolicySummary).mockResolvedValueOnce({ ...summarizeBackupPolicy([]), totalRecords: 1, teamId: null, eligibleRecords: 1, eligibleSizeBytes: 1024, inventoryTotalRecords: 501 });
 
-    await act(async () => { render(await BackupsPage()); });
+    await act(async () => { render(await BackupsPage({})); });
 
-    expect(listBackupRecords).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ currentTeamId: "team-a" }));
+    expect(listBackupRecords).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ currentTeamId: "team-a" }), 21, 0);
     expect(getBackupPolicySummary).toHaveBeenCalledWith(expect.objectContaining({ currentTeamId: null }));
     expect(screen.getByRole("button", { name: "立即清理", hidden: true })).toBeEnabled();
     expect(screen.getByText(/当前共 1 条备份记录/)).toBeInTheDocument();

@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     // The last result is a sentence the scheduler stored; it is said in the reader's language.
-    const schedules = await listBackupSchedules(200, session);
+    const schedules = await listBackupSchedules("all", session);
     return jsonResponse({ schedules: schedules.map((schedule) => ({ ...schedule, lastResult: localizeStoredText(schedule.lastResult) })) });
   });
 }

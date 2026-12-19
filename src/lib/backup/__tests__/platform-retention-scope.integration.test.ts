@@ -74,10 +74,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 				status: "COMPLETED", filePath: "backups/" + teamId + i, offsiteKey: `${prefix}-parked`, createdAt: daysAgo(i < 501 ? 1 : 40), fileSize: "7" }));
 			await prisma.backupRecord.createMany({ data: rows });
 			const admin = { userId: prefix, roles: ["admin" as const], currentTeamId: teamId };
-			const { listBackupRecords } = await import("../service-crud");
+			const { listBackupSchedules } = await import("../schedule-service");
+			await prisma.backupSchedule.createMany({ data: Array.from({ length: 201 }, (_, i) => ({
+				id: teamId + i, teamId, name: "nightly", cronExpression: "0 3 * * *", backupType: "DATABASE", status: "PAUSED",
+			})) });
+			const schedules = await listBackupSchedules("all", admin);
+			expect(schedules.filter(row => row.teamId === teamId)).toHaveLength(201);
+			const { listBackupRecords, listCompletedBackupOptions } = await import("../service-crud");
 			const { summarizeBackupPolicy } = await import("../service-policy");
 			const page = await listBackupRecords(admin);
 			expect(page).toHaveLength(500);
+			const older = await listBackupRecords(admin, 20, 500);
+			expect(new Set([...page, ...older].map(row => row.id)).size).toBe(506);
+			const last = await listCompletedBackupOptions(admin, page.at(-1)?.id);
+			expect(last.backups.map(row => row.id)).toEqual(older.map(row => row.id));
+			expect(last.nextCursor).toBeNull();
 			const scoped = summarizeBackupPolicy(page);
 			expect(scoped).toMatchObject({ totalRecords: 506, eligibleRecords: 5, totalCompletedSizeBytes: 3542, eligibleSizeBytes: 35, inventoryTotalRecords: 506 });
 			const platform = await getBackupPolicySummary({ ...admin, currentTeamId: null });
@@ -93,6 +104,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 			]);
 		} finally {
 			await prisma.backupRecord.deleteMany({ where: { teamId } });
+			await prisma.backupSchedule.deleteMany({ where: { teamId } });
 			await prisma.team.delete({ where: { id: teamId } });
 		}
 	});

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { NotFoundError, ValidationError } from "@/lib/errors";
@@ -79,13 +80,14 @@ function scheduleScope(session?: Pick<SessionPayload, "userId" | "roles" | "curr
   return teamWhere(session);
 }
 
-export async function listBackupSchedules(limit = 200, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
-  return prisma.backupSchedule.findMany({
+export async function listBackupSchedules(limit: number | "all" = 200, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
+  const query = (page: { take: number; skip?: number; cursor?: { id: string } }) => prisma.backupSchedule.findMany({
     where: scheduleScope(session),
-    orderBy: { createdAt: "desc" },
-    take: limit,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...page,
     include: { creator: { select: { username: true, displayName: true, status: true, mustChangePassword: true } } },
   });
+  return limit === "all" ? collectOptionPages(query) : query({ take: limit });
 }
 
 export async function getBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {

@@ -38,6 +38,7 @@ export {
   getBackupRecord,
   hasBackupArtifactReference,
   listBackupRecords,
+  listCompletedBackupOptions,
   prepareBackupRecordRetry,
   updateBackupRecordStatus,
   voidBackupRecord,

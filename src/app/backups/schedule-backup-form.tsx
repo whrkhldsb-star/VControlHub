@@ -5,6 +5,8 @@ import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { Dialog } from "@/components/ui/dialog";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { BackupType } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -22,7 +24,7 @@ type BackupSchedule = {
 	id: string;
 	name: string;
 	cronExpression: string;
-	backupType: string;
+	backupType: BackupType;
 	note: string | null;
 	retentionDays: number | null;
 	status: string;
@@ -70,22 +72,118 @@ function statusLabel(t: (k: string, vars?: Record<string, string | number>) => s
 
 /* ── Form + List Component ────────────────────────────────── */
 
+function ScheduleEditor({ schedule, refresh, onClose }: {
+	schedule?: BackupSchedule;
+	refresh: () => Promise<void>;
+	onClose?: () => void;
+}) {
+	const { t } = useI18n();
+	const prefix = schedule ? "edit-schedule-backup" : "schedule-backup";
+	const [type, setType] = useState<BackupType>(schedule?.backupType ?? "DATABASE");
+	const [name, setName] = useState(schedule?.name ?? "");
+	const [cronExpression, setCronExpression] = useState(schedule?.cronExpression ?? "0 3 * * *");
+	const [note, setNote] = useState(schedule?.note ?? "");
+	const [retentionDays, setRetentionDays] = useState(schedule?.retentionDays?.toString() ?? "");
+	const { run, busyKey, error } = useAsyncAction();
+	const submitting = busyKey !== null;
+	const [created, setCreated] = useState(false);
+	const cronPreview = useMemo(() => describeCronPreview(cronExpression, t), [cronExpression, t]);
+	const days = retentionDays === "" ? null : Number(retentionDays);
+	const changes = schedule ? {
+		...(name.trim() !== schedule.name && { name: name.trim() }),
+		...(cronExpression.trim() !== schedule.cronExpression && { cronExpression: cronExpression.trim() }),
+		...(type !== schedule.backupType && { backupType: type }),
+		...(note.trim() !== (schedule.note ?? "") && { note: note.trim() }),
+		...(days !== schedule.retentionDays && { retentionDays: days }),
+	} : {};
+	const dirty = Object.keys(changes).length > 0;
+	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
+
+	const save = (event: React.FormEvent) => {
+		event.preventDefault();
+		setCreated(false);
+		void run("save", async () => {
+			if (schedule) {
+				await api.patch("/api/backup-schedules", { id: schedule.id, ...changes });
+				onClose?.();
+			} else {
+				await api.post("/api/backup-schedules", {
+					name: name.trim() || t("backupsPage.schedule.nameTemplate", { type: getTypeLabel(t, type) }),
+					cronExpression, backupType: type,
+					...(note.trim() && { note: note.trim() }),
+					...(days !== null && { retentionDays: days }),
+				});
+				setCreated(true);
+				clearIfUnchanged(setName, name, "");
+				clearIfUnchanged(setNote, note, "");
+				clearIfUnchanged(setRetentionDays, retentionDays, "");
+			}
+			await refresh();
+		}, { fallback: t(schedule ? "backupsPage.schedule.updateFailed" : "backupsPage.schedule.failFallback") });
+	};
+
+	const fields = (
+		<form onSubmit={save} className="space-y-4">
+			<fieldset disabled={Boolean(schedule) && submitting} className="min-w-0 space-y-4">
+				<div className="grid gap-3 md:grid-cols-[180px_1fr]">
+					<div className="space-y-1.5">
+						<label htmlFor={`${prefix}-name`} className="ui-label block">{t("backupsPage.schedule.nameLabel")}</label>
+						<input id={`${prefix}-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("backupsPage.schedule.nameTemplate", { type: getTypeLabel(t, type) })} className={UI_INPUT} />
+					</div>
+					<div className="space-y-1.5">
+						<label htmlFor={`${prefix}-type`} className="ui-label block">{t("common.backupType")}</label>
+						<select id={`${prefix}-type`} value={type} onChange={(e) => setType(e.target.value as BackupType)} className={UI_INPUT}>
+							<option value="DATABASE">{t("common.databaseBackup")}</option>
+							<option value="FILES">{t("common.fileBackup")}</option>
+							<option value="FULL">{t("common.fullBackup")}</option>
+						</select>
+					</div>
+				</div>
+				<div className="grid gap-3 md:grid-cols-[1fr_180px]">
+					<div className="space-y-1.5">
+						<label htmlFor={`${prefix}-cron`} className="ui-label block">{t("common.cronExpression")}</label>
+						<input id={`${prefix}-cron`} value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} required placeholder="0 3 * * *" className={cn(UI_INPUT, "font-mono")} />
+					</div>
+					<div className="space-y-1.5">
+						<label htmlFor={`${prefix}-retention`} className="ui-label block">{t("backupsPage.schedule.retentionLabel")}</label>
+						<input id={`${prefix}-retention`} type="number" min={1} max={3650} value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} placeholder={t("backupsPage.schedule.retentionPlaceholder")} className={UI_INPUT} />
+					</div>
+				</div>
+				<p data-inset className="px-3 py-2 text-xs text-[var(--text-secondary)]">{t("common.preview")}{cronPreview}<span className="ml-1 text-[var(--text-muted)]">{t("backupsPage.schedule.timezone", { timezone: APP_TIME_ZONE })}</span></p>
+				<div className="space-y-1.5">
+					<label htmlFor={`${prefix}-note`} className="ui-label block">{t("backupsPage.schedule.noteLabel")}</label>
+					<input id={`${prefix}-note`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("backupsPage.schedule.notePlaceholder")} className={UI_INPUT} />
+				</div>
+				{retentionDays && (
+					<p className="text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.retentionHint")}</p>
+				)}
+			</fieldset>
+			<div className="flex flex-wrap gap-2">
+				<ActionButton variant="primary" type="submit" loading={submitting} disabled={submitting || Boolean(schedule && (!dirty || !name.trim()))}>
+					{schedule ? t("common.saveChanges") : t(submitting ? "backupsPage.schedule.submitting" : "backupsPage.schedule.submit")}
+				</ActionButton>
+				{schedule && <ActionButton type="button" disabled={submitting} onClick={requestDiscard}>{t("common.cancel")}</ActionButton>}
+			</div>
+			{created && <p role="status" className="text-xs text-[var(--success)]">{t("backupsPage.schedule.success")}</p>}
+			{error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
+			{discardDialog}
+		</form>
+	);
+	if (!schedule) return <div data-inset className="p-4">{fields}</div>;
+	return (
+		<Dialog open size="lg" title={schedule.name} onClose={() => { if (!submitting) requestDiscard(); }}>
+			{fields}
+		</Dialog>
+	);
+}
+
 export function ScheduleBackupForm() {
 	const { t, locale } = useI18n();
 
-	const [type, setType] = useState<BackupType>("DATABASE");
-	const [name, setName] = useState("");
-	const [cronExpression, setCronExpression] = useState("0 3 * * *");
-	const [note, setNote] = useState("");
-	const [retentionDays, setRetentionDays] = useState("");
-	const { run: runCreate, busyKey: creatingKey } = useAsyncAction();
-	const submitting = creatingKey !== null;
-	const [message, setMessage] = useState<{ type:"ok" |"error"; text: string } | null>(null);
+	const [editing, setEditing] = useState<BackupSchedule | null>(null);
 	const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 	// One row action at a time; a refused one is said where the list is.
 	const { run: runRowAction, busyKey: rowActionId, error: rowError } = useAsyncAction();
-
-	const cronPreview = useMemo(() => describeCronPreview(cronExpression, t), [cronExpression, t]);
 
 	const list = useApiResource<BackupSchedule[]>({
 		key: "backup-schedules",
@@ -96,29 +194,6 @@ export function ScheduleBackupForm() {
 	const loadingList = list.loading && list.data === null;
 	const listError = rowError ?? list.error;
 	const fetchSchedules = list.reload;
-
-	const createSchedule = async (event: React.FormEvent) => {
-		event.preventDefault();
-		setMessage(null);
-		await runCreate("create", async () => {
-			const body: Record<string, unknown> = {
-				name: name.trim() || t("backupsPage.schedule.nameTemplate", { type: getTypeLabel(t, type) }),
-				cronExpression,
-				backupType: type,
-			};
-			if (note.trim()) body.note = note.trim();
-			if (retentionDays.trim()) {
-				const parsed = Number.parseInt(retentionDays, 10);
-				if (Number.isFinite(parsed) && parsed > 0) body.retentionDays = parsed;
-			}
-			await api.post("/api/backup-schedules", body);
-			setMessage({ type:"ok", text: t("backupsPage.schedule.success") });
-			clearIfUnchanged(setName, name, "");
-			clearIfUnchanged(setNote, note, "");
-			clearIfUnchanged(setRetentionDays, retentionDays, "");
-			await fetchSchedules();
-		}, { fallback: t("backupsPage.schedule.failFallback"), onError: (text) => setMessage({ type:"error", text }) });
-	};
 
 	const toggleSchedule = (id: string) => runRowAction(id, async () => {
 		await api.patch("/api/backup-schedules", { toggleId: id });
@@ -132,7 +207,6 @@ export function ScheduleBackupForm() {
 
 	// A refusal is shown in the dialog that asked: under the form it sat behind that dialog.
 	const deleteSchedule = async (id: string) => {
-		setMessage(null);
 		await api.delete(`/api/backup-schedules/${id}`);
 		setPendingDeleteId(null);
 		await fetchSchedules();
@@ -140,45 +214,8 @@ export function ScheduleBackupForm() {
 
 	return (
 		<div className="mt-4 space-y-4">
-			{/* Create form */}
-			<form onSubmit={createSchedule} data-inset className="space-y-4 p-4">
-				<div className="grid gap-3 md:grid-cols-[180px_1fr]">
-					<div className="space-y-1.5">
-						<label htmlFor="schedule-backup-name" className="ui-label block">{t("backupsPage.schedule.nameLabel")}</label>
-						<input id="schedule-backup-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("backupsPage.schedule.nameTemplate", { type: getTypeLabel(t, type) })} className={UI_INPUT} />
-					</div>
-					<div className="space-y-1.5">
-						<label htmlFor="schedule-backup-type" className="ui-label block">{t("common.backupType")}</label>
-						<select id="schedule-backup-type" value={type} onChange={(e) => setType(e.target.value as BackupType)} className={UI_INPUT}>
-							<option value="DATABASE">{t("common.databaseBackup")}</option>
-							<option value="FILES">{t("common.fileBackup")}</option>
-							<option value="FULL">{t("common.fullBackup")}</option>
-						</select>
-					</div>
-				</div>
-				<div className="grid gap-3 md:grid-cols-[1fr_180px]">
-					<div className="space-y-1.5">
-						<label htmlFor="schedule-backup-cron" className="ui-label block">{t("common.cronExpression")}</label>
-						<input id="schedule-backup-cron" value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} required placeholder="0 3 * * *" className={cn(UI_INPUT, "font-mono")} />
-					</div>
-					<div className="space-y-1.5">
-						<label htmlFor="schedule-backup-retention" className="ui-label block">{t("backupsPage.schedule.retentionLabel")}</label>
-						<input id="schedule-backup-retention" type="number" min={1} max={3650} value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} placeholder={t("backupsPage.schedule.retentionPlaceholder")} className={UI_INPUT} />
-					</div>
-				</div>
-				<p data-inset className="px-3 py-2 text-xs text-[var(--text-secondary)]">{t("common.preview")}{cronPreview}<span className="ml-1 text-[var(--text-muted)]">{t("backupsPage.schedule.timezone", { timezone: APP_TIME_ZONE })}</span></p>
-				<div className="space-y-1.5">
-					<label htmlFor="schedule-backup-note" className="ui-label block">{t("backupsPage.schedule.noteLabel")}</label>
-					<input id="schedule-backup-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("backupsPage.schedule.notePlaceholder")} className={UI_INPUT} />
-				</div>
-				{retentionDays && (
-					<p className="text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.retentionHint")}</p>
-				)}
-				<ActionButton variant="primary" type="submit" disabled={submitting}>
-					{submitting ? t("backupsPage.schedule.submitting") : t("backupsPage.schedule.submit")}
-				</ActionButton>
-				{message && <p role="status" className={`text-xs ${message.type ==="ok" ?"text-[var(--success)]" :"text-[var(--danger)]"}`}>{message.text}</p>}
-			</form>
+			<ScheduleEditor refresh={fetchSchedules} />
+			{editing && <ScheduleEditor key={editing.id} schedule={editing} refresh={fetchSchedules} onClose={() => setEditing(null)} />}
 
 			{/* Schedule list */}
 			<div className="space-y-2">
@@ -214,7 +251,7 @@ export function ScheduleBackupForm() {
 										</div>
 										<div className="mt-1 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
 											<span className="font-mono">{s.cronExpression}</span>
-											<span>{getTypeLabel(t, s.backupType as BackupType)}</span>
+											<span>{getTypeLabel(t, s.backupType)}</span>
 											<span>{t("backupsPage.schedule.runCount", { count: s.runCount })}</span>
 											{s.retentionDays && <span>{t("backupsPage.schedule.retentionLabel")}{t("common.colon")}{s.retentionDays}</span>}
 										</div>
@@ -231,7 +268,10 @@ export function ScheduleBackupForm() {
 										)}
 										{s.note && <p className="mt-1 text-xs text-[var(--text-muted)]">{s.note}</p>}
 									</div>
-									<div className="flex shrink-0 gap-2">
+									<div className="flex flex-wrap gap-2">
+										<ActionButton size="xs" variant="secondary" disabled={rowActionId !== null} onClick={() => setEditing(s)}>
+											{t("common.edit")}
+										</ActionButton>
 										{!scheduleOwnerActive(s) && (
 											<ActionButton
 												size="xs"

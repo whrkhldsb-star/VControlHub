@@ -1,7 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupPolicySummary, isBackupType, listBackupRecords, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
+import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupPolicySummary, isBackupType, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
 import { DELETABLE_BACKUP_STATUSES } from "@/lib/backup/record-actions";
 import { config } from "@/lib/config/env";
@@ -26,7 +26,6 @@ import { MigrationWizardPanel } from "./migration-wizard-panel";
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
-import { PaginatedList } from "@/components/paginated-list";
 import { createLogger } from "@/lib/logging";
 import { Disclosure } from "@/components/ui/disclosure";
 import { PageGuide } from "@/components/page-guide";
@@ -37,7 +36,7 @@ export const dynamic = "force-dynamic";
 const projectRoot = config.app.appDir || process.cwd();
 const logger = createLogger("backups:page");
 
-export default async function BackupsPage() {
+export default async function BackupsPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
 	const locale = await getServerLocale();
 	const t: TFn = (key, vars) => translate(key, locale, vars);
 	const session = await requirePagePermission("backup:read", { redirectTo: "/backups" });
@@ -47,8 +46,11 @@ export default async function BackupsPage() {
 	const canReadTasks = sessionHasPermission(session, "task:read");
 	const canManageSettings = sessionHasPermission(session, "user:manage");
 	const needsSeparatePlatformSummary = canCreate && isGlobalTeamManager(session) && session.currentTeamId !== null;
-	const [backups, platformSummary, offsiteState, coverageState] = await Promise.all([
-		listBackupRecords(session),
+	const page = Math.max(1, Math.min(1_000_000, Number.parseInt((await searchParams)?.page ?? "", 10) || 1));
+	const pageSize = 20;
+	const [records, completed, platformSummary, offsiteState, coverageState] = await Promise.all([
+		listBackupRecords(session, pageSize + 1, (page - 1) * pageSize),
+		canCreate ? listCompletedBackupOptions(session) : null,
 		needsSeparatePlatformSummary ? getBackupPolicySummary({ ...session, currentTeamId: null }) : Promise.resolve(null),
 		loadOffsiteConfig()
 			.then((value) => ({ value, failed: false }))
@@ -70,7 +72,8 @@ export default async function BackupsPage() {
 			? t("backupsPage.coverage.more", { paths: directories.slice(0, 3).join(t("common.listSeparator")), count: directories.length })
 			: directories.join(t("common.listSeparator"));
 	const offsite = offsiteState.value;
-	const summary = summarizeBackupPolicy(backups);
+	const summary = summarizeBackupPolicy(records);
+	const backups = records.slice(0, pageSize);
 	// POST /api/backups/retention always cleans platform-owned backups (teamId: null);
 	// keep its count aligned with that target even while a customer is selected.
 	const retentionSummary = platformSummary ?? summary;
@@ -78,7 +81,7 @@ export default async function BackupsPage() {
 		<PageShell>
 			<PageHeader eyebrow={t("backupsPage.eyebrow")} title={t("backupsPage.title")} description={t("backupsPage.description")} />
 			{/* A queued or running backup finishes on its own: keep the list current until it has. */}
-			<BackupsAutoRefresh active={backups.some((backup) => isActiveBackupStatus(backup.status))} />
+			<BackupsAutoRefresh active={summary.runningRecords > 0 || backups.some((backup) => isActiveBackupStatus(backup.status))} />
 			<PageGuide
 				className="mb-5"
 				title={t("backupsPage.guide.title")}
@@ -176,18 +179,12 @@ export default async function BackupsPage() {
 				</Disclosure>
 			)}
 
-			{canCreate && (
+			{canCreate && completed && (
 				<Disclosure className="mb-5" title={t("backupsPage.section.migration")} description={t("backupsPage.migration.description")}>
 						<MigrationWizardPanel
 							canCreate={canCreate}
-							completedBackups={backups
-								.filter((b) => b.status === "COMPLETED")
-								.map((b) => ({
-									id: b.id,
-									type: b.type,
-									filePath: b.filePath,
-									label: `${getBackupTypeLabel(t, b.type)} · ${b.filePath} · ${b.id.slice(0, 8)}`,
-								}))}
+							completedBackups={completed.backups}
+							nextCursor={completed.nextCursor}
 						/>
 				</Disclosure>
 			)}
@@ -237,7 +234,6 @@ export default async function BackupsPage() {
 				count={backups.length}
 				empty={backups.length === 0 ? <EmptyState title={t("backupsPage.records.empty")} text={t("backupsPage.records.emptyHint")} /> : undefined}
 			>
-					<PaginatedList pageSize={20}>
 					{backups.map((b) => (
 						<ListRow key={b.id}>
 							<div className="flex items-center justify-between gap-3">
@@ -295,8 +291,12 @@ export default async function BackupsPage() {
 							})() : null}
 						</ListRow>
 					))}
-					</PaginatedList>
 			</ListPanel>
+			<div className="flex gap-2">
+				{page > 1 && <ButtonLink href="/backups" size="sm">{t("common.pagination.firstPage")}</ButtonLink>}
+				{page > 2 && <ButtonLink href={`/backups?page=${page - 1}`} size="sm">{t("common.pagination.previous")}</ButtonLink>}
+				{records.length > pageSize && <ButtonLink href={`/backups?page=${page + 1}`} size="sm">{t("common.pagination.next")}</ButtonLink>}
+			</div>
 		</PageShell>
 	);
 }

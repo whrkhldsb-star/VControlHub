@@ -5,7 +5,7 @@ import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { listBackupRecords, runBackupRecord } from "@/lib/backup/service";
+import { listBackupRecords, listCompletedBackupOptions, runBackupRecord } from "@/lib/backup/service";
 import { enqueueBackupCreation } from "@/lib/backup/manual-jobs";
 import { backupRecordDto } from "@/lib/backup/record-dto";
 import { createBackupSchema } from "@/lib/backup/schema";
@@ -35,6 +35,10 @@ export async function GET(request: Request) {
   // files it was made of, so it is for those who may restore one, not for every reader of the list.
   if (new URL(request.url).searchParams.has("download")) return downloadBackup(request);
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
+    if (new URL(request.url).searchParams.get("view") === "completed") {
+      const { after } = parseSearchParams(request, z.object({ after: z.string().trim().min(1).max(128).optional() }));
+      return jsonResponse(await listCompletedBackupOptions(session, after));
+    }
     const backups = await listBackupRecords(session);
     return jsonResponse({ backups, summary: backups.policySummary });
   });

@@ -114,10 +114,9 @@ describe("backup service", () => {
   it("bounds backup list queries so backup history cannot hydrate unbounded rows", async () => {
     mockPrisma.backupRecord.findMany.mockResolvedValue([]);
     await listBackupRecords();
-
     expect(mockPrisma.backupRecord.findMany).toHaveBeenCalledWith({
       where: {},
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 500,
       include: { creator: { select: { username: true, displayName: true } } },
     });
