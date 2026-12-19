@@ -1,55 +1,13 @@
 import type { Terminal } from "@xterm/xterm";
+import { copyBySelection } from "@/lib/ui/clipboard";
 
 type CopyCapableTerminal = Pick<Terminal, "textarea" | "hasSelection" | "getSelection">;
 
-/**
- * Where the temporary copy textarea may live. In native full screen only the
- * fullscreen element's subtree is interactive; WebKit refuses execCommand
- * copy from a node outside it (e.g. document.body when a container, not the
- * whole document, is full screen).
- */
-function copyHost(doc: Document, term: CopyCapableTerminal): Element {
-	const full = doc.fullscreenElement ?? (doc as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
-	if (!full || full.contains(doc.body)) return doc.body;
-	// A fullscreen subtree that does not hold the terminal cannot be the copy target.
-	return !term.textarea || full.contains(term.textarea) ? full : doc.body;
-}
-
 /** Copy only explicitly selected text. Keep selection, focus and terminal input unchanged. */
 async function copySelection(term: CopyCapableTerminal, text: string): Promise<boolean> {
-	const doc = term.textarea?.ownerDocument ?? document;
-	let copied = false;
-	const onCopy = (event: ClipboardEvent) => {
-		if (!event.clipboardData) return;
-		event.clipboardData.setData("text/plain", text);
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		copied = true;
-	};
-	// Keep this synchronous inside the user gesture. It also works when the
-	// Async Clipboard API is unavailable (HTTP) or permission-restricted.
-	// WebKit requires a real DOM selection for execCommand, even though xterm's
-	// highlighted selection is virtual. Use a temporary readonly textarea and
-	// restore focus synchronously; never clear xterm's selected text.
-	const previousFocus = doc.activeElement as HTMLElement | null;
-	const textarea = doc.createElement("textarea");
-	textarea.value = text;
-	textarea.readOnly = true;
-	textarea.tabIndex = -1;
-	textarea.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
-	doc.addEventListener("copy", onCopy, true);
-	try {
-		copyHost(doc, term).appendChild(textarea);
-		textarea.focus({ preventScroll: true });
-		textarea.select();
-		if (doc.execCommand?.("copy") && copied) return true;
-	} catch {
-		// Some browsers disable legacy copy. Try the modern API below.
-	} finally {
-		doc.removeEventListener("copy", onCopy, true);
-		textarea.remove();
-		if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-	}
+	// xterm's selection is virtual. Let the browser copy a real selection:
+	// overriding the copy event with setData can write empty text on Windows WebKit.
+	if (copyBySelection(text, term.textarea)) return true;
 	try {
 		if (!navigator.clipboard?.writeText) return false;
 		await navigator.clipboard.writeText(text);

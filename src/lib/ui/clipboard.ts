@@ -21,31 +21,34 @@ export async function copyText(text: string): Promise<boolean> {
 	return copyBySelection(text);
 }
 
-function copyBySelection(text: string): boolean {
+/** Use the browser's native selection write synchronously inside the user gesture. */
+export function copyBySelection(text: string, source?: HTMLElement): boolean {
 	if (typeof document === "undefined") return false;
-	const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-	const field = document.createElement("textarea");
+	const doc = source?.ownerDocument ?? document;
+	const previousFocus = doc.activeElement as HTMLElement | null;
+	const field = doc.createElement("textarea");
 	field.value = text;
 	field.readOnly = true;
 	field.tabIndex = -1;
 	field.setAttribute("aria-hidden", "true");
 	field.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
 	try {
-		copyHost().appendChild(field);
+		copyHost(doc, source).appendChild(field);
 		field.focus({ preventScroll: true });
 		field.select();
-		return document.execCommand("copy");
+		return doc.activeElement === field && doc.execCommand("copy");
 	} catch {
 		// A browser without the command, or one that refuses it outside a click.
 		return false;
 	} finally {
 		field.remove();
-		if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+		if (previousFocus?.isConnected) previousFocus.focus?.({ preventScroll: true });
 	}
 }
 
 /** With one element shown full screen only its own subtree is interactive, and a browser copies only from there. */
-function copyHost(): Element {
-	const fullscreen = document.fullscreenElement;
-	return fullscreen && !fullscreen.contains(document.body) ? fullscreen : document.body;
+function copyHost(doc: Document, source?: HTMLElement): Element {
+	const fullscreen = doc.fullscreenElement ?? (doc as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement;
+	if (!fullscreen || fullscreen.contains(doc.body) || (source && !fullscreen.contains(source))) return doc.body;
+	return fullscreen;
 }

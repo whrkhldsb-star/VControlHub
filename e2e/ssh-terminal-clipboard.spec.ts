@@ -7,7 +7,7 @@ import type { Terminal } from "@xterm/xterm";
 
 declare global {
 	interface Window {
-		clipboardLab: { term: Terminal; data: string[]; errors: number; hints: number };
+		clipboardLab: { term: Terminal; data: string[]; errors: number; hints: number; menuAllowed?: boolean };
 	}
 }
 
@@ -140,7 +140,18 @@ test("right click keeps a Shift-drag selection for the browser menu while a prog
 	// Hover before the selection existed was the program's to see; from here on nothing is.
 	const sentBefore = await page.evaluate(() => window.clipboardLab.data.length);
 	await page.mouse.move(screen.x + cell * 3.5, screen.y + 8, { steps: 4 });
+	// Windows WebKit opens an OS menu that captures every subsequent mouse
+	// event, including mouseup. Observe the trusted event after the terminal's
+	// handlers, then suppress only the OS popup so the next click reaches xterm.
+	const nativePopup = process.platform === "win32" && browserName === "webkit";
+	if (nativePopup) await page.evaluate(() => {
+		window.addEventListener("contextmenu", (event) => {
+			window.clipboardLab.menuAllowed = event.isTrusted && !event.defaultPrevented;
+			event.preventDefault();
+		}, { once: true });
+	});
 	await page.mouse.click(screen.x + cell * 3.5, screen.y + 8, { button: "right" });
+	if (nativePopup) expect(await page.evaluate(() => window.clipboardLab.menuAllowed)).toBe(true);
 	const menu = await page.evaluate(() => {
 		const textarea = window.clipboardLab.term.textarea!;
 		return {

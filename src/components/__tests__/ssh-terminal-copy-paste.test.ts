@@ -63,22 +63,28 @@ describe("SSH terminal clipboard shortcuts", () => {
 		expect(term.input).not.toHaveBeenCalled();
 	});
 
-	it("uses synchronous copy events without needing Async Clipboard API", async () => {
+	it("lets native copy write the selected text without the Async Clipboard API", async () => {
 		vi.stubGlobal("navigator", {});
-		const data = { setData: vi.fn() };
+		const { handler, report, term } = setup("中文\nhello");
+		document.body.append(term.textarea);
+		term.textarea.focus();
+		const copied: string[] = [];
 		vi.spyOn(document, "execCommand").mockImplementation(() => {
+			const field = document.activeElement as HTMLTextAreaElement;
 			const event = new Event("copy", { cancelable: true });
-			Object.defineProperty(event, "clipboardData", { value: data });
-			document.dispatchEvent(event);
-			return event.defaultPrevented;
+			Object.defineProperty(event, "clipboardData", { value: { setData: vi.fn() } });
+			if (field.dispatchEvent(event)) copied.push(field.value.slice(field.selectionStart, field.selectionEnd));
+			return true;
 		});
-		const { handler, report } = setup();
-		expect(() => handler(key("c"))).not.toThrow();
-		await vi.waitFor(() => expect(report).toHaveBeenCalledWith(true));
-		expect(data.setData).toHaveBeenCalledWith("text/plain", "hello");
-		data.setData.mockClear();
-		document.dispatchEvent(new Event("copy"));
-		expect(data.setData).not.toHaveBeenCalled();
+		try {
+			handler(key("c"));
+			expect(copied).toEqual(["中文\nhello"]);
+			expect(document.activeElement).toBe(term.textarea);
+			expect(document.querySelector("textarea[readonly]")).toBeNull();
+			await vi.waitFor(() => expect(report).toHaveBeenCalledWith(true));
+		} finally {
+			term.textarea.remove();
+		}
 	});
 
 	it.each([
