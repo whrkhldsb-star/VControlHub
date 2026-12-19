@@ -86,6 +86,21 @@ describe("S2-P2-12 · SMTP and Telegram can be tested with the values on the pag
     expect(failed).toEqual({ ok: false, delivered: [], failed: [], error: "Invalid login: 535 *** rejected" });
   });
 
+  it("binds omitted and masked SMTP passwords to the saved endpoint but accepts a retyped password", async () => {
+    const { testNotificationChannel } = await import("@/lib/settings/service");
+    const send = (values: Record<string, string>) =>
+      testNotificationChannel("smtp", { "smtp.alertRecipients": "ops@example.com", ...values }, { username: "admin" });
+    await expect(send({ "smtp.host": "other.example" })).rejects.toMatchObject({ status: 400 });
+    await expect(send({ "smtp.requireTls": "true", "smtp.pass": "***" })).rejects.toMatchObject({ status: 400 });
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+    mocks.sendEmail.mockResolvedValueOnce({ accepted: ["ops@example.com"], rejected: [] });
+    await expect(send({ "smtp.host": "other.example", "smtp.user": "other", "smtp.pass": "stored-pass" })).resolves.toMatchObject({ ok: true });
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ host: "other.example", user: "other", pass: "stored-pass" }));
+    db.setting.findMany.mockResolvedValueOnce(stored.filter(row => row.key !== "smtp.pass"));
+    mocks.sendEmail.mockResolvedValueOnce({ accepted: ["ops@example.com"], rejected: [] });
+    await expect(send({ "smtp.host": "other.example" })).resolves.toMatchObject({ ok: true });
+  });
+
   it("sends a Telegram test to each chat id and says which refused it", async () => {
     const { testNotificationChannel } = await import("@/lib/settings/service");
     mocks.sendTelegram.mockImplementation(async (chatId: string) => {
@@ -95,6 +110,15 @@ describe("S2-P2-12 · SMTP and Telegram can be tested with the values on the pag
     const result = await testNotificationChannel("telegram", { "telegram.botToken": "***", "telegram.chatId": "-100200, @missing" }, { username: "admin" });
     expect(result).toEqual({ ok: false, delivered: ["-100200"], failed: [{ target: "@missing", reason: "Telegram API error: chat not found (***)" }] });
     expect(mocks.sendTelegram).toHaveBeenCalledWith("-100200", expect.any(String), { botToken: "123456:stored-token" });
+  });
+
+  it("reports the recipients outside the test batch", async () => {
+    const { testNotificationChannel } = await import("@/lib/settings/service");
+    const addresses = Array.from({ length: 11 }, (_, i) => `ops${i}@example.com`);
+    mocks.sendEmail.mockResolvedValue({ accepted: addresses.slice(0, 10), rejected: [] });
+    const result = await testNotificationChannel("smtp", { "smtp.alertRecipients": addresses.join(",") }, { username: "admin" });
+    expect(result.ok).toBe(false);
+    expect(result.failed).toEqual([{ target: addresses[10], reason: expect.stringContaining("10") }]);
   });
 
   it("shows the outcome next to the section's Send test button", async () => {

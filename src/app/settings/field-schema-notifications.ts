@@ -79,7 +79,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 			{
 				key: "smtp.alertRecipients",
 				labelKey: "settingsClient.field.smtp.alertRecipients.label",
-				type: "text",
+				type: "textarea",
 				placeholderKey: "settingsClient.field.smtp.alertRecipients.placeholder",
 				disabled: isSmtpDisabled,
 				helperTextKey: (s) => (isSmtpDisabled(s)
