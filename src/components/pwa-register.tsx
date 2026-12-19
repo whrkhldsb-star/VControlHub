@@ -70,19 +70,18 @@ export function PwaRegister() {
       window.location.reload();
     };
     sw.addEventListener("controllerchange", handleControllerChange);
-    const notifyUpdateAvailable = (worker: ServiceWorker | null) => {
+    const notifyUpdateAvailable = (worker: ServiceWorker) => {
       // Banner-only: sticky toast duplicated the same copy and stayed after
       // dismiss of the inline update banner.
       setUpdateState({ waiting: worker, visible: true });
     };
     const onUpdateFound = (registration: ServiceWorkerRegistration) => {
-      const installing = registration.installing;
-      if (!installing) return;
+      // A first install can already control the page when statechange runs
+      // (skipWaiting + clients.claim). Check for a predecessor up front.
+      const { active, installing } = registration;
+      if (!active || !installing || active === installing) return;
       installing.addEventListener("statechange", () => {
-        if (
-          installing.state === "installed" &&
-          navigator.serviceWorker.controller
-        ) {
+        if (installing.state === "installed") {
           notifyUpdateAvailable(installing);
         }
       }, { signal: lifecycle.signal });
@@ -91,7 +90,7 @@ export function PwaRegister() {
       .then((registration) => {
         if (lifecycle.signal.aborted) return;
         logger.info("service worker registered", { scope: registration.scope });
-        if (registration.waiting) {
+        if (registration.active && registration.waiting && registration.waiting !== registration.active) {
           notifyUpdateAvailable(registration.waiting);
         }
         registration.addEventListener("updatefound", () => onUpdateFound(registration), { signal: lifecycle.signal });

@@ -128,6 +128,40 @@ describe("PwaRegister", () => {
 		expect(await screen.findByText(/网络已断开/)).toBeInTheDocument();
 	});
 
+	it("does not advertise a first install while it is waiting for activation", async () => {
+		swState.active = null;
+		swState.waiting = { postMessage: vi.fn() } as typeof swState.waiting;
+		await act(async () => { renderPwa(); });
+		expect(screen.queryByText("新版本可用")).not.toBeInTheDocument();
+	});
+
+	it("distinguishes a first install claiming this page from a subsequent replacement", async () => {
+		const first = Object.assign(new EventTarget(), { state: "installing" });
+		const registration = Object.assign(new EventTarget(), {
+			active: null as typeof first | null,
+			installing: first,
+		});
+		swState.registerImpl = async () => registration;
+		await act(async () => { renderPwa(); });
+		act(() => {
+			registration.dispatchEvent(new Event("updatefound"));
+			first.state = "installed";
+			registration.active = first;
+			Object.defineProperty(navigator.serviceWorker, "controller", { value: first });
+			first.dispatchEvent(new Event("statechange"));
+		});
+		expect(screen.queryByText("新版本可用")).not.toBeInTheDocument();
+
+		act(() => {
+			const replacement = Object.assign(new EventTarget(), { state: "installing" });
+			registration.installing = replacement;
+			registration.dispatchEvent(new Event("updatefound"));
+			replacement.state = "installed";
+			replacement.dispatchEvent(new Event("statechange"));
+		});
+		expect(screen.getByText("新版本可用")).toBeInTheDocument();
+	});
+
 	it("shows a refresh prompt when a waiting service worker is present", async () => {
 		const postMessage = vi.fn();
 		swState.waiting = { postMessage } as unknown as ServiceWorker & { postMessage: ReturnType<typeof vi.fn> };
