@@ -24,17 +24,13 @@ async function ensureAuthenticated(
 ) {
 	if (process.env.E2E_DIRECT_SESSION === "1") {
 		await installDirectSession(context);
-		const dashboardBootstrap = Promise.all(
-			["/api/dashboard/analytics", "/api/preferences", "/api/notifications"].map(
-				(pathname) =>
-					page.waitForResponse((response) => {
-						const url = new URL(response.url());
-						return url.pathname === pathname && response.ok();
-					}),
-			),
-		);
-		await page.goto("/", { waitUntil: "networkidle" });
-		await dashboardBootstrap;
+		const [analytics, preferences] = await Promise.all([
+			page.waitForResponse("**/api/dashboard/analytics?*", { timeout: 20_000 }),
+			page.waitForResponse("**/api/preferences", { timeout: 20_000 }),
+			page.goto("/"),
+		]);
+		expect(analytics.ok()).toBe(true);
+		expect(preferences.ok()).toBe(true);
 		await page.evaluate(async () => {
 			if ("serviceWorker" in navigator) await navigator.serviceWorker.ready;
 		});
@@ -85,6 +81,17 @@ test.describe("authenticated golden path", () => {
 		const runtimeFailures = observeRuntimeFailures(page);
 		await ensureAuthenticated(page, context);
 		await expect(page.locator("body")).toBeVisible();
+
+		// A WebSocket count can arrive before polling starts. Opening the bell always fetches the list.
+		const notifications = /^(通知|Notifications)$/;
+		const [list] = await Promise.all([
+			page.waitForResponse("**/api/notifications", { timeout: 15_000 }),
+			page.getByRole("button", { name: notifications }).click(),
+		]);
+		expect(list.ok()).toBe(true);
+		const panel = page.getByRole("dialog", { name: notifications });
+		await panel.getByRole("button", { name: /^(关闭|Close)$/ }).click();
+		await expect(panel).toBeHidden();
 
 		await navigateThroughApp(page, "/servers");
 		await expect(page).toHaveURL(/\/servers$/);
