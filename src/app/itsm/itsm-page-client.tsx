@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
 import { PageGuide } from "@/components/page-guide";
 import { api } from "@/lib/http/api-client";
@@ -63,7 +62,21 @@ export function ItsmPageClient({
 	const { addToast } = useToast();
 	const [connections, setConnections] = useState(initialConnections);
 	const [events, setEvents] = useState(initialEvents);
-	const [attention, setAttention] = useState(initialAttention);
+	const [attention, setAttention] = useState(() => initialAttention.slice(0, 100));
+	const [hasMore, setHasMore] = useState(initialAttention.length > 100);
+	const revision = useRef(0);
+	const more = useAsyncAction();
+	const loadMore = () => more.run("attention", async () => {
+		const last = attention.at(-1);
+		if (!last) return;
+		const version = revision.current;
+		const query = new URLSearchParams({ attention: "1", limit: "100", after: last.id, afterTime: last.createdAt });
+		const data = await api.get<{ events: ItsmEventRecord[]; hasMore: boolean }>(`/api/itsm/events?${query}`);
+		if (version !== revision.current) return;
+		const seen = new Set(attention.map(event => event.id));
+		setAttention([...attention, ...data.events.filter(event => !seen.has(event.id))]);
+		setHasMore(data.hasMore);
+	}, { fallback: t("itsmPage.toast.error"), onError: message => addToast("error", message) });
 	const [editing, setEditing] = useState<ItsmConnectionRecord | null>(null);
 	const [settlingId, setSettlingId] = useState<string | null>(null);
 	// A delete or a switch at a time; a refused delete is said in the dialog that asked.
@@ -104,12 +117,16 @@ export function ItsmPageClient({
 	}, [addToast, baseUrlForInbound, t]);
 
 	const reload = useCallback(async () => {
+		const version = ++revision.current;
 		try {
 			const [connData, eventData, attentionData] = await Promise.all([
 				api.get<{ connections?: ItsmConnectionRecord[] }>("/api/itsm/connections"),
 				api.get<{ events?: ItsmEventRecord[] }>("/api/itsm/events?limit=30"),
-				api.get<{ events?: ItsmEventRecord[] }>("/api/itsm/events?attention=1&limit=100"),
+				api.get<{ events?: ItsmEventRecord[]; hasMore?: boolean }>("/api/itsm/events?attention=1&limit=100"),
 			]);
+			if (version !== revision.current) return;
+			revision.current++;
+			setHasMore(Boolean(attentionData.hasMore));
 			if (Array.isArray(connData.connections)) setConnections(connData.connections);
 			if (Array.isArray(eventData.events)) setEvents(eventData.events);
 			if (Array.isArray(attentionData.events)) setAttention(attentionData.events);
@@ -142,9 +159,16 @@ export function ItsmPageClient({
 	const unsettledIds = new Set([...attention, ...events].filter(isSettleableEvent).map((event) => event.id));
 	const waitsOnEarlier = (event: ItsmEventRecord) =>
 		typeof event.payload.predecessor === "string" && unsettledIds.has(event.payload.predecessor);
-	const connectionName = (id: string | null) => connections.find((row) => row.id === id)?.name ?? null;
+	const connectionName = (id: string | null) => connections.find((row) => row.id === id)?.name ?? t("itsmPage.attention.unknownConnection");
+	const receipt = (event: ItsmEventRecord) => event.externalId && (
+		<div className="break-all text-xs text-[var(--text-muted)]">
+			{t("itsmPage.events.externalId")}{t("common.colon")}<code className="select-all">{event.externalId}</code>
+		</div>
+	);
 	const settleActions = (event: ItsmEventRecord) => {
 		if (!canManage || !isSettleableEvent(event)) return null;
+		const destination = connections.find(row => row.id === event.connectionId);
+		const canResend = destination?.enabled && destination.direction !== "inbound";
 		if (waitsOnEarlier(event)) {
 			return <p className="mt-1 text-xs text-[var(--text-muted)]">{t("itsmPage.events.waitsOnEarlier")}</p>;
 		}
@@ -154,10 +178,11 @@ export function ItsmPageClient({
 					onClick={() => void settle(event, true)}>
 					{t("itsmPage.action.markReceived")}
 				</ActionButton>
-				<ActionButton size="xs" variant="secondary" disabled={settlingId !== null}
+				<ActionButton size="xs" variant="secondary" disabled={settlingId !== null || !canResend}
 					onClick={() => void settle(event, false)}>
 					{t("itsmPage.action.resend")}
 				</ActionButton>
+				{!canResend && <span className="text-xs text-[var(--text-muted)]">{t("itsmPage.events.outboundUnavailable")}</span>}
 			</div>
 		);
 	};
@@ -180,6 +205,9 @@ export function ItsmPageClient({
 	const toggleEnabled = (row: ItsmConnectionRecord) => rowAction.run("toggle", async () => {
 		await api.patch(`/api/itsm/connections/${row.id}`, { enabled: !row.enabled });
 		await reload();
+		if (!row.enabled && row.direction !== "inbound" && row.outboundBacklog?.blocked) {
+			addToast("warning", t("itsmPage.toast.reviewBacklog"));
+		}
 	}, { fallback: t("itsmPage.toast.error"), onError: toastFailure });
 
 	return (
@@ -308,15 +336,15 @@ export function ItsmPageClient({
 
 			{attention.length > 0 ? (
 				<section id="itsm-attention" className="scroll-mt-24 space-y-3">
-					<Notice tone="warning" title={t("itsmPage.attention.title", { count: attention.length })}>
+					<Notice tone="warning" title={t("itsmPage.attention.title", { count: hasMore ? `${attention.length}+` : attention.length })}>
 						{t("itsmPage.attention.body")}
 					</Notice>
-					<ListPanel title={t("itsmPage.attention.listTitle")} count={attention.length}>
+					<ListPanel title={t("itsmPage.attention.listTitle")} count={hasMore ? undefined : attention.length}>
 						{attention.map((ev) => (
 							<ListRow key={ev.id} className="text-sm">
 								<div className="flex flex-wrap justify-between gap-2">
 									<span>
-										{connectionName(ev.connectionId) ?? t("itsmPage.attention.unknownConnection")} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
+										{connectionName(ev.connectionId)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
 									</span>
 									<span className="text-xs text-[var(--text-muted)]">{formatDateTime(ev.createdAt, locale)}</span>
 								</div>
@@ -327,10 +355,12 @@ export function ItsmPageClient({
 									</div>
 								)}
 								{ev.errorMessage && <div className="break-words text-xs text-[var(--danger)]">{ev.errorMessage}</div>}
+								{receipt(ev)}
 								{settleActions(ev)}
 							</ListRow>
 						))}
 					</ListPanel>
+					{hasMore && <ActionButton loading={more.busyKey !== null} onClick={() => void loadMore()}>{t("common.loadMore")}</ActionButton>}
 				</section>
 			) : null}
 
@@ -343,7 +373,7 @@ export function ItsmPageClient({
 					<ListRow key={ev.id} className="text-sm">
 						<div className="flex flex-wrap justify-between gap-2">
 							<span>
-								{t(`itsmPage.direction.${ev.direction}`)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
+								{connectionName(ev.connectionId)} · {t(`itsmPage.direction.${ev.direction}`)} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
 							</span>
 							<span className="text-xs text-[var(--text-muted)]">
 								{formatDateTime(ev.createdAt, locale)}
@@ -355,22 +385,12 @@ export function ItsmPageClient({
 						{ev.errorMessage && (
 							<div className="text-xs text-[var(--danger)]">{ev.errorMessage}</div>
 						)}
-						{settleActions(ev)}
+						{receipt(ev)}
 					</ListRow>
 				))}
 			</ListPanel>
 
-			<Dialog
-				open={editing !== null}
-				onClose={() => setEditing(null)}
-				size="lg"
-				title={t("itsmPage.edit.title", { name: editing?.name ?? "" })}
-				description={t("itsmPage.edit.desc")}
-			>
-				{editing ? (
-					<ItsmConnectionForm key={editing.id} connection={editing} onCreated={reload} onClose={() => setEditing(null)} />
-				) : null}
-			</Dialog>
+			{editing && <ItsmConnectionForm key={editing.id} connection={editing} onCreated={reload} onClose={() => setEditing(null)} />}
 
 			<ConfirmDialog
 				open={pendingDelete !== null}

@@ -204,7 +204,7 @@ describe("ItsmPageClient destructive UX", () => {
 
 		render(wrap(<ItsmPageClient header={header} initialConnections={[connection]} initialEvents={[event]} canManage publicBaseUrl="https://example.test" />));
 
-		expect(screen.getByText("仅出站 · 工单已创建 · 成功")).toBeInTheDocument();
+		expect(screen.getByText("值班 Slack · 仅出站 · 工单已创建 · 成功")).toBeInTheDocument();
 		expect(screen.getByText("关联工单：ticket-1")).toBeInTheDocument();
 	});
 
@@ -287,6 +287,17 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		});
 	});
 
+	it("continues the attention list after the last displayed event", async () => {
+		const rows = Array.from({ length: 101 }, (_, i) => ({ ...stalled, id: `event-${i}`, ticketId: `case-${i}` }));
+		vi.mocked(api.get).mockResolvedValueOnce({ events: rows.slice(100), hasMore: false });
+		render(page(rows));
+		expect(screen.queryByText("case-100")).toBeNull();
+		await userEvent.click(screen.getByRole("button", { name: "加载更多" }));
+		expect(await screen.findByText("case-100")).toBeVisible();
+		expect(api.get).toHaveBeenCalledWith(expect.stringContaining("after=event-99&afterTime="));
+		expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
+	});
+
 	it("shows the stalled stream on its connection, with what is queued behind it", () => {
 		render(page([stalled]));
 		expect(screen.getByTestId("itsm-backlog-conn-1")).toHaveTextContent("出站同步受阻：1 个工单，3 个事件排队");
@@ -324,11 +335,12 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		expect(api.get).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
 	});
 
-	it("offers the decisions on the head of a stream only, and in the event log too", () => {
+	it("offers the decisions once, on the head of a stream in the attention list", () => {
 		const behind: ItsmEventRecord = { ...stalled, id: "event-10", status: "error", payload: { predecessor: "event-9" } };
 		render(page([stalled, behind], [stalled]));
 		// event-9 in the attention list and in the log; event-10 waits for it.
-		expect(screen.getAllByRole("button", { name: "对方已收到" })).toHaveLength(2);
+		expect(screen.getByRole("button", { name: "对方已收到" })).toBeInTheDocument();
+		expect(screen.getAllByText("ext-9").length).toBeGreaterThan(0);
 		expect(screen.getByText("等待同一工单更早的事件先处理")).toBeInTheDocument();
 	});
 
@@ -372,7 +384,8 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", expect.anything()));
 		const sent = vi.mocked(api.patch).mock.calls[0]![1];
-		expect(sent).toMatchObject({ credentials: { webhookSecret: "rotated-secret" } });
+		expect(sent).toMatchObject({ credentials: { signingSecret: "rotated-secret" } });
+		expect(sent).not.toHaveProperty("credentials.webhookSecret");
 		expect(sent).not.toHaveProperty("config.webhookUrl");
 	});
 });

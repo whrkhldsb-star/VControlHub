@@ -6,10 +6,11 @@ import { lockLiveCustomer, teamCreateData, seesAllCustomers } from "@/lib/auth/t
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { createLogger } from "@/lib/logging";
 
 import { assertOutboundReady } from "./adapters";
-import { eventsWithQueuedDelivery, listOutboundBacklog } from "./outbox";
+import { eventsWithQueuedDelivery, legacyReviewEventIds, listOutboundBacklog, resumePausedDeliveries } from "./outbox";
 import { createItsmConnectionSchema, updateItsmConnectionSchema } from "./schema";
 import {
   decryptCredentials,
@@ -136,11 +137,12 @@ export async function createItsmConnection(
 export async function listItsmConnections(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
 ): Promise<ItsmConnectionRecord[]> {
-  const rows = await prisma.itsmConnection.findMany({
-    where: await liveConnectionScope(session),
-    orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }],
-    take: 200,
-  });
+  const where = await liveConnectionScope(session);
+  const rows = await collectOptionPages(page => prisma.itsmConnection.findMany({
+    where,
+    orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
+    ...page,
+  }));
   const records = rows.map(toConnectionRecord);
   // Which connections have a ticket stream waiting for an operator. Best effort: the list is still the list
   // when this read fails. The failure is logged: swallowed, a list that never showed a backlog looked the
@@ -195,21 +197,31 @@ export async function updateItsmConnection(
   }
   const existingCreds = existing.credentialsEnc ? decryptCredentials(existing.credentialsEnc) : {};
   const prevRuntimeConfig = resolveRuntimeConfig(existing.config, existingCreds);
+  const previous = splitConfigSecrets(prevRuntimeConfig);
+  // Older Slack/Feishu forms used the outbound secret as the inbound key too.
+  // Rotate that legacy value only when there was no independent signing key.
+  const nativeSigning = existing.provider === "slack" || existing.provider === "feishu";
+  const rotatingSharedKey = nativeSigning
+    && existingCreds.webhookSecret && (!existingCreds.signingSecret || existingCreds.signingSecret === existingCreds.webhookSecret)
+    && parsed.credentials?.signingSecret;
   let nextPublicConfig: ItsmConnectionConfig | undefined;
-  let nextSecretUrl = existingCreds.webhookUrl ?? (typeof prevRuntimeConfig.webhookUrl === "string" ? prevRuntimeConfig.webhookUrl : undefined);
-  let nextSecretHeaders = existingCreds.secretHeaders;
+  let nextSecretUrl = previous.webhookUrl;
+  let nextSecretHeaders = previous.secretHeaders;
   let credentialsChanged = parsed.credentials !== undefined;
   if (parsed.config !== undefined) {
-    const prevUrl = typeof prevRuntimeConfig.webhookUrl === "string" ? prevRuntimeConfig.webhookUrl.trim() : "";
+    // Older records stored the URL and some private headers in config. Migrate them
+    // in the same write that replaces config, including edits to disabled connections.
+    const legacy = splitConfigSecrets(parseConfig(existing.config));
+    if (legacy.webhookUrl || legacy.secretHeaders) credentialsChanged = true;
     const split = splitConfigSecrets(parsed.config as ItsmConnectionConfig);
     const nextUrl = split.webhookUrl ?? "";
-    const hasExistingSecretHeaders = Boolean(existingCreds.secretHeaders && Object.keys(existingCreds.secretHeaders).length > 0);
-    if (nextUrl && nextUrl !== prevUrl) {
+    if (nextUrl && nextUrl !== previous.webhookUrl) {
       const nextCreds = parsed.credentials;
       const missingAccessToken = Boolean(existingCreds.accessToken) && !nextCreds?.accessToken;
-      const missingWebhookSecret = Boolean(existingCreds.webhookSecret) && !nextCreds?.webhookSecret;
-      const missingSecretHeaders = hasExistingSecretHeaders && parsed.config.headers === undefined;
-      if (missingAccessToken || missingWebhookSecret || missingSecretHeaders) {
+      const missingWebhookSecret = Boolean(existingCreds.webhookSecret) && !nextCreds?.webhookSecret && !rotatingSharedKey;
+      const missingSigningSecret = nativeSigning && existingCreds.signingSecret && !nextCreds?.signingSecret;
+      const missingSecretHeaders = previous.secretHeaders && parsed.config.headers === undefined;
+      if (missingAccessToken || missingWebhookSecret || missingSecretHeaders || missingSigningSecret) {
         throw new ValidationError(t("backend.itsm.webhookCredentialsRequiredOnUrlChange"));
       }
       nextSecretUrl = nextUrl;
@@ -223,12 +235,12 @@ export async function updateItsmConnection(
     } else if (nextSecretUrl) {
       // Partial config edit omitted webhookUrl: preserve stored encrypted URL.
       split.publicConfig.webhookConfigured = true;
-      const prevHost = parseConfig(existing.config).webhookHost;
+      const prevHost = previous.publicConfig.webhookHost;
       if (prevHost) split.publicConfig.webhookHost = prevHost;
     }
     // Headers left out of the edit stay, the plain ones like the encrypted ones below: the edit form
     // never sees a header value, so it cannot send them back.
-    const prevPublicHeaders = parseConfig(existing.config).headers;
+    const prevPublicHeaders = previous.publicConfig.headers;
     if (parsed.config.headers === undefined && prevPublicHeaders && Object.keys(prevPublicHeaders).length > 0) {
       split.publicConfig.headers = prevPublicHeaders;
     }
@@ -252,6 +264,7 @@ export async function updateItsmConnection(
   if (enabled || credentialsChanged) {
     const credentials = {
       ...existingCreds,
+      ...(rotatingSharedKey ? { webhookSecret: rotatingSharedKey } : {}),
       ...parsed.credentials,
       ...(nextSecretUrl ? { webhookUrl: nextSecretUrl } : { webhookUrl: undefined }),
       ...(nextSecretHeaders ? { secretHeaders: nextSecretHeaders } : { secretHeaders: undefined }),
@@ -277,7 +290,7 @@ export async function updateItsmConnection(
     }
   }
 
-  const applyUpdate = async (db: Prisma.TransactionClient | typeof prisma) => {
+  const applyUpdate = async (db: Prisma.TransactionClient) => {
     const updated = await db.itsmConnection.updateMany({
       where: { ...connectionScope(session), id, teamId: existing.teamId, updatedAt: existing.updatedAt },
       data,
@@ -286,11 +299,15 @@ export async function updateItsmConnection(
       throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
     const row = await db.itsmConnection.findUnique({ where: { id } });
     if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+    if (row.enabled && supportsOutbound(row.direction) && (!existing.enabled || !supportsOutbound(existing.direction))) {
+      await resumePausedDeliveries(db, id, existing.teamId);
+    }
     return row;
   };
-  const row = existing.teamId && typeof prisma.$transaction === "function"
+  const teamId = existing.teamId;
+  const row = typeof prisma.$transaction === "function"
     ? await prisma.$transaction(async (tx) => {
-        await lockLiveCustomer(tx, existing.teamId!);
+        if (teamId) await lockLiveCustomer(tx, teamId);
         return applyUpdate(tx);
       })
     : await applyUpdate(prisma);
@@ -317,6 +334,7 @@ export async function listItsmEvents(input?: {
    * of the last few events may no longer reach it.
    */
   needsAttention?: boolean;
+  after?: { createdAt: Date; id: string };
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 }): Promise<ItsmEventRecord[]> {
   const session = input?.session;
@@ -325,23 +343,48 @@ export async function listItsmEvents(input?: {
     teamId: session.currentTeamId ?? null,
     ...(!session.currentTeamId ? { connection: connectionScope(session) } : {}),
   };
-  const attention = input?.needsAttention === true;
-  const rows = await prisma.itsmEvent.findMany({
-    where: {
-      ...(input?.connectionId ? { connectionId: input.connectionId } : {}),
-      ...(input?.ticketId ? { ticketId: input.ticketId } : {}),
-      ...(attention ? { direction: "outbound", status: { in: ["unknown", "error"] }, ticketId: input?.ticketId ?? { not: null } } : {}),
-      ...owner,
-    },
-    orderBy: { createdAt: attention ? "asc" : "desc" },
-    // Clamped and truncated here too: `take` rejects a fractional row count, and a
-    // negative one silently pages backwards from the oldest end. The HTTP route
-    // validates its query, but server components call this directly.
-    take: Math.min(Math.max(Math.trunc(input?.limit ?? 100), 1), 200),
-  });
-  if (attention && rows.length > 0) {
-    const retrying = await eventsWithQueuedDelivery(rows.map((row) => row.id));
-    return rows.filter((row) => !retrying.has(row.id)).map(toEventRecord);
+  const where: Prisma.ItsmEventWhereInput = {
+    ...(input?.connectionId ? { connectionId: input.connectionId } : {}),
+    ...(input?.ticketId ? { ticketId: input.ticketId } : {}),
+    ...owner,
+  };
+  const take = Math.min(Math.max(Math.trunc(input?.limit ?? 100), 1), input?.needsAttention ? 201 : 200);
+  if (!input?.needsAttention) {
+    const rows = await prisma.itsmEvent.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take });
+    return rows.map(toEventRecord);
   }
-  return rows.map(toEventRecord);
+
+  // Apply the display limit after filtering. A full page of automatic retries
+  // or historical receipts must not hide a stalled stream from the operator.
+  const result: ItsmEventRecord[] = [];
+  const batchSize = 200;
+  const after = input.after;
+  const filters: Prisma.ItsmEventWhereInput[] = [];
+  if (!session || seesAllCustomers(session)) {
+    filters.push({ OR: [{ ownerBound: true }, { id: { in: await legacyReviewEventIds() } }] });
+  }
+  if (after) filters.push({ OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] });
+  let cursor: string | undefined;
+  while (result.length < take) {
+    const rows = await prisma.itsmEvent.findMany({
+      where: {
+        ...where, direction: "outbound", status: { in: ["unknown", "error"] }, ticketId: input.ticketId ?? { not: null },
+        AND: filters,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: batchSize,
+    });
+    const last = rows.at(-1);
+    if (!last) break;
+    const retrying = await eventsWithQueuedDelivery(rows.map((row) => row.id));
+    for (const row of rows) {
+      if (retrying.has(row.id)) continue;
+      result.push(toEventRecord(row));
+      if (result.length === take) return result;
+    }
+    if (rows.length < batchSize) break;
+    cursor = last.id;
+  }
+  return result;
 }

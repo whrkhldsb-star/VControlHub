@@ -14,12 +14,13 @@ const { db, outbox, ticket, guard, audit } = vi.hoisted(() => {
 			alertRule: { findFirst: fn(), findUnique: fn() },
 			alertIncident: { findMany: fn() },
 			itsmEvent: { findFirst: fn(), findMany: fn(), findUnique: fn(), update: fn() },
+			itsmConnection: { count: fn() },
 			team: { findFirst: fn(), findMany: fn() },
 			user: { findMany: fn() },
 			server: { findMany: fn() },
 			userServerAccess: { findFirst: fn() },
 		},
-		outbox: { reconcileLegacyDestination: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn() },
+		outbox: { reconcileLegacyDestination: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn(), legacyReviewEventIds: vi.fn() },
 		ticket: { scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(), enqueueTicketEvent: vi.fn() },
 		guard: { session: null as unknown },
 		audit: vi.fn(),
@@ -60,6 +61,7 @@ beforeEach(() => {
 	db.$transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(db));
 	db.$queryRaw.mockResolvedValue([]);
 	outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set());
+	outbox.legacyReviewEventIds.mockResolvedValue([]);
 	outbox.listOutboundBacklog.mockResolvedValue(new Map());
 	guard.session = operator;
 });
@@ -74,6 +76,7 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 
 	beforeEach(() => {
 		db.team.findFirst.mockResolvedValue(null);
+		db.itsmConnection.count.mockResolvedValue(1);
 		db.$queryRaw.mockResolvedValue([{ id: "team_a", name: "A", slug: "a", deletedAt: null }]);
 		db.itsmEvent.update.mockImplementation(async ({ data }: { data: { status: string; payload: object } }) => ({ ...head, ...data }));
 	});
@@ -106,6 +109,21 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 		expect(ticket.scheduleDelivery).toHaveBeenCalledWith(db, expect.objectContaining({ id: "evt_1", status: "pending" }));
 	});
 
+	it("keeps the receipt unresolved if the destination no longer accepts outbound events", async () => {
+		db.itsmConnection.count.mockResolvedValue(0);
+		db.itsmEvent.findFirst.mockResolvedValue({ ...head, status: "error" });
+		await expect(reconcileDelivery(session as never, head.id, false)).rejects.toBeInstanceOf(ConflictError);
+		expect(db.itsmEvent.update).not.toHaveBeenCalled();
+		expect(ticket.scheduleDelivery).not.toHaveBeenCalled();
+	});
+
+	it("reuses a retry already in the queue", async () => {
+		outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set([head.id]));
+		db.itsmEvent.findFirst.mockResolvedValue({ ...head, status: "error" });
+		await expect(reconcileDelivery(session as never, head.id, false)).resolves.toMatchObject({ status: "pending" });
+		expect(ticket.scheduleDelivery).not.toHaveBeenCalled();
+	});
+
 	it("still refuses an event that is already settled", async () => {
 		db.itsmEvent.findFirst
 			.mockResolvedValueOnce({ id: "evt_1", teamId: "team_a" })
@@ -126,8 +144,42 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 		expect(events.map((event) => event.id)).toEqual(["evt_old", "evt_failed"]);
 		expect(db.itsmEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({
 			where: expect.objectContaining({ direction: "outbound", status: { in: ["unknown", "error"] }, ticketId: { not: null }, teamId: "team_a" }),
-			orderBy: { createdAt: "asc" },
+			orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 		}));
+	});
+
+	it("filters non-reviewable legacy receipts before fetching the first page", async () => {
+		db.itsmEvent.findMany.mockResolvedValueOnce([]);
+		outbox.legacyReviewEventIds.mockResolvedValueOnce(["adopted"]);
+		await listItsmEvents({ needsAttention: true, session: { ...session, roles: ["admin"], currentTeamId: null } });
+		expect(db.itsmEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({
+			where: expect.objectContaining({ AND: [{ OR: [{ ownerBound: true }, { id: { in: ["adopted"] } }] }] }),
+		}));
+	});
+
+	it("continues past a full page of retries and limits the actionable results", async () => {
+		const retries = Array.from({ length: 200 }, (_, i) => ({ ...head, id: `retry-${i}`, status: "error" }));
+		db.itsmEvent.findMany.mockResolvedValueOnce(retries).mockResolvedValueOnce([
+			{ ...head, id: "stalled", status: "unknown" },
+			{ ...head, id: "later", status: "error" },
+		]);
+		outbox.eventsWithQueuedDelivery.mockResolvedValueOnce(new Set(retries.map((row) => row.id)));
+
+		const events = await listItsmEvents({ needsAttention: true, limit: 1, session });
+
+		expect(events.map((event) => event.id)).toEqual(["stalled"]);
+		expect(db.itsmEvent.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+			where: expect.objectContaining({ teamId: "team_a", ownerBound: true }),
+			cursor: { id: "retry-199" }, skip: 1,
+		}));
+	});
+
+	it("stops at an empty page after filtering a full batch of automatic retries", async () => {
+		const retries = Array.from({ length: 200 }, (_, i) => ({ ...head, id: String(i), status: "error" }));
+		db.itsmEvent.findMany.mockResolvedValueOnce(retries).mockResolvedValueOnce([]);
+		outbox.eventsWithQueuedDelivery.mockResolvedValueOnce(new Set(retries.map(row => row.id)));
+		await expect(listItsmEvents({ needsAttention: true, session })).resolves.toEqual([]);
+		expect(db.itsmEvent.findMany).toHaveBeenCalledTimes(2);
 	});
 
 	it("offers the two decisions on outbound ticket events only", () => {

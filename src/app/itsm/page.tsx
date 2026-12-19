@@ -17,7 +17,7 @@ export default async function ItsmPage() {
 		listItsmConnections(session),
 		listItsmEvents({ limit: 30, session }),
 		// Deliveries waiting for an operator; a stalled one is often older than the last 30 events.
-		listItsmEvents({ limit: 100, needsAttention: true, session }),
+		listItsmEvents({ limit: 101, needsAttention: true, session }),
 	]);
 	// Prefer configured app base URL; empty lets the client use window.location.origin.
 	const publicBaseUrl = config.app.baseUrl?.replace(/\/$/, "") || "";

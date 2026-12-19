@@ -32,8 +32,10 @@ const eventsQuerySchema = z.object({
 		(value) => (value === "" || value == null ? undefined : value),
 		z.coerce.number().int().min(1).max(200).default(50),
 	),
+	after: z.string().trim().min(1).max(256).optional(),
+	afterTime: z.iso.datetime().optional(),
 	attention: z.enum(["1", "true"]).optional(),
-});
+}).refine(({ after, afterTime, attention }) => after === undefined && afterTime === undefined || Boolean(attention && after && afterTime));
 
 export async function GET(request: Request) {
 	return withApiRoute(
@@ -45,18 +47,19 @@ export async function GET(request: Request) {
 			errorMessage: apiCopy("apiCopy.failed.to.list.itsm.events.18cabf07"),
 		},
 		async ({ session }) => {
-			const { connectionId, ticketId, limit, attention } = parseSearchParams(
+			const { connectionId, ticketId, limit, attention, after, afterTime } = parseSearchParams(
 				request,
 				eventsQuerySchema,
 			);
 			const events = await listItsmEvents({
 				connectionId,
 				ticketId,
-				limit,
+				limit: attention ? limit + 1 : limit,
+				after: after && afterTime ? { id: after, createdAt: new Date(afterTime) } : undefined,
 				needsAttention: attention !== undefined,
 				session,
 			});
-			return NextResponse.json({ events });
+			return NextResponse.json(attention ? { events: events.slice(0, limit), hasMore: events.length > limit } : { events });
 		},
 	);
 }
