@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  active: vi.fn(),
+  requestCancel: vi.fn(),
   unique: vi.fn(),
   entries: vi.fn(),
   access: vi.fn(),
@@ -11,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({
   prisma: {
-    job: { findMany: mocks.list, findUnique: mocks.unique },
+    job: { findMany: mocks.list, findUnique: mocks.unique, findFirst: mocks.active, updateMany: mocks.requestCancel },
     fileEntry: { findMany: mocks.entries },
     $transaction: mocks.transaction,
   },
@@ -39,7 +41,7 @@ vi.mock("@/lib/auth/authorization", () => ({
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: mocks.access,
 }));
-import { GET, POST } from "../route";
+import { GET, PATCH, POST } from "../route";
 
 const payload = {
   requestId: "89d25d27-5d36-4f9d-9350-c43fdd125114",
@@ -52,6 +54,40 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 describe("file operation task listing", () => {
+  it("does not acknowledge cancellation after the job has already settled", async () => {
+    mocks.body = { id: payload.requestId };
+    mocks.active.mockResolvedValue({ id: payload.requestId, payload });
+    mocks.requestCancel.mockResolvedValue({ count: 0 });
+    await expect(PATCH(new Request("http://local/api/files/operations", { method: "PATCH" }))).rejects.toThrow();
+    expect(mocks.requestCancel).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: payload.requestId, createdBy: "user", teamId: "team" }),
+      data: { payload: { ...payload, cancelRequested: true } },
+    }));
+  });
+
+  it.each([
+    ["C:/data", ["root", "other"]],
+    ["/data", ["root", "child", "other"]],
+  ] as const)("queues a selected subtree only once according to the path rules at %s", async (basePath, expected) => {
+    const storageNode = { driver: "SFTP", basePath, server: null };
+    mocks.body = { ...payload, action: "move", fileEntryIds: ["root", "child", "other"] };
+    mocks.unique.mockResolvedValue(null);
+    mocks.access.mockResolvedValue({ allowed: true });
+    mocks.entries.mockResolvedValue([
+      { id: "root", storageNodeId: "node", storageNode, relativePath: "Photos", entryType: "DIRECTORY" },
+      { id: "child", storageNodeId: "node", storageNode, relativePath: "photos/item.jpg", entryType: "FILE" },
+      { id: "other", storageNodeId: "another", storageNode, relativePath: "Photos/item.jpg", entryType: "FILE" },
+    ]);
+    const create = vi.fn().mockResolvedValue({ id: payload.requestId });
+    mocks.transaction.mockImplementation(run => run({
+      $executeRaw: vi.fn(), job: { findUnique: mocks.unique, count: vi.fn().mockResolvedValue(0), create },
+    }));
+    await POST(new Request("http://local/api/files/operations", { method: "POST" }));
+    expect(create.mock.calls[0]![0].data.payload).toMatchObject({
+      fileEntryIds: expected, requestedFileEntryIds: ["root", "child", "other"],
+    });
+  });
+
   it.each(["copy", "move", "delete"])(
     "checks source path permissions before persisting a %s task",
     async (action) => {

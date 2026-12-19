@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
-import { assertStorageAccess, normalizeStorageTargetDirectory } from "@/lib/storage";
+import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage";
 import {
   FILE_OPERATION_JOB_TYPE,
   type FileOperationInput,
@@ -53,6 +54,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     select: {
       id: true,
       storageNodeId: true,
+      storageNode: { select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } } },
       relativePath: true,
       entryType: true,
     },
@@ -84,17 +86,22 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     if (access.some((item) => !item.allowed))
       throw new ForbiddenError(apiCopy("apiCopy.files.op.unavailable"));
   }
+  // A selected directory already handles its descendants. Legacy Windows
+  // indexes can spell the same parent differently in a child's path.
+  const directories = new Map<string, Set<string>>();
+  const keyOf = (entry: (typeof entries)[number]) => isCaseInsensitiveStorageNode(entry.storageNode)
+    ? entry.relativePath.toLowerCase() : entry.relativePath;
+  for (const entry of entries) {
+    if (entry.entryType !== "DIRECTORY") continue;
+    const paths = directories.get(entry.storageNodeId) ?? new Set<string>();
+    paths.add(keyOf(entry));
+    directories.set(entry.storageNodeId, paths);
+  }
   const ids = entries
-    .filter(
-      (entry) =>
-        !entries.some(
-          (parent) =>
-            parent.id !== entry.id &&
-            parent.storageNodeId === entry.storageNodeId &&
-            parent.entryType === "DIRECTORY" &&
-            entry.relativePath.startsWith(`${parent.relativePath}/`),
-        ),
-    )
+    .filter(entry => {
+      const paths = directories.get(entry.storageNodeId);
+      return !paths || !indexedAncestors(keyOf(entry)).slice(0, -1).some(parent => paths.has(parent));
+    })
     .map((entry) => entry.id);
   const payload = {
     ...body,
@@ -212,19 +219,17 @@ export async function listFileOperations(session: SessionPayload) {
 }
 
 export async function cancelFileOperation(session: SessionPayload, id: string) {
-  const job = await prisma.job.findFirst({
-    where: {
-      id,
-      createdBy: session.userId,
-      type: FILE_OPERATION_JOB_TYPE,
-      ...teamWhere(session),
-      status: { in: ["PENDING", "RUNNING"] },
-    },
-  });
-  if (!job)
-    throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
-  await prisma.job.updateMany({
-    where: { id: job.id, status: { in: ["PENDING", "RUNNING"] } },
+  const where: Prisma.JobWhereInput = {
+    id,
+    createdBy: session.userId,
+    type: FILE_OPERATION_JOB_TYPE,
+    ...teamWhere(session),
+    status: { in: ["PENDING", "RUNNING"] },
+  };
+  const job = await prisma.job.findFirst({ where, select: { payload: true } });
+  if (!job) throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
+  const requested = await prisma.job.updateMany({
+    where,
     data: {
       payload: {
         ...(job.payload as Record<string, string>),
@@ -232,5 +237,6 @@ export async function cancelFileOperation(session: SessionPayload, id: string) {
       },
     },
   });
+  if (!requested.count) throw new ValidationError(apiCopy("apiCopy.files.op.taskUnavailable"));
   return { requested: true };
 }
