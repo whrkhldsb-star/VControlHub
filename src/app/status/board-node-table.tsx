@@ -2,6 +2,7 @@
 
 /** The status board's nodes as a table, with inline meters. */
 import Link from "next/link";
+import { memo } from "react";
 import { formatAge, formatDuration, formatLatency, formatPercent } from "@/lib/public-status/format";
 import type { PublicNode } from "@/lib/public-status/types";
 import { CountryFlag, ExpiryBadge, OsMark, UsageMeter } from "./board-visuals";
@@ -20,7 +21,8 @@ function CellMeter({ value }: { value: number | null | undefined }) {
 	);
 }
 
-export function NodeTable({ nodes, nowMs, locale, t, metrics, linkSuffix = "" }: { nodes: PublicNode[]; nowMs: number; locale: Locale; t: T; metrics: string[]; linkSuffix?: string }) {
+// Changing the query and loading state should not rebuild the previous page's rows.
+export const NodeTable = memo(function NodeTable({ nodes, nowMs, locale, t, metrics, linkSuffix = "" }: { nodes: PublicNode[]; nowMs: number; locale: Locale; t: T; metrics: string[]; linkSuffix?: string }) {
 	const show = (key: string) => metrics.includes(key);
 	const showBilling = show("billing") && nodes.some((node) => node.billing?.expiresAt);
 	return (
@@ -51,7 +53,7 @@ export function NodeTable({ nodes, nowMs, locale, t, metrics, linkSuffix = "" }:
 								<th scope="row" className="max-w-[18rem] px-3 py-2 font-medium">
 									<span className="flex min-w-0 items-center gap-2">
 										{node.countryCode ? <CountryFlag code={node.countryCode} locale={locale} className="text-base" /> : null}
-										<Link href={`/status/nodes/${node.id}${linkSuffix}`} className="truncate hover:underline">{node.name}</Link>
+										<Link href={`/status/nodes/${node.id}${linkSuffix}`} prefetch={false} className="truncate hover:underline">{node.name}</Link>
 									</span>
 									<span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-[var(--text-muted)]">
 										{node.system?.os ? <OsMark os={node.system.os} size="sm" /> : null}
@@ -90,4 +92,4 @@ export function NodeTable({ nodes, nowMs, locale, t, metrics, linkSuffix = "" }:
 			</table>
 		</div>
 	);
-}
+});

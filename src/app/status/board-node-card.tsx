@@ -2,7 +2,7 @@
 
 /** A node of the status board as a card; its trend opens in a dialog loaded on demand. */
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { memo, useCallback, useState } from "react";
 
 import { TrendingUp } from "@/components/icons";
 import { IconButton } from "@/components/ui-primitives";
@@ -17,7 +17,7 @@ import { TrendDialog } from "./board-node-trend-dialog";
 
 /* ── Card ───────────────────────────────────────────────────────────────── */
 
-export function NodeCard({ node, nowMs, locale, t, linkSuffix = "", preview = false }: { node: PublicNode; nowMs: number; locale: Locale; t: T; linkSuffix?: string; preview?: boolean }) {
+export const NodeCard = memo(function NodeCard({ node, nowMs, locale, t, linkSuffix = "", preview = false }: { node: PublicNode; nowMs: number; locale: Locale; t: T; linkSuffix?: string; preview?: boolean }) {
 	const m = node.metrics;
 	const [trendOpen, setTrendOpen] = useState(false);
 	const closeTrend = useCallback(() => setTrendOpen(false), []);
@@ -46,7 +46,7 @@ export function NodeCard({ node, nowMs, locale, t, linkSuffix = "", preview = fa
 					<h3 className="ui-title-group flex min-w-0 items-center gap-1.5">
 						<StatusDot status={node.status} label={t(`publicStatus.status.${node.status}`)} decorative />
 						{/* The name's link covers the card, so the whole card opens the details. */}
-						<Link href={`/status/nodes/${node.id}${linkSuffix}`} className="truncate after:absolute after:inset-0 after:rounded-[inherit] hover:underline focus-visible:underline">
+						<Link href={`/status/nodes/${node.id}${linkSuffix}`} prefetch={false} className="truncate after:absolute after:inset-0 after:rounded-[inherit] hover:underline focus-visible:underline">
 							{node.name}
 						</Link>
 					</h3>
@@ -158,4 +158,4 @@ export function NodeCard({ node, nowMs, locale, t, linkSuffix = "", preview = fa
 			{trendOpen ? <TrendDialog node={node} preview={preview} locale={locale} t={t} onClose={closeTrend} /> : null}
 		</article>
 	);
-}
+});
