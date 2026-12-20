@@ -152,7 +152,7 @@ describe("/api/ai/ops/* routes", () => {
 				triggerType: "manual",
 				limit: 10,
 				offset: 20,
-			});
+			}, adminSession);
 			expect(mocks.countAiOpsLogs).toHaveBeenCalledWith({
 				mode: "autonomous",
 				status: "warning",
@@ -197,7 +197,7 @@ describe("/api/ai/ops/* routes", () => {
 				{ params: Promise.resolve({ id: "log-1" }) },
 			);
 			expect(res.status).toBe(200);
-			expect(mocks.getAiOpsLog).toHaveBeenCalledWith("log-1");
+			expect(mocks.getAiOpsLog).toHaveBeenCalledWith("log-1", adminSession);
 			const body = await res.json();
 			expect(body.log).toEqual(SAMPLE_LOG);
 		});

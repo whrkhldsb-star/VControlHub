@@ -30,7 +30,7 @@ const SEARCH_DEBOUNCE_MS = 350;
 const KNOWN_ACTION_OPTIONS = [
   "auth.login_password_ok", "auth.login_failed", "auth.password_change", "storage.file_delete", "storage.file_copy",
   "storage.archive_extract", "storage.archive_compress", "storage.file_agent_fences_resolved", "server.agent_handover_staged",
-  "server.create", "command.execute", "download.create",
+  "server.create", "command.execute", "download.create", "ai.ops.recommendation.execute",
 ];
 
 function wallTime(date: Date): number {

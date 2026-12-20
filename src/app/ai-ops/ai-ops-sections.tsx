@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -16,6 +16,9 @@ import { aiProvidersHref } from "@/lib/ui/deep-links";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { EmptyState, MetricPanel } from "@/components/page-shell";
+import { ScanActionHeading, ScanFinding } from "./scan-finding";
+import { RecommendationControls } from "./recommendation-controls";
+import { ActionReceipt, hasReceipt } from "./action-receipt";
 import { Sparkles } from "@/components/icons";
 
 export type AiOpsSettings = {
@@ -51,16 +54,11 @@ export function formatAiOpsTime(iso: string | null, fallback: string, locale: "z
 	return formatDateTime(iso, locale, fallback);
 }
 
-function isExecutedAction(
-	action: AiOpsLogRecord["actions"][number],
-): action is Extract<AiOpsLogRecord["actions"][number], { executed: boolean }> {
-	return "executed" in action;
-}
-
 function isRecommendationAction(
 	action: AiOpsLogRecord["actions"][number],
 ): action is Extract<AiOpsLogRecord["actions"][number], { requiresApproval: boolean }> {
-	return "requiresApproval" in action;
+	// A retry can carry a receipt from the previous autonomous attempt into a recommendation log.
+	return "requiresApproval" in action && !action.id.endsWith(".autonomous");
 }
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
@@ -195,8 +193,13 @@ export function AiOpsSettingsSection({
 	onSaveSettings: (reauthorize?: boolean) => void;
 	t: T;
 }) {
+	useEffect(() => {
+		if (window.location.hash !== "#ai-ops-settings") return;
+		const frame = requestAnimationFrame(() => document.getElementById("ai-ops-settings")?.scrollIntoView?.({ block: "start" }));
+		return () => cancelAnimationFrame(frame);
+	}, []);
 	return (
-		<section aria-label="ai-ops-settings" data-card className="p-5">
+		<section id="ai-ops-settings" aria-label="ai-ops-settings" data-card className="scroll-mt-20 p-5">
 			<h2 className="ui-title-section mb-4">{t("aiOpsPage.settings.title")}</h2>
 			<div className="grid gap-4 sm:grid-cols-2">
 				<div className="flex flex-col gap-2">
@@ -211,7 +214,7 @@ export function AiOpsSettingsSection({
 							<span className="text-sm text-[var(--text-primary)]">{settings.mode === "autonomous" ? t("aiOpsPage.mode.autonomous") : t("aiOpsPage.mode.recommendation")}</span>
 						)}
 					</label>
-					<p className="text-xs leading-5 text-[var(--text-muted)]">{t("aiOpsPage.settings.modeHint")}</p>
+					<p className="text-xs leading-5 text-[var(--text-muted)]">{t(settings.mode === "autonomous" ? "aiOpsPage.settings.autonomousScope" : "aiOpsPage.settings.modeHint")}</p>
 				</div>
 				<div className="flex flex-col gap-2">
 					<label className="flex flex-col gap-2">
@@ -284,7 +287,7 @@ export function AiOpsLogsSection({
 	hasMore: boolean;
 	loading: boolean;
 	selectedLogId: string | null;
-	setSelectedLogId: Dispatch<SetStateAction<string | null>>;
+	setSelectedLogId: (id: string) => void;
 	onPrevious: () => void;
 	onNext: () => void;
 	t: T;
@@ -329,30 +332,30 @@ export function AiOpsLogsSection({
 				)
 			) : (
 				<div className="overflow-x-auto overscroll-x-contain" tabIndex={0}>
-					<table className="w-full min-w-[860px] table-fixed text-left text-sm text-[var(--text-primary)]">
+					<table className="w-full table-fixed text-left text-sm text-[var(--text-primary)]">
 						<thead className="text-xs text-[var(--text-muted)]">
 							<tr>
-								<th className="w-40 py-2">{t("aiOpsPage.table.time")}</th>
-								<th className="py-2">{t("aiOpsPage.table.mode")}</th>
-								<th className="py-2">{t("aiOpsPage.table.trigger")}</th>
+								<th className="w-[42%] py-2 lg:w-40">{t("aiOpsPage.table.time")}</th>
+								<th className="hidden py-2 lg:table-cell">{t("aiOpsPage.table.mode")}</th>
+								<th className="hidden py-2 lg:table-cell">{t("aiOpsPage.table.trigger")}</th>
 								<th className="py-2">{t("aiOpsPage.table.status")}</th>
-								<th className="py-2">{t("aiOpsPage.table.findings")}</th>
-								<th className="py-2">{t("aiOpsPage.table.actions")}</th>
-								<th className="py-2">{t("aiOpsPage.table.duration")}</th>
-								<th className="w-24 py-2">{t("aiOpsPage.table.viewDetail")}</th>
+								<th className="hidden py-2 lg:table-cell">{t("aiOpsPage.table.findings")}</th>
+								<th className="hidden py-2 lg:table-cell">{t("aiOpsPage.table.actions")}</th>
+								<th className="hidden py-2 lg:table-cell">{t("aiOpsPage.table.duration")}</th>
+								<th className="w-[34%] py-2 lg:w-24">{t("aiOpsPage.table.viewDetail")}</th>
 							</tr>
 						</thead>
 						<tbody>
 							{logs.map((log) => (
 								<tr key={log.id} className={selectedLogId === log.id ? "bg-[var(--color-action)]/10" : "hover:bg-[var(--surface-elevated)]"}>
 									<td className="py-2 pr-3 font-mono text-xs text-[var(--text-muted)]">{formatAiOpsTime(log.createdAt, "—", locale)}</td>
-									<td className="whitespace-nowrap py-2 pr-3">{log.mode === "autonomous" ? t("aiOpsPage.mode.autonomous") : t("aiOpsPage.mode.recommendation")}</td>
-									<td className="whitespace-nowrap py-2 pr-3">{log.triggerType === "scheduled" ? t("aiOpsPage.trigger.scheduled") : log.triggerType === "manual" ? t("aiOpsPage.trigger.manual") : t("aiOpsPage.trigger.recommendation_followup")}</td>
+									<td className="hidden whitespace-nowrap py-2 pr-3 lg:table-cell">{log.mode === "autonomous" ? t("aiOpsPage.mode.autonomous") : t("aiOpsPage.mode.recommendation")}</td>
+									<td className="hidden whitespace-nowrap py-2 pr-3 lg:table-cell">{log.triggerType === "scheduled" ? t("aiOpsPage.trigger.scheduled") : log.triggerType === "manual" ? t("aiOpsPage.trigger.manual") : t("aiOpsPage.trigger.recommendation_followup")}</td>
 									<td className="whitespace-nowrap py-2 pr-3">{t(`aiOpsPage.status.${log.status}`)}</td>
-									<td className="py-2 pr-3">{log.findings.length}</td>
-									<td className="py-2 pr-3">{log.actions.length}</td>
-									<td className="py-2 pr-3 font-mono text-xs">{log.durationMs !== null ? t("aiOpsPage.detail.durationMs", { ms: log.durationMs }) : "—"}</td>
-									<td className="py-2"><ActionButton size="sm" variant="secondary" onClick={() => setSelectedLogId(log.id)}>{t("aiOpsPage.table.viewDetail")}</ActionButton></td>
+									<td className="hidden py-2 pr-3 lg:table-cell">{log.findings.length}</td>
+									<td className="hidden py-2 pr-3 lg:table-cell">{log.actions.length}</td>
+									<td className="hidden py-2 pr-3 font-mono text-xs lg:table-cell">{log.durationMs !== null ? t("aiOpsPage.detail.durationMs", { ms: log.durationMs }) : "—"}</td>
+									<td className="py-2"><ActionButton size="sm" className="min-h-11 lg:min-h-0" variant="secondary" aria-pressed={selectedLogId === log.id} onClick={() => setSelectedLogId(log.id)}>{t("aiOpsPage.table.viewDetail")}</ActionButton></td>
 								</tr>
 							))}
 						</tbody>
@@ -400,9 +403,26 @@ export function AiOpsDetailSection({
 	onExecuteAction: (logId: string, actionId: string, forceAutonomous: boolean) => void;
 	t: T;
 }) {
+	const { locale } = useI18n();
+	const recommendations = [...selectedLog.actions].filter(isRecommendationAction);
+	const automatic = selectedLog.actions.filter((action) => !isRecommendationAction(action));
 	return (
-		<section aria-label="ai-ops-detail" data-card className="p-5">
-			<h2 className="ui-title-section mb-4">{t("aiOpsPage.detail.title")}</h2>
+		<section id="ai-ops-detail" aria-label="ai-ops-detail" data-card className="scroll-mt-20 p-5">
+			<h2 className="ui-title-section">{t("aiOpsPage.detail.title")}</h2>
+			<p className="mb-4 mt-1 text-sm text-[var(--text-secondary)]">
+				{formatAiOpsTime(selectedLog.createdAt, "—", locale)} · {t(`aiOpsPage.mode.${selectedLog.mode}`)} · {t(`aiOpsPage.trigger.${selectedLog.triggerType}`)} · {t(`aiOpsPage.status.${selectedLog.status}`)}
+			</p>
+			{selectedLog.status !== "running" && (
+				<div data-inset className="mb-4 space-y-1 p-3 text-sm [overflow-wrap:anywhere]">
+					<h3 className="ui-title-group">{t("aiOpsPage.detail.analysis")}</h3>
+					{selectedLog.providerHealth?.model ? (
+						<p className="text-xs text-[var(--text-muted)]">{selectedLog.providerHealth.providerName} · {selectedLog.providerHealth.model}</p>
+					) : selectedLog.providerAnalysis ? (
+						<p className="text-xs text-[var(--text-muted)]">{t("aiOpsPage.detail.unknownModel", { id: selectedLog.providerId ?? "—" })}</p>
+					) : null}
+					<p className="whitespace-pre-wrap">{selectedLog.providerAnalysis || t("aiOpsPage.detail.rulesOnly")}</p>
+				</div>
+			)}
 			<div className="grid gap-4 lg:grid-cols-2">
 				<div>
 					<h3 className="ui-title-group mb-2">{t("aiOpsPage.detail.findings")}</h3>
@@ -410,49 +430,45 @@ export function AiOpsDetailSection({
 						<div className="text-sm text-[var(--text-muted)]">{t("aiOpsPage.detail.findingsEmpty")}</div>
 					) : (
 						<ul className="space-y-2 text-sm text-[var(--text-primary)]">
-							{selectedLog.findings.map((f) => (
-								<li key={f.id} data-tile className="p-3">
-									<div className="font-medium text-[var(--text-primary)]">{f.title}</div>
-									<div className="text-xs text-[var(--text-muted)]">{t(`aiOpsPage.severity.${f.severity}`)}</div>
-									<div className="mt-1 text-xs text-[var(--text-muted)]">{f.body}</div>
-								</li>
-							))}
+							{selectedLog.findings.map((finding) => <ScanFinding key={finding.id} finding={finding} />)}
 						</ul>
 					)}
 				</div>
-				<div>
-					<h3 className="ui-title-group mb-2">{t("aiOpsPage.detail.recommendedActions")}</h3>
-					{selectedLog.actions.length === 0 ? (
-						<div className="text-sm text-[var(--text-muted)]">{t("aiOpsPage.detail.recommendedActionsEmpty")}</div>
-					) : (
-						<ul className="space-y-2 text-sm text-[var(--text-primary)]">
-							{selectedLog.actions.map((action) => {
-								const recommendation = isRecommendationAction(action) ? action : null;
-								const executed = isExecutedAction(action) ? action : null;
-								return (
+				<div className="space-y-4">
+					{(automatic.length > 0 || selectedLog.mode === "autonomous") && (
+						<div>
+							<h3 className="ui-title-group mb-2">{t("aiOpsPage.detail.autonomousActions")}</h3>
+							{!automatic.length && <p className="text-sm text-[var(--text-muted)]">{t("aiOpsPage.detail.noAutonomous")}</p>}
+							<ul className="space-y-2 text-sm">
+								{automatic.map((action) => (
+									<li key={action.id} data-tile className="p-3">
+										<ScanActionHeading action={action} />
+										<ActionReceipt action={action} automatic />
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+					{(recommendations.length > 0 || selectedLog.mode === "recommendation") && (
+						<div>
+							<h3 className="ui-title-group mb-2">{t("aiOpsPage.detail.recommendedActions")}</h3>
+							{!recommendations.length && <p className="text-sm text-[var(--text-muted)]">{t("aiOpsPage.detail.recommendedActionsEmpty")}</p>}
+							<ul className="space-y-2 text-sm">
+								{recommendations.map((action) => (
 									<li key={action.id} data-tile className="flex flex-wrap items-start justify-between gap-3 p-3">
 										<div>
-											<div className="font-medium text-[var(--text-primary)]">{action.action}</div>
-											<div className="text-xs text-[var(--text-muted)]">{t(`aiOpsPage.risk.${action.risk}`)}</div>
-											{recommendation?.reason && <div className="mt-1 text-xs text-[var(--text-muted)]">{recommendation.reason}</div>}
-											{executed && <div className="mt-1 text-xs text-[var(--text-muted)]">{executed.result ?? executed.errorMessage ?? "—"}</div>}
+											<ScanActionHeading action={action} />
+											<ActionReceipt action={action} />
 										</div>
-										{recommendation && canManage && (
-											<div className="flex w-full min-w-0 max-w-full flex-col gap-1 sm:w-auto">
-												{recommendation.requiresApproval && !recommendation.approved ? (!recommendation.executedAt && !recommendation.leaseId && !recommendation.executed && (
-													<ActionButton className="w-full sm:w-auto" size="sm" variant="primary" disabled={executing === action.id} onClick={() => onApproveAction(selectedLog.id, action.id)}>{t("aiOpsPage.actions.approve")}</ActionButton>
-												)) : recommendation.requiresApproval && recommendation.approved ? (
-													<ActionButton className="w-full sm:w-auto" size="sm" variant="primary" disabled={executing === action.id} onClick={() => onExecuteAction(selectedLog.id, action.id, false)}>{t("aiOpsPage.actions.execute")}</ActionButton>
-												) : (
-													<ActionButton className="w-full sm:w-auto" size="sm" variant="secondary" disabled={executing === action.id} onClick={() => onExecuteAction(selectedLog.id, action.id, false)}>{t("aiOpsPage.actions.execute")}</ActionButton>
-												)}
-												{canAutonomous && <ActionButton className="w-full whitespace-normal text-center sm:w-auto" variant="danger" size="sm" disabled={executing === action.id} onClick={() => onExecuteAction(selectedLog.id, action.id, true)}>{t("aiOpsPage.actions.forceAutonomous")}</ActionButton>}
-											</div>
+										{canManage && !hasReceipt(action) && (
+											<RecommendationControls key={selectedLog.id} logId={selectedLog.id} action={action}
+												canAutonomous={canAutonomous} busy={executing !== null}
+												onApprove={onApproveAction} onExecute={onExecuteAction} />
 										)}
 									</li>
-								);
-							})}
-						</ul>
+								))}
+							</ul>
+						</div>
 					)}
 				</div>
 			</div>

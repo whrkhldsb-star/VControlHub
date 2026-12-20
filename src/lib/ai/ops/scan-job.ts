@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { analysisMarker } from "./scan-report";
 import { pruneAiOpsLogs } from "./retention";
 import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
@@ -66,11 +67,17 @@ async function analyzeProvider(
     } else {
       try {
         providerAnalysis = await requestProviderAnalysis(provider, signals, signal, defaults.locale);
-        providerHealth = { state: "success", configurationVersion, consecutiveFailures: 0, failureKind: null, httpStatus: null, retryAt: null };
+        providerHealth = {
+          state: "success", configurationVersion, consecutiveFailures: 0, failureKind: null, httpStatus: null, retryAt: null,
+          providerName: provider.name, model: provider.defaultModel, analysisLength: providerAnalysis.length,
+        };
       } catch (error) {
         if (!signal.aborted) {
           providerDegraded = true;
-          providerHealth = failedProviderHealth(error, configurationVersion, previous);
+          providerHealth = {
+            ...failedProviderHealth(error, configurationVersion, previous),
+            providerName: provider.name, model: provider.defaultModel,
+          };
           logger.warn("AI provider analysis unavailable; retaining deterministic scan", { providerId: provider.id, httpStatus: providerHealth.httpStatus, failureKind: providerHealth.failureKind, retryAt: providerHealth.retryAt });
         }
       }
@@ -186,9 +193,11 @@ async function saveScan(context: JobAttemptContext, state: ScanAttempt, notes?: 
   }
 
   const report = buildExplainableReport(mode, signals, actions);
-  const completedNotes = operatorNotes
-    ? `ai.ops.scan reason=${payloadReason}\noperatorNotes=${operatorNotes}\n${report}${providerAnalysis ? `\nproviderAnalysis:\n${providerAnalysis}` : ""}`
-    : `ai.ops.scan reason=${payloadReason}\n${report}${providerAnalysis ? `\nproviderAnalysis:\n${providerAnalysis}` : ""}`;
+  const completedNotes = [
+    `ai.ops.scan reason=${payloadReason}`,
+    ...(operatorNotes ? [`operatorNotes=${operatorNotes}`] : []),
+    report,
+  ].join("\n") + (providerAnalysis ? analysisMarker + providerAnalysis : "");
   const reportToSave: CompleteScanInput = {
     logId: log.id,
     status: signal.aborted ? "skipped" : providerDegraded ? "warning" : status,

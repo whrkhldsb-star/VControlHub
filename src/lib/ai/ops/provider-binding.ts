@@ -63,7 +63,7 @@ export async function loadBoundAiOpsProvider(providerId: string, db: Prisma.Tran
 		readAiOpsSettings(db),
 		db.aiProvider.findFirst({
 			where: { id: providerId, enabled: true, creator: activePlatformAdmin },
-			select: { ...endpointFields, apiKey: true, updatedAt: true },
+			select: { ...endpointFields, name: true, apiKey: true, updatedAt: true },
 		}),
 	]);
 	return current.providerId === providerId && provider && current.binding === serializeAiOpsProviderBinding(provider) ? provider : null;

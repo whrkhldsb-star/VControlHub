@@ -136,6 +136,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
       id: "act-1",
       conversationId: "conv-1",
       messageId: "msg-1",
+      toolCallId: "call-1",
       serverId: "srv-1",
       actionType: "modify_config",
       actionName: "Update nginx",

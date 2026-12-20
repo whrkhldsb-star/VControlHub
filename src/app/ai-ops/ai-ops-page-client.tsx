@@ -15,6 +15,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { Notice } from "@/components/ui-primitives";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { api } from "@/lib/http/api-client";
 import { describeFailure } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -22,6 +25,7 @@ import { useToast } from "@/components/toast-provider";
 
 import type {
 	AiOpsLogRecord,
+	AiOpsExecutedAction,
 	AiOpsMode,
 	AiOpsStatus,
 	AiOpsTriggerType,
@@ -103,10 +107,24 @@ export function AiOpsPageClient({
 	const [selectedLogId, setSelectedLogId] = useState<string | null>(
 		initialLogs[0]?.id ?? null,
 	);
+	const [finishedId, setFinishedId] = useState<string | null>(null);
+	const [focusedId, setFocusedId] = useState<string | null>(null);
+	const selectionVersion = useRef(0);
+	const selectLog = (id: string) => {
+		selectionVersion.current += 1;
+		setFocusedId(null);
+		setSelectedLogId(id);
+		if (finishedId === id) setFinishedId(null);
+		requestAnimationFrame(() => document.getElementById("ai-ops-detail")?.scrollIntoView?.({ block: "start" }));
+	};
 	const [executing, setExecuting] = useState<string | null>(null);
 	// Only the latest load may write the list: an earlier filter's answer
 	// arriving late replaced the list under the newer filter.
 	const latestLoad = useRef(0);
+	const browse = () => {
+		selectionVersion.current += 1;
+		setFocusedId(null);
+	};
 	const loadLogsPage = useCallback(async (targetPage: number, jobId?: string) => {
 		const load = ++latestLoad.current;
 		setLoadingLogs(true);
@@ -119,7 +137,7 @@ export function AiOpsPageClient({
 			params.set("offset", String(targetPage * 20));
 			const [logsBody, summaryBody] = await Promise.all([
 				api.get<{ logs: AiOpsLogRecord[]; total: number; hasMore: boolean }>(`/api/ai/ops/logs?${params.toString()}`),
-				api.get<{ summary: AiOpsSummary; jobStatus?: string | null }>(
+				api.get<{ summary: AiOpsSummary; jobStatus?: string | null; logId?: string | null }>(
 					jobId ? `/api/ai/ops/summary?jobId=${encodeURIComponent(jobId)}` : "/api/ai/ops/summary",
 				),
 			]);
@@ -134,7 +152,7 @@ export function AiOpsPageClient({
 					? prev
 					: (logsBody.logs[0]?.id ?? null),
 			);
-			return summaryBody.jobStatus;
+			return summaryBody;
 		} catch (error) {
 			if (load !== latestLoad.current) return null;
 			addToast("error", describeFailure(t("aiOpsPage.actions.loadFailed"), error));
@@ -178,19 +196,24 @@ export function AiOpsPageClient({
 			if (scanWatch.current !== null) window.clearTimeout(scanWatch.current);
 		};
 	}, []);
-	const watchForScanResult = useCallback((jobId: string) => {
+	const watchForScanResult = useCallback((jobId: string, selection: number) => {
 		const startedAt = Date.now();
 		const gen = ++scanWatchGen.current;
 		if (scanWatch.current !== null) window.clearTimeout(scanWatch.current);
 		const look = async () => {
 			scanWatch.current = null;
-			const status = await reloadNow.current(jobId);
+			const result = await reloadNow.current(jobId);
+			const status = result?.jobStatus;
 			if (!mountedRef.current || gen !== scanWatchGen.current) return;
 			if (status === "FAILED" || status === "CANCELLED") {
 				addToast("error", t("aiOpsPage.actions.scanFailed"));
 				return;
 			}
 			if (status === "COMPLETED") {
+				if (result?.logId) {
+					if (selection === selectionVersion.current) setFocusedId(result.logId);
+					else setFinishedId(result.logId);
+				}
 				addToast("success", t("aiOpsPage.actions.scanFinished"));
 				return;
 			}
@@ -205,6 +228,7 @@ export function AiOpsPageClient({
 
 	const triggerScan = useCallback(async () => {
 		if (!canManage) return;
+		const selection = selectionVersion.current;
 		setScanning(true);
 		try {
 			const body = await api.post<{ triggered: boolean; jobId: string | null }>("/api/ai/ops/scan", {});
@@ -216,7 +240,10 @@ export function AiOpsPageClient({
 					: t("aiOpsPage.actions.scanning"),
 			);
 			await reloadNow.current();
-			if (body.triggered && body.jobId && mountedRef.current) watchForScanResult(body.jobId);
+			if (body.triggered && body.jobId && mountedRef.current) {
+				setFinishedId(null);
+				watchForScanResult(body.jobId, selection);
+			}
 		} catch (error) {
 			addToast("error", describeFailure(t("aiOpsPage.actions.triggerFailed"), error));
 		} finally {
@@ -244,6 +271,18 @@ export function AiOpsPageClient({
 		}
 	}, [canManage, settings, editingProvider, addToast, t]);
 
+	const row = useMemo(() => logs.find((log) => log.id === (focusedId ?? selectedLogId)), [logs, focusedId, selectedLogId]);
+	// A filter, pagination or the list read racing job completion can hide the exact result.
+	const remoteId = focusedId && (!row || row.status === "running") ? focusedId : null;
+	const { data: extra, reload: reloadExtra, error: extraError, setData: setExtra } = useApiResource({
+		key: remoteId,
+		fetcher: (signal) => api.get<{ log: AiOpsLogRecord }>(`/api/ai/ops/logs/${encodeURIComponent(remoteId!)}`, { signal }),
+	});
+	const selectedLog = extra?.log ?? row;
+	const reloadSelection = useCallback(async () => {
+		await Promise.all([reloadNow.current(), remoteId && reloadExtra()]);
+	}, [remoteId, reloadExtra]);
+
 	const executeAction = useCallback(
 		async (logId: string, actionId: string, forceAutonomous: boolean) => {
 			if (!canManage) return;
@@ -253,25 +292,36 @@ export function AiOpsPageClient({
 			}
 			setExecuting(actionId);
 			try {
-				const body = await api.post<{ result: { ok: boolean; executed: boolean; errorMessage?: string } }>(
+				const body = await api.post<{ result: { ok: boolean; executed: boolean; action?: AiOpsExecutedAction; errorMessage?: string } }>(
 					`/api/ai/ops/logs/${encodeURIComponent(logId)}/execute`,
 					{ actionId, forceAutonomous },
 				);
+				const receipt = body.result.action;
+				if (receipt?.executed) {
+					const applyReceipt = (log: AiOpsLogRecord): AiOpsLogRecord => log.id === logId ? {
+						...log,
+						actions: log.actions.map((action) => action.id === actionId
+							? { ...action, ...receipt, jobStatus: receipt.jobId ? "PENDING" : undefined }
+							: action) as AiOpsLogRecord["actions"],
+					} : log;
+					setLogs((current) => current.map(applyReceipt));
+					setExtra((current) => current && { log: applyReceipt(current.log) });
+				}
 				addToast(
 					body.result.executed ? "success" : "info",
 					body.result.executed
-						? t("aiOpsPage.execute.executed")
+						? t(receipt?.jobId ? "aiOpsPage.receipt.queued" : "aiOpsPage.receipt.completed")
 						: (body.result.errorMessage ??
 							t("aiOpsPage.execute.requiresApproval")),
 				);
-				await reloadNow.current();
+				await reloadSelection();
 			} catch (error) {
 				addToast("error", describeFailure(t("aiOpsPage.actions.executeFailed"), error));
 			} finally {
 				setExecuting(null);
 			}
 		},
-		[canManage, canAutonomous, addToast, t],
+		[canManage, canAutonomous, addToast, t, reloadSelection, setExtra],
 	);
 
 	const approveAction = useCallback(
@@ -289,20 +339,21 @@ export function AiOpsPageClient({
 						? t("aiOpsPage.actions.approvedReady")
 						: (body.result.errorMessage ?? t("aiOpsPage.actions.approvalFailed")),
 				);
-				await reloadNow.current();
+				await reloadSelection();
 			} catch (error) {
 				addToast("error", describeFailure(t("aiOpsPage.actions.approvalFailed"), error));
 			} finally {
 				setExecuting(null);
 			}
 		},
-		[canManage, addToast, t],
+		[canManage, addToast, t, reloadSelection],
 	);
 
-	const selectedLog = useMemo(
-		() => logs.find((l) => l.id === selectedLogId) ?? null,
-		[logs, selectedLogId],
-	);
+	useResourcePolling({
+		enabled: selectedLog?.actions.some((action) => action.jobStatus === "PENDING" || action.jobStatus === "RUNNING") ?? false,
+		fetcher: reloadSelection,
+		intervalSeconds: 5,
+	});
 
 	return (
 		<div className="space-y-6">
@@ -312,11 +363,18 @@ export function AiOpsPageClient({
 						canManage={canManage}
 						scanning={scanning}
 						onTriggerScan={() => void triggerScan()}
-						onReload={() => void reload()}
+						onReload={() => void reloadSelection()}
 						t={t}
 					/>
 				</PageHeader>
 			) : null}
+			{finishedId && (
+				<Notice tone="info" action={{ label: t("aiOpsPage.actions.viewResult"), onClick: () => {
+					setFocusedId(finishedId);
+					setFinishedId(null);
+					requestAnimationFrame(() => document.getElementById("ai-ops-detail")?.scrollIntoView?.({ block: "start" }));
+				} }}>{t("aiOpsPage.actions.scanFinished")}</Notice>
+			)}
 			<PageGuide
 				title={t("aiOpsPage.guide.title")}
 				summary={t("aiOpsPage.guide.summary")}
@@ -339,18 +397,23 @@ export function AiOpsPageClient({
 				total={totalLogs}
 				hasMore={hasMoreLogs}
 				loading={loadingLogs}
-				filters={{ modeFilter, statusFilter, triggerFilter, setModeFilter, setStatusFilter, setTriggerFilter }}
+				filters={{ modeFilter, statusFilter, triggerFilter,
+					setModeFilter: (value) => { browse(); setModeFilter(value); },
+					setStatusFilter: (value) => { browse(); setStatusFilter(value); },
+					setTriggerFilter: (value) => { browse(); setTriggerFilter(value); },
+				}}
 				emptyAction={canManage ? (
 					<ActionButton size="sm" variant="primary" disabled={scanning} onClick={() => void triggerScan()}>
 						{scanning ? t("aiOpsPage.actions.scanning") : t("aiOpsPage.actions.triggerScan")}
 					</ActionButton>
 				) : undefined}
-				selectedLogId={selectedLogId}
-				setSelectedLogId={setSelectedLogId}
-				onPrevious={() => void loadLogsPage(logsPage - 1)}
-				onNext={() => void loadLogsPage(logsPage + 1)}
+				selectedLogId={focusedId ?? selectedLogId}
+				setSelectedLogId={selectLog}
+				onPrevious={() => { browse(); void loadLogsPage(logsPage - 1); }}
+				onNext={() => { browse(); void loadLogsPage(logsPage + 1); }}
 				t={t}
 			/>
+			{extraError && <Notice tone="danger">{extraError}</Notice>}
 			{selectedLog && (
 				<AiOpsDetailSection
 					selectedLog={selectedLog}

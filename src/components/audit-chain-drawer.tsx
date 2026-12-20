@@ -287,18 +287,16 @@ export function AuditChainDrawer({
 									<Notice tone="info" compact>{t("audit.chain.ai.conversationPrivate")}</Notice>
 								) : chain.aiOrigin.messages.length > 0 ? (
 									<div className="space-y-2">
-										<div className="text-xs font-medium text-[var(--text-muted)]">
-											{chain.aiOrigin.conversationTitle || t("audit.chain.ai.conversationContext")}
-										</div>
+										<p className="text-xs text-[var(--text-muted)]">{t("audit.chain.ai.conversationContext")}</p>
 										<div className="space-y-2">
 											{chain.aiOrigin.messages.map((msg) => (
 												<div key={msg.id} data-inset className="px-3 py-2 text-xs">
 													<div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-														<span className="font-medium">{msg.role}</span>
+														<span className="font-medium">{t(`audit.chain.ai.turn.${msg.role}`)}</span>
 														<span>{formatDateTime(msg.createdAt, locale)}</span>
 													</div>
-													<p className="whitespace-pre-wrap break-words text-[var(--text-secondary)]">
-														{msg.content}
+													<p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text-secondary)]">
+														{msg.content || (msg.role === "assistant" ? chain.aiOrigin?.actionName : "—")}
 													</p>
 												</div>
 											))}

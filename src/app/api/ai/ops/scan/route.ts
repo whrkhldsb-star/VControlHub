@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 			// and aggregates the fleet; inside the web request it outlived the proxy
 			// timeout and ran in a process whose workers are switched off.
 			const job = await requestAiOpsScan("manual", body.notes ?? null, session.userId, body.mode);
-			const latest = await listAiOpsLogs({ limit: 1 });
+			const latest = await listAiOpsLogs({ limit: 1 }, session);
 			await auditUserAction(
 				session.userId,
 				"ai.ops.scan.manual",

@@ -163,14 +163,6 @@ export const AI_OPS_SETTINGS_SECTIONS: SectionDef[] = [
 				helperTextKey: "settingsClient.field.ai.ops.mode.helper",
 				riskLevel: "high",
 			},
-			{
-				key: "ai.ops.provider",
-				labelKey: "settingsClient.field.ai.ops.provider.label",
-				type: "text",
-				defaultValue: "",
-				placeholderKey: "settingsClient.field.ai.ops.provider.placeholder",
-				helperTextKey: "settingsClient.field.ai.ops.provider.helper",
-			},
 		],
 	}
 ];

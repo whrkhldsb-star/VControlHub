@@ -8,13 +8,14 @@ import { AI_OPS_LOG_RETENTION_KEEP, AI_OPS_SAFE_AUTONOMOUS_ACTIONS } from "../ty
 const mocks = vi.hoisted(() => ({
 	enqueueJob: vi.fn(), jobFindMany: vi.fn(), jobDeleteMany: vi.fn(),
 	aiOpsLogFindMany: vi.fn(), aiOpsLogDeleteMany: vi.fn(),
-	lease: vi.fn(), receipt: vi.fn(), saveReceipt: vi.fn(),
+	audit: vi.fn(), lease: vi.fn(), receipt: vi.fn(), saveReceipt: vi.fn(),
 }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock("@/lib/db", () => {
 	const client = {
 		job: { findMany: mocks.jobFindMany, deleteMany: mocks.jobDeleteMany, findUniqueOrThrow: mocks.receipt, update: mocks.saveReceipt },
 		aiOpsLog: { findMany: mocks.aiOpsLogFindMany, deleteMany: mocks.aiOpsLogDeleteMany },
+		auditLog: { create: mocks.audit },
 		$queryRaw: mocks.lease, $executeRaw: vi.fn(),
 		setting: { findMany: vi.fn(async () => [{ key: "ai.ops.mode", value: "autonomous" }]) },
 	};
@@ -89,6 +90,11 @@ describe("executeAiOpsAction", () => {
 		mocks.receipt.mockResolvedValue({ payload: { actionReceipts: [result] } });
 		expect(await executeScanAction("job", "new-owner", 4, action, new AbortController().signal, { providerId: "", binding: "" })).toEqual(result);
 		expect(mocks.enqueueJob).toHaveBeenCalledOnce();
+		expect(mocks.audit).toHaveBeenCalledOnce();
+		expect(mocks.audit).toHaveBeenCalledWith({ data: expect.objectContaining({
+			actorType: "SYSTEM", action: "ai.ops.recommendation.execute.autonomous",
+			detail: expect.objectContaining({ builtInRule: action.id, logId: "job:attempt:3", jobId: "alert-job" }),
+		}) });
 		expect(mocks.receipt.mock.calls[0]).toEqual(mocks.receipt.mock.calls[1]);
 	});
 

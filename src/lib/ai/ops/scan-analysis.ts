@@ -120,6 +120,8 @@ export function buildScan(
     title: s.title,
     body: s.body,
     source: s.source,
+    ...(s.count !== undefined && { count: s.count }),
+    ...(s.samples && { samples: s.samples }),
   }));
 
   if (mode === "autonomous") {

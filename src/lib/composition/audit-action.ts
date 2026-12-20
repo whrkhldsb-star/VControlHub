@@ -1,3 +1,8 @@
+import { parseUnboundToolError } from "@/lib/ai/conversation-history-sources";
+import {
+  actionDisclosure, ASSISTANT_ORIGIN_SELECT, cardSourceDependencies, DISCLOSURE_ACTION_SELECT, emptyDisclosureDependencies,
+  evaluateDisclosureDependencies, knowledgeBasesOfAction, loadServerDisclosureGrants, type DisclosableAction,
+} from "@/lib/ai/hosted-disclosure";
 import { allowsAnyLiveTeamForAction, missingHostedPermission, requiredPermissionForAction } from "@/lib/ai/hosted-helpers";
 import { collectHostedActionServerIds, visibleTrafficSummary } from "@/lib/ai/hosted-snapshot";
 import type { AuditChainConfigChangeSummary, AuditChainRollbackSummary, AuditEvidenceChainDTO } from "@/lib/audit/chain-service";
@@ -75,41 +80,56 @@ async function visibleHostedActionServers(
 
 type ConversationMessage = { id: string; role: string; content: string; toolCallId: string | null; createdAt: Date };
 
-/** A stored tool reply answers this action: keyed by its id, or a legacy envelope naming it. */
-function answersAction(message: ConversationMessage, actionId: string): boolean {
-  if (message.id === actionId) return true;
+/** The action a legacy tool reply names in its stored envelope (current replies are keyed by the action id). */
+function envelopeActionId(message: ConversationMessage): string | null {
   try {
     const stored: unknown = JSON.parse(message.content);
-    return isRecord(stored) && stored.actionId === actionId;
+    return isRecord(stored) && typeof stored.actionId === "string" ? stored.actionId : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+/** A stored tool reply answers this action: keyed by its id, or a legacy envelope naming it. */
+function answersAction(message: ConversationMessage, actionId: string): boolean {
+  return message.id === actionId || envelopeActionId(message) === actionId;
+}
+
 /**
- * The conversation view's turn rule (ai/service-crud), for the one action this
- * chain is about: a tool reply is shown only when it answers that action and
- * the viewer may see all of it today; once a reply in a turn is withheld, the
- * assistant text that follows it in that turn (which may quote it) is too.
+ * Whether the conversation view (ai/conversation-history) shows this turn's
+ * proposal to its creator today: what the card was generated from must be
+ * visible, and so must each tool result before it in the turn, judged by its
+ * own action (bound by its id or a legacy envelope, with the same call id) and
+ * that action's sources. A result no action is bound to withholds what follows
+ * unless it is an error that discloses nothing the viewer may not see.
  */
-function withheldToolReplies(
-  rows: ConversationMessage[],
-  action: { id: string; toolCallId: string | null },
-  actionVisible: boolean,
-): Array<ConversationMessage & { withheld: boolean }> {
-  let withheldInTurn = false;
-  let withheldCall = false;
-  return rows.map((message) => {
-    if (message.role === "user") withheldInTurn = withheldCall = false;
-    if (message.role === "assistant") withheldCall = withheldInTurn;
-    const hideTool = message.role === "tool" && (withheldCall || !actionVisible
-      || !answersAction(message, action.id) || (action.toolCallId ?? null) !== (message.toolCallId ?? null));
-    if (hideTool) withheldInTurn = true;
-    const hideAssistant = message.role === "assistant" && withheldInTurn;
-    if (hideTool) return { ...message, content: JSON.stringify({ redacted: true, data: null }), withheld: true };
-    if (hideAssistant) return { ...message, content: "", withheld: true };
-    return { ...message, withheld: false };
+async function proposalVisible(
+  session: SessionPayload,
+  action: DisclosableAction & { conversationId: string },
+  earlier: ConversationMessage[],
+): Promise<boolean> {
+  const ids = [...new Set(earlier.flatMap((row) => [row.id, envelopeActionId(row) ?? row.id]))];
+  const rows = ids.length === 0 ? [] : await prisma.aiHostedAction.findMany({
+    where: { conversationId: action.conversationId, id: { in: ids } },
+    select: DISCLOSURE_ACTION_SELECT,
   });
+  const actions = new Map(rows.map((row) => [row.id, row]));
+  const grants = await loadServerDisclosureGrants(session, rows.flatMap((row) => collectHostedActionServerIds(row)));
+  const sources = [cardSourceDependencies(action)];
+  for (const row of earlier) {
+    const bound = actions.get(row.id) ?? actions.get(envelopeActionId(row) ?? "");
+    if (!bound) {
+      const error = parseUnboundToolError(row.content);
+      if (error?.kind === "disclosedServers") sources.push({ ...emptyDisclosureDependencies(), servers: error.servers });
+      else if (error?.kind !== "nonDisclosing") return false;
+      continue;
+    }
+    if (bound.toolCallId !== row.toolCallId || !actionDisclosure(session, grants, bound).allVisible) return false;
+    // A knowledge search is judged by the knowledge bases its stored result came from.
+    const bases = bound.actionType === "search_knowledge" ? knowledgeBasesOfAction({ actionType: bound.actionType, result: row.content }) : [];
+    sources.push(cardSourceDependencies(bound), { ...emptyDisclosureDependencies(), knowledgeBases: bases ?? [], ...(bases === null && { unbounded: true }) });
+  }
+  return (await evaluateDisclosureDependencies(session, sources, prisma, actions)).every(Boolean);
 }
 
 export function findAuditAction(request: { id: string; teamId: string | null; idempotencyKey: string | null }) {
@@ -133,6 +153,7 @@ export function findAuditAction(request: { id: string; teamId: string | null; id
       toolCallId: true,
       serverId: true,
       targetServerIds: true,
+      teamId: true,
       actionType: true,
       actionName: true,
       params: true,
@@ -146,6 +167,8 @@ export function findAuditAction(request: { id: string; teamId: string | null; id
       approvedAt: true,
       executedAt: true,
       completedAt: true,
+      // The proposal's recorded sources: the card is shown only while they are visible.
+      message: { select: ASSISTANT_ORIGIN_SELECT },
       conversation: {
         select: {
           id: true,
@@ -156,6 +179,64 @@ export function findAuditAction(request: { id: string; teamId: string | null; id
       },
     },
   });
+}
+
+async function actionMessages(
+  action: NonNullable<Awaited<ReturnType<typeof findAuditAction>>>,
+  session: SessionPayload,
+  teamId: string | null,
+  visible: boolean,
+  params: Record<string, unknown> | null,
+) {
+  // A card the page proposed (a config rollback) has no turn of its own: it
+  // carries the message of the change it undoes.
+  if (!action.toolCallId) return [];
+  const scope = { conversationId: action.conversationId, conversation: { createdBy: session.userId, teamId } };
+  // The proposal may be many tool rounds after the instruction. A cursor
+  // locates the preceding user even if a later turn reused the call id.
+  const [instruction] = await prisma.aiMessage.findMany({
+    where: { ...scope, role: "user" },
+    cursor: { id: action.messageId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, createdAt: true },
+    take: 1,
+  });
+  if (!instruction) return [];
+  const rows = await prisma.aiMessage.findMany({
+    where: {
+      ...scope,
+      OR: [
+        { id: { in: [instruction.id, action.messageId] } },
+        // Earlier replies can revoke disclosure of the following proposal.
+        { role: "tool", createdAt: { gte: instruction.createdAt, lte: action.createdAt } },
+        { role: "tool", toolCallId: action.toolCallId, createdAt: { gte: instruction.createdAt } },
+      ],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, role: true, content: true, toolCallId: true, createdAt: true },
+  });
+  const proposal = rows.find((row) => row.id === action.messageId);
+  const reply = rows.find((row) => row.role === "tool" && row.toolCallId === action.toolCallId && answersAction(row, action.id));
+  const earlier = rows.filter((row) => row.role === "tool" && row !== reply && proposal && row.createdAt <= proposal.createdAt);
+  // Once the proposal is withheld, so is the reply to its call.
+  const shown = Boolean(proposal) && await proposalVisible(session, action, earlier);
+  // Keep the original proposed command when a requester edited it. Tool
+  // arguments can also contain config bodies, so never serialize them here.
+  const command = params?.originalCommand ?? params?.command;
+  return rows
+    .filter((m) => m.id === instruction.id || m === proposal || m === reply)
+    .map((m) => {
+      const proposalText = visible && m === proposal && typeof command === "string" ? command : "";
+      const content = [m.content, proposalText].filter(Boolean).join("\n");
+      return {
+        id: m.id,
+        role: m.role,
+        content: m === proposal && !shown ? ""
+          : m === reply && !(shown && visible) ? JSON.stringify({ redacted: true, data: null })
+          : maskCommandOutput(content, 2_000) ?? "",
+        createdAt: m.createdAt.toISOString(),
+      };
+    });
 }
 
 /** Conversation text and raw params are strictly creator-only. */
@@ -195,25 +276,9 @@ export async function projectAuditAction(
     && actionServerIds.every((id) => actionVisibleServers.has(id))
     && (aiAction.actionType !== "query_traffic" || visibleTrafficSummary(aiAction.result, actionVisibleServers, aiAction.actionType));
 
-  let messages: Array<{ id: string; role: string; content: string; createdAt: string }> = [];
-  if (isCreator) {
-    const msgRows = await prisma.aiMessage.findMany({
-      where: {
-        conversationId: aiAction.conversationId,
-        conversation: { createdBy: session.userId, teamId },
-      },
-      orderBy: { createdAt: "asc" },
-      take: 10,
-      select: { id: true, role: true, content: true, toolCallId: true, createdAt: true },
-    });
-    messages = withheldToolReplies(msgRows, { id: aiAction.id, toolCallId: aiAction.toolCallId ?? null }, actionFullyVisible)
-      .map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.withheld ? m.content : maskCommandOutput(m.content, 2_000) ?? "",
-        createdAt: m.createdAt.toISOString(),
-      }));
-  }
+  const messages = isCreator
+    ? await actionMessages(aiAction, session, teamId, actionFullyVisible, bodyReadable ? parsedParams : null)
+    : [];
 
   // Never expose raw `params.content` or diff bodies to non-creators; for
   // creators redact server-scoped fields (`configPreview`, `serverSnapshot`,

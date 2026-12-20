@@ -73,6 +73,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     setting: { findUnique: vi.fn(async () => null), upsert: vi.fn(), findMany: vi.fn(async ({ where }) => Promise.all(where.key.in.map(async (key: string) => ({ key, value: await getSettingMock(key) })))) },
     $transaction: vi.fn(async (run) => run(prisma)),
+    auditLog: { create: vi.fn() },
     $executeRaw: vi.fn(),
     job: {
       findFirst: jobMocks.findFirst,
@@ -176,7 +177,7 @@ import { serializeAiOpsProviderBinding, AI_OPS_BINDING_KEY } from "../provider-b
 const alertJobs = () => jobMocks.enqueueJob.mock.calls.filter(([input]) => input.type === "alert.evaluate");
 
 const boundProvider = {
-  id: "provider-1", createdBy: "admin-1", defaultModel: "ops-model",
+  id: "provider-1", name: "On call", createdBy: "admin-1", defaultModel: "ops-model",
   type: "OPENAI_COMPATIBLE", baseUrl: "https://provider.example/v1", apiKey: "encrypted-key",
 } as const;
 

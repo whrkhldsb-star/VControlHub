@@ -1,14 +1,4 @@
-/**
- * Asserts that the management surfaces in `AiOpsPageClient` (trigger
- * scan button, mode/provider selects in settings, per-action
- * execute buttons) are fully removed when `canManage` is false, instead
- * of being rendered with `disabled={!canManage || ...}`.
- *
- * This is the "no disabled placeholder" rule from the user decision
- * 2026-06-16: hide UI entirely when the user lacks permission so there
- * is no half-render, no placeholder, and no leaky click target.
- */
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -76,10 +66,6 @@ const addToast = vi.fn();
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock("@/lib/http/api-client", () => ({ api }));
 
-// P-NEW-CA: ai-ops-page-client uses useToast() for scan/action feedback.
-// We don't exercise the toast UI in this audit — just suppress the
-// "useToast must be used within <ToastProvider>" runtime error by providing
-// a no-op provider that yields the same shape.
 vi.mock("@/components/toast-provider", () => ({
 	useToast: () => ({
 		toasts: [],
@@ -100,6 +86,22 @@ describe("AiOpsPageClient conditional render audit", () => {
 	});
 	afterEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it("shows the recorded model analysis and distinguishes scans with only rule results", () => {
+		const log = makeLogWithAction();
+		log.providerAnalysis = "First check the backup.\nThen check the disk.";
+		log.providerHealth = {
+			state: "success", providerName: "On call", model: "ops", configurationVersion: "1",
+			consecutiveFailures: 0, failureKind: null, httpStatus: null, retryAt: null,
+		};
+		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log, makeLogWithAction("rules")]}
+			initialHasMore={false} initialTotal={2} initialSettings={initialSettings} canManage={false} canAutonomous={false} />);
+		expect(screen.getByText("On call · ops")).toBeTruthy();
+		expect(screen.getByText(/First check the backup/)).toBeTruthy();
+		fireEvent.click(screen.getAllByRole("button", { name: "查看详情" })[1]!);
+		expect(screen.getByText(/仅有内置规则/)).toBeTruthy();
+		expect(screen.queryByText(/First check the backup/)).toBeNull();
 	});
 
 	it("hides the trigger scan button when canManage is false", async () => {
@@ -156,14 +158,40 @@ describe("AiOpsPageClient conditional render audit", () => {
 
 			// The header's command (the empty history offers the same one).
 			fireEvent.click(screen.getAllByRole("button", { name: /立即扫描|触发扫描/i })[0]!);
-			await vi.advanceTimersByTimeAsync(0);
+			await act(() => vi.advanceTimersByTimeAsync(0));
 			expect(listReads).toBe(1); // right after the request: nothing yet
-			await vi.advanceTimersByTimeAsync(5_000);
+			await act(() => vi.advanceTimersByTimeAsync(5_000));
 			expect(listReads).toBe(2); // the scan's log, still running
-			await vi.advanceTimersByTimeAsync(5_000);
+			await act(() => vi.advanceTimersByTimeAsync(5_000));
 			expect(listReads).toBe(3); // finished
-			await vi.advanceTimersByTimeAsync(60_000);
+			await act(() => vi.advanceTimersByTimeAsync(60_000));
 			expect(listReads).toBe(3); // and the page stops asking
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([false, true])("tracks the completed job even with another newer scan (manual selection %s)", async (chooseOther) => {
+		vi.useFakeTimers();
+		try {
+			const logs = ["old", "other", "requested", "newer"].map((id) => ({ ...makeLogWithAction(id), providerAnalysis: id }));
+			api.post.mockResolvedValue({ triggered: true, jobId: "job" });
+			api.get.mockImplementation(async (url: string) => url.includes("logs?")
+				? { logs: [...logs].reverse(), total: 4, hasMore: false }
+				: { summary: initialSummary, jobStatus: "COMPLETED", logId: "requested" });
+			render(<AiOpsPageClient header={header} initialSummary={initialSummary} initialLogs={logs.slice(0, 2)}
+				initialHasMore={false} initialTotal={2} initialSettings={initialSettings} canManage canAutonomous={false} />);
+			fireEvent.click(screen.getByRole("button", { name: "立即扫描" }));
+			await act(() => vi.advanceTimersByTimeAsync(0));
+			if (chooseOther) fireEvent.click(screen.getAllByRole("button", { name: "查看详情" })[2]!);
+			await act(() => vi.advanceTimersByTimeAsync(5000));
+			const detail = within(screen.getByLabelText("ai-ops-detail"));
+			if (chooseOther) {
+				expect(detail.getByText("other")).toBeTruthy();
+				fireEvent.click(screen.getByRole("button", { name: "查看本次结果" }));
+			}
+			expect(detail.getByText("requested")).toBeTruthy();
+			expect(detail.getByText(/建议模式 · 手动/)).toBeTruthy();
 		} finally {
 			vi.useRealTimers();
 		}
@@ -231,6 +259,20 @@ describe("AiOpsPageClient conditional render audit", () => {
 		});
 	});
 
+	it.each([["COMPLETED", "已完成"], ["FAILED", "失败"]] as const)("shows a read-only %s receipt after reopening a scan", (jobStatus, label) => {
+		const log = makeLogWithAction();
+		log.actions = [{ id: "disk", action: "alert.evaluate", risk: "high", requiresApproval: true,
+			approved: true, approvedByName: "On call", approvedAt: log.createdAt, executed: true, executedAt: log.createdAt,
+			jobId: "evaluation", jobStatus }];
+		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
+			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
+		const detail = within(screen.getByLabelText("ai-ops-detail"));
+		expect(detail.queryByRole("button")).toBeNull();
+		expect(detail.getByText(/On call/)).toBeTruthy();
+		expect(detail.getByText(label)).toBeTruthy();
+		expect(detail.getByRole("link").getAttribute("href")).toBe("/operation-tasks?task=job%3Aevaluation");
+	});
+
 	it("hides the per-action execute buttons when canManage is false", async () => {
 		const logsWithAction = [makeLogWithAction()];
 
@@ -282,6 +324,24 @@ describe("AiOpsPageClient conditional render audit", () => {
 		expect(
 			await within(detail).findByRole("button", { name: /^执行$/i }),
 		).toBeInTheDocument();
+	});
+
+	it("confirms the notification impact for a single operation without saving autonomous mode", async () => {
+		const user = userEvent.setup();
+		const log = makeLogWithAction();
+		log.actions[0]!.action = "alert.evaluate";
+		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
+			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
+		await user.click(screen.getByRole("button", { name: "执行" }));
+		expect(screen.getByText(/可能发送通知/)).toBeTruthy();
+		expect(api.post).not.toHaveBeenCalled();
+		await user.click(screen.getByRole("button", { name: "取消" }));
+		await user.click(screen.getByRole("button", { name: "单次自主执行" }));
+		expect(screen.getByText(/仅对本项使用自主运维权限/)).toBeTruthy();
+		expect(api.post).not.toHaveBeenCalled();
+		await user.click(screen.getByRole("button", { name: "确认执行" }));
+		expect(api.post).toHaveBeenCalledWith("/api/ai/ops/logs/log-1/execute", { actionId: "action-log-1", forceAutonomous: true });
+		expect(api.patch).not.toHaveBeenCalled();
 	});
 
 	it("loads the next history page from the API", async () => {
@@ -348,6 +408,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 
 		const detail = await screen.findByLabelText("ai-ops-detail");
 		await user.click(await within(detail).findByRole("button", { name: /^执行$/i }));
+		await user.click(screen.getByRole("button", { name: "确认执行" }));
 		await waitFor(() => expect(addToast).toHaveBeenLastCalledWith("error", "执行推荐项失败：该推荐项已执行过"));
 
 		await user.click(screen.getByRole("button", { name: "下一页" }));

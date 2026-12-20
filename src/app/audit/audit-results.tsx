@@ -1,4 +1,6 @@
 import { useState } from "react";
+import Link from "next/link";
+import { operationTaskHref } from "@/lib/ui/deep-links";
 import { EmptyState, ListPanel } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
@@ -324,7 +326,10 @@ export function AuditResults({
               ) : (
                 <div data-inset className="p-3">
                   <KeyValueList
-                    items={Object.entries(openLog.detail).map(([key, value]) => ({ key, label: detailLabel(key, t), value: formatAuditDetailValue(value), mono: true, wide: true }))}
+                    items={Object.entries(openLog.detail).map(([key, value]) => ({ key, label: detailLabel(key, t),
+                      value: key === "jobId" && typeof value === "string" && openLog.action === "ai.ops.recommendation.execute.autonomous"
+                        ? <Link className="underline" href={operationTaskHref(`job:${value}`)}>{value}</Link>
+                        : formatAuditDetailValue(value), mono: true, wide: true }))}
                   />
                 </div>
               )}

@@ -27,6 +27,13 @@ export const aiOpsFindingSchema = z.object({
 	body: z.string().max(4000).default(""),
 	source: z.string().max(256).optional(),
 	resourceRef: z.string().max(256).optional(),
+	count: z.union([z.number().int().nonnegative(), z.string().regex(/^\d+$/)]).optional(),
+	samples: z.array(z.object({
+		serverId: z.string().min(1),
+		name: z.string(),
+		sampledAt: z.iso.datetime(),
+		value: z.number().optional(),
+	})).optional(),
 });
 
 const cleanupScopeSchema = z.object({
@@ -39,6 +46,7 @@ export const aiOpsRecommendedActionSchema = z.object({
 	leaseId: z.string().optional(),
 	cleanup: cleanupScopeSchema.optional(),
 	approvalNeedsReview: z.boolean().optional(),
+	jobId: z.string().optional(),
 	requiresApproval: z.boolean().default(true),
 	reason: z.string().max(1000).optional(),
 	approved: z.boolean().optional(),
@@ -58,6 +66,7 @@ export const aiOpsExecutedActionSchema = z.object({
 	leaseId: z.string().optional(),
 	cleanup: cleanupScopeSchema.optional(),
 	approvalNeedsReview: z.boolean().optional(),
+	jobId: z.string().optional(),
 	executed: z.boolean(),
 	executedAt: z.string().optional(),
 	result: z.string().max(4000).optional(),

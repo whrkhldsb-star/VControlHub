@@ -3,6 +3,9 @@ import { AiProviderHttpError } from "../provider-errors";
 
 const providerHealthSchema = z.object({
 	state: z.enum(["success", "failed", "cooldown", "unavailable"]),
+	providerName: z.string().optional(),
+	model: z.string().optional(),
+	analysisLength: z.number().int().positive().optional(),
 	configurationVersion: z.string().max(64),
 	consecutiveFailures: z.number().int().min(0).max(100),
 	failureKind: z.enum(["access", "quota", "rate_limit", "upstream", "request", "transport", "configuration"]).nullable(),

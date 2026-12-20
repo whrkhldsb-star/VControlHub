@@ -307,7 +307,7 @@ describe("F6 — the chain shows stored AI output only under today's conversatio
 	it("withholds them once the creator lost the action's permission", async () => {
 		const chain = await getAuditEvidenceChain("cr-1", creator(allowed.filter((p) => p !== "server:ssh")));
 		expect(chain.aiOrigin?.paramsSummary).toBeNull();
-		expect(chain.aiOrigin?.messages.map((m) => m.content)).toEqual(["show me the app token", "Reading it now.", redacted, ""]);
+		expect(chain.aiOrigin?.messages.map((m) => m.content)).toEqual(["show me the app token", "Reading it now.", redacted]);
 	});
 
 	it("withholds them once the creator lost the server grant (the command cannot be split by server)", async () => {
@@ -315,7 +315,7 @@ describe("F6 — the chain shows stored AI output only under today's conversatio
 		const chain = await getAuditEvidenceChain("cr-1", creator(allowed));
 		expect(chain.aiOrigin?.paramsSummary).toEqual({});
 		expect(chain.aiOrigin?.messages[2]?.content).toBe(redacted);
-		expect(chain.aiOrigin?.messages[3]?.content).toBe("");
+		expect(chain.aiOrigin?.messages).toHaveLength(3);
 	});
 
 	it("asks for the connect grant on servers a shell ran on", async () => {

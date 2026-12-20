@@ -10,6 +10,7 @@ import {
   SchemaDrivenSection,
   latestSectionMetadata,
 } from "./settings-section";
+import { ButtonLink } from "@/components/action-button";
 import { IconShield } from "@/components/nav-icons";
 import { ChannelTestPanel, TurnstileProbe } from "./settings-section-extras";
 import { SettingsCategoryNav, useSettingsNavigation } from "./settings-navigation";
@@ -105,7 +106,9 @@ export function SettingsClient({
           blurredHighRiskKeys={blurredHighRiskKeys}
           onHighRiskBlur={handleHighRiskBlur}
           onHighRiskChange={clearHighRiskBlur}
-          extra={section.testChannel
+          extra={section.id === "aiOps"
+            ? <ButtonLink href="/ai-ops#ai-ops-settings" size="sm" variant="outline">{t("settingsClient.aiOps.chooseProvider")}</ButtonLink>
+            : section.testChannel
             ? <ChannelTestPanel channel={section.testChannel} settings={settings} />
             : needsTurnstileProbe && section.fields.some((field) => TURNSTILE_KEYS.has(field.key))
               ? <TurnstileProbe key={turnstileProbeRound} siteKey={(settings["security.turnstileSiteKey"] ?? "").trim()} token={turnstileToken} onToken={setTurnstileToken} />

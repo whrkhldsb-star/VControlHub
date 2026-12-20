@@ -1,13 +1,9 @@
 /**
  * Smart AI ops — types.
  *
- * Two operating modes:
- *   - "recommendation" : AI produces findings + suggested actions; admin must
- *                        explicitly approve each one before any side effect.
- *   - "autonomous"     : AI produces findings + executes a constrained set of
- *                        safe actions (those that do NOT require human
- *                        approval). Anything outside the safe set is recorded
- *                        as a recommendation instead.
+ * Built-in rules propose actions. In recommendation mode an operator
+ * submits each one, with prior approval for high risk. Autonomous dispatch
+ * is restricted to the safe set, independent of the provider's analysis.
  *
  * Source of truth is the `ai_ops_logs` Prisma table. Every scan / manual
  * trigger / recommendation follow-up writes one row with a status.
@@ -40,7 +36,14 @@ export const AI_OPS_FINDING_SEVERITY_VALUES = [
 export type AiOpsFindingSeverity =
 	(typeof AI_OPS_FINDING_SEVERITY_VALUES)[number];
 
-/** A single finding the AI surfaces during a scan. */
+export interface AiOpsServerSample {
+	serverId: string;
+	name: string;
+	sampledAt: string;
+	value?: number;
+}
+
+/** A measured finding. Per-server samples stay local to the platform. */
 export interface AiOpsFinding {
 	id: string;
 	severity: AiOpsFindingSeverity;
@@ -50,10 +53,14 @@ export interface AiOpsFinding {
 	source?: string;
 	/** Free-form pointer to a resource (e.g. "server:abc", "share:xyz"). */
 	resourceRef?: string;
+	count?: number | string;
+	samples?: AiOpsServerSample[];
 }
 
-/** Recommendation (mode=recommendation) — admin must approve to act. */
+/** Persisted dispatch scope and optional receipt data. */
 export interface AiOpsActionScope {
+	jobStatus?: "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | null;
+	jobId?: string;
 	cleanup?: { cutoff: string; ids: string[] };
 	leaseId?: string;
 	approvalNeedsReview?: boolean;
@@ -67,6 +74,7 @@ export interface AiOpsRecommendedAction extends AiOpsActionScope {
 	/** Set to true after an admin approves this recommendation for execution. */
 	approved?: boolean;
 	approvedBy?: string | null;
+	approvedByName?: string;
 	approvedAt?: string | null;
 	/** Lease / terminal marker while or after executeRecommendation runs. */
 	executedAt?: string;
@@ -97,6 +105,7 @@ export interface AiOpsLogRecord {
 	notes: string | null;
 	errorMessage: string | null;
 	providerId: string | null;
+	providerAnalysis?: string | null;
 	providerHealth?: import("./provider-health").AiOpsProviderHealth | null;
 	startedAt: string | null;
 	completedAt: string | null;
@@ -120,4 +129,7 @@ export const AI_OPS_DEFAULT_SCHEDULE_HOUR = 2;
 
 /** Keep the newest N AI ops logs when pruning (scan worker + cache.purge:stale). */
 export const AI_OPS_LOG_RETENTION_KEEP = 200;
+
+/** A submission that has not settled within this time may be claimed again (its run was interrupted). */
+export const AI_OPS_ACTION_LEASE_MS = 10 * 60 * 1000;
 

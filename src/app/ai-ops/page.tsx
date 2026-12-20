@@ -3,9 +3,7 @@
  *
  * RSC reads the initial summary + recent logs + settings (mode / provider
  * / schedule hour) and hands them to a client component for filtering,
- * manual scan trigger, recommendation execute, and settings editor. The
- * scan trigger is synchronous and returns the latest log row, mirroring
- * the cost-summary page pattern.
+ * manual scan trigger, recommendation execute, and settings editor. Manual scans run as jobs; the client follows the submitted job to its log.
  *
  * The read-permission check is
  * delegated to `requirePagePermission()` so the second-line guard is
@@ -42,7 +40,7 @@ export default async function AiOpsPage() {
 
 	const [summary, logs, { settings, providerOptions, storedProvider, canManage }] = await Promise.all([
 		summariseAiOps(),
-		listAiOpsLogs({ limit: 20 }),
+		listAiOpsLogs({ limit: 20 }, session),
 		getAiOpsPageSettings(session),
 	]);
 

@@ -1,28 +1,8 @@
+import type { SessionPayload } from "@/lib/auth/session";
+import { restrictScanSamples } from "./scan-samples";
 import { apiCopy } from "@/lib/i18n/api-copy";
-/**
- * Smart AI ops — service layer.
- *
- * Source of truth is `ai_ops_logs`. The service is intentionally
- * self-contained: it does not call any AI provider directly. Instead the
- * scan worker is responsible for invoking the AI provider, producing
- * findings, and persisting them via `completeScan`. The service just
- * exposes the CRUD + filter operations the UI / API need.
- *
- * Mode enforcement: the `executeRecommendation` helper accepts a
- * "forceAutonomous" flag, but it never bypasses the autonomous safe-set
- * gate. Any action not in `AI_OPS_SAFE_AUTONOMOUS_ACTIONS` is recorded
- * as `executed: false` with an explanatory errorMessage — the caller
- * is expected to handle that (UI shows it as "needs manual approval").
- *
- * Functions exposed:
- *   - listAiOpsLogs   (filter by mode / status / triggerType + pagination)
- *   - getAiOpsLog
- *   - createAiOpsLog  (creates a "running" row at the start of a scan)
- *   - completeScan    (writes findings + actions + status at scan end)
- *   - executeRecommendation
- *   - listFindings    (read-only, by log id)
- *   - summariseAiOps (counts for the dashboard)
- */
+import { resolveActionReceipts } from "./action-receipts";
+import { readScanAnalysis, restoreScanProviders } from "./scan-report";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
@@ -42,7 +22,7 @@ import type {
 	AiOpsStatus,
 	AiOpsTriggerType,
 } from "./types";
-import { AI_OPS_SAFE_AUTONOMOUS_ACTIONS } from "./types";
+import { AI_OPS_ACTION_LEASE_MS, AI_OPS_SAFE_AUTONOMOUS_ACTIONS } from "./types";
 import { executeAiOpsAction } from "./action-executor";
 import { t } from "@/lib/i18n/service-translations";
 import { parseProviderHealth, type AiOpsProviderHealth } from "./provider-health";
@@ -50,7 +30,6 @@ import { toJsonValue } from "@/lib/db/json";
 
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_LIST_LIMIT = 200;
-export const AI_OPS_ACTION_LEASE_MS = 10 * 60 * 1000;
 const ACTION_RESULT_WRITE_ATTEMPTS = 5;
 // Every successful CAS advances the stored version, including concurrent writes in the same millisecond.
 const nextVersion = (current: Date) => new Date(Math.max(Date.now(), current.getTime() + 1));
@@ -74,6 +53,7 @@ function toRecord(row: {
 	updatedAt: Date;
 }): AiOpsLogRecord {
 	const findings = parseFindings(row.findings);
+	const providerHealth = parseProviderHealth(row.providerHealth);
 	const actions = parseActions(row.actions, row.mode as AiOpsMode);
 	return {
 		id: row.id,
@@ -85,7 +65,8 @@ function toRecord(row: {
 		notes: row.notes,
 		errorMessage: row.errorMessage,
 		providerId: row.providerId,
-		providerHealth: parseProviderHealth(row.providerHealth),
+		providerHealth,
+		providerAnalysis: readScanAnalysis({ notes: row.notes, providerHealth }),
 		startedAt: row.startedAt ? row.startedAt.toISOString() : null,
 		completedAt: row.completedAt ? row.completedAt.toISOString() : null,
 		durationMs: row.durationMs,
@@ -161,6 +142,11 @@ async function restoreLegacyApprovals(records: Pick<AiOpsLogRecord, "id" | "acti
 	}
 }
 
+async function hydrateScanRecords(records: AiOpsLogRecord[], session?: SessionPayload) {
+	await Promise.all([restoreLegacyApprovals(records), restoreScanProviders(records), restrictScanSamples(records, session)]);
+	await resolveActionReceipts(records);
+}
+
 export interface ListAiOpsLogsInput {
 	mode?: AiOpsMode;
 	status?: AiOpsStatus;
@@ -169,10 +155,7 @@ export interface ListAiOpsLogsInput {
 	offset?: number;
 }
 
-type AiOpsLogFilters = Pick<
-	ListAiOpsLogsInput,
-	"mode" | "status" | "triggerType"
->;
+type AiOpsLogFilters = Pick<ListAiOpsLogsInput, "mode" | "status" | "triggerType">;
 
 function toAiOpsLogWhere(input: AiOpsLogFilters) {
 	return {
@@ -203,7 +186,7 @@ export async function countPendingAiOpsRecommendations(): Promise<number> {
 }
 
 export async function listAiOpsLogs(
-	input: ListAiOpsLogsInput = {},
+	input: ListAiOpsLogsInput = {}, session?: SessionPayload,
 ): Promise<AiOpsLogRecord[]> {
 	const limit = Math.min(
 		Math.max(input.limit ?? DEFAULT_LIST_LIMIT, 1),
@@ -217,7 +200,7 @@ export async function listAiOpsLogs(
 		skip: Math.max(input.offset ?? 0, 0),
 	});
 	const records = rows.map(toRecord);
-	await restoreLegacyApprovals(records);
+	await hydrateScanRecords(records, session);
 	return records;
 }
 
@@ -227,11 +210,11 @@ export async function countAiOpsLogs(
 	return prisma.aiOpsLog.count({ where: toAiOpsLogWhere(input) });
 }
 
-export async function getAiOpsLog(id: string): Promise<AiOpsLogRecord | null> {
+export async function getAiOpsLog(id: string, session?: SessionPayload): Promise<AiOpsLogRecord | null> {
 	const row = await prisma.aiOpsLog.findUnique({ where: { id } });
 	if (!row) return null;
 	const record = toRecord(row);
-	await restoreLegacyApprovals([record]);
+	await hydrateScanRecords([record], session);
 	return record;
 }
 
@@ -334,11 +317,7 @@ export interface ExecuteRecommendationResult {
 	action?: AiOpsExecutedAction;
 }
 
-/**
- * Approve a recommendation for execution. After approval, the action can be
- * executed without forceAutonomous. This provides the "approve → execute"
- * workflow that the UI "审批" button needs.
- */
+/** Normal execution of high-risk recommendations requires this recorded approval. */
 export async function approveRecommendation(input: {
 	approvedBy: string;
 	logId: string;

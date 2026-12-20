@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
+import { listAuditLogs } from "@/lib/audit/service";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { executeScanAction } from "../action-executor";
 import { planJobCleanup, pruneAiOpsLogs, pruneReviewedJobs } from "../retention";
@@ -34,7 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
       { id: { startsWith: prefix } }, ...alertIds.map((id) => ({ type: "alert.evaluate", payload: { path: ["actionId"], equals: id } })),
     ] } });
     await prisma.aiOpsLog.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.auditLog.deleteMany({ where: { actorId: prefix } });
+    await prisma.auditLog.deleteMany({ where: { OR: [{ actorId: prefix }, { detail: { path: ["scanJobId"], string_starts_with: prefix } }] } });
     await prisma.user.deleteMany({ where: { id: prefix } });
   });
 
@@ -80,6 +81,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
       if (previous === undefined) await prisma.setting.deleteMany({ where: { key } });
       else await prisma.setting.update({ where: { key }, data: { value: previous } });
     }
+  });
+
+  it("resolves old queued receipts against the job and the approving account on every read", async () => {
+    const logId = prefix + "-receipt";
+    const jobId = prefix + "-evaluation";
+    const action = { ...alert("-approved"), requiresApproval: true, approved: true, approvedBy: prefix,
+      executed: true, result: `Alert rule evaluation queued (job ${jobId})` };
+    await prisma.job.create({ data: { id: jobId, type: "alert.evaluate", title: prefix, payload: {} } });
+    await prisma.aiOpsLog.create({ data: { id: logId, triggerType: "manual", mode: "recommendation", status: "warning", actions: [action] } });
+    const receipt = async () => (await getAiOpsLog(logId))?.actions[0];
+    expect(await receipt()).toMatchObject({ jobId, jobStatus: "PENDING", approvedByName: prefix });
+    await prisma.job.update({ where: { id: jobId }, data: { status: "FAILED" } });
+    expect(await receipt()).toMatchObject({ jobId, jobStatus: "FAILED" });
   });
 
   it("rejects approval after forced execution and preserves the original receipt", async () => {
@@ -175,6 +189,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     expect(await executeScanAction(job.id, "replacement", 2, action, signal, expected)).toEqual(completed);
     expect((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).payload).toMatchObject({ reason: "manual", actionReceipts: [completed] });
     expect(await alertJobs(action.id)).toBe(1);
+    const audit = await listAuditLogs({ action: "ai.ops.recommendation.execute", actorType: "SYSTEM" });
+    expect(audit.logs.filter((entry) => entry.detail.scanJobId === job.id))
+      .toEqual([expect.objectContaining({
+        action: "ai.ops.recommendation.execute.autonomous", actorType: "SYSTEM", actorId: null, teamId: null,
+        detail: expect.objectContaining({ actionId: action.id, result: completed.result, jobId: completed.jobId }),
+      })]);
   });
 
   it("prunes only reviewed week-old excess, preserving both sample histories and a changed retention boundary", async () => {

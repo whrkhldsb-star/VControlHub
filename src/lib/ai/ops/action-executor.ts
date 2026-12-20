@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { writeAuditLog } from "@/lib/auth/audit-log";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -25,7 +26,7 @@ export async function executeAiOpsAction(
 			type: "alert.evaluate", title: "Alert rule evaluation", payload: { reason: "ai.ops", actionId: input.id },
 			maxAttempts: 1, priority: -10,
 		}, tx);
-		return { ...outcome, executed: true, result: `Alert rule evaluation queued (job ${job.id})` };
+		return { ...outcome, executed: true, jobId: job.id, result: `Alert rule evaluation queued (job ${job.id})` };
 	}
 	if (!input.cleanup) {
 		const errorMessage = currentCopyLocale() === "zh"
@@ -73,6 +74,23 @@ export function executeScanAction(
 			return { ...action, executed: false, result: "Withheld because AI Ops settings or provider authorization changed" };
 		}
 		const result = await executeAiOpsAction(action, tx, checkLease);
+		// An acknowledgement retry must replay the receipt without duplicating the event.
+		await writeAuditLog({
+			actorType: "SYSTEM",
+			action: "ai.ops.recommendation.execute.autonomous",
+			severity: result.executed ? "INFO" : "WARNING",
+			teamId: null,
+			detail: {
+				builtInRule: action.id.replace(/\.autonomous$/, ""),
+				logId: `${jobId}:attempt:${attempts}`,
+				scanJobId: jobId,
+				actionId: action.id,
+				action: action.action,
+				result: result.result ?? result.errorMessage ?? null,
+				executed: result.executed,
+				jobId: result.jobId ?? jobId,
+			},
+		}, tx);
 		const actionReceipts: AiOpsExecutedAction[] = [...prior, result];
 		await tx.job.update({ where: { id: jobId }, data: { payload: { ...payload, actionReceipts: toJsonValue(actionReceipts) } } });
 		await checkLease();

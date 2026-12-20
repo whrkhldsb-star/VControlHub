@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 			assertAiOpsPlatformReader(session);
 			const summary = await summariseAiOps();
 			const jobId = new URL(request.url).searchParams.get("jobId");
-			return jsonResponse({ summary, ...(jobId && { jobStatus: await readScanJobStatus(jobId) }) });
+			return jsonResponse({ summary, ...(jobId && await readScanJobStatus(jobId)) });
 		},
 	);
 }

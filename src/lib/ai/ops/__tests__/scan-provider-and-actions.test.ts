@@ -40,6 +40,10 @@ describe("runAiOpsScanWorkerOnce", () => {
       boundProvider,
       expect.any(AbortSignal),
     );
+    expect(vi.mocked(prisma.aiOpsLog.update).mock.calls.at(-1)![0].data.providerHealth).toMatchObject({
+      state: "success", providerName: boundProvider.name, model: boundProvider.defaultModel,
+      analysisLength: "Prioritize the failed backup.".length,
+    });
     const completedLog = jobMocks.completeJob.mock.calls[0]?.[2] as {
       logId?: string;
     };

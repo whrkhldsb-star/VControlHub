@@ -21,9 +21,12 @@ export const AI_OPS_SCAN_STATE_KEY = "__vcontrolhubAiOpsScanWorker";
 export async function readScanJobStatus(id: string) {
   const job = await prisma.job.findFirst({
     where: { id, type: AI_OPS_SCAN_JOB_TYPE },
-    select: { status: true },
+    select: { status: true, result: true },
   });
-  return job?.status ?? null;
+  const result = job?.result;
+  const logId = result && typeof result === "object" && !Array.isArray(result) && typeof result.logId === "string"
+    ? result.logId : null;
+  return { jobStatus: job?.status ?? null, logId };
 }
 
 /** Queue a scan for the worker; null when one is already pending or running. */

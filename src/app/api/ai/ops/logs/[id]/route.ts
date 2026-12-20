@@ -30,7 +30,7 @@ export async function GET(
 		},
 		async ({ session }) => {
 			assertAiOpsPlatformReader(session);
-			const log = await getAiOpsLog(id);
+			const log = await getAiOpsLog(id, session);
 			if (!log) {
 				throw new NotFoundError(apiCopy("apiCopy.ai.ops.record.not.found.70e83060", { v0: String(id) }));
 			}

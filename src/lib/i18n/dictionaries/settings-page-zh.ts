@@ -92,7 +92,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.highRiskWarning": "高风险设置已修改 — 保存前请确认你了解此改动对已运行服务的影响。",
 	"settingsClient.runtimeValueLabel": "当前运行值：",
 	"settingsClient.runtimeSourceLabel": "来源：",
-	"settingsClient.runtimeAppliesLabel": "生效位置：",
 	"settingsClient.runtimeEnvLabel": "环境变量：",
 	"settingsClient.runtimeRangeLabel": "范围：",
 	"settingsClient.runtimeRestartWarning": "保存后需重启对应服务才会改变已启动进程。",
@@ -138,8 +137,8 @@ export const zh: Record<string, string> = {
 	"settingsClient.schema.section.dashboard.description": "控制仪表盘首页的拖拽重排与编辑入口；不影响各组件的内容。",
 	"settingsClient.schema.section.offsite.description.enabled": "已启用异地备份，每日将本地备份推送至 S3-compatible 端点。",
 	"settingsClient.schema.section.offsite.description.disabled": "未启用。启用前下方连接参数会被保存但不会用于实际备份。",
-	"settingsClient.schema.section.aiOps.description.autonomous": "AI 自主模式：白名单内的安全动作（告警评估、低风险 Playbook 等）会自动执行。",
-	"settingsClient.schema.section.aiOps.description.recommendation": "建议模式：所有动作都需要管理员审批（推荐）。自主模式需要 ai:ops:autonomous 权限。",
+	"settingsClient.schema.section.aiOps.description.autonomous": "自主模式下，内置规则可自动提交指定动作。",
+	"settingsClient.schema.section.aiOps.description.recommendation": "建议模式下，低风险动作可直接执行，高风险动作需先批准。",
 
 	// ── Schema section badges ──
 	"settingsClient.schema.section.twoFactor.badge": "2FA",
@@ -210,7 +209,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.offsite.retentionDays.label": "保留天数",
 	"settingsClient.field.offsite.failureAlertRecipient.label": "失败告警收件人",
 	"settingsClient.field.ai.ops.mode.label": "运行模式",
-	"settingsClient.field.ai.ops.provider.label": "AI 提供商 ID",
+	"settingsClient.aiOps.chooseProvider": "到智能运维选择 AI 提供商",
 	"settingsClient.field.runtime.commandExecutionTimeoutMs.label": "命令执行超时（毫秒）",
 	"settingsClient.field.runtime.commandOutputLimitBytes.label": "命令输出保留上限（字节）",
 	"settingsClient.field.runtime.commandStaleRunningAfterMs.label": "命令卡死判定时间（毫秒）",
@@ -237,7 +236,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.option.offsite.provider.r2": "Cloudflare R2",
 	"settingsClient.option.offsite.provider.b2": "Backblaze B2",
 	"settingsClient.option.offsite.provider.minio": "MinIO（自建）",
-	"settingsClient.option.aiOps.mode.recommendation": "建议模式（需人工审批）",
+	"settingsClient.option.aiOps.mode.recommendation": "建议模式",
 	"settingsClient.option.aiOps.mode.autonomous": "自主模式（白名单内自动执行）",
 
 	// ── Field placeholders (21 unique) ──
@@ -262,7 +261,6 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.offsite.dailyWindowHour.placeholder": "3",
 	"settingsClient.field.offsite.retentionDays.placeholder": "30",
 	"settingsClient.field.offsite.failureAlertRecipient.placeholder": "ops@example.com",
-	"settingsClient.field.ai.ops.provider.placeholder": "留空 = 只用内置的系统健康信号",
 
 	// ── Field helpers (18 unique, including dynamic smtp/telegram) ──
 	"settingsClient.field.platform.name.helper": "不能为空，最多 80 个字符；用于页面标题和公开品牌文案。",
@@ -288,8 +286,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.offsite.dailyWindowHour.helper": "0–23 的整数：每天在平台时区（{zone}）的这个整点开始推送；默认 03:00。",
 	"settingsClient.field.offsite.retentionDays.helper": "异地端保留天数；超过天数的备份会被定期清理。",
 	"settingsClient.field.offsite.failureAlertRecipient.helper": "异地推送失败时发告警邮件到此地址；留空则不告警。",
-	"settingsClient.field.ai.ops.mode.helper": "切换到自主模式前，请确认已授予 ai:ops:autonomous 权限，并了解 AI 会按 AI_OPS_SAFE_AUTONOMOUS_ACTIONS 白名单自动执行。",
-	"settingsClient.field.ai.ops.provider.helper": "可选。填写已启用的 AI 提供商 ID，为已采集的健康事实补充分析与优先级说明；动作仍受内置安全白名单限制。最长 64 个字符。",
+	"settingsClient.field.ai.ops.mode.helper": "保存自主模式后，后续巡检仅可按内置规则重新评估告警（可能发送通知），或清理已完成超过 7 天且超出保留数量的任务记录（每次最多 1,000 条）。重新评估产生新告警事件时，会提交该告警规则联动的 Playbook。切回“建议模式”并保存即可停止。",
 
 	// ── Validate error messages (rendered to UI on input) ──
 	// Note: these only fire on user-driven validation. en translation provided for parity,

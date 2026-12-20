@@ -29,7 +29,7 @@ type ParsedUnboundToolError =
 	| { kind: "nonDisclosing" }
 	| { kind: "disclosedServers"; servers: DisclosedServerDependency[] };
 
-function parseUnboundToolError(content: string): ParsedUnboundToolError | null {
+export function parseUnboundToolError(content: string): ParsedUnboundToolError | null {
 	try {
 		const parsed: unknown = JSON.parse(content);
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;

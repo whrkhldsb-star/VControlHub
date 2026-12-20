@@ -40,7 +40,7 @@ export async function GET(request: Request) {
 			};
 			const offset = query.offset ?? 0;
 			const [logs, total] = await Promise.all([
-				listAiOpsLogs({ ...filters, limit: requestedLimit, offset }),
+				listAiOpsLogs({ ...filters, limit: requestedLimit, offset }, session),
 				countAiOpsLogs(filters),
 			]);
 			return jsonResponse({

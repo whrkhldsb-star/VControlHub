@@ -33,14 +33,20 @@ describe("runAiOpsScanWorkerOnce", () => {
     // 600 servers: the newest 500 samples of the fleet no longer stand in for all of them.
     latestSamplesMock.mockResolvedValue([
       ...Array.from({ length: 598 }, (_, i) => ({ serverId: `s${i}`, cpuUsage: 10, memUsage: 20, diskUsage: 30, isOnline: true })),
-      { serverId: "full", cpuUsage: 10, memUsage: 20, diskUsage: 95, isOnline: true },
-      { serverId: "down", cpuUsage: 99, memUsage: 99, diskUsage: 99, isOnline: false },
+      { serverId: "full", name: "Storage", sampledAt: new Date(1000), cpuUsage: 10, memUsage: 20, diskUsage: 95, isOnline: true },
+      { serverId: "down", name: "Offline", sampledAt: new Date(2000), cpuUsage: 99, memUsage: 99, diskUsage: 99, isOnline: false },
     ]);
     await expect(runAiOpsScanWorkerOnce("manual")).resolves.toBe(true);
     const findings = (vi.mocked(prisma.aiOpsLog.update).mock.calls.at(-1)![0].data as { findings: Array<{ source: string; body: string }> }).findings;
     const disk = findings.find((finding) => finding.source === "metric.disk");
     // One full disk; the offline server's figures are not counted as pressure.
     expect(disk?.body).toMatch(/^1 server/);
+    expect(disk).toMatchObject({ count: 1, samples: [
+      { serverId: "full", name: "Storage", value: 95, sampledAt: new Date(1000).toISOString() },
+    ] });
+    expect(findings.find((finding) => finding.source === "server.status")).toMatchObject({
+      samples: [{ serverId: "down", name: "Offline", sampledAt: new Date(2000).toISOString() }],
+    });
     expect(findings.some((finding) => finding.source === "metric.cpu")).toBe(false);
     expect(String((latestSamplesMock.mock.calls[0] as unknown as [TemplateStringsArray])[0].join(""))).toContain('DISTINCT ON (m."serverId")');
     latestSamplesMock.mockResolvedValue([]);

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as actionExecutor from "../action-executor";
 import {
+	AI_OPS_ACTION_LEASE_MS,
 	AI_OPS_SAFE_AUTONOMOUS_ACTIONS,
 	type AiOpsLogRecord,
 } from "../types";
@@ -50,6 +51,7 @@ function makePrismaMock() {
 			pending = next.catch(() => undefined);
 			return next;
 		}),
+		user: { findMany: vi.fn(async () => []) },
 		alertRule: {
 			count: vi.fn(async () => 3),
 		},
@@ -61,9 +63,6 @@ function makePrismaMock() {
 			create: vi.fn(
 				async ({ data }: { data: Omit<AiOpsLogRow, "id" | "createdAt" | "updatedAt"> }) => {
 					store.seq += 1;
-					// Each created row gets a strictly-increasing createdAt
-					// so listAiOpsLogs sort-by-createdAt-desc returns them
-					// in insertion order, mirroring real production.
 					const base = new Date("2026-06-17T00:00:00Z").getTime();
 					const row: AiOpsLogRow = {
 						...data,
@@ -157,7 +156,6 @@ vi.mock("@/lib/health/service-alerts", () => ({
 }));
 
 import {
-	AI_OPS_ACTION_LEASE_MS,
 	countAiOpsLogs,
 	completeScan,
 	createAiOpsLog,
@@ -537,6 +535,7 @@ describe("AiOpsLogRecord shape (read-only shape check)", () => {
 				"mode",
 				"notes",
 				"providerId",
+				"providerAnalysis",
 				"providerHealth",
 				"startedAt",
 				"status",
