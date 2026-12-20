@@ -54,6 +54,7 @@ export type UseFileBrowserListingResult<TData extends ListingFilesApiResponse> =
   data: TData;
   loading: boolean;
   listError: string | null;
+  retryListing: () => Promise<void>;
   selectionEpoch: number;
   searchInput: string;
   setSearchInput: (value: string) => void;
@@ -85,7 +86,7 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
   const { t } = useI18n();
   const [data, setData] = useState<TData>(initialData);
   const [loading, setLoading] = useState(false);
-  const [listError, setListError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; args: Parameters<FetchFilesFn> } | null>(null);
   const [selectionEpoch, setSelectionEpoch] = useState(0);
   const [searchInput, setSearchInput] = useState(initialData.searchQuery);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -99,7 +100,7 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
     abortRef.current = null;
     setData(initialData);
     setLoading(false);
-    setListError(initialData.syncWarning ?? null);
+    setFailure(null);
   }, [initialData]);
 
   useEffect(() => () => {
@@ -120,7 +121,6 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
       const historyMode = options?.history ?? "replace";
 
       setLoading(true);
-      setListError(null);
       try {
         const params = new URLSearchParams();
         if (path) params.set("path", path);
@@ -145,13 +145,14 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
         });
         // Aborted request lost the race — do not touch listing state.
         if (abortRef.current !== controller) return;
-        const nextData = json;
+        // Sorting or paging only reads the index. It cannot confirm that
+        // the same directory became reachable again.
+        const nextData = sameLocation && params.get("sync") === "0" && data.syncWarning && !json.syncWarning
+          ? { ...json, syncWarning: data.syncWarning } : json;
+        setFailure(null);
         setData(nextData);
         if (shouldResetSelection) {
           setSelectionEpoch((current) => current + 1);
-        }
-        if (nextData.syncWarning) {
-          setListError(nextData.syncWarning);
         }
 
         const newUrl = buildFilesPageUrl({
@@ -173,9 +174,7 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
         // Stale abort race: a newer fetch owns loading.
         if (isAbortError(err) || abortRef.current !== controller) return;
         logError("Failed to fetch files:", err);
-        setListError(
-          getErrorMessage(err, t("filesPage.listRefreshFailed")),
-        );
+        setFailure({ message: getErrorMessage(err, t("filesPage.listRefreshFailed")), args: [path, q, scope, nodeId, options] });
       } finally {
         // Only the latest in-flight request may clear loading; aborted
         // predecessors must not flip loading false while a newer fetch runs.
@@ -184,7 +183,7 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
         }
       }
     },
-    [data.nodeIdFilter, data.currentPath, data.searchQuery, data.searchScope, data.pagination, data.sort, data.direction, t],
+    [data.nodeIdFilter, data.currentPath, data.searchQuery, data.searchScope, data.pagination, data.sort, data.direction, data.syncWarning, t],
   );
 
   // popstate: re-fetch from the URL without pushing a new history entry
@@ -235,7 +234,8 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
   return {
     data,
     loading,
-    listError,
+    listError: failure?.message ?? data.syncWarning ?? null,
+    retryListing: () => failure ? fetchFiles(...failure.args) : fetchFiles(data.currentPath, data.searchQuery, data.searchScope, data.nodeIdFilter),
     selectionEpoch,
     searchInput,
     setSearchInput,

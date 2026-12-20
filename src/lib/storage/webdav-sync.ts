@@ -134,7 +134,8 @@ export async function syncWebDavDirectoryEntries(input: { node: WebDavStorageNod
     // Allowlisted context only: no exception, upstream body, URL, path or credentials.
     const agent = findStorageDriverCapabilities(input.node.driver)?.serverBinding === "file-share";
     logger.warn(agent ? "Agent directory sync failed" : "WebDAV directory sync failed", { storageNodeId: input.node.id, phase });
-    result.errors.push(agent ? t("backend.fileAgent.unavailable") : "WebDAV directory sync failed; showing the last indexed listing");
+    result.errors.push(phase === "index" ? t("backend.storage.indexUpdateFailed")
+      : agent ? t("backend.fileAgent.unavailable") : t("backend.storage.webdavReadFailed"));
   } finally { await release?.(); }
   return result;
 }

@@ -97,6 +97,8 @@ export const zh: Record<string, string> = {
 
   "filesBrowserSpa.refreshRemoteFiles": "刷新远端文件",
   "filesBrowserSpa.refreshList": "刷新列表",
+  "filesBrowserSpa.directoryUnavailable": "暂时无法读取目录",
+  "filesBrowserSpa.previousListing": "无法刷新目录，当前显示的是上次读取的列表",
   "filesBrowserSpa.collapseDirectoryTree": "收起目录树",
   "filesBrowserSpa.expandDirectoryTree": "展开目录树",
   "filesBrowserSpa.searchAllFiles": "在全部文件中搜索…",
@@ -269,6 +271,8 @@ export const en: Record<string, string> = {
 
   "filesBrowserSpa.refreshRemoteFiles": "Refresh remote files",
   "filesBrowserSpa.refreshList": "Refresh list",
+  "filesBrowserSpa.directoryUnavailable": "Can't read this folder right now",
+  "filesBrowserSpa.previousListing": "Couldn't refresh the folder. Showing the last known listing.",
   "filesBrowserSpa.collapseDirectoryTree": "Collapse directory tree",
   "filesBrowserSpa.expandDirectoryTree": "Expand directory tree",
   "filesBrowserSpa.searchAllFiles": "Search all files…",

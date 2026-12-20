@@ -20,7 +20,7 @@ import { IconButton, Notice, Spinner } from "@/components/ui-primitives";
 import { Pagination } from "@/components/pagination";
 import { FolderPlus, RefreshCw, Upload, X } from "@/components/icons";
 import { IconPanelLeft } from "@/components/nav-icons";
-import { KnownErrorNotice } from "@/components/known-error-notice";
+import { describeKnownError } from "@/lib/ui/known-error-copy";
 import { readDroppedFiles } from "@/components/storage/storage-drop-files";
 
 export function FilesBrowserSpa({
@@ -37,6 +37,7 @@ export function FilesBrowserSpa({
     data,
     loading,
     listError,
+    retryListing,
     selectionEpoch,
     searchInput,
     setSearchInput,
@@ -60,7 +61,9 @@ export function FilesBrowserSpa({
 
   const selectedNode = data.nodes.find((node) => node.id === data.nodeIdFilter);
   const uploadNodes = data.nodes.filter((node) => isStorageDriverName(node.driver) && node.canWrite !== false);
-  const canEdit = data.permissions.canEditLocalFiles && (!data.nodeIdFilter || uploadNodes.some(node => node.id === data.nodeIdFilter));
+  const unavailable = Boolean(listError && !data.files.length && !data.folders.length);
+  const reason = listError ? describeKnownError(listError, t) : null;
+  const canEdit = !unavailable && data.permissions.canEditLocalFiles && (!data.nodeIdFilter || uploadNodes.some(node => node.id === data.nodeIdFilter));
   // Without a node filter, start uploads on a node that can take them: the
   // newest node is often a draft server's storage that has never connected.
   const preferredUploadNode = selectedNode?.id ?? pickPreferredStorageNode(uploadNodes)?.id;
@@ -207,7 +210,7 @@ export function FilesBrowserSpa({
                   onNavigate={navigateToFolder}
                   onRoot={() => selectNode("")}
                 />
-                {!contentActive && data.pagination ? (
+                {!contentActive && !unavailable && data.pagination ? (
                   <span className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-elevated)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]">
                     {data.pagination.totalItems}
                   </span>
@@ -240,7 +243,7 @@ export function FilesBrowserSpa({
                 inputRef={searchInputRef}
                 busy={contentSearch.state.loading}
               />
-              <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
+              {!unavailable && <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
                 <ActionButton
                   variant="secondary"
                   icon={<FolderPlus aria-hidden />}
@@ -261,11 +264,11 @@ export function FilesBrowserSpa({
                     else setUploadOpen(true);
                   }}
                 />
-              </div>
+              </div>}
             </div>
           </header>
 
-          {data.searchQuery || contentActive ? (
+          {(data.searchQuery && !unavailable) || contentActive ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2 text-xs text-[var(--text-secondary)] sm:px-5">
               {data.searchQuery && !contentActive ? (
                 <span>{t("filesBrowserSpa.searchResults", { query: data.searchQuery, scope: data.searchScope === "all" ? t("filesBrowserSpa.searchInAllFiles") : t("filesBrowserSpa.searchInCurrentFolder"), count: data.stats.totalItems })}</span>
@@ -279,7 +282,17 @@ export function FilesBrowserSpa({
           {dropError || listError ? (
             <div className="flex flex-col gap-2 px-4 pt-3 sm:px-5">
               {dropError ? <Notice tone="danger" onDismiss={() => setDropError("")} dismissLabel={t("common.close")}>{dropError}</Notice> : null}
-              {listError ? <KnownErrorNotice tone={data.syncWarning === listError ? "warning" : "danger"} raw={listError} /> : null}
+              {reason ? (
+                <Notice
+                  tone={unavailable || !data.syncWarning ? "danger" : "warning"}
+                  title={unavailable ? t("filesBrowserSpa.directoryUnavailable") : t("filesBrowserSpa.previousListing")}
+                  action={{ label: t("common.retry"), onClick: () => void retryListing(), disabled: loading }}
+                  className="break-words"
+                >
+                  {reason.summary ?? reason.detail}
+                  {reason.summary && reason.detail && <code className="mt-1 block break-all text-xs">{reason.detail}</code>}
+                </Notice>
+              ) : null}
             </div>
           ) : null}
 
@@ -296,7 +309,7 @@ export function FilesBrowserSpa({
                 }}
               />
             </div>
-          ) : (
+          ) : unavailable ? null : (
             <FileListClient
               emptyDescription={emptyRoot ? t(data.permissions.canManageNodes ? "filesPage.emptyRoot" : "filesPage.emptyRootRead") : undefined}
               emptyAction={data.searchQuery ? <ActionButton onClick={clearSearch}>{t("filesPage.clearSearch")}</ActionButton> : emptyRoot ? manageDrives : canEdit && uploadNodes.length > 0 && (!location.nodeId || uploadNodes.some(node => node.id === location.nodeId)) ? <ActionButton onClick={() => setUploadOpen(true)}>{t("filesPage.uploadHere")}</ActionButton> : undefined}

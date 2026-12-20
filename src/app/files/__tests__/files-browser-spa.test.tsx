@@ -5,6 +5,33 @@ import { FilesBrowserSpa } from "../files-browser-spa";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 describe("FilesBrowserSpa", () => {
+	it.each([
+		["AGENT", "文件 Agent 未连接或配对已失效"],
+		["SFTP", "SSH handshake timed out"],
+		["WEBDAV", "WebDAV 目录读取失败"],
+	])("offers retry instead of an empty folder after a failed %s read, including on reload", async (driver, syncWarning) => {
+		const nodes = [{ ...baseData.nodes[0]!, driver }];
+		renderWithI18n(<FilesBrowserSpa initialData={{ ...baseData, nodes, files: [], syncWarning }} />);
+		expect(screen.getByRole("alert")).toHaveTextContent("暂时无法读取目录");
+		expect(screen.getByRole("alert")).toHaveTextContent(syncWarning);
+		expect(screen.queryByTestId("file-list")).toBeNull();
+		expect(screen.queryByRole("button", { name: "上传" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "重试" }));
+		expect(await screen.findByText("after.jpg")).toBeVisible();
+		expect(fetch).toHaveBeenCalledWith("/api/files/list?path=photos&nodeId=node_1", expect.any(Object));
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("marks the indexed rows as stale after navigating to an unreachable node", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(respondWith({ ...baseData, syncWarning: "连接超时" }));
+		renderWithI18n(<FilesBrowserSpa initialData={baseData} />);
+		fireEvent.click(screen.getByRole("button", { name: "刷新列表" }));
+		expect(await screen.findByText("无法刷新目录，当前显示的是上次读取的列表")).toBeVisible();
+		expect(screen.getByText("before.jpg")).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "重试" }));
+		expect(await screen.findByText("after.jpg")).toBeVisible();
+	});
+
 	it("labels the search box and switches its scope", async () => {
 		renderWithI18n(<FilesBrowserSpa initialData={baseData} />);
 		const search = screen.getByRole("searchbox", { name: "搜索文件名" });

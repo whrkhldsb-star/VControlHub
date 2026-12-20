@@ -120,7 +120,7 @@ describe("WebDAV inventory sync", () => {
   it("does not prune on remote failure and logs only safe structured context", async () => {
     mocks.list.mockRejectedValue(new Error("https://user:secret@example.org token=secret-config secret-root"));
     const result = await syncWebDavDirectoryEntries({ node, relativePath: "secret-path" });
-    expect(result.errors).toHaveLength(1);
+    expect(result.errors).toEqual([expect.stringMatching(/WebDAV 目录读取失败|WebDAV could not read the folder/)]);
     expect(mocks.fileEntry.deleteMany).not.toHaveBeenCalled();
     expect(mocks.fileEntry.updateMany).not.toHaveBeenCalled();
     expect(mocks.warn).toHaveBeenCalledWith("WebDAV directory sync failed", { storageNodeId: node.id, phase: "list" });

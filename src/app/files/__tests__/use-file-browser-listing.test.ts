@@ -145,6 +145,11 @@ describe("useFileBrowserListing", () => {
     });
     expect(result.current.loading).toBe(false);
     expect(result.current.listError).toBe("网络异常");
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, currentPath: "/bar" });
+    await act(async () => { await result.current.retryListing(); });
+    expect(vi.mocked(api.get).mock.calls.at(-1)?.[0]).toBe(vi.mocked(api.get).mock.calls.at(-2)?.[0]);
+    expect(result.current.data.currentPath).toBe("/bar");
+    expect(result.current.listError).toBeNull();
   });
 
   it("fetchFiles aborts the previous request when called twice quickly", async () => {
