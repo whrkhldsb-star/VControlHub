@@ -67,13 +67,41 @@ describe("StorageNodeList health UI", () => {
     expect(screen.getByText("手动添加")).toBeInTheDocument();
     expect(screen.getByText(/最近检测/)).toBeInTheDocument();
     expect(screen.getByText(/321 毫秒/)).toBeInTheDocument();
-    expect(screen.getByText(/connect ECONNREFUSED/)).toBeInTheDocument();
+    // The SSH message is told in words, as transfers and sync do; the message itself stays under Technical details.
+    expect(screen.getByText("无法连接节点的 SSH 服务。请检查服务器地址、SSH 端口和防火墙设置。")).toBeVisible();
+    const technical = screen.getByText("connect ECONNREFUSED").closest("details");
+    expect(technical).not.toHaveAttribute("open");
+    expect(technical).toHaveTextContent("技术详情");
 
     fireEvent.click(screen.getByRole("button", { name: "立即检测" }));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/storage/nodes/node-1/health", {}, { expectedTeamId: null }));
     await waitFor(() => expect(screen.getByText("节点健康检查完成：健康")).toBeInTheDocument());
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["Timed out while waiting for handshake", "连接节点的 SSH 服务超时。请检查服务器是否在线、SSH 端口和防火墙设置。"],
+    ["Host denied (verification failed)", "节点的 SSH 主机指纹验证失败。请向服务器管理员核对指纹后，在服务器详情中重新验证。"],
+    ["All configured authentication methods failed", "节点的 SSH 登录没有成功。请检查用户名，以及节点所用的密钥或密码是否已配置且仍然有效。"],
+  ])("explains the stored SSH failure %j in words", (error, explained) => {
+    render(<StorageNodeList canManageNodes={false} servers={[]} nodes={[{
+      id: "node-1", name: "远端素材库", driver: "SFTP", basePath: "/data", isDefault: false, connectionSummary: "",
+      directAccess: { mode: "managed-download", description: "", href: null }, fileCount: 0,
+      healthStatus: "UNHEALTHY", lastHealthError: error,
+    }]} />);
+    expect(screen.getByText(explained)).toBeVisible();
+    expect(screen.getByText(error).closest("details")).not.toBeNull();
+  });
+
+  it("keeps a failure that is already a sentence for a person as it is", () => {
+    render(<StorageNodeList canManageNodes={false} servers={[]} nodes={[{
+      id: "node-1", name: "本地盘", driver: "LOCAL", basePath: "/data", isDefault: false, connectionSummary: "",
+      directAccess: { mode: "managed-download", description: "", href: null }, fileCount: 0,
+      healthStatus: "UNHEALTHY", lastHealthError: "本地存储根目录不是文件夹",
+    }]} />);
+    expect(screen.getByText("本地存储根目录不是文件夹").closest("details")).toBeNull();
+    expect(screen.queryByText("技术详情")).toBeNull();
   });
 
   it("says why a check could not be made instead of taking the page down", async () => {

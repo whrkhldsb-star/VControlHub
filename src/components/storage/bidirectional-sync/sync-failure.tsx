@@ -1,3 +1,4 @@
+import { sshFailureKind } from "@/lib/ssh/host-key-error";
 import { SYNC_CANCELLED_RESULT } from "@/lib/sync/cancel";
 import { syncResultLabel } from "../sync-result-label";
 import { useSyncJobLabels, type SyncJobRow } from "./job-model";
@@ -12,7 +13,7 @@ export function SyncFailure({ job, reason }: { job: SyncJobRow; reason: string }
 	const endpoint = match
 		? `${t(source ? "filesPage.syncJobs.source" : "filesPage.syncJobs.target")} ${server?.name ?? t("filesPage.syncJobs.unknownServer")}`
 		: t("storagePage.syncBothServers");
-	const timeout = /SSH handshake timed out|Timed out while waiting for handshake|connect ETIMEDOUT/i.test(detail);
+	const timeout = sshFailureKind(detail) === "timeout";
 	const message = timeout && !match ? t("storagePage.syncUnknownTimeout")
 		: t(timeout ? "storagePage.syncSshTimeout" : "storagePage.syncCheckEndpoint", { endpoint });
 	return (

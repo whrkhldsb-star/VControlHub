@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
 
-import { isHostKeyRejection, isSshAuthenticationFailure } from "../host-key-error";
+import { isHostKeyRejection, isSshAuthenticationFailure, sshFailureKind } from "../host-key-error";
 
 it("uses ssh2's authentication level even if the driver changes its wording", () => {
   class ClientError extends Error {
@@ -48,5 +48,26 @@ describe("isHostKeyRejection", () => {
     expect(isHostKeyRejection("host verifier rejected")).toBe(true);
     expect(isHostKeyRejection(new Error("All configured authentication methods failed"))).toBe(false);
     expect(isHostKeyRejection(new Error("connect ECONNREFUSED 127.0.0.1:22"))).toBe(false);
+  });
+});
+
+describe("sshFailureKind", () => {
+  it.each([
+    ["Timed out while waiting for handshake", "timeout"],
+    ["[source] SSH handshake timed out after 15000 ms", "timeout"],
+    ["connect ETIMEDOUT 10.0.0.5:22", "timeout"],
+    ["connect ECONNREFUSED 127.0.0.1:22", "unreachable"],
+    ["getaddrinfo ENOTFOUND files.example.invalid", "unreachable"],
+    ["connect EHOSTUNREACH 10.0.0.9:22", "unreachable"],
+    ["Host denied (verification failed)", "host_key"],
+    ["All configured authentication methods failed", "authentication"],
+    ["No SSH key or password", "authentication"],
+  ] as const)("reads the stored message %j as %s", (message, kind) => {
+    expect(sshFailureKind(message)).toBe(kind);
+  });
+
+  it("leaves any other text alone: it may already be a sentence for a person", () => {
+    expect(sshFailureKind("No such file")).toBeNull();
+    expect(sshFailureKind("本地存储根目录不是文件夹")).toBeNull();
   });
 });

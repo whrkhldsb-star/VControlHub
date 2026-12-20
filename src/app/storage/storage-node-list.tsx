@@ -16,6 +16,7 @@ import { StorageNodeEditForm } from "./storage-node-edit-form";
 import { StorageNodeDeleteButton } from "./storage-node-delete-button";
 import { getStorageAccessLabel, getStorageConnectionLabel, getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import { sshFailureKind, type SshFailureKind } from "@/lib/ssh/host-key-error";
 import type { StorageNodeFieldValues } from "./storage-node-fields";
 import { Badge } from "@/components/ui-primitives";
 
@@ -77,6 +78,29 @@ function getHealthPresentation(status: string | null | undefined, t: (k: string,
 		default:
 			return { label: t("storagePage.list.unchecked"), tone:"neutral" };
 	}
+}
+
+const healthFailureLabel: Record<SshFailureKind, string> = {
+	timeout: "storagePage.list.healthFailure.timeout",
+	unreachable: "storagePage.list.healthFailure.unreachable",
+	host_key: "storagePage.list.healthFailure.hostKey",
+	authentication: "storagePage.list.healthFailure.authentication",
+};
+
+/** A failed probe in words, as transfers and sync give it; the SSH message itself stays under Technical details. */
+function HealthFailure({ text }: { text: string }) {
+	const { t } = useI18n();
+	const kind = sshFailureKind(text);
+	if (!kind) return <p className="mt-2 text-xs text-[var(--warning)]">{text}</p>;
+	return (
+		<div className="mt-2 break-words text-xs">
+			<p className="text-[var(--warning)]">{t(healthFailureLabel[kind])}</p>
+			<details className="mt-1">
+				<summary className="cursor-pointer">{t("storagePage.syncTechnicalDetails")}</summary>
+				<p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+			</details>
+		</div>
+	);
 }
 
 function formatHealthTime(value: string | null | undefined, locale: "zh" | "en") {
@@ -187,7 +211,7 @@ function StorageNodeCard({
 						</ActionButton>
 					) : null}
 				</div>
-				{node.lastHealthError ? <p className="mt-2 text-xs text-[var(--warning)]">{node.lastHealthError}</p> : null}
+				{node.lastHealthError ? <HealthFailure text={node.lastHealthError} /> : null}
 				{message ? <p className={`mt-2 text-xs ${message.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>{message.text}</p> : null}
 			</div>
 			<p className="mt-2 text-xs text-[var(--text-muted)]">{t("storagePage.list.registeredFiles", { count: node.fileCount })}</p>

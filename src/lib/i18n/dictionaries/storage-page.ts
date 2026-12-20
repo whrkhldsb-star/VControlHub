@@ -59,6 +59,10 @@ export const zh: Record<string, string> = {
 	"storagePage.list.checking": "检测中…",
 	"storagePage.list.checkNow": "立即检测",
 	"storagePage.list.checkFailed": "健康检测失败",
+	"storagePage.list.healthFailure.timeout": "连接节点的 SSH 服务超时。请检查服务器是否在线、SSH 端口和防火墙设置。",
+	"storagePage.list.healthFailure.unreachable": "无法连接节点的 SSH 服务。请检查服务器地址、SSH 端口和防火墙设置。",
+	"storagePage.list.healthFailure.hostKey": "节点的 SSH 主机指纹验证失败。请向服务器管理员核对指纹后，在服务器详情中重新验证。",
+	"storagePage.list.healthFailure.authentication": "节点的 SSH 登录没有成功。请检查用户名，以及节点所用的密钥或密码是否已配置且仍然有效。",
 
 	"storagePage.action.healthCheckCompleted": "节点健康检查完成：{status}",
 	"storagePage.action.healthCheckCompletedHealthy": "健康",
@@ -220,6 +224,10 @@ export const en: Record<string, string> = {
 	"storagePage.list.checking": "Checking…",
 	"storagePage.list.checkNow": "Check now",
 	"storagePage.list.checkFailed": "Health check failed",
+	"storagePage.list.healthFailure.timeout": "The SSH connection to the node timed out. Check that the server is online and verify the SSH port and firewall settings.",
+	"storagePage.list.healthFailure.unreachable": "The node's SSH service could not be reached. Check the server address, SSH port and firewall settings.",
+	"storagePage.list.healthFailure.hostKey": "SSH host key verification failed for the node. Confirm the fingerprint with the server administrator, then verify it again in the server details.",
+	"storagePage.list.healthFailure.authentication": "The SSH login to the node did not succeed. Check the username and that the node's key or password is set and still valid.",
 
 	"storagePage.action.healthCheckCompleted": "Health check complete: {status}",
 	"storagePage.action.healthCheckCompletedHealthy": "Healthy",
