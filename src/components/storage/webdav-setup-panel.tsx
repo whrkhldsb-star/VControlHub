@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
+import { findStorageDriverCapabilities } from "@/lib/storage/client";
 
 type NodeOption = { id: string; name: string; driver: string };
 
@@ -86,6 +87,8 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request", canM
   }
 
   const insecure = url.startsWith("http://");
+  const driver = nodes.find(node => node.id === nodeId)?.driver;
+  const agentShare = driver && findStorageDriverCapabilities(driver)?.serverBinding === "file-share";
   const runTest = async () => {
     if (!url || activeTest.current) return;
     const controller = new AbortController();
@@ -117,6 +120,7 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request", canM
           ))}
         </select>
       </label>
+      {agentShare && <p>{t("filesPage.webdav.agentAccess")}</p>}
       <p>{t("filesPage.webdav.stepCopy")}</p>
       <div data-inset className="p-3 font-mono text-xs break-all" data-testid="webdav-url">
         {url || t("filesPage.webdav.pickNode")}

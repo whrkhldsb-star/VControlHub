@@ -90,12 +90,11 @@ export const zh: Record<string, string> = {
 	"filesPage.syncJobs.deleteOrphansConfirmCreateAction": "创建并允许删除",
 	"filesPage.syncJobs.deleteOrphansConfirmRunAction": "同步并删除多余文件",
 	"filesPage.syncJobs.refresh": "刷新",
-	"filesPage.webdav.help": "选择 LOCAL/SFTP 节点后复制 URL。认证使用 Bearer API Token，或 Basic（密码填 Token）。权限仍走用户角色与路径授权。",
-
-	"filesPage.webdav.selectNode": "第一步：选择本地或 SFTP 云盘",
+	"filesPage.webdav.help": "可挂载本地、SFTP、外部 WebDAV 和文件 Agent 节点。挂载后仍按账号权限和路径授权访问文件。",
+	"filesPage.webdav.selectNode": "第一步：选择要挂载的存储节点",
+	"filesPage.webdav.agentAccess": "读写权限还受文件 Agent 的共享设置限制。",
 	"filesPage.webdav.pickNode": "请选择节点",
-
-	"filesPage.webdav.noNodes": "只有本地或 SFTP 云盘支持 WebDAV。当前没有可挂载的云盘。",
+	"filesPage.webdav.noNodes": "当前没有可挂载的存储节点。",
 	"filesPage.webdav.authBearer": "Authorization: Bearer <api-token>",
 	"filesPage.webdav.authBasic": "Basic 认证：用户名任意，密码为 API Token",
 	"filesPage.webdav.scopes": "Token 需包含 storage:read；写入再加 storage:write；删除再加 storage:delete",
@@ -367,12 +366,11 @@ export const en: Record<string, string> = {
 	"filesPage.syncJobs.deleteOrphansConfirmRunAction": "Sync and delete extra files",
 	"filesPage.syncJobs.refresh": "Refresh",
 
-	"filesPage.webdav.help": "Pick a LOCAL/SFTP node and copy the URL. Authenticate with Bearer API token, or Basic (password = token). RBAC and path grants still apply.",
-
-	"filesPage.webdav.selectNode": "1. Choose a local or SFTP drive",
+	"filesPage.webdav.help": "You can mount local, SFTP, external WebDAV and file Agent nodes. Your account permissions and path grants still apply.",
+	"filesPage.webdav.selectNode": "1. Choose the storage node to mount",
+	"filesPage.webdav.agentAccess": "Read and write access also depends on the file Agent’s share settings.",
 	"filesPage.webdav.pickNode": "Select a node",
-
-	"filesPage.webdav.noNodes": "Only Local and SFTP drives support WebDAV. No eligible drives are available.",
+	"filesPage.webdav.noNodes": "No storage nodes are available to mount.",
 	"filesPage.webdav.authBearer": "Authorization: Bearer <api-token>",
 	"filesPage.webdav.authBasic": "Basic auth: any username, password = API token",
 	"filesPage.webdav.scopes": "Token needs storage:read; add storage:write for uploads; storage:delete for deletes",
