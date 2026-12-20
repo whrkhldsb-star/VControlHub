@@ -51,12 +51,18 @@ describe("OperationTaskListClient", () => {
   });
 
   it("[U5-16] tells an account that can start no task who makes tasks appear, not to start one", () => {
-    const { unmount } = render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} canStartTasks={false} canReadDownloads />);
+    render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} canReadDownloads />);
     expect(screen.getByText("暂无匹配任务。当前账号只能查看任务：有权限的同事发起部署、下载或定时命令后，会在这里汇总展示。")).toBeInTheDocument();
-    expect(screen.queryByText(/发起部署、备份、下载或定时命令后会在这里汇总展示/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/发起.*后会在这里汇总展示/)).not.toBeInTheDocument();
+  });
+
+  it("names only the tasks this account can start in the empty list", () => {
+    // A files account starts downloads; deployments and backups it cannot start are not offered as the way to fill the list.
+    const { unmount } = render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} startableTaskKinds={["download"]} canReadDownloads />);
+    expect(screen.getByText("暂无匹配任务，发起下载后会在这里汇总展示。")).toBeInTheDocument();
     unmount();
-    render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} canStartTasks />);
-    expect(screen.getByText("暂无匹配任务，发起部署、备份、下载或定时命令后会在这里汇总展示。")).toBeInTheDocument();
+    render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} startableTaskKinds={["command", "deployment", "backup", "download"]} />);
+    expect(screen.getByText("暂无匹配任务，发起命令、部署、平台备份或下载后会在这里汇总展示。")).toBeInTheDocument();
   });
 
   it("does not repeat the progress as a log, and writes the meta line once", () => {

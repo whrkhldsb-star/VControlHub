@@ -22,6 +22,15 @@ import { useOperationTaskList, type InitialTaskList } from "./use-operation-task
 
 const TASKS_PER_PAGE = 20;
 
+/** Tasks listed here that an account may start itself. */
+export type StartableTaskKind = "command" | "deployment" | "backup" | "download";
+const STARTABLE_TASK_LABEL: Record<StartableTaskKind, string> = {
+  command: "operationTasks.tasks.startable.command",
+  deployment: "operationTasks.tasks.startable.deployment",
+  backup: "operationTasks.tasks.startable.backup",
+  download: "operationTasks.tasks.startable.download",
+};
+
 function getSourceLabels(t: (k: string, vars?: Record<string, string | number>) => string): Record<string, string> {
   return {
     job: t("operationTasksPage.source.job"),
@@ -41,7 +50,7 @@ export function OperationTaskListClient({
   canReadBackups = false,
   canReadDownloads = false,
   canReadAudit = false,
-  canStartTasks = true,
+  startableTaskKinds = [],
   ...initial
 }: InitialTaskList & {
   canCreateCommands?: boolean;
@@ -50,8 +59,8 @@ export function OperationTaskListClient({
   canReadBackups?: boolean;
   canReadDownloads?: boolean;
   canReadAudit?: boolean;
-  /** Whether the account can start any task listed here (command, deployment, download, backup). */
-  canStartTasks?: boolean;
+  /** What this account can start itself: the empty list names only these; none means it can only look tasks up. */
+  startableTaskKinds?: readonly StartableTaskKind[];
 }) {
   const { t, locale } = useI18n();
   const sourceLabels = useMemo(() => getSourceLabels(t), [t]);
@@ -303,7 +312,11 @@ export function OperationTaskListClient({
         count={visibleTasks.length}
         empty={visibleTasks.length === 0 ? (
           <EmptyState
-            text={needleNorm ? t("operationTasksPage.filter.noMatch") : t(canStartTasks ? "operationTasks.tasks.empty" : "operationTasks.tasks.emptyReadOnly")}
+            text={needleNorm ? t("operationTasksPage.filter.noMatch") : startableTaskKinds.length
+              ? t("operationTasks.tasks.emptyStartable", {
+                  kinds: new Intl.ListFormat(locale, { type: "disjunction" }).format(startableTaskKinds.map(kind => t(STARTABLE_TASK_LABEL[kind]))),
+                })
+              : t("operationTasks.tasks.emptyReadOnly")}
             action={needleNorm ? (
               <ActionButton size="sm" variant="secondary" onClick={() => setNeedle("")}>{t("common.clearSearch")}</ActionButton>
             ) : (canCreateCommands || canReadDeployments || canReadBackups || canReadDownloads) ? (

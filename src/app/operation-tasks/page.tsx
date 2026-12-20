@@ -3,7 +3,7 @@ import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
-import { OperationTaskListClient } from "./operation-task-list-client";
+import { OperationTaskListClient, type StartableTaskKind } from "./operation-task-list-client";
 import { PageShell, PageHeader } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
 import { getServerLocale, t } from "@/lib/i18n/translations";
@@ -33,9 +33,13 @@ export default async function OperationTasksPage({
 	const canReadBackups = sessionHasPermission(session, "backup:read") && isGlobalTeamManager(session);
 	const canReadDownloads = sessionHasPermission(session, "storage:read");
 	const canReadAudit = sessionHasPermission(session, "audit:read");
-	// An account that can start none of the tasks listed here is told who makes them appear, not to start one.
-	const canStartTasks = canCreateCommands || sessionHasPermission(session, "deploy:run")
-		|| sessionHasPermission(session, "storage:write") || (canReadBackups && sessionHasPermission(session, "backup:create"));
+	// The empty list names only what this account can start; one that can start none is told who makes tasks appear.
+	const startableTaskKinds: StartableTaskKind[] = [
+		...(canCreateCommands ? ["command" as const] : []),
+		...(sessionHasPermission(session, "deploy:run") ? ["deployment" as const] : []),
+		...(canReadBackups && sessionHasPermission(session, "backup:create") ? ["backup" as const] : []),
+		...(sessionHasPermission(session, "storage:write") ? ["download" as const] : []),
+	];
 	const locale = await getServerLocale();
 	const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 	const statusRaw = firstSearchParam(resolved.status) ?? "all";
@@ -86,7 +90,7 @@ export default async function OperationTasksPage({
 				canReadBackups={canReadBackups}
 				canReadDownloads={canReadDownloads}
 				canReadAudit={canReadAudit}
-				canStartTasks={canStartTasks}
+				startableTaskKinds={startableTaskKinds}
 			/>
 		</PageShell>
 	);
