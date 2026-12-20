@@ -6,6 +6,7 @@ const {
   hasBearerAuthorizationMock,
   authenticateBearerForPermissionsMock,
   collectAllHealthMock,
+  findVisibleServers,
   getMetricHistoryMock,
   assertServerTeamAccessMock,
 } = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const {
   hasBearerAuthorizationMock: vi.fn(),
   authenticateBearerForPermissionsMock: vi.fn(),
   collectAllHealthMock: vi.fn(),
+  findVisibleServers: vi.fn(async () => [{ id: "srv_1" }]),
   getMetricHistoryMock: vi.fn(),
   assertServerTeamAccessMock: vi.fn(),
 }));
@@ -24,7 +26,7 @@ vi.mock("@/lib/auth/bearer-token", () => ({
   hasBearerAuthorization: hasBearerAuthorizationMock,
   authenticateBearerForPermissions: authenticateBearerForPermissionsMock,
 }));
-vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: async () => [{ id: "srv_1" }] } } }));
+vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: findVisibleServers } } }));
 vi.mock("@/lib/health/service", async () => ({
   visibleHealthOverview: (await import("@/lib/health/service-collect")).visibleHealthOverview,
   collectAllHealth: collectAllHealthMock,
@@ -272,14 +274,24 @@ describe("/api/health single-flight", () => {
   });
 
   it("never serves one user's overview to another user", async () => {
-    requireApiPermissionMock
-      .mockResolvedValueOnce({ session: sessionFor("user_a") })
-      .mockResolvedValueOnce({ session: sessionFor("user_b") });
+    // Let both samples through the visibility check so it cannot mask a cache mix-up.
+    findVisibleServers.mockResolvedValue([{ id: "srv_a" }, { id: "srv_b" }]);
+    collectAllHealthMock.mockImplementation(async ({ userId }) => ({
+      ...overview,
+      servers: [{ serverId: userId === "user_a" ? "srv_a" : "srv_b", enabled: true, status: "healthy" }],
+    }));
 
-    await GET(new Request("https://example.com/api/health"));
-    await GET(new Request("https://example.com/api/health"));
+    async function poll(userId: string) {
+      requireApiPermissionMock.mockResolvedValueOnce({ session: sessionFor(userId) });
+      const response = await GET(new Request("https://example.com/api/health"));
+      expect(response.status).toBe(200);
+      return response.json();
+    }
 
-    expect(collectAllHealthMock).toHaveBeenCalledTimes(2);
+    await expect(poll("user_a")).resolves.toMatchObject({ servers: [{ serverId: "srv_a" }] });
+    await expect(poll("user_b")).resolves.toMatchObject({ servers: [{ serverId: "srv_b" }] });
+    await expect(poll("user_a")).resolves.toMatchObject({ servers: [{ serverId: "srv_a" }] });
+    expect(collectAllHealthMock.mock.calls.map(([session]) => session.userId)).toEqual(["user_a", "user_b"]);
   });
 
   it("does not cache a failed sweep", async () => {
