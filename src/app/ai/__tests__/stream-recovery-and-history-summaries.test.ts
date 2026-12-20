@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mergeTranscriptAfterError } from "@/app/ai/hooks/use-ai-chat-stream";
@@ -51,19 +49,5 @@ describe("polish", () => {
     expect(summarizeActionResult({ actionType: "execute_command", params: "{}", result: null })).toBeNull();
     expect(summarizeActionResult({ actionType: "execute_command", params: "{}", result: "not json" })).toBeNull();
     expect(summarizeToolData({ content: "a page", exitCode: 0 })).toMatchObject({ output: "a page", exitCode: 0 });
-  });
-
-  it("caps the pending-approvals bar so cards never bury the transcript", () => {
-    const list = readFileSync(path.resolve(process.cwd(), "src/app/ai/ai-message-list.tsx"), "utf8");
-    // A tray under the transcript (not over it), at most 45% of the chat column, scrolling inside itself.
-    expect(list).toMatch(/data-pending-approvals=""[\s\S]{0,120}className="flex max-h-\[45%\] min-h-0 shrink-0 flex-col/);
-    expect(list).toMatch(/className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain/);
-  });
-
-  it("offers Fetch models while editing a provider and writes no stray separator for a default endpoint", () => {
-    const panel = readFileSync(path.resolve(process.cwd(), "src/app/ai/ai-provider-panel.tsx"), "utf8");
-    expect(panel).toMatch(/onClick=\{\(\) => void fetchEditModels\(\)\}/);
-    expect(panel).toMatch(/\[p\.baseUrl, p\.defaultModel\]\.filter\(\(part\) => Boolean\(part\?\.trim\(\)\)\)\.join\(" · "\)/);
-    expect(panel).not.toMatch(/\{p\.baseUrl\} · \{p\.defaultModel\}/);
   });
 });

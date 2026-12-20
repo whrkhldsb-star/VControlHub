@@ -1,23 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-
-const root = process.cwd();
-const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-
-describe("R10 Part A & Part B regression tests", () => {
-	// create_automation_task endpoint freeze
-	describe("A-P2-3 — create_automation_task freezes and re-verifies target endpoints", () => {
-		it("freezes TARGET_ENDPOINTS_PARAM and enforces assertFrozenHostedEndpoints + recordEndpointReceipts on now mode", () => {
-			const src = readText("src/lib/ai/automation-service.ts");
-			expect(src).toContain("HOSTED_ENDPOINT_SELECT");
-			expect(src).toContain("TARGET_ENDPOINTS_PARAM");
-			expect(src).toContain("assertFrozenHostedEndpoints(tx, null, raw)");
-			expect(src).toContain("recordEndpointReceipts: true");
-		});
-	});
-});
 
 describe("R10 behavioral integration checks", () => {
 	it("A-P2-3: materializeAutomationProposal rejects a card whose target host changed or lacks frozen fingerprints", async () => {
@@ -93,5 +75,11 @@ describe("R10 behavioral integration checks", () => {
 			expect.any(Function),
 			{ origin: "AI_AUTOMATION", recordEndpointReceipts: true },
 		);
+		// Inside the request transaction the frozen endpoints are read again, locked: a host repointed after
+		// confirmation began still refuses the command.
+		const recheck = createCommandRequest.mock.calls[0]![3] as (tx: unknown) => Promise<void>;
+		const locked = (row: typeof baseServer) => ({ $queryRaw: vi.fn(async () => [row]) });
+		await expect(recheck(locked(baseServer))).resolves.toBeUndefined();
+		await expect(recheck(locked({ ...baseServer, host: "10.0.0.99" }))).rejects.toThrow();
 	});
 });

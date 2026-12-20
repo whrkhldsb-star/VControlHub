@@ -1,4 +1,4 @@
-import { fireEvent, render as renderComponent, screen } from "@testing-library/react";
+import { fireEvent, render as renderComponent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
@@ -114,6 +114,22 @@ describe("AiMessageList while streaming", () => {
 		// Variable names are shown for a container, their values are not.
 		expect(screen.getByText("REDIS_PASSWORD")).toBeInTheDocument();
 		expect(screen.queryByText(/s3cret/)).not.toBeInTheDocument();
+	});
+
+	it("keeps the approvals tray under the transcript, at most 45% of the column, scrolling inside itself, and foldable", () => {
+		const approval = (actionId: string, command: string) => ({
+			toolCallId: `call-${actionId}`, actionId, actionName: "execute_command", actionType: "execute_command", riskLevel: "high", params: { serverId: "srv", command },
+		});
+		const { container } = render(<AiMessageList {...base} streaming={false} streamContent="" streamReasoning=""
+			pendingApprovals={[approval("a1", "systemctl restart nginx"), approval("a2", "df -h")]} />);
+		const tray = screen.getByRole("region", { name: "待审批操作" });
+		expect(container.querySelector("[data-ai-scroll]")!.contains(tray)).toBe(false);
+		expect(tray).toHaveClass("max-h-[45%]", "min-h-0", "shrink-0", "flex-col");
+		expect(within(tray).getByText("df -h").closest(".overflow-y-auto")).toHaveClass("min-h-0", "flex-1", "overscroll-contain");
+		const toggle = within(tray).getByRole("button", { expanded: true });
+		fireEvent.click(toggle);
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(within(tray).queryByText("df -h")).not.toBeInTheDocument();
 	});
 
 	it("says that the history could not be loaded instead of inviting a first message", () => {

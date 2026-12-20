@@ -56,6 +56,17 @@ describe("AiProviderPanel", () => {
     expect(api.post).toHaveBeenLastCalledWith("/api/ai/providers", expect.objectContaining({ defaultModel: selected }));
   });
 
+  it("lists a provider by its endpoint and model, and by its model alone on the type's default endpoint", () => {
+    const panel = (baseUrl: string) => <AiProviderPanel show providers={[{ ...providerFixture, baseUrl }]} provForm={DEFAULT_PROV_FORM}
+      onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()} onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />;
+    const view = render(panel(providerFixture.baseUrl));
+    expect(screen.getByText(`${providerFixture.baseUrl} · gpt-4o-mini`)).toBeInTheDocument();
+    view.unmount();
+    render(panel(""));
+    expect(screen.getByText("gpt-4o-mini")).toBeInTheDocument();
+    expect(screen.queryByText(/·\s*gpt-4o-mini/)).not.toBeInTheDocument();
+  });
+
   it("replaces an unavailable default when fetching a saved provider's models", async () => {
     vi.mocked(api.get).mockResolvedValueOnce({ models: [{ id: "available" }] });
     vi.mocked(api.patch).mockResolvedValueOnce({});
