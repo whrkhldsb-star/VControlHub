@@ -48,10 +48,14 @@ describe("AiLiveActionPanel", () => {
 		const { rerender } = render(<AiLiveActionPanel action={action} canCancel canReviewOwn onCancel={vi.fn()} />);
 		expect(screen.getByText("df -h")).toBeInTheDocument();
 		expect(screen.getByText("web-1")).toBeInTheDocument();
-		expect(await screen.findByRole("checkbox")).not.toBeChecked();
-		expect(document.querySelector('[value="approve"]')).toBeDisabled();
+		const acknowledgement = await screen.findByRole("checkbox", { name: /确认/ }, { timeout: 5_000 });
+		const approve = screen.getByRole("button", { name: "批准执行" });
+		expect(acknowledgement).not.toBeChecked();
+		expect(approve).toBeDisabled();
+		fireEvent.click(acknowledgement);
+		expect(approve).toBeEnabled();
 		rerender(<AiLiveActionPanel action={action} canCancel onCancel={vi.fn()} />);
-		expect(document.querySelector('[value="approve"]')).toBeNull();
+		expect(screen.queryByRole("button", { name: "批准执行" })).not.toBeInTheDocument();
 	});
 	it("shows a running command's target, masked output and a Cancel button", () => {
 		const onCancel = vi.fn();
