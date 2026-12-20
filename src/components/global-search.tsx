@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useMemo, type ReactNode } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { requestNavigation } from "@/lib/forms/navigation-request";
 import { mainNavItems, systemNavItems } from "./nav-items";
@@ -21,6 +21,7 @@ import { IconHistory, IconKeyboard, IconLanguages, IconMoon, IconPanelLeft, Icon
 import { IconButton } from "./ui-primitives";
 import { ActionButton } from "./action-button";
 import { OPEN_SHORTCUTS_EVENT } from "./user-menu";
+import { OPEN_MOBILE_NAV_EVENT } from "./app-sidebar";
 import { localizeSearchItems, REMOTE_CATEGORY_KEYS, type LocalSearchItem, type SearchItem } from "./global-search-catalog";
 
 const navigationIcons = new Map([...mainNavItems, ...systemNavItems].map((item) => [item.href, item.icon]));
@@ -55,8 +56,26 @@ type PaletteEntry =
 
 type PaletteSection = { id: string; title: string; entries: PaletteEntry[] };
 
-function matches(query: string, ...values: Array<string | undefined>) {
-	return values.some((value) => value?.toLowerCase().includes(query));
+const drawerQuery = "(width < 1024px)";
+function subscribeDrawerLayout(onChange: () => void) {
+	const media = window.matchMedia?.(drawerQuery);
+	media?.addEventListener("change", onChange);
+	return () => media?.removeEventListener("change", onChange);
+}
+
+function openDrawer() {
+	window.dispatchEvent(new Event(OPEN_MOBILE_NAV_EVENT));
+}
+
+function matchRank(entry: PaletteEntry, query: string) {
+	const label = entry.label.toLowerCase();
+	if (label === query) return 0;
+	if (label.startsWith(query)) return 1;
+	if (label.includes(query)) return 2;
+	const keywords = entry.kind === "action" ? entry.keywords : entry.item.keywords;
+	if (keywords?.some(word => word.toLowerCase().includes(query))) return 3;
+	if (entry.description?.toLowerCase().includes(query) || entry.detail.toLowerCase().includes(query)) return 4;
+	return Infinity;
 }
 
 export function GlobalSearch({
@@ -76,6 +95,7 @@ export function GlobalSearch({
 	const setLocale = useSwitchLocale();
 	const { theme, toggleTheme } = useOptionalTheme();
 	const recentHrefs = useRecentPages();
+	const drawerLayout = useSyncExternalStore(subscribeDrawerLayout, () => window.matchMedia?.(drawerQuery).matches ?? false, () => false);
 	const { can, canAny } = useGateRoute();
 	// Servers, playbooks and services the server finds, once two letters are typed and the typing pauses.
 	const remoteQuery = query.trim();
@@ -140,7 +160,7 @@ export function GlobalSearch({
 		const actions: PaletteEntry[] = [
 			{ kind: "action", key: "action:theme", label: t("shell.action.toggleTheme"), detail: actionCategory, icon: theme === "dark" ? <IconSun size={17} /> : <IconMoon size={17} />, run: toggleTheme, keywords: ["theme", "dark", "light", "主题", "深色", "浅色"] },
 			{ kind: "action", key: "action:language", label: t("shell.action.toggleLanguage"), detail: actionCategory, icon: <IconLanguages size={17} />, run: () => setLocale(locale === "zh" ? "en" : "zh"), keywords: ["language", "english", "中文", "语言"] },
-			{ kind: "action", key: "action:sidebar", label: t("shell.action.toggleSidebar"), detail: actionCategory, icon: <IconPanelLeft size={17} />, run: toggleSidebarCollapsed, keywords: ["sidebar", "侧边栏", "导航"] },
+			{ kind: "action", key: "action:sidebar", label: t(drawerLayout ? "nav.openMenu" : "shell.action.toggleSidebar"), detail: actionCategory, icon: <IconPanelLeft size={17} />, run: drawerLayout ? openDrawer : toggleSidebarCollapsed, keywords: ["sidebar", "侧边栏", "导航"] },
 			{ kind: "action", key: "action:shortcuts", label: t("shell.action.shortcuts"), detail: actionCategory, icon: <IconKeyboard size={17} />, run: () => window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT)), keywords: ["keyboard", "shortcut", "快捷键", "键盘"] },
 		];
 		if (!normalized) {
@@ -154,21 +174,22 @@ export function GlobalSearch({
 				{ id: "pages", title: t("shell.palette.pages"), entries: searchItems.map((item) => toLink(item, "page")) },
 			].filter((section) => section.entries.length > 0);
 		}
-		const pages = searchItems
-			.filter((item) => matches(normalized, item.label, item.category, item.description, ...(item.keywords ?? [])))
-			.map((item) => toLink(item, "page"));
-		const matchedActions = actions.filter((entry) => entry.kind === "action" && matches(normalized, entry.label, ...entry.keywords));
+		// Enter follows display order, so a named action must also beat a page description.
+		const matches = [...searchItems.map(item => toLink(item, "page")), ...actions]
+			.map(entry => ({ entry, rank: matchRank(entry, normalized) }))
+			.filter(match => Number.isFinite(match.rank))
+			.sort((a, b) => a.rank - b.rank)
+			.map(match => match.entry);
 		const remoteCategory = (code: string) => {
 			const key = REMOTE_CATEGORY_KEYS[code];
 			return key ? t(key) : code;
 		};
 		const remote = (remoteItems ?? []).map((item) => toLink({ ...item, category: remoteCategory(item.category) }, "remote"));
 		return [
-			{ id: "pages", title: t("shell.palette.pages"), entries: pages },
-			{ id: "actions", title: t("shell.palette.actions"), entries: matchedActions },
+			{ id: "matches", title: t("search.pagesAndActions"), entries: matches },
 			{ id: "resources", title: t("shell.palette.resources"), entries: remote },
 		].filter((section) => section.entries.length > 0);
-	}, [query, searchItems, recentHrefs, remoteItems, t, theme, toggleTheme, setLocale, locale]);
+	}, [query, searchItems, recentHrefs, remoteItems, t, theme, toggleTheme, setLocale, locale, drawerLayout]);
 
 	const flat = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
 
@@ -347,7 +368,7 @@ export function GlobalSearch({
 					</li>
 				))}
 			</ul>
-			<div aria-hidden="true" className="flex shrink-0 items-center gap-4 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2 text-[11px] text-[var(--text-muted)]">
+			<div aria-hidden="true" className="flex shrink-0 items-center gap-4 border-t border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2 text-[11px] text-[var(--text-muted)] any-pointer-coarse:hidden">
 				<span className="flex items-center gap-1"><span className="ui-kbd">↑</span><span className="ui-kbd">↓</span>{t("shell.palette.navigate")}</span>
 				<span className="flex items-center gap-1"><span className="ui-kbd">↵</span>{t("shell.palette.open")}</span>
 				<span className="flex items-center gap-1"><span className="ui-kbd">Esc</span>{t("shell.palette.dismiss")}</span>

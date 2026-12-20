@@ -63,6 +63,31 @@ describe("GlobalSearch", () => {
 		expect(pushMock).toHaveBeenCalledWith("/quick-services");
 	});
 
+	it.each([["备份", "/backups"], ["设置", "/settings"], ["文件管理", "/files"]])("opens the named page first for %s", async (query, href) => {
+		pushMock.mockClear();
+		const user = userEvent.setup();
+		renderGlobalSearch();
+		act(() => window.dispatchEvent(new Event("vcontrolhub:open-global-search")));
+		await user.type(await screen.findByRole("combobox"), query + "{Enter}");
+		expect(pushMock).toHaveBeenCalledWith(href);
+	});
+
+	it.each([
+		["zh", "创建分享链接", "/shares"],
+		["zh", "新建分享", "/shares"],
+		["zh", "生成分享链接", "/shares"],
+		["zh", "新建工单", "/tickets"],
+		["en", "Create a share link", "/shares"],
+		["en", "upload files", "/files"],
+	] as const)("finds the existing page for %s action %s", async (locale, query, href) => {
+		pushMock.mockClear();
+		const user = userEvent.setup();
+		renderGlobalSearch(locale);
+		act(() => window.dispatchEvent(new Event("vcontrolhub:open-global-search")));
+		await user.type(await screen.findByRole("combobox"), query + "{Enter}");
+		expect(pushMock).toHaveBeenCalledWith(href);
+	});
+
 	it("finds a page by the sentence under its name", async () => {
 		// The description is shown under each page, but typing words from it found nothing.
 		vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise(() => {})));
@@ -88,6 +113,22 @@ describe("GlobalSearch", () => {
 
 		await user.type(input, "健康");
 		expect(screen.getByRole("option", { name: /平台健康/ })).toHaveAttribute("aria-selected", "true");
+	});
+
+	it("opens the navigation drawer on narrow screens without changing the desktop preference", async () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: query === "(width < 1024px)", addEventListener: vi.fn(), removeEventListener: vi.fn(),
+		}));
+		const user = userEvent.setup();
+		const open = vi.fn();
+		window.addEventListener("vcontrolhub:open-mobile-nav", open, { once: true });
+		const before = document.documentElement.dataset.sidebar;
+		renderGlobalSearch();
+		act(() => window.dispatchEvent(new Event("vcontrolhub:open-global-search")));
+		await user.type(await screen.findByRole("combobox"), "侧边栏");
+		await user.click(await screen.findByRole("option", { name: /打开导航菜单/ }));
+		expect(open).toHaveBeenCalledOnce();
+		expect(document.documentElement.dataset.sidebar).toBe(before);
 	});
 
 	it("opens from the visible sidebar search event as well as the keyboard shortcut", async () => {
