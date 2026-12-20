@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { commandLog } from "../execution-log-messages";
 import { verifyLockedCommandContent } from "../reviewed-content";
 import { clampRolloutConcurrency } from "../schema";
 import { lockDispatchParent, TERMINAL_TARGET_STATUSES } from "./dispatch-state";
@@ -167,7 +168,7 @@ export async function reserveNextEligibleTargets(
           data: {
             commandRequestId,
             serverId: null,
-            summary: `Rollout halted (${effectiveReason}); skipped ${skipped.count} unreserved queued target(s).`,
+            summary: commandLog("requestsPage.log.skipped", { reason: effectiveReason, skipped: skipped.count }),
           },
         });
       }

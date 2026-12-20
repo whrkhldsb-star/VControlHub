@@ -1,5 +1,5 @@
 import { memo } from "react";
-import Link from "next/link";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ListRow } from "@/components/page-shell";
 import { Badge } from "@/components/ui-primitives";
 import { ExecutionEvidence } from "@/components/execution-evidence";
@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel, getJobTypeLabel, getOperationTaskTitle } from "@/lib/i18n/domain-labels";
 import type { OperationTask } from "@/lib/operation-task/dto";
-import { directCommandHref } from "@/lib/ui/deep-links";
+import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
 
 /**
  * globals.css only defines `--tone-bg` for the seven hue names
@@ -63,13 +63,13 @@ export const TaskRow = memo(function TaskRow({
   const progress = task.progress?.trim();
   const logLines = (task.logPreview ?? []).filter((line) => line !== progress);
   const meta = [formatDateTime(task.createdAt, locale), task.actor, progress].filter(Boolean).join(" · ");
-  const isAwaitingApproval = task.rawStatus === "PENDING_APPROVAL";
-  const statusLabel = isAwaitingApproval
-    ? getDomainStatusLabel(t, "PENDING_APPROVAL")
-    : getDomainStatusLabel(t, task.status);
   const commandId =
     task.commandRequestId ??
     (task.source === "command" || task.source === "scheduled" ? task.sourceId : null);
+  const rejected = task.rawStatus === "REJECTED" && Boolean(commandId);
+  const statusLabel = rejected
+    ? t("operationTasksPage.task.rejected")
+    : getDomainStatusLabel(t, task.rawStatus === "PENDING_APPROVAL" ? task.rawStatus : task.status);
   const showInspect = Boolean(
     commandId && (task.canInspectCommand ?? (canReadCommands && (task.source === "command" || task.source === "scheduled"))),
   );
@@ -82,9 +82,11 @@ export const TaskRow = memo(function TaskRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{sourceLabels[task.source] ?? task.source}</Badge>
-          <StatusBadge tone={statusTone[task.status] ?? "neutral"}>{statusLabel}</StatusBadge>
+          <StatusBadge tone={rejected ? "neutral" : statusTone[task.status] ?? "neutral"}>{statusLabel}</StatusBadge>
           {task.riskLevel && riskTone[task.riskLevel] ? (
-            <StatusBadge tone={riskTone[task.riskLevel]!}>{task.riskLevel}</StatusBadge>
+            <StatusBadge tone={riskTone[task.riskLevel]!}>
+              {t("requestsPage.card.risk", { risk: t(`requestsPage.risk.${task.riskLevel}`) })}
+            </StatusBadge>
           ) : null}
           {task.taskType && !isBackup && <Badge>{getJobTypeLabel(t, task.taskType)}</Badge>}
           {task.foldedCount && task.foldedCount > 1 && <Badge tone="accent">{t("operationTasksPage.folded", { count: task.foldedCount })}</Badge>}
@@ -106,7 +108,7 @@ export const TaskRow = memo(function TaskRow({
         {task.targetEvidence?.map((target) => (
           <div key={target.id} className="mt-2 text-xs text-[var(--text-muted)]">
             <span className="break-all font-medium">{target.label}</span>
-            <ExecutionEvidence target={target} translate={t} />
+            {!rejected && <ExecutionEvidence target={target} translate={t} />}
             {target.succeededAt && (
               <p>{t("serverOverviewDetails.success.command")} · {formatDateTime(target.succeededAt, locale)}</p>
             )}
@@ -121,58 +123,44 @@ export const TaskRow = memo(function TaskRow({
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-3 sm:flex-col sm:items-end sm:gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-col sm:items-end sm:gap-1 max-lg:[&>*]:min-h-11 max-sm:[&>*]:whitespace-normal">
         {task.source === "job" && task.eventCount && task.eventCount > 0 ? (
-          <button
-            type="button"
-            onClick={() => onViewEvents(task.sourceId)}
-            className="text-xs font-medium text-[var(--accent)] hover:opacity-80"
-          >
+          <ActionButton size="xs" variant="secondary" onClick={() => onViewEvents(task.sourceId)}>
             {t("operationTasksPage.task.viewEvents", { count: task.eventCount })}
-          </button>
+          </ActionButton>
         ) : null}
-        {showInspect ? (
-          <button
-            type="button"
-            onClick={() => onInspectCommand(task)}
-            className="text-xs font-medium text-[var(--accent)] hover:opacity-80"
+        {rejected && canReadCommands && commandId ? (
+          <ButtonLink
+            href={`${commandRequestHref(commandId)}#review-${encodeURIComponent(commandId)}`}
+            size="xs" variant="outline"
           >
+            {t("operationTasksPage.task.viewReview")}
+          </ButtonLink>
+        ) : null}
+        {!rejected && showInspect ? (
+          <ActionButton size="xs" variant="outline" onClick={() => onInspectCommand(task)}>
             {t("operationTasksPage.task.inspectOutput")}
-          </button>
+          </ActionButton>
         ) : null}
         {canReadAudit && commandId ? (
-          <button
-            type="button"
-            onClick={() => onInspectAuditChain(commandId)}
-            className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
+          <ActionButton size="xs" variant="ghost" onClick={() => onInspectAuditChain(commandId)}>
             {t("operationTasksPage.task.auditChain")}
-          </button>
+          </ActionButton>
         ) : null}
         {showRerun ? (
-          <Link
-            href={directCommandHref({ fromRequestId: commandId! })}
-            className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
+          <ButtonLink size="xs" variant="secondary" href={directCommandHref({ fromRequestId: commandId! })}>
             {t("operationTasksPage.task.rerun")}
-          </Link>
+          </ButtonLink>
         ) : null}
         {showCancel ? (
-          <button
-            type="button"
-            onClick={() => onRequestCancel(task)}
-            className="text-xs font-medium text-[var(--danger)] hover:opacity-80"
-          >
+          <ActionButton size="xs" variant="danger" onClick={() => onRequestCancel(task)}>
             {task.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel")}
-          </button>
+          </ActionButton>
         ) : null}
-        {task.href && (
-          <Link
-            href={task.href}
-            className="text-xs font-medium text-[var(--accent)] hover:text-[var(--text-secondary)]"
-          >
+        {task.href && !(rejected && task.source === "command") && (
+          <ButtonLink size="xs" variant="ghost" href={task.href}>
             {t("operationTasksPage.task.viewSource")}
-          </Link>
+          </ButtonLink>
         )}
       </div>
     </ListRow>

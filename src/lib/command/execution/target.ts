@@ -10,6 +10,7 @@ import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-cr
 import { executeCommandWithAgent } from "../agent-dispatch";
 import { matchingApprovalReceiptIds } from "../approval-identity";
 import { CommandCancellationStateUnknownError, monitorCommandCancellation } from "../cancellation";
+import { commandLog } from "../execution-log-messages";
 import { maskOutputAtRestFor } from "../output-masker-settings";
 import { executeCommandOverSsh, getCommandRuntimeConfigValues } from "../service-ssh";
 import type { SshExecutionResult } from "../ssh-executor";
@@ -172,7 +173,7 @@ export async function executeTarget(
       }
       result = agentResult;
       if (result) await writeExecutionLog({
-        data: { commandRequestId, serverId: target.server.id, summary: `Agent execution on ${target.server.name}.` },
+        data: { commandRequestId, serverId: target.server.id, summary: commandLog("requestsPage.log.agent", { target: target.server.name }) },
       });
     }
 
@@ -228,7 +229,7 @@ export async function executeTarget(
       }
     }
     if (!result && target.server.managementMode === "AGENT") await writeExecutionLog({
-      data: { commandRequestId, serverId: target.server.id, summary: `Agent unavailable on ${target.server.name}; falling back to direct SSH.` },
+      data: { commandRequestId, serverId: target.server.id, summary: commandLog("requestsPage.log.fallback", { target: target.server.name }) },
     });
 
     if (!result && target.server.managementMode === "AGENT") {
@@ -316,13 +317,12 @@ export async function executeTarget(
       return false;
     }
 
+    const endpoint = `${target.server.name} (${target.server.host}:${target.server.port})`;
     const summary = stoppedUnverified
-      ? `Command on ${target.server.name} (${target.server.host}:${target.server.port}) was stopped by the platform: its cancellation state could not be read from the database. The remote process may still be running.`
+      ? commandLog("requestsPage.log.stopped", { target: endpoint })
       : cancelled
-      ? `Command on ${target.server.name} (${target.server.host}:${target.server.port}) was cancelled by the operator.`
-      : succeeded
-        ? `Command completed on ${target.server.name} (${target.server.host}:${target.server.port}) with exit code 0.`
-        : `Command failed on ${target.server.name} (${target.server.host}:${target.server.port}) with exit code ${result.exitCode}.`;
+        ? commandLog("requestsPage.log.cancelled", { target: endpoint })
+        : commandLog(succeeded ? "requestsPage.log.completed" : "requestsPage.log.failed", { target: endpoint, exitCode: result.exitCode });
 
     await writeExecutionLog({
       data: {

@@ -230,6 +230,29 @@ describe("OperationTaskListClient", () => {
     );
   });
 
+  it("keeps the four command actions in touch-sized rows on small screens", () => {
+    const task: OperationTask = { ...initialTasks[0]!, rawStatus: "COMPLETED", status: "completed", canRerunCommand: true };
+    render(<OperationTaskListClient initialTasks={[task]} canReadCommands canReadAudit canCreateCommands />);
+    const actions = screen.getByRole("button", { name: "查看输出" }).parentElement!;
+    expect(actions).toHaveClass("grid-cols-2", "max-lg:[&>*]:min-h-11");
+    expect(Array.from(actions.children, child => child.textContent)).toEqual(["查看输出", "证据链", "再次运行…", "查看来源"]);
+  });
+
+  it("takes a rejected command to the review comment before offering a rerun", () => {
+    const rejected: OperationTask = {
+      ...initialTasks[0]!, rawStatus: "REJECTED", status: "failed", canInspectCommand: true, canRerunCommand: true,
+      targetEvidence: [{ id: "a", label: "Shanghai", executionChannel: null, fallbackReason: null, outcomeUnknown: false, succeededAt: null }],
+    };
+    render(<OperationTaskListClient initialTasks={[rejected]} initialSourceSummary={[]} initialFailureSummary={[]} canReadCommands canCreateCommands />);
+    expect(screen.getByText("审批拒绝，未执行")).toBeInTheDocument();
+    expect(screen.getByText("Shanghai")).toBeInTheDocument();
+    expect(screen.queryByText("尚无通道记录")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "查看输出" })).not.toBeInTheDocument();
+    const review = screen.getByRole("link", { name: "查看意见" });
+    expect(review).toHaveAttribute("href", "/requests?requestId=cmd_1#review-cmd_1");
+    expect(review.compareDocumentPosition(screen.getByRole("link", { name: "再次运行…" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("supports status pills, command output inspection, cancellation, and gated rerun links", async () => {
     const actor = userEvent.setup();
     const pendingTask: OperationTask = {

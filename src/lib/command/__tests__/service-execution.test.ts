@@ -1,4 +1,5 @@
 import { approvalReceiptId } from "../approval-identity";
+import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { CommandCancellationUnconfirmedError } from "../cancellation-error";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -622,9 +623,7 @@ describe("executeTarget", () => {
     expect(written.data.stderr).toContain("Stopped by the platform, not by an operator");
     expect(written.data.stderr).toContain("SSH subprocess terminated");
     const summary = (mocks.prisma.executionLog.create.mock.calls.at(-1)![0] as { data: { summary: string } }).data.summary;
-    expect(summary).toContain("stopped by the platform");
-    expect(summary).not.toContain("cancelled by the operator");
-
+    expect(decodeStructuredMessage(summary)?.code).toBe("requestsPage.log.stopped");
     // A command that had already finished when the monitor gave up keeps its own result.
     vi.mocked(monitorCommandCancellation).mockImplementationOnce(async (_targetId, controller) => {
       abortMonitor = () => controller.abort(new CommandCancellationStateUnknownError());

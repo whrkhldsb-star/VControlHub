@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
-
+import { commandLog } from "../execution-log-messages";
 import { setPasswordExecutorMode } from "../service-ssh";
 
 type MockChildProcess = EventEmitter & {
@@ -712,9 +712,8 @@ describe("command service execution flow", () => {
     expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          commandRequestId: "req_partial_1",
-          serverId: null,
-          summary: expect.stringContaining("only completed 1/2 targets"),
+          commandRequestId: "req_partial_1", serverId: null,
+          summary: commandLog("requestsPage.log.partial", { completed: 1, total: 2 }),
         }),
       }),
     );

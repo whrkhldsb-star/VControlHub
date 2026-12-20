@@ -23,7 +23,7 @@ vi.mock("@/lib/notification/service", () => ({
 }));
 import { prisma } from "@/lib/db";
 import { enqueueApprovedCommandExecution, markCommandExecutionFailed } from "../service-execution";
-import { cancelCommandRequest, listCommandRequestPage, reviewCommandRequest } from "../service-requests";
+import { cancelCommandRequest, createCommandRequest, getCommandRequestForViewer, listCommandRequestPage, reviewCommandRequest } from "../service-requests";
 import { retryScheduledTask, updateScheduledTask } from "@/lib/scheduled-task/service";
 import { createTemplate, updateTemplate } from "@/lib/command-template/service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -52,6 +52,19 @@ describe.runIf(runIntegration)("command and schedule transaction boundaries", ()
     teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER",
     targets: { create: { serverId: id, status } },
   } });
+  it("keeps peer review, missing permission and a locked per-run schedule distinct after submission", async () => {
+    const input = { title: id, requesterId: id, command: "hostname", submissionMode: "user" as const, serverIds: [id], approvalRequired: true };
+    const peer = await createCommandRequest(input, session, "api");
+    const restricted = await createCommandRequest(input, session, undefined, undefined, { submitterMayExecute: false });
+    const scheduled = await createCommandRequest({ ...input, approvalRequired: false }, session, undefined, undefined, {
+      origin: "SCHEDULED_TASK", scheduledTaskGuard: async () => ({ approvalRequired: true }),
+    });
+    await reviewCommandRequest({ commandRequestId: peer.id, approved: false, approverId: id, comment: "Wait" }, session);
+    expect(await getCommandRequestForViewer(session, peer.id)).toMatchObject({ status: "REJECTED", approvalReason: "requested" });
+    expect(await getCommandRequestForViewer(session, restricted.id)).toMatchObject({ approvalReason: "no_execute_permission" });
+    expect(await getCommandRequestForViewer(session, scheduled.id)).toMatchObject({ approvalReason: "schedule" });
+  });
+
   it("rolls back the claim, targets and log when queue insertion fails, then gives competing dispatchers one job", async () => {
     const row = await request("APPROVED");
     fault.model = "Job";

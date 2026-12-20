@@ -6,6 +6,7 @@ import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Dialog } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
@@ -13,11 +14,12 @@ import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { copyText } from "@/lib/ui/clipboard";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
 
 type CommandTargetDetail = {
   id: string;
-  serverId: string;
+  serverId?: string;
   dispatchOrder?: number;
   status: string;
   skipReason?: string | null;
@@ -81,6 +83,35 @@ type CommandDetailDialogProps = {
 const IN_FLIGHT_STATUSES = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
 /** While the command has not finished, its output is read again this often (the dialog is open, so someone waits). */
 const IN_FLIGHT_POLL_MS = 4_000;
+
+function CommandIdentifiers({ detail }: { detail: CommandDetailPayload }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const codes = JSON.stringify({
+    commandRequestId: detail.id,
+    status: detail.status,
+    riskLevel: detail.riskLevel,
+    origin: detail.origin,
+    haltReason: detail.haltReason ?? undefined,
+    targets: detail.targets.map(target => ({
+      targetId: target.id, serverId: target.server?.id ?? target.serverId,
+      status: target.status, skipReason: target.skipReason ?? undefined,
+    })),
+  }, null, 2);
+  return (
+    <Disclosure variant="inset" title={t("operationTasksPage.commandDialog.identifiers")}>
+      <pre className="whitespace-pre-wrap break-all font-mono text-xs">{codes}</pre>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <ActionButton variant="secondary" size="sm" onClick={async () => setCopied(await copyText(codes))}>
+          {t("operationTasksPage.commandDialog.copy")}
+        </ActionButton>
+        <span role="status" className="text-xs">
+          {copied !== null && t(copied ? "operationTasksPage.commandDialog.copied" : "operationTasksPage.commandDialog.copyFailed")}
+        </span>
+      </div>
+    </Disclosure>
+  );
+}
 
 export function CommandDetailDialog({
   commandRequestId,
@@ -163,7 +194,6 @@ export function CommandDetailDialog({
       open={open}
       onClose={onClose}
       title={detail?.title || t("operationTasksPage.commandDialog.title")}
-      description={<span className="font-mono text-xs">{commandRequestId}</span>}
       closeLabel={t("jobEventsDialog.closeAria")}
       closeButtonRef={closeButtonRef}
       initialFocusRef={closeButtonRef}
@@ -220,10 +250,10 @@ export function CommandDetailDialog({
               </StatusBadge>
               {detail.riskLevel ? (
                 <StatusBadge tone={RISK_TONE[detail.riskLevel] ?? "neutral"}>
-                  {detail.riskLevel}
+                  {t("requestsPage.card.risk", { risk: t(`requestsPage.risk.${detail.riskLevel}`) })}
                 </StatusBadge>
               ) : null}
-              {detail.origin ? <Badge>{detail.origin}</Badge> : null}
+              {detail.origin ? <Badge>{t(`requestsPage.origin.${detail.origin}`)}</Badge> : null}
               {detail.canaryFirst ? (
                 <Badge tone="accent">{t("operationTasksPage.commandDialog.rolloutCanary")}</Badge>
               ) : null}
@@ -236,7 +266,7 @@ export function CommandDetailDialog({
             </div>
             {detail.haltReason ? (
               <Notice tone="warning" compact>
-                {t("operationTasksPage.commandDialog.halted", { reason: detail.haltReason })}
+                {t("operationTasksPage.commandDialog.halted", { reason: t(`requestsPage.halt.${detail.haltReason}`) })}
               </Notice>
             ) : null}
             <div>
@@ -262,7 +292,7 @@ export function CommandDetailDialog({
                 <Badge>{detail.targets.length}</Badge>
               </div>
               {detail.targets.map((target, index) => {
-                const label = target.server?.name || target.serverId;
+                const label = target.server?.name || t("requestsPage.card.targetNumber", { number: index + 1 });
                 const hasOutput = Boolean(target.stdout || target.stderr);
                 const order = typeof target.dispatchOrder === "number" ? target.dispatchOrder : index;
                 const isCanary = Boolean(detail.canaryFirst && order === 0);
@@ -282,7 +312,7 @@ export function CommandDetailDialog({
                         ) : null}
                         {isSkipped && target.skipReason ? (
                           <StatusBadge tone="warning">
-                            {t("operationTasksPage.commandDialog.targetSkipped", { reason: target.skipReason })}
+                            {t("operationTasksPage.commandDialog.targetSkipped", { reason: t(`requestsPage.halt.${target.skipReason}`) })}
                           </StatusBadge>
                         ) : (
                           <StatusBadge tone={COMMAND_STATUS_TONE[target.status] ?? "neutral"}>
@@ -338,6 +368,7 @@ export function CommandDetailDialog({
                 );
               })}
             </div>
+            <CommandIdentifiers key={detail.id} detail={detail} />
           </>
         ) : null}
       </div>

@@ -1,6 +1,7 @@
 /** Merge ticket history with the lifecycle of its linked command and related tickets. */
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { canReadCommandBody } from "@/lib/command/visibility";
+import { localizeCommandLog } from "@/lib/command";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { Prisma } from "@prisma/client";
 import { commandRequestTeamWhere, rawTeamScope, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
@@ -10,6 +11,7 @@ import { historyPage, historyQuery, type HistoryCursor } from "./history-page";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { rollbackCommandKey } from "@/lib/deployment/command-keys";
@@ -409,8 +411,8 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
           },
         });
       }
-
       const visibleTargets = new Set(cmd.targets.map(target => target.serverId));
+      const locale = await getServerLocale();
       for (const log of showBody ? cmd.executionLogs : []) {
         if (session && (!log.serverId || !visibleTargets.has(log.serverId))) continue;
         events.push({
@@ -418,7 +420,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
           at: log.createdAt.toISOString(),
           type: "command.execution",
           title: "Execution log",
-          detail: log.summary,
+          detail: localizeCommandLog(log.summary, locale),
           meta: { commandRequestId: cmd.id, serverId: log.serverId },
         });
       }

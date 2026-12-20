@@ -13,6 +13,7 @@ import {
 import type { CommandDecisionSource } from "./approval-policy";
 import { getApprovalPolicySettings } from "./approval-policy-settings";
 import { isProtectedConfigAction } from "./config-write-path";
+import { approvedEndpointLog } from "./execution-log-messages";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { loadConfigReviewActionsByRequestId, parseHostedActionParams } from "./request-config-review";
 import { commandLogger, type CommandSessionScope } from "./request-submission";
@@ -165,7 +166,7 @@ export async function reviewCommandRequest(
       } else if (targets.length > 0) {
         await tx.executionLog.createMany({ data: targets.map(target => ({
           id: approvalReceiptId(target.id, target.server), commandRequestId: request.id, serverId: target.serverId,
-          summary: `Approved endpoint ${target.server.username}@${target.server.host}:${target.server.port}`,
+          summary: approvedEndpointLog(target.server),
         })) });
       }
     }

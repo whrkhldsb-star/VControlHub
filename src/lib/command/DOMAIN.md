@@ -26,7 +26,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 `PENDING_APPROVAL → APPROVED → RUNNING → COMPLETED | FAILED`, plus `REJECTED`, `CANCELLING` and `CANCELLED`. Every transition is an `updateMany` compare-and-swap on the current status.
 
-- **Create** sets `PENDING_APPROVAL` or `APPROVED`, depending on the approval decision.
+- **Create** sets `PENDING_APPROVAL` or `APPROVED`. A pending request stores its submission-time reason in `policyEvidence.approvalReason`, after any locked schedule check. Review changes the decision source, never that reason.
 - **Review** (`reviewCommandRequest`) sets `APPROVED` or `REJECTED`.
 - **Cancel** moves `PENDING_APPROVAL` / `APPROVED` to `CANCELLED`, and `RUNNING` to `CANCELLING`.
 - **`APPROVED → RUNNING`** inserts the `command.execution` job in the same transaction. Jobs have `maxAttempts: 1`, so an expired job is never re-claimed; recovery decides what happens instead.
@@ -67,6 +67,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 12. **Idempotency and origin.** `idempotencyKey` is unique. Public keys are rewritten to `api:sha256([teamId, requesterId, rawKey])`. Public callers get only the `API` or `USER_UI` origin, so they cannot claim the playbook exemption. Replaying a key with a different command or target set raises a `ConflictError`.
 13. **Policy reads fail closed.** A database error yields `FAIL_CLOSED_APPROVAL_POLICIES`. Create and review read policy with `fresh: true`.
 14. **Audit.**
+    - Command receipts and execution results store message codes and parameters in `ExecutionLog.summary`. Render the visible journal in the reader's locale before combining it with output. Never interpret a target's stdout or stderr as a system message.
     - The domain writes `command.execute.completed|cancelled|failed`, from the call that won the settle compare-and-swap.
     - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/requests/actions.ts`.
     - Audit writes swallow errors. `AuditLog` is a plain table with no hash chain; `audit/chain-service.ts` correlates evidence at read time.

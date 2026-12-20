@@ -23,3 +23,4 @@ export {
   type ScheduleTarget,
 } from "./scheduled-approval";
 export { registerCommandOutcomeHooks } from "./outcome-hooks";
+export { localizeCommandLog } from "./execution-log-messages";

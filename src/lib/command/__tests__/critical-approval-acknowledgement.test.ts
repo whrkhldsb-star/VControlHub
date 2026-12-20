@@ -162,8 +162,9 @@ describe("S1-P2-5: a request says why it waits", () => {
     expect(deriveApprovalReason({ ...waiting, effectivePolicy: "always", riskLevel: "low", denylisted: false })).toBe("policy_always");
     expect(deriveApprovalReason({ ...waiting, effectivePolicy: "high_risk", riskLevel: "critical", denylisted: true })).toBe("denylisted_command");
     expect(deriveApprovalReason({ ...waiting, effectivePolicy: "high_risk", riskLevel: "high", denylisted: false })).toBe("risk_high");
-    // Nothing in the policy asked for it: the submitter did, or may not execute directly.
-    expect(deriveApprovalReason({ ...waiting, effectivePolicy: "never", riskLevel: "low", denylisted: false })).toBe("requested");
+    expect(deriveApprovalReason({ ...waiting, effectivePolicy: "never", riskLevel: "low", denylisted: false })).toBe("unknown");
+    expect(deriveApprovalReason({ ...waiting, effectivePolicy: null, riskLevel: "low", denylisted: true, recordedReason: "bogus" })).toBe("unknown");
+    expect(deriveApprovalReason({ ...waiting, effectivePolicy: "always", riskLevel: "high", denylisted: false, recordedReason: "requested" })).toBe("requested");
     // A request that ran directly never waited.
     expect(deriveApprovalReason({ status: "COMPLETED", decisionSource: "POLICY_DIRECT", effectivePolicy: "never", riskLevel: "low", denylisted: false })).toBeNull();
     expect(deriveApprovalReason({ status: "COMPLETED", decisionSource: "REVIEWER", effectivePolicy: "always", riskLevel: "low", denylisted: false })).toBe("policy_always");

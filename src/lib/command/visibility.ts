@@ -1,5 +1,7 @@
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
+import { localizeCommandLog } from "./execution-log-messages";
 
 export const RECENT_COMMAND_LOG_LIMIT = 3;
 
@@ -12,7 +14,7 @@ export function canReadCommandBody(viewerId: string, requesterId: string | null,
 export async function withVisibleCommandLogs<Request extends {
   id: string;
   teamId: string | null;
-  executionLogs: { serverId: string | null }[];
+  executionLogs: { serverId: string | null; summary: string }[];
 }>(requests: Request[], session?: TeamSession | null): Promise<Request[]> {
   const candidates = requests.flatMap(({ id, teamId, executionLogs }) => {
     const serverIds = (executionLogs ?? []).flatMap(log => log.serverId ? [log.serverId] : []);
@@ -31,19 +33,19 @@ export async function withVisibleCommandLogs<Request extends {
   }
 
   const allowUnboundLogs = !session || session.roles.includes("admin");
+  const locale = await getServerLocale();
   return Promise.all(requests.map(async request => {
     const ids = visibleServers.get(request.id) ?? new Set<string>();
-    const preview = (request.executionLogs ?? []).filter(log => log.serverId === null ? allowUnboundLogs : ids.has(log.serverId));
+    let preview = (request.executionLogs ?? []).filter(log => log.serverId === null ? allowUnboundLogs : ids.has(log.serverId));
     if (request.executionLogs?.length === RECENT_COMMAND_LOG_LIMIT && preview.length < RECENT_COMMAND_LOG_LIMIT) {
-      const visible = await prisma.executionLog.findMany({
+      preview = await prisma.executionLog.findMany({
         where: { commandRequestId: request.id, OR: [
           { serverId: { in: [...ids] } }, ...(allowUnboundLogs ? [{ serverId: null }] : []),
         ] },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: RECENT_COMMAND_LOG_LIMIT,
       });
-      return { ...request, executionLogs: visible };
     }
-    return { ...request, executionLogs: preview };
+    return { ...request, executionLogs: preview.map(log => ({ ...log, summary: localizeCommandLog(log.summary, locale) })) };
   }));
 }

@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import { cookies } from "next/headers";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -190,6 +191,7 @@ describe("RequestsPage", () => {
 
   it("points to the AI assistant for unconfirmed AI proposals instead of a second set of approval cards", async () => {
     render(await RequestsPage({}));
+    expect(screen.getByText(/AI 助手的提议在提出它的对话中确认/)).toBeVisible();
     const banner = document.querySelector("[data-ai-proposals-banner]")!;
     expect(banner).toHaveTextContent("你有 1 条 AI 提议在 AI 助手中等待确认。");
     expect(within(banner as HTMLElement).getByRole("link", { name: "打开 AI 助手" })).toHaveAttribute("href", "/ai?c=conv_9&action=ai_action_1");
@@ -267,7 +269,24 @@ describe("RequestsPage", () => {
     const page = basePage();
     listPage().mockResolvedValueOnce({ ...page, requests: [{ ...page.requests[0]!, id: "cmd_auto", status: "COMPLETED", decisionSource: "AI_MODE_AUTO" }] });
     render(await RequestsPage({ searchParams: Promise.resolve({ tab: "history" }) }));
-    expect(document.querySelector("#command-cmd_auto [data-decision-source]")).toHaveTextContent("放行方式：自动模式执行");
+    expect(document.querySelector("#command-cmd_auto [data-decision-source]")).toHaveTextContent("决策来源：自动模式执行");
+  });
+
+  it.each([
+    ["zh", "决策来源：同行审批", "已拒绝", "审批人批准"],
+    ["en", "Decision source: Peer review", "Rejected", "Approved by a reviewer"],
+  ] as const)("keeps the reviewer separate from a rejection in %s", async (locale, source, decision, incorrect) => {
+    vi.mocked(cookies).mockResolvedValueOnce({ get: () => ({ value: locale }) } as never);
+    vi.mocked(getCommandRequestForViewer).mockResolvedValueOnce({
+      ...basePage().requests[0], id: "reviewed", status: "REJECTED", decisionSource: "REVIEWER",
+      latestApproval: { approved: false, approver: { username: "Jo" }, comment: "Check the window" },
+    } as never);
+    render(await RequestsPage({ searchParams: Promise.resolve({ requestId: "reviewed" }) }), { locale });
+    const card = document.querySelector("#command-reviewed")!;
+    expect(card.querySelector("[data-decision-source]")).toHaveTextContent(source);
+    expect(card).toHaveTextContent(decision);
+    expect(card).toHaveTextContent("Jo");
+    expect(card).not.toHaveTextContent(incorrect);
   });
 
   it("links platform admins to pending AI ops recommendations", async () => {

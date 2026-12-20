@@ -151,7 +151,10 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 	};
 
 	// A request that takes its own acknowledgement is reviewed on its card, never in a batch.
-	const batchReviewableIds = activeRequests.filter(awaitsThisReviewer).filter((r) => !r.requiresCriticalAck).map((r) => r.id);
+	const batchRequests = activeRequests.filter(awaitsThisReviewer).filter((r) => !r.requiresCriticalAck).map(request => ({
+		id: request.id, title: request.title, riskLevel: request.riskLevel,
+		targets: request.targets.map(({ server }) => server ? `${server.name} · ${server.host}:${server.port}` : null),
+	}));
 	const assistantCommands = requests.filter((r) => AI_ORIGINS.has(requestOrigin(r))).length;
 	const userCommands = requests.filter((r) => PEOPLE_ORIGINS.has(requestOrigin(r))).length;
 	const automationCommands = requests.length - assistantCommands - userCommands;
@@ -259,7 +262,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						actions={<StatusBadge tone="warning">{t("requestsPage.cmd.scopeBadge", locale)}</StatusBadge>}
 						bodyClassName={visibleListRequests.length === 0 ? undefined : "!divide-y-0 space-y-0 bg-transparent p-3"}
 					>
-						<BatchReviewToolbar pendingIds={batchReviewableIds}>
+						<BatchReviewToolbar requests={batchRequests}>
 							{activeRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}
 						</BatchReviewToolbar>
 						{listEmpty ? (

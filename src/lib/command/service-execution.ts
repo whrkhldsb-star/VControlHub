@@ -11,6 +11,7 @@ import {
   writeExecutionLog,
 } from "./execution/dispatch-state";
 import { executeTargets } from "./execution/rollout";
+import { commandLog, localizeCommandLog } from "./execution-log-messages";
 import { enqueueCommandExecutionJob } from "./execution-queue";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
@@ -196,19 +197,20 @@ async function settleCommandRequest(
 
   if (result.event) {
     const { status, completedCount, totalCount, skippedCount, haltReason, title, requesterId, teamId } = result.event;
-    const summary = status === "CANCELLED" ? "Background SSH execution stopped because the operator cancelled the command request."
-      : status === "COMPLETED" ? `Background SSH execution completed ${completedCount}/${totalCount} targets.`
-      : executorError ? `Command background executor failed: ${executorError}`
-      : haltReason ? `Background rollout halted (${haltReason}): completed ${completedCount}/${totalCount} targets, skipped ${skippedCount} queued target(s).`
-      : completedCount ? `Background SSH execution only completed ${completedCount}/${totalCount} targets; please check failed node logs.`
-      : totalCount ? `Background SSH execution failed; ${totalCount} targets all incomplete.`
-      : "Background SSH execution found no executable targets.";
+    const counts = { completed: completedCount, total: totalCount };
+    const summary = status === "CANCELLED" ? commandLog("requestsPage.log.stoppedByOperator")
+      : status === "COMPLETED" ? commandLog("requestsPage.log.all", counts)
+      : maskedExecutorError ? commandLog("requestsPage.log.executorError", { error: maskedExecutorError })
+      : haltReason ? commandLog("requestsPage.log.halted", { ...counts, reason: haltReason, skipped: skippedCount })
+      : completedCount ? commandLog("requestsPage.log.partial", counts)
+      : totalCount ? commandLog("requestsPage.log.none", { total: totalCount })
+      : commandLog("requestsPage.log.empty");
     const outcome = status === "COMPLETED" ? "completed" : status === "CANCELLED" ? "cancelled" : "failed";
     await writeExecutionLog({ data: { commandRequestId, serverId: null, summary } });
     await auditSystemAction(status === "COMPLETED" ? "command.execute.completed" : status === "CANCELLED" ? "command.execute.cancelled" : "command.execute.failed", {
       commandRequestId, title, status, completedCount, totalCount, skippedCount,
       ...(haltReason ? { haltReason } : {}),
-      summary, requesterId,
+      summary: localizeCommandLog(summary, "en"), requesterId,
       ...(executorError ? { phase: "executor_error" } : {}),
     }, status === "FAILED" ? "WARNING" : "INFO", teamId);
     publishOperationTasksUpdated({

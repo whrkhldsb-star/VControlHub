@@ -19,11 +19,49 @@ import { useCommandReview } from "./use-command-review";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
+import { Disclosure } from "@/components/ui/disclosure";
+import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-rules";
+
+type BatchRequest = {
+	id: string;
+	title: string;
+	riskLevel: CommandRiskLevel | null;
+	targets: (string | null)[];
+};
 
 type BatchReviewToolbarProps = {
-	pendingIds: string[];
+	requests: BatchRequest[];
 	children: ReactNode;
 };
+
+function BatchReviewSummary({ requests }: { requests: BatchRequest[] }) {
+	const { t } = useI18n();
+	const risks = requests.map(request => request.riskLevel);
+	const riskLabel = (risk: CommandRiskLevel | null) => risk ? t(`requestsPage.risk.${risk}`) : t("requestsPage.batch.unrated");
+	const highest = risks.some(Boolean) ? maxRiskLevel(...risks) : null;
+	return (
+		<div className="mt-3 space-y-2">
+			<p className="font-medium text-[var(--text-primary)]">{t("requestsPage.batch.highestRisk", { risk: riskLabel(highest) })}</p>
+			<ul className="max-h-[40dvh] space-y-2 overflow-y-auto">
+				{requests.map(request => {
+					const targets = request.targets.map((label, index) => (
+						<li key={index}>{label ?? t("requestsPage.batch.targetUnavailable")}</li>
+					));
+					return (
+						<li key={request.id} data-inset className="space-y-1 break-words px-3 py-2 text-xs leading-5">
+							<p className="font-medium text-[var(--text-primary)]">{request.title} · {t("requestsPage.card.risk", { risk: riskLabel(request.riskLevel) })}</p>
+							{targets.length > 3 ? (
+								<Disclosure variant="inset" title={t("requestsPage.card.targetCount", { count: targets.length })}>
+									<ul>{targets}</ul>
+								</Disclosure>
+							) : targets.length ? <ul>{targets}</ul> : <p>{t("requestsPage.batch.targetUnavailable")}</p>}
+						</li>
+					);
+				})}
+			</ul>
+		</div>
+	);
+}
 
 /**
  * Selection shared with the cards. The toolbar used to look for `data-id` on
@@ -93,12 +131,14 @@ function useBatchSelection(pendingIds: string[]) {
 	return { state, submit, isPending, selected, setSelected, comment, setComment };
 }
 
-export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarProps) {
+export function BatchReviewToolbar({ requests, children }: BatchReviewToolbarProps) {
 	const { t } = useI18n();
 	const { addToast } = useToast();
+	const pendingIds = useMemo(() => requests.map(request => request.id), [requests]);
 	const { state, submit, isPending, selected, setSelected, comment, setComment } = useBatchSelection(pendingIds);
+	const selectedRequests = requests.filter(request => selected.has(request.id));
 	const [confirmation, setConfirmation] = useState<{
-		decision: "approve" | "reject"; ids: string[]; comment: string;
+		decision: "approve" | "reject"; requests: BatchRequest[]; comment: string;
 	} | null>(null);
 	const pendingDecision = confirmation?.decision ?? null;
 	const commentId = useId();
@@ -106,11 +146,11 @@ export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarP
 	const someSelected = selected.size > 0;
 
 	const requestDecision = (decision: "approve" | "reject") => {
-		setConfirmation({ decision, ids: [...selected], comment });
+		setConfirmation({ decision, requests: selectedRequests, comment });
 	};
 	const stillCurrent = confirmation !== null && confirmation.comment === comment
-		&& confirmation.ids.length === selected.size
-		&& confirmation.ids.every(id => selected.has(id) && pendingIds.includes(id));
+		&& confirmation.requests.length === selected.size
+		&& JSON.stringify(confirmation.requests) === JSON.stringify(selectedRequests);
 	useEffect(() => {
 		if (!confirmation || stillCurrent) return;
 		const timer = window.setTimeout(() => {
@@ -123,7 +163,7 @@ export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarP
 		setConfirmation(null);
 		if (!confirmation || !stillCurrent || isPending) return;
 		const formData = new FormData();
-		for (const id of confirmation.ids) formData.append("commandRequestId", id);
+		for (const { id } of confirmation.requests) formData.append("commandRequestId", id);
 		formData.set("comment", confirmation.comment);
 		formData.set("decision", confirmation.decision);
 		void submit(formData);
@@ -195,7 +235,7 @@ export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarP
 				<form
 					onSubmit={(event) => event.preventDefault()}
 					data-action-bar=""
-					className="sticky bottom-3 z-20 flex-col items-stretch sm:flex-row sm:items-center"
+					className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex-col items-stretch sm:flex-row sm:items-center lg:bottom-3"
 					aria-label={t("requestsPage.batch.toolbarAria")}
 				>
 					<label htmlFor={commentId} className="sr-only">
@@ -210,21 +250,17 @@ export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarP
 						// Enter in a text box submits the form with its first button, which is "approve": a comment typed
 						// and confirmed with Enter approved every selected command.
 						onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-						placeholder={t("requestsPage.batch.commentPlaceholder")}
-						className={cn(UI_INPUT, "flex-1")}
+						placeholder={t("requestsPage.batch.commentPlaceholder", { count: selected.size })}
+						className={cn(UI_INPUT, "w-full min-w-0 sm:flex-1")}
 					/>
-					<ActionButton variant="success"
-						type="button"
-						disabled={isPending}
-						onClick={() => requestDecision("approve")}>
-						{isPending ? t("requestsPage.batch.pending") : t("requestsPage.batch.approve", { count: selected.size })}
-					</ActionButton>
-					<ActionButton variant="danger"
-						type="button"
-						disabled={isPending}
-						onClick={() => requestDecision("reject")}>
-						{isPending ? t("requestsPage.batch.pending") : t("requestsPage.batch.reject", { count: selected.size })}
-					</ActionButton>
+					<div className="grid w-full grid-cols-2 gap-2 sm:w-auto max-lg:[&>button]:min-h-11 max-sm:[&>button]:whitespace-normal">
+						<ActionButton variant="success" disabled={isPending} onClick={() => requestDecision("approve")}>
+							{isPending ? t("requestsPage.batch.pending") : t("requestsPage.batch.approve", { count: selected.size })}
+						</ActionButton>
+						<ActionButton variant="danger" disabled={isPending} onClick={() => requestDecision("reject")}>
+							{isPending ? t("requestsPage.batch.pending") : t("requestsPage.batch.reject", { count: selected.size })}
+						</ActionButton>
+					</div>
 				</form>
 			)}
 			<ConfirmDialog
@@ -234,11 +270,12 @@ export function BatchReviewToolbar({ pendingIds, children }: BatchReviewToolbarP
 						? t("requestsPage.batch.confirmRejectTitle", { count: selected.size })
 						: t("requestsPage.batch.confirmApproveTitle", { count: selected.size })
 				}
-				description={
-					pendingDecision === "reject"
+				description={<>
+					{pendingDecision === "reject"
 						? t("requestsPage.batch.confirmRejectDesc", { count: selected.size })
-						: t("requestsPage.batch.confirmApproveDesc", { count: selected.size })
-				}
+						: t("requestsPage.batch.confirmApproveDesc", { count: selected.size })}
+					{confirmation && <BatchReviewSummary requests={confirmation.requests} />}
+				</>}
 				cancelLabel={t("common.cancel")}
 				confirmLabel={
 					pendingDecision === "reject"

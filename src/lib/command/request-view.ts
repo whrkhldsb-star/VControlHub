@@ -2,6 +2,7 @@ import type { CommandHaltReason } from "@prisma/client";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import type { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
+import { isRecord } from "@/lib/type-guards";
 import { manualRunInitiator } from "./approval-identity";
 import { inferCommandOrigin, isAiCommandOrigin } from "./approval-policy";
 import { sanitizePolicyEvidenceForViewer } from "./policy-evidence";
@@ -10,12 +11,8 @@ import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
 import type { CommandRiskLevel } from "./risk-classifier";
 import { clampRolloutConcurrency } from "./schema";
 
-/**
- * Why a request waits (or waited) for a reviewer, as far as the stored row can say: the policy that applied, then
- * the command's risk. What is left ("requested") covers a submitter who asked for review, one who may not execute
- * commands directly, and a schedule saved to need approval for every run: the row does not tell those apart.
- */
-export type CommandApprovalReason = "policy_always" | "denylisted_command" | "risk_high" | "requested";
+const approvalReasons = ["policy_always", "denylisted_command", "risk_high", "requested", "no_execute_permission", "schedule", "assistant_review"] as const;
+export type CommandApprovalReason = typeof approvalReasons[number] | "unknown";
 
 export function deriveApprovalReason(input: {
   status: string;
@@ -23,13 +20,17 @@ export function deriveApprovalReason(input: {
   effectivePolicy: string | null;
   riskLevel: string | null;
   denylisted: boolean;
+  recordedReason?: unknown;
 }): CommandApprovalReason | null {
+  const recorded = approvalReasons.find(reason => reason === input.recordedReason);
+  if (recorded) return recorded;
+  // A historical policy can explain mandatory review, but cannot establish who requested it.
   const reviewed = input.decisionSource === "REVIEWER" || input.decisionSource === "SELF_REVIEW";
   if (input.status !== "PENDING_APPROVAL" && input.status !== "REJECTED" && !reviewed) return null;
   if (input.effectivePolicy === "always") return "policy_always";
-  if (input.denylisted && input.effectivePolicy !== "never") return "denylisted_command";
+  if (input.denylisted && input.effectivePolicy === "high_risk") return "denylisted_command";
   if (input.effectivePolicy === "high_risk" && (input.riskLevel === "high" || input.riskLevel === "critical")) return "risk_high";
-  return "requested";
+  return "unknown";
 }
 
 export function mapCommandRequest(
@@ -106,6 +107,7 @@ export function mapCommandRequest(
     requiresCriticalAck: riskAckKind !== null,
     riskAckKind,
     approvalReason: deriveApprovalReason({
+      recordedReason: isRecord(request.policyEvidence) ? request.policyEvidence.approvalReason : null,
       status: request.status,
       decisionSource: request.decisionSource ?? null,
       effectivePolicy: policyEvidence?.effectivePolicy ?? null,

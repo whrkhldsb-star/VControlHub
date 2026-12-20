@@ -11,9 +11,10 @@ import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-
 import { approvalEndpointSelect, approvalReceiptId } from "./approval-identity";
 import {
   buildPolicyEvidenceV1, decideCommandApproval, inferCommandOrigin,
-  resolveEffectivePolicyForOrigin, type CommandDecisionSource,
+  resolveEffectivePolicyForOrigin, type ApprovalDecisionReason, type CommandDecisionSource,
 } from "./approval-policy";
 import { getScopedApprovalPolicies } from "./approval-policy-settings";
+import { approvedEndpointLog } from "./execution-log-messages";
 import {
   assertCommandTargetServersInScope, commandLogger, deriveCommandOrigin, resolveCommandTeamId,
   type CommandSessionScope, type CreateCommandInternalOptions,
@@ -152,13 +153,19 @@ export async function createCommandRequest(
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
+  let approvalReason: ApprovalDecisionReason | "schedule" | "assistant_review" | null = null;
   // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
-  const standingApproval = (needsReview: boolean) => ({ requiresApproval: needsReview, decisionSource: needsReview ? null : "STANDING_APPROVAL" as const });
-  const scheduledTaskApproval = (requested?: boolean) => standingApproval(policies.commandApprovalPolicy === "always" || requested === true);
+  const standingApproval = (reason: typeof approvalReason) => ({
+    requiresApproval: reason !== null, decisionSource: reason ? null : "STANDING_APPROVAL" as const, approvalReason: reason,
+  });
+  const scheduledTaskApproval = (requested?: boolean) =>
+    standingApproval(policies.commandApprovalPolicy === "always" ? "policy_always" : requested ? "schedule" : null);
   const aiStandingApproval = (requested: boolean, submitterMayExecute: boolean, canSelfApprove: boolean) => {
     const decision = decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: assessment.level,
       denylisted: assessment.denylisted, submitterMayExecute, requestedReview: requested });
-    return standingApproval(requested || decision.effectivePolicy === "always" || !submitterMayExecute || (decision.requiresApproval && !canSelfApprove));
+    if (requested) return standingApproval("schedule");
+    if (decision.effectivePolicy === "always") return standingApproval("policy_always");
+    return standingApproval(!submitterMayExecute || (decision.requiresApproval && !canSelfApprove) ? decision.reason : null);
   };
 
   if (internalOptions?.approveOnCreate) {
@@ -179,7 +186,7 @@ export async function createCommandRequest(
     requiresApproval = false;
     decisionSource = "PLAYBOOK_EXEMPT";
   } else if (origin === "SCHEDULED_TASK") {
-    ({ requiresApproval, decisionSource } = scheduledTaskApproval(payload.approvalRequired));
+    ({ requiresApproval, decisionSource, approvalReason } = scheduledTaskApproval(payload.approvalRequired));
   } else if (origin === "AI_AUTOMATION" && payload.approvalRequired === false) {
     // Standing approve_once automation: enforce AI policy, risk/denylist, execute permission, and self-review SoD.
     const submitterMayExecute =
@@ -187,7 +194,7 @@ export async function createCommandRequest(
         ? internalOptions.submitterMayExecute
         : !session || sessionHasPermission(session, "command:execute");
     const canSelfApprove = !session || maySelfReviewCommands(session, policies.commandSelfReview);
-    ({ requiresApproval, decisionSource } = aiStandingApproval(false, submitterMayExecute, canSelfApprove));
+    ({ requiresApproval, decisionSource, approvalReason } = aiStandingApproval(false, submitterMayExecute, canSelfApprove));
   } else if (
     origin === "AI_CHAT" &&
     (internalOptions?.decisionSource === "AI_MODE_FULL_AUTO" ||
@@ -234,6 +241,7 @@ export async function createCommandRequest(
         requestedReview: payload.approvalRequired === true,
       });
       requiresApproval = decision.requiresApproval;
+      approvalReason = decision.reason;
       if (!requiresApproval) {
         decisionSource = "POLICY_DIRECT";
       }
@@ -256,6 +264,9 @@ export async function createCommandRequest(
       requestedReview: payload.approvalRequired === true,
     });
     requiresApproval = decision.requiresApproval;
+    approvalReason = decision.reason;
+    if (approvalReason === "requested" && origin === "AI_AUTOMATION") approvalReason = "schedule";
+    if (approvalReason === "requested" && origin === "AI_CHAT") approvalReason = "assistant_review";
     if (!requiresApproval) {
       decisionSource = internalOptions?.decisionSource ?? "POLICY_DIRECT";
     }
@@ -279,7 +290,10 @@ export async function createCommandRequest(
         riskLevel: assessment.level,
         riskReasons: assessment.reasons,
         decisionSource,
-        policyEvidence: policyEvidence as unknown as Prisma.InputJsonValue,
+        policyEvidence: {
+          ...policyEvidence,
+          ...(requiresApproval && { approvalReason }),
+        } as unknown as Prisma.InputJsonValue,
         canaryFirst,
         maxConcurrency,
         stopOnFailure,
@@ -312,10 +326,10 @@ export async function createCommandRequest(
         if (origin === "SCHEDULED_TASK") {
           if (live.aiSchedule) {
             const creator = live.approvalRequired ? null : await loadJobOwnerSession(payload.requesterId, teamId, tx);
-            ({ requiresApproval, decisionSource } = aiStandingApproval(live.approvalRequired, !!creator && sessionHasPermission(creator, "command:execute"), maySelfReviewCommands(creator, policies.commandSelfReview)));
+            ({ requiresApproval, decisionSource, approvalReason } = aiStandingApproval(live.approvalRequired, !!creator && sessionHasPermission(creator, "command:execute"), maySelfReviewCommands(creator, policies.commandSelfReview)));
             policyEvidence.effectivePolicy = resolveEffectivePolicyForOrigin(policies, "AI_AUTOMATION");
           } else {
-            ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
+            ({ requiresApproval, decisionSource, approvalReason } = scheduledTaskApproval(live.approvalRequired));
           }
         }
       }
@@ -333,7 +347,7 @@ export async function createCommandRequest(
               id: approvalReceiptId(target.id, target.server),
               commandRequestId: created.id,
               serverId: target.serverId,
-              summary: `Approved endpoint ${target.server.username}@${target.server.host}:${target.server.port}`,
+              summary: approvedEndpointLog(target.server),
             })),
           });
         }

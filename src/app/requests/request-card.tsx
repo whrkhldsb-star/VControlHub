@@ -118,8 +118,9 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 										{request.reason && <p className="mt-2 text-sm text-[var(--text-secondary)]">{t("requestsPage.card.reason", locale)}{request.reason}</p>}
 										{request.approvalReason ? (
 											<p className="mt-1 text-xs text-[var(--text-secondary)]" data-approval-reason={request.approvalReason}>
-												{t("requestsPage.card.approvalReason", locale, { reason: translated(`requestsPage.approvalReason.${request.approvalReason}`, request.approvalReason) })}
-												{canManagePolicy && request.approvalReason !== "requested" ? (
+												{request.approvalReason === "unknown" ? t("requestsPage.approvalReason.unknown", locale)
+													: t("requestsPage.card.approvalReason", locale, { reason: t(`requestsPage.approvalReason.${request.approvalReason}`, locale) })}
+												{canManagePolicy && ["policy_always", "risk_high", "denylisted_command"].includes(request.approvalReason) ? (
 													<> <Link href="/settings#approval-overrides" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("requestsPage.card.approvalPolicyLink", locale)}</Link></>
 												) : null}
 											</p>
@@ -152,9 +153,9 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 											<p className="text-xs text-[var(--text-muted)]">{t("requestsPage.card.noTargets", locale)}</p>
 										) : null}
 										<div className="space-y-1.5">
-											{request.targets.map((target: (typeof request.targets)[number]) => (
+											{request.targets.map((target, index) => (
 												<InfoItem key={target.id}>
-													<div className="text-sm font-medium text-[var(--text-primary)]">{target.server?.name ?? target.id} {request.canaryFirst && target.dispatchOrder === 0 && <Badge tone="accent">{t("requestsPage.rollout.canary", locale)}</Badge>}</div>
+													<div className="text-sm font-medium text-[var(--text-primary)]">{target.server?.name ?? t("requestsPage.card.targetNumber", locale, { number: index + 1 })} {request.canaryFirst && target.dispatchOrder === 0 && <Badge tone="accent">{t("requestsPage.rollout.canary", locale)}</Badge>}</div>
 											<div className="text-xs text-[var(--text-muted)]">{target.server && `${target.server.host}:${target.server.port} · `}{target.status === "CANCELLED" && target.skipReason
 												? t("requestsPage.rollout.skipped", locale, { reason: t(`requestsPage.halt.${target.skipReason}`, locale) })
 												: getDomainStatusLabel((key) => t(key, locale), target.status)}</div>
@@ -169,7 +170,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 									{request.latestApproval ? (
 										<InfoSection title={t("requestsPage.card.latestApprovalTitle", locale)}>
 											<InfoItem className="text-sm">
-												<div className={`font-medium ${request.latestApproval.approved ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
+												<div id={`review-${request.id}`} className={`scroll-mt-32 font-medium ${request.latestApproval.approved ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
 													{t(request.latestApproval.approved ? "requestsPage.status.APPROVED" : "requestsPage.status.REJECTED", locale)}
 												</div>
 												<div className="mt-1 text-xs text-[var(--text-muted)]">
