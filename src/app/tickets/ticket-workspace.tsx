@@ -19,6 +19,7 @@ import { Pagination } from "@/components/pagination";
 import { CountBadge, EmptyState } from "@/components/page-shell";
 import { ActionButton } from "@/components/action-button";
 import { Plus } from "@/components/icons";
+import { TicketCustomer } from "./ticket-customer";
 
 export type { TicketWorkspaceTicket } from "@/lib/ticket/workspace-dto";
 
@@ -28,6 +29,7 @@ type Props = {
   /** The board the URL asked for (null when it rendered the list). */
   initialBoard: TicketWorkspaceBoard | null;
   canManage: boolean;
+  allCustomers?: boolean;
   now: string;
   /** Opens the new-ticket form; offered by the empty list when the account may create tickets. */
   onCreate?: () => void;
@@ -78,6 +80,7 @@ function TicketCard({ ticket, nowMs, compact = false }: { ticket: TicketWorkspac
     <Link href={`/tickets/${ticket.id}`} data-inset={compact ? "" : undefined} className={`block transition hover:bg-[var(--surface-hover)] ${compact ? "p-3" : "px-5 py-4"}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
+          <TicketCustomer name={ticket.customerName} />
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="ui-title-group truncate">{ticket.title}</h3>
             <span className={`text-xs font-semibold ${priorityTone[ticket.priority] ?? "text-[var(--text-muted)]"}`}>
@@ -124,7 +127,7 @@ function subscribeBoardWidth(notify: () => void) {
 /** Typing in the search box waits this long before asking the server. */
 const FETCH_DELAY_MS = 250;
 
-export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onCreate }: Props) {
+export function TicketWorkspace({ initialPage, initialBoard, canManage, allCustomers, now, onCreate }: Props) {
   const { t } = useI18n();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
     view: "list",
@@ -251,7 +254,7 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
               <CountBadge>{total}</CountBadge>
             </div>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              {canManage ? t("ticketsPage.workspace.manageHint") : t("ticketsPage.workspace.personalHint")}
+              {allCustomers ? t("ticketsPage.workspace.allHint") : canManage ? t("ticketsPage.workspace.manageHint") : t("ticketsPage.workspace.personalHint")}
             </p>
           </div>
           <SegmentedControl

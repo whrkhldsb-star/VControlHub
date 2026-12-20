@@ -8,7 +8,7 @@ import { lockTicket, withTicketTransaction } from "./transaction";
 import { enqueueTicketEvent } from "./outbox";
 import type { Prisma } from "@prisma/client";
 import { serverTeamWhere, teamCreateData, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { ticketListWhere, ticketTeamFilter, type TicketListInput } from "./list-scope";
+import { ticketCustomerSelection, ticketListWhere, ticketTeamFilter, type TicketListInput } from "./list-scope";
 import { computeSlaDueAt, ticketSlaUpdate } from "./sla-policy";
 import { t } from "@/lib/i18n/service-translations";
 import type { StoredNotification } from "@/lib/notification/service";
@@ -170,7 +170,7 @@ export async function countTickets(input?: TicketListInput) {
     prisma.ticket.count({ where: { AND: [where, { priority: { in: ["URGENT", "HIGH"] } }] } }),
   ]);
   const count = (status: string) => byStatus.find((row) => row.status === status)?._count._all ?? 0;
-  return { open: count("OPEN"), inProgress: count("IN_PROGRESS"), resolved: count("RESOLVED") + count("CLOSED"), urgent };
+  return { open: count("OPEN"), inProgress: count("IN_PROGRESS"), resolved: count("RESOLVED"), closed: count("CLOSED"), urgent };
 }
 
 /**
@@ -185,6 +185,7 @@ export async function getTicketById(id: string, session?: TeamSession | null, cu
     const row = await prisma.ticket.findFirst({
       where: { id, AND: [teamFilter, ...(sessionHasPermission(session, "ticket:manage") ? [] : [{ OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] }])] },
       include: {
+        team: ticketCustomerSelection(session),
         creator: { select: { id: true, username: true, displayName: true } },
         assignee: { select: { id: true, username: true, displayName: true } },
         comments: {

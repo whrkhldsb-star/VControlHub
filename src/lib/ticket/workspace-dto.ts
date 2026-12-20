@@ -1,7 +1,13 @@
 /** The ticket workspace's row and board shapes, shared by the page, the API and the client. */
 export const BOARD_PREVIEW_SIZE = 12;
+/** Undefined in a single customer, null for legacy tickets with no customer. */
+export function ticketCustomerName(ticket: { id: string; team?: { name: string } | null }) {
+  return ticket.team === null ? null : ticket.team?.name;
+}
+
 export type TicketWorkspaceTicket = {
   id: string;
+  customerName?: string | null;
   title: string;
   description: string;
   status: string;
@@ -19,6 +25,7 @@ export type TicketWorkspaceBoard = Record<"OPEN" | "IN_PROGRESS" | "RESOLVED" | 
 
 type TicketRow = {
   id: string;
+  team?: { name: string } | null;
   title: string;
   description: string;
   status: string;
@@ -34,6 +41,7 @@ type TicketRow = {
 export function toWorkspaceTicket(ticket: TicketRow): TicketWorkspaceTicket {
   return {
     id: ticket.id,
+    customerName: ticketCustomerName(ticket),
     title: ticket.title,
     description: ticket.description,
     status: ticket.status,

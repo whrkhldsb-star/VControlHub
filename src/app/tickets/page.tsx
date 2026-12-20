@@ -1,6 +1,7 @@
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { countTickets } from "@/lib/ticket/service";
 import { parseTicketFilters } from "@/lib/ticket/filters";
 import { listTicketBoard, listTicketPage } from "@/lib/ticket/query";
@@ -23,7 +24,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const canCreate = sessionHasPermission(session, "ticket:create");
   const canReadCommands = sessionHasPermission(session, "command:read");
   const locale = await getServerLocale();
-  const canUseServerPicker = canCreate && sessionHasPermission(session, "server:read");
+  const allCustomers = seesAllCustomers(session);
+  const canUseServerPicker = !allCustomers && canCreate && sessionHasPermission(session, "server:read");
   const servers = canUseServerPicker ? await listServerProfiles(session) : [];
   const listInput = { userId: session.userId, includeAll: canManage, session };
   // The first view the URL asks for, filtered and paged in the database like
@@ -37,7 +39,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     board ? null : listTicketPage({ ...listInput, query, page: Number.parseInt(param(params.page) || "1", 10) || 1, now }),
     board ? listTicketBoard({ ...listInput, query, now, perColumn: BOARD_PREVIEW_SIZE }) : null,
   ]);
-  const { open: openCount, inProgress: progressCount, resolved: resolvedCount, urgent: urgentCount } = counts;
 
   return (
     <PageShell>
@@ -48,17 +49,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         canReadCommands={canReadCommands}
         servers={servers.map((server: { id: string; name: string; host: string }) => ({ id: server.id, name: server.name, host: server.host }))}
         stats={
-          <StatGrid cols={4}>
-            <StatCard label={t("ticketsPage.status.OPEN", locale)} value={String(openCount)} accent={openCount > 0} accentColor="cyan" />
-            <StatCard label={t("ticketsPage.status.IN_PROGRESS", locale)} value={String(progressCount)} accent={progressCount > 0} accentColor="amber" />
-            <StatCard label={t("ticketsPage.status.RESOLVED", locale)} value={String(resolvedCount)} accent={resolvedCount > 0} accentColor="emerald" />
-            <StatCard label={t("ticketsPage.stats.highOrUrgent", locale)} value={String(urgentCount)} accent={urgentCount > 0} accentColor="rose" />
+          <StatGrid cols={5}>
+            <StatCard label={t("ticketsPage.status.OPEN", locale)} value={String(counts.open)} accent={counts.open > 0} accentColor="cyan" />
+            <StatCard label={t("ticketsPage.status.IN_PROGRESS", locale)} value={String(counts.inProgress)} accent={counts.inProgress > 0} accentColor="amber" />
+            <StatCard label={t("ticketsPage.status.RESOLVED", locale)} value={String(counts.resolved)} accent={counts.resolved > 0} accentColor="emerald" />
+            <StatCard label={t("ticketsPage.status.CLOSED", locale)} value={String(counts.closed)} />
+            <StatCard label={t("ticketsPage.stats.highOrUrgent", locale)} value={String(counts.urgent)} accent={counts.urgent > 0} accentColor="rose" />
           </StatGrid>
         }
         workspace={{
           initialPage: firstPage ? { tickets: firstPage.tickets.map(toWorkspaceTicket), total: firstPage.total, page: firstPage.page } : null,
           initialBoard: firstBoard ? toWorkspaceBoard(firstBoard) : null,
           canManage,
+          allCustomers,
           now: now.toISOString(),
         }}
       />

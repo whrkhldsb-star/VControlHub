@@ -1,6 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
+
+/** Only the cross-customer workspace needs a customer label on each ticket. */
+export function ticketCustomerSelection(session?: TeamSession | null) {
+  return session && seesAllCustomers(session) ? { select: { name: true } } as const : false;
+}
 
 /** The customer boundary of a ticket read or write. Internal callers without a session see every customer. */
 export function ticketTeamFilter(session?: TeamSession | null): Record<string, unknown> {

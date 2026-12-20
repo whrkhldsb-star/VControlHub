@@ -11,7 +11,7 @@ vi.mock("@/lib/auth/page-guard", () => ({
 }));
 vi.mock("@/lib/ticket/service", () => ({
   getTicketById: vi.fn().mockResolvedValue({ id: "ticket", teamId: "team", createdAt: new Date(), updatedAt: new Date(), comments: [] }),
-  countTickets: vi.fn().mockResolvedValue({ open: 0, inProgress: 0, resolved: 0, urgent: 0 }),
+  countTickets: vi.fn().mockResolvedValue({ open: 0, inProgress: 0, resolved: 0, closed: 0, urgent: 0 }),
 }));
 vi.mock("@/lib/db", () => ({ prisma: { user: { findMany: vi.fn().mockResolvedValue([]) } } }));
 vi.mock("@/lib/ticket/query", () => ({

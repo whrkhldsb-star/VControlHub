@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { CustomerSwitcher } from "@/components/customer-switcher";
 import { Plus } from "@/components/icons";
 import { PageHeader, SurfacePanel } from "@/components/page-shell";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 
 import { CreateTicketForm } from "./create-ticket-form";
 import { TicketWorkspace } from "./ticket-workspace";
@@ -27,10 +29,12 @@ type Props = {
  */
 export function TicketsPageClient({ header, canCreate, canManage = false, canReadCommands = false, servers, stats, workspace }: Props) {
   const { t } = useI18n();
-  const [creating, setCreating] = useState(false);
+  // A scope change remounts the page. Keep only the request to open the form in the URL.
+  const { state, setField } = useUrlQueryState({ create: "" });
+  const creating = canCreate && state.create === "1";
   const panelRef = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setCreating(false), []);
-  const open = canCreate && !creating ? () => setCreating(true) : undefined;
+  const close = useCallback(() => setField("create", ""), [setField]);
+  const open = canCreate && !creating ? () => setField("create", "1") : undefined;
 
   // Opened from the empty list further down too: bring the form into view.
   useEffect(() => {
@@ -59,7 +63,13 @@ export function TicketsPageClient({ header, canCreate, canManage = false, canRea
       {creating ? (
         <div ref={panelRef} className="mb-6 scroll-mt-24">
           <SurfacePanel title={t("ticketsPage.form.title")}>
-            <CreateTicketForm servers={servers} onClose={close} />
+            {workspace.allCustomers ? (
+              <div className="max-w-md space-y-3">
+                <p className="text-sm text-[var(--text-secondary)]">{t("ticketsPage.form.chooseCustomer")}</p>
+                <CustomerSwitcher />
+                <ActionButton variant="secondary" onClick={close}>{t("common.cancel")}</ActionButton>
+              </div>
+            ) : <CreateTicketForm servers={servers} onClose={close} />}
           </SurfacePanel>
         </div>
       ) : null}

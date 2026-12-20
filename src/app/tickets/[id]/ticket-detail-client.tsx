@@ -15,6 +15,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { ArrowLeft } from "@/components/icons";
 import { TicketComments } from "./ticket-comments";
+import { TicketCustomer } from "../ticket-customer";
 import type { TicketLinkCandidate } from "./ticket-link-picker";
 import { TicketRelatedObjects } from "./ticket-related-objects";
 import { TicketTimeline, type TimelineResponse } from "./ticket-timeline";
@@ -22,6 +23,7 @@ import { TicketTimeline, type TimelineResponse } from "./ticket-timeline";
 export interface TicketUser { id: string; username: string; displayName: string | null; }
 export interface TicketComment { id: string; body: string; createdAt: string; author: TicketUser; }
 export interface Ticket {
+  customerName?: string | null;
   nextCursor?: string | null;
   id: string; title: string; description: string; status: string; priority: string;
   createdBy: string; assigneeId: string | null; createdAt: string; updatedAt: string; closedAt: string | null;
@@ -214,6 +216,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h2 className="ui-title-section">{ticket.title}</h2>
+            <TicketCustomer name={ticket.customerName} />
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <StatusBadge tone={STATUS_TONE[ticket.status] ?? "neutral"} size="md">
                 {statusLabel(t, ticket.status)}

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { ticketAssigneeChoicesWhere } from "./assignee";
 import { getTicketById } from "./service";
+import { ticketCustomerName } from "./workspace-dto";
 
 const ASSIGNEE_PAGE_SIZE = 200;
 
@@ -32,6 +33,7 @@ export async function getTicketDetail(id: string, session: TeamSession, query?: 
 
   const initial = {
     ...ticket,
+    customerName: ticketCustomerName(ticket),
     createdAt: ticket.createdAt.toISOString(),
     updatedAt: ticket.updatedAt.toISOString(),
     closedAt: ticket.closedAt?.toISOString() ?? null,

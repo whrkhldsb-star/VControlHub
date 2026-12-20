@@ -10,6 +10,7 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import type { Ticket, TicketComment } from "./ticket-detail-client";
+import { TicketCustomer } from "../ticket-customer";
 
 /** A comment an ITSM system sent is stored with this English mark in front; the page shows a badge instead. */
 const ITSM_INBOUND_PREFIX = "[ITSM inbound] ";
@@ -98,8 +99,9 @@ export function TicketComments({
       )}
 
       <div className="mt-4 space-y-2">
+        <TicketCustomer id="replyCustomer" name={ticket.customerName} />
         <label htmlFor="ticketComment" className="sr-only">{t("ticketsDetail.commentAria")}</label>
-        <textarea id="ticketComment" value={comment} onChange={(e) => { setComment(e.target.value); if (commentError) setCommentError(null); }} placeholder={t("ticketsDetail.commentPlaceholder")}
+        <textarea id="ticketComment" aria-describedby={ticket.customerName !== undefined ? "replyCustomer" : undefined} value={comment} onChange={(e) => { setComment(e.target.value); if (commentError) setCommentError(null); }} placeholder={t("ticketsDetail.commentPlaceholder")}
           rows={3}
           className={`${UI_INPUT} resize-none px-4 py-3`} />
         {commentError ? (

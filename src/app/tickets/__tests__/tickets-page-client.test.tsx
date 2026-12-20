@@ -1,9 +1,12 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
+vi.mock("@/components/customer-switcher", () => ({
+  CustomerSwitcher: () => <select aria-label="customer" />,
+}));
 vi.mock("../ticket-workspace", () => ({
   TicketWorkspace: ({ onCreate }: { onCreate?: () => void }) => (
     <div data-testid="workspace">{onCreate ? <button type="button" onClick={onCreate}>empty list: new ticket</button> : null}</div>
@@ -32,6 +35,25 @@ function renderPage(canCreate: boolean) {
 }
 
 describe("TicketsPageClient", () => {
+  beforeEach(() => window.history.replaceState({}, "", "/tickets"));
+
+  it("asks for a customer before showing fields, then opens the form after switching", async () => {
+    const user = userEvent.setup();
+    const page = (allCustomers: boolean) => (
+      <TicketsPageClient header={{ title: "工单与请求" }} canCreate servers={[]} stats={null}
+        workspace={{ initialPage: null, initialBoard: null, canManage: true, allCustomers, now: new Date(0).toISOString() }} />
+    );
+    const view = render(page(true));
+    await user.click(screen.getByText("empty list: new ticket"));
+    expect(screen.getByRole("combobox", { name: "customer" })).toBeVisible();
+    expect(screen.queryByText("ticket fields")).not.toBeInTheDocument();
+    view.unmount();
+    render(page(false));
+    expect(screen.getByText("ticket fields")).toBeVisible();
+    await user.click(screen.getByText("ticket fields"));
+    expect(window.location.search).toBe("");
+  });
+
   it("opens the new-ticket form from the header instead of showing it above the list", async () => {
     const user = userEvent.setup();
     renderPage(true);

@@ -67,6 +67,27 @@ describe("TicketWorkspace", () => {
     serve(tickets);
   });
 
+  it("distinguishes matching titles by customer in the initial list and the fetched board", async () => {
+    const user = userEvent.setup();
+    const rows = ["Acme", "Beta", null].map((customerName, index) => ({
+      ...tickets[0]!, id: String(index), customerName,
+    }));
+    serve(rows);
+    render(
+      <I18nProvider initialLocale="en">
+        <TicketWorkspace initialPage={firstPage(rows)} initialBoard={null} canManage allCustomers now="2026-01-02T00:00:00.000Z" />
+      </I18nProvider>,
+    );
+    expect(screen.getByText(/Showing tickets for all customers/)).toBeVisible();
+    expect(screen.getByRole("link", { name: /Customer: Acme/ })).toHaveAttribute("href", "/tickets/0");
+    expect(screen.getByRole("link", { name: /Customer: Beta/ })).toHaveAttribute("href", "/tickets/1");
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    const board = within(await screen.findByTestId("ticket-column-OPEN"));
+    expect(board.getByText("Customer: Acme")).toBeVisible();
+    expect(board.getByText("Customer: Beta")).toBeVisible();
+    expect(board.getByText("No customer assigned")).toBeVisible();
+  });
+
   it("asks the server for each filter and shows what it returns", async () => {
     const user = userEvent.setup();
     render(

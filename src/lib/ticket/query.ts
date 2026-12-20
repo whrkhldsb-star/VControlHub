@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
 
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
-import { ticketListWhere, type TicketListInput } from "./list-scope";
+import { ticketCustomerSelection, ticketListWhere, type TicketListInput } from "./list-scope";
 import { SLA_WARNING_MS } from "./sla-policy";
 
 export { SLA_WARNING_MS };
@@ -52,10 +52,13 @@ export function ticketQueryClauses(query: TicketQuery, now: Date): Prisma.Ticket
   return clauses;
 }
 
-const TICKET_ROW_INCLUDE = {
-  creator: { select: { username: true, displayName: true } },
-  assignee: { select: { username: true, displayName: true } },
-} satisfies Prisma.TicketInclude;
+function ticketRowInclude(input: TicketListInput) {
+  return {
+    team: ticketCustomerSelection(typeof input === "object" ? input.session : undefined),
+    creator: { select: { username: true, displayName: true } },
+    assignee: { select: { username: true, displayName: true } },
+  } satisfies Prisma.TicketInclude;
+}
 
 const ORDER = [{ updatedAt: "desc" }, { id: "desc" }] satisfies Prisma.TicketOrderByWithRelationInput[];
 
@@ -80,7 +83,7 @@ export async function listTicketPage(input: TicketListInput & {
     const page = Math.min(pages, Math.max(1, Math.floor(input.page ?? 1)));
     const tickets = await tx.ticket.findMany({
       where,
-      include: TICKET_ROW_INCLUDE,
+      include: ticketRowInclude(input),
       orderBy: ORDER,
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -105,7 +108,7 @@ export async function listTicketBoard(input: TicketListInput & {
       const where = scopedWhere(input, { ...query, status: undefined }, now, [{ status }]);
       const [total, tickets] = await Promise.all([
         tx.ticket.count({ where }),
-        tx.ticket.findMany({ where, include: TICKET_ROW_INCLUDE, orderBy: ORDER, take }),
+        tx.ticket.findMany({ where, include: ticketRowInclude(input), orderBy: ORDER, take }),
       ]);
       return [status, { tickets, total }] as const;
     }));

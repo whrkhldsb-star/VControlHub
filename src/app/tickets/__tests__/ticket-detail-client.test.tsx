@@ -36,6 +36,14 @@ describe("TicketDetailClient", () => {
     });
   });
 
+  it("keeps the customer next to the title and identifies the destination while replying", async () => {
+    render(<TicketDetailClient initial={{ ...initial, customerName: "Acme" }} canManage />, { locale: "en" });
+    const comment = await screen.findByRole("textbox", { name: "Add a comment" });
+    fireEvent.change(comment, { target: { value: "Checking" } });
+    expect(screen.getAllByText("Customer: Acme")).toHaveLength(2);
+    expect(comment).toHaveAccessibleDescription("Customer: Acme");
+  });
+
   it("restores the previous assignee and exposes the failure as a dismissible alert", async () => {
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("Assignment API unavailable"));
     render(<TicketDetailClient initial={initial} canManage users={[{ id: "user-2", username: "ops", displayName: "Ops" }]} />, { locale: "en" });

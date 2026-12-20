@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 import { listTicketBoard, listTicketPage } from "../query";
+import { toWorkspaceBoard, toWorkspaceTicket } from "../workspace-dto";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 const { afterCount, beforeRows } = vi.hoisted(() => ({ afterCount: vi.fn(), beforeRows: vi.fn() }));
@@ -39,6 +40,17 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket work
 		await prisma.user.deleteMany({ where: { id: prefix } });
 		await prisma.team.deleteMany({ where: { id: prefix } });
 		await prisma.$disconnect();
+	});
+
+	it("projects customer names only in the all-customer list and board", async () => {
+		const query = { search: "old needle", category: "incident" };
+		const global = { ...scope, session: { ...session, currentTeamId: null }, query };
+		const page = await listTicketPage(global);
+		expect(page.tickets.map(toWorkspaceTicket)).toContainEqual(expect.objectContaining({ id: prefix + "-needle", customerName: prefix }));
+		const board = toWorkspaceBoard(await listTicketBoard(global));
+		expect(board.RESOLVED.tickets).toContainEqual(expect.objectContaining({ id: prefix + "-needle", customerName: prefix }));
+		const scoped = await listTicketPage({ ...scope, query });
+		expect(toWorkspaceTicket(scoped.tickets[0]!).customerName).toBeUndefined();
 	});
 
 	it("finds an old finished ticket through the filters, with the true total", async () => {
