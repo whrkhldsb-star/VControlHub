@@ -45,7 +45,8 @@ async function collectWindowsNetworkAdapters(): Promise<NetworkDeviceStats[]> {
 				"-NoProfile",
 				"-NonInteractive",
 				"-Command",
-				'Get-NetAdapterStatistics | ForEach-Object { $_.Name + "`t" + $_.ReceivedBytes + "`t" + $_.SentBytes }',
+				'[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ' +
+					'Get-NetAdapterStatistics | ForEach-Object { $_.Name + "`t" + $_.ReceivedBytes + "`t" + $_.SentBytes }',
 			],
 		);
 		for (const line of output.split(/\r?\n/)) {

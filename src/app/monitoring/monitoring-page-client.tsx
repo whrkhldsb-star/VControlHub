@@ -16,7 +16,7 @@ import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 
 const statsSchema = z.object({
   hostname: z.string(), platform: z.string(), arch: z.string(), uptime: z.string(), uptimeSeconds: z.number().optional(),
-  cpu: z.object({ model: z.string(), cores: z.number(), usage: z.string(), loadAvg: z.array(z.string()) }),
+  cpu: z.object({ model: z.string(), cores: z.number(), usage: z.string(), loadAvg: z.array(z.string()).nullable() }),
   memory: z.object({ total: z.string(), used: z.string(), free: z.string(), usagePercent: z.string() }),
   disk: z.string(), network: z.array(z.object({ iface: z.string(), rx: z.string(), tx: z.string() })),
   topProcesses: z.array(z.object({ pid: z.string(), cpu: z.string(), mem: z.string(), cmd: z.string() })),
@@ -293,7 +293,7 @@ export default function MonitoringPage() {
           <Row label={t("monitoringPage.field.model")} value={stats.cpu.model} />
           <Row label={t("monitoringPage.field.cores")} value={String(stats.cpu.cores)} />
           <Row label={t("monitoringPage.field.usage")} value={stats.cpu.usage} />
-          <Row label={t("monitoringPage.field.load")} value={stats.cpu.loadAvg.join(" / ")} />
+          <Row label={t("monitoringPage.field.load")} value={stats.cpu.loadAvg?.join(" / ") ?? t("monitoringPage.loadUnavailable")} />
         </Card>
 
         <Card title={t("monitoringPage.card.memory")}>

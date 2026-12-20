@@ -58,6 +58,17 @@ describe("MonitoringPage", () => {
     window.localStorage.clear();
   });
 
+  it("keeps CPU usage visible when the platform has no load average and accepts real zeroes", async () => {
+    MockStream.instances = [];
+    vi.stubGlobal("EventSource", MockStream);
+    vi.mocked(api.get).mockResolvedValue({ ...stats, platform: "win32", cpu: { ...stats.cpu, usage: "95.4%", loadAvg: null } });
+    render(<MonitoringPageClient />);
+    expect(await screen.findByText("此平台不提供平均负载")).toBeVisible();
+    expect(screen.getByText("95.4%")).toBeVisible();
+    act(() => MockStream.instances[0]!.emit({ ...stats, cpu: { ...stats.cpu, loadAvg: ["0.00", "0.00", "0.00"] } }));
+    expect(screen.getByText("0.00 / 0.00 / 0.00")).toBeVisible();
+  });
+
   it("does not let a pending HTTP snapshot overwrite newer streamed metrics", async () => {
     MockStream.instances = [];
     vi.stubGlobal("EventSource", MockStream);
