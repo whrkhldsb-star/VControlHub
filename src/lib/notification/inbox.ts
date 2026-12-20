@@ -121,7 +121,7 @@ function liveInbox(userId: string) {
 
 const commandCodes: Record<string, NotificationMessageCode> = { command_pending: "commandPending", command_approved: "commandApproved", command_rejected: "commandRejected", command_completed: "commandCompleted", command_failed: "commandFailed" };
 // The stored code may also say how a request was released or ended; any other stored code reads as its type's.
-const commandCodeVariants: Partial<Record<string, readonly NotificationMessageCode[]>> = { command_approved: ["commandAutoSubmitted", "commandConfirmed"], command_failed: ["commandCancelled"] };
+const commandCodeVariants: Partial<Record<string, readonly NotificationMessageCode[]>> = { command_approved: ["commandAutoSubmitted", "commandConfirmed", "commandSubmitted"], command_failed: ["commandCancelled"] };
 
 function commandCode(row: StoredNotification): NotificationMessageCode {
 	return commandCodeVariants[row.type]?.find(code => code === row.messageCode) ?? commandCodes[row.type]!;

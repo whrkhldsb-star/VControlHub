@@ -71,3 +71,17 @@ describe("the requester's notice for a request released at creation", () => {
     expect(notifyCommandResult).toHaveBeenCalledExactlyOnceWith("owner", request.title, "approved", "team", "request");
   });
 });
+
+describe("the requester's notice for a request nobody had to decide on", () => {
+  it.each([
+    ["the policy lets a user's run through", "POLICY_DIRECT", { ...request, submissionMode: "user" as const }, requester, "USER_UI"],
+    ["a scheduled task runs on its standing approval", "STANDING_APPROVAL", request, null, "SCHEDULED_TASK"],
+    ["a playbook step runs on the playbook's exemption", "PLAYBOOK_EXEMPT", request, null, "PLAYBOOK"],
+  ] as const)("says it was submitted, not approved, when %s", async (_case, decisionSource, input, session, origin) => {
+    const created = await createCommandRequest(input, session, undefined, undefined, { origin });
+
+    expect(created).toMatchObject({ requiresApproval: false, decisionSource });
+    expect(db.commandApproval.create).not.toHaveBeenCalled();
+    expect(notifyCommandResult).toHaveBeenCalledExactlyOnceWith("owner", input.title, "submitted", "team", "request");
+  });
+});

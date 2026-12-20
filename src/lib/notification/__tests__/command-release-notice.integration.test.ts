@@ -24,10 +24,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a relea
 			await tx.identityTemplate.create({ data: { id: userId, name: userId, permissions: ["command:read"] } });
 			await tx.user.create({ data: { id: userId, username: userId, passwordHash: "test", status: "ACTIVE", mustChangePassword: false } });
 			await tx.teamMember.create({ data: { userId, teamId: userId, identityTemplateId: userId } });
-			await tx.commandRequest.createMany({ data: ["自动执行", "本人确认", "审核人批准"].map((release, index) => ({
+			await tx.commandRequest.createMany({ data: ["自动执行", "本人确认", "审核人批准", "策略放行"].map((release, index) => ({
 				id: `${userId}-${index}`, title: title(release), command: "uptime", requesterId: userId, teamId: userId,
 				initiatedByType: "ASSISTANT" as const, origin: "AI_CHAT" as const, status: "APPROVED" as const,
-				decisionSource: ["AI_MODE_AUTO", "REQUESTER_CONFIRMED", "REVIEWER"][index],
+				decisionSource: ["AI_MODE_AUTO", "REQUESTER_CONFIRMED", "REVIEWER", "POLICY_DIRECT"][index],
 			})) });
 		});
 	});
@@ -63,6 +63,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a relea
 			message: "Command “自动执行 · AI 助手：执行命令” was submitted automatically, without a person's approval, and will execute shortly.",
 		});
 		expect(localizeNotification(shown[1]!, en).title).toBe("Command confirmed");
+	});
+
+	it("says a release nobody decided on was submitted, in the list, the push and English", async () => {
+		const row = await notifyCommandResult(userId, "", "submitted", userId, `${userId}-3`);
+		expect([row.type, row.messageCode]).toEqual(["command_approved", "commandSubmitted"]);
+		const shown = (await listUserNotifications(session)).find(listed => listed.id === row.id)!;
+		expect([shown.title, shown.message]).toEqual(["命令已提交", "命令“策略放行 · AI 助手：执行命令”已提交，即将执行。"]);
+		expect(await getVisibleNotificationForPush(userId, row.id)).toMatchObject({ title: "命令已提交", messageCode: "commandSubmitted" });
+		expect(localizeNotification(shown, en)).toEqual({
+			title: "Command submitted",
+			message: "Command “策略放行 · AI 助手：执行命令” has been submitted and will execute shortly.",
+		});
 	});
 
 	it("reads a stored code that does not belong to the notification's type as the type's own", async () => {

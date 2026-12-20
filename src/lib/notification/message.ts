@@ -14,6 +14,7 @@ export type NotificationMessageCode =
 	| "commandApproved"
 	| "commandAutoSubmitted"
 	| "commandConfirmed"
+	| "commandSubmitted"
 	| "commandRejected"
 	| "commandCompleted"
 	| "commandFailed"

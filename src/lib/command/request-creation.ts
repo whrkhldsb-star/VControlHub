@@ -30,10 +30,12 @@ import { enqueueApprovedCommandExecution } from "./service-execution";
 const RESERVED_COMMAND_KEY = /^(?:api|playbook|scheduled-task|deployment(?:-rollback)?|ai-hosted-action|ai-automation):/;
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
-// An automatic or requester-confirmed release is nobody's approval: its notice says how it was released.
+// Only a reviewer's decision is an approval. An automatic mode or the requester's confirmation is named as such; a
+// release by policy, a standing approval or a playbook's exemption had no decision at all and reads as submitted.
 function releaseNotice(source: CommandDecisionSource | null) {
+  if (source === "REVIEWER" || source === "SELF_REVIEW") return "approved" as const;
   if (source === "AI_MODE_AUTO" || source === "AI_MODE_FULL_AUTO") return "autoSubmitted" as const;
-  return source === "REQUESTER_CONFIRMED" ? "confirmed" as const : "approved" as const;
+  return source === "REQUESTER_CONFIRMED" ? "confirmed" as const : "submitted" as const;
 }
 
 export async function createCommandRequest(
