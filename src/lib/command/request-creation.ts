@@ -30,6 +30,12 @@ import { enqueueApprovedCommandExecution } from "./service-execution";
 const RESERVED_COMMAND_KEY = /^(?:api|playbook|scheduled-task|deployment(?:-rollback)?|ai-hosted-action|ai-automation):/;
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
+// An automatic or requester-confirmed release is nobody's approval: its notice says how it was released.
+function releaseNotice(source: CommandDecisionSource | null) {
+  if (source === "AI_MODE_AUTO" || source === "AI_MODE_FULL_AUTO") return "autoSubmitted" as const;
+  return source === "REQUESTER_CONFIRMED" ? "confirmed" as const : "approved" as const;
+}
+
 export async function createCommandRequest(
   input: CreateCommandInput,
   session?: CommandSessionScope | null,
@@ -396,7 +402,7 @@ export async function createCommandRequest(
     });
 
     // A failed review can already have settled the request and notified the requester.
-    if (enqueued !== false) notifyCommandResult(payload.requesterId, payload.title, "approved", commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
+    if (enqueued !== false) notifyCommandResult(payload.requesterId, payload.title, releaseNotice(decisionSource), commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
   } else if (!internalOptions?.skipPendingNotification?.()) {
     // Notify admins about pending command approval
     notifyCommandPending(payload.requesterId, payload.title, commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandPending failed", { error: err instanceof Error ? err.message : String(err) }); });

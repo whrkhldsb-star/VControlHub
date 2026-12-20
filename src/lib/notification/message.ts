@@ -12,6 +12,8 @@ export type NotificationParams = Record<string, string | number>;
 export type NotificationMessageCode =
 	| "commandPending"
 	| "commandApproved"
+	| "commandAutoSubmitted"
+	| "commandConfirmed"
 	| "commandRejected"
 	| "commandCompleted"
 	| "commandFailed"

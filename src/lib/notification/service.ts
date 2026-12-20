@@ -222,15 +222,21 @@ export async function notifyCommandPending(
 	);
 }
 
+/**
+ * `approved` is a person's approval. A request released without one says how it was released instead:
+ * `autoSubmitted` by an automatic mode, `confirmed` by its requester.
+ */
 export async function notifyCommandResult(
 	requesterId: string,
 	_commandTitle: string,
-	status: "approved" | "rejected" | "completed" | "failed" | "cancelled",
+	status: "approved" | "autoSubmitted" | "confirmed" | "rejected" | "completed" | "failed" | "cancelled",
 	teamId?: string | null,
 	commandRequestId?: string | null,
 ) {
 	const typeMap = {
 		approved: "command_approved" as NotificationType,
+		autoSubmitted: "command_approved" as NotificationType,
+		confirmed: "command_approved" as NotificationType,
 		rejected: "command_rejected" as NotificationType,
 		completed: "command_completed" as NotificationType,
 		failed: "command_failed" as NotificationType,
@@ -239,6 +245,8 @@ export async function notifyCommandResult(
 	};
 	const codeMap = {
 		approved: "commandApproved",
+		autoSubmitted: "commandAutoSubmitted",
+		confirmed: "commandConfirmed",
 		rejected: "commandRejected",
 		completed: "commandCompleted",
 		failed: "commandFailed",

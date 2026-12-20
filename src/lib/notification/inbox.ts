@@ -120,6 +120,12 @@ function liveInbox(userId: string) {
 }
 
 const commandCodes: Record<string, NotificationMessageCode> = { command_pending: "commandPending", command_approved: "commandApproved", command_rejected: "commandRejected", command_completed: "commandCompleted", command_failed: "commandFailed" };
+// The stored code may also say how a request was released or ended; any other stored code reads as its type's.
+const commandCodeVariants: Partial<Record<string, readonly NotificationMessageCode[]>> = { command_approved: ["commandAutoSubmitted", "commandConfirmed"], command_failed: ["commandCancelled"] };
+
+function commandCode(row: StoredNotification): NotificationMessageCode {
+	return commandCodeVariants[row.type]?.find(code => code === row.messageCode) ?? commandCodes[row.type]!;
+}
 
 function requestId(row: StoredNotification) {
 	if (!Object.hasOwn(commandCodes, row.type)) return null;
@@ -149,7 +155,7 @@ export async function projectInboxRows<R extends StoredNotification>(rows: R[], 
 		const cmd = id ? byId.get(id) : null;
 		const owner = id ? owners.get(id) : null;
 		const quick = !Object.hasOwn(commandCodes, row.type);
-		const code = quick ? row.messageCode === "quickServiceInstallFailed" ? "quickServiceInstallFailed" : "quickServiceInstalled" : row.messageCode === "commandCancelled" ? "commandCancelled" : commandCodes[row.type]!;
+		const code = quick ? row.messageCode === "quickServiceInstallFailed" ? "quickServiceInstallFailed" : "quickServiceInstalled" : commandCode(row);
 		const params: NotificationParams = quick ? { name: typeof (row.messageParams as { name?: unknown })?.name === "string" ? (row.messageParams as { name: string }).name : "", ...(code === "quickServiceInstallFailed" && { errorKey: "qsPage.reveal.failureDetail" }) }
 			: cmd && cmd.teamId === row.teamId && (!isCommandDerivedTitle(cmd.title, cmd.command) || (live && canViewerReadCommandBody(live, owner) && canViewerReadCommandBody(session, owner)))
 				? { title: cmd.title } : { titleKey: "notification.command.generic" };
