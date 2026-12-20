@@ -428,7 +428,7 @@ describe("ai provider-http adapter", () => {
         url: "https://api.example.com/v1/chat/completions",
         body: { model: "gpt-4o" },
       }),
-    ).rejects.toThrow("AI provider chat request timed out after 90 seconds");
+    ).rejects.toMatchObject({ status: 504, message: expect.stringContaining("Timed out waiting for the provider after 90 seconds") });
   });
 
   it("bounds only time-to-first-byte for streaming chat requests", async () => {
@@ -441,7 +441,7 @@ describe("ai provider-http adapter", () => {
         url: "https://api.example.com/v1/chat/completions",
         body: { model: "gpt-4o", stream: true },
       }),
-    ).rejects.toThrow("AI provider chat request timed out after 45 seconds");
+    ).rejects.toMatchObject({ status: 504, message: expect.stringContaining("Timed out waiting for the provider after 45 seconds") });
   });
 
   it("disarms the first-byte timer once streaming headers arrive so a slow body is not aborted", async () => {

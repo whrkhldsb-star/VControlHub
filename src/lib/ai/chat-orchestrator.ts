@@ -144,6 +144,10 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
     throw new NotFoundError(t("apiAiChat.conversationNotFound", input.locale));
   }
 
+  // Checking an expired proposal can ask for a fresh one, even in a conversation now set to run automatically.
+  if (input.body.requireManualApproval && (conversation.automationMode === "AUTO" || conversation.automationMode === "FULL_AUTO")) {
+    conversation = { ...conversation, automationMode: "ASSISTED" };
+  }
   const payload = buildAiChatMessagePayload({
     body: input.body,
     conv: conversation,

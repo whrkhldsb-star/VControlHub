@@ -1,3 +1,4 @@
+import { isRecord } from "@/lib/type-guards";
 import type { ConfigChangeReceipt, ConfigPreview, HostedAction, HostedActionStatus, Message, ToolApprovalNeeded } from "./ai-types";
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -87,13 +88,8 @@ export function canRollbackConfig(action: { actionType?: string; status?: string
 /** The `modify_config` a `rollback_config` card restores (`params.rollbackOf`). */
 export function rollbackSourceOf(action: { actionType: string; params: string }): string | null {
   if (action.actionType !== "rollback_config") return null;
-  try {
-    const parsed: unknown = JSON.parse(action.params);
-    const source = parsed && typeof parsed === "object" ? (parsed as { rollbackOf?: unknown }).rollbackOf : null;
-    return typeof source === "string" && source ? source : null;
-  } catch {
-    return null;
-  }
+  const source = parseParams(action.params).rollbackOf;
+  return typeof source === "string" && source ? source : null;
 }
 
 export type MultiTargetSummary = {
@@ -130,12 +126,10 @@ export function multiTargetSummary(params: Record<string, unknown>): MultiTarget
   };
 }
 
-function parseParams(raw: string): Record<string, unknown> {
+export function parseParams(raw: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    return isRecord(parsed) ? parsed : {};
   } catch {
     return {};
   }
@@ -154,22 +148,20 @@ export function parseRiskReasons(raw: unknown): string[] {
   return [];
 }
 
-export function pendingApprovalsFromMessages(
-  messages: Message[],
-): ToolApprovalNeeded[] {
+export function pendingApprovalsFromMessages(messages: Message[]): ToolApprovalNeeded[] {
   return messages.flatMap((message) =>
     (message.hostedActions ?? [])
       .filter((action) => action.status === "PENDING_APPROVAL")
       .map((action) => {
         const riskReasons = parseRiskReasons(action.riskReasons);
-        const effectiveRisk = action.effectiveRisk || action.riskLevel;
         const params = parseParams(action.params);
         return {
           toolCallId: action.toolCallId ?? action.id,
           actionId: action.id,
+          createdAt: action.createdAt,
           actionName: action.actionName,
           actionType: action.actionType,
-          riskLevel: effectiveRisk,
+          riskLevel: action.riskLevel,
           params,
           // Kept with the card when it was proposed: why Auto / Full auto did not run it by itself.
           ...(typeof params.autoDeclineReason === "string" && params.autoDeclineReason ? { autoDeclineReason: params.autoDeclineReason } : {}),
@@ -228,13 +220,10 @@ export type ContinuationCandidate = {
   actionIds: string[];
   /** Every action is final: POST /continue is accepted. */
   settled: boolean;
+  rejectedOnly?: boolean;
 };
 
-/**
- * Whether the conversation stopped at an assistant turn whose actions the model has not seen the outcome of —
- * the state POST /api/ai/conversations/[id]/continue resumes from. Only the last saved message counts: once
- * the user wrote again (or the model answered), there is nothing to continue.
- */
+/** Only the latest saved turn with unseen action outcomes can be resumed by POST /continue. */
 export function continuationCandidate(messages: Message[]): ContinuationCandidate | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
@@ -248,6 +237,7 @@ export function continuationCandidate(messages: Message[]): ContinuationCandidat
       messageId: message.id,
       actionIds: actions.map((action) => action.id),
       settled: actions.every((action) => isTerminalActionStatus(action.status)),
+      ...(actions.every((action) => action.status === "REJECTED") ? { rejectedOnly: true } : {}),
     };
   }
   return null;
@@ -518,8 +508,10 @@ export function mergePendingApprovals(
   persisted: ToolApprovalNeeded[],
 ): ToolApprovalNeeded[] {
   const byActionId = new Map<string, ToolApprovalNeeded>();
-  for (const approval of [...persisted, ...streamed]) {
-    byActionId.set(approval.actionId, approval);
+  for (const approval of persisted) byActionId.set(approval.actionId, approval);
+  for (const approval of streamed) {
+    const saved = byActionId.get(approval.actionId);
+    byActionId.set(approval.actionId, saved?.createdAt ? { ...approval, createdAt: saved.createdAt } : approval);
   }
   return [...byActionId.values()];
 }

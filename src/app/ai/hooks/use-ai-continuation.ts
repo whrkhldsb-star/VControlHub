@@ -34,6 +34,7 @@ export function maxConsecutiveAutoContinues(mode: AutomationMode | null | undefi
 export type ContinuationView = {
   /** hidden: nothing to continue. available: the button. auto: continuing after the grace period. */
   state: "hidden" | "available" | "auto";
+  rejectedOnly?: boolean;
   /** Auto-continue stopped because it ran its maximum number of times in a row. */
   limitReached: boolean;
   /** That maximum, for the mode in effect (the banner says it). */
@@ -100,6 +101,7 @@ export function useAiContinuation({
 
   return {
     state: !ready ? "hidden" : auto ? "auto" : "available",
+    rejectedOnly: candidate?.rejectedOnly,
     limitReached,
     limit,
     continueNow,

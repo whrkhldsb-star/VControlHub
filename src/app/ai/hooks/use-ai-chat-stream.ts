@@ -18,12 +18,14 @@ import type {
   ConversationPage,
   Message,
   StreamStep,
+  ToolApprovalNeeded,
 } from "../ai-types";
 import type { ToastFn } from "@/components/toast-provider";
 import { CHAT_REQUEST_MAX_BODY_BYTES, chatRequestSchema } from "@/lib/ai/schema";
 import { mergeTranscriptAfterError, partialStreamMessage, readSavedMessages } from "./ai-stream-transcript";
 import { readChatFrames, type IncompleteReply, type ToolExecutionEvent } from "./ai-stream-frames";
 import { useAiApprovals } from "./use-ai-approvals";
+import { readAfterStop, withStoppedReplies } from "./stopped-replies";
 
 export {
   approvalFromFrame,
@@ -55,6 +57,7 @@ type Args = {
 };
 
 export type SendArgs = {
+  requireManualApproval?: true;
   content: string;
   imageUrls: string[];
   imageBase64: { mimeType: string; data: string }[];
@@ -91,6 +94,7 @@ export function useAiChatStream({
   } | null>(null);
   const lastRequest = useRef<{ conversationId: string; messageId: string | null; args: SendArgs } | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const interruptionIdRef = useRef<string | null>(null);
   const callbacksRef = useRef({ onToolExecution, onStreamEnd });
 
   useEffect(() => {
@@ -116,7 +120,7 @@ export function useAiChatStream({
     const version = generation.current;
     const data = await api.get<ConversationPage>(`/api/ai/conversations/${convId}`);
     if (convId !== activeConvIdRef.current || version !== generation.current) return;
-    if (data.conversation?.messages) setMessages(data.conversation.messages);
+    if (data.conversation?.messages) setMessages((prev) => withStoppedReplies(data.conversation.messages, prev));
   }, [activeConvId, setMessages]);
 
   const {
@@ -153,21 +157,25 @@ export function useAiChatStream({
   }, [resetStream, setPendingApprovals]);
 
   const stopGeneration = useCallback(() => {
+    const id = interruptionIdRef.current;
     resetStream();
+    if (!activeConvId) return;
     const version = generation.current;
-    if (activeConvId) {
-      const convId = activeConvId;
-      api.get<ConversationPage>(`/api/ai/conversations/${convId}`)
-        .then((data) => {
-          // The user may have opened another chat while this was in flight:
-          // its transcript would then replace that chat's messages.
-          if (convId !== activeConvIdRef.current || version !== generation.current) return;
-          if (data.conversation?.messages)
-            setMessages(data.conversation.messages);
-        })
-        .catch(() => { if (version === generation.current) addToast("error", t("aiPage.stopRefreshFailed")); });
+    const current = () => activeConvId === activeConvIdRef.current && version === generation.current;
+    const preview = partialStreamMessage(activeConvId, activeConv?.model ?? null, {
+      content: streamContent, reasoning: streamReasoning,
+    });
+    if (id && preview) {
+      setMessages((prev) => [...prev, { ...preview, id, stoppedHere: true, interrupted: true }]);
     }
-  }, [activeConvId, addToast, resetStream, setMessages, t]);
+    void readAfterStop(activeConvId, preview ? id : null, current).then((saved) => {
+      if (current() && saved) setMessages((prev) => withStoppedReplies(saved, prev));
+    }).catch(() => {
+      if (!current()) return;
+      if (id) setMessages((prev) => prev.filter((message) => message.id !== id));
+      addToast("error", t("aiPage.stopRefreshFailed"));
+    });
+  }, [activeConvId, activeConv?.model, addToast, resetStream, setMessages, streamContent, streamReasoning, t]);
 
   /**
    * Reads one SSE response into the stream bubble, then into the transcript. Shared by a new turn and by a
@@ -180,11 +188,13 @@ export function useAiChatStream({
       request: (signal: AbortSignal) => Promise<Response>;
       args?: SendArgs;
       onAccepted?: (messageId: string | null) => void;
+      onUnsent?: (reason: string) => void;
     }) => {
       const { kind, convIdAtSend, args, onAccepted } = input;
       const version = ++generation.current;
       const current = () => generation.current === version && activeConvIdRef.current === convIdAtSend;
       const abortController = new AbortController();
+      interruptionIdRef.current = null;
       abortControllerRef.current = abortController;
       resetBubble(true);
       // Preserve failures in the transcript before finally clears the stream bubble.
@@ -215,6 +225,7 @@ export function useAiChatStream({
         }
         if (!current()) return;
         accepted = true;
+        interruptionIdRef.current = response.headers?.get("X-AI-Interruption-Id") ?? null;
         failedRequest.current = null;
         if (kind === "chat" && args) {
           const messageId = response.headers?.get("X-AI-User-Message-Id") ?? null;
@@ -272,8 +283,13 @@ export function useAiChatStream({
             // request the server accepted can have saved anything.
             const serverMessages = accepted ? await readSavedMessages(convIdAtSend) : null;
             if (current()) {
-              if (serverMessages) {
-                setMessages(() => mergeTranscriptAfterError(serverMessages, partial, errorMsg));
+              const sentId = accepted ? lastRequest.current?.messageId : null;
+              const missing = sentId && serverMessages && !serverMessages.some((message) => message.id === sentId);
+              if (input.onUnsent && (!accepted || missing)) {
+                if (serverMessages) setMessages((prev) => withStoppedReplies(serverMessages, prev));
+                input.onUnsent(terminalError);
+              } else if (serverMessages) {
+                setMessages((prev) => mergeTranscriptAfterError(withStoppedReplies(serverMessages, prev), partial, errorMsg));
               } else {
                 setMessages((prev) => [...prev, ...(partial ? [partial] : []), errorMsg]);
               }
@@ -285,7 +301,7 @@ export function useAiChatStream({
               // Checked again after the read: a switch during it must not
               // put this chat's transcript under the one now open.
               if (current() && data.conversation?.messages)
-                setMessages(data.conversation.messages);
+                setMessages((prev) => withStoppedReplies(data.conversation.messages, prev));
             } catch {
               // Keep the local transcript, but tell the user the server copy may lag.
               if (current()) addToast("error", t("aiPage.refreshMessagesFailed"));
@@ -306,7 +322,7 @@ export function useAiChatStream({
   );
 
   const sendMessage = useCallback(
-    async (args: SendArgs, onAccepted?: (messageId: string | null) => void) => {
+    async (args: SendArgs, onAccepted?: (messageId: string | null) => void, onUnsent?: (reason: string) => void) => {
       // Two calls in the same tick see the same streaming state. The ref reserves the stream synchronously.
       if (!activeConvId || streaming || abortControllerRef.current) return;
       // Pin conversation for this generation so switch-away cannot write into another chat.
@@ -331,6 +347,7 @@ export function useAiChatStream({
         convIdAtSend,
         args,
         onAccepted,
+        onUnsent,
         request: (signal) => apiRequest<Response>("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -364,6 +381,24 @@ export function useAiChatStream({
     return true;
   }, [activeConvId, runStream, streaming]);
 
+  const recheckApproval = useCallback(async (approval: ToolApprovalNeeded) => {
+    if (!activeConvId || streaming || abortControllerRef.current) {
+      addToast("info", t("aiPage.continue.busy"));
+      return;
+    }
+    const version = generation.current;
+    const outcome = await decideApproval(approval, "reject");
+    if (outcome?.kind !== "settled" || outcome.status !== "REJECTED" ||
+        version !== generation.current || activeConvIdRef.current !== activeConvId) return;
+    // Reference the proposal already in the authorized history. Card parameters can contain private previews.
+    await sendMessage({
+      content: t("aiPage.approvalCard.recheckPrompt", {
+        action: t(`aiPage.actionType.${approval.actionType}`), id: approval.actionId,
+      }),
+      requireManualApproval: true, imageUrls: [], imageBase64: [], fileAttachments: [],
+    });
+  }, [activeConvId, addToast, decideApproval, sendMessage, streaming, t]);
+
   const retryFailedMessage = useCallback((id: string) => {
     const failed = failedRequest.current;
     if (failed?.conversationId !== activeConvId || failed.errorMessageId !== id) return;
@@ -388,6 +423,7 @@ export function useAiChatStream({
     clearConversationStream,
     stopGeneration,
     decideApproval,
+    recheckApproval,
     refreshActiveMessages,
   };
 }

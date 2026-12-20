@@ -13,7 +13,6 @@ import {
   STREAM_TOTAL_TIMEOUT_MS,
   type ChatStreamInput,
 } from "./chat-turn";
-import { emptyDisclosureDependencies, encodeAssistantDisclosure } from "./hosted-disclosure";
 
 const encoder = new TextEncoder();
 const PRIMARY_STREAM_IDLE_TIMEOUT_MS = 90_000;
@@ -33,6 +32,8 @@ function isConversationDeletedDuringStream(error: unknown): boolean {
 }
 
 export function createStreamingResponse(input: ChatStreamInput): Response {
+  // A continuation can reuse the same user message, so bind the local preview to this generation alone.
+  const interruptionId = crypto.randomUUID();
   let cancelled = false;
   let consumerCancelled = false;
   let assistantPersisted = false;
@@ -119,7 +120,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
         });
         disclosure.assertNotRevoked();
         if (cancelled) {
-          const persisted = await persistInterruptedAssistant(input);
+          const persisted = await persistInterruptedAssistant(input, interruptionId, replyDisclosure());
           if (!persisted) {
             await cleanupOrphanUser();
           }
@@ -187,7 +188,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
         });
       } catch (error) {
         if (cancelled) {
-          const persisted = await persistInterruptedAssistant(input);
+          const persisted = await persistInterruptedAssistant(input, interruptionId, replyDisclosure());
           if (!persisted) {
             await cleanupOrphanUser();
           }
@@ -236,6 +237,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
       "X-AI-User-Message-Id": input.userMessageId,
+      "X-AI-Interruption-Id": interruptionId,
     },
   });
 }
@@ -246,15 +248,16 @@ async function persistInterruptedAssistant(input: {
   leaseToken?: string;
   model: string;
   locale: Locale;
-}) {
+}, id: string, disclosure: string) {
   try {
     await withChatGeneration(input.conversationId, input.userMessageId, (tx) => tx.aiMessage.create({
       data: {
+        id,
         conversationId: input.conversationId,
         role: "assistant",
         content: t("apiAiChat.streamInterrupted", input.locale),
-        // Fixed copy: it quotes nothing, so it records no sources (and is never withheld as a legacy reply).
-        imageUrls: encodeAssistantDisclosure(emptyDisclosureDependencies()),
+        // Only the marker is stored. Its grants also gate the same page's in-memory preview on refresh.
+        imageUrls: disclosure,
         model: input.model,
       },
     }), input.leaseToken);

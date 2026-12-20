@@ -14,12 +14,13 @@ import { ActionButton } from "@/components/action-button";
 import { AlertTriangle, Pencil, RotateCcw } from "@/components/icons";
 import { Badge, type BadgeTone } from "@/components/ui-primitives";
 import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
+import { HOSTED_APPROVAL_MAX_AGE_MS, HOSTED_APPROVAL_MAX_HOURS } from "@/lib/ai/approval-age";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
-import { type AiCapabilities, DEFAULT_AI_CAPABILITIES, isCommandActionType, predictInlineExecution } from "./ai-automation-mode";
+import { type AiCapabilities, approvalRiskDisplay, DEFAULT_AI_CAPABILITIES, isCommandActionType, predictInlineExecution } from "./ai-automation-mode";
 import { AiConfigDiff } from "./ai-config-diff";
 import { approvalDetails, automationSummary, configPreviewOf, isCriticalApproval, multiTargetSummary, type MultiTargetSummary } from "./ai-hosted-action-utils";
 import { scrollIntoContainer } from "./ai-scroll";
@@ -27,6 +28,27 @@ import type { ToolApprovalNeeded } from "./ai-types";
 import type { ApprovalDecisionOptions } from "./hooks/use-ai-chat-stream";
 
 const CONFIRM_ONLY_ACTIONS = new Set(["manage_cron", "run_playbook", "create_automation_task"]);
+
+function useProposalAge(createdAt: string | undefined, locale: string) {
+	const [now, setNow] = useState(Date.now);
+	const time = Date.parse(createdAt ?? "");
+	const age = Math.max(0, now - time);
+	const stale = age > HOSTED_APPROVAL_MAX_AGE_MS;
+	useEffect(() => {
+		if (!Number.isFinite(time)) return;
+		const remaining = time + HOSTED_APPROVAL_MAX_AGE_MS - now;
+		const delay = remaining >= 0 ? Math.min(60_000, remaining + 1) : 60_000;
+		const timer = window.setTimeout(() => setNow(Date.now()), delay);
+		return () => window.clearTimeout(timer);
+	}, [time, now]);
+	if (!Number.isFinite(time)) return { stale: false, elapsed: null };
+	const minutes = Math.floor(age / 60_000);
+	const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+	if (minutes < 1) return { stale, elapsed: relative.format(0, "second") };
+	if (minutes < 60) return { stale, elapsed: relative.format(-minutes, "minute") };
+	if (minutes < 1440) return { stale, elapsed: relative.format(-Math.floor(minutes / 60), "hour") };
+	return { stale, elapsed: relative.format(-Math.floor(minutes / 1440), "day") };
+}
 
 export function riskTone(risk: string | null | undefined): BadgeTone {
 	switch ((risk ?? "").toLowerCase()) {
@@ -83,6 +105,7 @@ export function AiToolApprovalCard({
 	busy,
 	capabilities = DEFAULT_AI_CAPABILITIES,
 	highlighted = false,
+	sheet = false,
 	onDecide,
 }: {
 	approval: ToolApprovalNeeded;
@@ -90,27 +113,31 @@ export function AiToolApprovalCard({
 	capabilities?: AiCapabilities;
 	/** Deep-linked (`/ai?c=…&action=<id>`): scrolled into view and outlined. */
 	highlighted?: boolean;
-	onDecide: (approval: ToolApprovalNeeded, action: "confirm" | "reject", options?: ApprovalDecisionOptions) => void;
+	sheet?: boolean;
+	onDecide: (approval: ToolApprovalNeeded, action: "confirm" | "reject" | "recheck", options?: ApprovalDecisionOptions) => void;
 }) {
 	const { t, locale } = useI18n();
 	const label = useLabel();
+	const { stale, elapsed } = useProposalAge(approval.createdAt, locale);
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const ackId = useId();
 	const editId = useId();
 	const originalCommand = typeof approval.params.command === "string" ? approval.params.command : "";
-	const editable = approval.actionType === "execute_command" && originalCommand !== "";
+	const editable = !stale && approval.actionType === "execute_command" && originalCommand !== "";
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(originalCommand);
 	const [acknowledged, setAcknowledged] = useState(false);
 
 	useEffect(() => {
 		// Within the approvals tray only: scrollIntoView moved the page as well.
-		if (highlighted) scrollIntoContainer(cardRef.current);
-	}, [highlighted]);
+		if (highlighted && !sheet) scrollIntoContainer(cardRef.current);
+	}, [highlighted, sheet]);
 
 	const edited = editable && draft !== originalCommand;
 	const emptyDraft = editable && editing && draft.trim() === "";
-	const draftAssessment = edited && draft.trim() !== "" ? classifyCommandRisk(draft) : null;
+	const draftAssessment = edited && draft.trim() !== "" ? classifyCommandRisk(
+		draft, typeof approval.params.commandOperatingSystem === "string" ? approval.params.commandOperatingSystem : undefined,
+	) : null;
 	const baseRisk = (approval.effectiveRisk || approval.riskLevel || "medium") as CommandRiskLevel;
 	const risk = draftAssessment
 		? maxRiskLevel((approval.riskLevel || "low") as CommandRiskLevel, draftAssessment.level)
@@ -130,6 +157,7 @@ export function AiToolApprovalCard({
 			: t("aiPage.approve");
 	const confirmDisabled = busy || emptyDraft || (critical && !acknowledged);
 	const reasons = draftAssessment ? draftAssessment.reasons : (approval.riskReasons ?? []);
+	const display = approvalRiskDisplay(approval, draftAssessment);
 	const isAutomation = approval.actionType === "create_automation_task";
 	const reviewSteps = approval.actionType === "run_playbook" && Array.isArray(approval.params.reviewSteps)
 		? approval.params.reviewSteps.filter((step): step is Record<string, unknown> => step && typeof step === "object") : [];
@@ -150,18 +178,19 @@ export function AiToolApprovalCard({
 			data-approval-card={approval.actionId}
 			data-highlighted={highlighted ? "" : undefined}
 			className={cn(
-				"flex flex-col gap-2 rounded-lg bg-[var(--input-bg)] p-2.5",
+				"flex flex-col",
+				sheet ? "h-full min-h-0" : "gap-2 rounded-lg bg-[var(--input-bg)] p-2.5",
 				!isAutomation && "sm:flex-row sm:items-start sm:justify-between",
-				highlighted && "ring-2 ring-[var(--accent)]",
+				highlighted && !sheet && "ring-2 ring-[var(--accent)]",
 			)}
 		>
-			<div className="min-w-0 flex-1">
+			<div className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", sheet && "min-h-0 overflow-y-auto overscroll-contain p-4")}>
 				<div className="flex flex-wrap items-center gap-1.5">
 					<span className="text-sm font-medium text-[var(--text-primary)]">
 						{label(`aiPage.actionType.${approval.actionType}`, approval.actionName)}
 					</span>
-					<Badge tone={riskTone(risk)} data-risk={risk}>
-						{t("aiPage.approvalCard.riskBadge", { risk: label(`aiPage.risk.${risk}`, risk) })}
+					<Badge tone={riskTone(display.risk)} data-risk={display.risk}>
+						{t("aiPage.approvalCard.riskBadge", { risk: label(`aiPage.risk.${display.risk}`, display.risk) })}
 					</Badge>
 					{effectiveDenylisted ? (
 						<Badge tone="danger">
@@ -170,7 +199,19 @@ export function AiToolApprovalCard({
 						</Badge>
 					) : null}
 				</div>
-				<div className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+				{elapsed && (
+					<p className="mt-1 text-xs text-[var(--text-muted)]">
+						<time dateTime={approval.createdAt}>{t("aiPage.approvalCard.proposed", {
+							when: formatDateTime(approval.createdAt, locale), elapsed,
+						})}</time>
+					</p>
+				)}
+				{stale && (
+					<p className="mt-2 text-xs font-medium text-[var(--warning)]">
+						{t("aiPage.approvalCard.expired", { hours: HOSTED_APPROVAL_MAX_HOURS })}
+					</p>
+				)}
+				<div className="mt-1 whitespace-normal text-xs leading-5 text-[var(--text-secondary)]">
 					{multi && multi.targets.length > 1 ? (
 						t("aiPage.multiTarget.serverLine", { count: multi.targets.length, names: multi.targets.slice(0, 3).map((target) => target.name).join(t("common.listSeparator")) })
 					) : approval.server ? (
@@ -196,6 +237,11 @@ export function AiToolApprovalCard({
 					</div>
 				) : null}
 
+				{display.floor && (
+					<p className="mt-1 text-xs text-[var(--text-secondary)]">
+						{t(display.floor.note, { risk: label(`aiPage.risk.${display.floor.level}`, display.floor.level) })}
+					</p>
+				)}
 				{!isAutomation ? (
 					<dl className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
 						{approvalDetails(approval.actionType, approval.params, t("common.listSeparator")).map((row) => {
@@ -299,7 +345,7 @@ export function AiToolApprovalCard({
 					</p>
 				) : null}
 
-				{critical ? (
+				{critical && !stale ? (
 					<label htmlFor={ackId} className="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2 text-xs text-[var(--danger)]">
 						<input
 							id={ackId}
@@ -312,13 +358,14 @@ export function AiToolApprovalCard({
 						<span>{t("aiPage.approvalCard.ackCritical")}</span>
 					</label>
 				) : null}
-				{isCommandActionType(approval.actionType) ? (
+				{!stale && isCommandActionType(approval.actionType) ? (
 					<p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
 						{t(runsInline ? "aiPage.approvalCard.inlineHint" : "aiPage.approvalCard.reviewHint")}
 					</p>
 				) : null}
 			</div>
-			<div className="flex w-full gap-2 sm:ml-3 sm:w-auto sm:shrink-0">
+			<div className={cn("flex w-full shrink-0 gap-2 sm:ml-3 sm:w-auto",
+				sheet && "border-t border-[var(--border)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
 				<ActionButton
 					size="sm"
 					variant="danger-solid"
@@ -331,14 +378,14 @@ export function AiToolApprovalCard({
 				</ActionButton>
 				<ActionButton
 					size="sm"
-					variant="success-solid"
+					variant={stale ? "primary" : "success-solid"}
 					className="flex-1 sm:flex-none"
-					disabled={confirmDisabled}
+					disabled={stale ? busy : confirmDisabled}
 					aria-busy={busy ? "true" : undefined}
-					aria-describedby={critical && !acknowledged ? ackId : undefined}
-					onClick={confirm}
+					aria-describedby={!stale && critical && !acknowledged ? ackId : undefined}
+					onClick={stale ? () => onDecide(approval, "recheck") : confirm}
 				>
-					{confirmLabel}
+					{stale ? t("aiPage.approvalCard.recheck") : confirmLabel}
 				</ActionButton>
 			</div>
 		</div>

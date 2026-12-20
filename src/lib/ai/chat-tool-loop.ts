@@ -171,6 +171,7 @@ export function createChatToolLoop(
             idleTimeoutMs: TOOL_FOLLOW_UP_IDLE_TIMEOUT_MS,
             totalTimeoutMs: STREAM_TOTAL_TIMEOUT_MS,
           });
+          signal.throwIfAborted();
           disclosure.assertNotRevoked();
           const calls = lastRound || followUpResult.readError ? [] : takeCalls(followUpResult.toolCalls);
           interruptedFollowUp = Boolean(followUpResult.readError);

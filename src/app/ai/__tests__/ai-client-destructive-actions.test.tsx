@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +85,7 @@ function mockAiFetches() {
 
 describe("AiClient destructive actions", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     window.history.replaceState({}, "", "/ai");
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
@@ -194,6 +195,15 @@ describe("AiClient destructive actions", () => {
     expect(addToastMock).toHaveBeenCalledWith("warning", expect.stringContaining("刷新失败"));
   });
 
+  it("gives the same account-specific permission guidance on New conversation as on the empty screen", async () => {
+    render(<AiClient initialProviders={[]} initialConversations={[]} />);
+    const hint = screen.getByText(/为本账号开通提供商管理权限/);
+    await userEvent.click(screen.getByRole("button", { name: "新对话" }));
+    expect(addToastMock).toHaveBeenCalledWith("error", hint.textContent);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it("opens the provider setup as an accessible dialog when no enabled provider exists", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockResolvedValue({});
@@ -228,6 +238,36 @@ describe("AiClient destructive actions", () => {
     await waitFor(() => {
       expect(api.delete).toHaveBeenCalledWith("/api/ai/providers/provider-1");
     });
+  });
+
+  it("restores a failed question and its edited draft after reopening and resends the named draft once", async () => {
+    mockAiFetches();
+    const open = async () => {
+      window.history.replaceState({}, "", "/ai?c=conv-1");
+      const view = render(<AiClient initialProviders={[provider]} initialConversations={[conversation]} />);
+      return { ...view, input: await screen.findByPlaceholderText(/输入消息/) };
+    };
+    const first = await open();
+    vi.mocked(apiRequest).mockResolvedValueOnce(Response.json({ error: "provider unavailable" }, { status: 502 }));
+    fireEvent.change(first.input, { target: { value: "磁盘还剩多少？" } });
+    await userEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    expect(await screen.findByText(/未发送/)).toBeVisible();
+    expect(screen.getByText("磁盘还剩多少？", { selector: "p" })).toBeVisible();
+    fireEvent.change(first.input, { target: { value: "只看今天" } });
+    first.unmount();
+
+    const reopened = await open();
+    await waitFor(() => expect(reopened.input).toHaveValue("只看今天"));
+    expect(screen.getByText("provider unavailable")).toBeVisible();
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response('data: {"type":"done"}\n\n'));
+    await userEvent.click(screen.getByRole("button", { name: "重发“只看今天”" }));
+    await waitFor(() => expect(screen.queryByText(/未发送/)).not.toBeInTheDocument());
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(vi.mocked(apiRequest).mock.calls.at(-1)?.[1]?.body))).toMatchObject({
+      conversationId: "conv-1", content: "只看今天",
+    });
+    reopened.unmount();
+    expect((await open()).input).toHaveValue("");
   });
 
   it("prevents duplicate hosted-action confirmation and refreshes messages after confirmation", async () => {
@@ -323,7 +363,7 @@ describe("AiClient destructive actions", () => {
             ? JSON.stringify({ id: "task-1", status: "PAUSED" })
             : null,
           errorMessage: null,
-          createdAt: "2026-05-27T00:01:00.000Z",
+          createdAt: new Date().toISOString(),
           approvedAt: confirmed ? "2026-05-27T00:02:00.000Z" : null,
           executedAt: confirmed ? "2026-05-27T00:02:00.000Z" : null,
           completedAt: confirmed ? "2026-05-27T00:02:00.000Z" : null,
@@ -387,7 +427,8 @@ describe("AiClient destructive actions", () => {
     await user.click(screen.getByRole("button", { name: "发送消息" }));
 
     await waitFor(() => {
-      expect(screen.getByText("检查磁盘")).toBeInTheDocument();
+      expect(screen.getByText("检查磁盘", { selector: "p" })).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/输入消息/)).toHaveValue("检查磁盘");
       expect(screen.getByText(/provider quota exceeded/)).toBeInTheDocument();
     });
     expect(addToastMock).toHaveBeenCalledWith("error", "provider quota exceeded");

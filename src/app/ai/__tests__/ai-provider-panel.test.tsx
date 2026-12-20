@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiProviderPanel } from "../ai-provider-panel";
+import { useProviderForm } from "../hooks/use-provider-form";
 import { DEFAULT_PROV_FORM } from "../ai-types";
 import { api } from "@/lib/http/api-client";
 
@@ -33,6 +34,39 @@ const providerFixture = {
 describe("AiProviderPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    { ids: ["first", "second"], selected: "first" },
+    { ids: ["only"], selected: "only" },
+    { ids: ["first", DEFAULT_PROV_FORM.defaultModel], selected: DEFAULT_PROV_FORM.defaultModel },
+  ])("submits the displayed default after fetching $ids without touching the selector", async ({ ids, selected }) => {
+    function Panel() {
+      const { provForm, setProvForm, handleCreateProvider } = useProviderForm({ refreshProviders: vi.fn(), addToast: addToastMock });
+      return <AiProviderPanel show providers={[]} provForm={provForm} setProvForm={setProvForm}
+        onClose={vi.fn()} onCreateProvider={handleCreateProvider} onDeleteProvider={vi.fn()} onRefreshProviders={vi.fn()} />;
+    }
+    vi.mocked(api.post).mockResolvedValueOnce({ models: ids.map((id) => ({ id })) }).mockResolvedValueOnce({});
+    render(<Panel />);
+    fireEvent.change(screen.getByLabelText("名称"), { target: { value: "Test" } });
+    fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "test-key" } });
+    await userEvent.click(screen.getByRole("button", { name: /获取模型清单/ }));
+    expect(screen.getByLabelText("默认模型")).toHaveValue(selected);
+    await userEvent.click(screen.getByRole("button", { name: "添加提供商" }));
+    expect(api.post).toHaveBeenLastCalledWith("/api/ai/providers", expect.objectContaining({ defaultModel: selected }));
+  });
+
+  it("replaces an unavailable default when fetching a saved provider's models", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ models: [{ id: "available" }] });
+    vi.mocked(api.patch).mockResolvedValueOnce({});
+    render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
+      onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
+      onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: /获取模型清单/ }));
+    expect(screen.getByLabelText("默认模型")).toHaveValue("available");
+    await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
+    expect(api.patch).toHaveBeenCalledWith("/api/ai/providers/provider-1", expect.objectContaining({ defaultModel: "available" }));
   });
 
   it("discards a model probe after the credentials change", async () => {

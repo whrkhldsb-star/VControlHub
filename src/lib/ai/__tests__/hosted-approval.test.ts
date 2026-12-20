@@ -500,6 +500,7 @@ describe("AI hosted action approvals", () => {
 
 	it("binds a natural-language VPS target but does not create a command request before user confirmation", async () => {
 		const { createHostedAction } = await import("../hosted-service");
+		const { getToolByName } = await import("../hosted-tools");
 		prismaMock.server.findFirst.mockResolvedValue({ id: "srv_prod", name: "prod-web", host: "10.0.0.8", teamId: "team_a" });
 		// No server is called exactly "prod"; one contains it.
 		prismaMock.server.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "srv_prod", name: "prod-web", host: "10.0.0.8" }]);
@@ -509,15 +510,7 @@ describe("AI hosted action approvals", () => {
 			conversationId: "conv_1",
 			messageId: "msg_1",
 			toolCallId: "tool_1",
-			tool: {
-				name: "execute_command",
-				description: "",
-				parameters: {},
-				riskLevel: "medium",
-				autoApproved: false,
-				actionType: "execute_command",
-				actionName: "Execute command",
-			},
+			tool: getToolByName("execute_command")!,
 			args: { serverQuery: "prod", command: "systemctl restart nginx", reason: "AI requested restart" },
 			userId: "user_1",
 			session: { userId: "user_1", roles: ["operator"], currentTeamId: "team_a" },
@@ -553,6 +546,7 @@ describe("AI hosted action approvals", () => {
 		const stored = JSON.parse(prismaMock.aiHostedAction.create.mock.lastCall![0].data.params);
 		expect(stored).toEqual({
 			serverQuery: "prod", command: "systemctl restart nginx", reason: "AI requested restart", serverId: "srv_prod",
+			commandRisk: "high", commandOperatingSystem: "LINUX",
 			serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" },
 			reviewedCommand: reviewed("user_1", "srv_prod", "systemctl restart nginx").reviewedCommand,
 			targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
@@ -844,7 +838,7 @@ describe("AI hosted action approvals", () => {
 		});
 
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
-			where: { id: "action_cron", status: "PENDING_APPROVAL", teamId: "team_a" },
+			where: { id: "action_cron", status: "PENDING_APPROVAL", teamId: "team_a", createdAt: { gte: expect.any(Date) } },
 			data: expect.objectContaining({
 				status: "EXECUTING",
 				approverId: "operator_1",

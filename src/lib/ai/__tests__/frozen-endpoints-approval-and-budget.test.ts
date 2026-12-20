@@ -120,7 +120,7 @@ function action(id: string, overrides: Row = {}): Row {
     actionType: "execute_command", actionName: "Execute command", params: JSON.stringify({ serverId: "srv-1", command: "uptime" }),
     status: "COMPLETED", riskLevel: "medium", effectiveRisk: "medium", riskReasons: [], decisionSource: null, modeAtDecision: null,
     commandRequestId: null, autoApproved: false, result: null, errorMessage: null, requesterId: "u1",
-    createdAt: now, approvedAt: null, executedAt: null, completedAt: now, ...overrides,
+    createdAt: overrides.status === "PENDING_APPROVAL" ? new Date() : now, approvedAt: null, executedAt: null, completedAt: now, ...overrides,
   };
 }
 

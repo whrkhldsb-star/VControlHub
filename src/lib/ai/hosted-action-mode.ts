@@ -13,6 +13,7 @@ import {
 } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies, type HostedPolicyServer } from "./hosted-policy";
 import { HOSTED_TOOLS, toolAvailableInMode } from "./hosted-tools";
+import { oldestConfirmableProposal } from "./approval-age";
 
 /** Which servers' layered policy governs a hosted action: loaded rows, or ids to load. */
 export type HostedPolicyScope = { servers?: readonly HostedPolicyServer[]; serverIds?: readonly string[] };
@@ -95,7 +96,7 @@ export function claimPendingHostedAction(
       ? {}
       : { serverIds: hostedActionTargetIds({ serverId: action.serverId ?? null, targetServerIds: action.targetServerIds, params: action.params ?? null }) };
   return withHostedActionMode(action.conversationId, action.actionType, (tx) => tx.aiHostedAction.updateMany({
-    where: { id: action.id, status: "PENDING_APPROVAL", ...actionScope },
+    where: { id: action.id, status: "PENDING_APPROVAL", ...actionScope, createdAt: { gte: oldestConfirmableProposal() } },
     data: {
       status,
       approverId: actor.userId,

@@ -35,16 +35,20 @@ import { cn } from "@/lib/ui/cn";
 import type { AiCopyLabels } from "./ai-copy-button";
 import { AiContinueBanner } from "./ai-continue-banner";
 import { AiToolApprovalCard } from "./ai-tool-approval-card";
+import { AiApprovalSheet, useApprovalSheet } from "./ai-approval-sheet";
 import type { ApprovalDecisionOptions } from "./hooks/use-ai-chat-stream";
 import type { ContinuationView } from "./hooks/use-ai-continuation";
 import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
 import { AiMessageActions } from "./ai-message-actions";
 import { AiMessageBody, AiStreamingReply } from "./ai-message-content";
+import type { UnsentQuestion } from "./hooks/use-unsent-question";
+import { ActionButton } from "@/components/action-button";
 
 const EMPTY_ACTIONS = {};
 
 type Props = {
   messages: Message[];
+  unsent?: UnsentQuestion | null;
   streaming: boolean;
   streamContent: string;
   streamReasoning: string;
@@ -56,7 +60,7 @@ type Props = {
   approvalBusyById: Record<string, boolean>;
   onApproval: (
     approval: ToolApprovalNeeded,
-    action: "confirm" | "reject",
+    action: "confirm" | "reject" | "recheck",
     options?: ApprovalDecisionOptions,
   ) => void;
   currentModelCaps: ModelCapabilities;
@@ -86,6 +90,7 @@ type Props = {
 
 export function AiMessageList({
   messages,
+  unsent,
   streaming,
   streamContent,
   streamReasoning,
@@ -183,11 +188,23 @@ export function AiMessageList({
     return () => observer.disconnect();
   }, [followIfStuck]);
 
-  // The approvals tray folds to its header; a new card opens it again.
-  const [collapsedAtCount, setCollapsedAtCount] = useState<number | null>(null);
-  const trayCollapsed = collapsedAtCount !== null && pendingApprovals.length <= collapsedAtCount
-    && !pendingApprovals.some((approval) => approval.actionId === highlightActionId);
+  const sheet = useApprovalSheet();
+  const [folded, setFolded] = useState<string[]>([]);
+  const trayCollapsed = pendingApprovals.every((approval) => folded.includes(approval.actionId));
+  const collapse = () => setFolded(pendingApprovals.map((item) => item.actionId));
+  const renderCard = (approval: ToolApprovalNeeded) => (
+    <AiToolApprovalCard
+      key={approval.actionId}
+      approval={approval}
+      sheet={sheet}
+      busy={Boolean(approvalBusyById[approval.actionId])}
+      capabilities={capabilities}
+      highlighted={approval.actionId === highlightActionId}
+      onDecide={onApproval}
+    />
+  );
 
+  const hasUnsent = Boolean(unsent);
   // A token in the streaming tail changes none of the historical rows. Card, access and locale updates still do.
   const historyRows = useMemo(() => visibleMsgs.map((msg, idx) => {
     const hostedActions = msg.hostedActions ?? [];
@@ -226,13 +243,16 @@ export function AiMessageList({
         >
           <AiMessageBody
             msg={msg}
-            isLast={idx === lastIdx}
+            isLast={idx === lastIdx && !hasUnsent}
             isErrorBubble={isErrorBubble}
             streaming={streaming}
             copyLabels={copyLabels}
             onRegenerate={onRegenerate}
             onRetry={onRetry}
           >
+            {msg.stoppedHere && !msg.withheld && (
+              <p className="mt-2 text-xs font-medium text-[var(--warning)]">{t("aiPage.stoppedIncomplete")}</p>
+            )}
             {hostedActions.length > 0 && (
               <AiMessageActions
                 hostedActions={hostedActions}
@@ -253,7 +273,7 @@ export function AiMessageList({
         )}
       </div>
     );
-  }), [visibleMsgs, lastIdx, streaming, onRegenerate, onRetry, copyLabels, trackedActions, canReviewOwn, canCancel, cancel, onRollbackAction, rollbackById]);
+  }), [visibleMsgs, lastIdx, hasUnsent, streaming, onRegenerate, onRetry, copyLabels, trackedActions, canReviewOwn, canCancel, cancel, onRollbackAction, rollbackById, t]);
 
   return (
     <div data-ai-transcript="" className="flex min-h-0 flex-1 flex-col">
@@ -267,13 +287,13 @@ export function AiMessageList({
       onDragOver={onDragOver}
     >
     {/* An empty conversation centres its placeholder in the viewport; otherwise the turns stack from the top. */}
-    <div ref={contentRef} className={messages.length === 0 && !streaming && !loadError ? "h-full" : "space-y-4"}>
+    <div ref={contentRef} className={messages.length === 0 && !streaming && !loadError && !unsent ? "h-full" : "space-y-4"}>
       {loadError && messages.length === 0 && !streaming ? (
         <Notice tone="danger" action={onRetryLoad ? { label: t("common.retry"), onClick: onRetryLoad } : undefined}>
           {loadError}
         </Notice>
       ) : null}
-      {messages.length === 0 && !streaming && !loadError && (
+      {messages.length === 0 && !streaming && !loadError && !unsent && (
         <div className="flex flex-col items-center justify-center h-full text-[var(--text-muted)]">
           <svg
             className="w-12 h-12 mb-3 opacity-30"
@@ -295,6 +315,7 @@ export function AiMessageList({
         </div>
       )}
       {historyRows}
+      {unsent && !streaming && <UnsentReply value={unsent} />}
 
       {streaming && (
         <AiStreamingReply
@@ -309,7 +330,7 @@ export function AiMessageList({
           cancel={cancel}
         />
       )}
-      {continuation && !streaming ? <AiContinueBanner view={continuation} /> : null}
+      {continuation && !streaming && !unsent ? <AiContinueBanner view={continuation} /> : null}
     </div>
     </div>
     {showJump ? (
@@ -326,9 +347,6 @@ export function AiMessageList({
     ) : null}
     </div>
     {pendingApprovals.length > 0 && (
-      // Under the transcript, not over it: at most 45% of the chat column (several cards used to cover the whole
-      // transcript, so what they were about could not be read while deciding), scrolling inside itself, and folding
-      // to its header on a small screen. A new card opens it again.
       <section
         data-pending-approvals=""
         aria-label={t("aiPage.pendingApprovalsTitle")}
@@ -337,7 +355,7 @@ export function AiMessageList({
         <button
           type="button"
           aria-expanded={!trayCollapsed}
-          onClick={() => setCollapsedAtCount(trayCollapsed ? null : pendingApprovals.length)}
+          onClick={trayCollapsed ? () => setFolded([]) : collapse}
           className="flex w-full shrink-0 items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-[var(--warning)] sm:px-4"
         >
           <span>{t("aiPage.pendingApprovalsTitle")}</span>
@@ -347,22 +365,34 @@ export function AiMessageList({
           </span>
           <IconChevronDown size={14} aria-hidden className={cn("shrink-0 transition-transform", !trayCollapsed && "rotate-180")} />
         </button>
-        {trayCollapsed ? null : (
+        {trayCollapsed ? null : sheet ? (
+          <AiApprovalSheet approvals={pendingApprovals} highlighted={highlightActionId} renderCard={renderCard} onClose={collapse} />
+        ) : (
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-2 pb-2 sm:px-4">
-            {pendingApprovals.map((approval) => (
-              <AiToolApprovalCard
-                key={approval.actionId}
-                approval={approval}
-                busy={Boolean(approvalBusyById[approval.actionId])}
-                capabilities={capabilities}
-                highlighted={approval.actionId === highlightActionId}
-                onDecide={(item, action, options) => void onApproval(item, action, options)}
-              />
-            ))}
+            {pendingApprovals.map(renderCard)}
           </div>
         )}
       </section>
     )}
+    </div>
+  );
+}
+
+function UnsentReply({ value }: { value: UnsentQuestion }) {
+  const { t } = useI18n();
+  const draft = value.draft.trim();
+  const excerpt = draft.length > 32 ? draft.slice(0, 32) + "…" : draft;
+  return (
+    <div data-error-reply="" className="ml-auto max-w-[90%] space-y-2 break-words">
+      <Notice tone="danger" title={t("aiPage.unsent")} onDismiss={value.dismiss} dismissLabel={t("common.close")}>
+        <p className="whitespace-pre-wrap text-[var(--text-primary)]">{value.question}</p>
+        <p className="mt-1">{value.error}</p>
+        {value.needsAttachments ? <p>{t("aiPage.reselectLocalAttachments")}</p> : draft && (
+          <ActionButton className="mt-2 max-w-full" size="sm" variant="secondary" onClick={value.retry}>
+            <span className="truncate">{t("aiPage.retryQuestion", { question: excerpt })}</span>
+          </ActionButton>
+        )}
+      </Notice>
     </div>
   );
 }

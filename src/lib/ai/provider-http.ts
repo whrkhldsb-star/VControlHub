@@ -16,12 +16,12 @@ import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import { MAX_PROVIDER_MODELS, providerModelIdSchema } from "./schema";
 import { BlockList, isIP } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
-import { ValidationError } from "@/lib/errors";
+import { AppError, ValidationError } from "@/lib/errors";
 import { isUnsafePublicHttpHost } from "@/lib/storage/direct-access-url";
 import { fetchWithPinnedDns, isLinkLocalAddress } from "@/lib/security/pinned-fetch";
 import { config } from "@/lib/config/env";
 import { t } from "@/lib/i18n/service-translations";
-import { currentCopyLocale } from "@/lib/i18n/api-copy";
+import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { isLocalOllamaEndpoint, resolveDefaultProviderBaseUrl } from "./provider-endpoint";
 import { AiProviderHttpError } from "./provider-errors";
@@ -249,8 +249,13 @@ async function fetchProviderResponse(
 				? String(error.name)
 				: "";
 		if (name === "TimeoutError" || name === "AbortError") {
-			const operation = kind === "models" ? "model list request" : "chat request";
-			throw new Error(`AI provider ${operation} timed out after ${timeoutMs / 1000} seconds`);
+			if (kind === "chat") {
+				throw new AppError({
+					code: "EXTERNAL_SERVICE_ERROR", status: 504,
+					message: apiCopy("apiCopy.ai.provider.timeout", { seconds: timeoutMs / 1000 }),
+				});
+			}
+			throw new Error(`AI provider model list request timed out after ${timeoutMs / 1000} seconds`);
 		}
 		throw new Error("Unable to connect to AI provider");
 	}

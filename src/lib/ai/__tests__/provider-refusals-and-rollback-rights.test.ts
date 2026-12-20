@@ -43,6 +43,12 @@ describe("polish", () => {
   });
 
   describe("the provider's reason for refusing a request", () => {
+    it("directs a missing chat endpoint to the address and interface settings", () => {
+      const error = new AiProviderHttpError("request rejected", 404, '{"error":{"message":"No such endpoint"}}', null);
+      expect(providerHttpErrorMessage(error, "zh")).toMatch(/Base URL.*接口类型/);
+      expect(providerHttpErrorMessage(error, "en")).toMatch(/Base URL.*provider type/);
+    });
+
     it("is shown for a request error, sanitized and bounded", () => {
       const body = JSON.stringify({ error: { message: "The model `gpt-9` does not exist or you do not have access to it.", type: "invalid_request_error" } });
       const error = new AiProviderHttpError("x", 404, body, null);

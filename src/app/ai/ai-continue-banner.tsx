@@ -22,11 +22,13 @@ export function AiContinueBanner({ view }: { view: ContinuationView }) {
 		>
 			{auto ? <Loader2 size={13} aria-hidden className="shrink-0 animate-spin text-[var(--accent)]" /> : <Sparkles size={13} aria-hidden className="shrink-0 text-[var(--accent)]" />}
 			<span className="min-w-0 flex-1">
-				{auto
-					? t("aiPage.continue.auto")
-					: view.limitReached
-						? t("aiPage.continue.limit", { count: view.limit ?? MAX_CONSECUTIVE_AUTO_CONTINUES })
-						: t("aiPage.continue.available")}
+				{view.rejectedOnly
+					? t("aiPage.continue.rejected")
+					: auto
+						? t("aiPage.continue.auto")
+						: view.limitReached
+							? t("aiPage.continue.limit", { count: view.limit ?? MAX_CONSECUTIVE_AUTO_CONTINUES })
+							: t("aiPage.continue.available")}
 			</span>
 			{auto ? (
 				<>

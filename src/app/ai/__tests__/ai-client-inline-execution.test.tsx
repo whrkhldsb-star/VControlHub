@@ -46,7 +46,7 @@ const action = (status: HostedAction["status"], result: string | null = null): H
 	actionName: "Execute command", params: JSON.stringify({ serverId: "srv-1", command: "df -h" }), status, riskLevel: "low",
 	effectiveRisk: "low", riskReasons: ["low.readonly_inspect"], decisionSource: status === "PENDING_APPROVAL" ? null : "REQUESTER_CONFIRMED",
 	commandRequestId: status === "PENDING_APPROVAL" ? null : "cmd-1", autoApproved: false, result, errorMessage: null,
-	createdAt: "2026-11-28T00:01:00.000Z", approvedAt: null, executedAt: null, completedAt: null,
+	createdAt: new Date().toISOString(), approvedAt: null, executedAt: null, completedAt: null,
 	server: { id: "srv-1", name: "web-1", host: "10.0.0.1" },
 });
 

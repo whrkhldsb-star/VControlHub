@@ -37,6 +37,7 @@ export interface ConvItem {
  automationModeExpiresAt?: string | null;
  /** Servers the assistant should act on first; Auto and Full auto run only on these when any are pinned. */
  pinnedServerIds?: string[];
+ pinnedServerNames?: string[];
  /**
   * The execution-mode ceiling the pinned servers' policy (a customer or tag override) puts on this conversation,
   * when it is lower than the platform's; null when there is none.
@@ -70,6 +71,8 @@ export interface Message {
   withheldReason?: "server_deleted" | "access_changed" | "legacy_unverifiable" | "history_window" | string;
   /** The marker an aborted stream left ("generation interrupted"): not an answer. */
   interrupted?: boolean;
+  /** This page still has the text visible at the time of a manual stop. */
+  stoppedHere?: boolean;
 }
 
 export interface ConversationPage {
@@ -216,7 +219,6 @@ export const DEFAULT_SETTINGS_FORM = {
  presencePenalty: 0.0,
  enableVision: false,
  hostingEnabled: false,
- automationMode: "ASSISTED" as AutomationMode,
 };
 
 /* ── AI 托管操作类型 ───────────────────────────────────────── */
@@ -401,10 +403,12 @@ export interface StreamStep {
 }
 
 export interface ToolApprovalNeeded {
+  createdAt?: string;
  toolCallId: string;
  actionId: string;
   actionName: string;
   actionType: string;
+ /** The tool's own minimum, as the card stores it (`effectiveRisk` is the level that authorizes). */
  riskLevel: string;
  params: Record<string, unknown>;
  /** The server the action is bound to, by name: the card showed only its internal id. */

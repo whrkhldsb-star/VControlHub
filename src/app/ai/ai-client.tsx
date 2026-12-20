@@ -111,7 +111,7 @@ export function AiClient({
     stream,
     initialDraft,
     providers,
-    openProviderPanel: () => setShowProviders(canManageProviders),
+    openProviderPanel: canManageProviders ? () => setShowProviders(true) : undefined,
     currentModelCaps,
     serverToolsByDefault: capabilities.canUseServerTools === true,
     addToast,
@@ -144,6 +144,7 @@ export function AiClient({
     refreshProviders,
     clearMessages: () => {
       clearConversationStream();
+      composer.clearUnsent();
       setMessages([]);
     },
   });
@@ -241,7 +242,7 @@ export function AiClient({
         automation={automation}
         hasConversation={Boolean(activeConv)}
         capabilities={capabilities}
-        pinnedServerCount={pins.pinnedIds.length}
+        pinnedServerNames={activeConv?.pinnedServerNames ?? []}
         rename={rename}
       />
       <AiSidebar
@@ -316,13 +317,12 @@ export function AiClient({
                 show={showSettings}
                 {...settings.panel}
                 {...provider.modelSettings}
-                capabilities={capabilities}
-                onRequestMode={automation.requestMode}
-                modeBusy={automation.busy}
+                currentMode={automation.hostingEnabled ? automation.effective.effective : null}
                 onClose={closeSettings}
               />
               <AiMessageList
                 messages={messages}
+                unsent={composer.unsent && { ...composer.unsent, retry: handleSend }}
                 streaming={streaming}
                 streamContent={stream.streamContent}
                 streamReasoning={stream.streamReasoning}
@@ -330,7 +330,9 @@ export function AiClient({
                 streamWriting={stream.streamWriting}
                 pendingApprovals={pendingApprovals}
                 approvalBusyById={stream.approvalBusyById}
-                onApproval={(approval, action, options) => void handleApproval(approval, action, options)}
+                onApproval={(approval, action, options) => action === "recheck"
+                  ? void stream.recheckApproval(approval)
+                  : void handleApproval(approval, action, options)}
                 currentModelCaps={attachmentCapabilities(currentModelCaps, activeConv.provider?.type, activeConv.enableVision)}
                 conversationKey={activeConvId}
                 onDrop={composer.handleDrop}

@@ -20,6 +20,7 @@ import type { ConvItem, FileAttachment, Message, Provider } from "../ai-types";
 import type { SendArgs } from "./use-ai-chat-stream";
 import type { ToastFn } from "@/components/toast-provider";
 import { randomId } from "@/lib/ui/random-id";
+import { useUnsentQuestion, type UnsentQuestion } from "./use-unsent-question";
 
 export type NewConversationOptions = {
   /** Servers to pin at creation (a `/ai?server=<id>` deep link, or the quick start). */
@@ -33,6 +34,7 @@ export type NewConversationOptions = {
 
 export function useAiSendActions({
   activeConvId,
+  owner,
   streaming,
   input,
   setInput,
@@ -51,6 +53,7 @@ export function useAiSendActions({
   serverToolsByDefault = false,
 }: {
   activeConvId: string | null;
+  owner: string | undefined;
   streaming: boolean;
   input: string;
   setInput: Dispatch<SetStateAction<string>>;
@@ -59,17 +62,18 @@ export function useAiSendActions({
   fileAttachments: FileAttachment[];
   setFileAttachments: Dispatch<SetStateAction<FileAttachment[]>>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
-  sendMessage: (args: SendArgs, onAccepted?: (messageId: string | null) => void) => Promise<void>;
+  sendMessage: (args: SendArgs, onAccepted?: (messageId: string | null) => void, onUnsent?: (reason: string) => void) => Promise<void>;
   providers: Provider[];
   refreshConversations: () => Promise<void> | void;
   upsertConversation: (conversation: ConvItem) => void;
   setActiveConvId: (id: string | null) => void;
-  openProviderPanel: () => void;
+  openProviderPanel?: () => void;
   addToast: ToastFn;
   /** The account may use the server tools (`server:ssh`): a new conversation starts with them on, in Manual mode. */
   serverToolsByDefault?: boolean;
 }) {
   const { t } = useI18n();
+  const { current, remember, clear, edit } = useUnsentQuestion(owner, activeConvId, setInput);
 
   const handleSend = useCallback(async () => {
     if (!activeConvId || streaming) return;
@@ -107,12 +111,19 @@ export function useAiSendActions({
       imageBase64: userImageBase64,
       fileAttachments: userFiles,
     }, (messageId) => {
+      clear();
       setInput((draft) => draft === input ? "" : draft);
       setImageUrls((draft) => draft === imageUrls ? [] : draft);
       setFileAttachments((draft) => draft === fileAttachments ? [] : draft);
       setMessages((prev) => [...prev, { ...optimisticUser, id: messageId ?? optimisticUser.id }]);
+    }, (error) => {
+      remember(userMsg, error, imageUrls.length > 0 || fileAttachments.length > 0);
+      setImageUrls((draft) => draft.length ? draft : imageUrls);
+      setFileAttachments((draft) => draft.length ? draft : fileAttachments);
     });
   }, [
+    clear,
+    remember,
     activeConvId,
     streaming,
     input,
@@ -137,8 +148,8 @@ export function useAiSendActions({
       providers.find((p) => p.isDefault && p.enabled) ||
       providers.find((p) => p.enabled);
     if (!defaultProvider) {
-      addToast("error", t("aiPage.noProviderToast"));
-      openProviderPanel();
+      addToast("error", t(openProviderPanel ? "aiPage.noProviderToast" : "aiPage.emptyNoProviderReadOnlyHint"));
+      openProviderPanel?.();
       return null;
     }
     const pinnedServerIds = options?.pinnedServerIds?.filter(Boolean) ?? [];
@@ -177,5 +188,12 @@ export function useAiSendActions({
     t,
   ]);
 
-  return { handleSend, handleNewConv };
+  const unsent: Omit<UnsentQuestion, "retry"> | null = current && {
+    question: current.question,
+    error: current.error,
+    draft: input,
+    needsAttachments: current.hadAttachments && imageUrls.length === 0 && fileAttachments.length === 0,
+    dismiss: clear,
+  };
+  return { handleSend, handleNewConv, unsent, clearUnsent: clear, edit };
 }

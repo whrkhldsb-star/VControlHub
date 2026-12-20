@@ -1,4 +1,5 @@
 import { maskSecretsOnly } from "@/lib/command/output-masker";
+import { isRecord } from "@/lib/type-guards";
 
 /** Longest provider reason shown to a person. */
 export const PROVIDER_ERROR_DETAIL_MAX_CHARS = 300;
@@ -42,7 +43,9 @@ export function sanitizeProviderErrorDetail(body: string | null | undefined): st
  * provider does not know (or the key may not use), a conversation longer than the model's context window, a key
  * the provider rejects. They used to read alike ("request rejected (400)").
  */
-export type ProviderRequestReason = "model_not_found" | "context_length" | "invalid_key";
+export type ProviderRequestReason = "model_not_found" | "context_length" | "invalid_key" | "endpoint_not_found";
+const failureKinds = ["access", "quota", "rate_limit", "upstream", "request"] as const;
+type ProviderFailureKind = typeof failureKinds[number];
 
 /** Only the start of a body is looked at: error documents put their reason first. */
 const REASON_SCAN_CHARS = 4_000;
@@ -55,7 +58,7 @@ const INVALID_KEY = /invalid[_\s-]?api[_\s-]?key|incorrect api key|invalid x-api
  * Null when it is none of them, or the failure is of another kind.
  */
 export function providerRequestReason(
-	failureKind: "access" | "quota" | "rate_limit" | "upstream" | "request",
+	failureKind: ProviderFailureKind,
 	status: number,
 	body: string,
 ): ProviderRequestReason | null {
@@ -64,6 +67,7 @@ export function providerRequestReason(
 	if (failureKind !== "request") return null;
 	if (status === 413 || CONTEXT_LENGTH.test(text)) return "context_length";
 	if (MODEL_NOT_FOUND.test(text) || (status === 404 && /\bmodel\b/i.test(text))) return "model_not_found";
+	if (status === 404 || status === 405) return "endpoint_not_found";
 	return null;
 }
 
@@ -72,7 +76,12 @@ export function providerRequestReason(
  * refusal it is (`requestReason`), and a sanitized, bounded reason (`detail`) to show the person who made the request.
  */
 export class AiProviderHttpError extends Error {
-	readonly failureKind: "access" | "quota" | "rate_limit" | "upstream" | "request";
+	/** The route and HTTP adapter can be loaded in different server bundles. */
+	static isFailure(error: unknown): error is Pick<AiProviderHttpError, "status" | "failureKind"> {
+		return isRecord(error) && typeof error.status === "number" && failureKinds.some(kind => kind === error.failureKind);
+	}
+
+	readonly failureKind: ProviderFailureKind;
 	/** A model the provider does not know, an oversized conversation or a rejected key; null otherwise. */
 	readonly requestReason: ProviderRequestReason | null;
 	readonly retryAfterMs: number | null;

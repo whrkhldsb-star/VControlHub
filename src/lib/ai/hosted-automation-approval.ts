@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { executeAutomationProposal } from "./automation-service";
+import { oldestConfirmableProposal } from "./approval-age";
 import { claimPendingHostedAction, withHostedActionMode, type HostedPolicyScope } from "./hosted-action-mode";
 import {
   automationArtifact,
@@ -31,7 +32,7 @@ export async function executeConfirmedCronAction(action: ClaimedAction, actor: H
   await withHostedActionMode(action.conversationId, action.actionType, async (tx) => {
     const now = new Date();
     const claim = await tx.aiHostedAction.updateMany({
-      where: { id: action.id, status: "PENDING_APPROVAL", ...actionScope },
+      where: { id: action.id, status: "PENDING_APPROVAL", ...actionScope, createdAt: { gte: oldestConfirmableProposal() } },
       data: { status: "EXECUTING", approverId: actor.userId, approvedAt: now, executedAt: now },
     });
     if (!claim.count) throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmationMayHaveJust"));

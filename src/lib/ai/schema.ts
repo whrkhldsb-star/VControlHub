@@ -166,6 +166,7 @@ export const updateConversationSchema = z.object({
   automationMode: aiAutomationModeSchema.optional(),
   automationModeTtlMinutes: z.number().int().min(5).max(FULL_AUTO_TTL_MAX_MINUTES).optional(),
   pinnedServerIds: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  expectedPinnedServerIds: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   clearMessages: z.boolean().optional(),
 });
 
@@ -213,6 +214,7 @@ export const CHAT_REQUEST_MAX_BODY_BYTES = 32 * 1024 * 1024;
 
 export const chatRequestSchema = z
   .object({
+    requireManualApproval: z.literal(true).optional(),
     conversationId: z.string().trim().min(1).optional(),
     message: z.string().min(1, "Message content is required").max(64_000, "Message is too long").optional(),
     content: z.string().max(64_000, "Message is too long").optional(),

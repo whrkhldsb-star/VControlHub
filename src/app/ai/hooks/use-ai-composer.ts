@@ -23,7 +23,7 @@ export function useAiComposer({
   stream: ReturnType<typeof useAiChatStream>;
   initialDraft: string;
   providers: Provider[];
-  openProviderPanel: () => void;
+  openProviderPanel?: () => void;
   currentModelCaps: ModelCapabilities;
   serverToolsByDefault: boolean;
   addToast: ToastFn;
@@ -64,8 +64,9 @@ export function useAiComposer({
   }, [clearAttachments]);
 
   /* ── Send + new-conversation ───────────────────────────────── */
-  const { handleSend: sendDraft, handleNewConv } = useAiSendActions({
+  const { handleSend: sendDraft, handleNewConv, unsent, clearUnsent, edit } = useAiSendActions({
     activeConvId,
+    owner: activeConv?.createdBy,
     streaming,
     input,
     setInput,
@@ -126,6 +127,7 @@ export function useAiComposer({
   };
 
   return {
+    unsent, clearUnsent,
     resetDraft,
     composerDirty,
     sendDraft,
@@ -139,7 +141,7 @@ export function useAiComposer({
     },
     inputProps: {
       input,
-      setInput,
+      setInput: edit,
       imageUrls,
       streaming,
       currentModelCaps,

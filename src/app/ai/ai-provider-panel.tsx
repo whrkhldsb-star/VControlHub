@@ -25,6 +25,17 @@ export interface ProviderFormState {
   isDefault: boolean;
 }
 
+function withFetchedModels(form: ProviderFormState, ids: string[]): ProviderFormState {
+  if (!ids.length) return form;
+  const current = form.defaultModel.trim();
+  const available = new Set([...parseStoredModels(form.availableModels), ...ids]);
+  return {
+    ...form,
+    availableModels: [...available].join(","),
+    defaultModel: ids.includes(current) ? current : ids[0]!,
+  };
+}
+
 interface ProviderPanelProps {
   show: boolean;
   providers: Provider[];
@@ -97,15 +108,7 @@ export function AiProviderPanel({
       const models = Array.isArray(data.models) ? data.models : [];
       setFetchedModels(models);
       const ids = models.map((m) => m.id).filter(Boolean);
-      setProvForm((f) => {
-        const existing = f.availableModels.split(",").map((m) => m.trim()).filter(Boolean);
-        const merged = Array.from(new Set([...existing, ...ids]));
-        return {
-          ...f,
-          availableModels: merged.join(","),
-          defaultModel: f.defaultModel.trim() || ids[0] || "",
-        };
-      });
+      setProvForm((form) => withFetchedModels(form, ids));
       addToast("success", ids.length > 0 ? t("aiPage.modelsFetched", { count: ids.length }) : t("aiPage.modelsFetchedEmpty"));
     } catch (e: unknown) {
       if (probe.signal.aborted || probeRef.current !== probe) return;
@@ -144,15 +147,7 @@ export function AiProviderPanel({
       if (probe !== editProbeRef.current) return;
       const ids = (Array.isArray(data.models) ? data.models : []).map((model) => model.id).filter(Boolean);
       setEditModels(ids);
-      setEditForm((form) => {
-        if (!form) return form;
-        const existing = form.availableModels.split(",").map((model) => model.trim()).filter(Boolean);
-        return {
-          ...form,
-          availableModels: Array.from(new Set([...existing, ...ids])).join(","),
-          defaultModel: form.defaultModel.trim() || ids[0] || "",
-        };
-      });
+      setEditForm((form) => form && withFetchedModels(form, ids));
       addToast("success", ids.length > 0 ? t("aiPage.modelsFetched", { count: ids.length }) : t("aiPage.modelsFetchedEmpty"));
     } catch (e: unknown) {
       if (probe === editProbeRef.current) addToast("error", getErrorMessage(e, t("aiPage.modelsFetchFailed")));
@@ -293,7 +288,16 @@ export function AiProviderPanel({
                 <h4 className="ui-title-group">{t("aiPage.editProviderTitle")}</h4>
                 <ActionButton type="button" variant="ghost" onClick={cancelEditing}>{t("aiPage.cancelEditing")}</ActionButton>
               </div>
-              <AiProviderFields form={editForm} editing originalType={original?.type} keyRequired={!original || providerEndpointChanged(original, editForm)} models={editModels.length > 0 ? Array.from(new Set([editForm.defaultModel.trim(), ...editModels].filter(Boolean))) : []} onChange={(patch) => setEditForm((form) => form ? { ...form, ...patch } : form)} />
+              <AiProviderFields form={editForm} editing originalType={original?.type}
+                keyRequired={!original || providerEndpointChanged(original, editForm)} models={editModels}
+                onChange={(patch) => {
+                  if ("apiKey" in patch || "baseUrl" in patch || "type" in patch) {
+                    editProbeRef.current += 1;
+                    setEditModels([]);
+                    setEditModelsLoading(false);
+                  }
+                  setEditForm((form) => form && { ...form, ...patch });
+                }} />
               <div data-inset className="space-y-2 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm text-[var(--text-secondary)]">{t("aiPage.modelListLabel")}</span>
@@ -303,7 +307,7 @@ export function AiProviderPanel({
                 </div>
                 {editModels.length > 0 && <p className="max-h-24 overflow-y-auto break-words text-xs leading-5 text-[var(--text-secondary)]">{editModels.length > 20 ? t("aiPage.modelsMore", { models: editModels.slice(0, 20).join(t("common.listSeparator")), more: editModels.length - 20 }) : editModels.join(t("common.listSeparator"))}</p>}
               </div>
-              <ActionButton type="submit" disabled={busy} className="w-full">{t("common.saveChanges")}</ActionButton>
+              <ActionButton type="submit" disabled={busy || editModelsLoading} className="w-full">{t("common.saveChanges")}</ActionButton>
             </form>
           ) : (
             <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); onCreateProvider(); }}>
@@ -318,7 +322,7 @@ export function AiProviderPanel({
                 </div>
                 {modelOptions.length > 0 && <p className="max-h-24 overflow-y-auto break-words text-xs leading-5 text-[var(--text-secondary)]">{modelOptions.length > 20 ? t("aiPage.modelsMore", { models: modelOptions.slice(0, 20).join(t("common.listSeparator")), more: modelOptions.length - 20 }) : modelOptions.join(t("common.listSeparator"))}</p>}
               </div>
-              <ActionButton type="submit" disabled={busy} className="w-full">
+              <ActionButton type="submit" disabled={busy || modelsLoading} className="w-full">
                 {creatingProvider ? t("aiPage.processing") : t("aiPage.addProviderButton")}
               </ActionButton>
             </form>

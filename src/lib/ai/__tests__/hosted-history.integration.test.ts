@@ -40,6 +40,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hosted chat
       toolCallId: "reused-by-provider", tool: getToolByName("manage_cron")!, args: { action: "pause", taskId: id } };
   }
 
+  it("refuses both decisions on an expired proposal while allowing rejection without executing it", async () => {
+    const card = await createHostedAction(await proposal());
+    await prisma.aiHostedAction.update({
+      where: { id: card.id }, data: { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+    });
+    for (const decide of [approveHostedAction, confirmHostedAction]) {
+      await expect(decide(card.id, session)).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("24") });
+    }
+    expect(await prisma.aiHostedAction.findUniqueOrThrow({ where: { id: card.id } }))
+      .toMatchObject({ status: "PENDING_APPROVAL", approvedAt: null, executedAt: null });
+    await expect(rejectHostedAction(card.id, session)).resolves.toMatchObject({ status: "REJECTED" });
+    expect(await prisma.scheduledTask.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "ACTIVE" });
+  });
+
   it("serializes generation admission and invalidates stale writes and pending proposals on clear", async () => {
     const c = await open();
     const reserve = (version: Date) => createMessage({ conversationId: c.id, role: "user", expectedUpdatedAt: version, content: "question" });

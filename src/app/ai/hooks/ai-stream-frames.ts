@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import type { TFn } from "@/lib/i18n/core";
 import { randomId } from "@/lib/ui/random-id";
+import { approvalRiskDisplay } from "../ai-automation-mode";
 import { parseRiskReasons, summarizeToolData } from "../ai-hosted-action-utils";
 import type { Message, StreamStep, ToolApprovalNeeded, ToolCallEvent } from "../ai-types";
 
@@ -53,6 +54,7 @@ export function toolExecutionStepUpdate(frame: Record<string, unknown>): (Partia
   const toolCallId = text(frame.toolCallId);
   const phase = frame.phase as StreamStep["phase"];
   if (!toolCallId || !phase || !EXECUTION_PHASES.has(phase)) return null;
+  const riskLevel = text(frame.commandRisk) ?? text(frame.effectiveRisk);
   return {
     toolCallId,
     auto: true,
@@ -60,7 +62,7 @@ export function toolExecutionStepUpdate(frame: Record<string, unknown>): (Partia
     state: phase === "completed" ? "succeeded" : phase === "failed" ? "failed" : phase === "awaiting_review" ? "awaiting" : "running",
     ...(text(frame.actionId) ? { actionId: text(frame.actionId) } : {}),
     ...(text(frame.commandRequestId) ? { commandRequestId: text(frame.commandRequestId) } : {}),
-    ...(text(frame.effectiveRisk) ? { riskLevel: text(frame.effectiveRisk) } : {}),
+    ...(riskLevel ? { riskLevel } : {}),
     ...(text(frame.decisionSource) ? { decisionSource: text(frame.decisionSource) } : {}),
     ...(typeof frame.exitCode === "number" ? { exitCode: frame.exitCode } : {}),
   };
@@ -74,9 +76,10 @@ export function approvalFromFrame(frame: Record<string, unknown>): ToolApprovalN
   return {
     toolCallId: approval.toolCallId,
     actionId: approval.actionId,
+    ...(text(frame.createdAt) ? { createdAt: text(frame.createdAt) } : {}),
     actionName: approval.actionName,
     actionType: approval.actionType,
-    riskLevel: effectiveRisk ?? approval.riskLevel,
+    riskLevel: approval.riskLevel,
     params: approval.params && typeof approval.params === "object" ? approval.params : {},
     server: approval.server ?? null,
     ...(effectiveRisk ? { effectiveRisk } : {}),
@@ -231,7 +234,7 @@ export async function readChatFrames(reader: ReadableStreamDefaultReader<Uint8Ar
           actionType: approval.actionType,
           name: approval.actionName,
           state: "awaiting",
-          riskLevel: approval.riskLevel,
+          riskLevel: approvalRiskDisplay(approval, null).risk,
           actionId: approval.actionId,
         }));
         return;

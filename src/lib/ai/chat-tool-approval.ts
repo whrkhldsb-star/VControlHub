@@ -146,6 +146,7 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
         commandRequestId,
         phase: "awaiting_review",
         requiresApproval: true,
+        commandRisk: params.commandRisk,
         effectiveRisk: action.effectiveRisk,
         decisionSource: autoDecision.decisionSource,
       });
@@ -164,6 +165,7 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
       actionId: action.id,
       commandRequestId,
       phase: "running",
+      commandRisk: params.commandRisk,
       effectiveRisk: action.effectiveRisk,
       decisionSource: autoDecision.decisionSource,
     });
@@ -292,11 +294,13 @@ export async function dispatchHostedChange(input: HostedToolInput, change: Hoste
   markAnswered();
   input.send({
     type: "tool_approval_needed",
+    createdAt: action.createdAt,
     toolCallId,
     actionId: action.id,
     actionName: tool.actionName,
     actionType: tool.actionType,
-    riskLevel: action.effectiveRisk,
+    // The tool's own minimum, as the card stores it: the page tells it apart from a protected file's floor.
+    riskLevel: tool.riskLevel,
     effectiveRisk: action.effectiveRisk,
     riskReasons: action.riskReasons,
     denylisted: action.denylisted,

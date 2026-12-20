@@ -363,9 +363,12 @@ describe("createAiChatResponse", () => {
       toolCallId: "tool-9", args: { serverId: "srv-1" },
       tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", autoApproved: false },
     });
-    mocks.createHostedAction.mockResolvedValueOnce({ id: "action-9", serverId: "srv-1", params: '{"serverId":"srv-1"}', effectiveRisk: "high", riskReasons: [], denylisted: false });
+    mocks.createHostedAction.mockResolvedValueOnce({ id: "action-9", serverId: "srv-1", params: '{"serverId":"srv-1"}', effectiveRisk: "critical", riskReasons: [], denylisted: false });
     const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "restart it" }, session, reloadSession, locale: "en" })).text();
-    expect(sse).toContain('"type":"tool_approval_needed"');
+    const card = sse.split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>)
+      .find((frame) => frame.type === "tool_approval_needed");
+    // The tool's own minimum travels beside the level that authorizes, so the page can say which one raised it.
+    expect(card).toMatchObject({ riskLevel: "high", effectiveRisk: "critical" });
     expect(sse).not.toContain("autoDeclineReason");
     expect(mocks.prisma.aiHostedAction.updateMany).not.toHaveBeenCalled();
   });

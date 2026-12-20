@@ -23,6 +23,7 @@ const assistant = (id: string, statuses: string[]): Message => ({
 describe("continuationCandidate", () => {
 	it("is the last saved assistant turn with actions, settled once every action is final", () => {
 		expect(continuationCandidate([assistant("m1", ["COMPLETED", "REJECTED"])])).toEqual({ messageId: "m1", actionIds: ["m1-a0", "m1-a1"], settled: true });
+		expect(continuationCandidate([assistant("m1", ["REJECTED", "REJECTED"])])).toMatchObject({ settled: true, rejectedOnly: true });
 		expect(continuationCandidate([assistant("m1", ["COMPLETED", "EXECUTING"])])).toMatchObject({ settled: false });
 		expect(continuationCandidate([assistant("m1", ["APPROVED"])])).toMatchObject({ settled: false });
 	});
@@ -73,7 +74,8 @@ describe("risk details of a card", () => {
 		const message = assistant("m1", ["PENDING_APPROVAL"]);
 		message.hostedActions![0] = { ...message.hostedActions![0]!, riskLevel: "medium", effectiveRisk: "critical", riskReasons: ["critical.firewall_flush"] };
 		expect(pendingApprovalsFromMessages([message])[0]).toMatchObject({
-			riskLevel: "critical",
+			// The tool's own minimum stays as stored, so the card can say why the level was raised.
+			riskLevel: "medium",
 			effectiveRisk: "critical",
 			riskReasons: ["critical.firewall_flush"],
 			denylisted: true,

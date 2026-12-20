@@ -11,7 +11,9 @@ import {
 } from "@/lib/command/risk-classifier";
 import { createCommandRequest } from "@/lib/command/service";
 import { prisma } from "@/lib/db";
-import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { HOSTED_APPROVAL_MAX_HOURS, oldestConfirmableProposal } from "./approval-age";
 import { t } from "@/lib/i18n/service-translations";
 import { isProtectedConfigAction } from "@/lib/command";
 import { claimPendingHostedAction } from "./hosted-action-mode";
@@ -44,6 +46,12 @@ export type HostedCommandDecisionResult = {
 };
 
 export async function approveHostedAction(
+function assertProposalFresh(createdAt: Date) {
+  if (createdAt < oldestConfirmableProposal()) {
+    throw new ConflictError(apiCopy("apiCopy.ai.proposal.expired", { hours: HOSTED_APPROVAL_MAX_HOURS }));
+  }
+}
+
   actionId: string,
   approver: HostedActionSession,
   options?: { acknowledgeCritical?: boolean },
@@ -62,6 +70,7 @@ export async function approveHostedAction(
   if (!action) throw new NotFoundError(t("backend.ai.actionNotFoundOrNotAuthorizedToApprove"));
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingApproval"));
   if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
+  assertProposalFresh(action.createdAt);
   if (SERVERLESS_ACTION_TYPES.has(action.actionType) && action.actionType !== "create_automation_task" && action.actionType !== "manage_cron" && action.actionType !== "run_playbook") {
     throw new BusinessError(t("backend.ai.listQueryToolsDoNotRequireCreatingA"));
   }
@@ -204,6 +213,7 @@ export async function confirmHostedAction(
   }
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmation"));
   if (action.autoApproved) throw new BusinessError(t("backend.ai.autoApprovedActionsDoNotRequireManualConfirmation"));
+  assertProposalFresh(action.createdAt);
   if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
   if (
     SERVERLESS_ACTION_TYPES.has(action.actionType) &&

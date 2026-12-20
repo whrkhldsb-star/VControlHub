@@ -146,6 +146,16 @@ describe("AiMessageList with followed actions", () => {
 		expect(continueNow).toHaveBeenCalledOnce();
 	});
 
+	it("offers to continue from the rejection when nothing ran", () => {
+		const continueNow = vi.fn();
+		render(<AiMessageList {...base} messages={[message("REJECTED")]}
+			continuation={{ state: "available", rejectedOnly: true, limitReached: false, continueNow, pause: vi.fn(), resetAutoBudget: vi.fn() }} />);
+		expect(screen.getByText(/未执行任何操作/)).toBeVisible();
+		expect(screen.queryByText(/查看输出/)).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "继续 AI 回答" }));
+		expect(continueNow).toHaveBeenCalledOnce();
+	});
+
 	it("continues by itself after a pause it can be stopped in", () => {
 		const pause = vi.fn();
 		const continueNow = vi.fn();
