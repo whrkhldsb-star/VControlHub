@@ -9,6 +9,7 @@ import { ActionButton } from "@/components/action-button";
 import { IconButton, Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type {
@@ -77,7 +78,7 @@ export function FileOperationTasks({ trigger }: {
     intervalSeconds: 2.5,
     maxBackoffSeconds: 30,
     pauseWhenHidden: false,
-    getErrorMessage: (cause) => cause instanceof Error ? cause.message : t("filePreferences.failed"),
+    getErrorMessage: (cause) => getErrorMessage(cause, t("common.requestFailed")),
     onSuccess(listed) {
       for (const job of listed) {
         if (ACTIVE.includes(job.status)) {
@@ -150,7 +151,7 @@ export function FileOperationTasks({ trigger }: {
                         try {
                           await api.patch("/api/files/operations", { id: job.id });
                         } catch (cause) {
-                          setActionError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
+                          setActionError(getErrorMessage(cause, t("common.requestFailed")));
                         } finally {
                           setBusy(null);
                         }
@@ -174,7 +175,7 @@ export function FileOperationTasks({ trigger }: {
                       try {
                         await submitFileOperation(job.retry!, requestId);
                       } catch (cause) {
-                        setActionError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
+                        setActionError(getErrorMessage(cause, t("common.requestFailed")));
                       } finally {
                         setBusy(null);
                       }

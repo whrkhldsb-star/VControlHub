@@ -57,4 +57,21 @@ describe("FileVersionHistoryPanel restore", () => {
       "/api/files/fe_1/versions/ver_1/restore?allowWithoutRestorePoint=1",
     ]);
   });
+
+  it("says what failed when loading or restoring fails with an error that carries no message", async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error(""));
+    const onNotify = vi.fn();
+    const user = userEvent.setup();
+    const { unmount } = render(<FileVersionHistoryPanel fileEntryId="fe_1" canWrite onNotify={onNotify} />);
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith("error", t("fileVersionHistory.loadError", "zh")));
+    unmount();
+
+    vi.mocked(api.get).mockResolvedValue({ versions: [version] });
+    vi.mocked(api.post).mockRejectedValueOnce(new Error(""));
+    render(<FileVersionHistoryPanel fileEntryId="fe_1" canWrite onNotify={onNotify} />);
+    await user.click(await screen.findByRole("button", { name: t("fileVersionHistory.restore", "zh") }));
+    await user.click(screen.getByRole("button", { name: t("fileVersionHistory.restoreConfirmBtn", "zh") }));
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith("error", t("fileVersionHistory.restoreError", "zh")));
+    expect(onNotify).not.toHaveBeenCalledWith("error", "");
+  });
 });

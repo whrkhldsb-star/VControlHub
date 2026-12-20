@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), toast: vi.fn() }));
-vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), toast: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: mocks.patch } }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -94,6 +94,22 @@ describe("FileOperationTasks", () => {
 		expect(completed).toHaveBeenCalledOnce();
 		expect(screen.getByRole("button", { name: "tasks 0" })).toBeInTheDocument();
 		window.removeEventListener("file-operation-completed", completed);
+	});
+
+	it("says a cancel failed even when the error carries no message", async () => {
+		mocks.get.mockResolvedValue({ jobs: [job("RUNNING")] });
+		mocks.patch.mockRejectedValueOnce(new Error(""));
+		renderTasks();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(0);
+		});
+		fireEvent.click(screen.getByRole("button", { name: "tasks 1" }));
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: "取消" }));
+			await vi.advanceTimersByTimeAsync(0);
+		});
+		expect(mocks.patch).toHaveBeenCalledWith("/api/files/operations", { id: "job_1" });
+		expect(screen.getByRole("dialog", { name: "文件任务" })).toHaveTextContent("请求失败");
 	});
 
 	it("does not toast old history and opens the list on request", async () => {

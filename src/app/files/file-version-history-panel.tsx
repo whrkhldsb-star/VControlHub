@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { api, ApiError } from "@/lib/http/api-client";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { isRecord } from "@/lib/type-guards";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -64,7 +65,7 @@ export function FileVersionHistoryPanel({
   const history = useResourcePolling({
     fetcher: loadVersions,
     intervalSeconds: 0,
-    onError: (error) => onNotify("error", error instanceof Error ? error.message : t("fileVersionHistory.loadError")),
+    onError: (error) => onNotify("error", getErrorMessage(error, t("fileVersionHistory.loadError"))),
   });
   const versions = history.data ?? [];
   const loading = history.loading || history.refreshing;
@@ -121,7 +122,7 @@ export function FileVersionHistoryPanel({
         setPendingUnsafeRestore(null);
         await load();
       }
-      onNotify("error", error instanceof Error ? error.message : t("fileVersionHistory.restoreError"));
+      onNotify("error", getErrorMessage(error, t("fileVersionHistory.restoreError")));
     } finally {
       setBusyId(null);
     }

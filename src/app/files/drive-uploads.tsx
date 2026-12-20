@@ -8,6 +8,7 @@ import { type FilesApiResponse } from "./files-browser-helpers";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { Dialog } from "@/components/ui/dialog";
 import { useStorageUploads } from "@/components/storage/storage-upload-provider";
 import {
@@ -78,7 +79,7 @@ export function useDriveUploads({ data, canEdit, directUpload, setUploadOpen, se
         uploads.enqueue(resolved.map((upload) => ({ file: upload.file, path: [basePath, upload.name].filter(Boolean).join("/"), replace: upload.replace })), nodeId);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : t("fileUploadDropzone.errorUpload");
+      const message = getErrorMessage(error, t("fileUploadDropzone.errorUpload"));
       setDropError(message.startsWith("storageUpload.") ? t(message) : message);
     }
   }, [t, uploads]);
@@ -134,7 +135,7 @@ export function useDriveUploads({ data, canEdit, directUpload, setUploadOpen, se
       }
       enqueueUploads(nodeId, data.currentPath, resolveUploadConflicts(entries, existing, {}));
     } catch (error) {
-      const message = error instanceof Error ? error.message : t("fileUploadDropzone.errorUpload");
+      const message = getErrorMessage(error, t("fileUploadDropzone.errorUpload"));
       setDropError(message.startsWith("storageUpload.") ? t(message) : message);
     }
   }, [canEdit, data.currentPath, data.nodeIdFilter, directUpload, enqueueUploads, namesInCurrentFolder, setPendingUploadFiles, setUploadOpen, t]);

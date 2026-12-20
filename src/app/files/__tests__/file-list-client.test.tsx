@@ -95,6 +95,18 @@ describe("FileListClient", () => {
 		expect(mocks.post).not.toHaveBeenCalledWith("/api/files/operations", expect.anything());
 	});
 
+	it("says the move failed when the request fails with an error that carries no message", async () => {
+		const { container } = renderFileList();
+		const data = new Map<string, string>();
+		const transfer = { types: ["application/x-vcontrolhub-files"], setData: (key: string, value: string) => data.set(key, value), getData: (key: string) => data.get(key) ?? "" };
+		fireEvent.dragStart(container.querySelector('[data-file-entry-id="file_1"][draggable="true"]')!, { dataTransfer: transfer });
+		fireEvent.drop(container.querySelector('[data-file-drop-path="photos"]')!, { dataTransfer: transfer });
+		mocks.post.mockRejectedValueOnce(new Error(""));
+		fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "移动到此处" }));
+		expect(await screen.findByText("请求失败")).toBeInTheDocument();
+		expect(mocks.post).toHaveBeenCalledWith("/api/files/operations", expect.objectContaining({ action: "move", targetDir: "photos" }));
+	});
+
 	it("moves into the folder's path on its node, not the all-locations browsing path", async () => {
 		// Search results across all nodes are grouped under "Node__id/…"; the
 		// move used that path and created the virtual group as a real folder.

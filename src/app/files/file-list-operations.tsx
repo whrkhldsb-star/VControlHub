@@ -4,6 +4,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { IconArchive } from "@/components/nav-icons";
 import { useToast } from "@/components/toast-provider";
+import { getErrorMessage } from "@/lib/http/error-message";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -77,7 +78,7 @@ export function useFileListOperations(props: FileListClientProps, model: FileLis
       if (payload.ids.includes(folder.dataset.fileEntryId ?? "")) return;
       setDropMove({ ids: payload.ids, path: folder.dataset.fileDropPath!, requestId: randomId() });
     } catch (error) {
-      showToast("error", error instanceof Error ? error.message : t("filePreferences.failed"));
+      showToast("error", getErrorMessage(error, t("common.requestFailed")));
     }
   }
 
@@ -91,7 +92,7 @@ export function useFileListOperations(props: FileListClientProps, model: FileLis
         clearSelection();
         showToast("info", t("fileOperations.queued"));
       } catch (error) {
-        showToast("error", error instanceof Error ? error.message : t("filePreferences.failed"));
+        showToast("error", getErrorMessage(error, t("common.requestFailed")));
       }
     });
   }
