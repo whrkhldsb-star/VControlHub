@@ -22,11 +22,11 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 	});
 	afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-	const run = (keys = ["fixture.known"]) => {
+	const run = (keys = ["fixture.known"], dictionarySource?: string) => {
 		const dictionary = (value: string) => JSON.stringify(Object.fromEntries(keys.map((key) => [key, value])));
 		writeFileSync(
 			path.join(root, "src", "lib", "i18n", "dictionaries", "fixture.ts"),
-			`export const zh = ${dictionary("已知")};\nexport const en = ${dictionary("Known")};\n`,
+			dictionarySource ?? `export const zh = ${dictionary("已知")};\nexport const en = ${dictionary("Known")};\n`,
 		);
 		return spawnSync(process.execPath, [tsxCli, path.join(repo, "scripts", "i18n-key-completeness.ts")], {
 			cwd: root,
@@ -85,6 +85,45 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 		const reported = Array.from(result.stderr.matchAll(/^  - (\S+)$/gm), (match) => match[1]);
 		expect(reported.sort()).toEqual(Object.keys(calls).map((name) => `missing.${name}`).sort());
 		expect(result.stdout).toContain("missingInDict=9  orphanInDict=0  zhEnMismatch=0");
+	});
+
+	it("sees keys whose segments hold a kebab-case id, an API path or a permission scope", () => {
+		const calls = {
+			kebab: 't("fixture.caddy-service.label")',
+			path: 'tr("fixture.paths./servers/monitor.get.summary")',
+			scope: 'apiCopy("fixture.scope.image:read")',
+			family: 't(`backend.quick-service.${code}`)',
+		};
+		expressions(calls);
+		const keys = ["fixture.caddy-service.label", "fixture.paths./servers/monitor.get.summary", "fixture.scope.image:read", "backend.quick-service.notFound"];
+		const result = run(keys);
+		expect(result.status, result.stdout + result.stderr).toBe(0);
+		expect(result.stdout).toContain("used=4  definedZh=4  definedEn=4");
+	});
+
+	it("reports such a key when no dictionary has it and when nothing asks for it", () => {
+		expressions({ kebab: 't("missing.back-home")', path: 'tr("missing.paths./login.post.summary")', scope: 'apiCopy("missing.scope.health:read")' });
+		const result = run(["orphan.online-vps", "orphan.paths./audit.get.summary", "orphan.scope.image:write"]);
+		expect(result.status, result.stdout + result.stderr).toBe(1);
+		expect(result.stdout).toContain("missingInDict=3  orphanInDict=3  zhEnMismatch=0");
+		const reported = Array.from(result.stderr.matchAll(/^  - (\S+)$/gm), (match) => match[1]);
+		expect(reported.sort()).toEqual([
+			"missing.back-home", "missing.paths./login.post.summary", "missing.scope.health:read",
+			"orphan.online-vps", "orphan.paths./audit.get.summary", "orphan.scope.image:write",
+		].sort());
+	});
+
+	it("counts every entry of both language objects, whatever their order or the form of the value", () => {
+		source('export const a = t("fixture.template");\n');
+		const result = run([], [
+			'const shared = "共享";',
+			'export const en: Record<string, string> = { "fixture.template": `Template`, "fixture.unused": shared };',
+			'export const zh: Record<string, string> = { "fixture.template": `模板`, "fixture.unused": shared };',
+		].join("\n"));
+		expect(result.status, result.stdout + result.stderr).toBe(1);
+		expect(result.stdout).toContain("used=1  definedZh=2  definedEn=2");
+		expect(result.stdout).toContain("missingInDict=0  orphanInDict=1  zhEnMismatch=0");
+		expect(result.stderr).toContain("fixture.unused");
 	});
 
 	it("does not take a string in a comment or another function's argument for a key", () => {

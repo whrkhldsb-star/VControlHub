@@ -8,11 +8,11 @@
  * (`tRef.current("...")`) — resolves to a key present in
  * `src/lib/i18n/dictionaries/*.ts` (both zh and en sections).
  *
- * Why this exists: previous i18n sweep rounds replaced hardcoded
- * strings with `t()` calls but forgot to add the matching dict entries,
- * causing UI to fall back to the raw key string (e.g. user saw
- * `sharesPage.button.compact` instead of "分享"). This script catches
- * that class of bug at verify-time so it can't reach production.
+ * Why this exists: a key that no dictionary has is shown to people as the
+ * key itself (`sharesPage.button.compact` instead of "分享"), a key in one
+ * language only leaks the other language, and a key nothing asks for is
+ * copy that silently drifts from the page. Catching all three at verify
+ * time keeps them out of production.
  *
  * Usage:
  *   tsx scripts/i18n-key-completeness.ts
@@ -51,13 +51,19 @@ const DICT_FILES = walk(DICT_DIR, [".ts"]);
 const used = new Set<string>();
 const referencedLiterals = new Set<string>();
 const dynamicKeyPatterns = new Set<string>();
-const keyShape = /^[a-zA-Z][a-zA-Z0-9_.]+$/;
+// A key is a dotted path that starts with a letter. A segment may hold the id it translates: a permission scope
+// ("apiTokensPage.scope.image:read"), an API path ("openapiSpec.paths./audit.get.summary") or a kebab-case id
+// ("healthPage.check.caddy-service.label"). Definitions, literals and template parts share this one set, so a
+// key the dictionaries define is always one the code can be seen asking for.
+const KEY_CHARS = "a-zA-Z0-9_.:/-";
+const keyShape = new RegExp(`^[a-zA-Z][${KEY_CHARS}]+$`);
+const keyPart = new RegExp(`^[${KEY_CHARS}]*$`);
 const translators = new Set(["t", "tr", "tt", "tplT", "trTpl", "apiCopy", "browserT", "serviceT", "translate", "tRef.current"]);
 const labelHelpers = new Set(["label", "enumLabel", "eventLabel"]);
 
 function recordTemplate(parts: string[]) {
   // Only dictionary-shaped templates with a fixed namespace identify a key family.
-  if (!/^[a-zA-Z][a-zA-Z0-9_]*\./.test(parts.join("")) || !parts.every(part => /^[a-zA-Z0-9_.]*$/.test(part))) return;
+  if (!/^[a-zA-Z][a-zA-Z0-9_]*\./.test(parts.join("")) || !parts.every(part => keyPart.test(part))) return;
   dynamicKeyPatterns.add(parts.map(part => part.replaceAll(".", "\\.")).join(".+"));
 }
 
@@ -92,33 +98,28 @@ for (const file of CODE_FILES) {
 const patterns = [...dynamicKeyPatterns].map(pattern => new RegExp("^" + pattern + "$"));
 
 // --- Collect keys defined in dictionaries ---
+// Every string-named property of a dictionary's `zh` or `en` object is a key, whatever its value looks like, so
+// every key is checked, even one that does not fit the shape above.
+type DictionaryEntry = { key: string; locale: "zh" | "en"; node: ts.PropertyAssignment };
+const dictionaries = DICT_FILES.map((file) => {
+  const source = readFileSync(file, "utf8");
+  const entries: DictionaryEntry[] = [];
+  function visit(node: ts.Node, locale: DictionaryEntry["locale"] | null) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      locale = node.name.text === "zh" || node.name.text === "en" ? node.name.text : null;
+    } else if (locale && ts.isPropertyAssignment(node) &&
+               (ts.isStringLiteral(node.name) || ts.isNoSubstitutionTemplateLiteral(node.name))) {
+      entries.push({ key: node.name.text, locale, node });
+    }
+    ts.forEachChild(node, (child) => visit(child, locale));
+  }
+  visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS), null);
+  return { file, source, entries };
+});
 const definedZh = new Set<string>();
 const definedEn = new Set<string>();
-
-for (const f of DICT_FILES) {
-  const src = readFileSync(f, "utf8");
-  // Each dict exports zh and en (or locale consts). Find sections.
-  // Match "key": 'value' or "key": "value" — both quote styles allowed.
-  const keyValue = /"([a-zA-Z][a-zA-Z0-9_.]+)"\s*:\s*['"]/g;
-  // Track locale sections regardless of declaration order. Generated
-  // dictionaries may declare `en` before `zh`, while legacy dictionaries
-  // generally use the opposite order.
-  const findSection = (name: string) => {
-    const patterns = [`export const ${name}`, `const ${name}`];
-    return patterns.map((p) => src.indexOf(p)).find((i) => i >= 0) ?? -1;
-  };
-  const zhStart = findSection("zh");
-  const enStart = findSection("en");
-  const sets: { set: Set<string>; start: number; end: number }[] = [];
-  if (zhStart >= 0) sets.push({ set: definedZh, start: zhStart, end: enStart > zhStart ? enStart : src.length });
-  if (enStart >= 0) sets.push({ set: definedEn, start: enStart, end: zhStart > enStart ? zhStart : src.length });
-  for (const { set, start, end } of sets) {
-    const slice = src.slice(start, end);
-    for (const m of slice.matchAll(keyValue)) {
-      const key = m[1];
-      if (key) set.add(key);
-    }
-  }
+for (const { key, locale } of dictionaries.flatMap(({ entries }) => entries)) {
+  (locale === "zh" ? definedZh : definedEn).add(key);
 }
 
 const definedAll = new Set<string>([...definedZh, ...definedEn]);
@@ -137,23 +138,14 @@ const zhEnMismatch = [...definedAll].filter((k) => definedZh.has(k) !== definedE
 if (process.argv.includes("--prune") && orphanInDict.length > 0) {
 	const orphanSet = new Set(orphanInDict);
 	let removed = 0;
-	for (const file of DICT_FILES) {
-		const source = readFileSync(file, "utf8");
-		const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-		const edits: Array<{ start: number; end: number }> = [];
-		function visit(node: ts.Node) {
-			if (ts.isPropertyAssignment(node) && (ts.isStringLiteral(node.name) || ts.isNoSubstitutionTemplateLiteral(node.name))) {
-				if (orphanSet.has(node.name.text)) {
-					let end = node.end;
-					while (end < source.length && (source[end] === " " || source[end] === "\t")) end++;
-					if (source[end] === ",") end++;
-					edits.push({ start: node.getFullStart(), end });
-					removed++;
-				}
-			}
-			ts.forEachChild(node, visit);
-		}
-		visit(sourceFile);
+	for (const { file, source, entries } of dictionaries) {
+		const edits = entries.filter(({ key }) => orphanSet.has(key)).map(({ node }) => {
+			let end = node.end;
+			while (end < source.length && (source[end] === " " || source[end] === "\t")) end++;
+			if (source[end] === ",") end++;
+			return { start: node.getFullStart(), end };
+		});
+		removed += edits.length;
 		let next = source;
 		for (const edit of edits.sort((a, b) => b.start - a.start)) {
 			next = next.slice(0, edit.start) + next.slice(edit.end);

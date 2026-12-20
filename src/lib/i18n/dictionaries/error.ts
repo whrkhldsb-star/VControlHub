@@ -6,7 +6,6 @@
  */
 
 export const zh: Record<string, string> = {
-	"error.back-home": "返回首页",
 	"error.digest-label": "错误标识：",
 	"error.hard-refresh": "硬刷新",
 	"error.health-check": "系统自检",
@@ -19,7 +18,6 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-	"error.back-home": "Back to home",
 	"error.digest-label": "Error ID: ",
 	"error.hard-refresh": "Hard refresh",
 	"error.health-check": "System health check",
