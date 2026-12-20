@@ -46,7 +46,7 @@ export default async function ScheduledTasksPage() {
 		<PageShell>
 			<ScheduledTaskListClient
 				initialHasMore={hasMore}
-				header={{ eyebrow: t("scheduledTasksPage.eyebrow", locale), title: tr("scheduledTasksPage.header.title"), description: tr("scheduledTasksPage.header.description") }}
+				header={{ eyebrow: t("scheduledTasksPage.eyebrow", locale), title: tr("scheduledTasksPage.header.title"), description: tr(canCreate ? "scheduledTasksPage.header.description" : "scheduledTasksPage.header.descriptionReadOnly") }}
 				tasks={tasks} servers={serverOptions} templates={templateOptions} canCreate={canCreate} canManage={canManage} canApprove={canApprove} canReadServers={canReadServers} canReadPlaybooks={canReadPlaybooks} />
 		</PageShell>
 	);

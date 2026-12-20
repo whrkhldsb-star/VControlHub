@@ -8,6 +8,7 @@
 export const zh: Record<string, string> = {
 	"scheduledTasksPage.header.title": "定时任务",
 	"scheduledTasksPage.header.description": "按 Cron 周期或指定时间自动向 VPS 节点下发单条命令，支持逐次审批或免审执行",
+	"scheduledTasksPage.header.descriptionReadOnly": "查看本客户按 Cron 周期或指定时间自动下发的命令，以及每次运行的结果",
 	"scheduledTasksPage.eyebrow": "自动化",
 	"scheduledTasksPage.openPlaybooks": "Playbook 自动化",
 	"scheduledTasksPage.openServers": "前往 VPS 管理",
@@ -29,6 +30,7 @@ export const zh: Record<string, string> = {
 	"scheduledTasks.empty.lastResult": "暂无执行记录",
 	"scheduledTasks.empty.title": "暂无定时任务",
 	"scheduledTasks.empty.hint": "可创建定时清理/巡检命令。建议先从预设 cron（如每天 3:00）开始，再绑定目标节点。",
+	"scheduledTasks.empty.readOnlyHint": "当前账号只能查看定时任务。有创建权限的同事建立定时任务后，任务和每次运行的记录会出现在这里。",
 	"scheduledTasks.namePlaceholder": "例如：清理日志",
 	"scheduledTasks.pause": "暂停",
 	"scheduledTasks.preset.daily3am": "每天 3:00",
@@ -131,6 +133,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
 	"scheduledTasksPage.header.title": "Scheduled tasks",
 	"scheduledTasksPage.header.description": "Run a single command on a recurring Cron schedule or one-time date across VPS nodes, with optional per-run approval.",
+	"scheduledTasksPage.header.descriptionReadOnly": "Look up the commands this customer runs on a Cron schedule or at a set time, and how each run went.",
 	"scheduledTasksPage.eyebrow": "Automation",
 	"scheduledTasksPage.openPlaybooks": "Playbook automation",
 	"scheduledTasksPage.openServers": "Open servers",
@@ -152,6 +155,7 @@ export const en: Record<string, string> = {
 	"scheduledTasks.empty.lastResult": "No execution record",
 	"scheduledTasks.empty.title": "No scheduled tasks yet",
 	"scheduledTasks.empty.hint": "Create a recurring cleanup/inspection command. Start from a preset cron (e.g. daily 3:00) and bind target nodes.",
+	"scheduledTasks.empty.readOnlyHint": "This account can only look up scheduled tasks. When a colleague who may create them sets one up, the task and each of its runs appear here.",
 	"scheduledTasks.namePlaceholder": "e.g. Clean logs",
 	"scheduledTasks.pause": "Pause",
 	"scheduledTasks.preset.daily3am": "Daily at 3:00",

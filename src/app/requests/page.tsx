@@ -167,7 +167,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 			<PageHeader
 			eyebrow={t("requestsPage.eyebrow", locale)}
 			title={t("requestsPage.title", locale)}
-			description={t("requestsPage.desc", locale)}
+			description={t(canApprove ? "requestsPage.desc" : canCreateCommands ? "requestsPage.descSubmitter" : "requestsPage.descReadOnly", locale)}
 		>
 				{pendingAiOpsCount > 0 ? (
 					<ButtonLink href="/ai-ops" size="sm" variant="secondary" data-ai-ops-pending={pendingAiOpsCount}>
@@ -269,10 +269,12 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 							origin ? (
 								<EmptyState text={t("requestsPage.tabs.emptyFiltered", locale)} />
 							) : (
+								/* Where requests come from is said by what this account can do: someone who cannot submit a command
+								   is told what it can look up and who makes the records appear, not sent to start one. */
 								<EmptyState
 									title={t(`requestsPage.tabs.empty.${tab}`, locale)}
-									text={tab === "my_submissions" || tab === "open" ? t("requestsPage.cmd.emptyHint", locale) : undefined}
-									action={(tab === "my_submissions" || tab === "open") && (canReadServers || canReadTemplates) ? (
+									text={tab === "my_submissions" || tab === "open" ? t(canCreateCommands ? "requestsPage.cmd.emptyHint" : "requestsPage.cmd.emptyHintReadOnly", locale) : undefined}
+									action={(tab === "my_submissions" || tab === "open") && canCreateCommands && (canReadServers || canReadTemplates) ? (
 										<div className="flex flex-wrap justify-center gap-2">
 											{canReadServers ? (
 												<ButtonLink href="/servers" size="sm" variant="secondary">

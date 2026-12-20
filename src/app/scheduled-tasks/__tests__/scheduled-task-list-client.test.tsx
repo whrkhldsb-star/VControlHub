@@ -171,6 +171,17 @@ describe("ScheduledTaskListClient", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it("[U5-16] tells an account that cannot create tasks what will appear here instead of inviting it to create one", () => {
+    const { unmount } = render(<ScheduledTaskListClient tasks={[]} servers={[]} canCreate={false} canManage={false} />);
+    expect(screen.getByText("当前账号只能查看定时任务。有创建权限的同事建立定时任务后，任务和每次运行的记录会出现在这里。")).toBeInTheDocument();
+    expect(screen.queryByText(/可创建定时清理/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建定时任务" })).not.toBeInTheDocument();
+    unmount();
+
+    render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage />);
+    expect(screen.getByText(/可创建定时清理/)).toBeInTheDocument();
+  });
+
   it("filters scheduled tasks by visible execution log text", async () => {
     const actor = userEvent.setup();
 

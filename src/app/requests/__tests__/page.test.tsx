@@ -399,6 +399,25 @@ describe("RequestsPage", () => {
     expect(Array.from(container.querySelectorAll("summary")).some((summary) => summary.textContent?.includes("已处理记录"))).toBe(false);
   });
 
+  it("[U5-16] tells an account that cannot submit commands what it can look up, and a submitter where commands start", async () => {
+    permitOnly(["command:read", "server:read"]);
+    listPage().mockResolvedValueOnce({ pendingCount: 0, nextCursor: null, requests: [] });
+    const reader = render(await RequestsPage({}));
+    expect(screen.getByText("查看本客户来自人工、AI 助手、部署和自动化的命令申请，以及审批和执行结果。")).toBeInTheDocument();
+    expect(screen.getByText(/当前账号只能查看命令申请。有执行权限的同事提交命令或部署后/)).toBeInTheDocument();
+    expect(screen.queryByText(/从 VPS 管理页发起远程命令/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "前往 VPS 管理" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "前往命令模板" })).not.toBeInTheDocument();
+    reader.unmount();
+
+    permitOnly(["command:read", "command:create", "server:read"]);
+    listPage().mockResolvedValueOnce({ pendingCount: 0, nextCursor: null, requests: [] });
+    render(await RequestsPage({}));
+    expect(screen.getByText("你提交的命令在这里等待审批，并显示审批和执行进展。")).toBeInTheDocument();
+    expect(screen.getByText(/从 VPS 管理页发起远程命令/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "前往 VPS 管理" })).toHaveAttribute("href", "/servers");
+  });
+
   it("says why a tab is empty, and that the origin filter is the reason when one is set", async () => {
     listPage().mockResolvedValueOnce({ pendingCount: 0, nextCursor: null, requests: [] });
     const plain = render(await RequestsPage({}));

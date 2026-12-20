@@ -233,7 +233,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 					icon={<IconCalendarClock />}
 					variant="boxed"
 					title={t("scheduledTasks.empty.title")}
-					text={t("scheduledTasks.empty.hint")}
+					text={t(canCreate ? "scheduledTasks.empty.hint" : "scheduledTasks.empty.readOnlyHint")}
 					action={canCreate ? (
 						<ActionButton size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} onClick={() => setShowCreate(true)}>
 							{t("scheduledTasksPage.create")}
