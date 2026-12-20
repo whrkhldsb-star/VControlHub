@@ -355,6 +355,9 @@ jobs:
       APP_SLUG: vcontrolhub
       AUTH_SESSION_COOKIE_NAME: vcontrolhub_session
       STORAGE_ROOT: /tmp/vcontrolhub-e2e-storage
+      # Specs write the metric rows they assert on. The fleet sampler would
+      # replace them with its own probe of the fixture hosts within a run.
+      HEALTH_SAMPLE_INTERVAL_MINUTES: "60"
     services: *postgres-service
     steps:
       - *checkout

@@ -277,7 +277,10 @@ The same step runs `e2e/public-status-board.spec.ts` on all three browsers: it
 inserts public, hidden, maintenance, offline, never-sampled and 230 bulk status
 board fixtures under a random prefix, restores the board's site row and deletes
 the fixtures afterwards, and refuses any database that is not a loopback
-audit/test/`_ci` database.
+audit/test/`_ci` database. The browser-test server runs with
+`HEALTH_SAMPLE_INTERVAL_MINUTES=60` (CI and `ci:local:e2e` alike): at the
+default five minutes the fleet sampler probed the fixture hosts during the run
+and replaced the metric rows the spec asserts on.
 
 It then runs the complete non-destructive product workflow suite on Chromium.
 That gate renders every concrete authenticated page and exercises CRUD, files,

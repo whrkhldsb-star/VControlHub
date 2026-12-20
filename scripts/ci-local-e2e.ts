@@ -67,6 +67,9 @@ async function runSuites(npm: string, database: string, controller: AbortControl
 	const env: NodeJS.ProcessEnv = {
 		...process.env, DATABASE_URL: database, TEST_DATABASE_URL: database, NEXT_HOST: "127.0.0.1", PORT: port,
 		APP_BASE_URL: origin, NEXT_PUBLIC_APP_URL: origin, REDIS_URL: "", SENTRY_DSN: "", VCONTROLHUB_WORKERS_DISABLED: "0",
+		// Specs write the metric rows they assert on. The fleet sampler would
+		// replace them with its own probe of the fixture hosts within a run.
+		HEALTH_SAMPLE_INTERVAL_MINUTES: "60",
 		// A forced stop can bypass Playwright's teardown. Keep its fixture
 		// directories and browser profiles inside the runner's cleanup root.
 		TMPDIR: data, TEMP: data, TMP: data,
