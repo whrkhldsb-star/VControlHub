@@ -28,10 +28,10 @@ describe("ReviewCommandForm", () => {
 	});
 
 	it("requires explicit critical acknowledgement before approving a protected config request", () => {
-		renderWithI18n(<ReviewCommandForm commandRequestId="cmd_prot" requiresCriticalAck />);
+		renderWithI18n(<ReviewCommandForm commandRequestId="cmd_prot" requiresCriticalAck riskAckKind="protected_config" />);
 		const approveBtn = screen.getByRole("button", { name: "批准执行" });
 		const rejectBtn = screen.getByRole("button", { name: "拒绝请求" });
-		const checkbox = screen.getByRole("checkbox");
+		const checkbox = screen.getByRole("checkbox", { name: /受保护的敏感配置文件/ });
 
 		expect(approveBtn).toBeDisabled();
 		expect(rejectBtn).not.toBeDisabled();
@@ -52,5 +52,11 @@ describe("ReviewCommandForm", () => {
 		expect(screen.getByRole("button", { name: "拒绝请求" })).not.toBeDisabled();
 		fireEvent.click(checkbox);
 		expect(screen.getByRole("button", { name: "批准执行" })).not.toBeDisabled();
+	});
+
+	it("words an acknowledgement asked for without a reason as a critical command, not a protected file", () => {
+		renderWithI18n(<ReviewCommandForm commandRequestId="cmd_risk" requiresCriticalAck />);
+		expect(screen.getByRole("checkbox", { name: "我已确认：这条命令被评为“严重”风险，仍然批准执行。" })).not.toBeChecked();
+		expect(screen.queryByText(/受保护的敏感配置文件/)).not.toBeInTheDocument();
 	});
 });

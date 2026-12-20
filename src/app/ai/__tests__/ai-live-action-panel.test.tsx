@@ -48,7 +48,8 @@ describe("AiLiveActionPanel", () => {
 		const { rerender } = render(<AiLiveActionPanel action={action} canCancel canReviewOwn onCancel={vi.fn()} />);
 		expect(screen.getByText("df -h")).toBeInTheDocument();
 		expect(screen.getByText("web-1")).toBeInTheDocument();
-		const acknowledgement = await screen.findByRole("checkbox", { name: /确认/ }, { timeout: 5_000 });
+		// A critical command reads as one: the chat never passes the protected-file reason.
+		const acknowledgement = await screen.findByRole("checkbox", { name: /被评为“严重”风险/ }, { timeout: 5_000 });
 		const approve = screen.getByRole("button", { name: "批准执行" });
 		expect(acknowledgement).not.toBeChecked();
 		expect(approve).toBeDisabled();
