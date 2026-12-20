@@ -193,6 +193,36 @@ describe("ImageBedPage", () => {
     );
   });
 
+  it("offers the upload directory only with a linked storage node, and sends none without one", async () => {
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url.startsWith("/api/images/list")) return { images: [], total: 0, totalPages: 1 };
+      if (url === "/api/storage/nodes?operation=write") return { nodes: [{ id: "node_1", name: "相册盘", driver: "LOCAL" }] };
+      throw new Error(`unexpected request: ${url}`);
+    });
+    vi.mocked(api.post).mockResolvedValue({ id: "img_1" });
+    render(<ImageBedPageClient canWrite canDelete />);
+    await screen.findByTestId("empty-state");
+    await userEvent.click(screen.getByRole("button", { name: "从此设备上传" }));
+
+    expect(screen.queryByLabelText("目标路径")).toBeNull();
+    expect(screen.getByText(/图片只保存到图床。选择存储节点后/)).toBeInTheDocument();
+    const node = screen.getByLabelText("存储节点");
+    await screen.findByRole("option", { name: "相册盘" });
+    await userEvent.selectOptions(node, "node_1");
+    await userEvent.type(screen.getByLabelText("目标路径"), "albums/2026");
+    expect(screen.queryByText(/图片只保存到图床。选择存储节点后/)).toBeNull();
+
+    // Back to the default: the directory typed for the copy is neither shown nor sent.
+    await userEvent.selectOptions(node, "");
+    expect(screen.queryByLabelText("目标路径")).toBeNull();
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["ok"], "ok.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/images/upload", expect.any(FormData)));
+    const sent = vi.mocked(api.post).mock.calls[0]![1] as FormData;
+    expect([sent.get("storageNodeId"), sent.get("relativePath")]).toEqual([null, null]);
+  });
+
   it("uses an in-app confirmation before deleting a single image", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);

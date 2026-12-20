@@ -107,8 +107,12 @@ export function useImageBedUpload({ t, fetchImages, showToast }: {
 				// user last typed to *find* something — e.g. searching "cover" then
 				// dropping files created an album called "cover".
 				if (uploadForm.album.trim()) formData.append("album", uploadForm.album.trim());
-				if (uploadForm.storageNodeId) formData.append("storageNodeId", uploadForm.storageNodeId);
-				if (uploadForm.relativePath) formData.append("relativePath", uploadForm.relativePath);
+				// The directory places the linked copy only: a directory typed before the node was set back to the
+				// default has nothing to place.
+				if (uploadForm.storageNodeId) {
+					formData.append("storageNodeId", uploadForm.storageNodeId);
+					if (uploadForm.relativePath) formData.append("relativePath", uploadForm.relativePath);
+				}
 				const setItemMessage = (message: string) =>
 					setUploadProgress((prev) =>
 						prev ? { ...prev, queue: prev.queue.map((item, i) => (i === index ? { ...item, message } : item)) } : prev,

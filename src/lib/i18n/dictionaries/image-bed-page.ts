@@ -84,6 +84,7 @@ export const zh: Record<string, string> = {
 	"imageBedPage.legacy.nodeLabel": "存储节点",
 	"imageBedPage.legacy.pathLabel": "目标路径",
 	"imageBedPage.legacy.pathPlaceholder": "目标路径（可选）",
+	"imageBedPage.legacy.defaultDestination": "图片只保存到图床。选择存储节点后，才会在文件管理中另存一份副本，并可填写保存目录。",
 	"imageBedPage.legacy.albumLabel": "上传相册",
 	"imageBedPage.legacy.albumPlaceholder": "相册（可选）",
 
@@ -173,6 +174,7 @@ export const en: Record<string, string> = {
 	"imageBedPage.legacy.nodeLabel": "Storage node",
 	"imageBedPage.legacy.pathLabel": "Target path",
 	"imageBedPage.legacy.pathPlaceholder": "Target path (optional)",
+	"imageBedPage.legacy.defaultDestination": "Images are saved to the image bed only. Choose a storage node to also keep a copy in Files, in a directory you can set.",
 	"imageBedPage.legacy.albumLabel": "Upload album",
 	"imageBedPage.legacy.albumPlaceholder": "Album (optional)",
 

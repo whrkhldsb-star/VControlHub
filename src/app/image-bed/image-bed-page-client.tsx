@@ -171,9 +171,12 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 						</select>
 						{moreUploadNodes && <ActionButton type="button" size="sm" variant="secondary" onClick={moreUploadNodes}>{t("imageBedPage.moreNodes")}</ActionButton>}
 					</FormField>
-					<FormField htmlFor="imageBedLegacyPath" label={t("imageBedPage.legacy.pathLabel")}>
-						<input id="imageBedLegacyPath" type="text" value={uploadForm.relativePath} onChange={(e) => setUploadForm(form => ({ ...form, relativePath: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.pathPlaceholder")} className={UI_INPUT} />
-					</FormField>
+					{/* The directory names where the linked copy goes; without a node there is no copy to place. */}
+					{uploadForm.storageNodeId ? (
+						<FormField htmlFor="imageBedLegacyPath" label={t("imageBedPage.legacy.pathLabel")}>
+							<input id="imageBedLegacyPath" type="text" value={uploadForm.relativePath} onChange={(e) => setUploadForm(form => ({ ...form, relativePath: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.pathPlaceholder")} className={UI_INPUT} />
+						</FormField>
+					) : null}
 					<FormField htmlFor="imageBedUploadAlbum" label={t("imageBedPage.legacy.albumLabel")}>
 						{/* The upload album used to be taken from the search box, which is a
 						    substring query — searching "cover" then dropping files created an
@@ -181,6 +184,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 						<input id="imageBedUploadAlbum" type="text" value={uploadForm.album} onChange={(e) => setUploadForm(form => ({ ...form, album: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.albumPlaceholder")} className={UI_INPUT} />
 					</FormField>
 				</div>
+				{!uploadForm.storageNodeId ? <p className="mt-2 text-xs text-[var(--text-secondary)]">{t("imageBedPage.legacy.defaultDestination")}</p> : null}
 				<button
 					type="button"
 					data-dropzone=""
