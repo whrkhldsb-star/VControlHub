@@ -1,10 +1,8 @@
 /**
  * Storage service barrel.
  *
- * The 1099-line god-file that lived here was decomposed into five cohesive
- * sub-modules. The public API surface
- * (functions + types) is preserved verbatim through re-exports so the eight
- * call-sites in src/app/** and src/lib/files/tree.ts keep working.
+ * One import path for the storage service's functions and types, which live in
+ * five cohesive sub-modules:
  *
  *   service-direct-access.ts   strategy / summary / row types
  *   service-nodes.ts           node CRUD + health + listing

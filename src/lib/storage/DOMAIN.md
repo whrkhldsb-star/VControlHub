@@ -90,6 +90,5 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 
 - **Path rules differ.** LOCAL refuses `..`, but `normalizeRemoteRelativePath` collapses `a/../b` to `b`.
 - **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
-- **Stale comment** in `service.ts`: its call-site list ("eight call-sites … src/lib/files/tree.ts") no longer matches the modules that import it.
 - **Misleading name.** `src/app/api/storage/local/route.ts` serves all four drivers.
 - **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json`.
