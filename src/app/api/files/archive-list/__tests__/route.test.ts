@@ -1,15 +1,19 @@
-import { mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, realpath, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { requireApiPermissionMock, assertStorageAccessMock, listExternalArchiveMock, prismaMock } =
+const { requireApiPermissionMock, assertStorageAccessMock, listExternalArchiveMock, prismaMock, openFileMock, pinFileMock, localFiles } =
   vi.hoisted(() => ({
     requireApiPermissionMock: vi.fn(),
     assertStorageAccessMock: vi.fn(),
     listExternalArchiveMock: vi.fn(),
     prismaMock: { storageNode: { findFirst: vi.fn() }, fileEntry: { findFirst: vi.fn() } },
+    openFileMock: vi.fn(),
+    pinFileMock: vi.fn(),
+    localFiles: {} as { pinWindowsArchivePath?: typeof import("@/lib/storage/open-local-file").pinWindowsArchivePath },
   }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({
@@ -25,8 +29,15 @@ vi.mock("@/lib/storage/archive-external-list", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage/archive-external-list")>()),
   listExternalArchive: listExternalArchiveMock,
 }));
+// On Windows both helpers start PowerShell, which compiles C# on every start; storage's own tests cover
+// them. The route's choices are tested on plain opens of the same files, except where the pin is the point.
+vi.mock("@/lib/storage/open-local-file", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/storage/open-local-file")>();
+  localFiles.pinWindowsArchivePath = original.pinWindowsArchivePath;
+  return { ...original, openManagedLocalFile: openFileMock, pinWindowsArchivePath: pinFileMock };
+});
 
-import { zipFixture } from "@/lib/storage/__tests__/archive-fixtures";
+import { tarFixture, zipFixture } from "@/lib/storage/__tests__/archive-fixtures";
 import { ExternalArchiveError } from "@/lib/storage/archive-external-list";
 import { GET } from "../route";
 
@@ -34,17 +45,8 @@ let tempDir: string;
 
 async function createTarGz() {
   tempDir = await mkdtemp(path.join(os.tmpdir(), "vch-archive-list-"));
-  await writeFile(path.join(tempDir, "hello.txt"), "hello");
   const archivePath = path.join(tempDir, "backup.tar.gz");
-  const { execFile } = await import("node:child_process");
-  const { resolveLocalTarBinary } = await import("@/lib/runtime/tar-binary");
-  await new Promise<void>((resolve, reject) => {
-    execFile(
-      resolveLocalTarBinary(),
-      ["-czf", archivePath, "-C", tempDir, "hello.txt"],
-      (error) => (error ? reject(error) : resolve()),
-    );
-  });
+  await writeFile(archivePath, gzipSync(tarFixture([{ name: "hello.txt", data: "hello" }])));
   return archivePath;
 }
 
@@ -56,6 +58,10 @@ describe("GET /api/files/archive-list", () => {
     });
     assertStorageAccessMock.mockResolvedValue({ allowed: true });
     prismaMock.fileEntry.findFirst.mockResolvedValue(null);
+    openFileMock.mockImplementation((basePath: string, relativePath: string) => open(path.join(basePath, relativePath), "r"));
+    pinFileMock.mockImplementation(async (basePath: string, relativePath: string) => ({
+      fd: undefined, cwd: path.join(await realpath(basePath), relativePath), held: () => true, close: async () => undefined,
+    }));
   });
 
   afterEach(async () => {
@@ -192,6 +198,7 @@ describe("GET /api/files/archive-list", () => {
     const file = path.join(tempDir, "file.7z");
     await writeFile(file, "archive");
     prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", name: "local", driver: "LOCAL", basePath: tempDir });
+    pinFileMock.mockImplementation(localFiles.pinWindowsArchivePath!);
     listExternalArchiveMock.mockImplementationOnce(async () => {
       await expect(rename(file, file + ".old")).rejects.toThrow();
       return [];

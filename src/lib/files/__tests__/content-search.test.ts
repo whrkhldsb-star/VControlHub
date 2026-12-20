@@ -1,15 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, open, realpath, rm, writeFile, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const { findManyMock, findUniqueMock, entryFindManyMock, teamWhereMock, accessMock } = vi.hoisted(() => ({
+const { findManyMock, findUniqueMock, entryFindManyMock, teamWhereMock, accessMock, pinMock, storage } = vi.hoisted(() => ({
 	findManyMock: vi.fn(),
 	findUniqueMock: vi.fn(),
 	entryFindManyMock: vi.fn().mockResolvedValue([]),
 	teamWhereMock: vi.fn(),
 	accessMock: vi.fn(),
+	pinMock: vi.fn(),
+	storage: {} as { pinLocalArchiveDirectory?: typeof import("@/lib/storage").pinLocalArchiveDirectory },
 }));
+
+/**
+ * On Windows the walk pins every folder it enters with a PowerShell helper that compiles C# on each start
+ * (storage's own tests cover it). A test about which matches come back opens the folder in-process instead,
+ * so a busy machine cannot push it past the search's time budget.
+ */
+async function openFolderInProcess(basePath: string, relativePath: string) {
+	const cwd = path.join(await realpath(basePath), relativePath);
+	return { cwd, openChild: (name: string) => open(path.join(cwd, name), "r"), close: async () => undefined };
+}
 
 vi.mock("@/lib/db", () => ({
 	prisma: {
@@ -29,11 +41,16 @@ vi.mock("@/lib/logging", () => ({
 vi.mock("@/lib/ssh/client", () => ({
 	execRemoteCommand: vi.fn(),
 }));
-vi.mock("@/lib/storage", async (importOriginal) => ({
-	...await importOriginal<typeof import("@/lib/storage")>(),
-	assertStorageAccess: accessMock,
-	resolveLocalAbsolutePath: vi.fn((base: string, rel: string) => `${base}/${rel}`),
-}));
+vi.mock("@/lib/storage", async (importOriginal) => {
+	const original = await importOriginal<typeof import("@/lib/storage")>();
+	storage.pinLocalArchiveDirectory = original.pinLocalArchiveDirectory;
+	return {
+		...original,
+		assertStorageAccess: accessMock,
+		pinLocalArchiveDirectory: pinMock,
+		resolveLocalAbsolutePath: vi.fn((base: string, rel: string) => `${base}/${rel}`),
+	};
+});
 vi.mock("@/lib/ssh/ssh-key-crypto", async () =>
 	(await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({
 		decryptSshPrivateKey: (value: string) => value.replace(/^enc:/, ""),
@@ -70,6 +87,7 @@ describe("searchFileContents", () => {
 		entryFindManyMock.mockResolvedValue([]);
 		teamWhereMock.mockReturnValue({});
 		accessMock.mockResolvedValue({ allowed: true });
+		pinMock.mockImplementation(openFolderInProcess);
 	});
 
 	it.each(["WEBDAV", "AGENT"])("reports an incomplete search for a readable %s node without a scanner", async driver => {
@@ -182,6 +200,8 @@ describe("searchFileContents", () => {
 			await writeFile(path.join(outside, "notes.txt"), "needle");
 			await symlink(outside, path.join(root, "docs"), process.platform === "win32" ? "junction" : "dir");
 			findManyMock.mockResolvedValue([{ id: "n", name: "local", driver: "LOCAL", basePath: root }]);
+			// Refusing the junction is the pin's job on Windows.
+			pinMock.mockImplementation(storage.pinLocalArchiveDirectory!);
 			// resolveLocalAbsolutePath is the fixture's lexical lookup; the reader must still verify the opened location.
 			expect((await searchFileContents({ query: "needle", searchPath: "docs" })).results).toEqual([]);
 		} finally { await rm(base, { recursive: true, force: true }); }
@@ -189,22 +209,26 @@ describe("searchFileContents", () => {
 
 	it("does not let recycle-bin matches use up the result cap", async () => {
 		// 101 deleted matches filled the 100 places before the live one was
-		// reached; filtered afterwards, nothing was left.
+		// reached; filtered afterwards, nothing was left. The first 101 matches
+		// the walk reports are the deleted ones, in whatever order the folder
+		// lists its files.
 		const dir = await mkdtemp(path.join(os.tmpdir(), "vch-content-recycle-"));
 		try {
-			const { mkdir } = await import("node:fs/promises");
-			await mkdir(path.join(dir, "a-retired"));
-			for (let i = 0; i < 101; i++) await writeFile(path.join(dir, "a-retired", `old-${i}.txt`), "needle\n");
-			await mkdir(path.join(dir, "z-active"));
-			await writeFile(path.join(dir, "z-active", "current.txt"), "needle\n");
+			for (let i = 0; i < 102; i++) await writeFile(path.join(dir, `note-${i}.txt`), "needle\n");
 			findManyMock.mockResolvedValue([{ id: "node-a", name: "local", driver: "LOCAL", basePath: dir }]);
-			entryFindManyMock.mockImplementation(async ({ where }: { where: { relativePath?: { in?: string[] }; OR?: unknown } }) =>
-				(where.relativePath?.in ?? []).filter((p) => p.startsWith("a-retired/")).map((relativePath) => ({ storageNodeId: "node-a", relativePath })));
+			const deleted = new Set<string>();
+			type Paths = { relativePath: { in: string[] } };
+			entryFindManyMock.mockImplementation(async ({ where }: { where: Partial<Paths> & { OR?: Paths[] } }) => {
+				const asked = where.relativePath?.in ?? where.OR?.flatMap((scope) => scope.relativePath.in) ?? [];
+				if (deleted.size === 0) for (const relativePath of asked) deleted.add(relativePath);
+				return asked.filter((relativePath) => deleted.has(relativePath)).map((relativePath) => ({ storageNodeId: "node-a", relativePath }));
+			});
 			const result = await searchFileContents({ query: "needle", nodeId: "node-a", session: { userId: "u1", roles: ["operator"], currentTeamId: "team-a" } });
-			expect(result.results.map((r) => r.relativePath)).toEqual(["z-active/current.txt"]);
+			expect(deleted.size).toBe(101);
+			expect(result.results).toHaveLength(1);
+			expect(deleted.has(result.results[0]!.relativePath)).toBe(false);
+			expect(result.truncated).toBe(false);
 		} finally {
-			entryFindManyMock.mockReset();
-			entryFindManyMock.mockResolvedValue([]);
 			await rm(dir, { recursive: true, force: true });
 		}
 	});
