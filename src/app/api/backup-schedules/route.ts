@@ -8,7 +8,7 @@ import {
   toggleBackupSchedule,
   updateBackupSchedule,
 } from "@/lib/backup/schedule-service";
-import { createBackupScheduleSchema, patchBackupScheduleSchema } from "@/lib/backup/schedule-schema";
+import { backupSchedulePatchIntent, createBackupScheduleSchema, patchBackupScheduleSchema } from "@/lib/backup/schedule-schema";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -59,13 +59,14 @@ export async function PATCH(request: Request) {
       bodySchema: patchBackupScheduleSchema,
     },
     async ({ session, body }) => {
-      if ("toggleId" in body) {
-        const result = await toggleBackupSchedule(body.toggleId, session);
+      const intent = backupSchedulePatchIntent(body);
+      if (intent.kind === "toggle") {
+        const result = await toggleBackupSchedule(intent.id, session);
         await auditUserAction(
           session.userId ?? "",
           "backup-schedule.update",
           {
-            scheduleId: body.toggleId,
+            scheduleId: intent.id,
             mode: "toggle",
             status: result.status,
           },
@@ -74,15 +75,17 @@ export async function PATCH(request: Request) {
         );
         return jsonResponse({ schedule: result });
       }
-      const { id, ...updates } = body;
-      const result = await updateBackupSchedule(id, updates, session);
+      const { id, changes } = intent;
+      const result = await updateBackupSchedule(id, changes, session);
       await auditUserAction(
         session.userId ?? "",
         "backup-schedule.update",
         {
           scheduleId: id,
           mode: "patch",
-          fields: Object.keys(updates),
+          fields: Object.keys(changes),
+          // Pausing and resuming set the status now: the audit still says which way it went.
+          ...(changes.status !== undefined && { status: result.status }),
         },
         undefined,
         result.teamId ?? null,

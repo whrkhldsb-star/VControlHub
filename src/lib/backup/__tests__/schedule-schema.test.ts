@@ -3,18 +3,18 @@ import { describe, expect, it } from "vitest";
 /**
  * Tests for the backup-schedule zod schemas.
  *
- * `patchBackupScheduleSchema` is a union, and union member order decides how a
- * PATCH is interpreted: a body carrying `toggleId` must land on the toggle
- * branch, while one carrying `id` must land on the update branch. If a body could
- * satisfy both, the first member wins silently — so the discriminating fields and
- * the outcome for an ambiguous body both get pinned here.
+ * A PATCH is one change to one schedule: `backupSchedulePatchIntent` reads a body
+ * carrying `toggleId` as the older toggle and one carrying `id` as an edit, and
+ * refuses a body that would mean both (the toggle used to win silently).
  *
  * `retentionDays` is nullable-optional on purpose: `null` means "keep forever"
  * and absent means "don't change it". Collapsing them would make an unlimited
  * retention unreachable, the same class of bug already fixed in the ITSM config
  * and announcement expiry schemas.
  */
+import { ValidationError } from "@/lib/errors";
 import {
+	backupSchedulePatchIntent,
 	createBackupScheduleSchema,
 	patchBackupScheduleSchema,
 	toggleBackupScheduleSchema,
@@ -88,29 +88,33 @@ describe("updateBackupScheduleSchema", () => {
 	});
 });
 
-describe("patchBackupScheduleSchema", () => {
-	it("routes a toggleId body to the toggle branch", () => {
-		const parsed = patchBackupScheduleSchema.parse({ toggleId: "sch_1" });
-		expect(parsed).toEqual({ toggleId: "sch_1" });
+describe("backupSchedulePatchIntent", () => {
+	const intent = (body: unknown) => backupSchedulePatchIntent(patchBackupScheduleSchema.parse(body));
+
+	it("reads a toggleId body as the older toggle", () => {
+		expect(intent({ toggleId: "sch_1" })).toEqual({ kind: "toggle", id: "sch_1" });
+		// The same schedule named twice is still that schedule.
+		expect(intent({ toggleId: "sch_1", id: "sch_1" })).toEqual({ kind: "toggle", id: "sch_1" });
 	});
 
-	it("routes an id body to the update branch", () => {
-		const parsed = patchBackupScheduleSchema.parse({ id: "sch_1", status: "PAUSED" });
-		expect(parsed).toEqual({ id: "sch_1", status: "PAUSED" });
+	it("reads an id body as an edit, the target status included", () => {
+		expect(intent({ id: "sch_1", status: "PAUSED" })).toEqual({ kind: "update", id: "sch_1", changes: { status: "PAUSED" } });
+		expect(intent({ id: "sch_1", retentionDays: null })).toEqual({ kind: "update", id: "sch_1", changes: { retentionDays: null } });
 	});
 
-	it("prefers the toggle branch when a body carries both keys", () => {
-		// Union order decides, and the toggle member is first. Documented so a
-		// future reorder is a visible change rather than a silent behaviour swap:
-		// a body with both would otherwise switch from toggling to updating.
-		const parsed = patchBackupScheduleSchema.parse({ toggleId: "sch_1", id: "sch_2", status: "DISABLED" });
-		expect(parsed).toEqual({ toggleId: "sch_1" });
+	it.each([
+		{ toggleId: "sch_1", id: "sch_2", status: "DISABLED" },
+		{ toggleId: "sch_1", status: "PAUSED" },
+		{ toggleId: "sch_1", retentionDays: null },
+	])("refuses a body that would mean a toggle and something else: %j", (body) => {
+		expect(() => intent(body)).toThrow(ValidationError);
 	});
 
-	it("rejects a body matching neither branch", () => {
-		expect(patchBackupScheduleSchema.safeParse({}).success).toBe(false);
-		expect(patchBackupScheduleSchema.safeParse({ status: "PAUSED" }).success).toBe(false);
+	it("refuses a body naming no schedule", () => {
+		expect(() => intent({})).toThrow(ValidationError);
+		expect(() => intent({ status: "PAUSED" })).toThrow(ValidationError);
 		expect(patchBackupScheduleSchema.safeParse({ toggleId: "  " }).success).toBe(false);
+		expect(patchBackupScheduleSchema.safeParse({ id: "sch_1", status: "DELETED" }).success).toBe(false);
 	});
 
 	it("agrees with the standalone toggle schema", () => {

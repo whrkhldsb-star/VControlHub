@@ -89,6 +89,7 @@ export const zh: Record<string, string> = {
 	"backend.common.unknownError": "未知错误",
 
 	"backend.request.bodyTooLarge": "请求体过大",
+	"backend.request.oneChangeAtATime": "这次请求同时包含了多个操作或多个对象，请一次只提交一项修改。",
 
 	"backend.http.requestContainsNul": "请求包含不允许的空字符（U+0000）",
 
@@ -187,6 +188,7 @@ export const en: Record<string, string> = {
 	"backend.common.unknownError": "Unknown error",
 
 	"backend.request.bodyTooLarge": "Request body too large",
+	"backend.request.oneChangeAtATime": "This request names more than one action or more than one item. Send one change at a time.",
 
 	"backend.http.requestContainsNul": "The request contains a NUL character (U+0000), which is not allowed",
 

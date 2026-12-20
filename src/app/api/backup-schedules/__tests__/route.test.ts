@@ -6,13 +6,17 @@ const {
   listBackupSchedulesMock,
   toggleBackupScheduleMock,
   updateBackupScheduleMock,
+  auditUserActionMock,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
   createBackupScheduleMock: vi.fn(),
   listBackupSchedulesMock: vi.fn(),
   toggleBackupScheduleMock: vi.fn(),
   updateBackupScheduleMock: vi.fn(),
+  auditUserActionMock: vi.fn(),
 }));
+
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
@@ -141,5 +145,26 @@ describe("/api/backup-schedules", () => {
       jsonRequest("PATCH", { unknownField: "x" }),
     );
     expect(res.status).toBe(400);
+  });
+
+  it("pauses through the target status and audits which way it went", async () => {
+    updateBackupScheduleMock.mockResolvedValueOnce({ id: "s1", status: "PAUSED", teamId: null });
+    const res = await route.PATCH(jsonRequest("PATCH", { id: "s1", status: "PAUSED" }));
+    expect(res.status).toBe(200);
+    expect(updateBackupScheduleMock).toHaveBeenCalledWith("s1", { status: "PAUSED" }, expect.objectContaining({ userId: "u1" }));
+    expect(auditUserActionMock).toHaveBeenCalledWith("u1", "backup-schedule.update",
+      { scheduleId: "s1", mode: "patch", fields: ["status"], status: "PAUSED" }, undefined, null);
+  });
+
+  it.each([
+    { toggleId: "s1", id: "s2" },
+    { toggleId: "s1", status: "ACTIVE" },
+    { toggleId: "s1", name: "Renamed" },
+  ])("refuses a toggle that also names an edit or another schedule: %j", async (body) => {
+    const res = await route.PATCH(jsonRequest("PATCH", body));
+    expect(res.status).toBe(400);
+    expect(toggleBackupScheduleMock).not.toHaveBeenCalled();
+    expect(updateBackupScheduleMock).not.toHaveBeenCalled();
+    expect(auditUserActionMock).not.toHaveBeenCalled();
   });
 });

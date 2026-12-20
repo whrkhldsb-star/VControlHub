@@ -70,6 +70,22 @@ describe("ScheduleBackupForm", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("调度器不可用"));
   });
 
+  it("pauses and resumes by the status the button names, never a flip", async () => {
+    // A flip sent twice (a lost answer, a page that is behind) undid the pause it had just made.
+    const user = userEvent.setup();
+    const paused = { ...schedulesResponse.schedules[0]!, id: "sched_2", name: "每周完整备份", status: "PAUSED", nextRunAt: null };
+    vi.mocked(api.get).mockResolvedValue({ schedules: [schedulesResponse.schedules[0]!, paused] });
+    vi.mocked(api.patch).mockResolvedValue({});
+    renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
+
+    const row = async (name: string) => (await screen.findByText(name)).closest("div.px-4") as HTMLElement;
+    await user.click(within(await row("每日数据库备份")).getByRole("button", { name: "暂停" }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith("/api/backup-schedules", { id: "sched_1", status: "PAUSED" }));
+    await user.click(within(await row("每周完整备份")).getByRole("button", { name: "恢复" }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith("/api/backup-schedules", { id: "sched_2", status: "ACTIVE" }));
+    expect(JSON.stringify(vi.mocked(api.patch).mock.calls)).not.toContain("toggleId");
+  });
+
   it("names the schedule's field and offers what the button will do to each schedule", async () => {
     // The name was labelled "备份记录", and the button read "暂停/恢复" whatever the schedule's state.
     const paused = { ...schedulesResponse.schedules[0]!, id: "sched_2", name: "每周完整备份", status: "PAUSED", nextRunAt: null };

@@ -195,8 +195,9 @@ export function ScheduleBackupForm() {
 	const listError = rowError ?? list.error;
 	const fetchSchedules = list.reload;
 
-	const toggleSchedule = (id: string) => runRowAction(id, async () => {
-		await api.patch("/api/backup-schedules", { toggleId: id });
+	// The status the button names, not a flip: a press sent twice, or from a page that is behind, cannot undo itself.
+	const setScheduleStatus = (id: string, status: "ACTIVE" | "PAUSED") => runRowAction(id, async () => {
+		await api.patch("/api/backup-schedules", { id, status });
 		await fetchSchedules();
 	}, { fallback: t("backupsPage.schedule.updateFailed") });
 
@@ -286,7 +287,7 @@ export function ScheduleBackupForm() {
 											size="xs"
 											variant="secondary"
 											disabled={rowActionId !== null}
-											onClick={() => void toggleSchedule(s.id)}
+											onClick={() => void setScheduleStatus(s.id, s.status === "ACTIVE" ? "PAUSED" : "ACTIVE")}
 										>
 											{t(s.status === "ACTIVE" ? "backupsPage.schedule.pause" : "backupsPage.schedule.resume")}
 										</ActionButton>

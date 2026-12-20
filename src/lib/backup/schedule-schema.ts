@@ -7,6 +7,10 @@
  */
 import { z } from "zod";
 
+import { ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { t } from "@/lib/i18n/service-translations";
+
 export const backupTypeSchema = z.enum(["DATABASE", "FILES", "FULL"]);
 
 export const createBackupScheduleSchema = z.object({
@@ -30,7 +34,20 @@ export const toggleBackupScheduleSchema = z.object({
   toggleId: z.string().trim().min(1),
 });
 
-export const patchBackupScheduleSchema = z.union([
-  toggleBackupScheduleSchema,
-  updateBackupScheduleSchema,
-]);
+// Every way a change is named, in one object: an edit (the target status is one) or the toggle older pages send.
+export const patchBackupScheduleSchema = updateBackupScheduleSchema
+  .partial({ id: true })
+  .extend(toggleBackupScheduleSchema.partial().shape);
+
+/**
+ * A change is one intent on one schedule. A body that names the schedule twice with the same id still means that
+ * schedule; a toggle with an edit or with another schedule is refused, where the toggle used to win silently.
+ */
+export function backupSchedulePatchIntent(body: z.infer<typeof patchBackupScheduleSchema>) {
+  const { id, toggleId, ...changes } = body;
+  const edits = Object.values(changes).some((value) => value !== undefined);
+  if (toggleId && ((id && id !== toggleId) || edits)) throw new ValidationError(t("backend.request.oneChangeAtATime"));
+  if (toggleId) return { kind: "toggle", id: toggleId } as const;
+  if (!id) throw new ValidationError(apiCopy("apiCopy.missing.schedule.id.19c58202"));
+  return { kind: "update", id, changes } as const;
+}
