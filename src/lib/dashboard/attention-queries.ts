@@ -2,15 +2,13 @@ import { manualRunKeyPrefix, manualRunPrefix } from "@/lib/command/approval-iden
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { resolveTaskDrive } from "@/lib/downloads/destination";
-import { readableDownloadTargets } from "./download-summary";
 import { canViewerReadCommandBody, isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
-import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { inferCommandOrigin } from "@/lib/command/approval-policy";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
+import { summarizeRecentFailures } from "@/lib/operation-task/recent-failures";
 import { FAILED_TASK_WINDOW_MS } from "./attention";
 
 export async function openIncidentSummary(session: TeamSession) {
@@ -37,103 +35,18 @@ export async function openIncidentSummary(session: TeamSession) {
 	return { count: latest?.count ?? 0, latest };
 }
 
-/** The task centre's six sources and owner scope. A deployment follows its linked command's outcome. */
+/**
+ * Failed tasks of the last day, by the task centre's rules (summarizeRecentFailures): the row counts what its failed
+ * filter lists. A command's title is shown only to those who may read its body.
+ */
 export async function failedTaskSummary(session: TeamSession, now: Date) {
-	const customer = Prisma.sql`AND ${rawActiveCustomerScope(session, Prisma.sql`t."teamId"`)}`;
-	const teamTasks = sessionHasPermission(session, "team:manage");
-	const owner = teamTasks ? Prisma.empty : Prisma.sql`AND t."createdBy" = ${session.userId}`;
-	const requester = teamTasks ? Prisma.empty : Prisma.sql`AND t."requesterId" = ${session.userId}`;
-	const since = new Date(now.getTime() - FAILED_TASK_WINDOW_MS);
-	const canReadStorage = sessionHasPermission(session, "storage:read");
-	const canReadDeployments = sessionHasPermission(session, "deploy:read");
-	// Task Center folds deployment commands. Rollback attempts have no separate task.
-	const standaloneCommand = canReadDeployments
-		? Prisma.sql`AND NOT EXISTS (SELECT FROM deployment_runs d WHERE d."commandRequestId" = t.id)`
-		: Prisma.empty;
-	const failedBackup = Prisma.sql`t.status IN ('FAILED','REJECTED','EXPIRED','ERROR')`;
-	const [latest] = await prisma.$queryRaw<{ id: string; count: number; source: string; title: string; taskType: string | null; updatedAt: Date }[]>`
-		WITH visible_backups AS (
-			SELECT t.id, t."jobId", t.type, t."updatedAt", ${failedBackup} AS failed
-			FROM backup_records t WHERE ${sessionHasPermission(session, "backup:read")} ${customer} ${owner}
-		), scoped_downloads AS (
-			SELECT t."jobId" FROM download_tasks t JOIN servers s ON s.id = t."serverId"
-			WHERE ${canReadStorage} AND t."jobId" IS NOT NULL ${customer} ${owner} AND (${rawServerScope(session, "canRead")})
-		), failures AS (
-			SELECT t.id, t."updatedAt", 'job' AS source, t.title, t.type AS "taskType"
-			FROM jobs t WHERE t.status = 'FAILED' ${customer} ${owner}
-			AND (t.type <> 'backup.create' OR NOT EXISTS (
-				SELECT FROM visible_backups b WHERE b."jobId" = t.id AND (NOT b.failed OR b."updatedAt" BETWEEN ${since} AND ${now})
-			))
-			AND (t.type <> 'download.execute' OR NOT EXISTS (SELECT FROM scoped_downloads d WHERE d."jobId" = t.id))
-			UNION ALL
-			SELECT t.id, t."updatedAt", CASE WHEN s.id IS NULL THEN 'command' ELSE 'scheduled' END, coalesce(s.name,''), NULL
-			FROM command_requests t LEFT JOIN scheduled_task_runs run ON run."commandRequestId" = t.id
-			LEFT JOIN scheduled_tasks s ON s.id = run."scheduledTaskId"
-			WHERE ${sessionHasPermission(session, "command:read")} AND t.status IN ('FAILED','REJECTED') ${customer} ${requester} ${standaloneCommand}
-			UNION ALL
-			SELECT t.id, t."updatedAt", 'backup', t.type::text || ' backup', t.type::text
-			FROM visible_backups t WHERE t.failed
-			UNION ALL
-			SELECT t.id, coalesce(c."updatedAt",t."updatedAt"), 'deployment', tpl.name, NULL
-			FROM deployment_runs t JOIN command_templates tpl ON tpl.id = t."templateId"
-			LEFT JOIN command_requests c ON c.id = t."commandRequestId"
-			WHERE ${canReadDeployments} AND coalesce(c.status::text,t.status) IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
-		)
-		SELECT count(*) OVER ()::int AS count, id, source, title, "taskType", "updatedAt"
-		FROM failures WHERE "updatedAt" BETWEEN ${since} AND ${now}
-		ORDER BY "updatedAt" DESC, source, id LIMIT 1
-	`;
-	let count = latest?.count ?? 0;
-	let newest = latest;
-	if (canReadStorage) {
-		const ownerScope = { ...activeCustomerTeamWhere(session), ...(!teamTasks && { createdBy: session.userId }) };
-		const scope = { ...ownerScope, updatedAt: { gte: since, lte: now } };
-		const failedExecutor = { ...scope, type: "download.execute", status: "FAILED" as const };
-		const drive = { select: { id: true, basePath: true } } as const;
-		const observe = (id: string, updatedAt: Date, source: string, title: string, taskType: string | null = null) => {
-			count++;
-			if (!newest || updatedAt > newest.updatedAt || (updatedAt.getTime() === newest.updatedAt.getTime() &&
-				(source < newest.source || (source === newest.source && id < newest.id)))) {
-				newest = { id, updatedAt, source, title, taskType, count: 1 };
-			}
-		};
-		for (let after: string | undefined; ;) {
-			const rows = await prisma.downloadTask.findMany({
-				where: { ...ownerScope, server: serverTeamWhere(session), ...(after && { id: { gt: after } }),
-					OR: [{ status: "FAILED", updatedAt: scope.updatedAt }, { job: { is: failedExecutor } }] },
-				select: { id: true, status: true, updatedAt: true, fileName: true, targetPath: true, agentStorageNodeId: true, directStorageNodeId: true,
-					job: { where: failedExecutor, select: { id: true, title: true, updatedAt: true, type: true } },
-					server: { select: { storageNode: drive, agentFileShares: { select: { node: drive } } } } },
-				take: 100, orderBy: { id: "asc" },
-			});
-			const allowed = await readableDownloadTargets({ ...session, username: "", mustChangePassword: false }, rows.map(row => resolveTaskDrive(row)));
-			// The SQL pass deferred these pairs until the directory grant was known.
-			// A private detail cannot suppress its independently visible failed job.
-			rows.forEach((row, index) => {
-				if (allowed[index] && row.status !== "FAILED") return;
-				if (allowed[index] && row.updatedAt >= since && row.updatedAt <= now) {
-					observe(row.id, row.updatedAt, "download", row.fileName || row.id);
-				} else if (row.job) {
-					observe(row.job.id, row.job.updatedAt, "job", row.job.title, row.job.type);
-				}
-			});
-			if (rows.length < 100) break;
-			after = rows.at(-1)!.id;
-		}
-		for (let after: string | undefined; ;) {
-			const rows = await prisma.syncJob.findMany({ where: { AND: [scope, syncVisibility(session)], status: "ERROR", ...(after && { id: { gt: after } }) },
-				select: { id: true, updatedAt: true, name: true, sourceServerId: true, targetServerId: true, sourcePath: true, targetPath: true },
-				take: 100, orderBy: { id: "asc" } });
-			for (const row of rows.filter(await visibleSyncPaths(rows, session))) observe(row.id, row.updatedAt, "sync", row.name);
-			if (rows.length < 100) break;
-			after = rows.at(-1)!.id;
-		}
+	const summary = await summarizeRecentFailures(session, { gte: new Date(now.getTime() - FAILED_TASK_WINDOW_MS), lte: now });
+	const { latest } = summary;
+	if (latest?.source === "command") {
+		const row = await prisma.commandRequest.findFirst({ where: { id: latest.id, ...activeCustomerTeamWhere(session) }, select: commandTitleSelect });
+		latest.title = row ? await visibleCommandTitle(row, session) : "";
 	}
-	if (newest?.source === "command") {
-		const row = await prisma.commandRequest.findFirst({ where: { id: newest.id, ...activeCustomerTeamWhere(session) }, select: commandTitleSelect });
-		newest.title = row ? await visibleCommandTitle(row, session) : "";
-	}
-	return { count, latest: newest };
+	return summary;
 }
 
 const commandTitleSelect = { id: true, requesterId: true, title: true, command: true, origin: true, idempotencyKey: true } as const;

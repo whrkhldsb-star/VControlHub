@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TeamSession } from "@/lib/auth/team-scope";
+import { failedTaskSummary } from "@/lib/dashboard/attention-queries";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import type { OperationTaskStatus } from "../dto";
@@ -57,17 +58,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     expect(await vpsResults(reader)).toEqual({
       listed: { [`job:${current}`]: "completed", [`job:${legacy}`]: "completed", [`job:${cancelled}`]: "cancelled" },
       completed: [current, legacy].sort(), failed: [], cancelled: [cancelled],
-      counts: { all: 3, running: 0, awaitingApproval: 0, failed: 0 },
+      counts: { all: 3, running: 0, awaitingApproval: 0, failed: 0, rejected: 0 },
     });
     const page = await listOperationTaskResult({ status: "completed", limit: 1 }, reader);
     expect(page.tasks[0]).toMatchObject({ source: "job", eventCount: 1 });
+    // The dashboard counted these two completed backups as failures.
+    expect(await failedTaskSummary(reader, new Date(Date.now() + 1_000))).toEqual({ count: 0, latest: undefined });
+    expect(await failedTaskSummary({ ...reader, permissions: ["task:read"] }, new Date(Date.now() + 1_000)))
+      .toMatchObject({ count: 2, latest: { source: "job" } });
   });
 
   it("keeps visible jobs in their own buckets when the reader loses server:read", async () => {
     expect(await vpsResults({ ...reader, permissions: ["task:read"] })).toEqual({
       listed: { [`job:${current}`]: "failed", [`job:${legacy}`]: "failed", [`job:${cancelled}`]: "cancelled" },
       completed: [], failed: [current, legacy].sort(), cancelled: [cancelled],
-      counts: { all: 3, running: 0, awaitingApproval: 0, failed: 2 },
+      counts: { all: 3, running: 0, awaitingApproval: 0, failed: 2, rejected: 0 },
     });
   });
 
@@ -95,7 +100,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     try {
       expect(await vpsResults(reader)).toEqual({
         listed: {}, completed: [], failed: [], cancelled: [],
-        counts: { all: 0, running: 0, awaitingApproval: 0, failed: 0 },
+        counts: { all: 0, running: 0, awaitingApproval: 0, failed: 0, rejected: 0 },
       });
     } finally {
       await prisma.userServerAccess.delete({ where: { userId_serverId: grant } });
@@ -110,7 +115,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     const paused = `${prefix}-paused`;
     const unfinished = `${prefix}-unfinished`;
     const pruning = `${prefix}-pruning`;
-    const statuses: OperationTaskStatus[] = ["pending", "running", "completed", "failed", "cancelled", "paused"];
+    const statuses: OperationTaskStatus[] = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"];
 
     beforeAll(async () => {
       await prisma.storageNode.create({ data: {
@@ -188,8 +193,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
         running: projectedIds("running").length,
         failed: projectedIds("failed").length,
         awaitingApproval: all.tasks.filter(task => task.rawStatus === "PENDING_APPROVAL").length,
+        rejected: projectedIds("rejected").length,
       };
       expect(all.counts).toEqual(counts);
+      // The dashboard's failure check reads the same outcomes: what it counts is what the failed filter lists.
+      const dashboard = await failedTaskSummary(session, new Date(Date.now() + 1_000));
+      expect(dashboard.count).toBe(counts.failed);
+      expect(projectedIds("failed")).toContain(`${dashboard.latest?.source}:${dashboard.latest?.id}`);
       expect(all.tasks.find(task => task.sourceId === privateDownload)?.progress).toBe(privateProgress);
       for (const status of statuses) {
         const filtered = await listOperationTaskResult({ status }, session);

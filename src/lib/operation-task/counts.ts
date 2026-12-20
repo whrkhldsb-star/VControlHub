@@ -1,6 +1,7 @@
 import { CommandRequestStatus, type Prisma } from "@prisma/client";
 
-import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { filterLegacyJobTargets, jobVisibilityWhere, legacyServerTarget } from "@/lib/job/visibility";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
@@ -29,7 +30,9 @@ const RAW_STATUS_GROUPS: Array<[OperationTaskStatus, readonly string[]]> = [
   ["running", ["RUNNING", "PRUNING", "CANCELLING", "ACTIVE", "IN_PROGRESS", "APPROVED"]],
   ["completed", ["COMPLETED", "IDLE"]],
   // SyncJob ERROR is a failed run (it used to fall through to "pending").
-  ["failed", ["FAILED", "REJECTED", "EXPIRED", "ERROR"]],
+  ["failed", ["FAILED", "EXPIRED", "ERROR"]],
+  // A request its reviewer turned down never ran: nothing failed and nothing waits on an operator.
+  ["rejected", ["REJECTED"]],
   ["cancelled", ["CANCELLED", "DISABLED", "VOIDED"]],
   ["paused", ["PAUSED"]],
 ];
@@ -61,6 +64,40 @@ export function rawStatusWhere(
   if (openEnded && statuses.has("pending")) clauses.push({ [field]: { notIn: KNOWN_RAW_STATUSES } });
   if (clauses.length === 0) return null;
   return clauses.length === 1 ? clauses[0]! : { OR: clauses };
+}
+
+/** Whose tasks a reader sees: the customer's with team:manage, otherwise only the reader's own. */
+export function operationTaskOwnerWhere(session: TeamSession): (ownerField: string) => WhereClause {
+  const teamScope = activeCustomerTeamWhere(session);
+  if (sessionHasPermission(session, "team:manage")) return () => teamScope;
+  return (ownerField) => ({ AND: [teamScope, { [ownerField]: session.userId }] });
+}
+
+/**
+ * Each source's rows a reader sees, before any status. The task centre's counts and the dashboard's failure check
+ * read these same rows, so they cannot disagree about which tasks exist or which of them a job stands for.
+ */
+export function visibleSourceWhere(session: TeamSession, scopedWhere: (ownerField: string) => WhereClause, canReadDeployments: boolean) {
+  const owner = scopedWhere("createdBy");
+  const jobs = jobVisibilityWhere(session);
+  const details = detailVisibility(session, jobs);
+  const commands = scopedWhere("requesterId");
+  return {
+    owner,
+    jobs: { AND: [jobs, { type: { not: "archive-extraction-intent" } }] },
+    jobLinks: jobDetailSelection(session, owner),
+    // Counted once, as its deployment (see NOT_A_DEPLOYMENT_COMMAND).
+    commands: canReadDeployments ? { AND: [commands, NOT_A_DEPLOYMENT_COMMAND] } : commands,
+    backups: { ...owner, ...details.backup },
+    downloads: { ...details.download, AND: [owner, { server: serverTeamWhere(session) }] },
+    syncs: { AND: [owner, syncVisibility(session)] },
+  };
+}
+
+/** Jobs whose shown outcome may not be their own status: a readable detail decides it, or a target still to check. */
+export function jobOutcomeDifferences(session: TeamSession, links: ReturnType<typeof jobDetailSelection>) {
+  // compat(remove by 2027-03-31): jobs older writers enqueued with the target only in their payload (see legacyServerTarget).
+  return [legacyServerTarget, ...jobDetailStatusConditions(session, links, "differences")];
 }
 
 /** resolveDeploymentOperationStatus, inverted: a linked command's status wins. */
@@ -95,37 +132,26 @@ export async function computeUnfilteredOperationTaskCounts(
     return null;
   }
 
-  const counts: OperationTaskCounts = { all: 0, running: 0, awaitingApproval: 0, failed: 0 };
+  const counts: OperationTaskCounts = { all: 0, running: 0, awaitingApproval: 0, failed: 0, rejected: 0 };
   const addBucket = (rawStatus: string, count: number) => {
     if (count <= 0) return;
     counts.all += count;
     const mapped = mapOperationStatus(rawStatus);
     if (mapped === "running") counts.running += count;
     else if (mapped === "failed") counts.failed += count;
+    else if (mapped === "rejected") counts.rejected += count;
   };
 
-  const jobOwnerWhere = scopedWhere("createdBy");
-  const jobsWhere = jobVisibilityWhere(session);
-  const details = detailVisibility(session, jobsWhere);
-  const commandOwnerWhere = scopedWhere("requesterId");
-  const backupOwnerWhere = { ...jobOwnerWhere, ...details.backup };
-  const downloadOwnerWhere = {
-    ...details.download,
-    AND: [jobOwnerWhere, { server: serverTeamWhere(session) }],
-  };
-  const syncOwnerWhere = {
-    AND: [jobOwnerWhere, syncVisibility(session)],
-  };
+  const scopes = visibleSourceWhere(session, scopedWhere, permissions.canReadDeployments);
 
   const countJobs = async () => {
     // Most jobs can stay in the grouped query. Only differing linked statuses
     // need the same per-reader decision (including path grants) as the list.
-    const links = jobDetailSelection(session, jobOwnerWhere);
-    // compat(remove by 2027-03-31): jobs older writers enqueued with the target only in their payload (see legacyServerTarget).
-    const differences = [legacyServerTarget, ...jobDetailStatusConditions(session, links, "differences")];
+    const links = scopes.jobLinks;
+    const differences = jobOutcomeDifferences(session, links);
     const groups = await prisma.job.groupBy({
       by: ["status", "type"],
-      where: { AND: [jobsWhere, { type: { not: "archive-extraction-intent" } }], NOT: { OR: differences } },
+      where: { ...scopes.jobs, NOT: { OR: differences } },
       _count: { _all: true },
     });
     const foldedTypes = new Set<string>();
@@ -143,7 +169,7 @@ export async function computeUnfilteredOperationTaskCounts(
     }
     for (let after: string | undefined; ;) {
       const rows = await prisma.job.findMany({
-        where: { AND: [jobsWhere, { type: { not: "archive-extraction-intent" } }, { OR: differences }], ...(after && { id: { gt: after } }) },
+        where: { AND: [scopes.jobs, { OR: differences }], ...(after && { id: { gt: after } }) },
         select: { id: true, type: true, status: true, targetServerId: true, payload: true, ...links },
         orderBy: { id: "asc" }, take: GROUP_PAGE_SIZE,
       });
@@ -159,8 +185,7 @@ export async function computeUnfilteredOperationTaskCounts(
     if (!permissions.canReadCommands) return;
     const groups = await prisma.commandRequest.groupBy({
       by: ["status"],
-      // Counted once, as its deployment (see NOT_A_DEPLOYMENT_COMMAND).
-      where: permissions.canReadDeployments ? { AND: [commandOwnerWhere, NOT_A_DEPLOYMENT_COMMAND] } : commandOwnerWhere,
+      where: scopes.commands,
       _count: { _all: true },
     });
     for (const row of groups) {
@@ -175,7 +200,7 @@ export async function computeUnfilteredOperationTaskCounts(
     if (!permissions.canReadBackups || typeof prisma.backupRecord?.groupBy !== "function") return;
     const groups = await prisma.backupRecord.groupBy({
       by: ["status"],
-      where: backupOwnerWhere,
+      where: scopes.backups,
       _count: { _all: true },
     });
     for (const row of groups) {
@@ -187,14 +212,15 @@ export async function computeUnfilteredOperationTaskCounts(
     if (!permissions.canReadDeployments) return;
     const runningWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["running"]));
     const failedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["failed"]));
-    const [allCount, runningCount, failedCount, awaitingCount] = await Promise.all([
-      prisma.deploymentRun.count({ where: jobOwnerWhere }),
-      runningWhere ? prisma.deploymentRun.count({ where: { AND: [jobOwnerWhere, runningWhere] } }) : Promise.resolve(0),
-      failedWhere ? prisma.deploymentRun.count({ where: { AND: [jobOwnerWhere, failedWhere] } }) : Promise.resolve(0),
+    const rejectedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["rejected"]));
+    const [allCount, runningCount, failedCount, awaitingCount, rejectedCount] = await Promise.all([
+      prisma.deploymentRun.count({ where: scopes.owner }),
+      runningWhere ? prisma.deploymentRun.count({ where: { AND: [scopes.owner, runningWhere] } }) : Promise.resolve(0),
+      failedWhere ? prisma.deploymentRun.count({ where: { AND: [scopes.owner, failedWhere] } }) : Promise.resolve(0),
       prisma.deploymentRun.count({
         where: {
           AND: [
-            jobOwnerWhere,
+            scopes.owner,
             {
               OR: [
                 { commandRequest: { status: "PENDING_APPROVAL" } },
@@ -204,11 +230,13 @@ export async function computeUnfilteredOperationTaskCounts(
           ],
         },
       }),
+      rejectedWhere ? prisma.deploymentRun.count({ where: { AND: [scopes.owner, rejectedWhere] } }) : Promise.resolve(0),
     ]);
     counts.all += allCount;
     counts.running += runningCount;
     counts.failed += failedCount;
     counts.awaitingApproval += awaitingCount;
+    counts.rejected += rejectedCount;
   };
 
   const GROUP_PAGE_SIZE = 1_000;
@@ -227,7 +255,7 @@ export async function computeUnfilteredOperationTaskCounts(
     while (true) {
       const groups = await prisma.downloadTask.groupBy({
         by: ["serverId", "agentStorageNodeId", "directStorageNodeId", "targetPath", "status"],
-        where: downloadOwnerWhere,
+        where: scopes.downloads,
         _count: { _all: true },
         orderBy: [
           { serverId: "asc" },
@@ -275,7 +303,7 @@ export async function computeUnfilteredOperationTaskCounts(
     while (true) {
       const groups = await prisma.syncJob.groupBy({
         by: ["sourceServerId", "targetServerId", "sourcePath", "targetPath", "status"],
-        where: syncOwnerWhere,
+        where: scopes.syncs,
         _count: { _all: true },
         orderBy: [
           { sourceServerId: "asc" },

@@ -324,7 +324,7 @@ describe("Dashboard", () => {
     // The reviewer's own request goes to another reviewer: the server refuses their decision on it.
     vi.mocked(dashboardCommands).mockResolvedValueOnce({ pendingApprovals: 2, review: { count: 1, latest: "Rotate logs" }, requests: [request("cmd_own", "u_2", "Own restart"), request("cmd_other", "u_3", "Rotate logs")] } as never);
     vi.mocked(failedTaskSummary).mockResolvedValueOnce({
-      count: 1, latest: { id: "backup-1", count: 1, source: "backup", taskType: "DATABASE", title: "DATABASE backup", updatedAt: new Date() },
+      count: 1, latest: { id: "backup-1", source: "backup", taskType: "DATABASE", title: "DATABASE backup", updatedAt: new Date() },
     });
 
     render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);

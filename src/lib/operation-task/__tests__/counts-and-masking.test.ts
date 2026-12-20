@@ -102,20 +102,22 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
       { status: "RUNNING", type: "backup.create", _count: { _all: 1 } },
       { status: "FAILED", type: "playbook.run", _count: { _all: 1 } },
     ]);
-    // Commands: 2 PENDING_APPROVAL + 1 RUNNING + 1 FAILED -> all=4, running=1, awaitingApproval=2, failed=1
+    // Commands: 2 PENDING_APPROVAL + 1 RUNNING + 1 FAILED + 2 REJECTED -> all=6, running=1, awaitingApproval=2, failed=1, rejected=2
     mockPrisma.commandRequest.groupBy.mockResolvedValueOnce([
       { status: "PENDING_APPROVAL", _count: { _all: 2 } },
       { status: "RUNNING", _count: { _all: 1 } },
       { status: "FAILED", _count: { _all: 1 } },
+      { status: "REJECTED", _count: { _all: 2 } },
     ]);
     // Backups: 1 COMPLETED + 1 FAILED -> all=2, failed=1
     mockPrisma.backupRecord.groupBy.mockResolvedValueOnce([
       { status: "COMPLETED", _count: { _all: 1 } },
       { status: "FAILED", _count: { _all: 1 } },
     ]);
-    // Deployments: total=3, running=1, failed=1, awaitingApproval=1
+    // Deployments: total=4, running=1, failed=1, awaitingApproval=1, rejected=1
     mockPrisma.deploymentRun.count
-      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(4)
+      .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(1);
@@ -162,10 +164,12 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
 
     expect(result.tasks).toEqual([]);
     expect(result.counts).toEqual({
-      all: 3 + 4 + 2 + 3 + 2 + 2, // 16
+      all: 3 + 6 + 2 + 4 + 2 + 2, // 19
       running: 1 + 1 + 0 + 1 + 2 + 0, // 5
       awaitingApproval: 0 + 2 + 0 + 1 + 0 + 0, // 3
+      // A rejected request never ran: it is counted on its own, not as a failure.
       failed: 1 + 1 + 1 + 1 + 0 + 1, // 5
+      rejected: 0 + 2 + 0 + 1 + 0 + 0, // 3
     });
   });
 
@@ -210,7 +214,7 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
       { id: "job:private", status: "completed", progress: "100%" },
       { id: "job:void", status: "cancelled", eventCount: 3 },
     ]);
-    expect(result.counts).toEqual({ all: 4, running: 1, failed: 1, awaitingApproval: 0 });
+    expect(result.counts).toEqual({ all: 4, running: 1, failed: 1, awaitingApproval: 0, rejected: 0 });
     const filtered = await listOperationTaskResult({ status: "failed" }, ADMIN_SESSION);
     expect(filtered.tasks.map(row => row.id)).toEqual(["job:failed"]);
     expect(filtered.counts).toEqual(result.counts);

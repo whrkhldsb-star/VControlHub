@@ -131,6 +131,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     running: tasks.filter((task) => task.status === "running").length,
     awaitingApproval: tasks.filter((task) => task.rawStatus === "PENDING_APPROVAL").length,
     failed: tasks.filter((task) => task.status === "failed").length,
+    rejected: tasks.filter((task) => task.status === "rejected").length,
   };
   const jobLogLine = (line: string) => {
     // Clipping the envelope first would break the JSON. Plain rows retain their original clipping order.

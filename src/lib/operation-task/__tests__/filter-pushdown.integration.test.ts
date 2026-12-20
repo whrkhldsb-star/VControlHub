@@ -59,7 +59,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operation t
     expect(typed.tasks.map((task) => task.sourceId)).toEqual([`${prefix}-stuck`]);
   });
 
-  it.each(["pending", "running", "completed", "failed", "cancelled", "paused"] as const)(
+  it.each(["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const)(
     "builds valid queries for every source with status=%s",
     async (status) => {
       await expect(listOperationTaskResult({ limit: 5, status }, session)).resolves.toBeDefined();

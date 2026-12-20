@@ -331,7 +331,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     await prisma.job.update({ where: { id: job.id }, data: { status: "COMPLETED" } });
     const running = await listOperationTaskResult({ status: "running" }, session);
     expect(running.tasks).toMatchObject([{ id: `job:${job.id}`, status: "running", eventCount: 1 }]);
-    expect(running.counts).toEqual({ all: 1, failed: 0, running: 1, awaitingApproval: 0 });
+    expect(running.counts).toEqual({ all: 1, failed: 0, running: 1, awaitingApproval: 0, rejected: 0 });
     expect((await listOperationTaskResult({ status: "completed" }, session)).tasks).toEqual([]);
     const file = await listOperationTaskResult({ q: "report.csv" }, session);
     expect(file.tasks.map(t => t.id)).toEqual([`download:${task.id}`]);
@@ -406,7 +406,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     const retry = await enqueueBackupRetry(record.id, session);
     const lone = await prisma.backupRecord.create({ data: { ...backup, createdAt: new Date(0), status: "FAILED" } });
     const page = await listOperationTaskResult({ limit: 3 }, session);
-    expect(page.counts).toEqual({ all: 3, failed: 1, running: 0, awaitingApproval: 0 });
+    expect(page.counts).toEqual({ all: 3, failed: 1, running: 0, awaitingApproval: 0, rejected: 0 });
     expect(page.tasks.map(t => t.id).sort()).toEqual([`job:${executor.id}`, `job:${retry.jobId}`, `backup:${lone.id}`].sort());
     expect(page.tasks.find(t => t.sourceId === executor.id)?.eventCount).toBe(1);
     expect(await requireJobForEvents(executor.id, session)).toMatchObject({ id: executor.id });

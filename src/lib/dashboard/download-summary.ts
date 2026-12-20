@@ -7,7 +7,7 @@ import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 
 type Target = { targetPath: string; server: { storageNode: { id: string; basePath: string } | null } };
-export async function readableDownloadTargets(session: SessionPayload, rows: Target[]) {
+async function readableDownloadTargets(session: SessionPayload, rows: Target[]) {
   const targets = rows.map(row => {
     const relativePath = taskTargetRelativePath(row);
     return row.server.storageNode && relativePath !== null ? { storageNodeId: row.server.storageNode.id, relativePath } : null;

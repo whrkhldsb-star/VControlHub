@@ -1,5 +1,5 @@
 import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobStatus, type Job } from "@prisma/client";
-import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
 import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
@@ -15,6 +15,7 @@ import {
   KNOWN_RAW_STATUSES,
   mapOperationStatus,
   NOT_A_DEPLOYMENT_COMMAND,
+  operationTaskOwnerWhere,
   rawStatusWhere,
   type WhereClause,
 } from "./counts";
@@ -65,13 +66,8 @@ export function normalizeTaskTypeFilter(taskType: string | undefined) {
 }
 
 export async function readOperationTaskSources(options: OperationTaskListOptions, session: TeamSession, limit: number) {
-  const teamScope = activeCustomerTeamWhere(session);
   const jobsWhere = jobVisibilityWhere(session);
-  const canReadTeamTasks = sessionHasPermission(session, "team:manage");
-  const scopedWhere = (ownerField: string): Record<string, unknown> => {
-    if (canReadTeamTasks) return teamScope;
-    return { AND: [teamScope, { [ownerField]: session.userId }] };
-  };
+  const scopedWhere = operationTaskOwnerWhere(session);
 
   // Filters are pushed into every source query BEFORE `take`. Filtering the
   // merged newest-N rows afterwards (as before) hid an old RUNNING/FAILED task

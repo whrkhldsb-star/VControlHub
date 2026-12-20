@@ -216,6 +216,7 @@ export function useOperationTaskList(
     running: sliceCounts.running ?? 0,
     awaitingApproval: awaitingApprovalCount,
     failed: sliceCounts.failed ?? 0,
+    rejected: sliceCounts.rejected ?? 0,
   };
 
   return {

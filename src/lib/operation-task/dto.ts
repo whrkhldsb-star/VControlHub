@@ -31,6 +31,8 @@ export type OperationTaskStatus =
   | "running"
   | "completed"
   | "failed"
+  /** Turned down in review, so it never ran: neither a failure nor waiting on anyone. */
+  | "rejected"
   | "cancelled"
   | "paused";
 
@@ -106,6 +108,7 @@ export type OperationTaskCounts = {
   running: number;
   awaitingApproval: number;
   failed: number;
+  rejected: number;
 };
 
 export type OperationTaskListResult = {

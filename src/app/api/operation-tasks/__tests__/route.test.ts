@@ -57,6 +57,16 @@ describe("/api/operation-tasks", () => {
     );
   });
 
+  it("[U2-11] accepts the rejected filter on its own", async () => {
+    const response = await route.GET(new Request("http://local/api/operation-tasks?status=rejected"));
+
+    expect(response.status).toBe(200);
+    expect(mocks.listOperationTaskResult).toHaveBeenCalledWith(
+      { limit: undefined, status: "rejected", taskType: undefined, sort: undefined },
+      { userId: "u1", roles: ["viewer"], currentTeamId: "team-1" },
+    );
+  });
+
   it("exports the current filtered task list as escaped CSV", async () => {
     mocks.listOperationTaskResult.mockResolvedValueOnce({
       tasks: [{

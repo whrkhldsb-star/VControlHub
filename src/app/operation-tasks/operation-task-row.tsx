@@ -22,6 +22,7 @@ const statusTone: Record<string, StatusTone> = {
   running: "accent",
   completed: "success",
   failed: "danger",
+  rejected: "neutral",
   cancelled: "neutral",
   paused: "neutral",
 };
@@ -66,7 +67,7 @@ export const TaskRow = memo(function TaskRow({
   const commandId =
     task.commandRequestId ??
     (task.source === "command" || task.source === "scheduled" ? task.sourceId : null);
-  const rejected = task.rawStatus === "REJECTED" && Boolean(commandId);
+  const rejected = task.status === "rejected";
   const statusLabel = rejected
     ? t("operationTasksPage.task.rejected")
     : getDomainStatusLabel(t, task.rawStatus === "PENDING_APPROVAL" ? task.rawStatus : task.status);
@@ -82,7 +83,7 @@ export const TaskRow = memo(function TaskRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{sourceLabels[task.source] ?? task.source}</Badge>
-          <StatusBadge tone={rejected ? "neutral" : statusTone[task.status] ?? "neutral"}>{statusLabel}</StatusBadge>
+          <StatusBadge tone={statusTone[task.status] ?? "neutral"}>{statusLabel}</StatusBadge>
           {task.riskLevel && riskTone[task.riskLevel] ? (
             <StatusBadge tone={riskTone[task.riskLevel]!}>
               {t("requestsPage.card.risk", { risk: t(`requestsPage.risk.${task.riskLevel}`) })}

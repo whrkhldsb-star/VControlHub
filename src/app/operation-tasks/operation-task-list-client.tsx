@@ -56,6 +56,7 @@ export function OperationTaskListClient({
     { label: t("operationTasks.filter.all"), value: "all" },
     { label: t("operationTasks.filter.attention"), value: "attention" },
     { label: t("operationTasks.filter.failed"), value: "failed" },
+    { label: t("operationTasks.filter.rejected"), value: "rejected" },
     { label: t("operationTasks.filter.running"), value: "running" },
     { label: t("operationTasks.filter.pending"), value: "pending" },
     { label: t("operationTasks.filter.completed"), value: "completed" },
@@ -185,6 +186,13 @@ export function OperationTaskListClient({
       count: effectiveCounts.failed,
       active: !awaitingApprovalOnly && statusFilter === "failed",
       onClick: () => setUrlFields({ status: "failed", awaitingApproval: "" }),
+    },
+    {
+      id: "rejected",
+      label: t("operationTasks.filter.rejected"),
+      count: effectiveCounts.rejected,
+      active: !awaitingApprovalOnly && statusFilter === "rejected",
+      onClick: () => setUrlFields({ status: "rejected", awaitingApproval: "" }),
     },
   ];
 

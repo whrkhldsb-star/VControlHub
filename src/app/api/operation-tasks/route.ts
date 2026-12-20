@@ -7,7 +7,7 @@ import { listOperationTaskResult } from "@/lib/operation-task/service";
 import type { OperationTask, OperationTaskStatus } from "@/lib/operation-task/dto";
 import { jsonResponse } from "@/lib/http/json-response";
 
-const STATUS_VALUES = ["pending", "running", "completed", "failed", "cancelled", "paused"] as const;
+const STATUS_VALUES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
 const SORT_VALUES = ["recent", "attention"] as const;
 
 /**

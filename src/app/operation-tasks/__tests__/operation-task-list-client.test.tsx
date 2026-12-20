@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -240,7 +240,7 @@ describe("OperationTaskListClient", () => {
 
   it("takes a rejected command to the review comment before offering a rerun", () => {
     const rejected: OperationTask = {
-      ...initialTasks[0]!, rawStatus: "REJECTED", status: "failed", canInspectCommand: true, canRerunCommand: true,
+      ...initialTasks[0]!, rawStatus: "REJECTED", status: "rejected", canInspectCommand: true, canRerunCommand: true,
       targetEvidence: [{ id: "a", label: "Shanghai", executionChannel: null, fallbackReason: null, outcomeUnknown: false, succeededAt: null }],
     };
     render(<OperationTaskListClient initialTasks={[rejected]} initialSourceSummary={[]} initialFailureSummary={[]} canReadCommands canCreateCommands />);
@@ -251,6 +251,22 @@ describe("OperationTaskListClient", () => {
     const review = screen.getByRole("link", { name: "查看意见" });
     expect(review).toHaveAttribute("href", "/requests?requestId=cmd_1#review-cmd_1");
     expect(review.compareDocumentPosition(screen.getByRole("link", { name: "再次运行…" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("[U2-11] counts rejected requests apart from failures and filters them on their own", async () => {
+    const actor = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue({ tasks: [], counts: { all: 5, running: 0, awaitingApproval: 0, failed: 1, rejected: 2 } });
+    render(<OperationTaskListClient initialTasks={[]} initialCounts={{ all: 5, running: 0, awaitingApproval: 0, failed: 1, rejected: 2 }} />);
+
+    const pills = screen.getByRole("group", { name: "最近任务" });
+    const pill = (label: string) => within(pills).getByRole("button", { name: new RegExp(`^${label}`) });
+    expect(pill("失败")).toHaveTextContent(/^失败1$/);
+    expect(pill("审批拒绝")).toHaveTextContent(/^审批拒绝2$/);
+    await actor.click(pill("审批拒绝"));
+    expect(pill("审批拒绝")).toHaveAttribute("aria-pressed", "true");
+    expect(pill("失败")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText("状态筛选")).toHaveValue("rejected");
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/operation-tasks?status=rejected", expect.anything()));
   });
 
   it("supports status pills, command output inspection, cancellation, and gated rerun links", async () => {

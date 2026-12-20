@@ -28,7 +28,7 @@ it.each([true, false])("excludes deployment commands from both list and counts o
   expect(prisma.commandRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
   expect(prisma.commandRequest.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where }));
   expect(prisma.deploymentRun.findMany).toHaveBeenCalledTimes(canReadDeployments ? 1 : 0);
-  expect(prisma.deploymentRun.count).toHaveBeenCalledTimes(canReadDeployments ? 4 : 0);
+  expect(prisma.deploymentRun.count).toHaveBeenCalledTimes(canReadDeployments ? 5 : 0);
 });
 
 it("uses the same active-owner restriction for all-customer rows and aggregates", async () => {
