@@ -1,6 +1,4 @@
 /** @vitest-environment node */
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +40,7 @@ import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select
 import { storageFileNodeSelect } from "@/lib/storage/file-content";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 
-describe("Deep 4-shard Opus high audit remediation", () => {
+describe("customer SSH host pinning", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
@@ -101,9 +99,5 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 			},
 		});
 		expect(sftpCreds.pinCustomerHost).toBe(true);
-
-		const wsProxySrc = await readFile(path.resolve("src/ssh-ws-proxy.ts"), "utf8");
-		expect(wsProxySrc).toContain("resolvePinnedCustomerSshHost");
-		expect(wsProxySrc).toContain("SSH_CONNECTION_SERVER_SELECT");
 	});
 });

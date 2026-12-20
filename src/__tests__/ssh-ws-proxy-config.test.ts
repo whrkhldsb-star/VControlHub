@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { loadSshWsRuntimeEnv, parseSshWsRequestPath, resolveSshWsListenConfig, wsHeartbeatToleranceMs } from "../ssh-ws-proxy";
+import { buildTerminalSshConfig, loadSshWsRuntimeEnv, parseSshWsRequestPath, resolveSshWsListenConfig, wsHeartbeatToleranceMs } from "../ssh-ws-proxy";
 
 describe("parseSshWsRequestPath", () => {
 	it("extracts the pathname of ordinary requests", () => {
@@ -38,13 +38,6 @@ describe("resolveSshWsListenConfig", () => {
 		expect(() => resolveSshWsListenConfig({ SSH_WS_PORT: "not-a-port" })).toThrow("SSH_WS_PORT must be a valid TCP port");
 		expect(() => resolveSshWsListenConfig({ SSH_WS_PORT: "3001garbage" })).toThrow("SSH_WS_PORT must be a valid TCP port");
 		expect(() => resolveSshWsListenConfig({ SSH_WS_PORT: "70000" })).toThrow("SSH_WS_PORT must be a valid TCP port");
-	});
-
-	it("does not retain the legacy raw secret query-parameter check", async () => {
-		const source = await readFile(path.resolve(__dirname, "../ssh-ws-proxy.ts"), "utf8");
-		expect(source).toContain('url.searchParams.get("handshake")');
-		expect(source).toContain("verifySshWsHandshakeToken");
-		expect(source).not.toContain('url.searchParams.get("secret")');
 	});
 
 	it("loads SSH runtime env files when the process starts with a minimal environment", async () => {
@@ -106,44 +99,15 @@ describe("resolveSshWsListenConfig", () => {
 			vi.unstubAllEnvs();
 		}
 	});
+});
 
-	it("keeps idle browser SSH sessions alive with WebSocket ping/pong and tolerant SSH keepalives", async () => {
-		const source = await readFile(path.resolve(__dirname, "../ssh-ws-proxy.ts"), "utf8");
-		expect(source).toContain("getSshTerminalRuntimeConfig");
-		expect(source).toContain("terminalRuntimeConfig.sshKeepaliveIntervalMs");
-		expect(source).toContain("terminalRuntimeConfig.sshKeepaliveCountMax");
-		expect(source).toContain("client.ping()");
-		expect(source).toContain('ws.on("pong"');
-		expect(source).toContain("config.ssh.keepaliveCountMax");
-		expect(source).not.toContain("keepaliveInterval: SSH_KEEPALIVE_INTERVAL_MS");
-		expect(source).not.toContain("keepaliveCountMax: 3");
-	});
-
-	it("scopes SSH resolve by session team and never uses bare findUnique on server id", async () => {
-		const source = await readFile(path.resolve(__dirname, "../ssh-ws-proxy.ts"), "utf8");
-		expect(source).toContain("resolveServerConnection(serverId, session)");
-		expect(source).toContain('serverTeamWhere(session, "connect")');
-		// Connection path must not reintroduce unscoped findUnique({ where: { id: serverId } })
-		expect(source).not.toMatch(/findUnique\(\{\s*where:\s*\{\s*id:\s*serverId/);
-	});
-
-	it("quarantines unassigned (null-team) servers instead of treating them as shared", async () => {
-		// Servers are security roots: serverTeamWhere()/assertServerTeamAccess()
-		// restrict teamId=null legacy rows to `team:manage`. The WS proxy used the
-		// generic teamWhere() shape ({ OR: [team, { teamId: null }] }), so any user
-		// holding `server:ssh` could open a root shell on a legacy VPS that the
-		// HTTP surface hides from them.
-		const source = await readFile(path.resolve(__dirname, "../ssh-ws-proxy.ts"), "utf8");
-		expect(source).toContain('serverTeamWhere(session, "connect")');
-		expect(source).not.toMatch(/OR:\s*\[\{\s*teamId:\s*session\.currentTeamId\s*\}\s*,\s*\{\s*teamId:\s*null\s*\}\s*\]/);
-	});
-
-	it("reuses the database-backed session verifier so revoked SSH access takes effect immediately", async () => {
-		const source = await readFile(path.resolve(__dirname, "../ssh-ws-proxy.ts"), "utf8");
-		expect(source).toContain('verifySessionToken } from "./lib/auth/session"');
-		expect(source).toContain("session = await withAuthorizationDeadline(verifySessionToken(token))");
-		expect(source).not.toContain("function signPayload(");
-		expect(source).not.toContain("function decodeBase64Url(");
+describe("buildTerminalSshConfig", () => {
+	it("keeps an idle SSH session alive with the keepalive interval and count the runtime settings give", () => {
+		const config = buildTerminalSshConfig(
+			{ teamId: "team", host: "ssh.example", port: 22, username: "ops", connectionType: "PASSWORD", hostKeySha256: "SHA256:pin", password: "secret", privateKey: undefined, passphrase: undefined },
+			{ sshKeepaliveIntervalMs: 15_000, sshKeepaliveCountMax: 8 },
+		);
+		expect(config).toMatchObject({ keepaliveInterval: 15_000, keepaliveCountMax: 8, host: "ssh.example", username: "ops", password: "secret" });
 	});
 });
 

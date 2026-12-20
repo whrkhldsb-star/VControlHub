@@ -708,7 +708,7 @@ it("refuses an unsigned session cookie before it can take an unauthenticated pla
 
 it("checks the handshake's signature before the session lookup and before an unauthenticated place", async () => {
   state.handshakeUserId = null;
-  const socket = await openRaw("fixture-cookie");
+  const socket = await openRaw("fixture-cookie", {}, "&secret=fixture-only"); // the gateway secret opens nothing on its own
   expect(state.verify).not.toHaveBeenCalled();
   expect(frames(socket).find((frame) => frame.type === "error")).toBeDefined();
   expect(socket.close).toHaveBeenCalled();
