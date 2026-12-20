@@ -13,6 +13,7 @@ const saved: SavedTask = {
 	verificationCommand: null,
 	rollbackCommand: null,
 	approvalRequired: true,
+	templateId: null,
 	serverIds: ["srv_1", "srv_2"],
 };
 

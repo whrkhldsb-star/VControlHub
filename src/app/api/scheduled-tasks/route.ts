@@ -11,16 +11,13 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 import {
   createScheduledTask,
   deleteScheduledTask,
-  listRecentScheduledTaskRuns,
-  listScheduledTasks,
   retryScheduledTask,
   toggleScheduledTask,
   updateScheduledTask,
 } from "@/lib/scheduled-task/service";
 import { createCommandSchema } from "@/lib/command/schema";
-import { canReadScheduledTaskBody, projectScheduledTask } from "@/lib/scheduled-task/visibility";
-import { describeCron } from "@/lib/scheduled-task/describe-cron";
-import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { listScheduledTaskPage, SCHEDULED_TASK_PAGE_SIZE } from "@/lib/scheduled-task/task-list";
+import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 import { zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -102,49 +99,14 @@ export async function GET(request: Request) {
       rateLimit: GENERAL_READ_LIMIT,
       errorMessage: t("api.serverError", await requestLocale(request)),
     },
+    // The page paints its first rows with the same call: a row is built there and nowhere else.
     async ({ session, query }) => {
       const locale = await requestLocale(request);
-      const canReadServers = sessionHasPermission(session, "server:read");
-      const rows = await listScheduledTasks(201, session, paginationOffset(query.page, 200));
-      const tasks = rows.slice(0, 200);
-      // Runs are listed only for a reader who may see what the task runs: their requests carry its output.
-      const readableIds = tasks.filter(task => canReadScheduledTaskBody(task, session)).map(task => task.id);
-      const recentRuns = await listRecentScheduledTaskRuns(readableIds, session);
-      const serialized = tasks.map(task => projectScheduledTask(task, session)).map((task) => ({
-        id: task.id,
-        name: task.name,
-        cronExpression: task.cronExpression,
-    cronDescription: task.scheduleType === "ONCE"
-      ? t("scheduledTasks.schedule.once", locale)
-      : describeCron(task.cronExpression, (key, vars) => t(key, locale, vars)) ?? task.cronExpression,
-    scheduleType: task.scheduleType,
-    runAt: task.runAt?.toISOString() ?? null,
-        command: task.command,
-        reason: task.reason,
-    plan: task.plan,
-    verificationCommand: task.verificationCommand,
-    rollbackCommand: task.rollbackCommand,
-    approvalRequired: task.approvalRequired,
-    source: task.source,
-    templateId: task.templateId,
-        status: task.status,
-        serverIds: canReadServers ? task.serverIds : [],
-        lastRunAt: task.lastRunAt?.toISOString() ?? null,
-        nextRunAt: task.nextRunAt?.toISOString() ?? null,
-        lastResult: localizeStoredText(task.lastResult, locale),
-        runCount: task.runCount,
-        recentRuns: (recentRuns[task.id] ?? []).map((run) => ({
-          id: run.id,
-          commandRequestId: run.commandRequestId,
-          status: run.status,
-          manual: run.manual,
-          dispatchedAt: run.dispatchedAt.toISOString(),
-          completedAt: run.completedAt?.toISOString() ?? null,
-        })),
-        createdAt: task.createdAt.toISOString(),
-        creator: task.creator,
-      }));
-      return jsonResponse({ tasks: serialized, hasMore: rows.length > tasks.length });
+      return jsonResponse(await listScheduledTaskPage(
+        session,
+        { locale, t: (key, vars) => t(key, locale, vars) },
+        paginationOffset(query.page, SCHEDULED_TASK_PAGE_SIZE),
+      ));
     },
   );
 }

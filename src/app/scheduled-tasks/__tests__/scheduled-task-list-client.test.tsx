@@ -6,6 +6,7 @@ import { expectTouchTarget } from "@/test/ui-assertions";
 
 import { ScheduledTaskListClient } from "../scheduled-task-list-client";
 import { api } from "@/lib/http/api-client";
+import type { ScheduledTaskListRow } from "@/lib/scheduled-task/task-list";
 import { isTouchTarget } from "@/test/ui-assertions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
@@ -16,19 +17,29 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 
 const servers = [{ id: "srv_1", name: "主节点", enabled: true }];
-const task = {
+// A row as the page and GET /api/scheduled-tasks both return it.
+const task: ScheduledTaskListRow = {
   id: "task_1",
   name: "清理日志",
   cronExpression: "0 2 * * *",
   cronDescription: "每天 2:00",
+  scheduleType: "CRON",
+  runAt: null,
   command: "journalctl --vacuum-time=7d",
   reason: "释放磁盘",
+  plan: null,
+  verificationCommand: null,
+  rollbackCommand: null,
+  approvalRequired: true,
+  source: "MANUAL",
+  templateId: null,
   status: "ACTIVE",
   serverIds: ["srv_1"],
   lastRunAt: null,
   nextRunAt: "2026-01-02T02:00:00Z",
   lastResult: "执行失败：disk full",
   runCount: 1,
+  recentRuns: [],
   createdAt: "2026-01-01T00:00:00Z",
   creator: { username: "admin", displayName: null },
 };

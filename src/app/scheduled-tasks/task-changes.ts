@@ -1,3 +1,5 @@
+import type { ScheduledTaskListRow } from "@/lib/scheduled-task/task-list";
+
 /** A scheduled task's fields as its form sends them. */
 export type TaskFormValues = {
 	name: string;
@@ -16,21 +18,12 @@ export type TaskFormValues = {
 	serverIds: string[];
 };
 
-/** A task as the list holds it. */
-export type SavedTask = {
-	name: string;
-	scheduleType?: "CRON" | "ONCE";
-	cronExpression: string;
-	runAt?: string | null;
-	command: string;
-	reason: string | null;
-	plan?: string | null;
-	verificationCommand?: string | null;
-	rollbackCommand?: string | null;
-	approvalRequired?: boolean;
-	templateId?: string | null;
-	serverIds: string[];
-};
+/** What the form can change of a task as the list holds it. */
+export type SavedTask = Pick<
+	ScheduledTaskListRow,
+	| "name" | "scheduleType" | "cronExpression" | "runAt" | "command" | "reason" | "plan" | "verificationCommand"
+	| "rollbackCommand" | "approvalRequired" | "templateId" | "serverIds"
+>;
 
 /** The minute a time falls in: the form keeps a one-off time to the minute. */
 const minuteOf = (iso: string | null | undefined) => (iso ? Math.floor(new Date(iso).getTime() / 60_000) : null);
@@ -44,8 +37,7 @@ const minuteOf = (iso: string | null | undefined) => (iso ? Math.floor(new Date(
 export function changedTaskFields(saved: SavedTask, next: TaskFormValues): Partial<TaskFormValues> {
 	const changes: Partial<TaskFormValues> = {};
 	if (next.name !== saved.name) changes.name = next.name;
-	const scheduleType = saved.scheduleType ?? "CRON";
-	const scheduleChanged = next.scheduleType !== scheduleType
+	const scheduleChanged = next.scheduleType !== saved.scheduleType
 		|| (next.scheduleType === "CRON" ? next.cronExpression.trim() !== saved.cronExpression : minuteOf(next.runAt) !== minuteOf(saved.runAt));
 	if (scheduleChanged) {
 		changes.scheduleType = next.scheduleType;
@@ -58,8 +50,8 @@ export function changedTaskFields(saved: SavedTask, next: TaskFormValues): Parti
 	if (next.plan !== (saved.plan ?? "")) changes.plan = next.plan;
 	if (next.verificationCommand !== (saved.verificationCommand ?? "")) changes.verificationCommand = next.verificationCommand;
 	if (next.rollbackCommand !== (saved.rollbackCommand ?? "")) changes.rollbackCommand = next.rollbackCommand;
-	if (next.approvalRequired !== (saved.approvalRequired ?? true)) changes.approvalRequired = next.approvalRequired;
-	if ((next.templateId ?? null) !== (saved.templateId ?? null)) changes.templateId = next.templateId || null;
+	if (next.approvalRequired !== saved.approvalRequired) changes.approvalRequired = next.approvalRequired;
+	if ((next.templateId ?? null) !== saved.templateId) changes.templateId = next.templateId || null;
 	const sameServers = (a: string[], b: string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
 	if (!sameServers(next.serverIds, saved.serverIds)) changes.serverIds = next.serverIds;
 	return changes;

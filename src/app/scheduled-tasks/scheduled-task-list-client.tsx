@@ -29,7 +29,8 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import Link from "next/link";
-import { type Task, type ServerOption, type TemplateOption, TaskForm } from "./scheduled-task-form";
+import type { ScheduledTaskListPage, ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
+import { type ServerOption, type TemplateOption, TaskForm } from "./scheduled-task-form";
 
 function runTone(status: string): "success" | "warning" | "neutral" | "danger" | "accent" {
 	if (status === "COMPLETED") return "success";
@@ -108,7 +109,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 		try {
 			for (let page = append ? last : 1; page <= last; page++) {
 				const url = page === 1 ? "/api/scheduled-tasks" : `/api/scheduled-tasks?page=${page}`;
-				const data = await api.get<{ tasks: Task[]; hasMore?: boolean }>(url);
+				const data = await api.get<ScheduledTaskListPage>(url);
 				if (generation !== request.current) return;
 				for (const task of data.tasks) rows.set(task.id, task);
 				if (page === last || !data.hasMore) {
@@ -135,7 +136,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 		if (!target) return;
 		return runTaskAction(id, async () => {
 			const status = target.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
-			const { task } = await api.patch<{ task: Task }>("/api/scheduled-tasks", { id, status });
+			// The saved task as stored, not a list row: the refresh below brings the row.
+			const { task } = await api.patch<{ task: Pick<Task, "name" | "status"> }>("/api/scheduled-tasks", { id, status });
 			addToast("success", t(task.status === "PAUSED" ? "scheduledTasks.toggledPaused" : "scheduledTasks.toggledActive", { name: task.name }));
 			void refresh();
 		}, { fallback: t("scheduledTasks.toggleFailed"), onError: toastFailure });
@@ -298,10 +300,10 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 										<div className="mb-1 font-medium text-[var(--text-secondary)]">{t("scheduledTasksPage.recentLogs")}</div>
 										<div className="whitespace-pre-wrap break-words">{task.lastResult || t("scheduledTasks.empty.lastResult")}</div>
 									</div>
-									{(task.recentRuns?.length ?? 0) > 0 && (
-										<Disclosure variant="inset" className="mt-2" title={t("scheduledTasksPage.runs.title", { count: task.recentRuns!.length })}>
+									{task.recentRuns.length > 0 && (
+										<Disclosure variant="inset" className="mt-2" title={t("scheduledTasksPage.runs.title", { count: task.recentRuns.length })}>
 											<ul className="space-y-1.5" data-task-runs={task.id}>
-												{task.recentRuns!.map((run) => (
+												{task.recentRuns.map((run) => (
 													<li key={run.id} className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
 														<StatusBadge tone={runTone(run.status)} size="sm">{runStatusLabel(run.status)}</StatusBadge>
 														<span className="text-[var(--text-muted)]">{formatDateTime(run.dispatchedAt, locale)}</span>

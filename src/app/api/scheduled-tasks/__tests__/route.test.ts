@@ -24,13 +24,16 @@ vi.mock("@/lib/auth/bearer-token", async importOriginal => ({
 }));
 vi.mock("@/lib/scheduled-task/service", () => ({
   createScheduledTask: mocks.createScheduledTask,
-  listScheduledTasks: mocks.listScheduledTasks,
-  // Run history per task; these tests are about the task rows themselves.
-  listRecentScheduledTaskRuns: vi.fn(async () => ({})),
   updateScheduledTask: mocks.updateScheduledTask,
   deleteScheduledTask: mocks.deleteScheduledTask,
   retryScheduledTask: mocks.retryScheduledTask,
   toggleScheduledTask: mocks.toggleScheduledTask,
+}));
+// The list reads its tasks and their runs here (listScheduledTaskPage builds the rows from them).
+vi.mock("@/lib/scheduled-task/task-queries", () => ({
+  listScheduledTasks: mocks.listScheduledTasks,
+  // Run history per task; these tests are about the task rows themselves.
+  listRecentScheduledTaskRuns: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 // The handlers read the caller's language from the locale cookie (getServerLocale).

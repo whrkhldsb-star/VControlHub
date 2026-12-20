@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T19:05:56.941Z",
+  "generatedAt": "2026-12-20T05:07:45.333Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -5013,8 +5013,7 @@
       ],
       "methodPermissions": {
         "GET": [
-          "command:read",
-          "server:read"
+          "command:read"
         ],
         "POST": [
           "command:approve",

@@ -17,21 +17,7 @@ import {
 	isShortIntervalWithApproval,
 	SHORT_APPROVAL_INTERVAL_MINUTES,
 } from "@/lib/scheduled-task/describe-cron";
-
-export type Task = {
-	id: string; name: string; cronExpression: string;
-	scheduleType?: "CRON" | "ONCE"; runAt?: string | null;
-	command: string; reason: string | null; status: string; serverIds: string[];
-	plan?: string | null; verificationCommand?: string | null; rollbackCommand?: string | null;
-	approvalRequired?: boolean; source?: string; templateId?: string | null;
-	lastRunAt: string | null; nextRunAt: string | null; lastResult: string | null;
-	runCount: number; createdAt: string;
-	creator: { username: string; displayName: string | null } | null;
-	/** The latest runs, newest first (empty for a reader who may not see what the task runs). */
-	recentRuns?: TaskRun[];
-};
-
-type TaskRun = { id: string; commandRequestId: string; status: string; manual: boolean; dispatchedAt: string; completedAt: string | null };
+import type { ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
 
 export type ServerOption = { id: string; name: string; enabled: boolean; operatingSystem?: string };
 export type TemplateOption = { id: string; name: string; description: string | null; command: string; rollbackCommand: string | null; variables: string[]; tags: string[] };
@@ -59,7 +45,7 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	const [name, setName] = useState(task?.name ?? "");
 	const [scheduleType, setScheduleType] = useState<"CRON" | "ONCE">(task?.scheduleType ?? "CRON");
 	// A one-off task keeps a placeholder expression: switching it to recurring starts from the usual default.
-	const [cronExpression, setCron] = useState(task && (task.scheduleType ?? "CRON") === "CRON" ? task.cronExpression : "0 3 * * *");
+	const [cronExpression, setCron] = useState(task?.scheduleType === "CRON" ? task.cronExpression : "0 3 * * *");
 	const [runAt, setRunAt] = useState(task?.runAt ? appTimeZoneDateTimeLocal(new Date(task.runAt)) : "");
 	// A saved task holds the rendered commands. Only an explicit template selection should render them again.
 	const [templateId, setTemplateId] = useState<string | null>(task?.templateId ? null : "");
