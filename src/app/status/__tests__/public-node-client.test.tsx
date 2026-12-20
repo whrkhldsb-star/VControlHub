@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ThemeProvider } from "@/lib/theme/provider";
+import { parseBoardQuery } from "@/lib/public-status/query";
 import type { PublicHistoryResponse, PublicNodeDetailResponse } from "@/lib/public-status/types";
 
 const api = vi.hoisted(() => ({ get: vi.fn() }));
@@ -40,6 +41,19 @@ describe("PublicNodeClient history", () => {
 	});
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	it("returns only board filters to the board and keeps the history range on the node", async () => {
+		api.get.mockImplementation(async (url: string) => url.includes("/history") ? history : detail);
+		const query = parseBoardQuery({ q: "HK & JP", status: "offline", page: "3", range: "7d", preview: "1", next: "/other" });
+		render(
+			<ThemeProvider initialTheme="dark">
+				<I18nProvider initialLocale="en">
+					<PublicNodeClient initial={detail} boardQuery={query} initialRange="24h" preview={false} signedIn={false} />
+				</I18nProvider>
+			</ThemeProvider>,
+		);
+		expect(await screen.findByRole("link", { name: "Back to the board" })).toHaveAttribute("href", "/status?q=HK+%26+JP&status=offline&page=3");
 	});
 
 	it("shows coverage carried past midnight even when the day has no new sample", async () => {

@@ -20,7 +20,7 @@ import { api, ApiError } from "@/lib/http/api-client";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatAge } from "@/lib/public-status/format";
-import { BOARD_SORTS, BOARD_STATUS_FILTERS, DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, boardQueryToSearch, parseBoardQuery } from "@/lib/public-status/query";
+import { BOARD_SORTS, BOARD_STATUS_FILTERS, DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, boardLinkSuffix, parseBoardQuery } from "@/lib/public-status/query";
 import type { PublicBoardResponse } from "@/lib/public-status/types";
 import { NodeCard } from "./board-node-card";
 import { NodeTable } from "./board-node-table";
@@ -69,7 +69,7 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 		pageSize: String(initial.query.pageSize),
 	});
 	const query = useMemo(() => parseBoardQuery(urlState), [urlState]);
-	const search = boardQueryToSearch(query);
+	const linkSuffix = boardLinkSuffix(query, preview);
 	const [searchText, setSearchText] = useState(query.q);
 	const storedView = useBrowserStorageSnapshot(VIEW_KEY, readView, null);
 	const hiddenRaw = useBrowserStorageSnapshot(TILES_KEY, readHiddenTiles, "");
@@ -79,20 +79,18 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 
 	const fetcher = useCallback(
 		async (signal: AbortSignal) => {
-			const params = new URLSearchParams(search);
-			if (preview) params.set("preview", "1");
 			try {
-				return await api.get<PublicBoardResponse>(`/api/status/board${params.size ? `?${params}` : ""}`, { signal, cache: "no-store" });
+				return await api.get<PublicBoardResponse>(`/api/status/board${linkSuffix}`, { signal, cache: "no-store" });
 			} catch (error) {
 				if (!signal.aborted && error instanceof ApiError && error.status === 404) withdraw(true);
 				throw error;
 			}
 		},
-		[search, preview, withdraw],
+		[linkSuffix, withdraw],
 	);
 	const polling = usePublicPolling({
 		initial,
-		key: search,
+		key: linkSuffix,
 		intervalMs: initial.site.refreshSeconds * 1000,
 		fetcher,
 		initialFresh: true,
@@ -137,7 +135,6 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 	};
 	const firstIndex = board.filteredTotal === 0 ? 0 : (board.query.page - 1) * board.query.pageSize + 1;
 	const lastIndex = Math.min(board.filteredTotal, board.query.page * board.query.pageSize);
-	const linkSuffix = preview ? "?preview=1" : "";
 	const metricSortable = (key: string) => key === "default" || key === "name" || key === "status" || site.metrics.includes(key);
 	const title = site.title || t("publicStatus.defaultTitle");
 

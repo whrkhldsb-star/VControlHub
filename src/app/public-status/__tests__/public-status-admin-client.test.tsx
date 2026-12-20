@@ -97,7 +97,11 @@ describe("PublicStatusAdminClient", () => {
 	it("batch actions apply to the selection", async () => {
 		const user = userEvent.setup();
 		renderAdmin();
-		await user.click(await screen.findByRole("checkbox", { name: "Select internal-db-01" }));
+		const checkbox = await screen.findByRole("checkbox", { name: "Select internal-db-01" });
+		await user.click(screen.getByText("internal-db-01"));
+		expect(checkbox).toBeChecked();
+		expect(checkbox.closest("label")).toHaveClass("min-h-11");
+		expect(checkbox.closest("tr")).toHaveClass("max-md:grid");
 		await user.click(screen.getByRole("button", { name: "Unpublish" }));
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/admin/public-status/nodes", { action: "unpublish", serverIds: ["srv_1"], expectedOwners: { srv_1: "team_acme" } }));
 	});

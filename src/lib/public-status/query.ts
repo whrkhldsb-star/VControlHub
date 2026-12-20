@@ -55,7 +55,7 @@ export function parseBoardQuery(source: ParamSource): PublicBoardQuery {
 }
 
 /** URL search string for a query, omitting defaults (stable, shareable links). */
-export function boardQueryToSearch(query: PublicBoardQuery): string {
+export function boardQueryToSearch(query: PublicBoardQuery, preview = false): string {
 	const params = new URLSearchParams();
 	if (query.q) params.set("q", query.q);
 	if (query.group) params.set("group", query.group);
@@ -64,7 +64,13 @@ export function boardQueryToSearch(query: PublicBoardQuery): string {
 	if (query.dir !== "asc") params.set("dir", query.dir);
 	if (query.page !== 1) params.set("page", String(query.page));
 	if (query.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(query.pageSize));
+	if (preview) params.set("preview", "1");
 	return params.toString();
+}
+
+export function boardLinkSuffix(query: PublicBoardQuery, preview: boolean): string {
+	const search = boardQueryToSearch(query, preview);
+	return search ? `?${search}` : "";
 }
 
 export function parseHistoryRange(raw: string | null | undefined): PublicHistoryRange {

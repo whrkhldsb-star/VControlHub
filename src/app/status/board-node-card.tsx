@@ -155,7 +155,7 @@ export const NodeCard = memo(function NodeCard({ node, nowMs, locale, t, linkSuf
 			<footer className="mt-auto border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
 				<NodeFreshness node={node} nowMs={nowMs} locale={locale} t={t} />
 			</footer>
-			{trendOpen ? <TrendDialog node={node} preview={preview} locale={locale} t={t} onClose={closeTrend} /> : null}
+			{trendOpen ? <TrendDialog node={node} linkSuffix={linkSuffix} preview={preview} locale={locale} t={t} onClose={closeTrend} /> : null}
 		</article>
 	);
 });

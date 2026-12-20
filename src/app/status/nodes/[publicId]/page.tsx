@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { PageShell } from "@/components/page-shell";
 import { getCurrentSession } from "@/lib/auth/server-session";
 import { canPreviewClosedBoard } from "@/lib/public-status/access";
-import { parseHistoryRange } from "@/lib/public-status/query";
+import { parseBoardQuery, parseHistoryRange } from "@/lib/public-status/query";
 import { readPublicNode } from "@/lib/public-status/read";
 import { PublicNodeClient } from "./public-node-client";
 
@@ -33,6 +33,7 @@ export default async function PublicNodePage({
 		<PageShell navigation={Boolean(session)}>
 			<PublicNodeClient
 				initial={detail}
+				boardQuery={parseBoardQuery(query)}
 				initialRange={parseHistoryRange(typeof query.range === "string" ? query.range : null)}
 				preview={preview}
 				signedIn={Boolean(session)}

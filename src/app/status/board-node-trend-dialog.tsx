@@ -14,7 +14,7 @@ import { type Locale, type T } from "./board-nodes";
 
 /* ── Trend dialog (24 h CPU, memory and latency), loaded on demand ─────── */
 
-export function TrendDialog({ node, preview, locale, t, onClose }: { node: PublicNode; preview: boolean; locale: Locale; t: T; onClose: () => void }) {
+export function TrendDialog({ node, linkSuffix, preview, locale, t, onClose }: { node: PublicNode; linkSuffix: string; preview: boolean; locale: Locale; t: T; onClose: () => void }) {
 	const history = useApiResource<PublicHistoryResponse>({
 		key: JSON.stringify([node.id, preview]),
 		fetcher: (signal) => {
@@ -50,7 +50,7 @@ export function TrendDialog({ node, preview, locale, t, onClose }: { node: Publi
 			}
 			closeLabel={t("publicStatus.trend.close")}
 			footer={
-				<Link href={`/status/nodes/${node.id}${preview ? "?preview=1" : ""}`} className="text-sm text-[var(--board-accent,var(--accent))] hover:underline">
+				<Link href={`/status/nodes/${node.id}${linkSuffix}`} className="text-sm text-[var(--board-accent,var(--accent))] hover:underline">
 					{t("publicStatus.trend.details")}
 				</Link>
 			}

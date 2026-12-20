@@ -18,8 +18,8 @@ import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api, ApiError } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatAge, formatDuration, formatIecBytes, formatIecRate, formatLatency, formatPercent } from "@/lib/public-status/format";
-import { HISTORY_RANGES, parseHistoryRange } from "@/lib/public-status/query";
-import type { PublicAvailabilityWindow, PublicHistoryRange, PublicHistoryResponse, PublicNode, PublicNodeDetailResponse, PublicUptimeDay } from "@/lib/public-status/types";
+import { DEFAULT_BOARD_QUERY, HISTORY_RANGES, boardLinkSuffix, parseHistoryRange } from "@/lib/public-status/query";
+import type { PublicAvailabilityWindow, PublicBoardQuery, PublicHistoryRange, PublicHistoryResponse, PublicNode, PublicNodeDetailResponse, PublicUptimeDay } from "@/lib/public-status/types";
 import { CountryFlag, ExpiryBadge, OsMark, PriceBadge, TagChip, UsageMeter } from "../../board-visuals";
 import { Direction, nodeQuotaPercent, quotaModeLabel, systemLine } from "../../board-nodes";
 import { getUptimeColorClass, MIN_SAMPLE_COVERAGE } from "../../uptime-presentation";
@@ -173,14 +173,14 @@ function ChartCard({ title, note, children }: { title: string; note?: ReactNode;
 	);
 }
 
-type NodeProps = { initial: PublicNodeDetailResponse; initialRange: PublicHistoryRange; preview: boolean; signedIn: boolean };
+type NodeProps = { initial: PublicNodeDetailResponse; initialRange: PublicHistoryRange; boardQuery?: PublicBoardQuery; preview: boolean; signedIn: boolean };
 export function PublicNodeClient(props: NodeProps) {
 	const [withdrawn, setWithdrawn] = useState(false);
 	const { t } = useI18n();
 	return withdrawn ? <p role="alert">{t("publicStatus.nodeGone")}</p> : <LiveNode {...props} withdraw={setWithdrawn} />;
 }
 
-function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodeProps & { withdraw: (gone: boolean) => void }) {
+function LiveNode({ initial, initialRange, boardQuery = DEFAULT_BOARD_QUERY, preview, signedIn, withdraw }: NodeProps & { withdraw: (gone: boolean) => void }) {
 	const { t, locale } = useI18n();
 	const id = initial.node.id;
 	const suffix = preview ? "preview=1" : "";
@@ -266,7 +266,7 @@ function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodePr
 		return { resources, load, connections, processes, network, latencySeries, failures, from: Date.parse(history.from), to: Date.parse(history.to) };
 	}, [history, metrics, t]);
 
-	const backHref = preview ? "/status?preview=1" : "/status";
+	const backHref = `/status${boardLinkSuffix(boardQuery, preview)}`;
 	const quota = m.traffic?.quota ?? null;
 	const quotaPercent = nodeQuotaPercent(node);
 	const system = systemLine(node, t);

@@ -109,6 +109,19 @@ describe("PublicBoardClient", () => {
 		expect(screen.queryByText("0%")).toBeNull();
 	});
 
+	it("links cards and table entries back to the same filtered page, including preview", async () => {
+		const user = userEvent.setup();
+		const initial = board([node("aaaaaaaaaaaa", "Tokyo 1")], { totalPages: 3 });
+		initial.query = { ...initial.query, q: "Tokyo 1", group: "Asia", status: "online", sort: "name", dir: "desc", page: 2, pageSize: 12 };
+		const search = "?q=Tokyo+1&group=Asia&status=online&sort=name&dir=desc&page=2&pageSize=12&preview=1";
+		window.history.replaceState(null, "", `/status${search}`);
+		renderBoard(initial, { preview: true });
+		const link = () => screen.getByRole("link", { name: "Tokyo 1" });
+		expect(link()).toHaveAttribute("href", `/status/nodes/aaaaaaaaaaaa${search}`);
+		await user.click(screen.getByRole("button", { name: "Table" }));
+		expect(link()).toHaveAttribute("href", `/status/nodes/aaaaaaaaaaaa${search}`);
+	});
+
 	it("switches to the table view and remembers it locally", async () => {
 		const user = userEvent.setup();
 		renderBoard(board([node("aaaaaaaaaaaa", "Tokyo 1")]));

@@ -78,6 +78,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 	const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.serverId));
 	const exceedsLimit = selected.size + rows.filter(row => !selected.has(row.serverId)).length > NODE_PUBLICATION_BATCH_MAX;
+	const lastSample = (row: AdminNodeRow) => row.lastSampleAt ? formatAge(row.lastSampleAt, nowMs, locale) : t("publicStatus.node.neverSampled");
 	const toggle = (row: AdminNodeRow) => setSelected((prev) => {
 		const next = new Map(prev);
 		if (!next.delete(row.serverId)) next.set(row.serverId, row);
@@ -138,25 +139,28 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 			<p className="text-xs text-[var(--text-muted)]">{t("publicStatusAdmin.batch.hint")}</p>
 			{error ? <Notice tone="danger" action={{ label: t("publicStatus.retry"), onClick: reload }}>{error}</Notice> : null}
 			<div className="relative overflow-x-auto">
-				<table className="w-full min-w-[720px] text-left text-sm">
+				<table className="w-full text-left text-sm max-md:block md:min-w-[720px]">
 					<caption className="sr-only">{t("publicStatusAdmin.nodes.title")}</caption>
 					<thead className="text-xs text-[var(--text-muted)]">
-						<tr>
-							<th scope="col" className="w-8 px-2 py-2">
-								<input
-									type="checkbox"
-									aria-label={t("publicStatusAdmin.nodes.selectAll")}
-									checked={allSelected}
-									disabled={busy || (!allSelected && exceedsLimit)}
-									onChange={() => setSelected((prev) => {
-										const next = new Map(prev);
-										for (const row of rows) {
-											if (allSelected) next.delete(row.serverId);
-											else next.set(row.serverId, row);
-										}
-										return next;
-									})}
-								/>
+						<tr className="max-md:[&>th:not(:first-child)]:hidden">
+							<th scope="col" className="md:w-8 md:px-2 md:py-2">
+								<label className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-0">
+									<input
+										type="checkbox"
+										aria-label={t("publicStatusAdmin.nodes.selectAll")}
+										checked={allSelected}
+										disabled={busy || (!allSelected && exceedsLimit)}
+										onChange={() => setSelected((prev) => {
+											const next = new Map(prev);
+											for (const row of rows) {
+												if (allSelected) next.delete(row.serverId);
+												else next.set(row.serverId, row);
+											}
+											return next;
+										})}
+									/>
+									<span className="md:hidden">{t("publicStatusAdmin.nodes.selectAll")}</span>
+								</label>
 							</th>
 							<th scope="col" className="px-2 py-2 font-medium">{t("publicStatusAdmin.nodes.server")}</th>
 							<th scope="col" className="px-2 py-2 font-medium">{t("publicStatusAdmin.nodes.publicName")}</th>
@@ -165,37 +169,43 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 							<th scope="col" className="px-2 py-2 font-medium"><span className="sr-only">{t("publicStatusAdmin.nodes.actions")}</span></th>
 						</tr>
 					</thead>
-					<tbody>
+					<tbody className="max-md:block">
 						{rows.map((row) => (
-							<tr key={row.serverId} className="border-t border-[var(--border-subtle)]" data-admin-node={row.serverId}>
-								<td className="px-2 py-2">
-									<input type="checkbox" aria-label={t("publicStatusAdmin.nodes.select", { name: row.serverName })} checked={selected.has(row.serverId)}
-										disabled={busy || (selected.size >= NODE_PUBLICATION_BATCH_MAX && !selected.has(row.serverId))} onChange={() => toggle(row)} />
+							<tr key={row.serverId} className="border-t border-[var(--border-subtle)] max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-2 max-md:py-3" data-admin-node={row.serverId}>
+								<td colSpan={2} className="md:px-2 md:py-2">
+									<label className="flex min-h-11 cursor-pointer items-center gap-2 md:gap-4">
+										<input type="checkbox" aria-label={t("publicStatusAdmin.nodes.select", { name: row.serverName })} checked={selected.has(row.serverId)}
+											className="shrink-0 max-md:size-5" disabled={busy || (selected.size >= NODE_PUBLICATION_BATCH_MAX && !selected.has(row.serverId))} onChange={() => toggle(row)} />
+										<span className="min-w-0 break-words">
+											<span className="block font-medium">{row.serverName}</span>
+											<span className="block text-xs text-[var(--text-muted)]">
+												{[row.customerName ?? t("publicStatusAdmin.nodes.platformOwned"), row.managementMode === "AGENT" ? "Agent" : "SSH", row.enabled ? null : t("publicStatusAdmin.nodes.disabled")].filter(Boolean).join(" · ")}
+											</span>
+										</span>
+									</label>
 								</td>
-								<td className="px-2 py-2">
-									<span className="block font-medium">{row.serverName}</span>
-									<span className="block text-xs text-[var(--text-muted)]">
-										{[row.customerName ?? t("publicStatusAdmin.nodes.platformOwned"), row.managementMode === "AGENT" ? "Agent" : "SSH", row.enabled ? null : t("publicStatusAdmin.nodes.disabled")].filter(Boolean).join(" · ")}
-									</span>
-								</td>
-								<td className="px-2 py-2">
+								<td className="break-words max-md:col-start-1 max-md:row-start-2 md:px-2 md:py-2">
+									<span className="block text-xs text-[var(--text-muted)] md:hidden">{t("publicStatusAdmin.nodes.publicName")}</span>
 									{row.publication ? (
 										<>
 											<span className="block">{row.publication.displayName}</span>
 											<span className="block text-xs text-[var(--text-muted)]">{[row.publication.region, row.publication.groupName].filter(Boolean).join(" · ")}</span>
 										</>
 									) : (
-										<span className="text-xs text-[var(--text-muted)]">{t("publicStatusAdmin.nodes.notConfigured")}</span>
+										<span className="block text-xs text-[var(--text-muted)]">{t("publicStatusAdmin.nodes.notConfigured")}</span>
 									)}
 								</td>
-								<td className="px-2 py-2">{publicationBadge(row, t)}</td>
-								<td className="px-2 py-2 text-xs text-[var(--text-muted)]">{row.lastSampleAt ? formatAge(row.lastSampleAt, nowMs, locale) : t("publicStatus.node.neverSampled")}</td>
-								<td className="px-2 py-2 text-right">
+								<td className="max-md:col-start-2 max-md:row-start-1 max-md:text-right md:px-2 md:py-2">
+									{publicationBadge(row, t)}
+									<span className="block text-xs text-[var(--text-muted)] md:hidden">{lastSample(row)}</span>
+								</td>
+								<td className="hidden px-2 py-2 text-xs text-[var(--text-muted)] md:table-cell">{lastSample(row)}</td>
+								<td className="text-right md:px-2 md:py-2">
 									<div className="flex justify-end gap-1">
 										{row.publication?.published && !row.publication.hiddenReason ? (
-											<ButtonLink href={`/status/nodes/${row.publication.publicId}`} variant="ghost" size="xs" external>{t("publicStatusAdmin.nodes.view")}</ButtonLink>
+											<ButtonLink href={`/status/nodes/${row.publication.publicId}`} variant="ghost" size="xs" className="max-md:min-h-11 max-md:min-w-11" external>{t("publicStatusAdmin.nodes.view")}</ButtonLink>
 										) : null}
-										<ActionButton size="xs" variant="outline" onClick={() => setEditing(editStateFor(row))}>{t("publicStatusAdmin.nodes.edit")}</ActionButton>
+										<ActionButton size="xs" variant="outline" className="max-md:min-h-11" onClick={() => setEditing(editStateFor(row))}>{t("publicStatusAdmin.nodes.edit")}</ActionButton>
 									</div>
 								</td>
 							</tr>
