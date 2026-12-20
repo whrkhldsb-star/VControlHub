@@ -33,7 +33,7 @@ vi.mock("@/lib/settings/runtime", () => ({ getRdpSessionRuntimeConfig: async () 
 vi.mock("@/lib/rdp/features", () => ({ rdpAudioEnabled: () => false, rdpClipboardEnabled: () => false, rdpImageMimetypes: async () => ["image/png"], RDP_AUDIO_MIMETYPES: [] }));
 
 import { setupRdpWebSocket } from "@/lib/rdp/ws";
-import { deliverSessionSignout, SESSION_SIGNOUT_MESSAGE_TYPE, sessionTokenHash } from "@/lib/ws/session-signout";
+import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, SESSION_SIGNOUT_MESSAGE_TYPE, sessionTokenHash } from "@/lib/ws/session-signout";
 
 type FakeWs = EventEmitter & { readyState: number; bufferedAmount: number; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; ping: ReturnType<typeof vi.fn> };
 
@@ -124,6 +124,11 @@ describe("RDP unauthenticated sockets and sign-out", () => {
     expect(signedOut.ws.close).toHaveBeenCalledWith(1008);
     expect(pending.close).toHaveBeenCalledWith(1008);
     expect(otherDevice.ws.close).not.toHaveBeenCalled();
+    // Signing out everywhere ends the account's other desktops too, and nobody else's.
+    deliverSessionSignout("someone-else", { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: ALL_SESSIONS_TOKEN_HASH });
+    expect(otherDevice.ws.close).not.toHaveBeenCalled();
+    deliverSessionSignout("u", { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: ALL_SESSIONS_TOKEN_HASH });
+    expect(otherDevice.ws.close).toHaveBeenCalledWith(1008);
   });
 
   it("stops listening for sign-outs once the bridge is closed", async () => {
