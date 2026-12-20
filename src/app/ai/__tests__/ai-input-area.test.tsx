@@ -99,9 +99,10 @@ describe("AiInputArea", () => {
 		);
 		const textarea = screen.getByRole("textbox", { name: "消息输入" });
 		await user.type(textarea, "x");
-		expect(setInput).toHaveBeenCalled();
+		expect(setInput).toHaveBeenCalledExactlyOnceWith("hix");
+		expect(handleSend).not.toHaveBeenCalled();
 		await user.keyboard("{Enter}");
-		expect(handleSend).toHaveBeenCalledTimes(1);
+		expect(handleSend).toHaveBeenCalledOnce();
 	});
 
 	it("does not submit on Shift+Enter and surfaces the stop button while streaming", async () => {
