@@ -49,6 +49,8 @@ describe("formatAuditDetailValue", () => {
 		const circular: Record<string, unknown> = { name: "x" };
 		circular.self = circular;
 		expect(() => formatAuditDetailValue(circular)).not.toThrow();
+		// What JSON cannot take falls back to String().
+		expect(formatAuditDetailValue(circular)).toBe("[object Object]");
 	});
 
 	it("keeps unicode readable rather than escaping it", () => {
@@ -85,6 +87,7 @@ describe("formatAuditDetail", () => {
 
 	it("returns an empty string for an empty detail", () => {
 		expect(formatAuditDetail(null)).toBe("");
+		expect(formatAuditDetail({})).toBe("");
 	});
 });
 
