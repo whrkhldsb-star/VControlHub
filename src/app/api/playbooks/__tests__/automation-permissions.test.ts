@@ -15,7 +15,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth/api-token-verification", () => ({ verifyApiToken: mocks.verifyToken }));
 vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: mocks.loadOwner }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requirePermission }));
-vi.mock("@/lib/concurrency/advisory-lock", () => ({ lockForTransaction: vi.fn(), acquireAdvisoryLock: async () => async () => {} }));
+vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
+  // Binding locks are ordered by their real keys; only taking a lock is stubbed.
+  getLockKeys: (await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()).getLockKeys,
+  lockForTransaction: vi.fn(),
+  acquireAdvisoryLock: async () => async () => {},
+}));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.audit }));
 vi.mock("@/lib/db", () => ({ prisma: {
   $queryRaw: async () => [{ id: "rule1" }],
