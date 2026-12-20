@@ -13,6 +13,10 @@ import { DIRECT_GATEWAY_KEY_PER_SERVER, DIRECT_GATEWAY_KEY_WINDOWS, directGatewa
 import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
 import { resolveDirectAccessPayload } from "@/lib/storage/direct-download";
 import { jsonResponse } from "@/lib/http/json-response";
+import { isRequestHttps } from "@/lib/http/request-https";
+import { createLogger } from "@/lib/logging";
+
+const logger = createLogger("api:storage:direct-access");
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +29,14 @@ const gatewayPolicy = {
   signingKey: directGatewaySigningKey,
 };
 
-function forceAttachmentFallbackUrl(fallback: string) {
-  return `${fallback}${fallback.includes("?") ? "&" : "?"}download=1`;
+/** Both the gateways and the relay routes answer `download=1` with an attachment disposition. */
+function asAttachment(location: string) {
+  return `${location}${location.includes("?") ? "&" : "?"}download=1`;
+}
+
+/** Browsers block a download that a page served over HTTPS is redirected to over plain HTTP. */
+function isBlockedInsecureDownload(request: Request, gatewayUrl: string) {
+  return isRequestHttps(request) && gatewayUrl.startsWith("http://");
 }
 
 function redirectToDirectAccessLocation(location: string, requestUrl: string) {
@@ -62,24 +72,25 @@ export async function GET(request: Request) {
           { status: 400 },
         );
 
+      const download = parseSearchParams(request, directAccessDownloadQuerySchema).download;
       const payload = await resolveDirectAccessPayload(gatewayPolicy, {
         ...parsed.data,
         session,
       });
-      if ("status" in payload) return jsonResponse(payload.body, { status: payload.status });
+      if ("status" in payload) {
+        // A download must not fail because no direct link could be issued: once the request is authorized,
+        // the relay serves the same file. Authorization and path refusals carry no relay link.
+        const relay = download ? payload.body.fallbackUrl : undefined;
+        if (!relay) return jsonResponse(payload.body, { status: payload.status });
+        logger.warn("direct download link was not issued; relaying through the hub", { nodeId: parsed.data.nodeId, reason: payload.body.error });
+        return redirectToDirectAccessLocation(asAttachment(relay), request.url);
+      }
 
-      const shouldForceDownload = parseSearchParams(
-        request,
-        directAccessDownloadQuerySchema,
-      ).download;
-      const redirectUrl = payload.mode === "direct-url"
-        ? shouldForceDownload
-          ? forceAttachmentFallbackUrl(payload.url)
-          : payload.url
-        : shouldForceDownload
-          ? forceAttachmentFallbackUrl(payload.fallbackUrl)
-          : payload.fallbackUrl;
-      return redirectToDirectAccessLocation(redirectUrl, request.url);
+      const direct = payload.mode === "direct-url" && !(download && isBlockedInsecureDownload(request, payload.url))
+        ? payload.url
+        : null;
+      const location = direct ?? payload.fallbackUrl;
+      return redirectToDirectAccessLocation(download ? asAttachment(location) : location, request.url);
     },
   );
 }

@@ -1,6 +1,7 @@
 import {
   ARCHIVE_MIME_SET,
   CSV_MIME_SET,
+  DIRECT_ACCESS_ROUTE,
   EXTENDED_TEXT_MIME_SET,
   findStorageDriverCapabilities,
   MARKDOWN_MIME_SET,
@@ -116,27 +117,30 @@ export function buildArchiveDownloadHref(input: {
   return `/api/storage/archive-download?${params.toString()}`;
 }
 
+/**
+ * The hub's issuing route for a file whose node serves downloads directly, else null. The listing marks such
+ * a file with that same-site route. An address on another site, stored or from an older listing, is never
+ * followed, and the link is rebuilt from the entry: the browser only ever asks the hub for a gateway link.
+ */
 export function buildDirectDownloadHref(entry: StorageEntry) {
   if (
-    findStorageDriverCapabilities(entry.storageNode.driver)?.supportsDirectAccess &&
-    entry.directAccess.mode === "direct-url" &&
-    entry.directAccess.href
+    !findStorageDriverCapabilities(entry.storageNode.driver)?.supportsDirectAccess ||
+    entry.directAccess.mode !== "direct-url" ||
+    !entry.directAccess.href?.startsWith(`${DIRECT_ACCESS_ROUTE}?`)
   ) {
-    return entry.directAccess.href;
+    return null;
   }
-  return null;
+  const params = new URLSearchParams({ nodeId: entry.storageNode.id, path: entry.relativePath });
+  return `${DIRECT_ACCESS_ROUTE}?${params.toString()}`;
 }
 
 export function appendDownloadFlag(href: string) {
   return `${href}${href.includes("?") ? "&" : "?"}download=1`;
 }
 
-export function buildDownloadHref(entry: StorageEntry) {
-  return buildDirectDownloadHref(entry) ?? buildProxyDownloadHref(entry);
-}
-
+/** The Download action follows the node's direct-access policy; previews and inline viewing stay on the relay. */
 export function buildForcedDownloadHref(entry: StorageEntry) {
-  return appendDownloadFlag(buildProxyDownloadHref(entry));
+  return appendDownloadFlag(buildDirectDownloadHref(entry) ?? buildProxyDownloadHref(entry));
 }
 
 /**
@@ -219,10 +223,7 @@ export function getPreviewHref(entry: StorageEntry, options: { canWrite?: boolea
     }
     return `/files/preview?${params.toString()}`;
   }
-  return entry.directAccess.mode === "managed-download" &&
-    entry.directAccess.href
-    ? entry.directAccess.href
-    : buildDownloadHref(entry);
+  return buildProxyDownloadHref(entry);
 }
 
 export function getPreviewActionCopy(entry: StorageEntry, t: (key: string, vars?: Record<string, string | number>) => string) {

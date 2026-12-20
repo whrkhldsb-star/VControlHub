@@ -1,5 +1,6 @@
 /** Browser-safe metadata and helpers, shared with server callers. */
 export {
+  DIRECT_ACCESS_ROUTE,
   findStorageDriverCapabilities,
   isStorageDriverName,
   storageDirectoryListing,

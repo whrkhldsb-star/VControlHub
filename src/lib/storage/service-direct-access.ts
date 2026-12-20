@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { t } from "@/lib/i18n/service-translations";
-import { storageDriverCapabilities, type StorageDriverName } from "./drivers/capabilities";
+import { DIRECT_ACCESS_ROUTE, storageDriverCapabilities, type StorageDriverName } from "./drivers/capabilities";
 
 /**
  * Direct-access strategy builder for storage nodes.
@@ -65,7 +65,7 @@ export function buildDirectAccessStrategy(input: {
     return {
       mode: "direct-url" as const,
       description: t("backend.storage.directAccess.directUrl", { mode: t(mode === "AUTO" ? "backend.storage.directAccess.modeAuto" : "backend.storage.directAccess.modeDirect"), host, port }),
-      href: fileLink("/api/storage/direct-access"),
+      href: fileLink(DIRECT_ACCESS_ROUTE),
       fallbackHref,
       publicBaseUrl: input.publicBaseUrl,
       expiresSeconds: input.directAccessExpiresSeconds ?? 300,

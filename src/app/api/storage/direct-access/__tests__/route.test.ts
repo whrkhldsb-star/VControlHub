@@ -140,7 +140,7 @@ describe("/api/storage/direct-access", () => {
         port: true,
         username: true,
         hostKeySha256: true,
-        server: { select: { directGatewayKeyVersion: true, operatingSystem: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true, publicUrl: true } },
+        server: { select: { enabled: true, directGatewayKeyVersion: true, operatingSystem: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true, publicUrl: true } },
       },
     });
     await expect(response.json()).resolves.toMatchObject({

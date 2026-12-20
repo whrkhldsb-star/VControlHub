@@ -97,6 +97,12 @@ export const sftpAgentCapabilities = {
   recovery: "cleanup-stage",
 } as const satisfies StorageDriverCapabilities;
 
+/**
+ * The hub route that authorizes a download and hands it to the node's gateway, or to the relay. A listing marks
+ * a file on a direct-access node with it, and the browser follows no other address for a direct download.
+ */
+export const DIRECT_ACCESS_ROUTE = "/api/storage/direct-access";
+
 export function isStorageDriverName(value: string): value is StorageDriverName {
   return Object.hasOwn(storageDriverCapabilities, value);
 }

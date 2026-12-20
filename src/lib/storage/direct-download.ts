@@ -35,7 +35,7 @@ function findDirectAccessNode(nodeId: string, session: SessionPayload) {
       port: true,
       username: true,
       hostKeySha256: true,
-      server: { select: { directGatewayKeyVersion: true, operatingSystem: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true, publicUrl: true } },
+      server: { select: { enabled: true, directGatewayKeyVersion: true, operatingSystem: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true, publicUrl: true } },
     },
   });
 }
@@ -60,6 +60,9 @@ type DirectAccessPayload =
       fallbackUrl: string;
       expiresSeconds: number;
     };
+
+/** `fallbackUrl` is set only when the request was authorized and the relay can still serve the file. */
+type DirectAccessRefusal = { body: { error: string; fallbackUrl?: string }; status: number };
 
 const DIRECT_GATEWAY_HEALTH_TIMEOUT_MS = 1500;
 
@@ -164,7 +167,7 @@ export async function resolveDirectAccessPayload(policy: GatewayPolicy, input: {
   nodeId: string;
   relativePath: string;
   session: SessionPayload;
-}): Promise<DirectAccessPayload | { body: { error: string }; status: number }> {
+}): Promise<DirectAccessPayload | DirectAccessRefusal> {
   const { nodeId, relativePath, session } = input;
   const node = await findDirectAccessNode(nodeId, session);
 
@@ -195,7 +198,9 @@ export async function resolveDirectAccessPayload(policy: GatewayPolicy, input: {
   const boundServer = direct && node.server && policy.matchesEndpoint(node.server, node) ? node.server : null;
   await assertNotRecycled(nodeId, normalizedRelativePath, "read", node.driver, boundServer?.operatingSystem === "WINDOWS" || (direct && isWindowsStorageBasePath(node.basePath)));
 
-  if (!direct || (node.server && !boundServer)) {
+  // The relay decides for a disabled server: its Agent transport refuses one, while the gateway on that
+  // server would go on answering a signed link.
+  if (!direct || (node.server && (!boundServer || node.server.enabled === false))) {
     return { mode: "managed-download", fallbackUrl: fallback };
   }
 
