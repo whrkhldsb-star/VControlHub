@@ -1282,7 +1282,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <li>SFTP 配置直连后，Hub 在校验权限后提供短时访问入口；<code>AUTO</code> 按网关条件选择可用策略。</li>
 <li>外部 WebDAV 文件通过 Hub 代理，不向浏览器暴露上游认证信息。</li>
 </ul>
-<p>文件列表、详情及图片查看器的“下载”目前由 Hub 中转，预览也使用站内中转。调用直连接口时，网关健康检查通过后仍可能因网络、证书或浏览器策略导致读取失败。</p>
+<p>文件列表、详情及图片查看器的“下载”遵循节点的访问模式：节点为 <code>DIRECT</code> 或 <code>AUTO</code> 且网关可用时，Hub 先完成与中转下载相同的登录、客户范围、权限和路径校验，再把浏览器转到带短时签名的网关地址。节点为 <code>PROXY</code>、网关不可用或无法提供该文件、或 Hub 经 HTTPS 访问而网关为 HTTP 明文时，同一次点击改由 Hub 中转。预览、缩略图和在线编辑始终使用站内中转。网关检查通过后，浏览器与网关之间仍可能因网络或证书问题读取失败，此时可修复网关或把节点改回 <code>PROXY</code>。</p>
 <p>LOCAL 和满足远端工具条件的 SFTP 目录可下载动态生成的 <code>tar.gz</code> 归档。归档不提供普通文件式 Range；归档期间会按文件操作锁及回收站索引约束并发操作。外部 WebDAV 目录没有此打包能力。</p>
 <h3 id="section-6-5">6.5 文件预览</h3>
 <p>入口：<code>/files/preview</code>，通常由文件条目“预览”进入。</p>
@@ -2022,6 +2022,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>入口：<code>/tickets</code>、<code>/tickets/[id]</code>。</p>
 <p>点页面标题旁的“新建工单”打开表单，填写标题、详细描述、分类和优先级，提交资源申请、故障反馈或运维请求；提交后表单收起，新工单出现在列表里。列表支持搜索、状态／优先级／SLA 筛选及看板视图；还没有工单时，空列表里也有“新建工单”。</p>
 <p>工单有待处理、处理中、已解决、已关闭等状态。详情支持评论、调整有权限管理的处理人及状态，查看发起者、处理过程、关联命令和对象。普通用户主要看到本人提交或负责的工单，工单管理员按当前客户管理。</p>
+<p>处理人只能选能打开这张工单的账号：未停用的平台管理员，或工单所属客户内拥有 <code>ticket:read</code> 的未停用账号；客户账号只能在本客户的账号里选。指派给其他账号会被拒绝并说明原因。处理人之后被停用或失去权限时仍显示在工单上，工单照常可以编辑、改派或取消指派。</p>
 <p>双向时间线将工单状态、评论，以及关联命令审批和执行事件按时间合并，便于回答“谁提出、谁批准、执行了什么、结果如何”。</p>
 <p>可在有权限的时间线操作中关联或解除关联服务器、命令。解除关联只调整工单的关联关系，不代表删除服务器、撤销已经执行的命令或清空历史执行记录。</p>
 <h3 id="section-15-2">15.2 SLA 与升级</h3>
@@ -2178,7 +2179,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>路径校验覆盖浏览、上传、下载、分享、版本和相应 WebDAV 操作。能读某个目录不代表能读它的兄弟目录；有写权限不自动包含删除权限。平台管理员和持有 <code>storage:manage-node</code> 的账号不受路径授权限制。</p>
 <h3 id="section-17-9">17.9 审计日志</h3>
 <p>入口：<code>/audit</code>。</p>
-<p>审计记录按 INFO、WARNING、CRITICAL 分类，关联时间、操作者、动作、资源及细节。支持搜索、动作／严重程度／来源筛选、排序和分页，并汇总最近 24 小时、高风险占比和常见动作。当前托管 AI 自动执行记在发起用户下，可按 <code>ai.hosted-action.auto_execute</code> 查找。需审批的提交可查 <code>ai.hosted-action.submit</code>。</p>
+<p>审计记录按 INFO、WARNING、CRITICAL 分类，关联时间、操作者、动作、资源及细节。支持搜索、动作／严重程度／来源筛选、排序和分页，并汇总最近 24 小时、高风险占比和常见动作。托管 AI 未经逐项确认就自动执行（<code>ai.hosted-action.auto_execute</code>）或自动提交审批（<code>ai.hosted-action.submit</code>）的动作，来源记为“AI 助手”，操作者仍是发起对话的账号，来源筛选选“AI 助手”即可列出。用户点击确认后执行或提交的动作来源是“用户”。本版本之前的自动执行记录来源仍是“用户”，需按动作名查找。</p>
 <p>覆盖登录、改密、MFA、Token、节点、文件、命令审批执行、部署、容器、备份、客户、身份模板、权限和相关业务操作。导出接口支持 CSV 和 JSON，仍执行身份及范围校验。</p>
 <p>审计用于操作追踪，不代表完整录制每个 SSH 屏幕或具有外部不可篡改存证能力。数据保留策略可能清理旧记录，需要长期留档时应按管理流程导出。</p>
 <p>依据：<a href="../src/lib/auth/rbac.ts">角色定义</a>、<a href="../src/lib/auth/identity-templates.ts">身份模板</a>、<a href="multi-tenant.md">客户边界</a>、<a href="../src/lib/auth/session.ts">会话实现</a>、<a href="../src/lib/auth/server-access.ts">资源授权</a>、<a href="../src/lib/storage/access-control.ts">存储授权</a>、<a href="../src/lib/audit/service.ts">审计服务</a>。</p>
