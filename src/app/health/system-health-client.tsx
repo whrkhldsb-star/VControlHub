@@ -11,7 +11,7 @@ import {
 	statusLabelKey,
 } from "./health-dashboard-helpers";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
-import type { SystemHealthReport } from "./health-types";
+import type { SystemHealthCheck, SystemHealthReport } from "./health-types";
 import { useHealthData } from "./use-health-data";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Toolbar, StatCard, StatGrid } from "@/components/page-shell";
@@ -27,11 +27,15 @@ export function checksByUrgency<T extends { status: string }>(checks: readonly T
 	return [...checks].sort((a, b) => (SEVERITY[a.status] ?? 2) - (SEVERITY[b.status] ?? 2));
 }
 
-/**
- * System-only half of the former health dashboard:
- * active incidents + platform self-check / repair suggestions.
- * Per-VPS status lives on `/vps-status`.
- */
+function checkMessage(check: SystemHealthCheck, t: ReturnType<typeof useI18n>["t"]) {
+	if (check.id === "notification-settings" && typeof check.params?.channels === "string") {
+		const channels = [t("alertRulesPage.channel.in_app"), ...check.params.channels.split(",").map(id => t(`alertRulesPage.channel.${id}`))];
+		return t("healthPage.enabledChannels", { channels: channels.join(t("common.listSeparator")) });
+	}
+	const key = check.id.startsWith("dir-") ? "dir" : check.id;
+	return t(`healthPage.check.${key}.message.${check.messageCode ?? check.status}`, check.params);
+}
+
 export function SystemHealthClient({ initialSystemHealth }: Props) {
 	const { locale, t } = useI18n();
 	const {
@@ -71,6 +75,9 @@ export function SystemHealthClient({ initialSystemHealth }: Props) {
 						<RefreshCw size={16} aria-hidden className={isRefreshing ? "animate-spin" : undefined} />
 						{t("common.refresh")}
 					</ActionButton>
+					<ButtonLink variant="outline" href="/alert-rules#incidents">
+						{t("healthPage.openIncidents")}
+					</ButtonLink>
 					<ButtonLink variant="outline" iconRight={<ChevronRight aria-hidden />}
 						href="/vps-status">
 						{t("healthPage.ui.gotoVpsStatus")}
@@ -174,10 +181,7 @@ export function SystemHealthClient({ initialSystemHealth }: Props) {
 										</Badge>
 									</div>
 									<p className="mt-1 text-xs text-[var(--text-secondary)]">
-										{t(
-											`healthPage.check.${check.id.startsWith("dir-") ? "dir" : check.id}.message.${check.messageCode ?? check.status}`,
-											check.params,
-										)}
+										{checkMessage(check, t)}
 									</p>
 									{check.detail ? (
 										<p className="mt-1 break-all text-xs text-[var(--text-muted)]">

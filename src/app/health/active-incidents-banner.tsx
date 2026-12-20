@@ -49,6 +49,7 @@ export function ActiveIncidentsBanner() {
 
 	return (
 		<section className="space-y-3" aria-label={t("healthPage.activeIncidentsAria")}>
+			<h2 className="ui-title-section">{t("healthPage.activeIncidentsAria")}</h2>
 			{loadFailed ? (
 				<Notice
 					tone="warning"

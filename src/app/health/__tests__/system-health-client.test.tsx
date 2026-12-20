@@ -92,6 +92,18 @@ describe("SystemHealthClient (split health surface)", () => {
 		expect(screen.getByRole("link", { name: /VPS|舰队|Fleet|状态/i })).toBeInTheDocument();
 	});
 
+	it("links to open incidents and names the available channels without assuming delivery", async () => {
+		const check = { id: "notification-settings", label: "", message: "", status: "healthy", params: { channels: "email,telegram" } };
+		vi.mocked(api.get).mockResolvedValue({ ...systemHealth, checks: [check] });
+		render(<I18nProvider initialLocale="zh"><SystemHealthClient /></I18nProvider>);
+		expect(screen.getByRole("link", { name: "查看未关闭告警" })).toHaveAttribute("href", "/alert-rules#incidents");
+		expect(await screen.findByText(/站内通知.*邮件.*Telegram/)).toBeVisible();
+		vi.mocked(api.get).mockResolvedValue({ ...systemHealth, checks: [{ ...check, status: "warning", params: undefined }] });
+		fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+		expect(await screen.findByText(/离开控制台/)).toHaveTextContent("站内通知");
+		expect(screen.queryByText(/不会通知到任何人/)).toBeNull();
+	});
+
 	it("loads system-health through the system-health API only", async () => {
 		render(
 			<I18nProvider initialLocale="zh">

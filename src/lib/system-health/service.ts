@@ -171,8 +171,8 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     .catch(() => []);
   const values = new Map(settings.map(row => [row.key, String(row.value ?? "").trim()]));
   const configured = [
-    isTruthySetting(values.get("smtp.enabled")) && values.get("smtp.host") && values.get("smtp.from"),
-    isTruthySetting(values.get("telegram.enabled")) && values.get("telegram.botToken") && values.get("telegram.chatId"),
+    isTruthySetting(values.get("smtp.enabled")) && values.get("smtp.host") && values.get("smtp.from") && "email",
+    isTruthySetting(values.get("telegram.enabled")) && values.get("telegram.botToken") && values.get("telegram.chatId") && "telegram",
   ].filter(Boolean);
   checks.push({
     id: "notification-settings",
@@ -182,7 +182,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
       configured.length > 0
         ? `${configured.length} notification channel configurations saved`
         : "Notification channels can be configured in system settings",
-    params: configured.length > 0 ? { count: configured.length } : undefined,
+    params: configured.length > 0 ? { count: configured.length, channels: configured.join(",") } : undefined,
     messageCode: configured.length > 0 ? "healthy" : "warning",
   });
 

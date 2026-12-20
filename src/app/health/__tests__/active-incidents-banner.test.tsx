@@ -45,6 +45,7 @@ describe("ActiveIncidentsBanner", () => {
     render(<ActiveIncidentsBanner />, { locale: "en" });
 
     expect(await screen.findByText("数据库主库故障")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Important announcements" })).toBeVisible();
     expect(await screen.findByText("计划维护窗口")).toBeInTheDocument();
     expect(screen.queryByText("日常通知")).not.toBeInTheDocument();
   });
@@ -70,7 +71,7 @@ describe("ActiveIncidentsBanner", () => {
     });
     expect(screen.queryByText("日常通知")).not.toBeInTheDocument();
     expect(screen.queryByText("未来维护")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/active incidents|活跃故障/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Important announcements|重要公告/i)).not.toBeInTheDocument();
   });
 
   it("allows dismissing individual incident cards", async () => {
