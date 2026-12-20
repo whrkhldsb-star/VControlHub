@@ -164,7 +164,6 @@ jobs:
           done
 
   pg-integration:
-    # Match the runner's pg_dump package to the PostgreSQL service.
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
@@ -191,12 +190,12 @@ jobs:
       - *setup-node
       - *npm-ci
       - *setup-go
-      - name: Build native Go Agents for PostgreSQL transfer tests
+      - name: Build native Go Agents for PostgreSQL control and transfer tests
         working-directory: agent-files
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-files" .
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
-          echo "VCH_TEST_FILE_AGENT=$RUNNER_TEMP/vch-files" >> "$GITHUB_ENV"
+          printf '%s\n' "VCH_TEST_FILE_AGENT=$RUNNER_TEMP/vch-files" "VCH_TEST_CONTROL_AGENT=$RUNNER_TEMP/vch-agent" >> "$GITHUB_ENV"
 
       # Match pg_dump to the PostgreSQL 16 service: newer clients emit SET
       # transaction_timeout, which PG16 rejects on restore. Keep the real

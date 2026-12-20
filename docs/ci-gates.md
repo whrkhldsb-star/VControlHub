@@ -9,8 +9,8 @@ on every run, and pull requests add a fifth.
   routes, translations, API copy, Prisma formatting and production builds.
   It rejects `server-only` imports in standalone bundles.
 - `unit-tests` splits Vitest across two runners with database tests disabled.
-- `pg-integration` builds the native Agents and runs the migration chain,
-  zero-drift check, upgrade preflight and database suites on PostgreSQL 16.
+- `pg-integration` checks migrations, drift and upgrades on PostgreSQL 16. Its database suites
+  run native file transfers and control polls against the real POST handlers over loopback HTTPS.
 - `go-agent` verifies modules, formatting, Linux and Windows vet checks, race
   tests and cross-builds all three executables.
 - `e2e-smoke` (pull requests only, check name `E2E smoke (Chromium)`) builds the
@@ -40,11 +40,10 @@ make ci-local-full
 # or: npm run ci:local:full
 ```
 
-For the native file Agent transfer test, build `agent-files/` with
-`go build -trimpath` and set `VCH_TEST_FILE_AGENT` to the binary's absolute
-path alongside `TEST_DATABASE_URL`. The fixture uses OpenSSL to issue a
-temporary loopback certificate. On Windows, build this test binary with
-Go 1.27 or later so it can trust that certificate through `SSL_CERT_FILE`.
+In `agent-files/`, build `.` and `./cmd/vch-agent` with `go build -trimpath`. Alongside `TEST_DATABASE_URL`,
+set `VCH_TEST_FILE_AGENT` and `VCH_TEST_CONTROL_AGENT` to their respective absolute binary paths.
+Both suites need OpenSSL. On Windows use Go 1.27+ for `SSL_CERT_FILE` trust. Linux also tests graceful SIGTERM.
+The control suite checks replay after a lost reply and uses [shared v1 samples](../agent-files/internal/control/testdata/poll-v1.json) to verify renewal and cancellation on successive 20-second heartbeats.
 
 Run the push browser checks against the full gate's production build. Use
 a PostgreSQL database ending in `_test` at `127.0.0.1` or `localhost` with

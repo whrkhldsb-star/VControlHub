@@ -1,0 +1,16 @@
+{
+  "renewalSeconds": 20,
+  "leaseSeconds": 30,
+  "stdoutBytes": 8388608,
+  "stderrBytes": 1048576,
+  "requestBytes": 10485760,
+  "slowJob": {
+    "status": 200,
+    "reply": { "pollAfterMs": 0, "job": { "id": "slow", "command": "echo slow", "timeoutMs": 180000 } }
+  },
+  "renewed": { "status": 200, "reply": { "pollAfterMs": 5000, "cancelled": false, "job": null } },
+  "cancelled": { "status": 200, "reply": { "pollAfterMs": 5000, "cancelled": true, "job": null } },
+  "stopping": { "status": 200, "reply": { "pollAfterMs": 5000, "job": null } },
+  "disabled": { "status": 200, "reply": { "pollAfterMs": 30000, "job": null } },
+  "revoked": { "status": 401, "reply": { "error": "Unauthorized agent" } }
+}
