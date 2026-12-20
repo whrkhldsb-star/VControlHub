@@ -25,6 +25,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { persistServerTrafficFromMetrics } from "@/lib/monitoring/server-traffic-snapshot";
 import { fullestDisk } from "@/lib/public-status/normalize";
 import { createLimiter } from "@/lib/concurrency/limiter";
+import { withSampleTiming } from "./fleet-sample-timing";
 
 /** Default TCP probe deadline; tight enough to keep the health rollup snappy
  *  even when dozens of servers are probed in parallel. */
@@ -360,8 +361,7 @@ export async function visibleHealthOverview(session: SessionPayload, overview: H
   const endpoints = overview.servers.map(server => ({ ...server[sampledEndpoint], id: server.serverId }));
   const visible = await prisma.server.findMany({
     where: { AND: [serverTeamWhere(session), { OR: endpoints }] },
-    select: { id: true },
+    select: { id: true, metricLatest: { select: { metricsAt: true, intervalSeconds: true } } },
   });
-  const ids = new Set(visible.map(server => server.id));
-  return summarizeHealth(overview.servers.filter(server => ids.has(server.serverId)));
+  return summarizeHealth(await withSampleTiming(session, overview.servers, visible));
 }

@@ -5,6 +5,7 @@
 import { formatBytes } from "@/lib/format/bytes";
 import { ArrowDown, ArrowUp } from "@/components/icons";
 import { nodeErrorText } from "./node-error";
+import { NodeSampleTiming } from "./node-sample-timing";
 
 import {
 	healthStatusBadgeTone,
@@ -30,7 +31,7 @@ export function VpsStatusTable({
 	t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
 	return (
-		<div data-card className="p-0 overflow-x-auto">
+		<div data-card className="relative p-0 overflow-x-auto">
 			<table className="min-w-full border-collapse text-left text-xs">
 				<thead className="bg-[var(--surface-elevated)] text-xs text-[var(--text-muted)]">
 					<tr>
@@ -115,10 +116,8 @@ export function VpsStatusTable({
 									) : null}
 								</td>
 								<td className="px-3 py-2.5 text-[var(--text-secondary)]">{server.uptime ?? "—"}</td>
-								<td className="px-3 py-2.5 text-[var(--text-muted)]">
-									{server.lastCheck
-										? `${formatShortDate(server.lastCheck, locale)} ${formatShortTime(server.lastCheck, locale)}`
-										: "—"}
+								<td className="whitespace-nowrap px-3 py-2.5">
+									<NodeSampleTiming server={server} locale={locale} t={t} />
 								</td>
 							</tr>
 						);

@@ -113,6 +113,22 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent("健康检查接口不可用");
 	});
 
+	it("counts only healthy nodes and puts the affected node and its trend before fleet averages", async () => {
+		const user = userEvent.setup();
+		window.history.replaceState({}, "", "/vps-status");
+		vi.mocked(api.get).mockResolvedValueOnce({
+			...overview, online: 2, warning: 0, critical: 1,
+			servers: [overview.servers[0], { ...overview.servers[1], status: "critical" }],
+		});
+		renderVps();
+		const trend = await screen.findByRole("button", { name: /趋势 · US Edge/ });
+		expect(screen.getByText("在线正常").closest("article")).toHaveTextContent("在线正常1");
+		expect(screen.getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("US Edge");
+		expect(trend.compareDocumentPosition(screen.getByText("跨节点资源汇总")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await user.click(trend);
+		expect(trend).toHaveAttribute("aria-expanded", "true");
+	});
+
 	it("filters to abnormal nodes", async () => {
 		const user = userEvent.setup();
 		renderVps();
@@ -164,7 +180,32 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		await user.click(screen.getByRole("button", { name: "表格" }));
 		expect(screen.getByRole("columnheader", { name: "节点" })).toBeInTheDocument();
 		expect(screen.getByRole("columnheader", { name: "CPU" })).toBeInTheDocument();
+		const table = screen.getByRole("table");
+		expect(table.parentElement).toHaveClass("relative", "overflow-x-auto");
+		expect(table.querySelector('[title="入站"] .sr-only')).toHaveTextContent("入站");
+		expect(table.querySelector('[title="出站"] .sr-only')).toHaveTextContent("出站");
 		expect(window.localStorage.getItem("vch.vpsStatus.viewMode")).toBe("table");
+	});
+
+	it("distinguishes a failed probe from a successful sample in both views", async () => {
+		const user = userEvent.setup();
+		const failed = { status: "offline", lastCheck: "2026-05-25T02:00:00Z" };
+		vi.mocked(api.get).mockResolvedValueOnce({
+			...overview, servers: [
+				{ ...overview.servers[0], ...failed, lastSampleAt: "2026-05-25T01:00:00Z", failedSince: "2026-05-25T01:05:00Z", samplingIntervalSeconds: 300 },
+				{ ...overview.servers[1], ...failed, lastSampleAt: null },
+			],
+		});
+		renderVps();
+		for (const table of [false, true]) {
+			if (table) await user.click(screen.getByRole("button", { name: "表格" }));
+			expect(await screen.findByText(/最近成功：.*09:00:00/)).toBeInTheDocument();
+			expect(screen.getByText(/连续失败样本始于 .*09:05:00/)).toBeInTheDocument();
+			expect(screen.getByText("从未上报")).toBeInTheDocument();
+			expect(screen.getByText(/本次检测失败：.*10:00:00/)).toBeInTheDocument();
+			expect(screen.getByText("Asia/Shanghai · 采样间隔 300 秒")).toBeInTheDocument();
+			expect(screen.getByText(/页面刷新：/)).toBeInTheDocument();
+		}
 	});
 
 	it("says in the table too why a node could not be sampled", async () => {

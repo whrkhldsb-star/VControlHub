@@ -64,7 +64,7 @@ export function FleetResourceSummary({
 	const outgoing = readings("networkOutKbps");
 
 	return (
-		<section data-card className="space-y-3 p-4">
+		<section data-card className="space-y-3 p-4 sm:order-first">
 			<div className="flex items-center justify-between">
 				<div>
 					<p className="text-xs text-[var(--text-muted)]">

@@ -60,101 +60,105 @@ export function VpsStatusClient({ serverCount, isPlatformAdmin = false, canReadS
 	}
 
 	return (
-		<div className="space-y-6">
+		<div className="flex flex-col gap-4 sm:gap-6">
 			{loadError ? (
 				<Notice tone="danger">{loadError}</Notice>
 			) : null}
 
-			<section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+			<section className="grid grid-cols-6 gap-2 max-sm:*:col-span-2 max-sm:*:min-h-0 max-sm:*:p-2 max-sm:[&>:nth-child(-n+2)]:col-span-3 sm:grid-cols-5 sm:gap-3">
 				<SummaryCard
 					label={t("healthPage.summary.total")}
 					value={overview?.total ?? (serverCount > 0 ? serverCount : "—")}
 					color="slate"
 				/>
-				<SummaryCard label={t("healthPage.summary.online")} value={overview?.online ?? "—"} color="emerald" />
+				<SummaryCard
+					label={t("healthPage.summary.online")}
+					value={overview?.servers.filter((s) => s.enabled && s.status === "healthy").length ?? "—"}
+					color="emerald"
+				/>
 				<SummaryCard label={t("healthPage.summary.warning")} value={overview?.warning ?? "—"} color="amber" />
 				<SummaryCard label={t("healthPage.summary.critical")} value={overview?.critical ?? "—"} color="rose" />
 				<SummaryCard label={t("healthPage.summary.offline")} value={overview?.offline ?? "—"} color="slate" />
 			</section>
 
-			{overview && overview.servers.length > 0 ? (
-				<FleetResourceSummary overview={overview} t={t} />
-			) : null}
+			<div className="flex flex-col gap-4 sm:gap-6">
+				<VpsStatusToolbar
+					t={t}
+					filter={filter}
+					setFilter={setFilter}
+					filteredCount={filteredServers.length}
+					viewMode={viewMode}
+					setViewModePersist={setViewModePersist}
+					lastRefresh={lastRefresh}
+					refreshIntervalSeconds={refreshIntervalSeconds}
+					intervalLabel={intervalLabel}
+					fetchHealth={fetchHealth}
+					isRefreshing={isRefreshing}
+					loading={loading}
+					isPlatformAdmin={isPlatformAdmin}
+				/>
 
-			<VpsStatusToolbar
-				t={t}
-				filter={filter}
-				setFilter={setFilter}
-				filteredCount={filteredServers.length}
-				viewMode={viewMode}
-				setViewModePersist={setViewModePersist}
-				lastRefresh={lastRefresh}
-				refreshIntervalSeconds={refreshIntervalSeconds}
-				intervalLabel={intervalLabel}
-				fetchHealth={fetchHealth}
-				isRefreshing={isRefreshing}
-				loading={loading}
-				isPlatformAdmin={isPlatformAdmin}
-			/>
-
-			{loading ? (
-				<div className="space-y-4">
-					<div
-						role="status"
-						aria-live="polite"
-					 data-tile className="px-4 py-3"
-					>
-						<div className="text-sm font-medium text-[var(--text-primary)]">
-							{t("vpsStatusPage.loading.title")}
+				{loading ? (
+					<div className="space-y-4">
+						<div
+							role="status"
+							aria-live="polite"
+						 data-tile className="px-4 py-3"
+						>
+							<div className="text-sm font-medium text-[var(--text-primary)]">
+								{t("vpsStatusPage.loading.title")}
+							</div>
+							<div className="mt-1 text-xs text-[var(--text-muted)]">
+								{t("vpsStatusPage.loading.description")}
+							</div>
 						</div>
-						<div className="mt-1 text-xs text-[var(--text-muted)]">
-							{t("vpsStatusPage.loading.description")}
+						<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-hidden="true">
+							{Array.from({ length: Math.min(Math.max(serverCount, 1), 8) }).map((_, i) => (
+								<div
+									key={i}
+								 data-card className="p-0 h-64 animate-pulse"
+								/>
+							))}
 						</div>
 					</div>
-					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-hidden="true">
-						{Array.from({ length: Math.min(Math.max(serverCount, 1), 8) }).map((_, i) => (
-							<div
-								key={i}
-							 data-card className="p-0 h-64 animate-pulse"
+				) : filteredServers.length === 0 && filter === "all" ? (
+					// No filter is set: there is no node at all, which is not "no node under the current filter".
+					<EmptyState
+						variant="boxed"
+						text={t("vpsStatusPage.emptyNone")}
+						action={canReadServers ? <ButtonLink href="/servers" size="sm" variant="outline">{t("vpsStatusPage.gotoServers")}</ButtonLink> : undefined}
+					/>
+				) : filteredServers.length === 0 ? (
+					<EmptyState
+						variant="boxed"
+						text={t("vpsStatusPage.empty")}
+						action={
+							<ActionButton size="sm" variant="secondary" onClick={() => setFilter("all")}>
+								{t("vpsStatusPage.filter.all")}
+							</ActionButton>
+						}
+					/>
+				) : viewMode === "table" ? (
+					<VpsStatusTable servers={filteredServers} locale={locale} t={t} />
+				) : (
+					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+						{filteredServers.map((server) => (
+							<VpsNodeCard
+								key={server.serverId}
+								server={server}
+								expanded={expandedServer === server.serverId}
+								onToggle={() => void toggleExpand(server.serverId)}
+								history={history[server.serverId]}
+								historyError={historyErrors[server.serverId]}
+								locale={locale}
+								t={t}
 							/>
 						))}
 					</div>
-				</div>
-			) : filteredServers.length === 0 && filter === "all" ? (
-				// No filter is set: there is no node at all, which is not "no node under the current filter".
-				<EmptyState
-					variant="boxed"
-					text={t("vpsStatusPage.emptyNone")}
-					action={canReadServers ? <ButtonLink href="/servers" size="sm" variant="outline">{t("vpsStatusPage.gotoServers")}</ButtonLink> : undefined}
-				/>
-			) : filteredServers.length === 0 ? (
-				<EmptyState
-					variant="boxed"
-					text={t("vpsStatusPage.empty")}
-					action={
-						<ActionButton size="sm" variant="secondary" onClick={() => setFilter("all")}>
-							{t("vpsStatusPage.filter.all")}
-						</ActionButton>
-					}
-				/>
-			) : viewMode === "table" ? (
-				<VpsStatusTable servers={filteredServers} locale={locale} t={t} />
-			) : (
-				<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-					{filteredServers.map((server) => (
-						<VpsNodeCard
-							key={server.serverId}
-							server={server}
-							expanded={expandedServer === server.serverId}
-							onToggle={() => void toggleExpand(server.serverId)}
-							history={history[server.serverId]}
-							historyError={historyErrors[server.serverId]}
-							locale={locale}
-							t={t}
-						/>
-					))}
-				</div>
-			)}
+				)}
+
+				{overview ? <FleetResourceSummary overview={overview} t={t} /> : null}
+			</div>
 
 			{/* Forecasts answer "when will this fill up"; live status comes first. */}
 			<CapacityForecastPanel />

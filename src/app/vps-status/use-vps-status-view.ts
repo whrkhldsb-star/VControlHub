@@ -57,7 +57,10 @@ export function useVpsStatusView() {
 	};
 
 	const filteredServers = useMemo(() => {
-		const list = overview?.servers ?? [];
+		// Keep actionable problems in reach even before a filter is selected.
+		const list = [...(overview?.servers ?? [])].sort((a, b) =>
+			Number(!a.enabled || a.status === "healthy") - Number(!b.enabled || b.status === "healthy"),
+		);
 		if (filter === "online") {
 			// Reachable via SSH/probe (includes resource-critical and unmeasured-CPU online hosts). Offline/disabled excluded.
 			return list.filter(

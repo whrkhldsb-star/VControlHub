@@ -38,6 +38,10 @@ export type ServerHealth = {
 	swapUsagePercent?: number;
 	uptime?: string;
 	lastCheck: string;
+	lastSampleAt?: string | null;
+	failedSince?: string;
+	samplingIntervalSeconds?: number | null;
+	metricsUnavailable?: boolean;
 	/** RTT of the probe that ran before the metrics pull, when it succeeded. */
 	latencyMs?: number;
 	error?: string;

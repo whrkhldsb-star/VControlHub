@@ -8,6 +8,7 @@
 import { formatBytes } from "@/lib/format/bytes";
 import { ArrowDown, ArrowUp } from "@/components/icons";
 import { nodeErrorText } from "./node-error";
+import { NodeSampleTiming } from "./node-sample-timing";
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
 
 import {
@@ -110,7 +111,7 @@ export function VpsNodeCard({
 
 	return (
 		<article data-card=""
-			className={`group relative flex flex-col overflow-hidden transition duration-200 hover:-translate-y-0.5 ${
+			className={`group relative flex flex-col overflow-hidden p-0 transition duration-200 hover:-translate-y-0.5 ${
 				server.status === "critical"
 					? "border-[var(--danger-border)]"
 					: server.status === "warning"
@@ -142,7 +143,7 @@ export function VpsNodeCard({
 							/>
 							<span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${sc.dot}`} />
 						</span>
-						<h3 className="ui-title-group truncate">
+						<h3 className="ui-title-group min-w-0 break-words sm:truncate">
 							{server.serverName}
 						</h3>
 					</div>
@@ -153,7 +154,7 @@ export function VpsNodeCard({
 				</StatusBadge>
 			</div>
 
-			<div className="space-y-3 px-4 pb-3">
+			<div className={`space-y-3 px-4 pb-3 ${isOffline && !expanded ? "max-sm:hidden" : ""}`}>
 				<MetricBar label="CPU" value={server.cpu} />
 				<MetricBar
 					label={t("healthPage.ui.memory")}
@@ -167,7 +168,7 @@ export function VpsNodeCard({
 				/>
 			</div>
 
-			<div className="mt-auto grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)]/40 px-4 py-3 text-xs">
+			<div className={`mt-auto grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)]/40 px-4 py-3 text-xs ${expanded ? "" : "max-sm:hidden"}`}>
 				<div className="flex justify-between gap-2">
 					<span className="text-[var(--text-muted)]">{t("healthPage.ui.uptime")}</span>
 					<span className="truncate font-medium text-[var(--text-secondary)]">{server.uptime ?? "—"}</span>
@@ -213,17 +214,13 @@ export function VpsNodeCard({
 			) : null}
 
 			<div className="flex items-center justify-between border-t border-[var(--border-subtle)] px-4 py-2.5">
-				<span className="text-xs text-[var(--text-muted)]">
-					{t("healthPage.ui.lastRefresh")}{t("common.colon")}
-					{server.lastCheck
-						? `${formatShortDate(server.lastCheck, locale)} ${formatShortTime(server.lastCheck, locale)}`
-						: "—"}
-				</span>
+				<NodeSampleTiming server={server} locale={locale} t={t} />
 				<button
 					type="button"
 					onClick={onToggle}
 					aria-expanded={expanded}
-					className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)]"
+					aria-label={`${expanded ? t("healthPage.ui.collapse") : t("healthPage.ui.trend")} · ${server.serverName}`}
+					className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-secondary)] max-sm:aria-[expanded=false]:after:absolute max-sm:aria-[expanded=false]:after:inset-0"
 				>
 					{expanded ? t("healthPage.ui.collapse") : t("healthPage.ui.trend")}
 					<IconChevronDown size={12} className={expanded ? "rotate-180 transition-transform" : "transition-transform"} />

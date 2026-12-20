@@ -10,6 +10,7 @@ import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Toolbar, ToggleChip } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { SegmentedControl } from "@/components/ui-primitives";
+import { APP_TIME_ZONE } from "@/lib/datetime/format";
 
 import type { VpsStatusFilter, VpsStatusViewMode } from "./use-vps-status-view";
 
@@ -72,7 +73,7 @@ export function VpsStatusToolbar({
 			</div>
 			<div className="flex flex-wrap items-center gap-3">
 				<span className="text-xs text-[var(--text-muted)]">
-					{t("healthPage.ui.lastRefresh")}{t("common.colon")}{lastRefresh || "—"}
+					{t("vpsStatusPage.refresh.page")}{t("common.colon")}{lastRefresh || "—"} {APP_TIME_ZONE}
 				</span>
 				<StatusBadge tone="neutral">
 					{refreshIntervalSeconds <= 0
