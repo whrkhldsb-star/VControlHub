@@ -6,6 +6,44 @@ import { describe, expect, it, vi } from "vitest";
 
 const swSource = fs.readFileSync(path.join(process.cwd(), "public/sw.js"), "utf8");
 
+/** Runs public/sw.js against doubles; `cached` seeds the shell cache by path. */
+function sandbox(options: { fetch?: (request: Request) => Promise<Response>; cached?: Record<string, string> } = {}) {
+	const origin = "https://fixture.test";
+	const listeners = new Map<string, (event: Record<string, unknown>) => void>();
+	const store = new Map(Object.entries(options.cached ?? {}).map(([path, body]) => [`vch-shell-v8-shell|${origin}${path}`, body]));
+	const puts: Array<{ cache: string; url: string }> = [];
+	const fetch = vi.fn(options.fetch ?? (async () => new Response("network", { headers: { "Cache-Control": "public, max-age=60" } })));
+	const skipWaiting = vi.fn(async () => undefined);
+	const urlOf = (request: Request | string) => typeof request === "string" ? new URL(request, origin).href : request.url;
+	runInNewContext(swSource, { URL, Request, Response, fetch,
+		self: { location: { origin }, addEventListener: (type: string, listener: (event: Record<string, unknown>) => void) => listeners.set(type, listener), skipWaiting, clients: { claim() {} } },
+		caches: {
+			match: async (request: Request | string, { cacheName }: { cacheName: string }) => {
+				const body = store.get(`${cacheName}|${urlOf(request)}`);
+				return body === undefined ? undefined : new Response(body);
+			},
+			open: async (cacheName: string) => ({
+				put: async (request: Request, response: Response) => { puts.push({ cache: cacheName, url: request.url }); store.set(`${cacheName}|${request.url}`, await response.text()); },
+				keys: async () => [],
+			}),
+		},
+	});
+	const run = (type: string, event: Record<string, unknown>) => {
+		const pending: Promise<unknown>[] = [];
+		let answer: Promise<Response> | undefined;
+		listeners.get(type)!({ ...event, respondWith: (work: Promise<Response>) => { answer = work; pending.push(work); }, waitUntil: (work: Promise<unknown>) => { pending.push(work); } });
+		// Work a handler registers while earlier work runs is waited for too.
+		const settled = (async () => { for (let index = 0; index < pending.length; index++) await pending[index]; })();
+		return { answer, settled };
+	};
+	return {
+		origin, fetch, puts, skipWaiting,
+		dispatch: async (request: string | { url: string; method: string; mode: string; headers: Headers }) =>
+			run("fetch", { request: typeof request === "string" ? new Request(origin + request) : request }),
+		message: async (data: Record<string, unknown>) => { await run("message", { data }).settled; },
+	};
+}
+
 describe("public/sw.js PWA cache policy", () => {
 	it("only stores anonymous public static responses, and leaves manifest query variants to the network", async () => {
 		const origin = "https://fixture.test";
@@ -31,22 +69,6 @@ describe("public/sw.js PWA cache policy", () => {
 		await dispatch("/_next/static/chunks/app.js");
 		expect(put).toHaveBeenCalledTimes(1);
 	});
-	it("does not pre-cache authenticated app pages during install", () => {
-		const precacheBlock = swSource.slice(
-			swSource.indexOf("const PRECACHE_URLS"),
-			swSource.indexOf('self.addEventListener("install"'),
-		);
-		expect(precacheBlock).toContain('"/offline"');
-		expect(precacheBlock).not.toContain('"/dashboard"');
-		expect(precacheBlock).not.toContain('"/servers"');
-		expect(precacheBlock).not.toContain('"/files"');
-		expect(precacheBlock).not.toContain('"/settings"');
-	});
-
-	it("pre-caches without the visitor's cookies, so the offline page never holds someone's signed-in shell", () => {
-		const installBlock = swSource.slice(swSource.indexOf("async function precachePublicShell"), swSource.indexOf("const MAX_RUNTIME_ENTRIES"));
-		expect(installBlock).toContain('credentials: "omit"');
-	});
 	it("installs just the localized offline article and native retry even if an icon fails", async () => {
 		const origin = "https://fixture.test";
 		class WorkerRequest extends Request { constructor(url: string, init: RequestInit) { super(new URL(url, origin), init); } }
@@ -71,23 +93,6 @@ describe("public/sw.js PWA cache policy", () => {
 		expect(document).not.toMatch(/<script|_next|<link/);
 	});
 
-	it("never stores authenticated navigation responses", () => {
-		const navigationBlock = swSource.slice(
-			swSource.indexOf('if (request.mode === "navigate")'),
-			swSource.indexOf("// Same-origin static assets"),
-		);
-		expect(swSource).not.toContain("VCH_PWA_WARM_ROUTE");
-		expect(navigationBlock).not.toContain("cache.put");
-		expect(navigationBlock).not.toContain("caches.match(request)");
-		expect(navigationBlock).toContain('caches.match("/offline", { cacheName: SHELL_CACHE })');
-	});
-
-	it("keeps API requests out of the cache", () => {
-		expect(swSource).toContain("function isApiRequest");
-		expect(swSource).toContain('url.pathname.startsWith("/api/")');
-		expect(swSource).toContain("if (isApiRequest(url)) return;");
-	});
-
 	it("limits cache cleanup on activation and sign-out to VControlHub caches", async () => {
 		const names = new Set(["vch-shell-v7-shell", "vch-shell-v7-runtime", "vch-shell-v8-shell", "vch-shell-v8-runtime", "other-app-offline"]);
 		type WorkerEvent = { data?: { type: string }; waitUntil: (work: Promise<unknown>) => void };
@@ -104,27 +109,43 @@ describe("public/sw.js PWA cache policy", () => {
 		}
 	});
 
-	it("supports skip-waiting so the update prompt can activate a new worker", () => {
-		expect(swSource).toContain("VCH_PWA_SKIP_WAITING");
-		expect(swSource).toContain("self.skipWaiting()");
+
+	it("answers a page load from the network and keeps nothing of it, falling back to the shell's offline page", async () => {
+		const page = new Response("<html>dashboard</html>", { headers: { "Cache-Control": "public, max-age=600" } });
+		const online = sandbox({ fetch: async () => page });
+		const navigate = { url: online.origin + "/dashboard", method: "GET", mode: "navigate", headers: new Headers() };
+		expect(await (await online.dispatch(navigate)).answer).toBe(page);
+		expect(online.puts).toEqual([]);
+		const offline = sandbox({ fetch: async () => { throw new TypeError("network down"); }, cached: { "/offline": "offline page" } });
+		expect(await (await (await offline.dispatch({ ...navigate, url: offline.origin + "/dashboard" })).answer)!.text()).toBe("offline page");
+		expect((await (await sandbox({ fetch: async () => { throw new TypeError("network down"); } }).dispatch(navigate)).answer)!.status).toBe(503);
 	});
 
-	it("matches only the exact public icon assets, not an /icon prefix", () => {
-		expect(swSource).toContain('const ICON_ASSETS = new Set(["/icon.png", "/icon-192x192.png", "/apple-icon.png", "/favicon.ico"])');
-		expect(swSource).not.toContain('url.pathname.startsWith("/icon")');
+	it("leaves API requests and unknown paths that merely start like an icon to the network", async () => {
+		const worker = sandbox();
+		for (const path of ["/api/servers", "/icon-evil.png", "/icons/app.js"]) {
+			expect((await worker.dispatch(path)).answer, path).toBeUndefined();
+		}
+		expect(worker.fetch).not.toHaveBeenCalled();
+		await (await worker.dispatch("/icon.png")).settled;
+		expect(worker.puts).toEqual([{ cache: "vch-shell-v8-runtime", url: worker.origin + "/icon.png" }]);
 	});
 
-	it("serves the manifest stale-while-revalidate and refreshes the cache in the background", () => {
-		const manifestBlock = swSource.slice(swSource.indexOf("if (isManifest(url))"));
-		expect(manifestBlock).toContain("caches.match(request, { cacheName: SHELL_CACHE })");
-		expect(manifestBlock).toContain("cache.put(request, copy)");
-		expect(manifestBlock).toContain("event.waitUntil(refresh)");
-		expect(manifestBlock).toContain('credentials: "omit"');
-		// Stale copy wins: the cached response is returned without awaiting the network.
-		expect(manifestBlock).toContain("cached || (await refresh)");
-		// The static-asset matcher no longer includes the manifest.
-		const staticMatcher = swSource.slice(swSource.indexOf("function isStaticAsset"), swSource.indexOf("function isManifest"));
-		expect(staticMatcher).not.toContain("manifest");
+	it("serves a cached manifest at once and refreshes it in the background, without cookies", async () => {
+		const fresh = Promise.withResolvers<Response>();
+		const worker = sandbox({ fetch: () => fresh.promise, cached: { "/manifest.webmanifest": "old manifest" } });
+		const { answer, settled } = await worker.dispatch("/manifest.webmanifest");
+		expect(await (await answer!).text()).toBe("old manifest");
+		expect(worker.fetch.mock.calls[0]![0]).toMatchObject({ credentials: "omit" });
+		fresh.resolve(new Response("new manifest", { headers: { "Cache-Control": "public, max-age=60" } }));
+		await settled;
+		expect(worker.puts).toEqual([{ cache: "vch-shell-v8-shell", url: worker.origin + "/manifest.webmanifest" }]);
+	});
+
+	it("activates a waiting worker when the update prompt asks", async () => {
+		const worker = sandbox();
+		await worker.message({ type: "VCH_PWA_SKIP_WAITING" });
+		expect(worker.skipWaiting).toHaveBeenCalledOnce();
 	});
 
 });
