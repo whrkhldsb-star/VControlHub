@@ -24,9 +24,11 @@ import { getAppName } from "@/lib/settings/app-identity";
  * rendered and cached at the edge.
  */
 export default function manifest(): MetadataRoute.Manifest {
+  const appName = getAppName();
+  const siteName = getSiteName();
   return {
-    name: `${getSiteName()} | ${getAppName()}`,
-    short_name: getAppName(),
+    name: siteName === appName ? appName : `${siteName} | ${appName}`,
+    short_name: appName,
     description: getAppDescription(),
     start_url: "/dashboard",
     scope: "/",

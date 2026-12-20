@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ThemeProvider } from "@/lib/theme/provider";
@@ -77,5 +77,8 @@ describe("Verify2faPage i18n", () => {
 
 		expect(screen.getByRole("link", { name: "返回登录" })).toHaveAttribute("href", "/login?next=%2Fservers%2Fabc");
 		expect(screen.getByText(/请联系平台管理员为你重置两步验证/)).toBeInTheDocument();
+		fireEvent.click(screen.getByText("我是平台管理员"));
+		expect(screen.getByText(/需要登录控制面主机/)).toBeVisible();
+		expect(screen.getByRole("link", { name: /17\.2/ })).toHaveAttribute("target", "_blank");
 	});
 });

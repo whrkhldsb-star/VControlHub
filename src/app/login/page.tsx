@@ -1,9 +1,11 @@
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { getPublicLabel, getSiteName } from "@/lib/branding";
+import { getPlatformDefaults } from "@/lib/settings/platform-defaults";
 import { BrandTile } from "@/components/nav-icons";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LoginForm } from "./login-form";
+import { AdminRecoveryHelp } from "./admin-recovery-help";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { headers } from "next/headers";
 import { getTurnstileConfig } from "@/lib/auth/turnstile";
@@ -63,7 +65,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 	const publicLabel = getPublicLabel(process.env);
 	const turnstile = await getTurnstileConfig().catch(() => null);
 	const nonce = (await headers()).get("x-nonce") ?? undefined;
-	const siteName = getSiteName();
+	const siteName = (await getPlatformDefaults()).name ?? getSiteName();
 
 	return (
 		<div className="relative min-h-screen overflow-hidden text-[var(--text-primary)]">
@@ -81,28 +83,36 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 				}}
 			/>
 
-			{/* The language and the theme can be chosen before signing in, as everywhere else. */}
-			<div className="absolute right-4 top-4 z-10 flex items-center gap-1 sm:right-6 sm:top-6">
-				<ThemeToggle compact />
-				<LanguageToggle compact />
-			</div>
-
-			<div className="relative mx-auto flex min-h-screen w-full max-w-6xl items-center px-6 py-10 lg:px-10">
-				<div className="grid w-full gap-12 lg:grid-cols-[1fr_400px] lg:items-center">
-					{/* Left: Branding */}
-					<section className="max-w-xl">
-						<div className="flex items-center gap-3">
-							<BrandTile size={36} />
-							<span className="text-[13px] font-medium text-[var(--text-muted)]">{publicLabel}</span>
-						</div>
-						<h1 className="mt-6 text-balance text-5xl font-semibold text-[var(--text-primary)] sm:text-6xl">
-							{siteName}<span className="text-[var(--accent)]">.</span>
+			<div className="relative mx-auto flex min-h-screen w-full max-w-lg px-4 py-4 sm:px-6 lg:max-w-6xl lg:items-center lg:px-10 lg:py-20">
+				<div className="grid w-full min-w-0 content-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-x-12 lg:gap-y-4">
+					<header className="flex min-w-0 items-center gap-2 lg:block lg:max-w-xl lg:self-end">
+						<BrandTile size={36} />
+						<h1 className="min-w-0 flex-1 text-balance text-lg font-semibold [overflow-wrap:anywhere] lg:mt-6 lg:text-6xl">
+							{siteName}
 						</h1>
-						<p className="mt-4 max-w-md text-pretty text-base leading-7 text-[var(--text-secondary)]">
-							{t("login.branding.tagline", locale, { label: publicLabel })}
+						<div className="flex shrink-0 items-center gap-1 lg:absolute lg:right-6 lg:top-6">
+							<ThemeToggle />
+							<LanguageToggle />
+						</div>
+					</header>
+
+					<section data-card="" className="min-w-0 p-5 sm:p-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-center light:bg-white">
+						<div className="mb-6">
+							<p className="text-xs font-medium text-[var(--accent)]">{t("login.branding.signInTag", locale)}</p>
+							<h2 className="ui-title-page mt-2.5">{t("login.branding.welcome", locale)}</h2>
+							<p className="mt-2 text-sm text-[var(--text-secondary)]">{t("login.branding.subtitle", locale)}</p>
+						</div>
+						<LoginForm nextPath={nextPath} error={error} locale={locale} turnstileSiteKey={turnstile?.siteKey} nonce={nonce} />
+						<p className="mt-5 text-xs leading-5 text-[var(--text-muted)]">{t("login.branding.accountHelp", locale)}</p>
+						<AdminRecoveryHelp locale={locale} />
+					</section>
+
+					<section className="min-w-0 max-w-xl pb-6 lg:col-start-1 lg:row-start-2 lg:self-start lg:pb-0">
+						<p className="max-w-md text-pretty text-sm leading-6 text-[var(--text-secondary)] [overflow-wrap:anywhere] lg:text-base lg:leading-7">
+							{publicLabel ?? t("login.branding.tagline", locale)}
 						</p>
 
-						<div className="mt-10 grid gap-3 sm:grid-cols-3">
+						<div className="mt-4 grid gap-3 sm:grid-cols-3 lg:mt-10">
 							<FeatureCard
 								icon={
 									<svg width="20" height="20" className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" /></svg>
@@ -127,17 +137,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 						</div>
 					</section>
 
-					{/* Right: Login Form */}
-					<section data-card="" className="p-6 sm:p-8 light:bg-white">
-						<div className="mb-7">
-							<p className="text-xs font-medium text-[var(--accent)]">{t("login.branding.signInTag", locale)}</p>
-							<h2 className="ui-title-page mt-2.5">{t("login.branding.welcome", locale)}</h2>
-							<p className="mt-2 text-sm text-[var(--text-secondary)]">{t("login.branding.subtitle", locale)}</p>
-						</div>
-						<LoginForm nextPath={nextPath} error={error} locale={locale} turnstileSiteKey={turnstile?.siteKey} nonce={nonce} />
-						{/* There is no self-service sign-up or reset: accounts are created and reset by an administrator. */}
-						<p className="mt-5 text-xs leading-5 text-[var(--text-muted)]">{t("login.branding.accountHelp", locale)}</p>
-					</section>
 				</div>
 			</div>
 		</div>

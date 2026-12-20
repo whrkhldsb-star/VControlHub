@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const turnstileConfig = vi.hoisted(() => vi.fn<() => Promise<{ siteKey: string; secretKey: string } | null>>(async () => null));
+const defaults = vi.hoisted(() => ({ locale: "zh", theme: "dark", name: undefined as string | undefined }));
+vi.mock("@/lib/settings/platform-defaults", () => ({ getPlatformDefaults: async () => defaults }));
 vi.mock("next/headers", () => ({
 	cookies: vi.fn(async () => ({
 		get: () => undefined,
@@ -30,7 +32,7 @@ describe("LoginPage", () => {
 		renderPage(await LoginPage({ searchParams: Promise.resolve({}) }));
 
 		expect(screen.getByText("VPS 统一管控平台")).toBeInTheDocument();
-		expect(screen.getByText("VPS 管理与分布式云盘，在一个控制台里管理服务器、文件和日常运维。")).toBeInTheDocument();
+		expect(screen.getByText("VPS 管理与分布式云盘")).toBeInTheDocument();
 		expect(screen.getByText("欢迎回来")).toBeInTheDocument();
 		// Not only administrators sign in here, and there is no self-service reset: say who to ask.
 		expect(screen.getByText("使用你的账号登录控制台。")).toBeInTheDocument();
@@ -40,6 +42,19 @@ describe("LoginPage", () => {
 		expect(screen.getByText("分布式云盘")).toBeInTheDocument();
 
 		vi.unstubAllEnvs();
+	});
+
+	it("uses the saved platform name and localized tagline for a new visitor", async () => {
+		defaults.name = "松岚运维中心";
+		vi.stubEnv("SITE_NAME", "Installation name");
+		try {
+			renderPage(await LoginPage({}));
+			expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^松岚运维中心$/);
+			expect(screen.getByText("在一个控制台里管理服务器、文件和日常运维。")).toBeVisible();
+		} finally {
+			defaults.name = undefined;
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("lets the language and the theme be chosen before signing in, and starts in the username", async () => {
@@ -53,6 +68,18 @@ describe("LoginPage", () => {
 		// An empty field is refused by the browser, not by a round trip that says "wrong username or password".
 		expect(username).toBeRequired();
 		expect(screen.getByLabelText("密码")).toBeRequired();
+	});
+
+	it("keeps the switches above the form and the features below it without focusing a phone input", async () => {
+		vi.stubGlobal("matchMedia", () => ({ matches: true }));
+		renderPage(await LoginPage({}));
+		const username = screen.getByLabelText("用户名");
+		expect(username).not.toHaveFocus();
+		const header = screen.getByRole("heading", { level: 1 }).closest("header");
+		expect(header).toContainElement(screen.getByRole("button", { name: "切换到英文" }));
+		expect(header).toContainElement(screen.getByRole("button", { name: /切换到(浅色|深色)模式/ }));
+		expect(header).toAppearBefore(username);
+		expect(screen.getByRole("button", { name: "登录" })).toAppearBefore(screen.getByText("VPS 管理"));
 	});
 
 	it("prints only a number as the lockout minutes, never text taken from the URL", async () => {
@@ -94,6 +121,11 @@ describe("LoginPage", () => {
 		renderPage(await LoginPage({ searchParams: Promise.resolve({ error: "invalid" }) }));
 
 		expect(screen.getByRole("alert")).toHaveTextContent("用户名或密码错误");
+		fireEvent.click(screen.getByText("我是平台管理员"));
+		expect(screen.getByText(/需要登录控制面主机/)).toBeVisible();
+		const help = screen.getByRole("link", { name: /17\.2/ });
+		expect(help.getAttribute("href")).toMatch(/guide\.zh-CN\.md#172-双因素认证$/);
+		expect(help).toHaveAttribute("target", "_blank");
 	});
 
 	it("shows Cloudflare's human verification in the form when Turnstile is on, and why a login it refused failed", async () => {

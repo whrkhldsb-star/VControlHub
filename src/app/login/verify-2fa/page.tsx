@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { safeRelativeRedirectPath } from "@/lib/http/redirect-path";
 import { Verify2faForm } from "./verify-2fa-form";
+import { AdminRecoveryHelp } from "../admin-recovery-help";
 import { ArrowLeft } from "@/components/icons";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -81,6 +82,7 @@ export default async function Verify2faPage({ searchParams }: Verify2faPageProps
 					<Verify2faForm nextPath={nextPath} error={error} expiresInMs={expiresInMs} loginHref={loginHref} />
 
 					<p className="mt-4 text-xs leading-5 text-[var(--text-muted)]">{t("login.verify2faLostDevice", locale)}</p>
+					<AdminRecoveryHelp locale={locale} />
 
 					<div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
 						<Link

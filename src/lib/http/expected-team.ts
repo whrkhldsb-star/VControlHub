@@ -1,4 +1,5 @@
 export const EXPECTED_TEAM_HEADER = "x-vch-expected-team";
+export const EXPECTED_USER_HEADER = "x-vch-expected-user";
 
 export function encodeExpectedTeam(id: string | null): string;
 export function encodeExpectedTeam(id: string | null | undefined): string | undefined;

@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDraftSession } from "@/app/account/use-draft-session";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -28,6 +29,7 @@ export function CreateAnnouncementForm({ onClose }: {
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [dirty, setDirty] = useState(false);
+	const { submitDraft, sessionNotice } = useDraftSession();
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
 
 	/** datetime-local is "YYYY-MM-DDTHH:mm" without timezone; API requires ISO with offset. */
@@ -45,14 +47,16 @@ export function CreateAnnouncementForm({ onClose }: {
 		const form = event.currentTarget;
 		const data = Object.fromEntries(new FormData(form));
 		try {
-			await api.post("/api/announcements", {
+			const body = {
 				title: data.title,
 				content: data.content,
-				type: data.type ||"info",
+				type: data.type || "info",
 				published: true,
 				startsAt: toIsoOrUndefined(data.startsAt),
 				expiresAt: toIsoOrUndefined(data.expiresAt),
-			});
+			};
+			const saved = await submitDraft((...options) => api.post("/api/announcements", body, ...options));
+			if (!saved) return;
 			addToast("success", t("announcementsPage.toast.created"));
 			router.refresh();
 			// The fields stay editable while posting. The form closes only if they still hold what was sent: a next
@@ -105,6 +109,7 @@ export function CreateAnnouncementForm({ onClose }: {
 					<p id={`${expiresAtId}-hint`} className="text-xs text-[var(--text-muted)]">{t("announcementsPage.create.expiresAtHint")}</p>
 				</div>
 			</div>
+			{sessionNotice}
 			<div className="flex flex-wrap gap-3">
 				<ActionButton type="submit" variant="primary" disabled={loading}>
 					{loading ? t("announcementsPage.create.submitting") : t("announcementsPage.create.submit")}

@@ -1,7 +1,5 @@
 import { getAppName, getAppSlug } from "./settings/app-identity";
 
-const DEFAULT_SITE_NAME = "VPS Unified Control Platform";
-const DEFAULT_PUBLIC_LABEL = "VPS Management & Distributed Cloud Drive";
 const DEFAULT_DESCRIPTION = "Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform";
 // Direct NEXT_PUBLIC_* property access is required for Next.js to inline the
 // same value into client bundles. Reading it through a dynamic env object
@@ -32,21 +30,19 @@ function isInstallDomainLabel(value: string, env: NodeJS.ProcessEnv) {
 }
 
 export function getSiteName(env: NodeJS.ProcessEnv = process.env) {
-  return readTrimmed(env.SITE_NAME) || DEFAULT_SITE_NAME;
+  return readTrimmed(env.SITE_NAME) ?? getAppName(env);
 }
 
 export function getPublicLabel(env?: NodeJS.ProcessEnv) {
   const sourceEnv = env ?? process.env;
   const trimmed = readTrimmed(env ? env.NEXT_PUBLIC_APP_PUBLIC_LABEL : PUBLIC_LABEL_ENV);
-  if (!trimmed) {
-    return DEFAULT_PUBLIC_LABEL;
-  }
+  if (!trimmed) return undefined;
 
   const normalized = normalizeToken(trimmed);
   const appNameNormalized = normalizeToken(getAppName(sourceEnv));
   const appSlugNormalized = normalizeToken(getAppSlug(sourceEnv));
   if (normalized === appNameNormalized || normalized === appSlugNormalized || isInstallDomainLabel(trimmed, sourceEnv)) {
-    return DEFAULT_PUBLIC_LABEL;
+    return undefined;
   }
 
   return trimmed;

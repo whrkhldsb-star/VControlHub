@@ -4,6 +4,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getUserPreferences, saveUserPreferences, preferencesSchema } from "@/lib/preferences/service";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
 import { jsonResponse } from "@/lib/http/json-response";
+import { encodeExpectedTeam } from "@/lib/http/expected-team";
 
 export async function GET(request: Request) {
   return withApiRoute(
@@ -15,7 +16,10 @@ export async function GET(request: Request) {
       // Preferences mutate via PUT and are read immediately after save (multi-tab /
       // AutoProbe). shortLived would serve stale widgets/probe settings for up to
       // max-age+swr; use no-store so GET always reflects the latest DB row.
-      return withCacheHeaders(jsonResponse(prefs, { headers: { "X-Preferences-User": encodeURIComponent(session.userId) } }), CachePresets.noStore);
+      return withCacheHeaders(jsonResponse(prefs, { headers: {
+        "X-Preferences-User": encodeURIComponent(session.userId),
+        "X-Preferences-Team": encodeExpectedTeam(session.currentTeamId ?? null),
+      } }), CachePresets.noStore);
     },
   );
 }

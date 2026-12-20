@@ -14,7 +14,7 @@ import {
 } from "@/lib/auth/bearer-token";
 import { ValidationError } from "@/lib/errors";
 import { apiCatch, apiError } from "@/lib/http/api-error";
-import { decodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
+import { decodeExpectedTeam, EXPECTED_TEAM_HEADER, EXPECTED_USER_HEADER } from "@/lib/http/expected-team";
 import { parseSearchParams, zodIssueDetails } from "@/lib/http/parse-search-params";
 import { type RateLimitConfig, rateLimitResponse, withRateLimit } from "@/lib/http/rate-limit-presets";
 import { createLogger } from "@/lib/logging";
@@ -256,7 +256,11 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
       session = apiSession;
     }
 
-    if (options.enforceExpectedTeam && session) {
+    const expectedUser = methodMayHaveBody(method) ? request.headers.get(EXPECTED_USER_HEADER) : null;
+    if (session && expectedUser !== null && expectedUser !== encodeURIComponent(session.userId)) {
+      return attachRequestId(apiError(401, apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"), "AUTH_REQUIRED"), requestId, performance.now() - startTime);
+    }
+    if (session && (options.enforceExpectedTeam || expectedUser !== null)) {
       const expected = request.headers.get(EXPECTED_TEAM_HEADER);
       if (expected !== null && decodeExpectedTeam(expected) !== (session.currentTeamId ?? null)) {
         return attachRequestId(apiError({ code: "CONFLICT", message: t("api.auth.customerContextChanged"), status: 409 }), requestId, performance.now() - startTime);

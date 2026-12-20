@@ -7,9 +7,9 @@ describe("branding helpers", () => {
 	it("uses stable defaults when env is empty", () => {
 		expect(getAppName({} as NodeJS.ProcessEnv)).toBe("VControlHub");
 		expect(getAppSlug({} as NodeJS.ProcessEnv)).toBe("vcontrolhub");
-		expect(getSiteName({} as NodeJS.ProcessEnv)).toBe("VPS Unified Control Platform");
-		expect(getPublicLabel({} as NodeJS.ProcessEnv)).toBe("VPS Management & Distributed Cloud Drive");
-		expect(getAppMetadataTitle({} as NodeJS.ProcessEnv)).toBe("VPS Unified Control Platform | Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform");
+		expect(getSiteName({} as NodeJS.ProcessEnv)).toBe("VControlHub");
+		expect(getPublicLabel({} as NodeJS.ProcessEnv)).toBeUndefined();
+		expect(getAppMetadataTitle({} as NodeJS.ProcessEnv)).toBe("VControlHub | Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform");
 	});
 
 	it("falls back to the generic public label when env uses app branding tokens or install domain", () => {
@@ -21,8 +21,9 @@ describe("branding helpers", () => {
 			NEXT_PUBLIC_APP_PUBLIC_LABEL: "WHRKHLDsb",
 		} as NodeJS.ProcessEnv;
 
-		expect(getPublicLabel(env)).toBe("VPS Management & Distributed Cloud Drive");
-		expect(getPublicLabel({ ...env, NEXT_PUBLIC_APP_PUBLIC_LABEL: "whrkhldsb.qzz.io" })).toBe("VPS Management & Distributed Cloud Drive");
+		expect(getSiteName(env)).toBe("WHRKHLDsb");
+		expect(getPublicLabel(env)).toBeUndefined();
+		expect(getPublicLabel({ ...env, NEXT_PUBLIC_APP_PUBLIC_LABEL: "whrkhldsb.qzz.io" })).toBeUndefined();
 	});
 
 	it("respects env overrides and normalizes the slug", () => {

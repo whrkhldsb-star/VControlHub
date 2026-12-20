@@ -3,7 +3,7 @@
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { getCsrfTokenFromCookie } from "@/lib/http/csrf-token";
 import { ApiError, NetworkError } from "@/lib/http/api-client-error";
-import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
+import { encodeExpectedTeam, EXPECTED_TEAM_HEADER, EXPECTED_USER_HEADER } from "@/lib/http/expected-team";
 import { browserT, pageLocale } from "@/lib/i18n/browser-translations";
 
 export { ApiError, NetworkError } from "@/lib/http/api-client-error";
@@ -17,6 +17,8 @@ export type ApiRequestInit = RequestInit & {
 	params?: Record<string, string>;
 	/** Customer the draft was opened for; null explicitly means all customers. */
 	expectedTeamId?: string | null;
+	/** Reject the write if another tab changed accounts after the draft opened. */
+	expectedUserId?: string;
 };
 
 function isStateChanging(method: string): boolean {
@@ -60,7 +62,7 @@ function isSameOrigin(input: RequestInfo | URL): boolean {
 }
 
 export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestInit = {}): Promise<T> {
-	const { params, expectedTeamId, raw = false, ...fetchInit } = init;
+	const { params, expectedTeamId, expectedUserId, raw = false, ...fetchInit } = init;
 	const request = typeof Request !== "undefined" && input instanceof Request ? input : undefined;
 	const method = (fetchInit.method ?? request?.method ?? "GET").toUpperCase();
 	const headers = new Headers(fetchInit.headers ?? request?.headers);
@@ -76,6 +78,11 @@ export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestIn
 	} else {
 		headers.delete(EXPECTED_TEAM_HEADER);
 	}
+	if (sameOrigin && write && expectedUserId !== undefined) {
+		headers.set(EXPECTED_USER_HEADER, encodeURIComponent(expectedUserId));
+	} else {
+		headers.delete(EXPECTED_USER_HEADER);
+	}
 	if (!sameOrigin) {
 		headers.delete(CSRF_HEADER_NAME);
 	} else if (write) {
@@ -87,7 +94,8 @@ export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestIn
 	}
 
 	// Fetch can forward custom headers across origins on a redirect.
-	const redirect = headers.has(CSRF_HEADER_NAME) || headers.has(EXPECTED_TEAM_HEADER) ? "error" : fetchInit.redirect;
+	const guarded = headers.has(CSRF_HEADER_NAME) || headers.has(EXPECTED_TEAM_HEADER) || headers.has(EXPECTED_USER_HEADER);
+	const redirect = guarded ? "error" : fetchInit.redirect;
 	let response: Response;
 	try {
 		response = await fetch(target, { ...fetchInit, method, headers, ...(redirect ? { redirect } : {}) });
@@ -148,3 +156,25 @@ export const api = {
 		return apiRequest<T>(url, { ...init, method: "DELETE" });
 	},
 };
+
+export type DraftIdentity = { expectedUserId: string; expectedTeamId: string | null };
+export type DraftSessionIssue = "expired" | "accountChanged" | "customerChanged" | "unverified";
+
+/** Check the live cookie before sending any more draft content. The write guard rechecks it atomically with authorization. */
+export async function checkDraftSession(identity: DraftIdentity | null): Promise<DraftSessionIssue | null> {
+	if (!identity) return "unverified";
+	let response: Response;
+	try {
+		response = await api.get<Response>("/api/preferences", { raw: true, cache: "no-store", redirect: "error" });
+	} catch (error) {
+		if (error instanceof NetworkError) return "unverified";
+		throw error;
+	}
+	if (response.status === 401) return "expired";
+	const user = response.headers.get("X-Preferences-User");
+	const team = response.headers.get("X-Preferences-Team");
+	if (!response.ok || !user || !team) return "unverified";
+	if (user !== encodeURIComponent(identity.expectedUserId)) return "accountChanged";
+	if (team !== encodeExpectedTeam(identity.expectedTeamId)) return "customerChanged";
+	return null;
+}

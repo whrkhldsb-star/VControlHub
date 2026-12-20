@@ -166,6 +166,14 @@ describe("api guard", () => {
       else expect(handler).toHaveBeenCalledWith(expect.objectContaining({ session: expect.objectContaining({ currentTeamId: verified }) }));
     });
 
+  it.each([["u2", "all", 401], ["u1", "team:other", 409], ["u1", "all", 200]] as const)(
+    "rechecks draft owner %s and customer %s on the write itself", async (user, team, status) => {
+      const handler = vi.fn(async () => Response.json({}));
+      const req = new Request(request(), { method: "POST", headers: { "x-vch-expected-user": user, "x-vch-expected-team": team } });
+      expect((await withApiRoute(req, { permission: "announcement:manage" }, handler)).status).toBe(status);
+      expect(handler).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+    });
+
   it("returns api-session 401 responses for auth-only routes", async () => {
     requireApiSessionMock.mockResolvedValueOnce(Response.json({ error: "未登录或会话已过期" }, { status: 401 }));
     const handler = vi.fn(async () => Response.json({ ok: true }));
