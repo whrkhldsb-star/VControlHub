@@ -1,31 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-
-const root = process.cwd();
-const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-
-describe("R10 Part A & Part B regression tests", () => {
-	// ITSM secretHeaders cannot be exfiltrated via URL change
-	describe("B-P2-1 — ITSM secretHeaders protected on webhookUrl change", () => {
-		it("requires explicit headers when webhookUrl changes and secretHeaders are stored", () => {
-			const src = readText("src/lib/itsm/service-connections.ts");
-			expect(src).toContain("missingSecretHeaders");
-			expect(src).toContain("missingAccessToken || missingWebhookSecret || missingSecretHeaders");
-		});
-	});
-
-	// ITSM outbox repair head-only SQL
-	describe("B-P2-4 — repairStrandedItsmOutboxHeads selects only true stranded heads in SQL", () => {
-		it("filters out queued tails and events with active jobs before LIMIT", () => {
-			const src = readText("src/lib/itsm/outbox.ts");
-			expect(src).toContain("e.payload->>'predecessor' IS NULL");
-			expect(src).toContain("p.status NOT IN ('ok', 'ignored')");
-			expect(src).toContain("j.payload->>'eventId' = e.id");
-		});
-	});
-});
 
 describe("R10 behavioral integration checks", () => {
 	it("B-P2-1: updateItsmConnection rejects webhookUrl change when secretHeaders exist and headers are omitted", async () => {

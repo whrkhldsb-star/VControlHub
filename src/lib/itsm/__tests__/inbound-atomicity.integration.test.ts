@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createHmac, randomUUID } from "node:crypto";
+import { createCipheriv, createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import * as locks from "@/lib/concurrency/advisory-lock";
@@ -206,5 +206,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
     const slackTicket = await call(message, secret);
     expect(slackTicket.event).toMatchObject({ connectionId: slack, externalId: "Ev7" });
     expect(await prisma.ticket.findUnique({ where: { id: slackTicket.ticketId! } })).toMatchObject({ title: "Disk full" });
+  });
+
+  it("opens a Feishu encrypted envelope with the connection's key before answering its challenge", async () => {
+    const feishu = (await prisma.itsmConnection.create({ data: {
+      name: "feishu", provider: "feishu", direction: "inbound", credentialsEnc: JSON.stringify({ signingSecret: secret }), teamId: prefix,
+    } })).id;
+    const iv = randomBytes(16);
+    const cipher = createCipheriv("aes-256-cbc", createHash("sha256").update(secret).digest(), iv);
+    const encrypt = Buffer.concat([iv, cipher.update(JSON.stringify({ type: "url_verification", challenge: "lark-challenge" }), "utf8"), cipher.final()]).toString("base64");
+    const rawBody = JSON.stringify({ encrypt });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const headers = new Headers({
+      "x-lark-request-timestamp": ts, "x-lark-request-nonce": "n1",
+      "x-lark-signature": createHash("sha256").update(ts + "n1" + secret + rawBody).digest("hex"),
+    });
+    await expect(handleInboundWebhook({ connectionId: feishu, json: { encrypt }, rawBody, signatureHeader: null, headers, systemUserId: prefix }))
+      .resolves.toMatchObject({ action: "verified", challenge: "lark-challenge", ticketId: null });
   });
 });

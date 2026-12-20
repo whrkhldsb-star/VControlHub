@@ -1,16 +1,11 @@
 // @vitest-environment node
 import { createCipheriv, createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { decryptFeishuEventPayload, normalizeInboundTicket } from "@/lib/itsm/adapters";
 import { isSensitiveHeaderName, resolveRuntimeConfig, splitConfigSecrets, toConnectionRecord } from "@/lib/itsm/service-internals";
 
 const db = vi.hoisted(() => ({ alertRule: { findMany: vi.fn() }, server: { findMany: vi.fn() }, userServerAccess: { findFirst: vi.fn() } }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
-
-const root = process.cwd();
-const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)", () => {
 	it("S5 P2-11: ITSM splits webhook URL and sensitive headers into encrypted secrets and redacts API responses", () => {
@@ -65,7 +60,6 @@ describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)"
 		expect(record.config.webhookHost).toBe("hooks.example.test");
 		expect(record.config.headers).toEqual({ "X-Safe": "1" });
 		expect(record.config.secretHeaderNames).toEqual(["Authorization"]);
-		expect(readText("src/app/itsm/itsm-page-client.tsx")).not.toContain("row.config.webhookUrl");
 	});
 
 	it("S5 P2-12: DingTalk and Feishu native inbound payloads and encrypted Feishu envelopes normalize cleanly", () => {
@@ -99,14 +93,5 @@ describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)"
 			type: "url_verification",
 			challenge: "chal-abc",
 		});
-		expect(readText("src/lib/itsm/service-inbound.ts")).toContain('providerLower === "feishu"');
-	});
-
-	it("S5 P2-13 & P2-14: maintenance exempts itsm.outbound from 7d abandonment, repairs stranded heads, and preserves unresolved review jobs", () => {
-		const mw = readText("src/lib/composition/maintenance-worker.ts");
-		expect(mw).toContain('hardOrphanExemptType: "itsm.outbound"');
-		expect(mw).toContain("repairStrandedItsmOutboxHeads");
-		expect(readText("src/lib/itsm/outbox.ts")).toContain("export async function repairStrandedItsmOutboxHeads");
-		expect(readText("src/lib/job/service-maintenance.ts")).toContain("reviewEventIds");
 	});
 });

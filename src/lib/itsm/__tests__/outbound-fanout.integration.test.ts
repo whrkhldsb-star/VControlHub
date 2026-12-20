@@ -123,6 +123,27 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 		expect(await queued(tail!.id)).toBe(1);
 	});
 
+	it("repairs a stranded head behind more waiting tails than one repair pass takes", async () => {
+		// Tails behind an unsent head and events whose job is still queued are not candidates: they must not fill
+		// the pass and leave a real stranded head of another ticket for ever.
+		const blocked = prefix + "-blocked-" + randomUUID();
+		await append(blocked, "ticket.created");
+		await append(blocked, "ticket.comment", "OPEN", "one");
+		await append(blocked, "ticket.comment", "OPEN", "two");
+		const [failedHead, ...tails] = await events(blocked);
+		await prisma.itsmEvent.update({ where: { id: failedHead!.id }, data: { status: "error" } });
+		const busy = prefix + "-busy-" + randomUUID();
+		await append(busy, "ticket.created");
+		const stranded = prefix + "-stranded-" + randomUUID();
+		await append(stranded, "ticket.created");
+		const [head] = await events(stranded);
+		await prisma.job.deleteMany({ where: { teamId: prefix, type: "itsm.outbound", OR: [failedHead!, head!].map(({ id }) => ({ payload: { path: ["eventId"], equals: id } })) } });
+		await repairStrandedItsmOutboxHeads(1);
+		expect(await queued(head!.id)).toBe(1);
+		expect(await Promise.all(tails.map((tail) => queued(tail.id)))).toEqual([0, 0]);
+		expect(await queued((await events(busy))[0]!.id)).toBe(1);
+	});
+
 	it("reserves before I/O and requires a scoped reconciliation after a lost receipt", async () => {
 		const ticketId = prefix + "-no-receipt";
 		await append(ticketId, "ticket.comment", "OPEN", "remote comment");

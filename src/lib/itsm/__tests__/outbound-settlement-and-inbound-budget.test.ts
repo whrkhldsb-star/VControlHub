@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isSettleableEvent } from "@/app/itsm/itsm-page-client";
 import { ConflictError } from "@/lib/errors";
@@ -46,9 +44,6 @@ vi.mock("@/lib/notification/service", () => ({
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: vi.fn() }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: audit }));
-
-const root = path.resolve(__dirname, "../../../..");
-const text = (file: string) => readFileSync(path.join(root, file), "utf8");
 
 const operator = { userId: "u_ops", username: "ops", roles: ["operator" as const], mustChangePassword: false, currentTeamId: "team_a" };
 
@@ -189,19 +184,5 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 		expect(isSettleableEvent({ direction: "outbound", status: "error", ticketId: null })).toBe(false);
 		expect(isSettleableEvent({ direction: "inbound", status: "error", ticketId: "tk_1" })).toBe(false);
 		expect(isSettleableEvent({ direction: "outbound", status: "pending", ticketId: "tk_1" })).toBe(false);
-	});
-});
-
-describe("S4-P2-8: an anonymous caller cannot spend an inbound connection's budget", () => {
-	it("charges the connection's bucket from onVerified, after the signature has passed", () => {
-		const route = text("src/app/api/itsm/inbound/[connectionId]/route.ts");
-		const preAuth = route.slice(route.indexOf("const [preAuthLimit, ipLimit]"), route.indexOf("readRequestBodyBuffer(request"));
-		expect(preAuth).toContain("itsm-inbound:preauth:");
-		expect(preAuth).toContain("itsm-inbound:ip:");
-		expect(preAuth).not.toContain("itsm-inbound:conn:");
-		expect(route.slice(route.indexOf("onVerified: async"))).toContain("itsm-inbound:conn:");
-		// The service calls it only once the signature and the replay check have passed.
-		const service = text("src/lib/itsm/service-inbound.ts");
-		expect(service.indexOf("await input.onVerified?.()")).toBeGreaterThan(service.indexOf("throw new ForbiddenError(authOutcome.error)"));
 	});
 });

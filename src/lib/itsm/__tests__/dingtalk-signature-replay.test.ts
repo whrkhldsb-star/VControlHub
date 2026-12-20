@@ -65,7 +65,7 @@ vi.mock("@/lib/ticket/transaction", () => ({
 import { ForbiddenError } from "@/lib/errors";
 import { __clearDingTalkReplayCacheForTest, handleInboundWebhook } from "@/lib/itsm/service-inbound";
 
-describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
+describe("DingTalk inbound signatures", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		__clearDingTalkReplayCacheForTest();
@@ -115,7 +115,10 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 		});
 
 		// First delivery succeeds (note: use `id` so DingTalk normalizer extracts externalId)
+		// The connection's own budget is charged only once the signature and the replay check have passed.
+		const onVerified = vi.fn(async () => undefined);
 		const first = await handleInboundWebhook({
+			onVerified,
 			connectionId: "conn_ding",
 			rawBody: JSON.stringify({ id: "msg_1", title: "Legit" }),
 			signatureHeader: null,
@@ -124,11 +127,13 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 			systemUserId: "sys_1",
 		});
 		expect(first.action).toBe("created");
+		expect(onVerified).toHaveBeenCalledOnce();
 
 		// Replaying the exact same (timestamp, sign) with a different body/id must be rejected
 		await expect(
 			handleInboundWebhook({
 				connectionId: "conn_ding",
+				onVerified,
 				rawBody: JSON.stringify({ id: "forged_2", title: "Forged Ticket" }),
 				signatureHeader: null,
 				headers,
@@ -136,5 +141,13 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 				systemUserId: "sys_1",
 			}),
 		).rejects.toBeInstanceOf(ForbiddenError);
+
+		// Another hub instance has never seen the pair: the shared replay store still refuses it.
+		__clearDingTalkReplayCacheForTest();
+		await expect(handleInboundWebhook({
+			connectionId: "conn_ding", rawBody: JSON.stringify({ id: "forged_3", title: "Forged Ticket" }), signatureHeader: null, headers,
+			json: { id: "forged_3", title: "Forged Ticket" }, systemUserId: "sys_1", onVerified,
+		})).rejects.toBeInstanceOf(ForbiddenError);
+		expect(onVerified).toHaveBeenCalledOnce();
 	});
 });
