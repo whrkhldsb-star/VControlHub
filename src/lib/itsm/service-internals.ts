@@ -203,13 +203,7 @@ export function toEventRecord(row: {
   };
 }
 
-export function supportsOutbound(direction: string): boolean {
-  return direction === "outbound" || direction === "bidirectional";
-}
-
-export function supportsInbound(direction: string): boolean {
-  return direction === "inbound" || direction === "bidirectional";
-}
+export { supportsInbound, supportsOutbound } from "./types";
 
 export async function recordEvent(input: {
   connectionId: string | null;

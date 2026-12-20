@@ -59,6 +59,22 @@ describe("ItsmPageClient destructive UX", () => {
 		vi.mocked(api.delete).mockReset();
 	});
 
+	it.each([
+		["inbound", true, false],
+		["outbound", false, false],
+		["bidirectional", false, false],
+		["outbound", true, true],
+		["bidirectional", true, true],
+	] as const)("offers the supported verification for %s with enabled=%s", (direction, enabled, canTest) => {
+		const row = { ...connection, direction, enabled };
+		render(wrap(<ItsmPageClient header={header} initialConnections={[row]} initialEvents={emptyEvents} canManage publicBaseUrl="https://example.test" />));
+		expect(Boolean(screen.queryByRole("button", { name: "测试出站" }))).toBe(canTest);
+		if (direction === "inbound") {
+			expect(screen.getByText(/从对端.*签名回调.*最近事件/)).toBeVisible();
+			expect(screen.getByRole("button", { name: "复制地址" })).toBeEnabled();
+		}
+	});
+
 	it("surfaces reload failures via toast instead of silent catch", async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.get).mockRejectedValue(new Error("网络不可用"));

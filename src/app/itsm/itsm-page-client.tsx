@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Notice } from "@/components/ui-primitives";
 import { PageGuide } from "@/components/page-guide";
 import { api } from "@/lib/http/api-client";
-import type { ItsmConnectionRecord, ItsmEventRecord } from "@/lib/itsm/types";
+import { supportsInbound, supportsOutbound, type ItsmConnectionRecord, type ItsmEventRecord } from "@/lib/itsm/types";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useBrowserOrigin } from "@/lib/hooks/use-browser-origin";
@@ -168,7 +168,7 @@ export function ItsmPageClient({
 	const settleActions = (event: ItsmEventRecord) => {
 		if (!canManage || !isSettleableEvent(event)) return null;
 		const destination = connections.find(row => row.id === event.connectionId);
-		const canResend = destination?.enabled && destination.direction !== "inbound";
+		const canResend = destination?.enabled && supportsOutbound(destination.direction);
 		if (waitsOnEarlier(event)) {
 			return <p className="mt-1 text-xs text-[var(--text-muted)]">{t("itsmPage.events.waitsOnEarlier")}</p>;
 		}
@@ -205,7 +205,7 @@ export function ItsmPageClient({
 	const toggleEnabled = (row: ItsmConnectionRecord) => rowAction.run("toggle", async () => {
 		await api.patch(`/api/itsm/connections/${row.id}`, { enabled: !row.enabled });
 		await reload();
-		if (!row.enabled && row.direction !== "inbound" && row.outboundBacklog?.blocked) {
+		if (!row.enabled && supportsOutbound(row.direction) && row.outboundBacklog?.blocked) {
 			addToast("warning", t("itsmPage.toast.reviewBacklog"));
 		}
 	}, { fallback: t("itsmPage.toast.error"), onError: toastFailure });
@@ -295,13 +295,13 @@ export function ItsmPageClient({
 										onClick={() => void toggleEnabled(row)}>
 										{row.enabled ? t("itsmPage.action.disable") : t("itsmPage.action.enable")}
 									</ActionButton>
-									<ActionButton size="sm" variant="secondary"
-										disabled={testingId === row.id}
-										onClick={() => void test(row.id)}>
-										{testingId === row.id
-											? t("itsmPage.action.testing")
-											: t("itsmPage.action.test")}
-									</ActionButton>
+									{row.enabled && supportsOutbound(row.direction) && (
+										<ActionButton size="sm" variant="secondary"
+											disabled={busy || testingId === row.id}
+											onClick={() => void test(row.id)}>
+											{testingId === row.id ? t("itsmPage.action.testing") : t("itsmPage.action.test")}
+										</ActionButton>
+									)}
 									<ActionButton size="sm" variant="danger"
 										disabled={busy}
 										onClick={() => { rowAction.clearError(); setPendingDelete(row); }}>
@@ -310,7 +310,10 @@ export function ItsmPageClient({
 								</div>
 							)}
 						</div>
-						{(row.direction === "inbound" || row.direction === "bidirectional") && (
+						{row.direction === "inbound" && (
+							<p className="text-sm leading-5 text-[var(--text-secondary)]">{t("itsmPage.verifyInbound")}</p>
+						)}
+						{supportsInbound(row.direction) && (
 							<div data-inset className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
 								<span className="min-w-0 flex-1 break-all font-mono">
 									{t("itsmPage.inboundUrl")}{t("common.colon")}{baseUrlForInbound}/api/itsm/inbound/{row.id}

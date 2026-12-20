@@ -17,6 +17,14 @@ export type ItsmProvider = (typeof ITSM_PROVIDER_VALUES)[number];
 export const ITSM_DIRECTION_VALUES = ["outbound", "inbound", "bidirectional"] as const;
 export type ItsmDirection = (typeof ITSM_DIRECTION_VALUES)[number];
 
+export function supportsOutbound(direction: string): boolean {
+	return direction === "outbound" || direction === "bidirectional";
+}
+
+export function supportsInbound(direction: string): boolean {
+	return direction === "inbound" || direction === "bidirectional";
+}
+
 export const ITSM_EVENT_STATUS_VALUES = ["pending", "ok", "error", "unknown", "ignored"] as const;
 export type ItsmEventStatus = (typeof ITSM_EVENT_STATUS_VALUES)[number];
 
