@@ -16,6 +16,15 @@ function makeError(message: string, digest?: string): Error & { digest?: string 
 }
 
 describe("RouteError", () => {
+	it("offers a localized reload instead of a failed chunk URL and health check", () => {
+		const request = "https://fixture.test/_next/static/chunks/app/offline/page-123.js";
+		const error = Object.assign(new Error(`Loading chunk 123 failed. (error: ${request})`), { request });
+		renderI18n(<RouteError error={error} reset={vi.fn()} />);
+		expect(screen.getByRole("button", { name: "重试连接" })).toBeVisible();
+		expect(screen.queryByText(/_next/)).toBeNull();
+		expect(screen.queryByRole("link", { name: "系统自检" })).toBeNull();
+	});
+
 	it("tells a tab from before a deploy to reload instead of showing a fault", () => {
 		const error = new UnrecognizedActionError("Server Action \"abc\" was not found on the server.");
 		renderI18n(<RouteError error={error} reset={vi.fn()} />, { locale: "zh" });

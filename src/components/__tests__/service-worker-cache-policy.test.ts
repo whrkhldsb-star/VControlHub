@@ -47,24 +47,28 @@ describe("public/sw.js PWA cache policy", () => {
 		const installBlock = swSource.slice(swSource.indexOf("async function precachePublicShell"), swSource.indexOf("const MAX_RUNTIME_ENTRIES"));
 		expect(installBlock).toContain('credentials: "omit"');
 	});
-	it("a failed icon cannot prevent the guest offline document from being installed", async () => {
+	it("installs just the localized offline article and native retry even if an icon fails", async () => {
 		const origin = "https://fixture.test";
 		class WorkerRequest extends Request { constructor(url: string, init: RequestInit) { super(new URL(url, origin), init); } }
-		const writes: string[] = [];
+		const writes = new Map<string, Response>();
 		let install!: (event: { waitUntil: (task: Promise<void>) => void }) => void;
-		runInNewContext(swSource, { Request: WorkerRequest,
+		runInNewContext(swSource, { Request: WorkerRequest, Response,
 			self: { addEventListener(type: string, fn: typeof install) { if (type === "install") install = fn; }, skipWaiting() {} },
-			caches: { open: async () => ({ put: async (r: Request) => { writes.push(new URL(r.url).pathname); } }) },
+			caches: { open: async () => ({ put: async (r: Request, response: Response) => { writes.set(new URL(r.url).pathname, response); } }) },
 			fetch: async (r: Request) => {
 				expect(r.credentials).toBe("omit");
 				if (r.url.endsWith("/icon.png")) throw Error("missing fixture icon");
-				return new Response("fixture", { headers: { "Cache-Control": "private" } });
+				return new Response('<script src="/_next/static/chunk.js"></script><article data-offline-document="zh-CN"><h1>当前离线</h1><a href="">重试连接</a></article>', { headers: { "Cache-Control": "private" } });
 			},
 		});
 		let work!: Promise<void>;
 		install({ waitUntil: task => { work = task; } });
 		await work;
-		expect(writes).toEqual(["/offline"]);
+		expect([...writes.keys()]).toEqual(["/offline"]);
+		const document = await writes.get("/offline")!.text();
+		expect(document).toContain('<html lang="zh-CN">');
+		expect(document).toContain('<a href="">重试连接</a>');
+		expect(document).not.toMatch(/<script|_next|<link/);
 	});
 
 	it("never stores authenticated navigation responses", () => {
@@ -85,7 +89,7 @@ describe("public/sw.js PWA cache policy", () => {
 	});
 
 	it("limits cache cleanup on activation and sign-out to VControlHub caches", async () => {
-		const names = new Set(["vch-shell-v6-shell", "vch-shell-v6-runtime", "vch-shell-v7-shell", "vch-shell-v7-runtime", "other-app-offline"]);
+		const names = new Set(["vch-shell-v7-shell", "vch-shell-v7-runtime", "vch-shell-v8-shell", "vch-shell-v8-runtime", "other-app-offline"]);
 		type WorkerEvent = { data?: { type: string }; waitUntil: (work: Promise<unknown>) => void };
 		const listeners = new Map<string, (event: WorkerEvent) => void>();
 		runInNewContext(swSource, {
@@ -96,7 +100,7 @@ describe("public/sw.js PWA cache policy", () => {
 			let work: Promise<unknown> | undefined;
 			listeners.get(event)!({ data: { type: "VCH_PWA_CLEAR_CACHES" }, waitUntil: (task) => { work = task; } });
 			await work;
-			expect([...names]).toEqual(event === "activate" ? ["vch-shell-v7-shell", "vch-shell-v7-runtime", "other-app-offline"] : ["vch-shell-v7-shell", "other-app-offline"]);
+			expect([...names]).toEqual(event === "activate" ? ["vch-shell-v8-shell", "vch-shell-v8-runtime", "other-app-offline"] : ["vch-shell-v8-shell", "other-app-offline"]);
 		}
 	});
 
@@ -123,7 +127,4 @@ describe("public/sw.js PWA cache policy", () => {
 		expect(staticMatcher).not.toContain("manifest");
 	});
 
-	it("bumps the cache version so old prefixed-match caches are dropped on activate", () => {
-		expect(swSource).toContain('`${CACHE_PREFIX}v7`');
-	});
 });

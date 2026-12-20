@@ -12,9 +12,9 @@
  * - API/cross-origin/non-GET: never cache.
  */
 
-// v7 drops entries saved under the older credentialed static-asset policy.
+// Keep updates separate from an older worker's shell until installation succeeds.
 const CACHE_PREFIX = "vch-shell-";
-const CACHE_VERSION = `${CACHE_PREFIX}v7`;
+const CACHE_VERSION = `${CACHE_PREFIX}v8`;
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -31,7 +31,7 @@ self.addEventListener("install", (event) => {
 			.open(SHELL_CACHE)
 			// Without cookies: a worker installed while someone is signed in stored the page with their shell,
 			// and any later visitor of that browser saw it offline.
-			.then((cache) => precachePublicShell(cache).catch(() => undefined))
+			.then(precachePublicShell)
 			.then(() => self.skipWaiting()),
 	);
 });
@@ -75,15 +75,43 @@ function mayStore(response) {
 		!/(?:^|,)\s*(?:private|no-store|no-cache)\b/i.test(response.headers.get("Cache-Control") || "");
 }
 
+// The guest page is server rendered, but hydrating it would still need uncached
+// chunks. Keep only the localized offline article and its native navigation links.
+async function offlineDocument(response) {
+	const html = await response.text();
+	const article = html.match(/<article data-offline-document="(zh-CN|en)">[\s\S]*?<\/article>/);
+	if (!article || !response.ok || response.redirected) throw new Error("Missing public offline document");
+	const title = article[0].match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1] ?? "";
+	return new Response(`<!doctype html><html lang="${article[1]}"><head>
+		<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>${title}</title>
+		<style>
+			:root { color-scheme: light dark; font: 15px/1.6 system-ui, sans-serif }
+			body { margin: 0; min-height: 100dvh; display: grid; place-items: center; text-align: center }
+			article { max-width: 30rem; padding: 1.5rem }
+			svg { width: 2rem; height: 2rem }
+			h1 { font-size: 1.6rem; margin: .25rem 0 }
+			p { margin: .75rem 0 0; font-size: .9rem }
+			[data-inset] { padding: .75rem; margin: 1.5rem 0; background: color-mix(in srgb, CanvasText 6%, Canvas); border-radius: .75rem }
+			a { display: inline-block; margin: .25rem; padding: .75rem 1rem; border-radius: .6rem; color: inherit }
+			[data-variant=primary] { background: #4649c5; color: white; text-decoration: none }
+		</style></head><body>${article[0]}</body></html>`, {
+		headers: {
+			"Content-Type": "text/html; charset=utf-8",
+			"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+		},
+	});
+}
+
 async function precachePublicShell(cache) {
-	await Promise.allSettled(PRECACHE_URLS.map(async (url) => {
+	await Promise.all(PRECACHE_URLS.map(async (url) => {
 		const request = new Request(url, { credentials: "omit", redirect: "error" });
-		const response = await fetch(request);
-		// The offline document is an explicitly guest-only fallback and Next
-		// may mark all dynamic HTML private. Ordinary assets obey HTTP policy.
-		if (mayStore(response) || (url === "/offline" && response.status === 200 && !response.redirected)) {
-			await cache.put(request, response);
+		if (url === "/offline") {
+			await cache.put(request, await offlineDocument(await fetch(request)));
+			return;
 		}
+		// An unavailable optional icon must not block an otherwise usable shell.
+		await fetch(request).then(response => mayStore(response) && cache.put(request, response)).catch(() => undefined);
 	}));
 }
 

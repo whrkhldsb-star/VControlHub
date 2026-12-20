@@ -87,6 +87,21 @@ export function RouteError({
 	if (forbidden) {
 		return <PermissionDenied />;
 	}
+	// Webpack includes the failed asset URL in request. A fresh navigation also
+	// recovers when the browser has cached a rejected dynamic import.
+	const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+	const assetRequest = error instanceof Error && "request" in error && typeof error.request === "string"
+		&& error.request.includes("/_next/static/");
+	if (offline || assetRequest) {
+		return (
+			<StatusScreen
+				icon={<RefreshCw />}
+				title={t(offline ? "pwa.offline.title" : "error.title")}
+				description={t(offline ? "pwa.offline.description" : "error.assetLoad")}
+				actions={<ActionButton onClick={() => window.location.reload()}>{t("pwa.offline.retry")}</ActionButton>}
+			/>
+		);
+	}
 	if (staleDeployment) {
 		return (
 			<StatusScreen
