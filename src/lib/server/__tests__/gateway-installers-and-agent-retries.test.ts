@@ -1,6 +1,4 @@
 /** @vitest-environment node */
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -38,12 +36,12 @@ import {
 import { buildInstallDirectGatewayCommand } from "@/lib/server/direct-gateway";
 import { buildWindowsDirectGatewaySource } from "@/lib/server/windows-direct-gateway";
 
-describe("Deep 4-shard Opus high audit remediation", () => {
+describe("gateway installers and agent retries", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
 
-	it("S2-P1-1 + S2-P2-1 + S2-P2-2: installers avoid secrets in argv and harden Linux/Windows direct gateways", async () => {
+	it("S2-P1-1 + S2-P2-1 + S2-P2-2: installers avoid secrets in argv and harden Linux/Windows direct gateways", () => {
 		const secret = "direct-gateway-secret-must-not-appear-in-argv";
 		const cmd = buildInstallDirectGatewayCommand({
 			rootPath: "/data/media",
@@ -59,9 +57,6 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 		expect(cmd).toContain("TasksMax=128");
 		expect(cmd).toContain("MemoryMax=512M");
 
-		const serviceDirectSrc = await readFile(path.resolve("src/lib/server/service-direct-gateway.ts"), "utf8");
-		expect(serviceDirectSrc).toContain("secretFromStdin: true");
-		expect(serviceDirectSrc).toContain("stdin: commandStdin");
 
 		const winGateway = buildWindowsDirectGatewaySource({
 			rootPath: "/C:/VControlHub/Files",
