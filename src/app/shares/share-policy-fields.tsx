@@ -24,6 +24,34 @@ export const SHARE_PICKER_DEFAULT_EXPIRY_HOURS = 24;
 export const SHARE_MAX_EXPIRY_HOURS = 24 * 3650;
 const SHARE_MAX_DOWNLOADS = 2_147_483_647;
 
+export function validDownloadLimit(text: string) {
+	const limit = text.trim();
+	return !limit || (/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= SHARE_MAX_DOWNLOADS);
+}
+
+/** Keep the draft verbatim. Only an empty field means unlimited. */
+export function ShareDownloadLimit({ id, value, onChange }: {
+	id: string;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	const { t } = useI18n();
+	return (
+		<input
+			id={id}
+			type="text"
+			inputMode="numeric"
+			value={value}
+			onChange={event => onChange(event.target.value)}
+			aria-label={t("sharesPage.create.maxDownloads")}
+			aria-invalid={!validDownloadLimit(value)}
+			placeholder={t("sharesPage.create.maxDownloadsPlaceholder")}
+			data-input
+			className={UI_INPUT}
+		/>
+	);
+}
+
 export const SHARE_EXPIRY_CHOICES = ["1", "24", "168", "720", "never", "custom"] as const;
 export type ShareExpiryChoice = (typeof SHARE_EXPIRY_CHOICES)[number];
 
@@ -64,13 +92,8 @@ export function sharePolicyPayload(draft: SharePolicyDraft): { ok: true; payload
 		if (draft.password.length > 128) return { ok: false, errorKey: "sharesPage.picker.passwordTooLong" };
 		payload.password = draft.password;
 	}
-	if (draft.maxDownloads.trim()) {
-		const count = Number(draft.maxDownloads);
-		if (!Number.isInteger(count) || count < 1 || count > SHARE_MAX_DOWNLOADS) {
-			return { ok: false, errorKey: "sharesPage.picker.maxDownloadsInvalid" };
-		}
-		payload.maxDownloads = count;
-	}
+	if (!validDownloadLimit(draft.maxDownloads)) return { ok: false, errorKey: "sharesPage.picker.maxDownloadsInvalid" };
+	if (draft.maxDownloads.trim()) payload.maxDownloads = Number(draft.maxDownloads);
 	return { ok: true, payload };
 }
 
@@ -153,15 +176,10 @@ export function SharePolicyFields({
 			</div>
 			<div>
 				<label className="ui-label mb-1 block" htmlFor={`${idPrefix}-max-downloads`}>{t("sharesPage.create.maxDownloads")}</label>
-				<NumberInput
+				<ShareDownloadLimit
 					id={`${idPrefix}-max-downloads`}
-					integer
-					min={0}
-					max={SHARE_MAX_DOWNLOADS}
-					value={Number(value.maxDownloads)}
-					onValueChange={(count) => set({ maxDownloads: count ? String(count) : "" })}
-					onBlur={(event) => { if (!event.target.value) set({ maxDownloads: "" }); }}
-					placeholder={t("sharesPage.create.maxDownloadsPlaceholder")}
+					value={value.maxDownloads}
+					onChange={maxDownloads => set({ maxDownloads })}
 				/>
 			</div>
 		</fieldset>

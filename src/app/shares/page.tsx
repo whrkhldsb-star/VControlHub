@@ -8,6 +8,7 @@ import { PageShell, EmptyState, PageHeader, ListPanel, ListRow } from "@/compone
 import { t as translate, type TFn } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";
 import { StatusBadge } from "@/components/status-badge";
+import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
 import { CreateShareForm } from "./create-share-form";
 import { ShareFilePicker } from "./share-file-picker";
 import { ShareRowActions } from "./share-row-actions";
@@ -47,6 +48,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 	]);
 	const canCreate = sessionHasPermission(session, "share:create") && sessionHasPermission(session, "storage:read");
 	const canManage = sessionHasPermission(session, "share:manage");
+	const now = new Date();
 
 	return (
 		<PageShell>
@@ -76,6 +78,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 					<select name="status" defaultValue={status ?? ""} aria-label={t("shares.filter.status")} className={cn(UI_INPUT, "h-9 w-auto")}>
 						<option value="">{t("shares.filter.statusAll")}</option>
 						<option value="active">{t("shares.status.active")}</option>
+						<option value="exhausted">{t("shares.status.exhausted")}</option>
 						<option value="expired">{t("shares.status.expired")}</option>
 						<option value="revoked">{t("shares.status.revoked")}</option>
 					</select>
@@ -86,8 +89,12 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 				{/* Under the filters, not in place of them: a search with no
 				    result took the search box away with the list. */}
 				{shares.length === 0 ? <EmptyState text={t(q || status ? "shares.filteredEmpty" : canCreate ? "shares.createBelow" : "shares.empty")} action={q || status ? <ButtonLink href="/shares" size="sm">{t("shares.clearFilters")}</ButtonLink> : undefined} /> : null}
-				{shares.map((s) => (
-					<ListRow key={s.id}>
+				{shares.map((s) => {
+					const revoked = Boolean(s.revokedAt);
+					const expired = Boolean(s.expiresAt && s.expiresAt <= now);
+					const exhausted = shareDownloadLimitReached(s);
+					const available = !revoked && !expired && !exhausted;
+					return <ListRow key={s.id}>
 						<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 							<div className="min-w-0">
 								<h3 className="ui-title-group truncate">
@@ -104,30 +111,25 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 							<div className="flex flex-wrap items-center gap-2 sm:gap-3">
 								<StatusBadge
 									size="md"
-									tone={s.revokedAt ? "neutral" : s.expiresAt && s.expiresAt < new Date() ? "warning" : "success"}
+									tone={revoked ? "neutral" : available ? "success" : "warning"}
 								>
-									{s.revokedAt
+									{revoked
 										? t("shares.status.revoked")
-										: s.expiresAt && s.expiresAt < new Date()
+										: expired
 											? t("shares.status.expired")
-											: t("shares.status.active")}
+											: exhausted ? t("shares.status.exhausted") : t("shares.status.active")}
 								</StatusBadge>
-								{(() => {
-									const level = (s as { permissionLevel?: "preview" | "download" }).permissionLevel ?? "download";
-									return (
-										<StatusBadge size="sm" tone={level === "preview" ? "warning" : "accent"}>
-											{level === "preview"
-												? t("sharesPage.permissionLevel.preview")
-												: t("sharesPage.permissionLevel.download")}
-										</StatusBadge>
-									);
-								})()}
+								{available && (
+									<StatusBadge size="sm" tone={s.permissionLevel === "preview" ? "warning" : "accent"}>
+										{t(s.permissionLevel === "preview" ? "sharesPage.permissionLevel.preview" : "sharesPage.permissionLevel.download")}
+									</StatusBadge>
+								)}
 								<ShareAccessLogsButton shareId={s.id} />
 								{canManage ? (
 									<ShareRowActions
 										id={s.id}
-										revoked={Boolean(s.revokedAt)}
-										expired={!s.revokedAt && Boolean(s.expiresAt && s.expiresAt < new Date())}
+										revoked={revoked}
+										expired={expired}
 										share={{
 											id: s.id,
 											name: s.name,
@@ -147,8 +149,8 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 							{t("shares.expiresAt")}{t("common.colon")}
 							{s.expiresAt ? formatDateTime(s.expiresAt, locale) : t("shares.neverExpires")}
 						</p>
-					</ListRow>
-				))}
+					</ListRow>;
+				})}
 				<LinkPagination
 					page={page}
 					pageSize={pageSize}

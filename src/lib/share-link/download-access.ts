@@ -86,7 +86,7 @@ function isFailedPasswordGuess(error: unknown) {
 }
 
 /** A link followed in a browser tab, as opposed to a download, a media element or a script. */
-function isDocumentNavigation(request: Request) {
+export function isDocumentNavigation(request: Request) {
   const destination = request.headers.get("sec-fetch-dest");
   if (destination) return destination === "document";
   return request.headers.get("sec-fetch-mode") === "navigate";

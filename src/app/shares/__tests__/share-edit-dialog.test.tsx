@@ -8,6 +8,20 @@ import { ShareEditDialog } from "../share-edit-dialog";
 vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const share = { id: "s", name: "Photos", path: "photos", hasPassword: false, permissionLevel: "download", expiresAt: null, maxDownloads: null, accessCount: 0 };
+it("keeps zero distinct from explicitly removing an existing limit", async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.patch).mockResolvedValueOnce({});
+  renderWithI18n(<ShareEditDialog share={{ ...share, maxDownloads: 2 }} onClose={vi.fn()} onSaved={vi.fn()} />, { locale: "en" });
+  const limit = screen.getByLabelText("Maximum downloads (empty=unlimited)");
+  await user.clear(limit);
+  await user.type(limit, "0");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(api.patch).not.toHaveBeenCalled();
+  await user.clear(limit);
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(api.patch).toHaveBeenCalledWith("/api/share-links", { id: "s", maxDownloads: null });
+});
+
 it("keeps dirty edits on Escape until the user explicitly discards them", async () => {
   const user = userEvent.setup(), close = vi.fn();
   renderWithI18n(<ShareEditDialog share={share} onClose={close} onSaved={vi.fn()} />, { locale: "en" });

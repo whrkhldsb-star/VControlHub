@@ -9,6 +9,7 @@ import { copyText } from "@/lib/ui/clipboard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { NumberInput } from "@/components/ui/number-input";
+import { ShareDownloadLimit, validDownloadLimit } from "./share-policy-fields";
 import { Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -90,7 +91,8 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
       const body: Record<string, unknown> = { storageNodeId: nodeId, path, entryType, permissionLevel };
       if (name.trim()) body.name = name.trim();
       if (expiresIn) body.expiresInHours = Number(expiresIn);
-      if (maxDownloads) body.maxDownloads = Number(maxDownloads);
+      if (!validDownloadLimit(maxDownloads)) { setError(t("sharesPage.picker.maxDownloadsInvalid")); return; }
+      if (maxDownloads.trim()) body.maxDownloads = Number(maxDownloads);
       if (password && !password.trim()) { setError(t("backend.shareLink.passwordRequired")); return; }
       if (password) body.password = password;
       const data = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", body);
@@ -177,7 +179,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
               <>
                 <div>
                   <label htmlFor="share-max-downloads" className="ui-label block mb-1">{t("sharesPage.create.maxDownloads")}</label>
-                  <NumberInput id="share-max-downloads" integer min={0} value={Number(maxDownloads)} onValueChange={n => setMaxDownloads(n ? String(n) : "")} onBlur={e => { if (!e.target.value) setMaxDownloads(""); }} placeholder={t("sharesPage.create.maxDownloadsPlaceholder")} data-input className={cn(UI_INPUT)} />
+                  <ShareDownloadLimit id="share-max-downloads" value={maxDownloads} onChange={setMaxDownloads} />
                 </div>
                 <PasswordField value={password} onChange={setPassword} />
               </>

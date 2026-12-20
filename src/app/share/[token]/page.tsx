@@ -7,7 +7,8 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";
 import { formatBytes } from "@/lib/format/bytes";
 import { headers, cookies } from "next/headers";
-import { getShareDownloadTicketCookieName, readShareDownloadTicket } from "@/lib/share-link/download-ticket";
+import { getShareDownloadTicketCookieName, getShareViewPassCookieName, readShareDownloadTicket, readShareViewPass } from "@/lib/share-link/download-ticket";
+import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
 import { hashShareToken } from "@/lib/share-link/service";
 import { sharePreviewKind } from "@/lib/share-link/preview";
 import { SharePasswordGate } from "./share-password-gate";
@@ -64,6 +65,7 @@ export default async function SharePage({
   let share: Awaited<ReturnType<typeof peekShareToken>> | null = null;
   let files: Awaited<ReturnType<typeof listShareDirectoryFiles>> = [];
   let errorMessage = "";
+  let canDownloadRoot = true;
 
   // Throttle before any DB / storage work so anonymous floods cannot amplify
   // into repeated backend I/O.
@@ -73,7 +75,8 @@ export default async function SharePage({
     errorMessage = t("sharePage.tooManyRequests", locale);
   } else {
     try {
-      const ticket = (await cookies()).get(getShareDownloadTicketCookieName())?.value;
+      const jar = await cookies();
+      const ticket = jar.get(getShareDownloadTicketCookieName())?.value;
       // A ticket opens a protected share only for the password it was issued for.
       const grant = ticket ? readShareDownloadTicket(ticket, hashShareToken(token)) : null;
       share = await peekShareToken(token, {
@@ -82,16 +85,19 @@ export default async function SharePage({
         authorizedShareId: grant?.shareId ?? null,
         ...(grant ? { authorizedPasswordFingerprint: grant.passwordFingerprint } : {}),
       });
-      // Password-locked peeks return a redacted stub (locked=true). Never enumerate
-      // directory contents or expose node paths until the password gate succeeds via API.
-      if (
-        share.entryType === "DIRECTORY" &&
-        !share.locked &&
-        !(share as { locked?: boolean }).locked &&
-        "storageNodeId" in share &&
-        typeof (share as { storageNodeId?: string }).storageNodeId === "string"
-      ) {
+      // A counted visitor can continue opening exactly the files covered by the signed pass.
+      const exhausted = share.locked ? share.limitReached : shareDownloadLimitReached(share);
+      const pass = exhausted ? readShareViewPass(jar.get(getShareViewPassCookieName())?.value, hashShareToken(token)) : null;
+      const shareId = share.id;
+      canDownloadRoot = !exhausted || Boolean(pass?.covers(shareId, share.path));
+      if (exhausted && (pass?.shareId !== shareId || (!share.locked && share.entryType === "FILE" && !canDownloadRoot))) {
+        errorMessage = t("sharePage.exhausted", locale);
+      } else if (!share.locked && share.entryType === "DIRECTORY" && share.storageNodeId) {
         files = await listShareDirectoryFiles(share);
+        if (exhausted) {
+          files = files.filter(file => pass?.covers(shareId, file.relativePath));
+          if (!canDownloadRoot && !files.length) errorMessage = t("sharePage.exhausted", locale);
+        }
       }
     } catch (err) {
       errorMessage = getErrorMessage(err, t("sharePage.invalidToken", locale));
@@ -105,8 +111,7 @@ export default async function SharePage({
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`
   // stays true after the password was given, so it must not keep the gate up.
   const isLocked = Boolean(share && (share as { locked?: boolean }).locked);
-  // Downloads of a protected share check that the unlock still stands before they start.
-  const guarded = Boolean(share && (share as { hasPassword?: boolean }).hasPassword);
+  const guarded = Boolean(share && (share.hasPassword || (!share.locked && share.maxDownloads != null)));
 
   return (
     <div className="min-h-screen bg-[var(--page-bg)] px-4 py-12 text-[var(--text-primary)] sm:py-16">
@@ -223,7 +228,7 @@ export default async function SharePage({
                     <h2 className="ui-title-section">{t(isPreviewOnly ? "sharePage.filesTitle" : "sharePage.downloadable", locale)}</h2>
                     <span className="text-xs text-[var(--text-muted)]">{t("sharePage.maxIndexed", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })}</span>
                   </div>
-                  {!share.locked && !isPreviewOnly && storageDirectoryListing(share.storageNode.driver) !== "remote-client" && (
+                  {!share.locked && !isPreviewOnly && canDownloadRoot && storageDirectoryListing(share.storageNode.driver) !== "remote-client" && (
                     <ShareDownloadLink
                       href={`/api/share/${encodeURIComponent(token)}?archive=1`}
                       token={token}

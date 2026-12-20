@@ -17,6 +17,27 @@ vi.mock("../share-access-report", () => ({ ShareAccessReport: () => null }));
 vi.mock("@/components/page-header-icon", () => ({ PageHeaderIcon: () => null }));
 
 import SharesPage from "../page";
+import { listShareLinkPage } from "@/lib/share-link/service";
+
+vi.mock("../share-access-logs", () => ({ ShareAccessLogsButton: () => null }));
+
+it.each([
+	{ revokedAt: new Date(), expiresAt: null, status: "Revoked" },
+	{ revokedAt: null, expiresAt: new Date(0), status: "Expired" },
+	{ revokedAt: null, expiresAt: null, status: "Download limit reached" },
+])("only shows the $status badge on an unavailable download", async ({ revokedAt, expiresAt, status }) => {
+	vi.mocked(listShareLinkPage).mockResolvedValueOnce({
+		shares: [{
+			id: "one", name: "one.pdf", path: "one.pdf", storageNode: { name: "Archive" }, createdAt: new Date(),
+			permissionLevel: "download", maxDownloads: 1, accessCount: 1, revokedAt, expiresAt,
+		}],
+		total: 1, page: 1, pageSize: 20,
+	} as never);
+	render(await SharesPage({}));
+	const row = screen.getByRole("heading", { name: "one.pdf" }).parentElement!.parentElement!;
+	expect(row).toHaveTextContent(status);
+	expect(row).not.toHaveTextContent(/\bDownload\b(?! limit)|\bActive\b/);
+});
 
 /**
  * A search with no result replaced the whole list body with the empty state,

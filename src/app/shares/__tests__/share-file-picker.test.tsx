@@ -137,6 +137,27 @@ describe("ShareFilePicker", () => {
 		expect(await screen.findByText("24 小时后过期 · 无需密码")).toBeInTheDocument();
 	});
 
+	it("rejects zero and keeps a cleared download limit empty after blur", async () => {
+		const user = userEvent.setup();
+		oneFile();
+		postMock.mockResolvedValueOnce({ token: "file-token" });
+		render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+		await user.click(await screen.findByLabelText("选择文件 readme.txt"));
+		const field = screen.getByLabelText("最大下载次数（空=不限）");
+		expect(field).toHaveValue("");
+		await user.type(field, "0");
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+		expect(field).toHaveValue("0");
+		expect(screen.getByText("最大下载次数必须是大于 0 的整数。")).toBeInTheDocument();
+		expect(postMock).not.toHaveBeenCalled();
+		await user.clear(field);
+		await user.tab();
+		expect(field).toHaveValue("");
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+		await waitFor(() => expect(postMock).toHaveBeenCalledOnce());
+		expect(sentBody()).not.toHaveProperty("maxDownloads");
+	});
+
 	it("sends the chosen expiry, password and download limit with the link", async () => {
 		const user = userEvent.setup();
 		oneFile();

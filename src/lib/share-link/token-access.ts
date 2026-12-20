@@ -205,6 +205,7 @@ export async function peekShareToken(
         revokedAt: share.revokedAt,
         hasPassword: true as const,
         locked: true as const,
+        limitReached: shareDownloadLimitReached(share),
         storageNode: { id: share.storageNodeId, name: "•", driver: share.storageNode?.driver ?? "LOCAL" },
       };
     }

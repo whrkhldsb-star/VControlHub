@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import { ValidationError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import { apiError } from "@/lib/http/api-error";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { resolveShareDownloadAccess, type ResolvedShare, type ShareDownloadRequest } from "./download-access";
+import { isDocumentNavigation, resolveShareDownloadAccess, type ResolvedShare, type ShareDownloadRequest } from "./download-access";
 import { shareDownloadLimitReached } from "./download-accounting";
 import { openShareResponse } from "./download-stream";
 import {
@@ -39,7 +39,15 @@ export async function serveShareDownload(input: ShareDownloadRequest, head: bool
   let release: (() => Promise<void>) | undefined;
   let receipt: string | undefined;
   let response: Response | undefined;
-  const limitReached = () => apiError({ code: "NOT_FOUND", message: t("backend.shareLink.maxDownloadsExceeded", locale), status: 404 });
+  const landingPage = () => new Response(null, {
+    status: 303, headers: { location: `/share/${encodeURIComponent(input.token)}`, "cache-control": "no-store" },
+  });
+  const limitReached = () => {
+    if (!head && isDocumentNavigation(request)) return landingPage();
+    const refused = apiError({ code: "NOT_FOUND", message: t("backend.shareLink.maxDownloadsExceeded", locale), status: 404 });
+    refused.headers.set("x-share-exhausted", "1");
+    return refused;
+  };
   try {
     const target = shareRequestTarget(share, request, locale);
     if (target instanceof Response) return target;
@@ -93,9 +101,11 @@ export async function serveShareDownload(input: ShareDownloadRequest, head: bool
       }
     }
     return response;
-  } catch {
+  } catch (error) {
     await response?.body?.cancel().catch(() => {});
     if (receipt) await releaseShareQuotaClaim(share.id, receipt);
+    // Another visitor may have claimed the last download while this one waited for the lock.
+    if (error instanceof NotFoundError && !head && isDocumentNavigation(request)) return landingPage();
     return apiError({ code: "NOT_FOUND", message: t("apiShareToken.invalidToken", locale), status: 404 });
   } finally {
     await release?.();

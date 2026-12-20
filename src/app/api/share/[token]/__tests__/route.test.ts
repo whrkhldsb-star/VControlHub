@@ -408,6 +408,11 @@ describe("share token file route", () => {
       expect(recordShareDownload).toHaveBeenCalledTimes(1);
 
       // Anyone else finds the limit reached, also when asking for a range in the middle.
+      const navigation = await get({ "sec-fetch-dest": "document" });
+      expect(navigation.status).toBe(303);
+      expect(navigation.headers.get("location")).toBe(`/share/${token}`);
+      const check = await route.HEAD(new Request(`https://local/api/share/${token}`, { method: "HEAD" }), { params: Promise.resolve({ token }) });
+      expect(check.headers.get("x-share-exhausted")).toBe("1");
       expect((await get({})).status).toBe(404);
       expect((await get({ range: "bytes=4-" })).status).toBe(404);
       expect(recordShareDownload).toHaveBeenCalledTimes(1);

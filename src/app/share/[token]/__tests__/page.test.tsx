@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 	peekShareToken: vi.fn(),
 	listShareDirectoryFiles: vi.fn(),
 	verifyShareDownloadTicket: vi.fn(),
+	readShareViewPass: vi.fn(),
 	checkRateLimitAsync: vi.fn(async () => ({ allowed: true })),
 	requestHeaders: { "x-forwarded-for": "203.0.113.9" } as Record<string, string>,
 }));
@@ -21,6 +22,8 @@ vi.mock("@/lib/share-link/service", () => ({
 }));
 vi.mock("@/lib/share-link/download-ticket", () => ({
 	getShareDownloadTicketCookieName: () => "share_ticket",
+	getShareViewPassCookieName: () => "share_view",
+	readShareViewPass: mocks.readShareViewPass,
 	verifyShareDownloadTicket: mocks.verifyShareDownloadTicket,
 	// The page reads the grant (share and password fingerprint) through the same stub.
 	readShareDownloadTicket: (...args: [string, string]) => {
@@ -64,6 +67,35 @@ describe("share page", () => {
 		mocks.listShareDirectoryFiles.mockResolvedValue([
 			{ id: "f-1", name: "a.jpg", relativePath: "team/photos/a.jpg", size: BigInt(10), mimeType: "image/jpeg", updatedAt: new Date("2026-10-18T00:00:00Z") },
 		]);
+	});
+
+	it("shows the reason for a spent link without listing private files or offering a download", async () => {
+		mocks.peekShareToken.mockResolvedValue({ ...directoryShare, locked: false, maxDownloads: 1, accessCount: 1 });
+		mocks.readShareViewPass.mockReturnValueOnce(null);
+		render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
+		expect(screen.getByText("无法访问该分享")).toBeInTheDocument();
+		expect(screen.getByText(/下载次数已用完，请联系分享者获取新链接/)).toBeInTheDocument();
+		expect(mocks.listShareDirectoryFiles).not.toHaveBeenCalled();
+		expect(screen.queryByText("允许下载")).toBeNull();
+	});
+
+	it("still offers the file to a browser already counted for that path", async () => {
+		mocks.peekShareToken.mockResolvedValue({ ...directoryShare, entryType: "FILE", locked: false, maxDownloads: 1, accessCount: 1 });
+		mocks.readShareViewPass.mockReturnValueOnce({ shareId: "share-1", covers: (_id: string, path: string) => path === directoryShare.path });
+		render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
+		expect(screen.getByText("下载文件")).toBeInTheDocument();
+	});
+
+	it("limits a spent folder to the child this browser already opened", async () => {
+		mocks.peekShareToken.mockResolvedValue({ ...directoryShare, locked: false, maxDownloads: 1, accessCount: 1 });
+		mocks.listShareDirectoryFiles.mockResolvedValueOnce(["a.jpg", "b.jpg"].map(name => ({
+			id: name, name, relativePath: "team/photos/" + name, size: BigInt(10),
+		})));
+		mocks.readShareViewPass.mockReturnValueOnce({ shareId: "share-1", covers: (_id: string, path: string) => path === "team/photos/a.jpg" });
+		render(await SharePage({ params: Promise.resolve({ token: "tok" }) }));
+		expect(screen.getByText("a.jpg")).toBeInTheDocument();
+		expect(screen.queryByText("b.jpg")).toBeNull();
+		expect(document.querySelector('a[href*="archive=1"]')).toBeNull();
 	});
 
 	it("opens a password-protected folder once the visitor holds a valid ticket", async () => {

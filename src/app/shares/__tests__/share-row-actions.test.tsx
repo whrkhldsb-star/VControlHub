@@ -79,10 +79,11 @@ describe("ShareRowActions", () => {
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
-	it("renders the revoked label and hides the revoke button when already revoked", () => {
+	it("offers deletion without repeating the row's revoked badge", () => {
 		render(<ShareRowActions id="share_1" revoked={true} />);
 
-		expect(screen.getByText("已撤销")).toBeInTheDocument();
+		expect(screen.queryByText("已撤销")).toBeNull();
+		expect(screen.getByRole("button", { name: "删除记录" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "撤销" })).not.toBeInTheDocument();
 	});
 
@@ -107,11 +108,12 @@ describe("ShareRowActions", () => {
 		expect(refresh).toHaveBeenCalled();
 	});
 
-	it("renders the English revoked label when already revoked under en locale", () => {
+	it("offers record deletion in English for a revoked link", () => {
 		setI18nLocale("en");
 		render(<ShareRowActions id="share_1" revoked={true} />);
 
-		expect(screen.getByText("Revoked")).toBeInTheDocument();
+		expect(screen.queryByText("Revoked")).toBeNull();
+		expect(screen.getByRole("button", { name: "Delete record" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
 	});
 

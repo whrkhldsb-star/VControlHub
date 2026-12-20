@@ -60,7 +60,6 @@ export function ShareRowActions({
 	if (revoked || expired) {
 		return (
 			<div className="flex flex-wrap items-center gap-2">
-				{revoked ? <span className="text-xs text-[var(--text-muted)]">{t("sharesPage.rowActions.revokedLabel")}</span> : null}
 				<ActionButton size="sm" variant="ghost" icon={<Trash2 aria-hidden />} disabled={busy} onClick={() => { clearError(); setDeleting(true); }}>
 					{t("sharesPage.rowActions.delete")}
 				</ActionButton>

@@ -14,7 +14,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
 
-import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, type ShareExpiryChoice } from "./share-policy-fields";
+import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, ShareDownloadLimit, validDownloadLimit, type ShareExpiryChoice } from "./share-policy-fields";
 
 export type EditableShare = {
 	id: string;
@@ -28,7 +28,6 @@ export type EditableShare = {
 };
 
 type PasswordMode = "keep" | "set" | "remove";
-const SHARE_MAX_DOWNLOADS = 2_147_483_647;
 
 export type ShareEditPayload = {
 	id: string;
@@ -68,7 +67,7 @@ export function shareEditPayload(share: EditableShare, draft: {
 		const limit = draft.maxDownloads.trim();
 		if (limit) {
 			const count = Number(limit);
-			if (!Number.isInteger(count) || count < 1 || count > SHARE_MAX_DOWNLOADS) return { ok: false, errorKey: "sharesPage.picker.maxDownloadsInvalid" };
+			if (!validDownloadLimit(limit)) return { ok: false, errorKey: "sharesPage.picker.maxDownloadsInvalid" };
 			if (count !== share.maxDownloads) payload.maxDownloads = count;
 		} else if (share.maxDownloads !== null) {
 			payload.maxDownloads = null;
@@ -192,15 +191,10 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 							htmlFor={`share-edit-${share.id}-limit`}
 							hint={t("sharesPage.edit.maxDownloadsHint", { count: share.accessCount })}
 						>
-							<NumberInput
+							<ShareDownloadLimit
 								id={`share-edit-${share.id}-limit`}
-								integer
-								min={0}
-								max={SHARE_MAX_DOWNLOADS}
-								value={Number(maxDownloads)}
-								onValueChange={(count) => setMaxDownloads(count ? String(count) : "")}
-								onBlur={(event) => { if (!event.target.value) setMaxDownloads(""); }}
-								placeholder={t("sharesPage.create.maxDownloadsPlaceholder")}
+								value={maxDownloads}
+								onChange={setMaxDownloads}
 							/>
 						</FormField>
 						<div className="grid gap-1.5">

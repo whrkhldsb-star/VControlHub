@@ -42,7 +42,7 @@ const SHARE_LINK_LIST_SELECT = {
 
 type ShareListSession = { userId: string; roles: import("@/lib/auth/rbac").RoleKey[]; currentTeamId: string | null };
 
-export const SHARE_LINK_STATUS_FILTERS = ["active", "expired", "revoked"] as const;
+export const SHARE_LINK_STATUS_FILTERS = ["active", "exhausted", "expired", "revoked"] as const;
 export type ShareLinkStatusFilter = (typeof SHARE_LINK_STATUS_FILTERS)[number];
 export const SHARE_LINK_PAGE_SIZE = 50;
 export const SHARE_LINK_MAX_PAGE_SIZE = 200;
@@ -57,7 +57,13 @@ export type ShareLinkListOptions = {
 
 function shareLinkFilterWhere(options: ShareLinkListOptions, now: Date) {
   const clauses: Record<string, unknown>[] = [];
-  if (options.status === "active") clauses.push({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
+  if (options.status === "active" || options.status === "exhausted") {
+    clauses.push({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
+    const limit = prisma.shareLink.fields.maxDownloads;
+    clauses.push(options.status === "exhausted"
+      ? { accessCount: { gte: limit } }
+      : { OR: [{ maxDownloads: null }, { accessCount: { lt: limit } }] });
+  }
   if (options.status === "expired") clauses.push({ revokedAt: null, expiresAt: { lte: now } });
   if (options.status === "revoked") clauses.push({ revokedAt: { not: null } });
   const q = options.q?.trim();

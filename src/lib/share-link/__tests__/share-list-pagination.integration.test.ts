@@ -82,6 +82,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
     expect(other.total).toBe(0);
   });
 
+  it("separates exhausted links from active ones before paging and gives revocation precedence", async () => {
+    const where = { tokenHash: `${prefix}-0` };
+    try {
+      await prisma.shareLink.update({ where, data: { maxDownloads: 1, accessCount: 1 } });
+      expect((await listShareLinkPage(session, { status: "active" })).total).toBe(0);
+      expect((await listShareLinkPage(session, { status: "exhausted" })).total).toBe(1);
+      await prisma.shareLink.update({ where, data: { revokedAt: new Date() } });
+      expect((await listShareLinkPage(session, { status: "exhausted" })).total).toBe(0);
+    } finally {
+      await prisma.shareLink.update({ where, data: { maxDownloads: null, accessCount: 0, revokedAt: null } });
+    }
+  });
+
   it.each([
     { field: "revokedAt", maxDownloads: null },
     { field: "expiresAt", maxDownloads: null },

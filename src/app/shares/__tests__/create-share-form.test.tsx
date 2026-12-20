@@ -31,7 +31,13 @@ describe("CreateShareForm", () => {
     await user.click(screen.getByRole("button", { name: "高级创建分享链接" }));
     await user.type(screen.getByLabelText("访问路径"), "docs/report.pdf");
     await user.selectOptions(screen.getByLabelText("分享类型"), "FILE");
-    await user.type(screen.getByLabelText("最大下载次数（空=不限）"), "3");
+    const field = screen.getByLabelText("最大下载次数（空=不限）");
+    expect(field).toHaveValue("");
+    await user.type(field, "0");
+    await user.click(screen.getByRole("button", { name: "创建" }));
+    expect(postMock).not.toHaveBeenCalled();
+    await user.clear(field);
+    await user.type(field, "3");
     await user.click(screen.getByRole("button", { name: "创建" }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
