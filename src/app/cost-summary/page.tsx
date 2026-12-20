@@ -6,7 +6,7 @@
  * create / edit / delete flows. Currency is selected by the client
  * and triggers a fresh /api/cost/summary?currency=... fetch.
  */
-import { requireSession } from "@/lib/auth/require-session";
+import { requirePagePermission } from "@/lib/auth/page-guard";
 import { config } from "@/lib/config/env";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { listCostEntryPage, listRecentSnapshots, summarizeMonth, listCostBudgets } from "@/lib/cost/service";
@@ -29,15 +29,16 @@ function currentMonth(): string {
 }
 
 export default async function CostSummaryPage({ searchParams }: { searchParams?: Promise<{ budget?: string; periodStart?: string }> }) {
-	const session = await requireSession("/cost-summary");
-	const canRead = sessionHasPermission(session, "cost:read");
+	// Admission is cost:read alone, so the sidebar and the dashboard's page map offer the page only to cost readers;
+	// reading servers only adds the link to them below.
+	const session = await requirePagePermission("cost:read", { redirectTo: "/cost-summary" });
 	const canManage = sessionHasPermission(session, "cost:manage");
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const locale = await getServerLocale();
 
 	const params = await searchParams;
 	const period = costDateSchema.safeParse(params?.periodStart);
-	const linkedDate = canRead && typeof params?.budget === "string" && period.success && period.data.endsWith("-01")
+	const linkedDate = typeof params?.budget === "string" && period.success && period.data.endsWith("-01")
 		&& period.data <= appTimeZoneDateKey() ? zonedDateTimeToDate(period.data + "T12:00") : null;
 	const historical = linkedDate ? await listCostBudgets(linkedDate, session) : [];
 	const selected = historical.find(row => row.id === params?.budget && row.periodStart === params?.periodStart);
@@ -49,11 +50,11 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 	// The five reads are independent — run them concurrently so page TTFB is
 	// the slowest query, not the sum of all five.
 	const [summary, entries, snapshots, budgets, billingAccounts] = await Promise.all([
-		canRead ? summarizeMonth(month, defaultCurrency, session) : null,
-		canRead ? listCostEntryPage({ limit: 200, month, session }) : { entries: [], total: 0 },
-		canRead ? listRecentSnapshots(31, session, defaultCurrency, month) : [],
-		selected ? historical : canRead ? listCostBudgets(new Date(), session) : [],
-		canRead ? listCloudBillingAccounts(session) : [],
+		summarizeMonth(month, defaultCurrency, session),
+		listCostEntryPage({ limit: 200, month, session }),
+		listRecentSnapshots(31, session, defaultCurrency, month),
+		selected ? historical : listCostBudgets(new Date(), session),
+		listCloudBillingAccounts(session),
 	]);
 
 	return (
@@ -63,19 +64,17 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 				title={t("costPage.title", locale)}
 				description={t("costPage.desc", locale)}
 			/>
-			{canRead && (
-				<PageGuide
-					title={t("costPage.guide.title", locale)}
-					summary={t("costPage.guide.summary", locale)}
-					steps={[
-						t("costPage.guide.step1", locale),
-						t("costPage.guide.step2", locale),
-						t("costPage.guide.step3", locale),
-					]}
-					links={canReadServers ? [{ label: t("costPage.guide.openServers", locale), href: "/servers" }] : undefined}
-					className="mb-6"
-				/>
-			)}
+			<PageGuide
+				title={t("costPage.guide.title", locale)}
+				summary={t("costPage.guide.summary", locale)}
+				steps={[
+					t("costPage.guide.step1", locale),
+					t("costPage.guide.step2", locale),
+					t("costPage.guide.step3", locale),
+				]}
+				links={canReadServers ? [{ label: t("costPage.guide.openServers", locale), href: "/servers" }] : undefined}
+				className="mb-6"
+			/>
 			<CostPageClient
 				billingMock={config.cost.cloudBillingMock}
 				key={JSON.stringify([session.userId, session.currentTeamId ?? null, selected?.id, selected?.periodStart ?? month])}
@@ -89,7 +88,6 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 				initialSnapshots={snapshots}
 				initialBudgets={budgets}
 				initialBillingAccounts={billingAccounts.map((account) => redactCloudBillingAccountForReader(account, session))}
-				canRead={canRead}
 				canManage={canManage}
 				availableCurrencies={[...COST_CURRENCY_VALUES]}
 			/>

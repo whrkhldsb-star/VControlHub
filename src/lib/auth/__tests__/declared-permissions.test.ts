@@ -22,6 +22,11 @@ describe("loadSidebarDeclaredPermissions", () => {
 		expect(result["/files"]).toEqual(["storage:read"]);
 	});
 
+	it("[U5-04] offers the cost page only to cost readers, whatever server reads its links use", () => {
+		const result = loadSidebarDeclaredPermissions(["/cost-summary"]);
+		expect(result["/cost-summary"]).toEqual(["cost:read"]);
+	});
+
 	it("returns an empty list for hrefs whose page declares no permissions (e.g. /dashboard)", () => {
 		const result = loadSidebarDeclaredPermissions(["/dashboard"]);
 		expect(result["/dashboard"]).toEqual([]);

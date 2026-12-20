@@ -32,7 +32,7 @@ describe("CostPageClient budgets", () => {
 		const initialSnapshots = ["10.00", "-10.00"].map((totalAmount, i) => ({ totalAmount,
 			snapshotDate: "2026-06-0" + (i + 1), byCategory: { storage: totalAmount, vps: "0.00", bandwidth: "0.00", other: "0.00" }, entryCount: 1 }));
 		const { container } = render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null}
-			initialEntries={[]} initialSnapshots={initialSnapshots} initialBudgets={[]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />);
+			initialEntries={[]} initialSnapshots={initialSnapshots} initialBudgets={[]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		const points = Array.from(container.querySelectorAll("svg circle[cy]")).filter(point => point.querySelector("title"));
 		expect(points).toHaveLength(2);
 		expect(points.map(point => Number(point.getAttribute("cy"))).sort((a,b) => a-b)).toEqual([5, 75]);
@@ -43,7 +43,7 @@ describe("CostPageClient budgets", () => {
 		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
 			initialBudgets={[{ id: "budget-1", category: "vps", name: "Production VPS", limitAmount: "100.00", currency: "CNY", period: "monthly", alertThresholdPercent: 80, enabled: true, usageAmount: "85.00", usagePercent: 85, usageStatus: "threshold" as const, periodStart: "2026-06-01", periodEnd: "2026-06-30", otherCurrencyUsage: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }]}
 			initialBillingAccounts={[]}
-			canRead canManage availableCurrencies={["CNY"]} />);
+			canManage availableCurrencies={["CNY"]} />);
 		expect(screen.getByText("Production VPS")).toBeInTheDocument();
 		expect(screen.getByText("85.0%")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "costPage.budget.check" }));
@@ -57,7 +57,7 @@ describe("CostPageClient budgets", () => {
 		let finish!: () => void;
 		api.post.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({}); }));
 		const mount = () => render(<CostPageClient userId="pending-save-user" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-			initialBudgets={[]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />);
+			initialBudgets={[]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		let view = mount();
 		const name = screen.getByRole("textbox", { name: "costPage.budget.name" });
 		const limit = screen.getByRole("textbox", { name: "costPage.budget.limit" });
@@ -82,7 +82,7 @@ describe("CostPageClient budgets", () => {
 		const user = userEvent.setup();
 		api.post.mockRejectedValueOnce(new Error("Budget limit must be greater than zero"));
 		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-			initialBudgets={[]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />);
+			initialBudgets={[]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		for (const field of ["name", "category", "limit", "currency", "period", "alertThreshold"]) {
 			expect(screen.getByText(`costPage.budget.${field}`, { selector: "label" })).toBeInTheDocument();
 		}
@@ -109,7 +109,7 @@ describe("CostPageClient budgets", () => {
 		api.delete.mockRejectedValueOnce(new Error("Budget is locked"));
 		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
 			initialBudgets={[{ id: "budget-1", category: "vps", name: "Production VPS", limitAmount: "100.00", currency: "CNY", period: "monthly", alertThresholdPercent: 80, enabled: true, usageAmount: "0.00", usagePercent: 0, usageStatus: "within" as const, otherCurrencyUsage: [] } as never]}
-			initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />);
+			initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		await user.click(screen.getByRole("button", { name: "costPage.budget.delete" }));
 		const dialog = screen.getByRole("dialog");
 		await user.click(within(dialog).getByRole("button", { name: "costPage.budget.deleteConfirmBtn" }));
@@ -127,7 +127,7 @@ describe("CostPageClient budgets", () => {
 			return Promise.resolve({ summary: null, entries: [], snapshots: [] });
 		});
 		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-			initialBudgets={[budget as never]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />);
+			initialBudgets={[budget as never]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		expect(screen.getByText("0.0%")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "costPage.actions.refresh" }));
 		expect(await screen.findByText("90.0%")).toBeInTheDocument();
@@ -137,7 +137,7 @@ describe("CostPageClient budgets", () => {
 describe("CostPageClient budget changes", () => {
 	const budget = { id: "budget-1", category: "vps" as const, name: "Production VPS", limitAmount: "100.00", currency: "CNY" as const, period: "monthly" as const, alertThresholdPercent: 80, enabled: true, usageAmount: "85.00", usagePercent: 85, usageStatus: "threshold" as const, periodStart: "2026-06-01", periodEnd: "2026-06-30", otherCurrencyUsage: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
 	const renderPage = (budgets = [budget]) => render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-		initialBudgets={budgets} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY", "USD"]} />);
+		initialBudgets={budgets} initialBillingAccounts={[]} canManage availableCurrencies={["CNY", "USD"]} />);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -157,7 +157,7 @@ describe("CostPageClient budget changes", () => {
 		const user = userEvent.setup();
 		const mount = (team: string | null, userId = "admin-a") => render(<SessionGateProvider value={gateFromRoles(["admin"], undefined, team)}>
 			<CostPageClient userId={userId} initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-				initialBudgets={[budget]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY", "USD"]} />
+				initialBudgets={[budget]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY", "USD"]} />
 		</SessionGateProvider>);
 		const name = () => screen.getByLabelText("costPage.budget.name");
 		const limit = () => screen.getByLabelText("costPage.budget.limit");
@@ -198,7 +198,7 @@ describe("CostPageClient budget changes", () => {
 		const user = userEvent.setup();
 		const mount = () => render(<><a href="/audit">Audit log</a>
 			<CostPageClient userId="admin-a" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-				initialBudgets={[budget]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} /></>);
+				initialBudgets={[budget]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} /></>);
 		let view = mount();
 		await user.type(screen.getByLabelText("costPage.budget.name"), "Temporary");
 		await user.click(screen.getByRole("link", { name: "Audit log" }));
@@ -215,7 +215,7 @@ describe("CostPageClient budget changes", () => {
 		const user = userEvent.setup(), first = action === "edit" ? null : "team_a";
 		const page = (team: string | null) => <SessionGateProvider value={gateFromRoles(["admin"], undefined, team)}>
 			<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
-				initialBudgets={[budget]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />
+				initialBudgets={[budget]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />
 		</SessionGateProvider>;
 		const view = render(page(first));
 		const limit = screen.getByLabelText("costPage.budget.limit");
@@ -310,7 +310,6 @@ describe("CostPageClient budget changes", () => {
 				initialSnapshots={[]}
 				initialBudgets={[]}
 				initialBillingAccounts={[]}
-				canRead
 				canManage
 				availableCurrencies={["CNY"]}
 			/>,

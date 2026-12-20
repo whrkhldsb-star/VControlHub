@@ -43,7 +43,6 @@ type Props = {
 	initialBudgets: CostBudgetRecord[];
 	initialBillingAccounts: CloudBillingAccountRecord[];
 	billingMock?: boolean;
-	canRead: boolean;
 	canManage: boolean;
 	availableCurrencies: CostCurrency[];
 };
@@ -58,7 +57,6 @@ export function CostPageClient({
 	initialBudgets,
 	initialBillingAccounts,
 	billingMock,
-	canRead,
 	canManage,
 	availableCurrencies,
 }: Props) {
@@ -75,10 +73,6 @@ export function CostPageClient({
 		locale: locale as "zh" | "en",
 		addToast,
 	});
-
-	if (!canRead) {
-		return <EmptyState text={t("costPage.noPermission")} variant="boxed" />;
-	}
 
 	const {
 		month,

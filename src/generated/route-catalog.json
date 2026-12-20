@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T11:08:56.170Z",
+  "generatedAt": "2026-12-20T19:02:06.380Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -292,7 +292,8 @@
       "inSidebarMain": false,
       "inSidebarSystem": true,
       "declaredPermissions": [
-        "audit:read"
+        "audit:read",
+        "server:read"
       ],
       "navigationPermissions": [
         "audit:read"
@@ -344,9 +345,7 @@
         "server:read"
       ],
       "navigationPermissions": [
-        "cost:manage",
-        "cost:read",
-        "server:read"
+        "cost:read"
       ]
     },
     {
@@ -630,12 +629,15 @@
       "inSidebarSystem": false,
       "declaredPermissions": [
         "audit:read",
+        "backup:create",
         "backup:read",
         "command:create",
         "command:read",
         "deploy:read",
+        "deploy:run",
         "server:read",
         "storage:read",
+        "storage:write",
         "task:read"
       ],
       "navigationPermissions": [
