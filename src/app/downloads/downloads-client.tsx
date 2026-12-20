@@ -89,7 +89,7 @@ function DownloadTaskList({ list, actions, canManage }: {
 					) : filteredTasks.length === 0 && !loadFailed ? (
 						<EmptyState icon={<Download size={24} className="text-[var(--text-muted)]" />}>
 							{filter === "ALL"
-								? t("downloadsPage.empty")
+								? t(canManage ? "downloadsPage.empty" : "downloadsPage.emptyReadOnly")
 								: t("downloadsPage.emptyFilter", { status: getStatusLabel(t)[filter] ?? "" })}
 						</EmptyState>
 					) : undefined

@@ -23,7 +23,7 @@ export default async function DownloadsPage() {
 			<PageHeader
 				eyebrow={t("downloadsPage.header.eyebrow", locale)}
 				title={t("downloadsPage.header.title", locale)}
-				description={t("downloadsPage.header.description", locale)}
+				description={t(canManage ? "downloadsPage.header.description" : "downloadsPage.header.descriptionReadOnly", locale)}
 			/>
 			<DownloadsClient servers={serverList} canManage={canManage} canManageNode={canManageNode} />
 		</PageShell>

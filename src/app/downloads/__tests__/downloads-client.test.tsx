@@ -53,6 +53,13 @@ describe("DownloadsClient", () => {
     expect(screen.queryByText("暂无下载任务")).not.toBeInTheDocument();
   });
 
+  it("[U5-16] tells an account that cannot add downloads which tasks appear here and when", async () => {
+    vi.mocked(api.get).mockResolvedValue({ tasks: [], globalStat: null, nextCursor: null });
+    render(<DownloadsClient servers={servers} canManage={false} canManageNode={false} />);
+    expect(await screen.findByText(/暂无下载任务。有写入权限的同事添加 URL 或磁力链接后/)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/URL|磁力/)).not.toBeInTheDocument();
+  });
+
   it("refreshes every loaded page and keeps paging from the last cursor", async () => {
     const actor = userEvent.setup();
     const secondTask = { ...runningTask, id: "dl_2", url: "https://example.com/b.iso" };

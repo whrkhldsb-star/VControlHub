@@ -52,10 +52,12 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 
 	return (
 		<PageShell>
+			{/* The intro names only what this account can do here: revoking and the access report need share:manage,
+			    the picker and form below need share:create. */}
 			<PageHeader
 				eyebrow={t("sharesPage.eyebrow")}
 				title={t("shares.title")}
-				description={t("shares.desc")}
+				description={t(canManage ? (canCreate ? "shares.desc" : "shares.descManage") : canCreate ? "shares.descCreate" : "shares.descReadOnly")}
 			/>
 			{/* Manage what is already shared first; creating and auditing follow. */}
 			<ListPanel

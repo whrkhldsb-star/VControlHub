@@ -6,7 +6,7 @@ vi.mock("@/lib/i18n/translations", async (importOriginal) => ({
 	getServerLocale: async () => "en",
 }));
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: vi.fn(async () => ({ userId: "u1", roles: ["admin"], currentTeamId: "t1" })) }));
-vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => false }));
+vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: vi.fn(() => false) }));
 vi.mock("@/lib/share-link/service", () => ({
 	SHARE_LINK_STATUS_FILTERS: ["active", "expired", "revoked"],
 	listShareLinkPage: vi.fn(async () => ({ shares: [], total: 0, page: 1, pageSize: 20 })),
@@ -14,10 +14,13 @@ vi.mock("@/lib/share-link/service", () => ({
 vi.mock("@/lib/storage/service", () => ({ listStorageNodes: vi.fn(async () => []) }));
 vi.mock("../create-share-form", () => ({ CreateShareForm: () => null }));
 vi.mock("../share-access-report", () => ({ ShareAccessReport: () => null }));
+vi.mock("../share-file-picker", () => ({ ShareFilePicker: () => null }));
+vi.mock("../share-purge-button", () => ({ SharePurgeButton: () => null }));
 vi.mock("@/components/page-header-icon", () => ({ PageHeaderIcon: () => null }));
 
 import SharesPage from "../page";
 import { listShareLinkPage } from "@/lib/share-link/service";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 
 vi.mock("../share-access-logs", () => ({ ShareAccessLogsButton: () => null }));
 
@@ -59,5 +62,25 @@ describe("shares page with no matching shares", () => {
 		render(await SharesPage({ searchParams: Promise.resolve({ q: "nothing-matches", status: "revoked" }) }));
 		expect(screen.getByRole("searchbox")).toHaveValue("nothing-matches");
 		expect(screen.getByRole("combobox")).toHaveValue("revoked");
+	});
+});
+
+describe("[U5-16] the shares page says what this account can do with share links", () => {
+	it("tells a reader which records it can look up and when they appear, without offering to revoke or create", async () => {
+		render(await SharesPage({}));
+		expect(screen.getByText("Look up this customer's share links: path, expiry, downloads and each link's access log.")).toBeInTheDocument();
+		expect(screen.getByText(/When a colleague who may share files creates one, its expiry, downloads and access log can be looked up here/)).toBeInTheDocument();
+		expect(document.body).not.toHaveTextContent(/Review and revoke|pick files below/);
+	});
+
+	it("names revoking and creating to an account that may do both", async () => {
+		vi.mocked(sessionHasPermission).mockImplementation((_session, permission) => ["share:manage", "share:create", "storage:read"].includes(permission));
+		try {
+			render(await SharesPage({}));
+			expect(screen.getByText(/Review and revoke existing share links, or pick files below to share them/)).toBeInTheDocument();
+			expect(screen.getByText("No share links yet. Create your first link below.")).toBeInTheDocument();
+		} finally {
+			vi.mocked(sessionHasPermission).mockImplementation(() => false);
+		}
 	});
 });
