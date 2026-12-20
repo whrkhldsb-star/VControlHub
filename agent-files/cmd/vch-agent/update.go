@@ -114,10 +114,11 @@ func (s managedService) Activate(ctx context.Context) error {
 }
 
 // A report from another process, carrying an older generation or the bare
-// path that earlier releases write, does not answer this activation.
+// path that earlier releases write, does not answer this activation. A report
+// the agent is still publishing cannot be opened yet: the next poll reads it.
 func (s managedService) confirmed(want readiness) (bool, error) {
 	raw, err := os.ReadFile(s.ready())
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) || busyFile(err) {
 		return false, nil
 	}
 	if err != nil {

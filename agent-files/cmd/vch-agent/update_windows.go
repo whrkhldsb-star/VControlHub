@@ -13,13 +13,19 @@ import (
 	"vcontrolhub/agent-files/internal/state"
 )
 
+// Windows refuses to open or replace a file while another handle is still
+// publishing or deleting it. The same call succeeds once that handle closes.
+func busyFile(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED)
+}
+
 // The SCM can report a stopped service just before Windows drops the final
 // executable mapping. Retry the same atomic rename for both swap and rollback.
 func replaceBinary(staged, binary string) error {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		err := state.Replace(staged, binary)
-		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_ACCESS_DENIED) || time.Now().After(deadline) {
+		if !busyFile(err) || time.Now().After(deadline) {
 			return err
 		}
 		time.Sleep(100 * time.Millisecond)

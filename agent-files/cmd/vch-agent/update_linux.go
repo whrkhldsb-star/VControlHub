@@ -8,6 +8,9 @@ import (
 	"vcontrolhub/agent-files/internal/state"
 )
 
+// A rename never blocks a concurrent open on Linux.
+func busyFile(error) bool { return false }
+
 func replaceBinary(staged, binary string) error {
 	return state.Replace(staged, binary)
 }
