@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast-provider";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -37,19 +38,27 @@ export function useAlertRuleActions({
 	initialRules,
 	canManage,
 	canViewIncidents = canManage,
+	focusIncidentId = null,
 }: {
 	initialRules: AlertRule[];
 	canManage: boolean;
 	/** Alert managers, and the on-call accounts that read and acknowledge their own rules' incidents. */
 	canViewIncidents?: boolean;
+	focusIncidentId?: string | null;
 }) {
 	const { t } = useI18n();
 	const { addToast } = useToast();
 	const [rules, setRules] = useState(initialRules);
-	const [incidents, setIncidents] = useState<AlertIncident[]>([]);
-	const [incidentsLoading, setIncidentsLoading] = useState(false);
-	/** False until the first list arrived: "not in the list" cannot be said about a list not read yet. */
-	const [incidentsLoaded, setIncidentsLoaded] = useState(false);
+	const [selectedStatus, setIncidentStatus] = useState<"ACTIVE" | "RESOLVED" | null>(null);
+	const linkedId = selectedStatus ? null : focusIncidentId;
+	const query = linkedId ? `focus=${encodeURIComponent(linkedId)}` : `status=${selectedStatus ?? "ACTIVE"}`;
+	const { data: page, loading: incidentsLoading, reload: loadIncidents, error: listError, setData } = useApiResource<IncidentPage>({
+		key: canViewIncidents ? query : null,
+		fetcher: (signal) => api.get(`/api/alert-incidents?${query}`, { signal }),
+		errorFallback: t("alertRulesPage.error.loadIncidents"),
+	});
+	const incidents = page?.incidents ?? [];
+	const incidentStatus = selectedStatus ?? (incidents[0]?.status === "RESOLVED" ? "RESOLVED" : "ACTIVE");
 	const [showCreate, setShowCreate] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [testResult, setTestResult] = useState<{
@@ -57,8 +66,6 @@ export function useAlertRuleActions({
 		deliveries: TestDelivery[];
 		summary?: TestSummary;
 	} | null>(null);
-	/** Where the incident list continues; null when everything is loaded. */
-	const [incidentsCursor, setIncidentsCursor] = useState<string | null>(null);
 	const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
 	const busyActionRef = useRef<string | null>(null);
@@ -118,45 +125,24 @@ export function useAlertRuleActions({
 		}
 	}, [t]);
 
-	const loadIncidents = useCallback(async () => {
-		if (!canViewIncidents) return;
-		setIncidentsLoading(true);
-		try {
-			const data = await api.get<IncidentPage>("/api/alert-incidents");
-			setIncidents(data?.incidents ?? []);
-			setIncidentsCursor(typeof data?.nextCursor === "string" ? data.nextCursor : null);
-			setIncidentsLoaded(true);
-		} catch (error) {
-			setActionError(getErrorMessage(error, t("alertRulesPage.error.loadIncidents")));
-		} finally {
-			setIncidentsLoading(false);
-		}
-	}, [canViewIncidents, t]);
-
-	/** The next page of incidents, after the first 100: they used to be out of reach. */
 	const loadMoreIncidents = useCallback(async () => {
-		if (!canViewIncidents || !incidentsCursor || incidentsLoadingMore) return;
+		if (!canViewIncidents || !page?.nextCursor || incidentsLoading || incidentsLoadingMore) return;
 		setIncidentsLoadingMore(true);
 		try {
-			const data = await api.get<IncidentPage>(`/api/alert-incidents?cursor=${encodeURIComponent(incidentsCursor)}`);
-			const next = data?.incidents ?? [];
-			setIncidents((current) => {
-				const seen = new Set(current.map((incident) => incident.id));
-				return [...current, ...next.filter((incident) => !seen.has(incident.id))];
+			const data = await api.get<IncidentPage>(`/api/alert-incidents?status=${incidentStatus}&cursor=${encodeURIComponent(page.nextCursor)}`);
+			setData(current => {
+				// A refresh or a filter change supersedes an in-flight continuation.
+				if (current !== page) return current;
+				const previous = current.incidents ?? [];
+				const seen = new Set(previous.map(incident => incident.id));
+				return { ...data, incidents: [...previous, ...(data.incidents ?? []).filter(row => !seen.has(row.id))] };
 			});
-			setIncidentsCursor(typeof data?.nextCursor === "string" ? data.nextCursor : null);
 		} catch (error) {
 			setActionError(getErrorMessage(error, t("alertRulesPage.error.loadIncidents")));
 		} finally {
 			setIncidentsLoadingMore(false);
 		}
-	}, [canViewIncidents, incidentsCursor, incidentsLoadingMore, t]);
-
-	/* eslint-disable react-hooks/set-state-in-effect -- bootstrap open incidents panel */
-	useEffect(() => {
-		void loadIncidents();
-	}, [loadIncidents]);
-	/* eslint-enable react-hooks/set-state-in-effect */
+	}, [canViewIncidents, page, incidentsLoading, incidentsLoadingMore, incidentStatus, setData, t]);
 
 	const ackIncident = useCallback(
 		async (incidentId: string, openedAt: string) => {
@@ -312,14 +298,17 @@ export function useAlertRuleActions({
 		setRules,
 		incidents,
 		incidentsLoading,
-		incidentsLoaded,
-		incidentsHasMore: incidentsCursor !== null,
+		incidentsLoaded: page !== null,
+		incidentsHasMore: Boolean(page?.nextCursor),
+		incidentStatus,
+		setIncidentStatus,
+		linkedId,
 		incidentsLoadingMore,
 		loadMoreIncidents,
 		resolveIncident,
 		showCreate,
 		setShowCreate,
-		actionError,
+		actionError: actionError ?? listError,
 		setActionError,
 		testResult,
 		setTestResult,

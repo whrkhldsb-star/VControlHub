@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RefreshCw } from "@/components/icons";
-import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
+import { EmptyState, ListPanel, ListRow, ToggleChip } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -16,6 +16,8 @@ import { incidentDetail, incidentTitle } from "./incident-labels";
 
 type Props = {
 	incidents: AlertIncident[];
+	closed?: boolean;
+	onStatusChange?: (status: "ACTIVE" | "RESOLVED") => void;
 	incidentsLoading: boolean;
 	/** The first list has arrived: only then can an incident be said to be missing from it. */
 	incidentsLoaded?: boolean;
@@ -32,7 +34,7 @@ type Props = {
 	focusIncidentId?: string | null;
 };
 
-/** How many unresolved incidents are listed before "show all". */
+/** How many matching groups are listed before "show all". */
 const COLLAPSED_COUNT = 20;
 
 export function incidentRowId(incidentId: string) {
@@ -51,22 +53,19 @@ export function AlertIncidentsSection({
 	loadingMore = false,
 	loadMore,
 	focusIncidentId = null,
+	closed = incidents.some(i => i.id === focusIncidentId && i.status === "RESOLVED"),
+	onStatusChange,
 }: Props) {
-	const { t, locale } = useI18n();
+	const { t } = useI18n();
 	/** The incident whose manual resolution is being confirmed. */
 	const [pendingResolve, setPendingResolve] = useState<AlertIncident | null>(null);
-	// Unresolved incidents beyond the first 20 were previously unreachable:
-	// no pagination, no ack button — alerts could be silently missed. "Show all"
-	// expands the remaining ones so every incident stays actionable.
 	const [showAll, setShowAll] = useState(false);
 	const [focusNoticeDismissed, setFocusNoticeDismissed] = useState(false);
-	const unresolved = incidents.filter((i) => i.status !== "RESOLVED");
+	const matching = groupIncidents(incidents.filter(i => (i.status === "RESOLVED") === closed));
 	// The linked incident is shown wherever it sits in the list, also below the fold of the first 20.
-	const focusIndex = focusIncidentId ? unresolved.findIndex((i) => i.id === focusIncidentId) : -1;
+	const focusIndex = focusIncidentId ? matching.findIndex(group => group.rows.some(row => row.id === focusIncidentId)) : -1;
 	const expanded = showAll || focusIndex >= COLLAPSED_COUNT;
-	const visible = expanded ? unresolved : unresolved.slice(0, COLLAPSED_COUNT);
-
-	const resolvedCount = incidents.length - unresolved.length;
+	const visible = expanded ? matching : matching.slice(0, COLLAPSED_COUNT);
 
 	// Once per link: a refresh of the list must not pull the page back to the row.
 	const scrolledTo = useRef<string | null>(null);
@@ -76,10 +75,6 @@ export function AlertIncidentsSection({
 		document.getElementById(incidentRowId(focusIncidentId))?.scrollIntoView?.({ behavior: "smooth", block: "center" });
 	}, [focusIncidentId, focusIndex]);
 
-	// The link outlives the incident: say what became of it instead of showing a list without it.
-	const focusedResolved = focusIncidentId && focusIndex < 0
-		? incidents.find((i) => i.id === focusIncidentId && i.status === "RESOLVED") ?? null
-		: null;
 	const showFocusNotice = Boolean(focusIncidentId) && incidentsLoaded && focusIndex < 0 && !focusNoticeDismissed;
 
 	return (
@@ -91,19 +86,18 @@ export function AlertIncidentsSection({
 					data-testid="incident-focus-notice"
 					onDismiss={() => setFocusNoticeDismissed(true)}
 					dismissLabel={t("common.close")}
-					title={t(focusedResolved ? "alertRulesPage.incidents.focusResolvedTitle" : hasMore ? "alertRulesPage.incidents.loadMore" : "alertRulesPage.incidents.focusMissingTitle")}
+					title={t("alertRulesPage.incidents.focusMissingTitle")}
 				>
-					{focusedResolved
-						? t(focusedResolved.resolvedAt ? "alertRulesPage.incidents.focusResolvedAt" : "alertRulesPage.incidents.focusResolved", {
-								title: incidentTitle(focusedResolved, t),
-								date: focusedResolved.resolvedAt ? formatDateTime(focusedResolved.resolvedAt, locale) : "",
-							})
-						: t(hasMore ? "alertRulesPage.incidents.focusMore" : "alertRulesPage.incidents.focusMissing")}
+					{t("alertRulesPage.incidents.focusMissing")}
 				</Notice>
 			) : null}
+			<div className="mb-3 flex gap-2">
+				<ToggleChip active={!closed} onClick={() => onStatusChange?.("ACTIVE")}>{t("alertRulesPage.incidents.active")}</ToggleChip>
+				<ToggleChip active={closed} onClick={() => onStatusChange?.("RESOLVED")}>{t("alertRulesPage.incidents.focusResolvedTitle")}</ToggleChip>
+			</div>
 			<ListPanel
 				title={t("alertRulesPage.incidents.title")}
-				count={unresolved.length > 0 ? unresolved.length : undefined}
+				count={matching.length > 0 ? t("alertRulesPage.incidents.groupCount", { count: matching.length }) : undefined}
 				actions={
 					<ActionButton
 						size="sm"
@@ -116,89 +110,29 @@ export function AlertIncidentsSection({
 					</ActionButton>
 				}
 				empty={
-					unresolved.length === 0 ? (
+					!incidentsLoading && incidentsLoaded && matching.length === 0 ? (
 						<EmptyState>
-							{t("alertRulesPage.incidents.emptyWithResolved", { count: resolvedCount })}
+							{t(closed ? "alertRulesPage.incidents.emptyClosed" : "alertRulesPage.incidents.emptyWithResolved")}
 						</EmptyState>
 					) : undefined
 				}
 			>
-				{visible.map((incident) => {
-					const focused = incident.id === focusIncidentId;
-					const openedAt = formatDateTime(incident.createdAt, locale);
-					// Only the owner of the rule may acknowledge: a customer's click on a platform rule's
-					// incident always answered "not found".
-					const managedByPlatform = incident.canAcknowledge === false;
-					return (
-						<ListRow
-							key={incident.id}
-							className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between${focused ? " bg-[var(--accent-bg)] ring-1 ring-inset ring-[var(--accent)]" : ""}`}
-						>
-							<div
-								id={incidentRowId(incident.id)}
-								data-incident-focused={focused ? "" : undefined}
-								aria-current={focused ? "true" : undefined}
-								className="min-w-0 scroll-mt-24"
-							>
-								<div className="flex flex-wrap items-center gap-2">
-									<StatusBadge tone={incident.status === "ACKNOWLEDGED" ? "warning" : "danger"}>
-										{t("alertRulesPage.incidents.level", { level: incident.level })}
-									</StatusBadge>
-									<span className="text-sm font-medium text-[var(--text-primary)]">{incidentTitle(incident, t)}</span>
-									<span className="text-xs text-[var(--text-muted)]">
-										{incident.status === "ACKNOWLEDGED"
-											? t("alertRulesPage.incidents.acked")
-											: t("alertRulesPage.incidents.open")}
-									</span>
-									<span className="text-xs text-[var(--text-muted)]">
-										{incident.acknowledgedAt
-											? t("alertRulesPage.incidents.openedAndAckedAt", { openedAt, ackedAt: formatDateTime(incident.acknowledgedAt, locale) })
-											: t("alertRulesPage.incidents.openedAt", { date: openedAt })}
-									</span>
-									{managedByPlatform ? (
-										<Badge title={t("alertRulesPage.incidents.managedByPlatformHint")}>
-											{t("alertRulesPage.incidents.managedByPlatform")}
-										</Badge>
-									) : null}
-								</div>
-								<p className="mt-1 truncate text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
-								{/* An acknowledged incident has been seen by a person: its unsent channels are no longer waited for. */}
-								{incident.status === "OPEN" && incident.pendingNotifyChannels?.length ? (
-									<p className="mt-1 text-xs text-[var(--warning)]" title={incident.lastNotifyError ?? undefined}>
-										{t(incident.nextNotifyAt ? "alertRulesPage.incidents.notifyRetrying" : "alertRulesPage.incidents.notifyFailed", {
-											channels: incident.pendingNotifyChannels.join(t("common.listSeparator")),
-										})}
-									</p>
-								) : null}
-							</div>
-							{!managedByPlatform && (incident.status === "OPEN" || resolveIncident) ? (
-								<div className="flex shrink-0 flex-wrap gap-2">
-									{incident.status === "OPEN" ? (
-										<ActionButton
-											size="sm"
-											variant="secondary"
-											loading={busyAction === `ack:${incident.id}`}
-											onClick={() => void ackIncident(incident.id, incident.createdAt)}
-										>
-											{t("alertRulesPage.incidents.ack")}
-										</ActionButton>
-									) : null}
-									{resolveIncident ? (
-										<ActionButton
-											size="sm"
-											variant="ghost"
-											loading={busyAction === `resolve:${incident.id}`}
-											onClick={() => setPendingResolve(incident)}
-										>
-											{t("alertRulesPage.incidents.resolve")}
-										</ActionButton>
-									) : null}
-								</div>
-							) : null}
-						</ListRow>
-					);
-				})}
-				{(expanded || unresolved.length <= COLLAPSED_COUNT) && hasMore && loadMore ? (
+				{visible.map(({ key, rows }) => (
+					<div key={key}>
+						<h3 className="ui-title-group break-words px-4 pt-3 sm:px-5">{incidentTitle(rows[0]!, t)}</h3>
+						{rows.map(incident => (
+							<IncidentRow
+								key={incident.id}
+								incident={incident}
+								focused={incident.id === focusIncidentId}
+								busyAction={busyAction}
+								ackIncident={ackIncident}
+								resolveIncident={resolveIncident ? setPendingResolve : undefined}
+							/>
+						))}
+					</div>
+				))}
+				{(expanded || matching.length <= COLLAPSED_COUNT) && hasMore && loadMore ? (
 					<button
 						type="button"
 						onClick={() => void loadMore()}
@@ -208,13 +142,13 @@ export function AlertIncidentsSection({
 						{loadingMore ? t("alertRulesPage.incidents.loadingMore") : t("alertRulesPage.incidents.loadMore")}
 					</button>
 				) : null}
-				{!expanded && unresolved.length > COLLAPSED_COUNT ? (
+				{!expanded && matching.length > COLLAPSED_COUNT ? (
 					<button
 						type="button"
 						onClick={() => setShowAll(true)}
 						className="w-full px-4 py-2.5 text-center text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
 					>
-						{t("alertRulesPage.incidents.showAll", { count: unresolved.length - COLLAPSED_COUNT })}
+						{t("alertRulesPage.incidents.showAll", { count: matching.length - COLLAPSED_COUNT })}
 					</button>
 				) : null}
 			</ListPanel>
@@ -222,7 +156,7 @@ export function AlertIncidentsSection({
 				<ConfirmDialog
 					open={pendingResolve !== null}
 					title={t("alertRulesPage.incidents.resolveTitle")}
-					description={pendingResolve ? t("alertRulesPage.incidents.resolveDesc", { title: incidentTitle(pendingResolve, t) }) : undefined}
+					description={pendingResolve ? t("alertRulesPage.incidents.resolveDesc", { title: [incidentTitle(pendingResolve, t), ruleOwner(pendingResolve, t), pendingResolve.ruleName].filter(Boolean).join(" · ") }) : undefined}
 					cancelLabel={t("common.cancel")}
 					confirmLabel={t("alertRulesPage.incidents.resolve")}
 					busy={pendingResolve !== null && busyAction === `resolve:${pendingResolve.id}`}
@@ -235,5 +169,113 @@ export function AlertIncidentsSection({
 				/>
 			) : null}
 		</section>
+	);
+}
+
+function groupIncidents(incidents: AlertIncident[]) {
+	const groups = new Map<string, AlertIncident[]>();
+	for (const incident of incidents) {
+		const key = incident.serverId ? JSON.stringify([incident.serverId, incident.metric]) : incident.id;
+		const rows = groups.get(key);
+		if (rows) rows.push(incident);
+		else groups.set(key, [incident]);
+	}
+	return Array.from(groups, ([key, rows]) => ({ key, rows }));
+}
+
+function ruleOwner(incident: AlertIncident, t: ReturnType<typeof useI18n>["t"]) {
+	if (incident.ownedByPlatform) return t("alertRulesPage.incidents.platformRule");
+	return incident.ruleTeamName ? t("alertRulesPage.incidents.customerRule", { name: incident.ruleTeamName }) : "";
+}
+
+function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncident }: Pick<Props, "busyAction" | "ackIncident"> & {
+	incident: AlertIncident;
+	focused: boolean;
+	resolveIncident?: (incident: AlertIncident) => void;
+}) {
+	const { t, locale } = useI18n();
+	const closed = incident.status === "RESOLVED";
+	const openedAt = formatDateTime(incident.createdAt, locale);
+	const managedByPlatform = incident.canAcknowledge === false;
+	return (
+		<ListRow
+			className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between${focused ? " bg-[var(--accent-bg)] ring-1 ring-inset ring-[var(--accent)]" : ""}`}
+		>
+			<div
+				id={incidentRowId(incident.id)}
+				data-incident-focused={focused ? "" : undefined}
+				aria-current={focused ? "true" : undefined}
+				className="min-w-0 scroll-mt-24"
+			>
+				<div className="flex flex-wrap items-center gap-2">
+					<StatusBadge tone={closed ? "neutral" : incident.status === "ACKNOWLEDGED" ? "warning" : "danger"}>
+						{t("alertRulesPage.incidents.level", { level: incident.level })}
+					</StatusBadge>
+					<span className="break-all text-sm font-medium text-[var(--text-primary)]">{ruleOwner(incident, t)}</span>
+					<span className="text-xs text-[var(--text-muted)]">
+						{closed ? t("alertRulesPage.incidents.focusResolved") : incident.status === "ACKNOWLEDGED"
+							? t("alertRulesPage.incidents.acked")
+							: t("alertRulesPage.incidents.open")}
+					</span>
+					<span className="text-xs text-[var(--text-muted)]">
+						{incident.acknowledgedAt
+							? t("alertRulesPage.incidents.openedAndAckedAt", { openedAt, ackedAt: formatDateTime(incident.acknowledgedAt, locale) })
+							: t("alertRulesPage.incidents.openedAt", { date: openedAt })}
+					</span>
+					{incident.acknowledgedBy && (
+						<span className="break-all text-xs text-[var(--text-muted)]">
+							{t("alertRulesPage.incidents.acknowledgedBy", { name: incident.acknowledgedBy.displayName || incident.acknowledgedBy.username })}
+						</span>
+					)}
+					{managedByPlatform && !closed ? (
+						<Badge title={t("alertRulesPage.incidents.managedByPlatformHint")}>
+							{t("alertRulesPage.incidents.managedByPlatform")}
+						</Badge>
+					) : null}
+				</div>
+				<p className="mt-1 break-words text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
+				{closed && (
+					<p className="mt-1 text-xs text-[var(--text-secondary)]">
+						{[
+							incident.resolvedAt && t("alertRulesPage.incidents.focusResolvedAt", { date: formatDateTime(incident.resolvedAt, locale) }),
+							incident.closureCause === "manual" && t("alertRulesPage.incidents.manual"),
+							incident.closureCause === "sample" && t("alertRulesPage.incidents.recovered"),
+						].filter(Boolean).join(" · ")}
+					</p>
+				)}
+				{/* An acknowledged incident has been seen by a person: its unsent channels are no longer waited for. */}
+				{incident.status === "OPEN" && incident.pendingNotifyChannels?.length ? (
+					<p className="mt-1 text-xs text-[var(--warning)]" title={incident.lastNotifyError ?? undefined}>
+						{t(incident.nextNotifyAt ? "alertRulesPage.incidents.notifyRetrying" : "alertRulesPage.incidents.notifyFailed", {
+							channels: incident.pendingNotifyChannels.join(t("common.listSeparator")),
+						})}
+					</p>
+				) : null}
+			</div>
+			{!closed && !managedByPlatform && (incident.status === "OPEN" || resolveIncident) ? (
+				<div className="flex shrink-0 flex-wrap gap-2">
+					{incident.status === "OPEN" ? (
+						<ActionButton
+							size="sm"
+							variant="secondary"
+							loading={busyAction === `ack:${incident.id}`}
+							onClick={() => void ackIncident(incident.id, incident.createdAt)}
+						>
+							{t("alertRulesPage.incidents.ack")}
+						</ActionButton>
+					) : null}
+					{resolveIncident ? (
+						<ActionButton
+							size="sm"
+							variant="ghost"
+							loading={busyAction === `resolve:${incident.id}`}
+							onClick={() => resolveIncident(incident)}
+						>
+							{t("alertRulesPage.incidents.resolve")}
+						</ActionButton>
+					) : null}
+				</div>
+			) : null}
+		</ListRow>
 	);
 }

@@ -24,6 +24,22 @@ describe("AlertIncidentsSection", () => {
 		Element.prototype.scrollIntoView = vi.fn();
 	});
 
+	it("groups rules by server id and metric while keeping their own source and actions", async () => {
+		const shared = { serverName: "db", serverId: "db-1" };
+		render(<AlertIncidentsSection {...actions} incidents={[
+			incident("platform", { ...shared, ownedByPlatform: true }),
+			incident("other", { ...shared, serverId: "db-2" }),
+			incident("offline", { ...shared, metric: "server_offline" }),
+			incident("team", { ...shared, ruleName: "quota", ruleTeamName: "Night shift" }),
+		]} />);
+		expect(screen.getAllByRole("heading", { name: "db · CPU 使用率" })).toHaveLength(2);
+		expect(screen.getByRole("heading", { name: "db · 服务器离线" })).toBeVisible();
+		expect(document.getElementById(incidentRowId("platform"))).toHaveTextContent(/平台规则.*cpu guard/);
+		expect(document.getElementById(incidentRowId("team"))).toHaveTextContent(/客户规则 · Night shift.*quota/);
+		await userEvent.click(screen.getAllByRole("button", { name: "确认" })[1]!);
+		expect(actions.ackIncident).toHaveBeenCalledWith("team", "2026-11-01T00:00:00.000Z");
+	});
+
 	describe("S4-P2-1: an incident of a platform rule", () => {
 		it("shows “managed by platform” where the acknowledge button could only answer “not found”", async () => {
 			render(<AlertIncidentsSection {...actions} incidents={[
@@ -61,15 +77,33 @@ describe("AlertIncidentsSection", () => {
 			expect(screen.queryByRole("button", { name: /显示全部/ })).not.toBeInTheDocument();
 		});
 
-		it("says that the linked incident has resolved, and when", () => {
+		it("opens the linked closed record with the handoff details and no live actions", () => {
 			render(<AlertIncidentsSection {...actions} focusIncidentId="gone" incidents={[
 				incident("a"),
-				incident("gone", { status: "RESOLVED", serverName: "db-01", resolvedAt: "2026-11-02T03:04:00.000Z" }),
+				incident("gone", { status: "RESOLVED", serverName: "db-01", resolvedAt: "2026-11-02T03:04:00.000Z",
+					closureCause: "manual", acknowledgedAt: "2026-11-01T00:10:00Z",
+					acknowledgedBy: { id: "op", username: "on-call", displayName: null } }),
 			]} />);
-			const notice = screen.getByTestId("incident-focus-notice");
-			expect(notice).toHaveTextContent("这条告警已恢复");
-			expect(notice).toHaveTextContent(/“db-01 · .+”已于 .+ 恢复，无需处理。/);
-			expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+			const row = document.getElementById(incidentRowId("gone"))!;
+			expect(row).toHaveAttribute("aria-current", "true");
+			expect(row).toHaveTextContent("触发值 97");
+			expect(row).toHaveTextContent("确认人：on-call");
+			expect(row).toHaveTextContent(/创建于 .*确认于 .*关闭于 .*手动关闭，未验证恢复/);
+			expect(row).not.toHaveTextContent("已恢复");
+			expect(screen.queryByRole("button", { name: "确认" })).toBeNull();
+			expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce();
+		});
+
+		it("calls only a sampled recovery recovered", async () => {
+			const change = vi.fn();
+			render(<AlertIncidentsSection {...actions} closed onStatusChange={change} incidents={[
+				incident("measured", { status: "RESOLVED", closureCause: "sample" }),
+				incident("other", { status: "RESOLVED" }),
+			]} />);
+			expect(screen.getAllByText(/采样确认已恢复/)).toHaveLength(1);
+			expect(document.getElementById(incidentRowId("other"))).not.toHaveTextContent("已恢复");
+			await userEvent.click(screen.getByRole("button", { name: "未关闭" }));
+			expect(change).toHaveBeenCalledWith("ACTIVE");
 		});
 
 		it("says when the linked incident is not in the list at all, and lets the notice be closed", async () => {

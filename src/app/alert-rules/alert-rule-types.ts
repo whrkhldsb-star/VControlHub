@@ -7,6 +7,8 @@ export type AlertIncident = {
 	id: string;
 	ruleId: string;
 	ruleName: string | null;
+	ruleTeamName?: string | null;
+	serverId?: string | null;
 	serverName: string;
 	metric: string;
 	status: string;
@@ -21,6 +23,7 @@ export type AlertIncident = {
 	escalatedAt: string | null;
 	createdAt: string;
 	resolvedAt?: string | null;
+	closureCause?: "manual" | "sample";
 	/** False for a platform rule's incident seen by a customer: only the rule's owner may acknowledge. */
 	canAcknowledge?: boolean;
 	/** The rule belongs to the platform, not to a customer. */

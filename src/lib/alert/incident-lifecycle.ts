@@ -3,6 +3,7 @@ import { isUniqueViolation, prisma } from "@/lib/db";
 import { isNowInAlertSilenceWindow } from "./silence-window";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
+import { auditSystemAction } from "@/lib/auth/audit-log";
 import { checkSamplingClaim, withSamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { currentDeliveryChannels, encodeDeliveryIntent, intentKey, type DeliveryTarget } from "./delivery-intent";
 import {
@@ -283,6 +284,11 @@ export async function resolveAlertIncident(input: AlertResolutionInput): Promise
   });
   if (!claimed) return { resolved: false };
 
+  if (input.evaluation) {
+    await auditSystemAction("alert_incident.resolve", {
+      incidentId: existing.id, openedAt: existing.createdAt.toISOString(), manual: false,
+    }, "INFO", input.teamId);
+  }
   const dispatch = await dispatchResolvedNotice(input, existing, now);
   if (dispatch.failed.length > 0) {
     logger.warn("alert resolution notification partially or fully failed", {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { configurationDigest } from "../channel-grants";
+import { incidentClosureCauses, listAlertIncidents } from "../incident-access";
 import { currentDeliveryChannels, intentPrefix } from "../delivery-intent";
 import { acknowledgeAlertIncident, escalateOverdueAlertIncidents, openOrRefreshAlertIncident, resolveAlertIncident } from "../incidents";
 import { updateAlertRule } from "../service";
@@ -32,6 +33,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
     await prisma.alertRule.create({ data: { id, name: id, teamId: id, metric: base.metric, operator: "gt", threshold: 75, notifyChannels: ["webhook"], webhookUrl: oldUrl } });
   });
   afterAll(async () => {
+    await prisma.auditLog.deleteMany({ where: { teamId: id } });
     await prisma.setting.deleteMany({ where: { key: { startsWith: intentPrefix(id) } } });
     await prisma.alertRule.deleteMany({ where });
     await prisma.server.deleteMany({ where });
@@ -65,9 +67,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
     expect(await read()).toMatchObject({ value: 90, pendingNotifyChannels: [], nextNotifyAt: null });
     expect(await resolveAlertIncident(sample(2, 10))).toMatchObject({ resolved: false });
     expect(await resolveAlertIncident(sample(4, 10))).toMatchObject({ resolved: true });
+    const closed = await listAlertIncidents({ session, incidentId: first.id, status: "RESOLVED" });
+    expect((await incidentClosureCauses(closed)).get(first.id)).toBe("sample");
+    expect(await listAlertIncidents({ session, incidentId: first.id, status: "ACTIVE" })).toEqual([]);
     expect(await openOrRefreshAlertIncident(sample(5, 95))).toMatchObject({ fired: true, incidentId });
     const reopened = await read();
     expect(reopened.createdAt.getTime()).toBeGreaterThan(first.createdAt.getTime());
+    expect((await incidentClosureCauses([{ ...reopened, status: "RESOLVED" }])).size).toBe(0);
     await openOrRefreshAlertIncident(sample(3, 81));
     expect(await read()).toMatchObject({ status: "OPEN", value: 95 });
     await expect(acknowledgeAlertIncident({ incidentId: reopened.id, userId: id, session, openedAt: first.createdAt })).rejects.toMatchObject({ status: 409 });
@@ -75,6 +81,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
     await prisma.alertIncident.delete({ where: { id: reopened.id } });
     await expect(acknowledgeAlertIncident({ incidentId: reopened.id, userId: id, session, openedAt: reopened.createdAt })).rejects.toMatchObject({ status: 404 });
     expect(webhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a legacy manual receipt only for an opening that predates it", async () => {
+    const incidentId = `${id}-legacy`;
+    const receipt = await prisma.auditLog.create({ data: {
+      actorType: "USER", actorId: id, teamId: id, action: "alert_incident.resolve", detail: { incidentId, manual: true },
+    } });
+    const closed = { id: incidentId, status: "RESOLVED" };
+    const cause = async (offset: number) => (await incidentClosureCauses([
+      { ...closed, createdAt: new Date(receipt.createdAt.getTime() + offset) },
+    ])).get(incidentId);
+    expect(await cause(-1000)).toBe("manual");
+    expect(await cause(1000)).toBeUndefined();
   });
 
   it("clears live and capacity duration stamps only when the effective condition changes", async () => {

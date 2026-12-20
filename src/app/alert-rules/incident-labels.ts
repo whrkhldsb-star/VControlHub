@@ -22,7 +22,10 @@ export function incidentDetail(
 ): string {
 	if (incident.metric === "server_offline") return t("alertRulesPage.incidents.detailOffline", { rule: incident.ruleName ?? "" });
 	const metricKey = `alertRulesPage.createForm.metric.${incident.metric}`;
-	if (t(metricKey) === metricKey) return incident.message;
+	if (t(metricKey) === metricKey) {
+		const { message: notification, ruleName } = incident;
+		return ruleName && !notification.includes(ruleName) ? `${ruleName} · ${notification}` : notification;
+	}
 	return t("alertRulesPage.incidents.detail", {
 		rule: incident.ruleName ?? "",
 		operator: alertOperatorSign(incident.operator),

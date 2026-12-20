@@ -58,6 +58,9 @@ export function AlertRuleListClient({
 		incidents,
 		incidentsLoading,
 		incidentsLoaded,
+		incidentStatus,
+		setIncidentStatus,
+		linkedId,
 		incidentsHasMore,
 		incidentsLoadingMore,
 		loadMoreIncidents,
@@ -77,7 +80,7 @@ export function AlertRuleListClient({
 		triggerNow,
 		ensureDefaults,
 		testRule,
-	} = useAlertRuleActions({ initialRules, canManage, canViewIncidents: canManage || onCallOnly });
+	} = useAlertRuleActions({ initialRules, canManage, canViewIncidents: canManage || onCallOnly, focusIncidentId });
 	const formOpen = showCreate || editingRule !== null;
 	const [search, setSearch] = useState("");
 	const [page, setPage] = useState(1);
@@ -164,10 +167,13 @@ export function AlertRuleListClient({
 			)}
 
 			<AlertIncidentsSection
+				key={`${incidentStatus}:${linkedId ?? ""}`}
+				closed={incidentStatus === "RESOLVED"}
+				onStatusChange={setIncidentStatus}
 				incidents={incidents}
 				incidentsLoading={incidentsLoading}
 				incidentsLoaded={incidentsLoaded}
-				focusIncidentId={focusIncidentId}
+				focusIncidentId={linkedId}
 				busyAction={busyAction}
 				loadIncidents={loadIncidents}
 				ackIncident={ackIncident}

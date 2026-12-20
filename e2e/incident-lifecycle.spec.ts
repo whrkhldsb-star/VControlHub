@@ -19,14 +19,14 @@ test("@t4-local incident UI: acknowledge, filter and confirm resolution only in 
 	expect(await filter(ctx, "ACKNOWLEDGED")).toContain(incident.id);
 	expect(await filter(ctx, "OPEN")).not.toContain(incident.id);
 	expect(await filter(await lab.context(await lab.actor(other, ["notification:manage"])), "ACKNOWLEDGED")).not.toContain(incident.id);
-	await row.getByRole("button", { name: "Mark resolved" }).click();
+	await row.getByRole("button", { name: "Close manually" }).click();
 	await page.getByRole("button", { name: "Cancel", exact: true }).click();
 	expect(await prisma.alertIncident.findUniqueOrThrow({ where: { id: incident.id } })).toMatchObject({ status: "ACKNOWLEDGED", acknowledgedById: user, resolvedAt: null });
-	await row.getByRole("button", { name: "Mark resolved" }).click();
+	await row.getByRole("button", { name: "Close manually" }).click();
 	const reply = responseFor(page, "/api/alert-incidents", "POST");
-	await page.getByRole("button", { name: "Mark resolved", exact: true }).filter({ visible: true }).last().click();
+	await page.getByRole("button", { name: "Close manually", exact: true }).filter({ visible: true }).last().click();
 	expect((await reply).status()).toBe(200);
 	await page.reload();
-	await expect(page.getByTestId("incident-focus-notice")).toContainText(/resolved/i);
+	await expect(row).toContainText("Closed manually. Recovery unverified.");
 	expect(await filter(ctx, "RESOLVED")).toContain(incident.id);
 });

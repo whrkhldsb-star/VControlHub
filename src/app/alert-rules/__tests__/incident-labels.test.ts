@@ -16,19 +16,20 @@ const incident = {
 describe("alert incident labels", () => {
 	it("rebuilds the stored English title and message in the viewer's language", () => {
 		expect(incidentTitle(incident, t)).toBe("hk-db-01 · CPU 使用率");
-		expect(incidentDetail(incident, t)).toBe("CPU 过高：当前 91.3，触发条件 > 80");
-		expect(incidentDetail({ ...incident, metric: "server_offline" }, t)).toBe("CPU 过高：节点离线");
+		expect(incidentDetail(incident, t)).toBe("CPU 过高：触发值 91.3，触发条件 > 80");
+		expect(incidentDetail({ ...incident, metric: "server_offline" }, t)).toBe("CPU 过高：触发时节点离线");
 	});
 
 	it("writes the rule's comparison as a sign, not the code the rule stores", () => {
 		// Incidents carry the rule's operator code; the detail read "触发条件 gte 80".
-		expect(incidentDetail({ ...incident, operator: "gte" }, t)).toBe("CPU 过高：当前 91.3，触发条件 ≥ 80");
-		expect(incidentDetail({ ...incident, operator: "lt" }, t)).toBe("CPU 过高：当前 91.3，触发条件 < 80");
+		expect(incidentDetail({ ...incident, operator: "gte" }, t)).toBe("CPU 过高：触发值 91.3，触发条件 ≥ 80");
+		expect(incidentDetail({ ...incident, operator: "lt" }, t)).toBe("CPU 过高：触发值 91.3，触发条件 < 80");
 	});
 
 	it("keeps the stored text for metrics it cannot name", () => {
 		const custom = { ...incident, metric: "custom_metric" };
 		expect(incidentTitle(custom, t)).toBe(custom.title);
 		expect(incidentDetail(custom, t)).toBe(custom.message);
+		expect(incidentDetail({ ...custom, message: "Threshold exceeded" }, t)).toBe("CPU 过高 · Threshold exceeded");
 	});
 });

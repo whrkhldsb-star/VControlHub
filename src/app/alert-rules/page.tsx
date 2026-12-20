@@ -60,6 +60,7 @@ export default async function AlertRulesPage({ searchParams }: AlertRulesPagePro
 	return (
 		<PageShell>
 			<AlertRuleListClient
+				key={focusIncidentId ?? "list"}
 				header={{
 					eyebrow: t("alertRulesPage.eyebrow", locale),
 					title: t("alertRulesPage.title", locale),

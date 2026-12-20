@@ -69,7 +69,7 @@ describe("useAlertRuleActions", () => {
 	it("loads incidents on mount for a manager", async () => {
 		const { result } = setup(true);
 		await waitFor(() => expect(result.current.incidentsLoading).toBe(false));
-		expect(api.get).toHaveBeenCalledWith("/api/alert-incidents");
+		expect(api.get).toHaveBeenCalledWith("/api/alert-incidents?status=ACTIVE", expect.objectContaining({ signal: expect.anything() }));
 	});
 
 	it("does not load incidents for a caller who cannot manage them", async () => {
@@ -78,7 +78,7 @@ describe("useAlertRuleActions", () => {
 		const { result } = setup(false);
 		await settled(result);
 		expect(result.current.incidents).toEqual([]);
-		expect(api.get).not.toHaveBeenCalledWith("/api/alert-incidents");
+		expect(api.get).not.toHaveBeenCalled();
 	});
 
 	describe("single-flight guard", () => {
@@ -202,7 +202,7 @@ describe("useAlertRuleActions", () => {
 			api.get.mockClear();
 			await result.current.ackIncident("inc_1", "2026-01-01T00:00:00.000Z");
 			expect(api.post).toHaveBeenCalledWith("/api/alert-incidents", { incidentId: "inc_1", openedAt: "2026-01-01T00:00:00.000Z" });
-			expect(api.get).toHaveBeenCalledWith("/api/alert-incidents");
+			expect(api.get).toHaveBeenCalledWith("/api/alert-incidents?status=ACTIVE", expect.anything());
 		});
 
 		it("sends the desired disabled state even when another page has already paused the rule", async () => {

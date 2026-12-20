@@ -18,6 +18,7 @@ import {
   resolveAlertIncidentManually,
 } from "@/lib/alert/incidents";
 import { canSeeIncidentDelivery, incidentOwnership } from "@/lib/alert/incident-visibility";
+import { incidentClosureCauses } from "@/lib/alert/incident-access";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
@@ -29,7 +30,8 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { jsonResponse } from "@/lib/http/json-response";
 
 const listQuerySchema = z.object({
-  status: z.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]).optional(),
+  status: z.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED", "ACTIVE"]).optional(),
+  focus: z.string().trim().min(1).max(128).optional(),
   cursor: z.string().trim().min(1).max(512).optional(),
 });
 
@@ -62,7 +64,7 @@ export async function GET(request: Request) {
       errorMessage: apiCopy("apiCopy.failed.to.list.alert.incidents.ec5a7436"),
     },
     async ({ session }) => {
-      const { status, cursor: cursorParam } = parseSearchParams(request, listQuerySchema);
+      const { status: requestedStatus, focus, cursor: cursorParam } = parseSearchParams(request, listQuerySchema);
       const canManage = sessionHasPermission(session, "notification:manage");
       if (!canManage && !(await hasAlertOnCallDuty(session))) {
         throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "notification:manage" }), {
@@ -71,10 +73,16 @@ export async function GET(request: Request) {
       }
       const cursor = cursorParam ? decodeAlertIncidentCursor(cursorParam) : null;
       if (cursorParam && !cursor) throw new ValidationError(apiCopy("apiCopy.alertIncident.invalidCursor"));
-      // One more than a page: whether there is a next one.
-      const rows = await listAlertIncidents({ status, session, onCallOnly: !canManage, cursor, take: INCIDENT_PAGE_SIZE + 1 });
+      const scope = { session, onCallOnly: !canManage };
+      const linked = focus && !cursor && !requestedStatus
+        ? (await listAlertIncidents({ ...scope, incidentId: focus, take: 1 }))[0] : undefined;
+      const status = requestedStatus ?? (focus ? linked?.status === "RESOLVED" ? "RESOLVED" : "ACTIVE" : undefined);
+      const rows = await listAlertIncidents({ status, ...scope, cursor, take: INCIDENT_PAGE_SIZE + 1 });
       const incidents = rows.slice(0, INCIDENT_PAGE_SIZE);
       const last = incidents.at(-1);
+      // A pinned row outside the page must not move its cursor.
+      if (linked && !incidents.some(row => row.id === linked.id)) incidents.unshift(linked);
+      const causes = await incidentClosureCauses(incidents);
       return jsonResponse({
         nextCursor: rows.length > INCIDENT_PAGE_SIZE && last ? encodeAlertIncidentCursor(last) : null,
         incidents: incidents.map((i) => {
@@ -89,6 +97,7 @@ export async function GET(request: Request) {
             fingerprint: i.fingerprint,
             ruleId: i.ruleId,
             ruleName: i.rule?.name ?? null,
+            ruleTeamName: delivery ? i.rule?.team?.name ?? null : null,
             serverId: i.serverId,
             serverName: i.serverName,
             metric: i.metric,
@@ -118,6 +127,7 @@ export async function GET(request: Request) {
             nextNotifyAt: delivery && awaitingDelivery ? i.nextNotifyAt?.toISOString() ?? null : null,
             lastNotifyError: delivery ? i.lastNotifyError ?? null : null,
             resolvedAt: i.resolvedAt?.toISOString() ?? null,
+            closureCause: causes.get(i.id),
             createdAt: i.createdAt.toISOString(),
             escalationMinutes: i.rule?.escalationMinutes ?? 30,
             onCallUserIds: delivery ? i.rule?.onCallUserIds ?? [] : [],
@@ -148,9 +158,10 @@ export async function POST(request: Request) {
         onCallOnly: !sessionHasPermission(session, "notification:manage"),
       };
       if (body.action === "resolve") {
-        const result = await resolveAlertIncidentManually(input);
-        await auditUserAction(session.userId, "alert_incident.resolve", {
+        const { closedByCaller, ...result } = await resolveAlertIncidentManually(input);
+        if (closedByCaller) await auditUserAction(session.userId, "alert_incident.resolve", {
           incidentId: result.id,
+          openedAt: result.createdAt.toISOString(),
           status: result.status,
           manual: true,
         }, undefined, result.teamId);

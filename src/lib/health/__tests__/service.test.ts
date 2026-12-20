@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prismaMock, collectServerMetricsMock, tcpProbeMock, createNotificationMock, fetchWebhookSafelyMock, sendAlertEmailMock, sendAlertTelegramMock, runPlaybookMock } = vi.hoisted(() => ({
 	prismaMock: {
 		$executeRaw: vi.fn(async () => 1),
+		auditLog: { create: vi.fn() },
 		$transaction<T>(callback: (tx: unknown) => Promise<T>) { return callback(this); },
 		setting: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
 		server: {
@@ -37,6 +38,11 @@ const { prismaMock, collectServerMetricsMock, tcpProbeMock, createNotificationMo
 	sendAlertTelegramMock: vi.fn(),
 	runPlaybookMock: vi.fn(),
 }));
+
+const openCpuIncident = {
+	id: "inc1", status: "OPEN", level: 1, serverName: "Prod", metric: "cpu_usage",
+	createdAt: new Date("2026-05-25T00:00:00.000Z"),
+};
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/server/monitor", () => ({ collectServerMetrics: collectServerMetricsMock }));
@@ -289,13 +295,7 @@ describe("evaluateAlerts", () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-05-25T00:02:00.000Z"));
 		// Open incident exists so resolve can notify; duration stamp is per-server.
-		prismaMock.alertIncident.findUnique.mockResolvedValue({
-			id: "inc1",
-			status: "OPEN",
-			level: 1,
-			serverName: "Prod",
-			metric: "cpu_usage",
-		});
+		prismaMock.alertIncident.findUnique.mockResolvedValue(openCpuIncident);
 		prismaMock.alertRule.findMany.mockResolvedValue([
 			{
 				id: "rule1",
@@ -336,7 +336,7 @@ describe("evaluateAlerts", () => {
 		// compare-and-set) or cleared by an edit of the rule left the incident open for good.
 		prismaMock.alertIncident.findMany.mockImplementation(async (args: { select?: { fingerprint?: boolean } }) =>
 			args?.select?.fingerprint ? [{ fingerprint: "rule1::srv1::cpu_usage" }] : []);
-		prismaMock.alertIncident.findUnique.mockResolvedValue({ id: "inc1", status: "OPEN", level: 1, serverName: "Prod", metric: "cpu_usage" });
+		prismaMock.alertIncident.findUnique.mockResolvedValue(openCpuIncident);
 		prismaMock.alertRule.findMany.mockResolvedValue([
 			{
 				id: "rule1",
@@ -413,13 +413,7 @@ describe("evaluateAlerts", () => {
 		// Only Hot has an open incident; Cool is healthy with no match key.
 		prismaMock.alertIncident.findUnique.mockImplementation(async ({ where }: { where: { fingerprint: string } }) => {
 			if (where.fingerprint.includes("srv1")) {
-				return {
-					id: "inc_hot",
-					status: "OPEN",
-					level: 1,
-					serverName: "Hot",
-					metric: "cpu_usage",
-				};
+				return { ...openCpuIncident, id: "inc_hot", serverName: "Hot" };
 			}
 			return null;
 		});

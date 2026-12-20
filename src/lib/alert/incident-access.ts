@@ -99,19 +99,19 @@ export async function resolveAlertIncidentManually(input: {
   // The round the person saw: a newer opening of the same incident is not resolved by an old click.
   const sameRound = (row: Row) => row.createdAt.getTime() === openedAt.getTime();
   if (!sameRound(incident)) throw new ConflictError(t("backend.alert.ruleChanged"));
-  if (incident.status === "RESOLVED") return incident;
+  if (incident.status === "RESOLVED") return { ...incident, closedByCaller: false };
   const [updated] = await prisma.$queryRaw<Row[]>`UPDATE alert_incidents i SET status = 'RESOLVED',
     "resolvedAt" = (now() AT TIME ZONE 'UTC'), "updatedAt" = (now() AT TIME ZONE 'UTC'), "nextNotifyAt" = NULL,
     "pendingNotifyChannels" = ARRAY[]::text[]
     FROM alert_rules r WHERE r.id = i."ruleId" AND i.id = ${incident.id} AND i.status IN ('OPEN', 'ACKNOWLEDGED')
       AND i."createdAt" = ${openedAt} AND ${scope}
     RETURNING i.id, i.status, i."createdAt", r."teamId"`;
-  if (updated) return updated;
+  if (updated) return { ...updated, closedByCaller: true };
   const [current] = await read();
   if (!current) throw new NotFoundError(t("backend.alert.alertIncidentNotFound"));
   if (!sameRound(current)) throw new ConflictError(t("backend.alert.ruleChanged"));
   if (current.status !== "RESOLVED") throw new ConflictError(t("backend.alert.ruleChanged"));
-  return current;
+  return { ...current, closedByCaller: false };
 }
 
 /** Where the incident list continues: the last row of a page, in its order (status, level desc, newest, id). */
@@ -154,7 +154,8 @@ function afterIncidentCursor(cursor: AlertIncidentCursor): Prisma.AlertIncidentW
 }
 
 export async function listAlertIncidents(options?: {
-  status?: AlertIncidentStatus;
+  status?: AlertIncidentStatus | "ACTIVE";
+  incidentId?: string;
   take?: number;
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
   /** Only incidents of the rules that name the caller on call (see {@link hasAlertOnCallDuty}). */
@@ -162,14 +163,24 @@ export async function listAlertIncidents(options?: {
   /** Continue after this row: the list used to stop at the first 100 incidents. */
   cursor?: AlertIncidentCursor | null;
 }) {
-  const status = options?.status;
+  const statuses: AlertIncidentStatus[] | null = options?.status === "ACTIVE"
+    ? ["OPEN", "ACKNOWLEDGED"]
+    : options?.status ? [options.status] : null;
   const cursor = options?.cursor ?? null;
   const readIncidents = (db: Prisma.TransactionClient, scope: Prisma.AlertIncidentWhereInput = {}) => db.alertIncident.findMany({
-    where: { ...(status ? { status } : {}), ...scope, ...(cursor ? { AND: [afterIncidentCursor(cursor)] } : {}) },
+    where: {
+      ...(statuses ? { status: statuses.length === 1 ? statuses[0] : { in: statuses } } : {}),
+      ...(options?.incidentId ? { id: options.incidentId } : {}),
+      ...scope,
+      ...(cursor ? { AND: [afterIncidentCursor(cursor)] } : {}),
+    },
     orderBy: [{ status: "asc" }, { level: "desc" }, { createdAt: "desc" }, { id: "asc" }],
     take: options?.take ?? 100,
     include: {
-      rule: { select: { id: true, name: true, escalationMinutes: true, onCallUserIds: true, teamId: true } },
+      rule: { select: {
+        id: true, name: true, escalationMinutes: true, onCallUserIds: true, teamId: true,
+        team: { select: { name: true } },
+      } },
       acknowledgedBy: { select: { id: true, username: true, displayName: true, teamMembership: { select: { teamId: true } } } },
     },
   });
@@ -190,7 +201,9 @@ export async function listAlertIncidents(options?: {
   return prisma.$transaction(async (tx) => {
     const ids = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT i.id FROM alert_incidents i JOIN alert_rules r ON r.id = i."ruleId"
-      WHERE (${status ?? null}::"AlertIncidentStatus" IS NULL OR i.status = ${status ?? null}::"AlertIncidentStatus")
+      WHERE TRUE
+        ${statuses ? Prisma.sql`AND i.status = ANY(${statuses}::"AlertIncidentStatus"[])` : Prisma.empty}
+        ${options?.incidentId ? Prisma.sql`AND i.id = ${options.incidentId}` : Prisma.empty}
         AND ((r."teamId" = ${teamId} AND i."serverId" IS NULL)
           OR ((r."teamId" IS NULL OR r."teamId" = ${teamId}) AND i."serverId" IN (
             SELECT s.id FROM servers s WHERE ${rawServerScope(session, "canRead")}
@@ -202,4 +215,21 @@ export async function listAlertIncidents(options?: {
       ORDER BY i.status ASC, i.level DESC, i."createdAt" DESC, i.id ASC LIMIT ${options?.take ?? 100}`;
     return readIncidents(tx, { id: { in: ids.map((row) => row.id) } });
   }, { isolationLevel: "RepeatableRead" });
+}
+
+/** Only attach the cause to the authorized round. Reopening reuses the incident id.
+ * Older manual receipts only carry the id, so discard any predating this opening. */
+export async function incidentClosureCauses(incidents: Array<{ id: string; status: string; createdAt: Date }>) {
+  const closed = incidents.filter(row => row.status === "RESOLVED");
+  if (!closed.length) return new Map<string, string>();
+  const rounds = closed.map(row => Prisma.sql`(${row.id}, ${row.createdAt}::timestamp, ${row.createdAt.toISOString()})`);
+  const rows = await prisma.$queryRaw<Array<{ id: string; cause: string }>>`
+    SELECT DISTINCT ON (r.id) r.id,
+      CASE WHEN a.detail->>'manual' = 'true' THEN 'manual' ELSE 'sample' END AS cause
+    FROM audit_logs a JOIN (VALUES ${Prisma.join(rounds)}) r(id, opened, iso) ON a.detail->>'incidentId' = r.id
+    WHERE a.action = 'alert_incident.resolve'
+      AND ((a.detail->>'openedAt' = r.iso AND a.detail->>'manual' IN ('true', 'false'))
+        OR (a.detail->>'openedAt' IS NULL AND a.detail->>'manual' = 'true' AND a."createdAt" >= r.opened))
+    ORDER BY r.id, a."createdAt" DESC`;
+  return new Map(rows.map(row => [row.id, row.cause]));
 }

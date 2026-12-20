@@ -27,6 +27,7 @@ import { NotFoundError } from "@/lib/errors";
 const mocks = vi.hoisted(() => ({
 	listAlertIncidents: vi.fn(),
 	acknowledgeAlertIncident: vi.fn(),
+	resolveAlertIncidentManually: vi.fn(),
 	hasAlertOnCallDuty: vi.fn(),
 	auditUserAction: vi.fn(),
 	guardCalls: [] as Record<string, unknown>[],
@@ -35,6 +36,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/alert/incidents", () => ({
 	listAlertIncidents: mocks.listAlertIncidents,
 	acknowledgeAlertIncident: mocks.acknowledgeAlertIncident,
+	resolveAlertIncidentManually: mocks.resolveAlertIncidentManually,
 	hasAlertOnCallDuty: mocks.hasAlertOnCallDuty,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
@@ -92,7 +94,7 @@ function incidentRow(overrides: Record<string, unknown> = {}) {
 		resolvedAt: null as Date | null,
 		createdAt: new Date("2026-08-31T10:00:00.000Z"),
 		// The caller's own rule; a platform rule (teamId null) is covered separately.
-		rule: { id: "rule_1", name: "cpu guard", escalationMinutes: 15, onCallUserIds: ["u_2"], teamId: "team_1" },
+		rule: { id: "rule_1", name: "cpu guard", escalationMinutes: 15, onCallUserIds: ["u_2"], teamId: "team_1", team: { name: "Ops" } },
 		...overrides,
 	};
 }
@@ -159,6 +161,14 @@ describe("/api/alert-incidents", () => {
 			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: "RESOLVED", session, onCallOnly: false, cursor: null, take: 101 });
 		});
 
+		it("pins an authorized linked row outside the first page using the same scope", async () => {
+			mocks.listAlertIncidents.mockResolvedValueOnce([incidentRow({ id: "target", status: "ACKNOWLEDGED" })]);
+			const res = await route.GET(req("GET", undefined, "https://a.test/api/alert-incidents?focus=target"));
+			expect(mocks.listAlertIncidents).toHaveBeenNthCalledWith(1, { incidentId: "target", session, onCallOnly: false, take: 1 });
+			expect(mocks.listAlertIncidents).toHaveBeenNthCalledWith(2, { status: "ACTIVE", session, onCallOnly: false, cursor: null, take: 101 });
+			expect((await res.json()).incidents.map((row: { id: string }) => row.id)).toEqual(["target", "inc_1"]);
+		});
+
 		it("rejects an unknown status as 400, not 500", async () => {
 			const res = await route.GET(req("GET", undefined, "https://a.test/api/alert-incidents?status=BROKEN"));
 			expect(res.status).toBe(400);
@@ -174,6 +184,7 @@ describe("/api/alert-incidents", () => {
 				fingerprint: "fp-1",
 				ruleId: "rule_1",
 				ruleName: "cpu guard",
+				ruleTeamName: "Ops",
 				serverId: "srv_1",
 				serverName: "web-01",
 				metric: "cpu",
@@ -300,6 +311,19 @@ describe("/api/alert-incidents", () => {
 			const res = await route.POST(req("POST", {}));
 			expect(res.status).toBe(400);
 			expect(mocks.acknowledgeAlertIncident).not.toHaveBeenCalled();
+		});
+
+		it("records the manual close for its opening once and leaves a retry out of the audit", async () => {
+			const result = { id: "inc_1", status: "RESOLVED", createdAt: new Date(openedAt), teamId: "team_1" };
+			mocks.resolveAlertIncidentManually
+				.mockResolvedValueOnce({ ...result, closedByCaller: true })
+				.mockResolvedValueOnce({ ...result, closedByCaller: false });
+			const close = () => route.POST(req("POST", { incidentId: result.id, openedAt, action: "resolve" }));
+			expect((await close()).status).toBe(200);
+			expect((await close()).status).toBe(200);
+			expect(mocks.auditUserAction).toHaveBeenCalledExactlyOnceWith(
+				"u_1", "alert_incident.resolve", { incidentId: result.id, status: result.status, manual: true, openedAt }, undefined, result.teamId,
+			);
 		});
 
 		it("rejects a blank incidentId", async () => {
