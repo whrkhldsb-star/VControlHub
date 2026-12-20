@@ -15,7 +15,7 @@ import type { AutomationModeController } from "./hooks/use-automation-mode";
 import { ActionButton } from "@/components/action-button";
 import { Download, Pencil, Settings, Trash2, X, Zap } from "@/components/icons";
 import { IconMore } from "@/components/nav-icons";
-import { Chip, IconButton } from "@/components/ui-primitives";
+import { Chip, IconButton, Notice } from "@/components/ui-primitives";
 import { Menu, MenuItem, MenuSeparator, useDismiss } from "@/components/ui/menu";
 
 /**
@@ -87,6 +87,8 @@ interface ChatHeaderProps {
   currentModelCaps: ModelCapabilities;
   /** Live model list of the active provider (empty until probed). */
   modelList?: ModelInfo[];
+  /** Why `modelList` is the provider's saved list, when the provider did not give its own. */
+  modelsFallbackReason?: string | null;
   /** One-step model switch (PATCH + refresh). */
   onQuickSwitchModel?: (model: string) => void;
   sidebarShown?: boolean;
@@ -106,6 +108,7 @@ export function AiChatHeader({
   activeProvider,
   currentModelCaps,
   modelList = [],
+  modelsFallbackReason = null,
   onQuickSwitchModel,
   sidebarShown,
   onToggleSidebar,
@@ -172,33 +175,34 @@ export function AiChatHeader({
             <span data-model-capabilities="" className="hidden min-w-0 truncate text-xs text-[var(--text-muted)] md:inline">{capabilities}</span>
           ) : null}
           {modelMenuOpen && (
-            <div
-              role="listbox"
-              aria-label={t("aiPage.quickSwitchModelTitle")}
-              data-popover
-              className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto"
-            >
-              {switchableModels.map((model) => (
-                <button
-                  key={model}
-                  type="button"
-                  role="option"
-                  aria-selected={model === activeConv.model}
-                  onClick={() => {
-                    setModelMenuOpen(false);
-                    if (model !== activeConv.model) onQuickSwitchModel?.(model);
-                  }}
-                  data-menu-item
-                  className={model === activeConv.model ? "font-medium !text-[var(--accent)]" : undefined}
-                >
-                  <span className="min-w-0 truncate font-mono">{model}</span>
-                  {model === activeConv.model && (
-                    <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
-                </button>
-              ))}
+            <div data-popover className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto">
+              {/* As in the settings sheet: a saved list is not presented as what the provider offers now. */}
+              {modelsFallbackReason ? (
+                <Notice tone="warning" compact title={modelsFallbackReason} className="mb-1">{t("aiPage.modelsFallback")}</Notice>
+              ) : null}
+              <div role="listbox" aria-label={t("aiPage.quickSwitchModelTitle")}>
+                {switchableModels.map((model) => (
+                  <button
+                    key={model}
+                    type="button"
+                    role="option"
+                    aria-selected={model === activeConv.model}
+                    onClick={() => {
+                      setModelMenuOpen(false);
+                      if (model !== activeConv.model) onQuickSwitchModel?.(model);
+                    }}
+                    data-menu-item
+                    className={model === activeConv.model ? "font-medium !text-[var(--accent)]" : undefined}
+                  >
+                    <span className="min-w-0 truncate font-mono">{model}</span>
+                    {model === activeConv.model && (
+                      <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                      </svg>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>

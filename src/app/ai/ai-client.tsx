@@ -298,6 +298,7 @@ export function AiClient({
               activeProvider={activeProvider ?? null}
               currentModelCaps={currentModelCaps}
               modelList={provider.modelList}
+              modelsFallbackReason={provider.modelSettings.modelsFallbackReason}
               onQuickSwitchModel={(model) => void provider.handleQuickSwitchModel(model)}
               sidebarShown={showSidebar}
               onToggleSidebar={() => setShowSidebar(true)}
