@@ -29,9 +29,10 @@ export {
 } from "./archive-access";
 
 export { listStorageNodes } from "./service-nodes";
+export { checkStorageNodeHealth } from "./node-health";
 export { createFileEntry, listFileEntries, resolveLocalAbsolutePath, restoreFileEntry } from "./service-entries";
 export { summarizeStorageNodes } from "./service-overview";
-export { getFileIndexStatistics, getFileIndexStatisticsCached, queryFolderCounts } from "./service-statistics";
+export { getFileIndexStatistics, getFileIndexStatisticsCached, queryFolderCounts, queryListingCounts } from "./service-statistics";
 export { readDirectoryIndex } from "./directory-index";
 export { directorySyncFor } from "./recursive-index";
 export { syncLocalDirectoryEntries } from "./local-sync";
@@ -93,6 +94,5 @@ export { isStorageStagingPath, storageStagingPathRegex, storageStagingPatterns, 
 export { archiveErrorCopy, externalArchiveErrorCopy } from "./archive-error-copy";
 export { ExternalArchiveError, listExternalArchive } from "./archive-external-list";
 export { ArchiveExtractError, archiveKindOf, extractArchive, listArchive, planExtraction, type ExtractionResult } from "./archive-extract";
-export { localTarExclusion } from "./archive-stream";
 export { countGunzipOutput, GunzipOutputLimiter, MAX_GUNZIP_OUTPUT_BYTES } from "./gunzip-limiter";
 export { streamArchiveHandle } from "./tar-reader";

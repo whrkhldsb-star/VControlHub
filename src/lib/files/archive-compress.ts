@@ -3,13 +3,14 @@ import {
   assertNotRecycled,
   assertStorageAccess,
   createFileEntry,
-  expandStorageBasePath,
   freeBytesOn,
   getStorageWriteCapacity,
+  isStorageStagingPath,
   largestAllowedWrite,
-  localTarExclusion,
   lockStorageWriteAccess,
   normalizeIndexedPath,
+  openManagedLocalFile,
+  pinLocalArchiveDirectory,
   publishLocalFile,
   recycledAround,
   releaseStorageQuotaGuard,
@@ -20,8 +21,8 @@ import {
 } from "@/lib/storage";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { localTarForceLocalArgs, resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
-import { spawn } from "node:child_process";
+import { createGzip } from "node:zlib";
+import { pack } from "tar-stream";
 import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -46,77 +47,104 @@ class CompressOutputLimitError extends Error {
   }
 }
 
+// The system tar's -T reader uses the host code page on Windows. Keep paths
+// in the filesystem API and encode archive member names as UTF-8/PAX.
 async function runBoundedTarArchive(input: {
-  tarBinary: string;
-  args: string[];
+  basePath: string;
+  paths: string[];
+  excluded: Set<string>;
   archivePath: string;
   maxBytes: bigint | null;
   limitStatus: 403 | 507;
   limitMessage: string;
   signal: AbortSignal;
 }): Promise<void> {
-  const child = spawn(input.tarBinary, input.args, {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let stderr = "";
-  child.stderr.on("data", (chunk: Buffer | string) => {
-    stderr = (stderr + String(chunk)).slice(-16 * 1024);
-  });
-  let limitError: CompressOutputLimitError | null = null;
-  const timeoutController = new AbortController();
-  const timeoutHandle = setTimeout(() => {
-    timeoutController.abort(new Error("Compression timed out"));
-  }, COMPRESS_TIMEOUT_MS);
-  timeoutHandle.unref?.();
-  const combinedSignal = AbortSignal.any([input.signal, timeoutController.signal]);
-  const abortChild = () => {
-    try { child.kill("SIGKILL"); } catch { /* already exited */ }
-  };
-  combinedSignal.addEventListener("abort", abortChild, { once: true });
-
-  const waitForExit = new Promise<void>((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (code, signal) => {
-      if (code === 0) resolve();
-      else reject(new Error(stderr.trim() || `tar exited with ${signal ?? code ?? "error"}`));
-    });
-  });
-
+  const archive = pack();
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(COMPRESS_TIMEOUT_MS), cancel.signal]);
   let written = BigInt(0);
   const limiter = new Transform({
-    transform(chunk, _encoding, callback) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      written += BigInt(buf.byteLength);
+    transform(chunk: Buffer, _encoding, callback) {
+      written += BigInt(chunk.byteLength);
       if (input.maxBytes !== null && written > input.maxBytes) {
-        limitError = new CompressOutputLimitError(input.limitStatus, input.limitMessage);
-        abortChild();
-        callback(limitError);
+        callback(new CompressOutputLimitError(input.limitStatus, input.limitMessage));
         return;
       }
-      callback(null, buf);
+      callback(null, chunk);
     },
   });
 
-  try {
-    const [pipeResult, exitResult] = await Promise.allSettled([
-      pipeline(
-        child.stdout,
-        limiter,
-        createWriteStream(input.archivePath, { flags: "wx", mode: 0o600 }),
-        { signal: combinedSignal },
-      ),
-      waitForExit,
-    ]);
-    if (limitError) throw limitError;
-    if (pipeResult.status === "rejected") throw pipeResult.reason;
-    if (exitResult.status === "rejected") throw exitResult.reason;
-  } finally {
-    clearTimeout(timeoutHandle);
-    combinedSignal.removeEventListener("abort", abortChild);
-    if (child.exitCode === null && child.signalCode === null) {
-      abortChild();
+  // Keep at most one Windows verifier alive, sharing it across adjacent
+  // members in the same directory instead of launching one per file.
+  let pin: Awaited<ReturnType<typeof pinLocalArchiveDirectory>> | undefined;
+  let pinnedParent: string | undefined;
+  async function openMember(name: string) {
+    if (process.platform !== "win32") return openManagedLocalFile(input.basePath, name);
+    const parent = path.posix.dirname(name);
+    if (parent !== pinnedParent) {
+      await pin?.close();
+      pin = undefined;
+      pin = await pinLocalArchiveDirectory(input.basePath, parent === "." ? "" : parent);
+      pinnedParent = parent;
+    }
+    if (!pin?.cwd) throw new ValidationError(apiCopy("apiCopy.files.op.unavailable"));
+    return pin.openChild(path.posix.basename(name));
+  }
+
+  async function add(name: string, symlink?: string): Promise<void> {
+    signal.throwIfAborted();
+    const key = archivePathKey(name);
+    if (input.excluded.has(key) || isStorageStagingPath(key)) return;
+    if (symlink) {
+      // Preserve the link itself without opening or walking its target.
+      const linkname = await fs.readlink(symlink);
+      await new Promise<void>((resolve, reject) => {
+        archive.entry({ name, type: "symlink", linkname }, Buffer.alloc(0), error => error ? reject(error) : resolve());
+      });
+      return;
+    }
+    const resolved = resolveStoragePathWithinBase(input.basePath, name);
+    if (!resolved.ok) throw new ValidationError(resolved.reason);
+    const stat = await fs.lstat(resolved.path);
+    if (stat.isDirectory()) {
+      await new Promise<void>((resolve, reject) => {
+        archive.entry({ name: name + "/", type: "directory", mode: stat.mode, mtime: stat.mtime },
+          Buffer.alloc(0), error => error ? reject(error) : resolve());
+      });
+      for await (const child of await fs.opendir(resolved.path)) {
+        if (child.name.includes("\\")) throw new ValidationError(apiCopy("apiCopy.files.op.invalid"));
+        if (child.isSymbolicLink()) await add(name + "/" + child.name, path.join(resolved.path, child.name));
+        if (child.isFile() || child.isDirectory()) await add(name + "/" + child.name);
+      }
+      return;
+    }
+    const file = await openMember(name);
+    try {
+      const { size, mode, mtime } = await file.stat();
+      await pipeline(file.createReadStream(), archive.entry({ name, size, mode, mtime }), { signal });
+    } finally {
+      await file.close();
     }
   }
+
+  const output = pipeline(archive, createGzip(), limiter,
+    createWriteStream(input.archivePath, { flags: "wx", mode: 0o600 }), { signal });
+  const writeEntries = async () => {
+    for (const name of input.paths) await add(name);
+    archive.finalize();
+  };
+  const entries = writeEntries();
+  try {
+    await Promise.all([entries, output]);
+  } finally {
+    cancel.abort();
+    await Promise.allSettled([entries, output]);
+    await pin?.close();
+  }
+}
+
+function archivePathKey(name: string) {
+  return process.platform === "win32" ? name.toLowerCase() : name;
 }
 
 const MAX_CONCURRENT_COMPRESSIONS = 4;
@@ -186,8 +214,7 @@ export async function compressFiles(
   if (await indexedOutput() || await pathExists(outputResolved.path)) return conflict();
   await assertNotRecycled(node.id, outputRelativePath, "write", node.driver);
 
-  const inputs: string[] = [];
-  const excluded: string[] = [];
+  const excluded = new Set<string>();
   for (const relativePath of relativePaths) {
     if (!relativePath) return storageResult({ error: apiCopy("apiCopy.files.op.invalid") }, 400);
     if (relativePath === outputRelativePath) {
@@ -210,21 +237,7 @@ export async function compressFiles(
     await assertNotRecycled(node.id, relativePath, "read", node.driver);
     const recycled = await recycledAround(node.id, relativePath, node.driver);
     if (recycled.onPath) throw new NotFoundError(apiCopy("apiCopy.file.not.found.c7066170", { v0: String(relativePath) }));
-    if (process.platform === "win32" && recycled.below.length) {
-      const physical = await fs.realpath(resolved.path);
-      for (const member of recycled.below) {
-        const suffix = member.split("/").slice(relativePath.split("/").length).join("/");
-        const actual = await fs.realpath(path.join(physical, suffix)).catch(error => {
-          if (error.code === "ENOENT") return null;
-          throw error;
-        });
-        if (!actual) continue;
-        const spelling = path.relative(physical, actual).split(path.sep).join("/");
-        if (spelling.toLowerCase() !== suffix.toLowerCase()) throw new ValidationError(apiCopy("apiCopy.files.op.invalid"));
-        excluded.push(path.posix.join(relativePath, spelling));
-      }
-    } else excluded.push(...recycled.below);
-    inputs.push(relativePath);
+    for (const name of recycled.below) excluded.add(archivePathKey(name));
   }
 
   await fs.mkdir(path.dirname(outputResolved.path), { recursive: true });
@@ -266,16 +279,11 @@ export async function compressFiles(
   try {
     stage = await fs.mkdtemp(path.join(path.dirname(outputResolved.path), ".vch-compress-"));
     const archive = path.join(stage, "archive");
-    const base = path.resolve(expandStorageBasePath(node.basePath));
-    const listPath = path.join(stage, "files.txt");
-    await fs.writeFile(listPath, inputs.join("\0") + "\0");
-    excluded.push(path.relative(base, stage).split(path.sep).join("/"));
-    const exclusion = localTarExclusion(excluded, path.join(stage, "exclude.txt"));
-    if (exclusion.fileContent !== null) await fs.writeFile(path.join(stage, "exclude.txt"), exclusion.fileContent);
     try {
       await runBoundedTarArchive({
-        tarBinary: resolveLocalTarBinary(),
-        args: ["-czf", "-", "-C", base, ...localTarForceLocalArgs(), ...exclusion.options, "--null", "-T", listPath],
+        basePath: node.basePath,
+        paths: relativePaths,
+        excluded,
         archivePath: archive,
         maxBytes: effectiveCap,
         limitStatus,
@@ -316,9 +324,7 @@ export async function compressFiles(
   } finally {
     releaseSlot();
     if (stage) {
-      for (const name of ["archive", "files.txt", "exclude.txt"]) {
-        await fs.rm(path.join(stage, name), { force: true }).catch(() => undefined);
-      }
+      await fs.rm(path.join(stage, "archive"), { force: true }).catch(() => undefined);
       await fs.rmdir(stage).catch(() => undefined);
     }
   }

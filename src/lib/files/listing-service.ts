@@ -2,6 +2,7 @@ import { serializeBigInt, type JsonInteger } from "@/lib/format/bigint-json";
 import { pageCount } from "@/lib/http/pagination";
 import {
   assertNotRecycled,
+  checkStorageNodeHealth,
   directorySyncFor,
   getFileIndexStatisticsCached,
   getReadableStorageScope,
@@ -10,7 +11,7 @@ import {
   isStorageStagingPath,
   listFileEntries,
   listStorageNodes,
-  queryFolderCounts,
+  queryListingCounts,
   readableStoragePath,
   storageAccessDeniedCopy,
   summarizeStorageNodes,
@@ -73,10 +74,16 @@ export async function getFilesListing(
     throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
   }
   if (selectedNode && currentPath) await assertNotRecycled(nodeId, currentPath, "read", selectedNode.driver);
-  const syncWarning =
-    selectedNode && query.sync === "1" && readableStoragePath(readable, nodeId, currentPath)
-      ? await synchronizeDirectory(selectedNode, currentPath, session)
-      : null;
+  let syncWarning: string | null = null;
+  if (selectedNode && query.sync === "1" && readableStoragePath(readable, nodeId, currentPath)) {
+    // A first visit can arrive before the background probe. Wait for the
+    // default local root to be ready before taking the directory inventory.
+    if (!currentPath && selectedNode.isDefault && selectedNode.healthStatus !== "HEALTHY" &&
+        storageDriverCapabilities[selectedNode.driver].transport === "filesystem") {
+      Object.assign(selectedNode, await checkStorageNodeHealth(selectedNode.id, session));
+    }
+    syncWarning = await synchronizeDirectory(selectedNode, currentPath, session);
+  }
   const scopedNodes = selectedNode ? [selectedNode] : nodes;
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const searchQuery = query.q ?? "";
@@ -145,8 +152,8 @@ export async function getFilesListing(
     ...folderRows.flatMap((row) => (row.entryId ? [row.entryId] : [])),
   ];
   const uploadTarget = (node: { id: string }) => ({ storageNodeId: node.id, relativePath: node.id === nodeId ? currentPath : "" });
-  const [folderCounts, entries, capabilities, favoriteIds] = await Promise.all([
-    queryFolderCounts([...folderRows, ...ancestorFolders, ...nodes.map((node) => ({ storageNodeId: node.id, relativePath: "" }))], readable),
+  const [{ counts: folderCounts, totalEntries }, entries, capabilities, favoriteIds] = await Promise.all([
+    queryListingCounts([...folderRows, ...ancestorFolders, ...nodes.map((node) => ({ storageNodeId: node.id, relativePath: "" }))], readable),
     fileIds.length
       ? listFileEntries(
           undefined,
@@ -272,6 +279,7 @@ export async function getFilesListing(
       tree: { name: "All files", path: "", children: branch },
       stats: {
         ...indexStats,
+        totalEntries,
         ...summarizeStorageNodes(nodes),
         totalItems: total,
       },

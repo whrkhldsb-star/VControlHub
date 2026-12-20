@@ -4,6 +4,7 @@ import { access, copyFile, lstat, mkdir, rename, rm, rmdir, stat, unlink, writeF
 import path from "node:path";
 
 import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
+import { prisma } from "@/lib/db";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
@@ -12,7 +13,7 @@ import { uploadStageName } from "@/lib/ssh/sftp-operations";
 import { localPathVersion, withMovedLocalVersion } from "../local-identity";
 import { matchTargetMode } from "../local-permissions";
 import { openManagedLocalFile } from "../open-local-file";
-import { expandStorageBasePath, resolveStoragePathWithinBase } from "../path-utils";
+import { expandStorageBasePath, resolveStoragePathWithinBase, tenantStorageBasePath } from "../path-utils";
 import { publishLocalFile } from "../publish-local-file";
 import { storageDriverCapabilities } from "./capabilities";
 import type { StorageDriver, StorageNodeWithCredentials } from "./types";
@@ -24,7 +25,23 @@ export async function resolveManagedLocalEntryPath(input: { basePath: string; re
   return { path, absolutePath: resolved.path, allowedRoot };
 }
 
-export function createLocalDriver({ basePath }: StorageNodeWithCredentials): StorageDriver {
+async function probeRoot(node: StorageNodeWithCredentials) {
+  const root = expandStorageBasePath(node.basePath);
+  try {
+    return await stat(root);
+  } catch (error) {
+    // Only bootstrap the empty customer root generated at installation or
+    // customer creation. A missing mount that held files must stay visible.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT" || !node.id || !node.isDefault || !node.teamId ||
+        node.lastHealthyAt || node.basePath !== tenantStorageBasePath(node.teamId)) throw error;
+    if (await prisma.fileEntry.findFirst({ where: { storageNodeId: node.id }, select: { id: true } })) throw error;
+    await mkdir(root, { recursive: true });
+    return stat(root);
+  }
+}
+
+export function createLocalDriver(node: StorageNodeWithCredentials): StorageDriver {
+  const { basePath } = node;
   const entry = (relativePath: string) => resolveManagedLocalEntryPath({ basePath, relativePath });
   function filePath(relativePath: string) {
     const resolved = resolveStoragePathWithinBase(basePath, relativePath);
@@ -37,7 +54,7 @@ export function createLocalDriver({ basePath }: StorageNodeWithCredentials): Sto
     healthTransport: null,
     async probe(translate) {
       const root = expandStorageBasePath(basePath);
-      if (!(await stat(root)).isDirectory()) throw new BusinessError(translate("backend.storage.localRootNotDir"));
+      if (!(await probeRoot(node)).isDirectory()) throw new BusinessError(translate("backend.storage.localRootNotDir"));
       await access(root, constants.R_OK | constants.W_OK);
     },
     async mkdir(relativePath, allowExisting) {

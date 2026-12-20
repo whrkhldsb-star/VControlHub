@@ -97,8 +97,17 @@ export async function queryFolderCounts(
   folders: Array<{ storageNodeId: string; relativePath: string }>,
   readable?: ReadableStorageScope | null,
 ) {
+  return (await queryListingCounts(folders, readable)).counts;
+}
+
+/** Count visible entries in the same scan as the root badges, so the drive
+ * total tracks writes even while the expensive media facets are cached. */
+export async function queryListingCounts(
+  folders: Array<{ storageNodeId: string; relativePath: string }>,
+  readable?: ReadableStorageScope | null,
+) {
   const counts = new Map<string, { fileCount: JsonInteger; folderCount: JsonInteger }>();
-  if (!folders.length) return counts;
+  let totalEntries = BigInt(0);
   const uniqueFolders = [...new Map(folders.map((folder) => [`${folder.storageNodeId}:${folder.relativePath}`, folder])).values()];
   const directoryExpr = Prisma.sql`("entryType" = 'DIRECTORY' OR "mimeType" = 'inode/directory') IS TRUE`;
   // fileCount: live files anywhere below the folder; folderCount: distinct
@@ -124,8 +133,8 @@ export async function queryFolderCounts(
   }
   if (rootNodes.size) {
     // The node root: every live entry is below it; its child directories are the first path segments.
-    const rows = await prisma.$queryRaw<Array<{ storageNodeId: string; fileCount: bigint; folderCount: bigint }>>(Prisma.sql`
-      SELECT e."storageNodeId", count(*) FILTER (WHERE NOT e.directory) AS "fileCount",
+    const rows = await prisma.$queryRaw<Array<{ storageNodeId: string; total: bigint; fileCount: bigint; folderCount: bigint }>>(Prisma.sql`
+      SELECT e."storageNodeId", count(*) AS total, count(*) FILTER (WHERE NOT e.directory) AS "fileCount",
         count(DISTINCT e.child) FILTER (WHERE e.directory OR e.depth > 1) AS "folderCount"
       FROM (
         SELECT "storageNodeId", split_part("relativePath", '/', 1) AS child,
@@ -137,7 +146,10 @@ export async function queryFolderCounts(
           AND ${noRecycledAncestorForNodes([...rootNodes])} AND "relativePath" !~ ${storageStagingPathRegex}
       ) e GROUP BY e."storageNodeId"
     `);
-    for (const row of rows) counts.set(`${row.storageNodeId}:`, folderCounts(row));
+    for (const row of rows) {
+      totalEntries += row.total;
+      counts.set(`${row.storageNodeId}:`, folderCounts(row));
+    }
   }
   for (const group of groups.values()) {
     const depth = group.parent ? group.parent.split("/").length : 0;
@@ -169,7 +181,7 @@ export async function queryFolderCounts(
     const key = `${folder.storageNodeId}:${folder.relativePath}`;
     if (!counts.has(key)) counts.set(key, { fileCount: 0, folderCount: 0 });
   }
-  return counts;
+  return { counts, totalEntries: serializeBigInt(totalEntries) };
 }
 
 function folderCounts(row: { fileCount: bigint; folderCount: bigint }) {

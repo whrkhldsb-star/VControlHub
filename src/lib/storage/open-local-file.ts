@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { open, readlink, realpath } from "node:fs/promises";
+import { lstat, open, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { expandStorageBasePath, resolveStoragePathWithinBase } from "./path-utils";
+import { expandStorageBasePath, normalizeStorageEntryName, resolveStoragePathWithinBase } from "./path-utils";
 
 // The child's standard input is a duplicate of the already-open file handle.
 const windowsHandlePath = `$ErrorActionPreference='Stop'
@@ -95,7 +95,27 @@ export async function pinLocalArchiveDirectory(basePath: string, relativePath: s
     const handle = await openManagedLocalFile(basePath, relativePath, true);
     return { fd: handle.fd, cwd: undefined, close: () => handle.close() };
   }
-  return pinWindowsArchivePath(basePath, relativePath, false);
+  const pinned = await pinWindowsArchivePath(basePath, relativePath, false);
+  // Windows lacks O_NOFOLLOW. While the parent chain is pinned, a
+  // non-following lookup must identify the exact file we just opened.
+  async function openChild(name: string) {
+    const child = normalizeStorageEntryName(name);
+    if (!child.ok) throw new ValidationError(child.reason);
+    const filename = path.join(pinned.cwd, child.path);
+    const file = await open(filename, constants.O_RDONLY);
+    try {
+      const actual = await file.stat({ bigint: true });
+      const leaf = await lstat(filename, { bigint: true });
+      if (!pinned.held() || !actual.isFile() || !leaf.isFile() || actual.ino !== leaf.ino || actual.dev !== leaf.dev) {
+        throw new ValidationError(t("backend.storage.pathExceedsRoot"));
+      }
+      return file;
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
+  }
+  return { ...pinned, openChild };
 }
 
 /** External archivers need a filename on Windows; disallow replacement of every component until they exit. */
@@ -119,6 +139,11 @@ export async function pinWindowsArchivePath(basePath: string, relativePath: stri
       guard.once("error", failed);
       guard.stdout.once("data", data => { clearTimeout(timer); if (data.toString() === "1") resolve(); else failed(); });
     });
-    return { fd: undefined, cwd: path.join(root, relativePath), close: async () => { guard.stdin.end(); await closed; } };
+    return {
+      fd: undefined,
+      cwd: path.join(root, relativePath),
+      held: () => guard.exitCode === null && guard.signalCode === null && !guard.stdin.writableEnded,
+      close: async () => { guard.stdin.end(); await closed; },
+    };
   } catch (error) { guard.stdin.end(); throw error; }
 }

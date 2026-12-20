@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
+import { extractArchive, listArchive, planExtraction } from "@/lib/storage";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,6 +93,29 @@ describe("POST /api/files/compress", () => {
     if (tempDir) await rm(tempDir, { recursive: true, force: true });
     tempDir = "";
   });
+
+  it("round-trips Chinese folders and filenames, including an ASCII file under a Chinese parent", async () => {
+    await setupLocalNode();
+    const basePath = path.join(tempDir, "本机存储");
+    const parentDir = path.join(basePath, "归档");
+    await mkdir(path.join(parentDir, "行程"), { recursive: true });
+    await writeFile(path.join(parentDir, "行程", "车票 🧳.txt"), "二等座");
+    await writeFile(path.join(parentDir, "copy.txt"), "copy");
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", driver: "LOCAL", basePath });
+
+    const response = await request({
+      storageNodeId: "node_1", relativePaths: ["归档/行程", "归档/copy.txt"], targetDir: "归档", outputName: "出行资料",
+    });
+    expect(response.status).toBe(200);
+    const archiveName = "出行资料.tar.gz";
+    const filePath = path.join(parentDir, archiveName);
+    const entries = await listArchive(filePath, "tar.gz");
+    expect(entries.map(entry => entry.name).sort()).toEqual(["归档/copy.txt", "归档/行程", "归档/行程/车票 🧳.txt"]);
+    const plan = await planExtraction(filePath, "tar.gz");
+    const { folderName } = await extractArchive({ filePath, kind: "tar.gz", archiveName, parentDir, plan });
+    expect(await fs.readFile(path.join(parentDir, folderName, "行程", "车票 🧳.txt"), "utf8")).toBe("二等座");
+    expect(await fs.readFile(path.join(parentDir, folderName, "copy.txt"), "utf8")).toBe("copy");
+  }, 60_000); // Includes the Windows handle checks for both packing and extraction.
 
   it("leaves files in the recycle bin out of the archive, and refuses a deleted input", async () => {
     // Deleting only marks the index; b.txt is still on disk and used to come back inside the new archive.
@@ -292,6 +316,7 @@ describe("POST /api/files/compress", () => {
     try {
       const first = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir: "docs", outputName: "first" });
       expect(first.status).toBe(500);
+      expect((await first.json()).error).toContain("destination");
       const second = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir: "docs", outputName: "second" });
       expect(second.status).toBe(500);
       // Without freeing the slot inside try/finally, the 3rd request for this user would return 429 forever.

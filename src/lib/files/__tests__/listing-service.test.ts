@@ -10,7 +10,7 @@ vi.mock("@/lib/storage", async (importOriginal) => ({
   listStorageNodes: mocks.nodes,
   listFileEntries: mocks.entries,
   getFileIndexStatisticsCached: mocks.stats,
-  queryFolderCounts: mocks.counts,
+  queryListingCounts: async () => ({ counts: await mocks.counts(), totalEntries: 1208 }),
   getStorageAccessCapabilities: mocks.capabilities,
   getStorageAccessCapabilityKey: ({ storageNodeId, relativePath }: { storageNodeId: string; relativePath: string }) =>
     `${storageNodeId}:${relativePath}`,
@@ -27,7 +27,7 @@ const file = {id:"last-file",name:"last.txt",entryType:"FILE",mimeType:"text/pla
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.nodes.mockResolvedValue([node]);
-  mocks.stats.mockResolvedValue({totalEntries:1208,deletedEntries:12,previewableEntries:1200,remoteDirectoryCount:8});
+  mocks.stats.mockResolvedValue({totalEntries:0,deletedEntries:12,previewableEntries:1200,remoteDirectoryCount:8});
   mocks.counts.mockResolvedValue(new Map());
   mocks.query.mockResolvedValue({rows:[{storageNodeId:node.id,relativePath:file.relativePath,name:file.name,entryId:file.id,directory:false}],total:1208,page:1});
   mocks.entries.mockResolvedValue([file]);

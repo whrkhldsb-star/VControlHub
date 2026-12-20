@@ -6,6 +6,8 @@ import type { StorageDriverCapabilities } from "./capabilities";
 /** Backing operations also accept nodes without an index id. A paired file share requires one. */
 export type StorageNodeWithCredentials = StorageSshCredentialNode & {
   id?: string;
+  isDefault?: boolean;
+  lastHealthyAt?: Date | null;
   driver: string;
   basePath: string;
   expectedRoot?: string;

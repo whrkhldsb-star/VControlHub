@@ -137,17 +137,6 @@ function buildLocalTarArgs(directoryPath: string, entryName: string, excluded: s
 	return [...args, "--", memberRoot];
 }
 
-/**
- * Exclusions for a tar that reads its members from a list: the options to add, and what the exclusion file
- * must contain (POSIX GNU tar reads it from a file; Windows bsdtar takes each name as an argument).
- */
-export function localTarExclusion(excluded: string[], excludeFilePath: string): { options: string[]; fileContent: string | null } {
-	if (!excluded.length) return { options: localStagingExcludes, fileContent: null };
-	const content = archiveExclusionInput(excluded);
-	if (BSD_TAR) return { options: [...localStagingExcludes, ...excluded.map(bsdtarExclude)], fileContent: null };
-	return { options: [...localStagingExcludes, "--no-wildcards", "--anchored", `--exclude-from=${excludeFilePath}`], fileContent: content };
-}
-
 export function streamLocalTarGz(directoryPath: string, entryName: string, excluded: string[] = [], pinned?: { fd?: number; close: () => Promise<void> }) {
 	const pinAsDot = Boolean(pinned && !IS_WINDOWS);
 	const pinnedExclusions = pinAsDot ? excluded.map(name => "./" + name.split("/").slice(1).join("/")) : excluded;

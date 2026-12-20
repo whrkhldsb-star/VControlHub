@@ -72,9 +72,7 @@ export function readListFilesAddress(params: Record<string, string | string[] | 
  * POST /api/files/compress
  *
  * Creates a local .tar.gz archive from selected file/folder paths under a
- * single storage node. The route resolves every path inside the node base and
- * feeds tar via a null-delimited file list, so names starting with '-' or
- * containing whitespace never become command-line flags.
+ * single storage node. Member names are passed directly to the tar writer.
  */
 export const compressFilesBodySchema = z.object({
   storageNodeId: z.string().trim().min(1),
