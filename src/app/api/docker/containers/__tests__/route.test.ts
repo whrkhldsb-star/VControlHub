@@ -133,7 +133,10 @@ describe("/api/docker/containers audit coverage", () => {
       status: 200,
       data: [],
       dockerAvailable: false,
-      message: "Docker is not installed or Docker socket is unavailable",
+      dockerIssue: "daemon",
+      message: "Cannot reach the Docker engine",
+      // The start instructions depend on the control plane's operating system.
+      installHint: expect.any(String),
       dockerScope: {
         scope: "hub-host",
         socketPath: dockerEngineSocketPath(),

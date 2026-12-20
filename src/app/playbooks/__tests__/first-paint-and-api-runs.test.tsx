@@ -48,6 +48,7 @@ const stored = (id: string, over: Partial<PlaybookRunRecord> = {}): PlaybookRunR
 	dryRun: false,
 	triggerContext: { type: "cron", expression: "0 3 * * *", scheduledFor: "2026-01-02T03:00:00.000Z" },
 	triggerKey: `cron:pb_1:${id}`,
+	stepPlan: [{ stepId: "restart", name: "Restart cache", targets: ["Cache 1"] }],
 	stepResults: [{
 		stepId: "restart", status: "ok", startedAt: "2026-01-02T03:00:01.000Z", completedAt: "2026-01-02T03:00:09.000Z",
 		summary: "command request cmd_1 completed", summaryCode: "command_completed", commandRequestId: "cmd_1", attempt: 0,
@@ -102,7 +103,7 @@ describe("playbook run rows of the first paint and of the API", () => {
 		// API tokens read run history too: a field leaves it, or joins it, on purpose.
 		expect(Object.keys(row!).sort()).toEqual([
 			"completedAt", "createdAt", "createdById", "dryRun", "errorMessage", "id", "playbookId", "startedAt", "status",
-			"stepResults", "triggerContext", "triggerKey", "updatedAt",
+			"stepPlan", "stepResults", "triggerContext", "triggerKey", "updatedAt",
 		]);
 		expect(row).toMatchObject({
 			startedAt: "2026-01-02T03:00:00.000Z", completedAt: null,

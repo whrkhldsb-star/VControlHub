@@ -726,8 +726,7 @@ describe("quick service docker lifecycle", () => {
 
 		await expect(getDockerEnvironmentStatus()).resolves.toEqual(expect.objectContaining({
 			available: false,
-			message: expect.stringMatching(/Docker is not installed|尚未安装 Docker/),
-			installHint: expect.stringContaining("get.docker.com"),
+			dockerIssue: "client", installHint: expect.stringContaining("docker version"),
 		}));
 	});
 

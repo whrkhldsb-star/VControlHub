@@ -2,7 +2,7 @@
 
 import { EmptyState } from "@/components/page-shell";
 import { InlineLoading } from "@/components/ui-primitives";
-import { ActionButton } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { DockerContainerCard } from "./docker-container-card";
 import { type Container, type ContainerStats } from "./docker-helpers";
 import type { ProjectAction } from "./use-docker-page";
@@ -13,6 +13,7 @@ export function DockerContainerList({
 	loading,
 	listFailed = false,
 	failureReason,
+	diagnoseServerId,
 	onRetry,
 	containers,
 	grouped,
@@ -30,10 +31,9 @@ export function DockerContainerList({
 	canManage: boolean;
 	emptyAction?: React.ReactNode;
 	loading: boolean;
-	/** The list could not be loaded; the reason is in the notice above it. */
 	listFailed?: boolean;
-	/** Why, when known: the notice above can be dismissed, this stays. */
 	failureReason?: string;
+	diagnoseServerId?: string;
 	onRetry?: () => void;
 	containers: Container[];
 	grouped: { project: string; containers: Container[] }[];
@@ -72,10 +72,14 @@ export function DockerContainerList({
 		return (
 			<EmptyState
 				title={t("dockerPage.listFailed.title")}
-				text={failureReason || t("dockerPage.listFailed.text")}
 				variant="boxed"
-				action={onRetry ? <ActionButton size="sm" variant="secondary" onClick={onRetry}>{t("dockerPage.listFailed.retry")}</ActionButton> : undefined}
-			/>
+				action={<div className="flex flex-wrap justify-center gap-2">
+					{diagnoseServerId && <ButtonLink size="sm" href={`/servers?serverId=${encodeURIComponent(diagnoseServerId)}`}>{t("dockerPage.diagnoseServer")}</ButtonLink>}
+					{onRetry && <ActionButton size="sm" variant="secondary" onClick={onRetry}>{t("dockerPage.listFailed.retry")}</ActionButton>}
+				</div>}
+			>
+				<span role="alert">{failureReason || t("dockerPage.listFailed.text")}</span>
+			</EmptyState>
 		);
 	}
 	if (containers.length === 0) {

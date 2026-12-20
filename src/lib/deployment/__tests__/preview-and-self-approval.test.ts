@@ -117,6 +117,7 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
 
   it("previews the rendered command, why it waits, and whether the caller may approve it", async () => {
     const mine = await previewDeploymentSubmission(launch, approver);
+    expect(mine.targets).toEqual(launch.serverIds.map(id => ({ id, name: id, host: id + ".test", port: 22 })));
     expect(mine).toMatchObject({
       // Rendered as the launch renders it (the values travel as quoted arguments, never spliced into the text).
       renderedCommand: expect.stringContaining("1.2.3"), requiresApproval: true, reason: "policy_always", effectivePolicy: "always",
@@ -128,6 +129,13 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
     policy.commandSelfReview = "platform_admins";
     expect(await previewDeploymentSubmission(launch, approver)).toMatchObject({ canSelfApprove: false });
     // Nothing was created by looking.
+    expect(db.deploymentRun.create).not.toHaveBeenCalled();
+    expect(createCommand).not.toHaveBeenCalled();
+  });
+
+  it("names a target that became unavailable between selection and submission", async () => {
+    db.server.findMany.mockResolvedValueOnce([endpoint("a"), endpoint("b", { name: "Finance", onboardingStatus: "NEEDS_ATTENTION" })]);
+    await expect(createDeploymentRunFromTemplate(launch, approver)).rejects.toThrow(/Finance/);
     expect(db.deploymentRun.create).not.toHaveBeenCalled();
     expect(createCommand).not.toHaveBeenCalled();
   });

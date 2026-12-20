@@ -1,6 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { manualRunInitiator } from "@/lib/command/approval-identity";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -28,18 +29,27 @@ export async function requireScheduledTask(
 	return task;
 }
 
-export async function visibleScheduledTargets<T extends { serverIds: string[] }>(
+async function scheduledTargets<T extends { serverIds: string[] }>(
 	tasks: T[],
 	session: SessionScope,
 	ignoreReadPermission = false,
 ) {
 	const ids = [...new Set(tasks.flatMap(task => task.serverIds))];
-	if (!ids.length) return tasks;
-	const readable = (ignoreReadPermission || sessionHasPermission(session, "server:read")) ? await prisma.server.findMany({
-		where: { id: { in: ids }, AND: serverTeamWhere(session) }, select: { id: true },
+	const readable = ids.length && (ignoreReadPermission || sessionHasPermission(session, "server:read")) ? await prisma.server.findMany({
+		where: { id: { in: ids }, AND: serverTeamWhere(session) }, select: { id: true, name: true, host: true, port: true },
 	}) : [];
-	const visible = new Set(readable.map(server => server.id));
-	return tasks.map(task => ({ ...task, serverIds: task.serverIds.filter(id => visible.has(id)) }));
+	const visible = new Map(readable.map(server => [server.id, server]));
+	return tasks.map(task => {
+		const targets = task.serverIds.flatMap(id => visible.get(id) ?? []);
+		return { task, targets, serverIds: targets.map(target => target.id) };
+	});
+}
+
+export async function visibleScheduledTargets<T extends { serverIds: string[] }>(
+	tasks: T[], session: SessionScope, ignoreReadPermission = false,
+) {
+	const rows = await scheduledTargets(tasks, session, ignoreReadPermission);
+	return rows.map(({ task, serverIds }) => ({ ...task, serverIds }));
 }
 
 export async function listScheduledTasks(
@@ -54,7 +64,8 @@ export async function listScheduledTasks(
 		take: limit,
 		include: { creator: { select: { username: true, displayName: true } } },
 	});
-	return visibleScheduledTargets(tasks, session);
+	const rows = await scheduledTargets(tasks, session);
+	return rows.map(({ task, serverIds, targets }) => ({ ...task, serverIds, targets }));
 }
 
 export type ScheduledTaskRunSummary = {
@@ -63,6 +74,8 @@ export type ScheduledTaskRunSummary = {
 	/** The command's own status while the run is in flight, else how the run settled (SUPERSEDED: expired unapproved). */
 	status: string;
 	manual: boolean;
+	creatorName: string | null;
+	triggeredBy: string | null;
 	dispatchedAt: Date;
 	completedAt: Date | null;
 };
@@ -88,17 +101,35 @@ export async function listRecentScheduledTaskRuns(
 				take: Math.max(1, Math.min(20, Math.trunc(perTask))),
 				select: {
 					id: true, commandRequestId: true, status: true, manual: true, dispatchedAt: true, completedAt: true,
-					commandRequest: { select: { status: true } },
+					commandRequest: { select: {
+						status: true, idempotencyKey: true,
+						requester: { select: { username: true, displayName: true } },
+					} },
 				},
 			},
 		},
 	});
-	for (const task of Array.isArray(tasks) ? tasks : []) {
+	// The request preserves both identities even after another editor takes over the schedule.
+	const initiatorIds = new Map<string, string>();
+	for (const task of tasks ?? []) {
+		for (const run of task.runs ?? []) {
+			const id = run.manual && manualRunInitiator(run.commandRequest?.idempotencyKey);
+			if (id) initiatorIds.set(run.id, id);
+		}
+	}
+	const users = initiatorIds.size ? await prisma.user.findMany({
+		where: { id: { in: [...new Set(initiatorIds.values())] } },
+		select: { id: true, username: true, displayName: true },
+	}) : [];
+	const names = new Map(users.map(user => [user.id, user.displayName || user.username]));
+	for (const task of tasks ?? []) {
 		out[task.id] = (task.runs ?? []).map((run) => ({
 			id: run.id,
 			commandRequestId: run.commandRequestId,
 			status: run.status === "DISPATCHED" ? run.commandRequest?.status ?? run.status : run.status,
 			manual: run.manual,
+			creatorName: run.commandRequest?.requester?.displayName || run.commandRequest?.requester?.username || null,
+			triggeredBy: names.get(initiatorIds.get(run.id) ?? "") ?? null,
 			dispatchedAt: run.dispatchedAt,
 			completedAt: run.completedAt,
 		}));

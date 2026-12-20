@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
+import type { DeploymentPreview } from "@/lib/deployment/service";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -15,6 +16,7 @@ import { Badge, Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
 import { randomId } from "@/lib/ui/random-id";
+import { TargetSummary } from "./target-summary";
 
 type DeploymentTemplateOption = {
 	bodyHidden?: boolean;
@@ -23,22 +25,6 @@ type DeploymentTemplateOption = {
 	description?: string | null;
 	command: string;
 	variables?: string[];
-};
-
-/** What POST /api/deployments/preview answers: what launching would do, before anything is launched. */
-type DeploymentPreview = {
-	riskLevel: string;
-	riskReasons: string[];
-	denylisted: boolean;
-	requiresApproval: boolean;
-	reason: string;
-	effectivePolicy: string;
-	canSelfApprove: boolean;
-	requiresRiskAck: boolean;
-	renderedCommand: string;
-	hasRollbackCommand: boolean;
-	targetCount: number;
-	policy?: { overridden: boolean; degraded: boolean };
 };
 
 type DeploymentDraft = {
@@ -383,9 +369,10 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 						{preview.policy?.degraded && <Notice tone="warning" compact>{t("commandsPage.policyDegraded")}</Notice>}
 						<p className="text-xs text-[var(--text-secondary)]">
 							{t("commandsPage.targetCount", { count: preview.targetCount })}
-							{review.draft.canaryFirst && canary ? <> · {t("deploymentsPage.launch.canarySummary", { name: canary.name })}</> : null}
+							{review.draft.canaryFirst && preview.targets[0] ? <> · {t("deploymentsPage.launch.canarySummary", { name: preview.targets[0].name })}</> : null}
 							{review.draft.stopOnFailure ? <> · {t("commandsPage.stopOnFailure")}</> : null}
 						</p>
+						<TargetSummary targets={preview.targets} firstBatch={review.draft.canaryFirst ? 1 : review.draft.maxConcurrency} />
 						{preview.renderedCommand && <pre data-inset className="max-h-48 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs">{preview.renderedCommand}</pre>}
 						{!preview.hasRollbackCommand && <Notice tone="warning" compact>{t("deploymentsPage.launch.noRollbackWarning")}</Notice>}
 						{preview.requiresApproval && preview.canSelfApprove && (

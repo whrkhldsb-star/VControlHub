@@ -21,7 +21,7 @@ import {
   type DeploymentApprovalOptions,
 } from "./command-submission";
 import { linkExistingDeploymentCommand, linkOrFailDeploymentRun, resolveDeploymentRunStatus, sameTargets } from "./run-reconciliation";
-import { deploymentShellForServers, type SessionScope } from "./run-scope";
+import { prepareDeploymentTargets, type SessionScope } from "./run-scope";
 import { renderDeploymentCommand } from "./variables";
 
 export { canSelfApproveDeployments, type DeploymentApprovalOptions } from "./command-submission";
@@ -64,6 +64,7 @@ export type DeploymentPreview = {
   renderedCommand: string;
   hasRollbackCommand: boolean;
   targetCount: number;
+  targets: Awaited<ReturnType<typeof prepareDeploymentTargets>>["targets"];
   policy: { overridden: boolean; degraded: boolean };
 };
 
@@ -77,7 +78,7 @@ export async function previewDeploymentSubmission(
   session: SessionScope,
 ): Promise<DeploymentPreview> {
   const normalized = normalizeDeploymentInput({ ...input, requesterId: session.userId });
-  const shell = await deploymentShellForServers(normalized.serverIds, session);
+  const { shell, targets } = await prepareDeploymentTargets(normalized.serverIds, session);
   const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
   if (!template) throw new NotFoundError(t("backend.deployment.deploymentTemplateNotFound"));
   if (template.createdById !== undefined && !canReadTemplateBody(template, session)) {
@@ -100,6 +101,7 @@ export async function previewDeploymentSubmission(
     renderedCommand,
     hasRollbackCommand: Boolean(template.rollbackCommand?.trim()),
     targetCount: normalized.serverIds.length,
+    targets,
     policy: { overridden: resolution.overridden, degraded: resolution.degraded },
   };
 }
@@ -216,7 +218,7 @@ async function createDeploymentRunFromTemplateUnlocked(
       return linked;
     }
   }
-  const shell = await deploymentShellForServers(normalized.serverIds, session);
+  const { shell } = await prepareDeploymentTargets(normalized.serverIds, session);
   const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
   if (!template) throw new NotFoundError(t("backend.deployment.deploymentTemplateNotFound"));
   if (template.createdById !== undefined && !canReadTemplateBody(template, session)) {

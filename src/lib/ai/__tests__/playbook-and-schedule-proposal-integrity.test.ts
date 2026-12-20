@@ -161,6 +161,7 @@ describe("P1-1 a playbook edited after its proposal never runs", () => {
   function queueClient() {
     return {
       $queryRaw: vi.fn(async () => [{ id: "team-1" }]),
+      server: { findMany: vi.fn(async () => [{ id: "srv-1", name: "srv-1" }]) },
       playbookRun: {
         findFirst: vi.fn(async () => null),
         create: vi.fn(async ({ data }: { data: Row }) => ({ id: "run-1", ...data })),

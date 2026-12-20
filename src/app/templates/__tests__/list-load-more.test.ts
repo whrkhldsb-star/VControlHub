@@ -73,7 +73,7 @@ describe("S5-5: the templates list says how many it shows of how many, and loads
 	it("loads the next page on request and stops offering it when the list is whole", async () => {
 		const user = userEvent.setup();
 		api.get.mockResolvedValueOnce({ templates: [listed("b")], truncated: false, limit: 200, total: 2 });
-		render(createElement(TemplateListClient, { templates: [listed("a")], servers: [], canCreate: false, truncated: true, listLimit: 200, listTotal: 2 }), { locale: "en" });
+		render(createElement(TemplateListClient, { templates: [listed("a")], canCreate: false, truncated: true, listLimit: 200, listTotal: 2 }), { locale: "en" });
 		expect(screen.getByTestId("templates-truncated")).toHaveTextContent("Showing 1 of 2 templates");
 		await user.click(screen.getByTestId("templates-load-more"));
 		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/command-templates?offset=1"));
@@ -86,7 +86,7 @@ describe("S5-5: the templates list says how many it shows of how many, and loads
 	it("says a failed load in a toast and keeps what is listed", async () => {
 		const user = userEvent.setup();
 		api.get.mockRejectedValueOnce(new Error("offline"));
-		render(createElement(TemplateListClient, { templates: [listed("a")], servers: [], canCreate: false, truncated: true, listLimit: 200, listTotal: 3 }), { locale: "en" });
+		render(createElement(TemplateListClient, { templates: [listed("a")], canCreate: false, truncated: true, listLimit: 200, listTotal: 3 }), { locale: "en" });
 		await user.click(screen.getByTestId("templates-load-more"));
 		expect(await screen.findByText("offline")).toBeInTheDocument();
 		expect(screen.getByText("Template a")).toBeInTheDocument();

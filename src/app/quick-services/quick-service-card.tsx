@@ -63,6 +63,7 @@ export function ServiceCard({
 	item,
 	tab,
 	busy,
+	installBlocked,
 	pendingTaskHref,
 	onInstall,
 	onStart,
@@ -79,6 +80,7 @@ export function ServiceCard({
 	item: CatalogItemLike;
 	tab: string;
 	busy: boolean;
+	installBlocked?: boolean;
 	/** The task of a queued job of this app that has not finished yet. */
 	pendingTaskHref?: string;
 	onInstall: () => void;
@@ -167,11 +169,13 @@ export function ServiceCard({
 
 			{/* Actions */}
 			<div className="mt-auto flex min-h-9 flex-wrap items-center gap-2 pt-1">
-				{tab !== "installed" && item.status === "available" && (
+				{tab !== "installed" && item.status === "available" && (installBlocked ? (
+					<ButtonLink size="sm" variant="outline" href="#docker-status">{t("qsPage.installBlocked")}</ButtonLink>
+				) : (
 					<ActionButton size="sm" variant="outline" onClick={onInstall} disabled={busy}>
 						{busy ? t("qsPage.installingLabel") : t("qsPage.installNow")}
 					</ActionButton>
-				)}
+				))}
 				{tab !== "installed" && item.status !== "available" && onManage && (
 					<ActionButton size="sm" variant="secondary" onClick={onManage} aria-label={t("qsPage.manageInstalledAria", { name: item.name })}>
 						{t("qsPage.manageInstalled")}

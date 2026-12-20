@@ -165,6 +165,14 @@ export type PlaybookRecord = {
   updatedAt: Date;
 };
 
+/** The plan at queue time, including steps the run never reached. */
+export type PlaybookRunStep = {
+  stepId: string;
+  name: string;
+  targets: string[];
+  preview?: string;
+};
+
 export type PlaybookRunRecord = {
   id: string;
   playbookId: string;
@@ -172,6 +180,7 @@ export type PlaybookRunRecord = {
   dryRun: boolean;
   triggerContext: unknown;
   triggerKey: string | null;
+  stepPlan: PlaybookRunStep[];
   stepResults: PlaybookStepResult[];
   errorMessage: string | null;
   startedAt: Date | null;

@@ -5,15 +5,16 @@ import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
 import { dockerEngineEndpoint, dockerEngineSocketPath } from "@/lib/runtime/platform-paths";
 import { SSH_CONNECTION_SERVER_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
+import { dockerGuidance, dockerProbeIssue, type DockerIssue } from "./diagnostics";
 
-const UNAVAILABLE_CODES = new Set(["ENOENT", "ECONNREFUSED", "EACCES"]);
+const UNAVAILABLE_CODES = new Set(["ENOENT", "ECONNREFUSED", "EACCES", "EPERM"]);
 
 // Both transports decode the same wire format. Logs and non-JSON error bodies are strings.
 type DockerData = string | number | boolean | null | DockerData[] | { [key: string]: DockerData };
 
-export type DockerEngineResult =
+export type DockerEngineResult = { dockerIssue?: DockerIssue; installHint?: string } & (
 	| { ok: boolean; status: number; data: DockerData; dockerAvailable?: true; message?: string }
-	| { ok: true; status: 200; data: DockerData; dockerAvailable: false; message: string };
+	| { ok: true; status: 200; data: DockerData; dockerAvailable: false; message: string });
 
 export type DockerScope = {
 	scope: "hub-host" | "remote-vps";
@@ -189,15 +190,16 @@ export function requestDockerEngine(
 		request.on("error", (error) => {
 			if (UNAVAILABLE_CODES.has((error as NodeJS.ErrnoException).code ?? "")) {
 				logger.warn("Docker socket unavailable", error, { apiPath, method });
-				resolve({ ok: true, status: 200, data: unavailableData, dockerAvailable: false, message: "Docker is not installed or Docker socket is unavailable" });
+				const dockerIssue = dockerProbeIssue("daemon", (error as NodeJS.ErrnoException).code, error.message);
+				resolve({ ok: true, status: 200, data: unavailableData, dockerAvailable: false, dockerIssue, message: "Docker socket unavailable" });
 				return;
 			}
 			logger.error("Docker socket request failed", error, { apiPath, method });
-			resolve({ ok: false, status: 502, data: { message: "Docker daemon unreachable" } });
+			resolve({ ok: false, status: 502, dockerIssue: "daemon", data: { message: "Docker daemon unreachable" } });
 		});
 		request.on("timeout", () => {
 			request.destroy();
-			resolve({ ok: false, status: 504, data: { message: "Docker API timeout" } });
+			resolve({ ok: false, status: 504, dockerIssue: "daemon", data: { message: "Docker API timeout" } });
 		});
 		if (body) request.write(body);
 		request.end();
@@ -274,12 +276,12 @@ export async function requestRemoteDockerEngine(
 		return { ok: false, status: 403, data: { message: "Server is disabled" } };
 	}
 
-	const sshParams = await buildSshParamsFromServer(server, server.sshKey, options.expectedTeamId);
-
 	// Build curl command. Use -s (silent), -w to get HTTP status, output body to stdout.
 	// For methods other than GET, add -X method. For body, pipe via heredoc-free approach.
 	// curl --unix-socket /var/run/docker.sock -s -w '\n%{http_code}' [-X METHOD] [-d @-] http://localhost{apiPath}
 	const methodFlag = method !== "GET" ? ` -X ${method}` : "";
+	// curl stops before SSH does, so a hung engine answers "000" instead of looking like a lost connection.
+	const maxTime = ` -m ${Math.max(5, Math.floor(timeoutMs / 1000) - 5)}`;
 	// Docker refuses a JSON body sent as curl -d's default form encoding
 	// ("unsupported Content-Type header"): creating a volume or network on a
 	// remote server always failed.
@@ -298,18 +300,20 @@ export async function requestRemoteDockerEngine(
 			// Keep private read/write descriptors. Even SIGKILL during the fetch leaves no named file.
 			'exec 3<"$f" 4>"$f" || exit 1', 'rm -f -- "$f" || exit 1',
 			'trap - EXIT',
-			`code=$(ulimit -f 8192 || exit 1; curl --max-filesize 4194304 --unix-socket /var/run/docker.sock -sS -o /dev/fd/4 -w '%{http_code}'${methodFlag} 'http://localhost${apiPath}') || { rc=$?; printf '\\n%s' "$code"; exit "$rc"; }`,
+			`code=$(ulimit -f 8192 || exit 1; curl --max-filesize 4194304 --unix-socket /var/run/docker.sock -sS -o /dev/fd/4 -w '%{http_code}'${maxTime}${methodFlag} 'http://localhost${apiPath}') || { rc=$?; printf '\\n%s' "$code"; exit "$rc"; }`,
 			'[ "$(wc -c < /dev/fd/3)" -le 4194304 ] || exit 1', 'base64 <&3 || exit 1', 'printf "\\n%s" "$code"',
 		].join("; ")
-		: `curl --unix-socket /var/run/docker.sock -s -w '\\n%{http_code}'${methodFlag}${bodyFlag} 'http://localhost${apiPath}'`;
+		: `curl --unix-socket /var/run/docker.sock -s -w '\\n%{http_code}'${maxTime}${methodFlag}${bodyFlag} 'http://localhost${apiPath}'`;
 
 	logger.debug("Remote Docker request", { serverId, serverName: server.name, apiPath, method });
 
 	try {
+		const sshParams = await buildSshParamsFromServer(server, server.sshKey, options.expectedTeamId);
 		const result = await execRemoteCommand({
 			...sshParams,
 			preferAgent: true,
-			command: curlCmd,
+			// curl reports 000 for both a stopped engine and an inaccessible socket.
+			command: `if [ -S /var/run/docker.sock ] && [ ! -w /var/run/docker.sock ]; then exit 126; fi; ${curlCmd}`,
 			timeout: timeoutMs,
 		});
 
@@ -318,11 +322,12 @@ export async function requestRemoteDockerEngine(
 			// stdout presence is not evidence that Docker answered the request.
 			const stderr = result.stderr.toLowerCase();
 			const curlStatus = result.stdout.trim().split("\n").at(-1);
-			if (curlStatus === "000" || stderr.includes("no such file") || stderr.includes("connection refused") || stderr.includes("permission denied") || stderr.includes("couldn't connect")) {
-				return { ok: true, status: 200, data: unavailableData, dockerAvailable: false, message: "Docker is not installed or Docker socket is unavailable on the remote server" };
+			const dockerIssue = dockerProbeIssue("curl", result.exitCode, stderr);
+			if (dockerIssue === "permission" || curlStatus === "000" || stderr.includes("no such file") || stderr.includes("connection refused") || stderr.includes("couldn't connect")) {
+				return { ok: true, status: 200, data: unavailableData, dockerAvailable: false, dockerIssue, message: "Remote Docker socket unavailable" };
 			}
 			logger.error("Remote Docker SSH command failed", undefined, { serverId, stderr: result.stderr, exitCode: result.exitCode });
-			return { ok: false, status: 502, data: { message: `Remote Docker request failed: ${result.stderr || "SSH error"}` } };
+			return { ok: false, status: 502, dockerIssue: result.exitCode === null ? "ssh" : dockerIssue, data: { message: "Remote Docker request failed" } };
 		}
 
 		// Parse curl output: body + "\n" + http_status
@@ -339,9 +344,8 @@ export async function requestRemoteDockerEngine(
 		const raw = decode === "docker-logs" ? Buffer.from(responseBody.trim(), "base64") : Buffer.from(responseBody, "utf-8");
 		return { ok, status: httpStatus, data: decodeDockerBody(raw, ok, decode) };
 	} catch (err) {
-		const message = err instanceof Error ? err.message : "SSH connection failed";
 		logger.error("Remote Docker SSH error", err, { serverId });
-		return { ok: false, status: 502, data: { message: `SSH connection to server failed: ${message}` } };
+		return { ok: false, status: 502, dockerIssue: "ssh", data: { message: "SSH connection to server failed" } };
 	}
 }
 
@@ -364,6 +368,13 @@ export async function dockerRequest(
 	},
 ): Promise<{ result: DockerEngineResult; scope: DockerScope }> {
 	const { serverId, ...rest } = options;
+	async function response(result: DockerEngineResult, scope: DockerScope) {
+		if (result.dockerIssue) {
+			const guidance = await dockerGuidance(result.dockerIssue, scope.scope === "remote-vps");
+			return { result: { ...result, ...guidance }, scope };
+		}
+		return { result, scope };
+	}
 
 	if (serverId) {
 		// Remote VPS Docker
@@ -373,10 +384,10 @@ export async function dockerRequest(
 		});
 		const scope = remoteVpsDockerScope(serverId, server?.name ?? serverId);
 		const result = await requestRemoteDockerEngine(serverId, apiPath, rest);
-		return { result, scope };
+		return response(result, scope);
 	}
 
 	// Local hub-host Docker
 	const result = await requestDockerEngine(apiPath, rest);
-	return { result, scope: hubHostDockerScope };
+	return response(result, hubHostDockerScope);
 }

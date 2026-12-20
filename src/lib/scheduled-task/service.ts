@@ -8,8 +8,10 @@ import { createCommandRequest } from "@/lib/command/service";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { lockScheduledEndpoints, reviewedScheduleEndpoints } from "./dispatch-guard";
+import { canReadScheduledTaskBody } from "./visibility";
 import {
 	changesScheduleDefinition,
 	resolveSchedule,
@@ -274,7 +276,7 @@ export async function toggleScheduledTask(
 
 export async function retryScheduledTask(
 	id: string,
-	session: SessionScope,
+	session: SessionScope & { username?: string },
 ) {
 	const task = await getScheduledTaskForSession(id, session);
 	if (!task) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
@@ -282,6 +284,9 @@ export async function retryScheduledTask(
 	// Checked before anything is written about the task.
 	if (!task.approvalRequired && !sessionHasPermission(session, "command:execute")) {
 		throw new ForbiddenError(t("backend.scheduled-task.retryUnattendedRequiresExecutor"));
+	}
+	if (!task.approvalRequired && !canReadScheduledTaskBody(task, session)) {
+		throw new ForbiddenError(t("backend.scheduled-task.retryRequiresVisibleCommand"));
 	}
 	await assertScheduledTaskServersInScope(task.serverIds, session, task.teamId, ForbiddenError);
 	await assertScheduledTaskOperatingSystem(task);
@@ -297,9 +302,13 @@ export async function retryScheduledTask(
 	}
 
 	// System path (no session on createCommandRequest): stamp teamId from the parent task.
+	// The requester shown on the command is the plan author. Name a different operator at dispatch time.
+	const title = session.userId === task.createdById
+		? commandRequestTitle("Scheduled task retry: ", task.name)
+		: commandRequestTitle((await serviceT())("backend.scheduled-task.manualRunBy", { actor: session.username || session.userId, name: task.name }), "");
 	let dispatchedTask = task;
 	await createCommandRequest({
-		title: commandRequestTitle("Scheduled task retry: ", task.name),
+		title,
 		command: task.command,
 		reason: task.reason ?? `Manually retry scheduled task ${task.name}`,
 		submissionMode: "user",

@@ -271,8 +271,8 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 			)}
 
 			<div className="space-y-1.5">
-				<label htmlFor="scheduled-task-reason" className={fieldLabelClass}>{t("scheduledTasksPage.reason")}</label>
-				<input id="scheduled-task-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("scheduledTasks.reasonPlaceholder")} className={fieldInputClass} />
+				<label htmlFor="scheduled-task-reason" className={fieldLabelClass}>{t("scheduledTasks.reasonLabel")}</label>
+				<input id="scheduled-task-reason" value={reason} onChange={(e) => setReason(e.target.value)} className={fieldInputClass} />
 			</div>
 
 			{enabledServers.length > 0 ? (

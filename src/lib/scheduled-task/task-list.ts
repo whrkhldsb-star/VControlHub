@@ -3,6 +3,7 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import type { Locale } from "@/lib/i18n/core";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { describeCron } from "./describe-cron";
+import { firstRunFailures } from "./run-failures";
 import { listRecentScheduledTaskRuns, listScheduledTasks } from "./task-queries";
 import { canReadScheduledTaskBody, projectScheduledTask } from "./visibility";
 
@@ -25,6 +26,12 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
 		page.filter(task => canReadScheduledTaskBody(task, session)).map(task => task.id),
 		session,
 	);
+	const failures = await firstRunFailures(page.flatMap(task => {
+		const latest = recentRuns[task.id]?.[0];
+		// A newer, pre-dispatch failure may already have replaced the previous command's result.
+		return latest?.status === "FAILED" && latest.dispatchedAt.getTime() === task.lastRunAt?.getTime()
+			? [latest.commandRequestId] : [];
+	}), session);
 	const tasks = page.map(row => projectScheduledTask(row, session)).map(task => ({
 		id: task.id,
 		name: task.name,
@@ -34,6 +41,7 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
 			: describeCron(task.cronExpression, t) ?? task.cronExpression,
 		scheduleType: task.scheduleType,
 		runAt: task.runAt?.toISOString() ?? null,
+		canReadBody: canReadScheduledTaskBody(task, session),
 		command: task.command,
 		reason: task.reason,
 		plan: task.plan,
@@ -44,15 +52,19 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
 		templateId: task.templateId,
 		status: task.status,
 		serverIds: canReadServers ? task.serverIds : [],
+		targets: canReadServers ? task.targets : [],
 		lastRunAt: task.lastRunAt?.toISOString() ?? null,
 		nextRunAt: task.nextRunAt?.toISOString() ?? null,
 		lastResult: localizeStoredText(task.lastResult, locale),
+		latestFailure: failures.get(recentRuns[task.id]?.[0]?.commandRequestId ?? "") ?? null,
 		runCount: task.runCount,
 		recentRuns: (recentRuns[task.id] ?? []).map(run => ({
 			id: run.id,
 			commandRequestId: run.commandRequestId,
 			status: run.status,
 			manual: run.manual,
+			creatorName: run.creatorName,
+			triggeredBy: run.triggeredBy,
 			dispatchedAt: run.dispatchedAt.toISOString(),
 			completedAt: run.completedAt?.toISOString() ?? null,
 		})),

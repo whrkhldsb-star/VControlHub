@@ -42,6 +42,7 @@ export default function DockerPage({
 		setLoading,
 		error,
 		listFailed,
+		sshFailed,
 		clearError,
 		logsId,
 		logs,
@@ -168,7 +169,12 @@ export default function DockerPage({
 				</div>
 			</Toolbar>
 
-			{error && <Notice tone="danger" className="mb-4" onDismiss={clearError} dismissLabel={t("common.close")}>{error}</Notice>}
+			{error && containers.length > 0 && (
+				<Notice tone="danger" className="mb-4" onDismiss={clearError} dismissLabel={t("common.close")}>
+					{error}
+					{sshFailed && <ButtonLink href={`/servers?serverId=${encodeURIComponent(selectedServerId)}`}>{t("dockerPage.diagnoseServer")}</ButtonLink>}
+				</Notice>
+			)}
 
 			<DockerContainerList
 				canManage={canInstall}
@@ -176,6 +182,7 @@ export default function DockerPage({
 				loading={loading}
 				listFailed={listFailed}
 				failureReason={error}
+				diagnoseServerId={sshFailed ? selectedServerId : undefined}
 				onRetry={() => {
 					setLoading(true);
 					void fetchContainers();

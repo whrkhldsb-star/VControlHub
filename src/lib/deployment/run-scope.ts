@@ -41,6 +41,7 @@ export async function loadDeploymentServersInScope(
     where: { id: { in: serverIds }, ...scope },
     select: {
       id: true,
+      name: true, host: true, port: true,
       enabled: true,
       ...OPERATION_TARGET_SELECT,
     },
@@ -53,16 +54,23 @@ export async function loadDeploymentServersInScope(
   return servers;
 }
 
-export async function deploymentShellForServers(
+export async function prepareDeploymentTargets(
   serverIds: string[],
   session: SessionScope,
-): Promise<DeploymentShell> {
+) {
   const servers = await loadDeploymentServersInScope(serverIds, session);
-  if (servers.some((server) => server.enabled === false || !operationTargetAvailability(server).available)) {
-    throw new ValidationError(t("backend.deployment.targetUnavailable"));
+  const unavailable = servers.filter(server => server.enabled === false || !operationTargetAvailability(server).available);
+  if (unavailable.length) {
+    const names = sessionHasPermission(session, "server:read")
+      ? unavailable.map(server => server.name).join(apiCopy("apiCopy.validation.listSeparator")) : "";
+    const reason = t("backend.deployment.targetUnavailable");
+    throw new ValidationError(names ? `${names} — ${reason}` : reason);
   }
   const windows = servers.filter(server => server.operatingSystem === "WINDOWS").length;
-  return windows === 0 ? "posix" : windows === servers.length ? "cmd" : "mixed";
+  const shell: DeploymentShell = windows === 0 ? "posix" : windows === servers.length ? "cmd" : "mixed";
+  const byId = new Map(servers.map(({ id, name, host, port }) => [id, { id, name, host, port }]));
+  const targets = sessionHasPermission(session, "server:read") ? serverIds.map(id => byId.get(id)!) : [];
+  return { shell, targets };
 }
 
 type DeploymentTargetLists = {

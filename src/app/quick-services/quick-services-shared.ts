@@ -23,6 +23,7 @@ export interface CatalogItem {
 }
 
 export interface DockerEnvironmentStatus {
+	dockerIssue?: import("@/lib/docker/diagnostics").DockerIssue;
 	available: boolean;
 	running: boolean;
 	version: string | null;

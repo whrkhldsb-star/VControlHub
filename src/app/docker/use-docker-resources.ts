@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "@/lib/http/api-client";
+import { ApiError } from "@/lib/http/api-client-error";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
@@ -13,6 +14,9 @@ type ContainerListResponse = {
 	error?: string;
 	dockerScope?: DockerScope;
 	dockerAvailable?: boolean;
+	dockerIssue?: string;
+	message?: string;
+	installHint?: string;
 };
 
 const emptyContainers: Container[] = [];
@@ -26,6 +30,7 @@ export function useDockerInventory(selectedServerId: string, invalidTarget: bool
 		containers: Container[];
 		dockerScope: DockerScope | null;
 		failed: boolean;
+		sshFailed: boolean;
 	} | null>(null);
 
 	const fetcher = useCallback(async (signal: AbortSignal): Promise<ContainerListResponse> => {
@@ -44,7 +49,9 @@ export function useDockerInventory(selectedServerId: string, invalidTarget: bool
 	const dockerScope = current?.dockerScope ?? null;
 	function updateList(data: ContainerListResponse) {
 		const unavailable = data.dockerAvailable === false;
-		const message = data.error || (unavailable ? t("dockerPage.error.fetch") : "");
+		const message = data.dockerIssue && data.message
+			? [data.message, data.installHint].filter(Boolean).join(" ")
+			: data.error || (unavailable ? t("dockerPage.error.fetch") : "");
 		setLoading(false);
 		setError(message);
 		setInventory({
@@ -52,6 +59,7 @@ export function useDockerInventory(selectedServerId: string, invalidTarget: bool
 			containers: unavailable ? emptyContainers : Array.isArray(data.data) ? data.data : containers,
 			dockerScope: data.dockerScope ?? dockerScope,
 			failed: Boolean(message),
+			sshFailed: data.dockerIssue === "ssh",
 		});
 	}
 
@@ -59,7 +67,15 @@ export function useDockerInventory(selectedServerId: string, invalidTarget: bool
 		fetcher,
 		intervalSeconds: 0,
 		onSuccess: updateList,
-		onError: (cause) => updateList({ error: getErrorMessage(cause, t("dockerPage.error.fetch")) }),
+		onError: (cause) => {
+			const body = cause instanceof ApiError ? cause.body : {};
+			updateList({
+				error: getErrorMessage(cause, t("dockerPage.error.fetch")),
+				dockerIssue: typeof body.dockerIssue === "string" ? body.dockerIssue : undefined,
+				message: typeof body.message === "string" ? body.message : undefined,
+				installHint: typeof body.installHint === "string" ? body.installHint : undefined,
+			});
+		},
 	});
 
 	const { grouped, ungrouped } = useMemo(() => {
@@ -86,6 +102,7 @@ export function useDockerInventory(selectedServerId: string, invalidTarget: bool
 	return {
 		containers, grouped, ungrouped, projectCount: grouped.length, dockerScope, fetchContainers,
 		loading: loading || !current, setLoading, listFailed: current?.failed ?? false,
+		sshFailed: current?.sshFailed ?? false,
 		error: current ? error : "", clearError: () => setError(""),
 	};
 }

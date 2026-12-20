@@ -1,6 +1,7 @@
 import type { SessionPayload } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
 import { listDockerInstallTargets } from "@/lib/docker/service";
+import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { getRemoteApps } from "./app-source-sync";
 import { serviceCatalogView } from "./catalog-view";
 import { getDockerEnvironmentStatusFor, getRemoteUsedPorts } from "./docker-cli";
@@ -44,9 +45,11 @@ export async function getQuickServiceCatalog(session: SessionPayload, remote?: R
 
 	// Polling tabs share probes only for the same tenant and pinned endpoint.
 	const probeKey = JSON.stringify([instanceKey, remote?.expectedTeamId, remote && quickServiceEndpointFingerprint(remote.endpoint)]);
+	// Docker guidance is localized. Concurrent readers may use different languages on one endpoint.
+	const statusKey = `${probeKey}:${await getServerLocale()}`;
 	const [usedPorts, docker, servers] = await Promise.all([
 		cachedProbe(usedPortsCache, probeKey, USED_PORTS_TTL_MS, () => (remote ? getRemoteUsedPorts(remote).catch(() => []) : getUsedPorts())),
-		cachedProbe(dockerStatusCache, probeKey, DOCKER_STATUS_TTL_MS, () => getDockerEnvironmentStatusFor(remote ?? { kind: "local" })),
+		cachedProbe(dockerStatusCache, statusKey, DOCKER_STATUS_TTL_MS, () => getDockerEnvironmentStatusFor(remote ?? { kind: "local" })),
 		listDockerInstallTargets(session),
 	]);
 	return {

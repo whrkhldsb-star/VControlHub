@@ -241,15 +241,6 @@ describe("scheduled task service", () => {
   });
 
   it("retries a scheduled task by creating a command request and recording the manual trigger", async () => {
-    mockPrisma.scheduledTask.findFirst.mockResolvedValue({
-      id: "task1",
-      name: "Clean logs",
-      cronExpression: "0 2 * * *",
-      command: "df -h",
-      reason: "maintenance",
-      serverIds: ["srv1"],
-      createdById: "u1",
-    });
     mockPrisma.scheduledTask.findUnique.mockResolvedValue({
       cronExpression: "0 2 * * *",
     });
@@ -588,27 +579,29 @@ describe("scheduled task service", () => {
       expect(mockPrisma.scheduledTask.updateMany).not.toHaveBeenCalled();
     });
 
-    it("lets only a member who may execute commands retry one now", async () => {
+    it("requires both execution and access to the command for an unattended retry", async () => {
       mockCreateCommandRequest.mockResolvedValue({ id: "cmd1" });
       mockPrisma.scheduledTask.findUniqueOrThrow.mockResolvedValue(unattended);
       await expect(service.retryScheduledTask("task1", createOnly)).rejects.toThrow(/执行权限/);
+      const executor: SessionScope = { ...createOnly, permissions: ["command:create", "command:read", "command:execute"] };
+      await expect(service.retryScheduledTask("task1", executor)).rejects.toMatchObject({ name: "ForbiddenError" });
       expect(mockCreateCommandRequest).not.toHaveBeenCalled();
-
-      await service.retryScheduledTask("task1", { ...createOnly, permissions: ["command:create", "command:execute"] });
+      await service.retryScheduledTask("task1", { ...executor, userId: unattended.createdById });
       expect(mockCreateCommandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         requesterId: unattended.createdById,
         serverIds: unattended.serverIds,
       }), undefined, undefined, expect.any(Function));
 
-      // A retry of a task that needs approval only files a request for an approver.
       mockCreateCommandRequest.mockClear();
       mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, approvalRequired: true });
-      await service.retryScheduledTask("task1", createOnly);
-      expect(mockCreateCommandRequest).toHaveBeenCalledTimes(1);
+      await service.retryScheduledTask("task1", { ...createOnly, username: "shift-lead" });
+      expect(mockCreateCommandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        title: expect.stringContaining("shift-lead"), requesterId: unattended.createdById,
+      }), undefined, undefined, expect.any(Function));
     });
 
     it.each([true, false])("refuses the entire retry when one target is outside the operator's connect scope (approvalRequired=%s)", async (approvalRequired) => {
-      const operator: SessionScope = { ...createOnly, permissions: ["command:create", "command:execute"] };
+      const operator: SessionScope = { ...createOnly, userId: unattended.createdById, permissions: ["command:create", "command:execute"] };
       mockPrisma.scheduledTask.findFirst.mockResolvedValue({ ...unattended, approvalRequired });
       mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv1" }]);
 
@@ -625,8 +618,6 @@ describe("scheduled task service", () => {
     });
 
     it("writes nothing about a task it refuses to retry, and only the outcome when the task has no creator", async () => {
-      // The missing-creator check came first and closed an occurrence (recordTaskRun): a member without the
-      // execute permission changed the task's next run, and a one-time task still to come was disabled.
       const orphan = { ...unattended, createdById: null, scheduleType: "ONCE", status: "ACTIVE" };
       mockPrisma.scheduledTask.findFirst.mockResolvedValue(orphan);
       mockPrisma.scheduledTask.updateMany.mockResolvedValue({ count: 1 });
@@ -635,7 +626,7 @@ describe("scheduled task service", () => {
       expect(mockPrisma.scheduledTask.update).not.toHaveBeenCalled();
       expect(mockPrisma.scheduledTask.updateMany).not.toHaveBeenCalled();
 
-      await expect(service.retryScheduledTask("task1", { ...createOnly, permissions: ["command:create", "command:execute"] })).rejects.toMatchObject({ name: "BusinessError" });
+      await expect(service.retryScheduledTask("task1", { ...approver, permissions: ["command:read", "command:approve", "command:execute"] })).rejects.toMatchObject({ name: "BusinessError" });
       expect(mockCreateCommandRequest).not.toHaveBeenCalled();
       expect(mockPrisma.scheduledTask.update).not.toHaveBeenCalled();
       expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledTimes(1);

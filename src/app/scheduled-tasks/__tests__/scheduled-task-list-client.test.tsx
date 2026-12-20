@@ -25,6 +25,7 @@ const task: ScheduledTaskListRow = {
   cronDescription: "每天 2:00",
   scheduleType: "CRON",
   runAt: null,
+  canReadBody: true,
   command: "journalctl --vacuum-time=7d",
   reason: "释放磁盘",
   plan: null,
@@ -35,9 +36,11 @@ const task: ScheduledTaskListRow = {
   templateId: null,
   status: "ACTIVE",
   serverIds: ["srv_1"],
+  targets: [{ id: "srv_1", name: "北京机房", host: "192.0.2.4", port: 2222 }],
   lastRunAt: null,
   nextRunAt: "2026-01-02T02:00:00Z",
   lastResult: "执行失败：disk full",
+  latestFailure: null,
   runCount: 1,
   recentRuns: [],
   createdAt: "2026-01-01T00:00:00Z",
@@ -59,6 +62,7 @@ describe("ScheduledTaskListClient", () => {
     render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage />);
 
     await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
+    expect(screen.getByLabelText("执行原因（可选）")).toHaveValue("");
     await actor.type(screen.getByRole("textbox", { name: "任务名称" }), "清理日志");
     await actor.clear(screen.getByRole("textbox", { name: "Cron 表达式" }));
     await actor.type(screen.getByRole("textbox", { name: "Cron 表达式" }), "0 2 * * *");
@@ -106,6 +110,7 @@ describe("ScheduledTaskListClient", () => {
     await actor.click(screen.getByRole("button", { name: "编辑" }));
     expect(screen.getByRole("heading", { name: "编辑定时任务：清理日志" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "任务名称" })).toHaveValue("清理日志");
+    expect(screen.getByLabelText("执行原因（可选）")).toHaveValue("释放磁盘");
     expect(screen.getByRole("textbox", { name: "Cron 表达式" })).toHaveValue("0 2 * * *");
     expect(screen.getByRole("textbox", { name: "命令内容" })).toHaveValue("journalctl --vacuum-time=7d");
     expect(screen.getByRole("checkbox", { name: "主节点" })).toBeChecked();
@@ -197,6 +202,22 @@ describe("ScheduledTaskListClient", () => {
     const said = await screen.findByRole("status");
     expect(said).toHaveTextContent("已提交运行申请，审批通过后执行");
     expect(within(said).getByRole("link", { name: "审批中心" })).toHaveAttribute("href", "/requests");
+  });
+
+  it("explains a hidden command and disables direct execution without claiming the log is empty", () => {
+    render(<ScheduledTaskListClient tasks={[{ ...task, canReadBody: false, command: "", lastResult: null, approvalRequired: false }]} servers={servers} canCreate canManage />);
+    const button = screen.getByRole("button", { name: "立即运行" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("仅任务创建者和审批人可查看命令和执行日志。");
+    expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();
+    expect(document.querySelector("article summary")).toBeNull();
+  });
+
+  it("links the latest error and exit code directly to the failed run", () => {
+    const latestFailure = { commandRequestId: "cmd", serverName: "北京", exitCode: 1, stderr: "disk full" };
+    render(<ScheduledTaskListClient tasks={[{ ...task, latestFailure }]} servers={servers} canCreate canManage />);
+    expect(screen.getByText(/北京 执行失败，退出码 1/)).toHaveTextContent("disk full");
+    expect(screen.getByRole("button", { name: "查看本次输出" })).toHaveAttribute("data-command-output", "cmd");
   });
 
   it("says a run without approval has started", async () => {
@@ -384,8 +405,8 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
   it("S1-P2-11: lists a task's recent runs with a way to their output and their command request", async () => {
     const actor = userEvent.setup();
     const recentRuns = [
-      { id: "run_live", commandRequestId: "cmd_live", status: "RUNNING", manual: false, dispatchedAt: "2026-01-02T02:00:00Z", completedAt: null },
-      { id: "run_old", commandRequestId: "cmd_old", status: "SUPERSEDED", manual: true, dispatchedAt: "2026-01-01T02:00:00Z", completedAt: "2026-01-02T02:00:00Z" },
+      { id: "run_live", commandRequestId: "cmd_live", status: "RUNNING", manual: false, creatorName: "Alice", triggeredBy: null, dispatchedAt: "2026-01-02T02:00:00Z", completedAt: null },
+      { id: "run_old", commandRequestId: "cmd_old", status: "SUPERSEDED", manual: true, creatorName: "Alice", triggeredBy: "Bob", dispatchedAt: "2026-01-01T02:00:00Z", completedAt: "2026-01-02T02:00:00Z" },
     ];
     render(<ScheduledTaskListClient tasks={[{ ...task, recentRuns }]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByText("最近 2 次运行"));
@@ -393,7 +414,8 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
     expect(rows).toHaveLength(2);
     // An expired, never-approved request says so instead of reading as a cancelled or failed run.
     expect(rows[1]).toHaveTextContent("已过期（被更新的一次取代）");
-    expect(rows[1]).toHaveTextContent("手动");
+    expect(rows[1]).toHaveTextContent("任务创建者：Alice");
+    expect(rows[1]).toHaveTextContent("手动触发人：Bob");
     expect(within(rows[0]!).getByRole("link", { name: "打开命令请求" })).toHaveAttribute("href", "/requests?requestId=cmd_live");
     expect(within(rows[0]!).getByRole("button", { name: "查看输出" })).toBeInTheDocument();
     // A task whose runs the reader may not see lists none.
@@ -407,6 +429,9 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
     const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
     // What will happen, on how many servers, and the command itself.
     expect(dialog).toHaveTextContent("命令会立即在 1 台目标服务器上执行");
+    expect(dialog).toHaveTextContent("北京机房");
+    expect(dialog).toHaveTextContent("192.0.2.4:2222");
+    expect(screen.getByRole("article", { hidden: true })).toHaveTextContent("192.0.2.4:2222");
     expect(dialog).toHaveTextContent("journalctl --vacuum-time=7d");
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

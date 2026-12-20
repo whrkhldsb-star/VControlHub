@@ -187,6 +187,7 @@ export function QuickServicesClient({
 		path: item.path,
 	});
 	const accessHostLabel = quickServiceAccessHost || hostName || t("qsPage.currentHost");
+	const blocked = dockerStatus?.available === false;
 	const staleSources = sources.filter((source) => source.enabled && source.lastSyncStatus !=="success");
 	const lastSyncedSource = sources
 		.filter((source) => source.lastSyncAt)
@@ -195,7 +196,7 @@ export function QuickServicesClient({
 		? { label: t("qsPage.viewErrorServices"), tab:"installed" as Tab, tone:"rose" }
 		: runningItems.length > 0
 			? { label: t("qsPage.manageRunningServices"), tab:"installed" as Tab, tone:"emerald" }
-			: { label: t("qsPage.installRecommendedServices"), tab:"store" as Tab, tone:"cyan" };
+			: { label: t(blocked ? "qsPage.browseCatalog" : "qsPage.installRecommendedServices"), tab:"store" as Tab, tone:"cyan" };
 	const renderServiceCard = (item: CatalogItem, cardTab: Tab, keyPrefix = "") => {
 		const pendingJob = pendingJobs.find((job) => job.slug === item.slug);
 		return (
@@ -204,6 +205,7 @@ export function QuickServicesClient({
 				item={item}
 				tab={cardTab === "community" ? "store" : cardTab}
 				busy={actions.isBusy(item.slug)}
+				installBlocked={blocked}
 				pendingTaskHref={pendingJob && canReadTasks ? operationTaskHref(pendingJob.taskId) : undefined}
 				onInstall={() => openInstallDialog(item)}
 				onStart={() => actions.doAction(item.slug, "start", item.name)}
@@ -238,11 +240,16 @@ export function QuickServicesClient({
 			) : null}
 			{installedOn === selectedServerId && dockerHref && <Notice tone="success" onDismiss={() => setInstalledOn(null)} dismissLabel={t("common.close")}><ButtonLink href={dockerHref}>{t("qsPage.inspectContainers")}</ButtonLink></Notice>}
 			{sourcesError ? <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchSources() }}>{sourcesError}</Notice> : null}
-			{dockerStatus && !dockerStatus.available ? (
-				<Notice tone="warning" title={t("qsPage.dockerNotReadyTitle")}>
-					<p>{dockerStatus.message}</p>
-					{dockerStatus.installHint ? <p data-code-surface="true" className="ui-mono mt-2 rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]">{dockerStatus.installHint}</p> : null}
-				</Notice>
+			{blocked ? (
+				<div id="docker-status" className="scroll-mt-24">
+					<Notice tone="warning" title={t("qsPage.dockerNotReadyTitle")}>
+						<p>{dockerStatus.message}</p>
+						{dockerStatus.installHint && <p className="mt-1">{dockerStatus.installHint}</p>}
+						{dockerStatus.dockerIssue === "ssh" && selectedServerId && (
+							<ButtonLink size="sm" className="mt-2" href={`/servers?serverId=${encodeURIComponent(selectedServerId)}`}>{t("dockerPage.diagnoseServer")}</ButtonLink>
+						)}
+					</Notice>
+				</div>
 			) : null}
 
 			<div data-card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -271,7 +278,7 @@ export function QuickServicesClient({
 				<span>{t("qsPage.summaryRunning")} · {summary.running}</span>
 				<span>{t("qsPage.summaryStopped")} · {summary.stopped}</span>
 				<span>{t("qsPage.summaryError")} · {summary.error}</span>
-				<span>{t("qsPage.summaryAvailable")} · {summary.available}</span>
+				<span>{t(blocked ? "qsPage.summaryCatalog" : "qsPage.summaryAvailable")} · {summary.available}</span>
 			</div>
 
 			<section className="grid gap-3 lg:grid-cols-3">
@@ -315,7 +322,7 @@ export function QuickServicesClient({
 								</a>
 							);
 						})}
-						{runningItems.length === 0 && <p className="text-sm text-[var(--text-muted)]">{t("qsPage.recommendedHint")}</p>}
+						{!blocked && runningItems.length === 0 && <p className="text-sm text-[var(--text-muted)]">{t("qsPage.recommendedHint")}</p>}
 					</div>
 				</div>
 				<div data-tile className="p-4">

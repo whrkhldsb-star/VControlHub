@@ -50,6 +50,7 @@ const stored = (id: string, over: Record<string, unknown> = {}) => ({
 	templateId: null,
 	status: "ACTIVE",
 	serverIds: ["srv_1"],
+	targets: [{ id: "srv_1", name: "Server", host: "host.test", port: 22 }],
 	createdById: "u1",
 	teamId: "team_1",
 	lastRunAt: new Date("2026-01-01T02:00:00Z"),
@@ -65,6 +66,7 @@ const stored = (id: string, over: Record<string, unknown> = {}) => ({
 
 const run = (id: string) => ({
 	id, commandRequestId: `cmd_${id}`, status: "COMPLETED", manual: false,
+	creatorName: "Alice", triggeredBy: null,
 	dispatchedAt: new Date("2026-01-01T02:00:00Z"), completedAt: new Date("2026-01-01T02:00:04Z"),
 });
 
@@ -111,7 +113,7 @@ describe("scheduled task rows of the first paint and of the API", () => {
 		const [own, other] = fetched.tasks as [Record<string, unknown>, Record<string, unknown>];
 
 		// Another author's task: no command, no output, no runs. Without server:read, no targets either.
-		expect(other).toMatchObject({ command: "", reason: null, plan: null, verificationCommand: null, lastResult: null, recentRuns: [], serverIds: [] });
+		expect(other).toMatchObject({ canReadBody: false, command: "", reason: null, plan: null, verificationCommand: null, lastResult: null, recentRuns: [], serverIds: [], targets: [] });
 		expect(mocks.listRecentScheduledTaskRuns).toHaveBeenCalledWith(["own"], reader);
 		expect(own).toMatchObject({
 			command: "journalctl --vacuum-time=7d",
@@ -131,9 +133,9 @@ describe("scheduled task rows of the first paint and of the API", () => {
 
 		// API tokens read this list too: a field leaves it, or joins it, on purpose.
 		expect(Object.keys(fetched.tasks[0]!).sort()).toEqual([
-			"approvalRequired", "command", "createdAt", "creator", "cronDescription", "cronExpression", "id", "lastResult",
-			"lastRunAt", "name", "nextRunAt", "plan", "reason", "recentRuns", "rollbackCommand", "runAt", "runCount",
-			"scheduleType", "serverIds", "source", "status", "templateId", "verificationCommand",
+			"approvalRequired", "canReadBody", "command", "createdAt", "creator", "cronDescription", "cronExpression", "id", "lastResult",
+			"lastRunAt", "latestFailure", "name", "nextRunAt", "plan", "reason", "recentRuns", "rollbackCommand", "runAt", "runCount",
+			"scheduleType", "serverIds", "source", "status", "targets", "templateId", "verificationCommand",
 		]);
 		expect(fetched.tasks[0]!.creator).toEqual({ username: "alice", displayName: "Alice" });
 	});

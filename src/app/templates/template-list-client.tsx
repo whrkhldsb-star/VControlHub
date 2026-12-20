@@ -16,7 +16,7 @@ import type { Locale } from "@/lib/i18n/translations";
 
 import { TemplateForm } from "./template-form";
 import { DeployButton } from "./template-deploy-button";
-import type { ServerOption, Template } from "./template-types";
+import type { Template } from "./template-types";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { Badge, Chip, Notice } from "@/components/ui-primitives";
@@ -36,7 +36,6 @@ export function appendTemplatePage(current: Template[], next: Template[]): Templ
 
 type Props = {
 	templates: Template[];
-	servers: ServerOption[];
 	canCreate: boolean;
 	canDeploy?: boolean;
 	/** Without server:read the deploy panel has no target to offer, and says why rather than "no servers". */
@@ -56,7 +55,6 @@ type Props = {
 export function TemplateListClient({
 	header,
 	templates: initialTemplates,
-	servers,
 	canCreate,
 	canDeploy = false,
 	canReadServers = true,
@@ -331,7 +329,7 @@ export function TemplateListClient({
 						<article
 							key={tmpl.id}
 							data-card
-							className="flex flex-col p-4 transition-colors duration-150 hover:bg-[var(--surface-elevated)]"
+							className="flex min-w-0 flex-col p-4 transition-colors duration-150 hover:bg-[var(--surface-elevated)] has-[[data-template-deploy]]:col-span-full"
 						>
 							<div className="flex items-start justify-between gap-2">
 								<div>
@@ -395,11 +393,10 @@ export function TemplateListClient({
 							)}
 							{/* At the card's foot, so the buttons of a row of cards line up whatever the command's length. */}
 							<div className="mt-auto pt-3">
-								<div className="flex items-center gap-2 border-t border-[var(--border)] pt-2">
+								<div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2">
 									{canDeploy && !tmpl.bodyHidden && (
 										<DeployButton
 											template={tmpl}
-											servers={servers}
 											canReadServers={canReadServers}
 											onDeploy={handleDeploy}
 											loading={deploying === tmpl.id}

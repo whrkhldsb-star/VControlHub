@@ -28,6 +28,7 @@ import {
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
+import { TargetSummary } from "@/app/deployments/target-summary";
 import Link from "next/link";
 import type { ScheduledTaskListPage, ScheduledTaskListRow as Task } from "@/lib/scheduled-task/task-list";
 import { type ServerOption, type TemplateOption, TaskForm } from "./scheduled-task-form";
@@ -70,7 +71,7 @@ function statusLabelFor(status: string, t: (key: string, vars?: Record<string, s
 function matchesTask(task: Task, query: string) {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return true;
-	return [task.name, task.cronExpression, task.command, task.reason, task.lastResult, task.status]
+	return [task.name, task.cronExpression, task.command, task.reason, task.lastResult, task.status, task.latestFailure?.serverName, task.latestFailure?.stderr]
 		.filter(Boolean)
 		.some((value) => String(value).toLowerCase().includes(needle));
 }
@@ -147,9 +148,9 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 		await api.patch("/api/scheduled-tasks", { retryId: task.id });
 		// The request files a command request and returns: the card looked the same, with nothing to say the
 		// click had been taken. Where it goes next depends on whether each run of this task is approved.
-		addToast("success", t(task.approvalRequired === false ? "scheduledTasksPage.runNow.started" : "scheduledTasksPage.runNow.submitted"), {
+		addToast("success", t(task.approvalRequired === false ? "scheduledTasksPage.runNow.started" : "scheduledTasksPage.runNow.submitted"), task.canReadBody ? {
 			action: { label: t("nav.requests"), href: "/requests" },
-		});
+		} : undefined);
 		void refresh();
 	}, { fallback: t("scheduledTasks.retryFailed"), onError: toastFailure }), [addToast, refresh, runTaskAction, t, toastFailure]);
 
@@ -274,10 +275,12 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 											{t("scheduledTasksPage.shortIntervalApproval", { minutes: SHORT_APPROVAL_INTERVAL_MINUTES })}
 										</Notice>
 									)}
-									<details data-inset className="mt-2.5 max-w-full px-3 py-1.5 text-xs text-[var(--accent)]">
+									{task.canReadBody ? <details data-inset className="mt-2.5 max-w-full px-3 py-1.5 text-xs text-[var(--accent)]">
 										<summary className="cursor-pointer"><span className="sr-only">{t("ux.fullCommand")}: </span><code className="whitespace-pre-wrap [overflow-wrap:anywhere]">{task.command.slice(0, 96)}{task.command.length > 96 ? "…" : ""}</code></summary>
 										<pre className="mt-2 select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{task.command}</pre>
-									</details>
+									</details> : (
+										<p id={`restricted-${task.id}`} className="mt-2 text-sm text-[var(--text-secondary)]">{t("scheduledTasksPage.restricted")}</p>
+									)}
 									{task.reason && <p className="mt-1.5 text-xs text-[var(--text-muted)]">{t("scheduledTasksPage.reason", { reason: task.reason })}</p>}
 									{(task.plan || task.verificationCommand || task.rollbackCommand) && (
 										<Disclosure variant="inset" className="mt-2" title={t("scheduledTasks.plan")}>
@@ -296,10 +299,21 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 										<div>{t("scheduledTasksPage.lastRun", { time: formatDateTime(task.lastRunAt, locale) })}</div>
 										<div>{t("scheduledTasksPage.nextRun", { time: formatDateTime(task.nextRunAt, locale) })}</div>
 									</div>
-									<div data-inset className="mt-3 px-3 py-2 text-xs text-[var(--text-muted)]">
+									<TargetSummary targets={task.targets} />
+									{task.canReadBody && <div data-inset className="mt-3 px-3 py-2 text-xs text-[var(--text-muted)]">
 										<div className="mb-1 font-medium text-[var(--text-secondary)]">{t("scheduledTasksPage.recentLogs")}</div>
-										<div className="whitespace-pre-wrap break-words">{task.lastResult || t("scheduledTasks.empty.lastResult")}</div>
-									</div>
+										{task.latestFailure ? (
+											<div className="flex flex-wrap items-center gap-2">
+												<span className="min-w-0 [overflow-wrap:anywhere]">
+													{task.latestFailure.exitCode === null
+														? t("scheduledTasksPage.failure.server", { name: task.latestFailure.serverName })
+														: t("scheduledTasksPage.failure.serverExit", { name: task.latestFailure.serverName, code: task.latestFailure.exitCode })}
+													{task.latestFailure.stderr && <span className="block select-text">{task.latestFailure.stderr}</span>}
+												</span>
+												<CommandOutputButton commandRequestId={task.latestFailure.commandRequestId} canCreateCommands={canCreate} label={t("scheduledTasksPage.failure.output")} />
+											</div>
+										) : <div className="whitespace-pre-wrap break-words">{task.lastResult || t("scheduledTasks.empty.lastResult")}</div>}
+									</div>}
 									{task.recentRuns.length > 0 && (
 										<Disclosure variant="inset" className="mt-2" title={t("scheduledTasksPage.runs.title", { count: task.recentRuns.length })}>
 											<ul className="space-y-1.5" data-task-runs={task.id}>
@@ -307,7 +321,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 													<li key={run.id} className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
 														<StatusBadge tone={runTone(run.status)} size="sm">{runStatusLabel(run.status)}</StatusBadge>
 														<span className="text-[var(--text-muted)]">{formatDateTime(run.dispatchedAt, locale)}</span>
-														{run.manual && <span className="text-[var(--text-muted)]">{t("scheduledTasksPage.runs.manual")}</span>}
+														{run.creatorName && <span>{t("scheduledTasksPage.runs.creator", { name: run.creatorName })}</span>}
+														{run.manual && <span>{run.triggeredBy ? t("scheduledTasksPage.runs.triggeredBy", { name: run.triggeredBy }) : t("scheduledTasksPage.runs.manual")}</span>}
 														<CommandOutputButton commandRequestId={run.commandRequestId} canCreateCommands={canCreate} size="xs" />
 														<Link href={commandRequestHref(run.commandRequestId)} className="font-medium text-[var(--accent)] underline underline-offset-2">
 															{t("scheduledTasksPage.runs.openRequest")}
@@ -321,7 +336,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 								<div className="flex flex-col gap-2 shrink-0">
 									{canOperate(task) && (
 										<ActionButton size="sm" variant="secondary"
-											onClick={() => setTaskPendingRun(task)} disabled={busyId !== null}>
+											aria-describedby={!task.canReadBody ? `restricted-${task.id}` : undefined}
+											onClick={() => setTaskPendingRun(task)} disabled={busyId !== null || (!task.approvalRequired && !task.canReadBody)}>
 											{t("scheduledTasksPage.retry")}
 										</ActionButton>
 									)}
@@ -361,6 +377,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 				description={taskPendingRun ? (
 					<div className="space-y-2">
 						<p>{t(taskPendingRun.approvalRequired === false ? "scheduledTasksPage.runNow.confirmDirect" : "scheduledTasksPage.runNow.confirmApproval", { count: taskPendingRun.serverIds.length })}</p>
+						<TargetSummary targets={taskPendingRun.targets} />
 						{taskPendingRun.command && <pre data-inset className="max-h-40 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs">{taskPendingRun.command}</pre>}
 					</div>
 				) : undefined}

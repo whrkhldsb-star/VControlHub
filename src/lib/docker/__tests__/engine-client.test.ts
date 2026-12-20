@@ -35,7 +35,7 @@ vi.mock("node:http", async (importOriginal) => {
 	};
 });
 
-import { requestDockerEngine, requestRemoteDockerEngine, validateDockerApiPath } from "../engine-client";
+import { dockerRequest, requestDockerEngine, requestRemoteDockerEngine, validateDockerApiPath } from "../engine-client";
 import { prisma } from "@/lib/db";
 import { execRemoteCommand } from "@/lib/ssh/client";
 
@@ -189,6 +189,7 @@ describe("requestRemoteDockerEngine", () => {
 
 		expect(result.ok).toBe(true);
 		expect(result.dockerAvailable).toBe(false);
+		expect(result.dockerIssue).toBe("daemon");
 	});
 
 	it("treats curl newline plus status 000 as an unavailable Docker socket", async () => {
@@ -275,6 +276,13 @@ describe("requestRemoteDockerEngine", () => {
 		expect(result.status).toBe(400);
 	});
 
+	it.each([[126, "permission"], [127, "curl"]] as const)("identifies remote client exit %i as %s", async (exitCode, dockerIssue) => {
+		vi.mocked(prisma.server.findUnique).mockResolvedValue(mockServer as never);
+		vi.mocked(execRemoteCommand).mockResolvedValue({ stdout: "", stderr: "", exitCode });
+		const { result } = await dockerRequest("/containers/json", { serverId: "srv-1", unavailableData: [], loggerScope: "test" });
+		expect(result).toMatchObject({ dockerIssue, installHint: expect.any(String) });
+	});
+
 	it("handles SSH connection failure", async () => {
 		vi.mocked(prisma.server.findUnique).mockResolvedValue(mockServer as never);
 		vi.mocked(execRemoteCommand).mockRejectedValue(new Error("Connection timed out"));
@@ -287,5 +295,8 @@ describe("requestRemoteDockerEngine", () => {
 		expect(result.ok).toBe(false);
 		expect(result.status).toBe(502);
 		expect((result.data as { message: string }).message).toContain("SSH connection");
+		const reply = await dockerRequest("/containers/json", { serverId: "srv-1", unavailableData: [], loggerScope: "test" });
+		expect(reply.result).toMatchObject({ status: 502, dockerIssue: "ssh", message: expect.stringContaining("SSH") });
+		expect(JSON.stringify(reply)).not.toContain("Connection timed out");
 	});
 });

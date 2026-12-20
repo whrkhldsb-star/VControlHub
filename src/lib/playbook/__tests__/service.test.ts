@@ -94,7 +94,6 @@ describe("playbook service", () => {
     mocks.runFindFirst.mockResolvedValue(null);
     mocks.playbookUpdateMany.mockResolvedValue({ count: 1 });
     mocks.playbookDeleteMany.mockResolvedValue({ count: 1 });
-    // Default: all referenced servers exist and are in scope.
     mocks.serverFindMany.mockImplementation(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
       const ids = where?.id?.in ?? [];
       return ids.map((id) => ({ id }));
@@ -106,7 +105,7 @@ describe("playbook service", () => {
       playbook: { create: mocks.playbookCreate, deleteMany: mocks.playbookDeleteMany, findFirst: mocks.playbookFindFirst, updateMany: mocks.playbookUpdateMany },
       alertRule: { findFirst: mocks.alertRuleFindFirst },
       playbookRun: { findFirst: mocks.runFindFirst, create: mocks.runCreate, update: mocks.runUpdate },
-      server: { findFirst: mocks.serverFindFirst },
+      server: { findFirst: mocks.serverFindFirst, findMany: mocks.serverFindMany },
       job: { create: mocks.jobCreate },
       jobEvent: { create: mocks.jobEventCreate },
       $queryRaw: vi.fn(async () => [{ id: "team1" }]),

@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 import { getPlaybookDefinition, mayReadCommandSteps, narrowPlaybook } from "./definition-queries";
 import { queuePlaybookRunWithClient } from "./run-queue";
+import { projectRunSteps } from "./run-steps";
 import { assertPlaybookCommandStepsInScope } from "./step-scope";
 import { projectTriggerContexts } from "./trigger-context";
 import type { PlaybookRecord, PlaybookRunRecord, PlaybookStepResult } from "./types";
@@ -16,6 +17,7 @@ import { redactRunHistory } from "./webhook-result";
 
 type RawPlaybookRun = {
   id: string;
+  teamId: string | null;
   playbookId: string;
   status: string;
   dryRun: boolean;
@@ -31,7 +33,7 @@ type RawPlaybookRun = {
   updatedAt: Date;
 };
 
-function narrowPlaybookRun(row: RawPlaybookRun, triggerContext = row.triggerContext, showCommands = false): PlaybookRunRecord {
+function narrowPlaybookRun(row: RawPlaybookRun, triggerContext: unknown, showCommands: boolean, stepPlan: PlaybookRunRecord["stepPlan"]): PlaybookRunRecord {
   return {
     id: row.id,
     playbookId: row.playbookId,
@@ -39,6 +41,7 @@ function narrowPlaybookRun(row: RawPlaybookRun, triggerContext = row.triggerCont
     dryRun: row.dryRun,
     triggerContext,
     triggerKey: row.triggerKey,
+    stepPlan,
     ...redactRunHistory(row.executionState, row.stepResults, row.errorMessage, showCommands),
     startedAt: row.startedAt,
     completedAt: row.completedAt,
@@ -63,8 +66,12 @@ export async function reconcileTerminalPlaybookJobs(db: Prisma.TransactionClient
 }
 
 async function projectRuns(rows: RawPlaybookRun[], session?: TeamSession): Promise<PlaybookRunRecord[]> {
-  const contexts = session && await projectTriggerContexts(rows.map((row) => row.triggerContext), session);
-  return rows.map((row, index) => narrowPlaybookRun(row, contexts ? contexts[index] : row.triggerContext, mayReadCommandSteps(session)));
+  const showCommands = mayReadCommandSteps(session);
+  const [contexts, plans] = await Promise.all([
+    session && projectTriggerContexts(rows.map(row => row.triggerContext), session),
+    projectRunSteps(rows, showCommands, session),
+  ]);
+  return rows.map((row, index) => narrowPlaybookRun(row, contexts ? contexts[index] : row.triggerContext, showCommands, plans[index]!));
 }
 
 export async function getPlaybookRun(id: string, session: TeamSession): Promise<PlaybookRunRecord | null> {
@@ -208,7 +215,7 @@ export async function runPlaybook(input: {
       auditTeamId,
     );
   }
-  return narrowPlaybookRun(run, run.triggerContext, mayReadCommandSteps(input.session));
+  return (await projectRuns([run], input.session))[0]!;
 }
 
 const ACTIVE_PLAYBOOK_RUN_STATUSES = ["queued", "running"] as const;
@@ -232,9 +239,8 @@ export async function cancelPlaybookRun(input: {
   const where = { AND: [{ id: input.runId, playbookId: input.playbookId }, scope, { playbook: scope }] };
   const row = await prisma.playbookRun.findFirst({ where });
   if (!row) throw new NotFoundError(t("backend.playbook.runNotFound"));
-  const showCommands = mayReadCommandSteps(input.session);
   // Asked twice (two tabs, a double click): the run is already where the caller wants it.
-  if (row.status === "cancelled") return narrowPlaybookRun(row, row.triggerContext, showCommands);
+  if (row.status === "cancelled") return (await projectRuns([row], input.session))[0]!;
   if (!ACTIVE_PLAYBOOK_RUN_STATUSES.some((status) => status === row.status)) {
     throw new ConflictError(t("backend.playbook.runAlreadyFinished"));
   }
@@ -322,6 +328,5 @@ export async function cancelPlaybookRun(input: {
   if (!after) throw new NotFoundError(t("backend.playbook.runNotFound"));
   // Lost the race to the worker finishing the chain: say so instead of reporting a cancellation that did not happen.
   if (!cancelled && after.status !== "cancelled") throw new ConflictError(t("backend.playbook.runAlreadyFinished"));
-  const [run] = await projectRuns([after], input.session);
-  return run ?? narrowPlaybookRun(after, after.triggerContext, showCommands);
+  return (await projectRuns([after], input.session))[0]!;
 }

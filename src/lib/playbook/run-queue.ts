@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { enqueueJob } from "@/lib/job/service";
 
 import { playbookDefinitionSha256 } from "./execution-definition";
+import { stepServerIds } from "./step-snapshot";
 import { playbookRetrySchema } from "./schema";
 import type { PlaybookStep } from "./types";
 import { toJsonValue } from "@/lib/db/json";
@@ -73,12 +74,18 @@ export async function queuePlaybookRunWithClient(input: {
   }
 
   const actorId = input.createdById ?? (input.sourceAlert ? input.playbook.createdById : null);
+  const ids = [...new Set(input.playbook.steps.flatMap(stepServerIds))];
+  const targets = ids.length ? await input.client.server.findMany({
+    where: { id: { in: ids }, teamId: input.playbook.teamId },
+    select: { id: true, name: true },
+  }) : [];
   const executionState = toJsonValue({
     schemaVersion: 2,
     actorId,
     chainRetry: input.playbook.chainRetry,
     ...(input.sourceAlert ? { sourceRuleTeamId: input.sourceAlert.teamId } : {}),
     stepsSnapshot: input.playbook.steps,
+    targetNames: Object.fromEntries(targets.map(server => [server.id, server.name])),
     // The reviewed digests travel with the snapshot; the worker re-derives the definition digest before running.
     ...(input.reviewed ? {
       definitionSha256: input.reviewed.definitionSha256,

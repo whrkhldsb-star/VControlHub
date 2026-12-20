@@ -112,8 +112,7 @@ describe("DockerPage", () => {
 		// and volumes, which this account is refused (shown as a second error).
 		render(wrap(<DockerPageClient initialServers={[]} canManageHubHost={false} />));
 
-		// The notice, and the list itself: it says it did not load, never that the target has no containers.
-		expect(await screen.findAllByText("当前账号没有可管理 Docker 的服务器；请先让管理员授予服务器权限。")).toHaveLength(2);
+		expect(await screen.findAllByText("当前账号没有可管理 Docker 的服务器；请先让管理员授予服务器权限。")).toHaveLength(1);
 		await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument());
 		expect(screen.getByText("容器列表没有加载出来")).toBeInTheDocument();
 		expect(screen.queryByText("这个目标上没有 Docker 容器")).not.toBeInTheDocument();
@@ -145,9 +144,18 @@ describe("DockerPage", () => {
 		});
 		render(wrap(<DockerPageClient initialServers={[{ id: "srv_1", name: "web-01", host: "10.0.0.1" }]} canManageHubHost={false} />));
 
-		expect(await screen.findAllByText("无权访问该服务器")).toHaveLength(2);
+		expect(await screen.findAllByText("无权访问该服务器")).toHaveLength(1);
 		expect(screen.queryByText("无法连接 Docker API")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "重新加载" })).toBeInTheDocument();
+	});
+
+	it("shows a single SSH diagnosis with a direct link to the selected server on a gateway error", async () => {
+		const { ApiError } = await import("@/lib/http/api-client-error");
+		vi.mocked(api.get).mockRejectedValue(new ApiError(502, { dockerIssue: "ssh", message: "SSH 连接失败", installHint: "请检查端口" }));
+		render(wrap(<DockerPageClient initialServers={[{ id: "srv_1", name: "web", host: "example.test" }]} canManageHubHost={false} />));
+		expect(await screen.findAllByText("SSH 连接失败 请检查端口")).toHaveLength(1);
+		expect(screen.getByRole("link", { name: "去节点诊断" })).toHaveAttribute("href", "/servers?serverId=srv_1");
+		expect(screen.queryByText(/API Error/)).not.toBeInTheDocument();
 	});
 
 	it("manages Docker networks and volumes from the resources panel", async () => {

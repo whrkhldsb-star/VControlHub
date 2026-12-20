@@ -15,8 +15,6 @@ export type Template = {
 	canEdit?: boolean;
 };
 
-export type ServerOption = { id: string; name: string; enabled: boolean };
-
 /** A template's fields as its form sends them. */
 export type TemplateFields = {
 	name: string;

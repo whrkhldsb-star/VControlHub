@@ -7,6 +7,8 @@ import { TemplateListClient } from "../template-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { isTouchTarget } from "@/test/ui-assertions";
 
+const loadTargets = vi.hoisted(() => vi.fn());
+vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 // The form's unsaved-changes guard intercepts navigation through the router (the page's filters keep the rest).
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -32,7 +34,6 @@ function renderClient() {
 			<TemplateListClient
 				header={{ title: "命令模板" }}
 				templates={[baseTemplate]}
-				servers={[{ id: "srv_1", name: "生产 VPS", enabled: true }]}
 				canCreate={true}
 				canDeploy={true}
 				canReadDeployments={true}
@@ -45,6 +46,10 @@ describe("TemplateListClient", () => {
 	beforeEach(() => {
 		window.history.replaceState({}, "", "/templates");
 		vi.restoreAllMocks();
+		loadTargets.mockResolvedValue({
+			enabledCount: 1, total: 1, page: 1, pageSize: 20,
+			rows: [{ id: "srv_1", name: "生产 VPS", host: "example.test", available: true, reason: null }],
+		});
 		vi.mocked(api.get).mockReset();
 		vi.mocked(api.post).mockReset();
 		vi.mocked(api.patch).mockReset();
@@ -121,14 +126,15 @@ describe("TemplateListClient", () => {
 
 	it("says why a deployment cannot be sent when there is no server to send it to", async () => {
 		const user = userEvent.setup();
+		loadTargets.mockResolvedValueOnce({ enabledCount: 0, rows: [], page: 1, pageSize: 20, total: 0 });
 		render(
 			<ToastProvider>
-				<TemplateListClient templates={[baseTemplate]} servers={[{ id: "srv_1", name: "生产 VPS", enabled: false }]} canCreate={false} canDeploy />
+				<TemplateListClient templates={[baseTemplate]} canCreate={false} canDeploy />
 			</ToastProvider>,
 		);
 		await user.click(screen.getByRole("button", { name: "一键下发" }));
 		// A disabled button over an empty row of targets said nothing.
-		expect(screen.getByText("没有可下发的已启用服务器")).toBeInTheDocument();
+		expect(await screen.findByText("没有可下发的已启用服务器")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "提交部署" })).toBeDisabled();
 	});
 
@@ -139,7 +145,7 @@ describe("TemplateListClient", () => {
 
 		await user.click(screen.getByRole("button", { name: "一键下发" }));
 		expect(screen.getByLabelText("变量 project_dir")).toBeInTheDocument();
-		await user.click(screen.getByLabelText("生产 VPS"));
+		await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
 		await user.click(screen.getByRole("button", { name: "提交部署" }));
 
 		expect(await screen.findByText("请填写变量 project_dir 后再提交部署")).toBeInTheDocument();
@@ -154,12 +160,12 @@ describe("TemplateListClient", () => {
 
 		await user.click(screen.getByRole("button", { name: "一键下发" }));
 		await user.type(screen.getByLabelText("变量 project_dir"), "/srv/app");
-		await user.click(screen.getByLabelText("生产 VPS"));
+		await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
 		await user.click(screen.getByRole("button", { name: "提交部署" }));
 
 		expect(await screen.findByText("部署服务不可用")).toBeInTheDocument();
 		expect(screen.getByLabelText("变量 project_dir")).toHaveValue("/srv/app");
-		expect(screen.getByLabelText("生产 VPS")).toBeChecked();
+		expect(screen.getByRole("checkbox", { name: /生产 VPS/ })).toBeChecked();
 		await waitFor(() => expect(screen.getByRole("button", { name: "提交部署" })).toBeEnabled());
 		const key = () => vi.mocked(api.post).mock.calls.at(-1)?.[2]?.headers;
 		const first = key();
@@ -241,7 +247,7 @@ describe("TemplateListClient", () => {
 
 		await user.click(screen.getByRole("button", { name: "一键下发" }));
 		await user.type(screen.getByLabelText("变量 project_dir"), "/srv/app");
-		await user.click(screen.getByLabelText("生产 VPS"));
+		await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
 		await user.click(screen.getByRole("button", { name: "提交部署" }));
 
 		await waitFor(() =>

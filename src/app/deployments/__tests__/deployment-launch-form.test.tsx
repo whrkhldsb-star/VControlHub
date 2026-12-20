@@ -43,6 +43,7 @@ describe("DeploymentLaunchForm", () => {
 		const serverList = screen.getByText("目标 VPS").closest("div")?.parentElement;
 		expect(serverList).toBeTruthy();
 		expect(await within(serverList as HTMLElement).findByText(/香港 VPS/)).toBeInTheDocument();
+		expect(serverList).toHaveTextContent("提交前可预览命令和目标。选择多台服务器后，可先在一台上验证，并设置失败后停止派发。");
 	});
 
 	it("shows an actionable empty state when there are no enabled VPS targets", async () => {
@@ -105,7 +106,7 @@ describe("DeploymentLaunchForm", () => {
 			const { templateId: id } = typeof body === "string" ? JSON.parse(body) : body as { templateId: string };
 			if (url === "/api/deployments/preview") {
 				previews.push(id);
-				return { preview: { riskLevel: "low", riskReasons: [], reason: "policy_never", requiresApproval: false, targetCount: 1, hasRollbackCommand: true } };
+				return { preview: { riskLevel: "low", riskReasons: [], reason: "policy_never", requiresApproval: false, targets: [], targetCount: 1, hasRollbackCommand: true } };
 			}
 			launches.push(id);
 			return { deployment: { id: "dep" } };
@@ -113,6 +114,7 @@ describe("DeploymentLaunchForm", () => {
 		const form = (rows: typeof first) => <DeploymentLaunchForm templates={rows} nextCursor="t200" />;
 		const { rerender } = render(form(first), { locale: "en" });
 		const picker = screen.getByRole("combobox", { name: "Deployment template" });
+		expect(screen.getByText(/Preview the command and targets before submitting/)).toHaveTextContent("stop dispatching after a failure");
 		const review = screen.getByRole("button", { name: "Review and launch" });
 		fireEvent.click(await screen.findByRole("checkbox", { name: /香港 VPS/ }));
 		fireEvent.click(screen.getByRole("button", { name: "Load more deployment templates" }));
@@ -152,7 +154,7 @@ describe("DeploymentLaunchForm", () => {
 	it("withdraws an open preview when the refreshed template no longer exposes its command", async () => {
 		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
 		const chosen = templates[0]!;
-		vi.mocked(api.post).mockResolvedValueOnce({ preview: { renderedCommand: "previously readable command", riskLevel: "low", riskReasons: [], reason: "policy_never", targetCount: 1 } });
+		vi.mocked(api.post).mockResolvedValueOnce({ preview: { renderedCommand: "previously readable command", riskLevel: "low", riskReasons: [], reason: "policy_never", targets: [], targetCount: 1 } });
 		const { rerender } = render(<DeploymentLaunchForm templates={[chosen]} />, { locale: "en" });
 		fireEvent.click(await screen.findByRole("checkbox", { name: /香港 VPS/ }));
 		fireEvent.click(screen.getByRole("button", { name: "Review and launch" }));
@@ -161,5 +163,26 @@ describe("DeploymentLaunchForm", () => {
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(screen.queryByText("previously readable command")).toBeNull();
 		expect(screen.getByRole("combobox", { name: "Deployment template" })).toHaveValue(chosen.id);
+	});
+
+	it("identifies the chosen canary and every reviewed address before self-approval", async () => {
+		const rows = Array.from({ length: 4 }, (_, i) => ({ id: String(i), name: `Node ${i}`, host: `host-${i}.test`, port: 2222, available: true }));
+		loadTargets.mockResolvedValue({ rows, total: 4, enabledCount: 4, page: 1, pageSize: 24 });
+		vi.mocked(api.post).mockResolvedValueOnce({ preview: {
+			riskLevel: "high", riskReasons: [], requiresApproval: true, canSelfApprove: true,
+			targetCount: 4, targets: [rows[3], ...rows.slice(0, 3)], hasRollbackCommand: true,
+		} });
+		render(<DeploymentLaunchForm templates={templates} />);
+		for (const row of rows) fireEvent.click(await screen.findByRole("checkbox", { name: new RegExp(row.name) }));
+		const rollout = within(document.querySelector("[data-deployment-rollout]") as HTMLElement);
+		fireEvent.click(rollout.getAllByRole("checkbox")[0]!);
+		fireEvent.change(rollout.getAllByRole("combobox")[0]!, { target: { value: "3" } });
+		fireEvent.click(screen.getByRole("button", { name: "预览并确认" }));
+		const review = within(await screen.findByRole("dialog"));
+		expect(review.getByText("首批").closest("li")).toHaveTextContent("Node 3host-3.test:2222");
+		expect(review.getByRole("checkbox", { name: /由我批准/ })).toBeInTheDocument();
+		fireEvent.click(review.getByText("查看其余 1 台服务器"));
+		expect(review.getByText("Node 2").closest("li")).toHaveTextContent("host-2.test:2222");
+		expect(api.post).toHaveBeenCalledWith("/api/deployments/preview", expect.objectContaining({ serverIds: ["3", "0", "1", "2"] }));
 	});
 });

@@ -31,6 +31,48 @@ type PlaybookRunHistoryProps = {
   onCancelRun?: (run: RunSummary) => void;
 };
 
+function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t" | "canReadCommands"> & { run: RunSummary }) {
+  const receipts = new Map(run.stepResults.map(step => [step.stepId, step]));
+  const plan = [...(run.stepPlan ?? [])];
+  // Older rows may have receipts without a snapshot. Never match those against today's edited playbook.
+  const known = new Set(plan.map(step => step.stepId));
+  for (const { stepId } of run.stepResults) {
+    if (!known.has(stepId)) plan.push({ stepId, name: "", targets: [] });
+  }
+  if (!plan.length) return null;
+  return (
+    <ol className="space-y-2 border-l border-[var(--border)] pl-3">
+      {plan.map(({ stepId, name, targets, preview }, index) => {
+        const receipt = receipts.get(stepId);
+        const label = name || t("playbooksPage.runHistory.unnamed", { number: index + 1 });
+        const result = receipt?.summaryCode ? stepSummaryText(t, receipt) : "";
+        return (
+          <li key={stepId} className="space-y-1 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-medium text-[var(--text-primary)]">{name ? `${index + 1}. ${label}` : label}</span>
+              <span className={receipt?.status === "failed" ? "text-[var(--danger)]" : undefined}>
+                {receipt ? result || stepStatusLabel(t, receipt.status) : t("playbooksPage.runHistory.notStarted")}
+                {receipt?.httpStatus && ` · HTTP ${receipt.httpStatus}`}
+              </span>
+            </div>
+            <p>{targets.length ? t("playbooksPage.runHistory.target", { targets: targets.join(" · ") }) : t("playbooksPage.runHistory.targetHidden")}</p>
+            {run.dryRun && preview && (
+              <Disclosure variant="inset" title={t("playbooksPage.runHistory.preview")}>
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{preview}</pre>
+              </Disclosure>
+            )}
+            {canReadCommands && receipt?.commandRequestId && (
+              <Link href={commandRequestHref(receipt.commandRequestId)} className="inline-block py-1 font-medium text-[var(--accent)] underline underline-offset-2" data-step-command={receipt.commandRequestId}>
+                {t("playbooksPage.runHistory.viewCommand", { step: name || index + 1 })}
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = false, cancellingRunId = null, onCancelRun }: PlaybookRunHistoryProps) {
   const { locale } = useI18n();
   return (
@@ -41,9 +83,6 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
         ) : (
           runs.map((r) => {
             const source = runSource(r.triggerContext);
-            const failedSteps = r.stepResults.filter((sr) => sr.status === "failed");
-            // Every step that ran a command: its request holds the per-server output.
-            const commandSteps = canReadCommands ? r.stepResults.filter((sr) => sr.commandRequestId) : [];
             return (
               <div key={r.id} className="space-y-1 text-xs text-[var(--text-secondary)]">
                 <div className="flex flex-wrap items-center gap-2">
@@ -54,17 +93,6 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
                   <span className="text-[var(--text-muted)]">{formatDateTime(r.startedAt, locale)}
                     {r.completedAt && ` → ${formatDateTime(r.completedAt, locale)}`}
                   </span>
-                  {r.stepResults.length > 0 && (
-                    <span className="flex items-center gap-0.5">
-                      {r.stepResults.map((sr, si) => (
-                        <span
-                          key={si}
-                          title={`${sr.stepId}: ${stepStatusLabel(t, sr.status)}${stepSummaryText(t, sr) ? ` - ${stepSummaryText(t, sr)}` : ""}`}
-                          className={`inline-block h-1.5 w-3 rounded-sm ${sr.status === "ok" ? "bg-[var(--success)]" : sr.status === "failed" ? "bg-[var(--danger)]" : sr.status === "dry_run" ? "bg-[var(--accent)]" : "bg-[var(--surface-hover)]"}`}
-                        />
-                      ))}
-                    </span>
-                  )}
                   {r.errorMessage && <span className="truncate text-[var(--danger)]">{r.errorMessage}</span>}
                   {canRun && onCancelRun && isActiveRunStatus(r.status) && (
                     <ActionButton size="xs" variant="danger" onClick={() => onCancelRun(r)} disabled={cancellingRunId === r.id}>
@@ -72,26 +100,7 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
                     </ActionButton>
                   )}
                 </div>
-                {failedSteps.length > 0 && (
-                  <ul className="space-y-0.5 pl-2 text-xs text-[var(--danger)]">
-                    {failedSteps.map((sr, idx) => (
-                      <li key={`${sr.stepId}-${idx}`} className="break-words">
-                        {sr.stepId}{t("common.colon")}{stepSummaryText(t, sr) || stepStatusLabel(t, sr.status)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {commandSteps.length > 0 && (
-                  <ul className="flex flex-wrap gap-x-3 gap-y-0.5 pl-2" aria-label={t("playbooksPage.runHistory.commandLinks")}>
-                    {commandSteps.map((sr, idx) => (
-                      <li key={`${sr.stepId}-command-${idx}`}>
-                        <Link href={commandRequestHref(sr.commandRequestId!)} className="font-medium text-[var(--accent)] underline underline-offset-2" data-step-command={sr.commandRequestId}>
-                          {t("playbooksPage.runHistory.viewCommand", { step: sr.stepId })}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <RunSteps run={r} t={t} canReadCommands={canReadCommands} />
               </div>
             );
           })

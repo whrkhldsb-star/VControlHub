@@ -11,7 +11,7 @@ import { promisify } from "util";
 
 import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
-import { serviceT } from "@/lib/i18n/service-locale";
+import { dockerGuidance, dockerProbeIssue, type DockerIssue } from "@/lib/docker/diagnostics";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
@@ -369,6 +369,7 @@ export async function getContainerLogTailFor(
 }
 
 export type DockerEnvironmentStatus = {
+  dockerIssue?: DockerIssue;
   available: boolean;
   running: boolean;
   version: string | null;
@@ -379,74 +380,50 @@ export type DockerEnvironmentStatus = {
   serverName?: string;
 };
 
-/** Local async status (route-facing preflight; used by tests + local install preflight). */
-export async function getDockerEnvironmentStatus(): Promise<DockerEnvironmentStatus> {
-  // Locale-aware t: the static service dictionary defaults to zh, which
-  // leaked Chinese copy into EN-locale API responses.
-  const t = await serviceT();
-  const dockerInstallHint = t("backend.quick-service.dockerInstallHintLocal");
-  try {
-    const { stdout } = await runFile("docker", ["--version"], {
-      timeout: 5_000,
-      encoding: "utf8",
-    });
-    await runFile("docker", ["info"], { timeout: 10_000, encoding: "utf8" });
-    return {
-      available: true,
-      running: true,
-      version: String(stdout).trim(),
-      message: null,
-      installHint: null,
-      scope: "hub-host",
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const notInstalled = /ENOENT|not found|no such file/i.test(message);
-    return {
-      available: false,
-      running: false,
-      version: null,
-      message: notInstalled
-        ? t("backend.quick-service.dockerNotInstalled")
-        : t("backend.quick-service.dockerNotRunning"),
-      installHint: dockerInstallHint,
-      scope: "hub-host",
-    };
-  }
+export function getDockerEnvironmentStatus(): Promise<DockerEnvironmentStatus> {
+  return getDockerEnvironmentStatusFor({ kind: "local" });
 }
 
-export async function getDockerEnvironmentStatusFor(
-  target: DockerTarget,
-): Promise<DockerEnvironmentStatus> {
+export async function getDockerEnvironmentStatusFor(target: DockerTarget): Promise<DockerEnvironmentStatus> {
+  const scope = target.kind === "remote"
+    ? { scope: "remote-vps" as const, serverId: target.serverId } : { scope: "hub-host" as const };
+  let version: string | null = null;
+  async function unavailable(issue: DockerIssue): Promise<DockerEnvironmentStatus> {
+    return { ...scope, available: false, running: false, version, ...await dockerGuidance(issue, target.kind === "remote") };
+  }
+
+  let serverName: string | undefined;
   if (target.kind === "local") {
-    return getDockerEnvironmentStatus();
+    try {
+      // Keep the OS error code for these two fixed, credential-free probes.
+      const result = await execFileAsync("docker", ["--version"], { timeout: 5_000, encoding: "utf8" });
+      version = result.stdout.trim();
+      await execFileAsync("docker", ["info"], { timeout: 10_000, encoding: "utf8" });
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      return unavailable(dockerProbeIssue(version === null ? "client" : "daemon", code, dockerErrorMessage(error)));
+    }
+  } else {
+    try {
+      const { ssh, server } = await loadRemoteTarget(target);
+      serverName = server.name;
+      for (const arg of ["--version", "info"]) {
+        const result = await execRemoteCommand({
+          ...ssh, preferAgent: true, command: buildDockerCommand([arg]), timeout: arg === "info" ? 20_000 : 10_000,
+        });
+        if (result.exitCode === null) return unavailable(version === null ? "ssh" : "daemon");
+        if (result.exitCode !== 0) {
+          return unavailable(dockerProbeIssue(arg === "--version" ? "client" : "daemon", result.exitCode, result.stderr));
+        }
+        if (arg === "--version") version = result.stdout.trim();
+      }
+    } catch {
+      // Once `docker --version` answered over this connection, a timeout belongs to the engine.
+      return unavailable(version === null ? "ssh" : "daemon");
+    }
   }
-  const t = await serviceT();
-  const dockerInstallHint = t("backend.quick-service.dockerInstallHintRemote");
-  try {
-    const { server } = await loadRemoteTarget(target);
-    const version = (await dockerExec(target, ["--version"], 10_000)).trim();
-    await dockerExec(target, ["info"], 20_000);
-    return {
-      available: true,
-      running: true,
-      version,
-      message: null,
-      installHint: null,
-      scope: "remote-vps",
-      serverId: server.id,
-      serverName: server.name,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      available: false,
-      running: false,
-      version: null,
-      message: t("backend.quick-service.dockerUnavailableRemote", { message }),
-      installHint: dockerInstallHint,
-      scope: "remote-vps",
-      serverId: target.serverId,
-    };
-  }
+  return {
+    ...scope, ...(serverName && { serverName }),
+    available: true, running: true, version, message: null, installHint: null,
+  };
 }

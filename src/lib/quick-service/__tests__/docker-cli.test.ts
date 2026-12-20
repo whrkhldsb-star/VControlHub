@@ -26,12 +26,15 @@ vi.mock("@/lib/logging", async (original) => ({
 vi.mock("@/lib/ssh/server-target", () => ({
 	loadEnabledServerForSsh: async () => ({ server: { id: "s", name: "Fixture" }, ssh: {} }),
 }));
-vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: async () => ({ exitCode: 0, stdout: "", stderr: "" }) }));
-import { dockerErrorMessage, dockerExec, dockerRun, getDockerEnvironmentStatus, parseRemoteListeningPorts } from "../docker-cli";
+const remoteExec = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: remoteExec }));
+import { dockerGuidance } from "@/lib/docker/diagnostics";
+import { dockerErrorMessage, dockerExec, dockerRun, getDockerEnvironmentStatus, getDockerEnvironmentStatusFor, parseRemoteListeningPorts } from "../docker-cli";
 
 describe("quick-service docker-cli adapter", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		remoteExec.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
 	});
 
 	it("logs only the Docker operation and server when setting a container password", async () => {
@@ -92,7 +95,7 @@ describe("quick-service docker-cli adapter", () => {
 			expect(execFileMock).toHaveBeenNthCalledWith(2, "docker", ["info"], expect.any(Object), expect.any(Function));
 		});
 
-		it("classifies ENOENT / not-found errors as Docker not installed", async () => {
+		it("gives the control plane's installation steps when the executable is missing", async () => {
 			execFileMock.mockImplementationOnce(
 				(_file: string, _args: string[], _opts: unknown, cb: (error: Error | null) => void) => {
 					cb(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" }));
@@ -105,13 +108,13 @@ describe("quick-service docker-cli adapter", () => {
 					available: false,
 					running: false,
 					version: null,
-					message: expect.stringMatching(/Docker is not installed|尚未安装 Docker/),
-					installHint: expect.stringContaining("get.docker.com"),
+					dockerIssue: "client",
+					installHint: expect.stringContaining("docker version"),
 				}),
 			);
 		});
 
-		it("classifies non-ENOENT errors as Docker not running / daemon unreachable", async () => {
+		it("distinguishes a denied executable from an unavailable daemon", async () => {
 			execFileMock.mockImplementationOnce(
 				(_file: string, _args: string[], _opts: unknown, cb: (error: Error | null) => void) => {
 					cb(Object.assign(new Error("Cannot connect to the Docker daemon"), { code: "EACCES" }));
@@ -124,13 +127,12 @@ describe("quick-service docker-cli adapter", () => {
 					available: false,
 					running: false,
 					version: null,
-					message: expect.stringMatching(/Docker is not running|Docker 未运行/),
-					installHint: expect.stringContaining("get.docker.com"),
+					dockerIssue: "permission",
 				}),
 			);
 		});
 
-		it("also treats 'not found' / 'no such file' substrings as Docker not installed", async () => {
+		it("detects a missing client when the shell only reports not found", async () => {
 			execFileMock.mockImplementationOnce(
 				(_file: string, _args: string[], _opts: unknown, cb: (error: Error | null) => void) => {
 					cb(new Error("docker: not found"));
@@ -140,9 +142,33 @@ describe("quick-service docker-cli adapter", () => {
 
 			await expect(getDockerEnvironmentStatus()).resolves.toEqual(
 				expect.objectContaining({
-					message: expect.stringMatching(/Docker is not installed|尚未安装 Docker/),
+					dockerIssue: "client",
 				}),
 			);
+		});
+		it("gives Windows-specific actions for installation, startup, and service-account access", async () => {
+			const install = await dockerGuidance("client", false, "win32");
+			expect(install.installHint).toMatch(/Windows.*Docker Desktop/);
+			expect(install.installHint).not.toMatch(/systemctl|get\.docker/);
+			expect((await dockerGuidance("daemon", false, "win32")).installHint).toContain("docker info");
+			expect((await dockerGuidance("permission", false, "win32")).installHint).toMatch(/命名管道|named pipe/);
+			expect((await dockerGuidance("daemon", false, "linux")).installHint).toContain("systemctl status docker");
+		});
+
+		it("stops at a transport failure and diagnoses only programs that ran", async () => {
+			const target = { kind: "remote" as const, serverId: "s" };
+			remoteExec.mockRejectedValueOnce(new Error("SSH permission denied - user@example"));
+			const ssh = await getDockerEnvironmentStatusFor(target);
+			expect(ssh).toMatchObject({ dockerIssue: "ssh", serverId: "s", available: false });
+			expect(ssh.installHint).toContain("SSH");
+			expect(JSON.stringify(ssh)).not.toMatch(/user@example|systemctl|Docker Desktop/);
+			expect(remoteExec).toHaveBeenCalledTimes(1);
+			remoteExec.mockResolvedValueOnce({ exitCode: 127, stderr: "docker: not found" });
+			expect(await getDockerEnvironmentStatusFor(target)).toMatchObject({ dockerIssue: "client" });
+			for (const [stderr, issue] of [["permission denied connecting to socket", "permission"], ["socket: no such file", "daemon"]]) {
+				remoteExec.mockResolvedValueOnce({ exitCode: 0, stdout: "Docker 27" }).mockResolvedValueOnce({ exitCode: 1, stderr });
+				expect(await getDockerEnvironmentStatusFor(target)).toMatchObject({ version: "Docker 27", dockerIssue: issue });
+			}
 		});
 	});
 

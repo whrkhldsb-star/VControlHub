@@ -52,6 +52,7 @@ const testServers = [
 /** A run in progress, as the page and the runs API hand it out. */
 const liveRun = (step: Partial<RunSummary["stepResults"][number]>, startedAt: string | null = null): RunSummary => ({
 	id: "run_live", playbookId: "pb_1", status: "running", dryRun: false, triggerContext: null, triggerKey: null,
+	stepPlan: [{ stepId: "a", name: "确认节点", targets: ["主节点"] }],
 	stepResults: [{ stepId: "a", status: "running", startedAt: "2026-01-01T00:00:00.000Z", completedAt: "2026-01-01T00:00:01.000Z", summary: "", ...step }],
 	errorMessage: null, startedAt, completedAt: null, createdById: "u1",
 	createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
@@ -345,6 +346,25 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		expect(screen.getByText(/Cron 表达式无法计算出下一次运行时间/)).toBeInTheDocument();
 	});
 
+	it("shows the frozen steps, targets and unstarted work, and expands a redacted dry-run command", async () => {
+		const user = userEvent.setup();
+		const run: RunSummary = {
+			...liveRun({ status: "dry_run", summaryCode: "dry_run" }), status: "completed", dryRun: true,
+			stepPlan: [
+				{ stepId: "a", name: "Check site", targets: ["Beijing"], preview: "echo beijing [REDACTED]" },
+				{ stepId: "b", name: "Record result", targets: ["Shanghai"] },
+			],
+		};
+		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [run] }} servers={testServers} canManage canRun canReadCommands />, { locale: "en" });
+		await user.click(screen.getByText("Last 1 run"));
+		expect(screen.getByText("1. Check site")).toBeVisible();
+		expect(screen.getByText("Target: Beijing")).toBeVisible();
+		expect(screen.getByText("2. Record result")).toBeVisible();
+		expect(screen.getByText("Not started")).toBeVisible();
+		await user.click(screen.getByText("View redacted command"));
+		expect(screen.getByText("echo beijing [REDACTED]")).toBeVisible();
+	});
+
 	it("S1-P2-12 / S5-P2-10: stops a running run after confirmation, words step results itself and links their command", async () => {
 		const user = userEvent.setup();
 		const running = liveRun(
@@ -361,7 +381,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		// The reader's language, not the worker's "command request cmd_1 ended with FAILED".
 		expect(screen.getByText(/命令请求 cmd_1 执行失败/)).toBeInTheDocument();
 		expect(screen.queryByText(/ended with FAILED/)).not.toBeInTheDocument();
-		expect(screen.getByRole("link", { name: /查看步骤 a 的命令与输出/ })).toHaveAttribute("href", "/requests?requestId=cmd_1");
+		expect(screen.getByRole("link", { name: /查看步骤 确认节点 的命令与输出/ })).toHaveAttribute("href", "/requests?requestId=cmd_1");
 
 		await user.click(screen.getByRole("button", { name: "停止运行" }));
 		expect(api.post).not.toHaveBeenCalled();

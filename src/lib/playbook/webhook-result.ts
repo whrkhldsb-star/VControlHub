@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { maskCommandOutput } from "@/lib/command/output-masker";
+import { snapshotSteps } from "./step-snapshot";
 import { PLAYBOOK_STEP_SUMMARY_CODES, type PlaybookStep, type PlaybookStepResult } from "./types";
 
 type WebhookStep = Extract<PlaybookStep, { type: "call_webhook" }>;
@@ -70,10 +72,8 @@ const historyReceipt = z.object({
   sideEffectDispatched: z.boolean().optional().catch(undefined),
 });
 
-/** Mutable playbook definitions cannot identify the step that produced an old receipt. */
 export function redactRunHistory(executionState: unknown, results: unknown, errorMessage: string | null, showCommands = true) {
-  const state = executionState as { schemaVersion?: number; stepsSnapshot?: PlaybookStep[] } | null;
-  const steps = (state?.schemaVersion === 1 || state?.schemaVersion === 2) && Array.isArray(state.stepsSnapshot) ? state.stepsSnapshot : [];
+  const steps = snapshotSteps(executionState);
   const byId = new Map(steps.filter((step) => step?.id).map((step) => [step.id, step]));
   let rebuildParentError = !Array.isArray(results) || !steps.length || steps.some((step) => step?.type === "call_webhook" || (!showCommands && step?.type === "run_command"));
   const stepResults: PlaybookStepResult[] = [];
@@ -88,6 +88,8 @@ export function redactRunHistory(executionState: unknown, results: unknown, erro
     if (step?.type === "run_command" && !showCommands) {
       rebuildParentError = true;
       stepResults.push({ stepId: result.stepId, status: result.status, startedAt: result.startedAt, completedAt: result.completedAt, summary: result.status });
+    } else if (step?.type === "run_command" && result.status === "dry_run") {
+      stepResults.push({ ...result, summary: maskCommandOutput(result.summary, 2000) ?? "" });
     } else if (step?.type === "run_command" || step?.type === "send_notification" || step?.type === "call_webhook") {
       stepResults.push(redactWebhookResult(step, result));
     } else {
