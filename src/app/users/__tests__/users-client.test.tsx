@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserManagementClient } from "../users-client";
+import { BUILTIN_IDENTITY_TEMPLATES } from "@/lib/auth/identity-templates";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
@@ -37,7 +38,9 @@ const user = {
 function directory(users: unknown[] = [user]) {
   vi.mocked(api.get).mockImplementation((url) => {
     if (url.startsWith("/api/teams")) return Promise.resolve({ teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }] });
-    if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [{ id: "identity:viewer", name: "客户只读", isBuiltin: true }] });
+    if (url.startsWith("/api/identity-templates")) return Promise.resolve({
+      templates: BUILTIN_IDENTITY_TEMPLATES.map(template => ({ ...template, isBuiltin: true, name: template.key })),
+    });
     return Promise.resolve({ users, total: users.length });
   });
 }
@@ -226,12 +229,63 @@ describe("UserManagementClient", () => {
     expect(screen.queryByRole("searchbox", { name: "搜索用户" })).not.toBeInTheDocument();
   });
 
+  it("shows access beyond the template name before an account is submitted", async () => {
+    const actor = userEvent.setup();
+    directory();
+    render(<UserManagementClient canManage currentTeamId="team_a" />);
+    await actor.click(await screen.findByRole("button", { name: "创建用户" }));
+    expect(await screen.findByText("“客户只读”也能提交工单。")).toBeVisible();
+    await actor.selectOptions(screen.getByLabelText("身份模板"), "identity:files");
+    expect(screen.getByText(/“仅文件”还授予/)).toHaveTextContent("工单");
+    expect(screen.getByText(/处理本客户的全部工单并管理外部工单与消息集成/)).toBeVisible();
+    expect(screen.getByText(/查看获准访问的服务器名称、登录用户和 IP 地址/)).toBeVisible();
+    expect(screen.getByText("查看审计日志")).toBeVisible();
+    expect(screen.getByText(/删除文件/)).toBeVisible();
+    await actor.selectOptions(screen.getByLabelText("身份模板"), "identity:viewer");
+    expect(screen.queryByText(/外部工单与消息集成/)).not.toBeInTheDocument();
+  });
+
+  it("uses the selected customer for successive accounts and names the assignment on the receipt", async () => {
+    const actor = userEvent.setup();
+    directory();
+    vi.mocked(api.post).mockResolvedValueOnce({ id: "user_2" });
+    render(<UserManagementClient canManage currentTeamId="team_b" />);
+    expect(await screen.findByText(/此目录列出所有客户的账号/)).toBeVisible();
+    await actor.click(screen.getByRole("button", { name: "创建用户" }));
+    expect(screen.getByLabelText("所属客户")).toHaveValue("team_b");
+    await actor.type(screen.getByLabelText("用户名 *"), "carol");
+    await actor.type(screen.getByLabelText("密码 *"), "Correct-Horse-1");
+    await actor.click(screen.getByRole("button", { name: "确认创建" }));
+    expect(api.post).toHaveBeenCalledWith("/api/users", expect.objectContaining({
+      account: { type: "customer", teamId: "team_b", identityTemplateId: "identity:viewer" },
+    }));
+    const receipt = await screen.findByRole("dialog");
+    expect(receipt).toHaveTextContent("所属客户为Beta，身份模板为客户只读");
+    await actor.click(within(receipt).getByRole("button", { name: "我已记下" }));
+    await actor.click(await screen.findByRole("button", { name: "创建用户" }));
+    expect(screen.getByLabelText("所属客户")).toHaveValue("team_b");
+  });
+
+  it("requires an explicit customer in the all-customers view", async () => {
+    const actor = userEvent.setup();
+    directory();
+    render(<UserManagementClient canManage />);
+    await actor.click(await screen.findByRole("button", { name: "创建用户" }));
+    await actor.type(screen.getByLabelText("用户名 *"), "carol");
+    await actor.type(screen.getByLabelText("密码 *"), "Correct-Horse-1");
+    const customer = screen.getByLabelText("所属客户");
+    expect(customer).toHaveValue("");
+    expect(screen.getByRole("button", { name: "确认创建" })).toBeDisabled();
+    await actor.selectOptions(customer, "team_b");
+    expect(screen.getByRole("button", { name: "确认创建" })).toBeEnabled();
+  });
+
   it("opens the create form from a link, with the customer the link names", async () => {
     // The next step after creating a customer links here with that customer.
     navigation.search = "create=1&teamId=team_b";
     window.history.replaceState(null, "", "/users?create=1&teamId=team_b");
     directory();
-    render(<UserManagementClient canManage />);
+    render(<UserManagementClient canManage currentTeamId="team_a" />);
 
     const customer = await screen.findByLabelText("所属客户");
     await waitFor(() => expect(customer).toHaveValue("team_b"));
@@ -247,7 +301,8 @@ describe("UserManagementClient", () => {
     directory();
     render(<UserManagementClient canManage />);
     const customer = await screen.findByLabelText("所属客户");
-    await waitFor(() => expect(customer).toHaveValue("team_a"));
+    await within(customer).findByRole("option", { name: "Acme" });
+    expect(customer).toHaveValue("");
   });
 
   it("leaves the form closed for an account that may not create users", async () => {
@@ -322,7 +377,7 @@ describe("UserManagementClient", () => {
     let finish: (value: unknown) => void = () => undefined;
     directory([]);
     vi.mocked(api.post).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    render(<UserManagementClient canManage />);
+    render(<UserManagementClient canManage currentTeamId="team_a" />);
 
     await actor.click(await screen.findByRole("button", { name: "创建用户" }));
     const username = screen.getByLabelText("用户名 *");

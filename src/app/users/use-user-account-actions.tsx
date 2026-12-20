@@ -34,7 +34,7 @@ export function useUserAccountActions(fetchUsers: () => Promise<void>, passwordR
   const { addToast } = useToast();
   const [editingPermissionsUser, setEditingPermissionsUser] = useState<UserInfo | null>(null);
   // The password just set for an account, shown once with a copy button (create and reset).
-  const [oneTimePassword, setOneTimePassword] = useState<{ username: string; password: string } | null>(null);
+  const [oneTimePassword, setOneTimePassword] = useState<{ username: string; password: string; assignment?: string } | null>(null);
 
   // Disabling signs the account out everywhere: it is asked first, and a refusal is shown in that dialog.
   const [disableTarget, setDisableTarget] = useState<UserInfo | null>(null);
@@ -174,6 +174,7 @@ export function useUserAccountActions(fetchUsers: () => Promise<void>, passwordR
           t={t}
           username={oneTimePassword.username}
           password={oneTimePassword.password}
+          assignment={oneTimePassword.assignment}
           onClose={() => setOneTimePassword(null)}
         />
       ) : null}

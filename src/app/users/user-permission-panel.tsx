@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { formatBytes } from "@/lib/format/bytes";
 import { EmptyState } from "@/components/page-shell";
-import { Badge, InlineLoading, Notice, SegmentedControl } from "@/components/ui-primitives";
+import { InlineLoading, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { Dialog } from "@/components/ui/dialog";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -14,7 +14,7 @@ import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { Plus } from "@/components/icons";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
+import { TemplatePermissions } from "./template-permissions";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -192,7 +192,6 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   const incompleteDestination = accountType === "customer" && ((!teamId && saved?.accountType === "admin") || (Boolean(teamId) && !identityTemplateId));
   // Narrowing lists the saved customer's servers; edit it once the customer is saved.
   const narrowingEditable = accountType === "customer" && Boolean(payload?.user.teamId) && teamId === payload?.user.teamId;
-  const previewPermissions = accountType === "admin" ? null : groupPermissionsByDomain(selectedTemplate?.permissions ?? []);
   // What a save would send, compared with what was read: Cancel and × used to drop every change without a word.
   const normalizedGrants = narrowingEditable ? normalizeStorageGrants(grants) : [];
   const draftChanges = payload && narrowingEditable ? permissionChanges(payload, {
@@ -343,18 +342,10 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
               )}
               {accountType === "customer" && templates.controls}
               <div className="mt-4">
-                <h5 className="ui-label">{t("usersPerm.account.effective")}</h5>
-                {previewPermissions === null ? (
+                {accountType === "admin" ? (
                   <p className="mt-1 text-xs text-[var(--text-muted)]">{t("usersPerm.account.adminAll")}</p>
                 ) : (
-                  <div className="mt-2 space-y-2">
-                    {previewPermissions.map((group) => (
-                      <div key={group.domain} className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="w-24 shrink-0 text-[var(--text-muted)]">{t(group.labelKey)}</span>
-                        {group.permissions.map((permission) => <Badge key={permission} tone="neutral">{t(permissionLabelKey(permission))}</Badge>)}
-                      </div>
-                    ))}
-                  </div>
+                  <TemplatePermissions template={teamId ? selectedTemplate : null} />
                 )}
               </div>
             </section>

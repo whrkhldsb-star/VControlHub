@@ -18,6 +18,8 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { userCreateHref } from "@/lib/ui/deep-links";
 import type { Customer } from "./customers-client";
+import type { IdentityTemplateInfo } from "../users/permission-option-page";
+import { TemplatePermissions } from "../users/template-permissions";
 
 type TemplateOption = { id: string; name: string; isBuiltin: boolean };
 type Member = {
@@ -61,7 +63,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const loadRoster = useCallback(async (signal: AbortSignal) => {
 		const [memberData, templateData, directory] = await Promise.all([
 			api.get<{ members: Member[] }>(base, { signal }),
-			api.get<{ templates: TemplateOption[] }>("/api/identity-templates", { signal }),
+			api.get<{ templates: IdentityTemplateInfo[] }>("/api/identity-templates", { signal }),
 			loadDirectory(signal),
 		]);
 		const free: UnassignedAccount[] = directory.filter((user) => user.accountType === "customer" && !user.customer);
@@ -169,6 +171,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 											{t("customersPage.action.removeMember")}
 										</ActionButton>
 									</div>
+									{changed && <TemplatePermissions template={templates.find(template => template.id === chosen)} />}
 								</li>
 							);
 						})}
@@ -191,6 +194,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 								() => api.post(base, { userId: addUserId, identityTemplateId: addTemplateId, onlyIfUnassigned: true }),
 								t("customersPage.memberAdded"),
 							)}>{t("customersPage.action.addMember")}</ActionButton>
+							<TemplatePermissions template={templates.find(template => template.id === addTemplateId)} />
 						</div>
 					)}
 					{canManageUsers ? (

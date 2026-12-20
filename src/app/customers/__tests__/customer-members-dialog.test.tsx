@@ -21,7 +21,10 @@ function backend(remove: () => Promise<void> = async () => undefined) {
 	vi.mocked(api.delete).mockImplementation(remove);
 	vi.mocked(api.get).mockImplementation((url) => {
 		if (url.endsWith("/members")) return Promise.resolve({ members: [member] });
-		if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [template] });
+		if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [
+			template,
+			{ id: "custom", name: "Support", isBuiltin: false, permissions: ["ticket:manage", "role:manage"] },
+		] });
 		return Promise.resolve({ users: [], totalPages: 1 });
 	});
 }
@@ -33,6 +36,19 @@ async function open(onChanged = vi.fn()) {
 }
 
 beforeEach(() => vi.clearAllMocks());
+
+it("shows the selected template's customer grants and base access before applying it", async () => {
+	backend();
+	await open();
+	const picker = screen.getByLabelText("Identity template");
+	fireEvent.change(picker, { target: { value: "custom" } });
+	expect(screen.getByText(/Handle all tickets for this customer and manage external/)).toBeVisible();
+	expect(screen.getByText("View users")).toBeVisible();
+	expect(screen.getByText("View customer")).toBeVisible();
+	expect(screen.queryByText("Manage roles")).not.toBeInTheDocument();
+	fireEvent.change(picker, { target: { value: template.id } });
+	expect(screen.queryByText(/Handle all tickets/)).not.toBeInTheDocument();
+});
 
 describe("CustomerMembersDialog · remove member", () => {
 	it("asks before removing, naming the member and what is lost for good", async () => {

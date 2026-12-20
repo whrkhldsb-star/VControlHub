@@ -15,6 +15,8 @@ import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { generateStrongPassword } from "@/lib/user/generate-password";
 import { USER_DISPLAY_NAME_MAX } from "@/lib/user/limits";
+import type { IdentityTemplateInfo } from "./permission-option-page";
+import { TemplatePermissions } from "./template-permissions";
 
 type Translate = (k: string, vars?: Record<string, string | number>) => string;
 
@@ -100,7 +102,9 @@ export function TemporaryPasswordField({
  * The password just set, shown once with a copy button: the administrator has to hand it over, and after a reset
  * nothing else shows it again. Closed only on purpose (no backdrop click).
  */
-export function OneTimePasswordDialog({ t, username, password, onClose }: { t: Translate; username: string; password: string; onClose: () => void }) {
+export function OneTimePasswordDialog({ t, username, password, assignment, onClose }: {
+  t: Translate; username: string; password: string; assignment?: string; onClose: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   return (
@@ -112,6 +116,7 @@ export function OneTimePasswordDialog({ t, username, password, onClose }: { t: T
       description={t("usersPage.oneTime.desc")}
       footer={<ActionButton variant="primary" onClick={onClose}>{t("usersPage.oneTime.done")}</ActionButton>}
     >
+      {assignment && <p className="mb-3 break-words text-sm">{assignment}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <code data-inset="" data-testid="one-time-password" className="min-w-0 flex-1 select-all break-all px-3 py-2 font-mono text-sm text-[var(--text-primary)]">{password}</code>
         <ActionButton
@@ -192,9 +197,9 @@ export function UsersCreateForm({
   createForm: CreateUserFormState;
   setCreateForm: React.Dispatch<React.SetStateAction<CreateUserFormState>>;
   creating: boolean;
-  onSubmit: () => void;
+  onSubmit: (assignment: string) => void;
   customers: CustomerOption[];
-  templates: IdentityTemplateOption[];
+  templates: IdentityTemplateInfo[];
   /** Why the customers and identity templates could not be read. */
   optionsError?: string | null;
   /** The customers and templates have been read (or failed to): until then an empty list says nothing. */
@@ -206,6 +211,10 @@ export function UsersCreateForm({
   const passwordRule = passwordRuleText(passwordRules, t);
   // A customer account belongs to a customer: with none yet, the submit button cannot be pressed — say why.
   const needsCustomer = createForm.accountType === "customer" && optionsLoaded && !optionsError && customers.length === 0;
+  const customer = customers.find(item => item.id === createForm.teamId);
+  const template = templates.find(item => item.id === createForm.identityTemplateId);
+  const assignment = createForm.accountType === "admin" ? t("usersPerm.account.type.admin")
+    : customer && template && t("usersPage.createdAssignment", { customer: customer.name, template: identityTemplateName(template, t) });
   return (
     <SurfacePanel className="mb-6" title={t("usersPage.action.create")}>
       {optionsError ? <Notice tone="danger" compact>{optionsError}</Notice> : null}
@@ -270,7 +279,8 @@ export function UsersCreateForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="ui-label mb-1 block" htmlFor="createUserCustomer">{t("usersPerm.account.customer")}</label>
-            <select id="createUserCustomer" value={createForm.teamId} onChange={(e) => setCreateForm((p) => ({ ...p, teamId: e.target.value }))} className={cn(UI_INPUT)}>
+            <select id="createUserCustomer" required value={customer?.id ?? ""} onChange={(e) => setCreateForm((p) => ({ ...p, teamId: e.target.value }))} className={cn(UI_INPUT)}>
+              <option value="" disabled>{t("usersPage.chooseCustomer")}</option>
               {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
             </select>
           </div>
@@ -280,13 +290,14 @@ export function UsersCreateForm({
               {templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
             </select>
           </div>
+          <div className="sm:col-span-2"><TemplatePermissions template={template} /></div>
         </div>
       )}
       <div className="flex flex-wrap gap-3">
         <ActionButton
           variant="primary"
-          onClick={onSubmit}
-          disabled={creating || !createForm.username || !createForm.password || (createForm.accountType === "customer" && !createForm.teamId)}>
+          onClick={() => { if (assignment) onSubmit(assignment); }}
+          disabled={creating || !createForm.username || !createForm.password || !assignment}>
           {creating ? t("usersPage.action.creating") : t("usersPage.action.confirm")}
         </ActionButton>
         {onCancel ? (

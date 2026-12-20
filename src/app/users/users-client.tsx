@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useEffectEvent, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
@@ -16,9 +16,9 @@ import {
   statusLabel,
   type CreateUserFormState,
   type CustomerOption,
-  type IdentityTemplateOption,
   type PasswordRules,
 } from "./users-forms";
+import type { IdentityTemplateInfo } from "./permission-option-page";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Plus, Search } from "@/components/icons";
@@ -30,11 +30,14 @@ import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import { useUserAccountActions, type UserInfo } from "./use-user-account-actions";
 import { UserDirectoryRow } from "./user-directory-row";
+import { DEFAULT_IDENTITY_TEMPLATE_ID } from "@/lib/auth/identity-templates";
 
 /** The directory's status filter; "" is every state. */
 const STATUS_FILTERS = ["", "ACTIVE", "DISABLED", "PENDING_PASSWORD_RESET"] as const;
 
-const EMPTY_CREATE_FORM: CreateUserFormState = { username: "", displayName: "", password: "", accountType: "customer", teamId: "", identityTemplateId: "identity:viewer" };
+function newAccount(teamId: string | null): CreateUserFormState {
+  return { username: "", displayName: "", password: "", accountType: "customer", teamId: teamId ?? "", identityTemplateId: DEFAULT_IDENTITY_TEMPLATE_ID };
+}
 
 const NO_USERS: UserInfo[] = [];
 /** Fixed page size for the users list (matches the API request below). */
@@ -55,11 +58,12 @@ function withoutCreateLink(href: string): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-export function UserManagementClient({ header, canManage = false, currentUserId = "", passwordRules }: {
+export function UserManagementClient({ header, canManage = false, currentUserId = "", currentTeamId = null, passwordRules }: {
   /** Page header; rendered here so the create command sits in its actions. */
   header?: { eyebrow?: string; title: string; description?: string };
   canManage?: boolean;
   currentUserId?: string;
+  currentTeamId?: string | null;
   /** The password policy in force, so that the fields can say what a password has to have. */
   passwordRules?: PasswordRules;
 }) {
@@ -82,13 +86,11 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   }, [searchQuery]);
   const search = debouncedSearch.trim();
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateUserFormState>(EMPTY_CREATE_FORM);
-  // What the form holds before anything is typed: the first customer filled in for the person, or the one a link
-  // named. Unsaved input is measured against this, not against empty fields.
-  const [createBaseline, setCreateBaseline] = useState<CreateUserFormState>(EMPTY_CREATE_FORM);
+  const [createForm, setCreateForm] = useState(() => newAccount(currentTeamId));
+  const [createBaseline, setCreateBaseline] = useState(createForm);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
-  const [templates, setTemplates] = useState<IdentityTemplateOption[]>([]);
+  const [templates, setTemplates] = useState<IdentityTemplateInfo[]>([]);
   const { run: runCreate, busyKey: creatingKey } = useAsyncAction();
   const creating = creatingKey !== null;
   // The directory has shown an account: from then on the search box stays, also while a search reloads the list.
@@ -125,14 +127,11 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
     if (!canManage) return;
     void Promise.all([
       api.get<{ teams: CustomerOption[] }>("/api/teams"),
-      api.get<{ templates: IdentityTemplateOption[] }>("/api/identity-templates"),
+      api.get<{ templates: IdentityTemplateInfo[] }>("/api/identity-templates"),
     ]).then(([teamData, templateData]) => {
       setCustomers(teamData.teams ?? []);
       setTemplates(templateData.templates ?? []);
       setOptionsLoaded(true);
-      const firstCustomer = teamData.teams?.[0]?.id ?? "";
-      setCreateForm((form) => form.teamId ? form : { ...form, teamId: firstCustomer });
-      setCreateBaseline((form) => form.teamId ? form : { ...form, teamId: firstCustomer });
       setOptionsError(null);
     }).catch((err: unknown) => {
       // Said in the form. In silence it left an empty list of customers and a button that stayed disabled.
@@ -142,29 +141,22 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   }, [canManage]);
 
   // A link that asks for the form (`/users?create=1&teamId=…`: the next step after a new customer, the command
-  // palette) opens it, also on a page already open. The customer it names is chosen once the customers are known,
-  // and only if it is one of them; an account that may not create users only loses the parameters.
+  // palette) opens it, also on a page already open. Only a live option can be submitted.
   const searchParams = useSearchParams();
   const wantsCreate = searchParams?.get("create") === "1";
   const linkedTeamId = searchParams?.get("teamId") ?? null;
-  const [pendingLinkTeamId, setPendingLinkTeamId] = useState<string | null>(null);
+  const openLinkedAccount = useEffectEvent((teamId: string | null) => {
+    setShowCreateForm(true);
+    if (!sameCreateForm(createForm, createBaseline)) return;
+    const linked = newAccount(teamId);
+    setCreateForm(linked);
+    setCreateBaseline(linked);
+  });
   useEffect(() => {
     if (!wantsCreate) return;
     replaceBrowserUrl(withoutCreateLink(window.location.href));
-    if (!canManage) return;
-    setShowCreateForm(true);
-    setPendingLinkTeamId(linkedTeamId);
-  }, [wantsCreate, linkedTeamId, canManage]);
-  useEffect(() => {
-    if (pendingLinkTeamId === null || !optionsLoaded) return;
-    setPendingLinkTeamId(null);
-    // Only a customer this account may choose, and never over what was already typed into the form.
-    if (!customers.some((customer) => customer.id === pendingLinkTeamId)) return;
-    if (!sameCreateForm(createForm, createBaseline)) return;
-    const choose = (form: CreateUserFormState): CreateUserFormState => ({ ...form, accountType: "customer", teamId: pendingLinkTeamId });
-    setCreateForm(choose(createForm));
-    setCreateBaseline(choose(createBaseline));
-  }, [pendingLinkTeamId, optionsLoaded, customers, createForm, createBaseline]);
+    if (canManage) openLinkedAccount(linkedTeamId ?? currentTeamId);
+  }, [wantsCreate, linkedTeamId, canManage, currentTeamId]);
 
   // The form stays editable while a create is in flight; its success must
   // not wipe another user typed meanwhile.
@@ -175,9 +167,11 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
 
   const createDirty = showCreateForm && !sameCreateForm(createForm, createBaseline);
   const closeCreateForm = useCallback(() => {
+    const fresh = newAccount(currentTeamId);
     setShowCreateForm(false);
-    setCreateForm(createBaseline);
-  }, [createBaseline]);
+    setCreateForm(fresh);
+    setCreateBaseline(fresh);
+  }, [currentTeamId]);
   const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty: createDirty, onDiscard: closeCreateForm });
 
   // Something to search once the directory has shown an account, and for as long as a search is typed.
@@ -185,7 +179,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
 
   const { rowActions, dialogs, setOneTimePassword } = useUserAccountActions(fetchUsers, passwordRules);
 
-  const handleCreate = async () => {
+  const handleCreate = async (assignment: string) => {
     const submitted = createForm;
     await runCreate("create", async () => {
       const { accountType, teamId, identityTemplateId, ...identity } = createForm;
@@ -193,14 +187,9 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
         ...identity,
         account: accountType === "admin" ? { type: "admin" } : { type: "customer", teamId, identityTemplateId },
       });
-      addToast("success", t("usersPage.success.created", { name: submitted.username }));
-      setOneTimePassword({ username: submitted.username, password: submitted.password });
-      if (latestCreateForm.current === submitted) {
-        const fresh = { ...EMPTY_CREATE_FORM, teamId: customers[0]?.id ?? "" };
-        setCreateForm(fresh);
-        setCreateBaseline(fresh);
-        setShowCreateForm(false);
-      }
+      addToast("success", t("usersPage.success.created", { name: submitted.username, assignment }));
+      setOneTimePassword({ username: submitted.username, password: submitted.password, assignment });
+      if (latestCreateForm.current === submitted) closeCreateForm();
       void fetchUsers();
     }, { fallback: t("usersPage.error.createFailed"), onError: (message) => addToast("error", message) });
   };
@@ -237,6 +226,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
 
       <ListPanel
         title={t("usersPage.title2")}
+        description={canManage ? t("usersPage.directoryScope") : undefined}
         count={loading ? "…" : total || users.length}
         actions={showSearch ? (
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">

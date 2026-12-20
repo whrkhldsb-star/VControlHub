@@ -18,6 +18,8 @@ export default async function UsersPage() {
 	return (
 		<PageShell>
 			<UserManagementClient
+				key={session.currentTeamId}
+				currentTeamId={session.currentTeamId}
 				header={{
 					eyebrow: t("usersPage.eyebrow", locale),
 					title: t("users.title", locale),
