@@ -10,6 +10,9 @@ vi.mock("@/lib/config/env", () => ({ config: configMock }));
 vi.mock("redis", () => ({ createClient: createClientMock }));
 
 import { getNotificationBus, pgPayload, resetNotificationBusForTests, setNotificationBusClientsForTests, NOTIFICATION_BUS_CHANNEL, type LocalDelivery } from "@/lib/notification/bus";
+import { INTERNAL_OPERATION_TASK_EVENT_TYPE, OPERATION_TASK_BUS_TARGET, publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import { syncEndpointPathSchema } from "@/lib/sync/path-schema";
+import { ALL_SESSIONS_TOKEN_HASH, publishSessionSignout, publishUserSignoutAll, sessionTokenHash } from "../session-signout";
 
 type Listener = (message: string, channel: string) => void;
 
@@ -35,6 +38,11 @@ function makeFakeRedis() {
 
 const collected: Array<{ userId: string; message: unknown }> = [];
 const deliver: LocalDelivery = (userId, message) => collected.push({ userId, message });
+const longPath = syncEndpointPathSchema.parse(("/" + "x".repeat(99)).repeat(40));
+const syncScope = {
+	source: "sync", teamId: "team", ownerUserId: "owner",
+	sourceServerId: "source", targetServerId: "target", sourcePath: longPath, targetPath: longPath,
+} as const;
 
 beforeEach(() => {
 	resetNotificationBusForTests();
@@ -49,21 +57,41 @@ afterEach(async () => {
 	resetNotificationBusForTests();
 });
 
+it.each(["local", "redis"])("preserves complete routing values and sign-out markers over %s", async mode => {
+	if (mode === "redis") {
+		configMock.redis.url = "redis://127.0.0.1:6379";
+		const { client } = makeFakeRedis();
+		setNotificationBusClientsForTests(client, client);
+	}
+	const bus = getNotificationBus();
+	await bus.start(deliver);
+	const userId = "recipient".repeat(1_000);
+	publishOperationTasksUpdated(syncScope);
+	publishSessionSignout(userId, "cookie");
+	publishUserSignoutAll(userId);
+	await vi.waitFor(() => expect(collected).toHaveLength(3));
+	expect(collected).toEqual([
+		{ userId: OPERATION_TASK_BUS_TARGET, message: { type: INTERNAL_OPERATION_TASK_EVENT_TYPE, ...syncScope } },
+		{ userId, message: { type: "session_signout", tokenHash: sessionTokenHash("cookie") } },
+		{ userId, message: { type: "session_signout", tokenHash: ALL_SESSIONS_TOKEN_HASH } },
+	]);
+});
+
 describe("notification bus (local mode)", () => {
 	it("delivers publishes directly to the registered local handler", async () => {
 		const bus = getNotificationBus();
 		expect(bus.mode).toBe("local");
 		await bus.start(deliver);
 
-		bus.publish("u1", { type: "unread_count", count: 3 });
-		expect(collected).toEqual([{ userId: "u1", message: { type: "unread_count", count: 3 } }]);
+		bus.publish("u1", { type: "unread_count" });
+		expect(collected).toEqual([{ userId: "u1", message: { type: "unread_count" } }]);
 	});
 
 	it("drops publishes after stop", async () => {
 		const bus = getNotificationBus();
 		await bus.start(deliver);
 		await bus.stop();
-		bus.publish("u1", { type: "unread_count", count: 3 });
+		bus.publish("u1", { type: "unread_count" });
 		expect(collected).toEqual([]);
 	});
 });
@@ -73,12 +101,12 @@ describe("notification bus (redis mode)", () => {
 		configMock.redis.url = "redis://127.0.0.1:6379";
 		const { client, publishes } = makeFakeRedis();
 		createClientMock.mockReturnValue(client);
-		const message = { type: "notification", data: { sizes: [BigInt(42), BigInt("-9007199254740993")] } };
+		const message = { type: "notification", data: { id: "n1", sizes: [BigInt(42), BigInt("-9007199254740993")] } } as const;
 		getNotificationBus().publish("u1", message);
 		await vi.waitFor(() => expect(publishes).toHaveLength(1));
 		const pg = pgPayload("u1", message);
 		expect(publishes[0]!.message).toBe(pg);
-		expect(JSON.parse(pg!)).toEqual({ userId: "u1", message: { type: "notification", data: { sizes: [42, "-9007199254740993"] } } });
+		expect(JSON.parse(pg!)).toEqual({ userId: "u1", message: { type: "notification", data: { id: "n1", sizes: [42, "-9007199254740993"] } } });
 	});
 
 	it("connects and publishes from a standalone worker without start()", async () => {
@@ -86,14 +114,14 @@ describe("notification bus (redis mode)", () => {
 		const { client, publishes } = makeFakeRedis();
 		createClientMock.mockReturnValue(client);
 
-		getNotificationBus().publish("worker-user", { type: "unread_count", count: 2 });
+		getNotificationBus().publish("worker-user", { type: "unread_count" });
 
 		await vi.waitFor(() => expect(publishes).toHaveLength(1));
 		expect(client.connect).toHaveBeenCalledTimes(1);
 		expect(createClientMock).toHaveBeenCalledTimes(1);
 		expect(JSON.parse(publishes[0]!.message)).toEqual({
 			userId: "worker-user",
-			message: { type: "unread_count", count: 2 },
+			message: { type: "unread_count" },
 		});
 	});
 
@@ -104,13 +132,13 @@ describe("notification bus (redis mode)", () => {
 		const { client, publishes } = makeFakeRedis();
 		createClientMock.mockReturnValue(client);
 
-		bus.publish("u-first", { type: "unread_count", count: 1 });
+		bus.publish("u-first", { type: "unread_count" });
 
-		expect(collected).toEqual([{ userId: "u-first", message: { type: "unread_count", count: 1 } }]);
+		expect(collected).toEqual([{ userId: "u-first", message: { type: "unread_count" } }]);
 		await vi.waitFor(() => expect(publishes).toHaveLength(1));
 		expect(JSON.parse(publishes[0]!.message)).toEqual({
 			userId: "u-first",
-			message: { type: "unread_count", count: 1 },
+			message: { type: "unread_count" },
 		});
 	});
 
@@ -122,10 +150,10 @@ describe("notification bus (redis mode)", () => {
 
 		const bus = getNotificationBus();
 		await expect(bus.start(deliver)).resolves.toBeUndefined();
-		bus.publish("u-local", { type: "unread_count", count: 4 });
+		bus.publish("u-local", { type: "unread_count" });
 
 		await vi.waitFor(() => expect(publishes).toHaveLength(1));
-		expect(collected).toEqual([{ userId: "u-local", message: { type: "unread_count", count: 4 } }]);
+		expect(collected).toEqual([{ userId: "u-local", message: { type: "unread_count" } }]);
 	});
 
 	it("fans out publishes through the channel to the local handler", async () => {
@@ -160,9 +188,9 @@ describe("notification bus (redis mode)", () => {
 		setNotificationBusClientsForTests(null, null);
 		await bus.start(deliver);
 
-		bus.publish("u3", { type: "unread_count", count: 0 });
+		bus.publish("u3", { type: "unread_count" });
 		await new Promise((r) => setTimeout(r, 10));
-		expect(collected).toEqual([{ userId: "u3", message: { type: "unread_count", count: 0 } }]);
+		expect(collected).toEqual([{ userId: "u3", message: { type: "unread_count" } }]);
 	});
 
 	it("falls back to local delivery when a publish rejects", async () => {
@@ -172,9 +200,9 @@ describe("notification bus (redis mode)", () => {
 		setNotificationBusClientsForTests(failing, failing);
 		await bus.start(deliver);
 
-		bus.publish("u4", { type: "unread_count", count: 1 });
+		bus.publish("u4", { type: "unread_count" });
 		await new Promise((r) => setTimeout(r, 20));
-		expect(collected).toEqual([{ userId: "u4", message: { type: "unread_count", count: 1 } }]);
+		expect(collected).toEqual([{ userId: "u4", message: { type: "unread_count" } }]);
 	});
 
 	it("falls back to local delivery when the publisher cannot connect while subscribed", async () => {
@@ -186,9 +214,9 @@ describe("notification bus (redis mode)", () => {
 		setNotificationBusClientsForTests(null, subscriber);
 		await bus.start(deliver);
 
-		bus.publish("u5", { type: "unread_count", count: 2 });
+		bus.publish("u5", { type: "unread_count" });
 		await new Promise((r) => setTimeout(r, 20));
-		expect(collected).toEqual([{ userId: "u5", message: { type: "unread_count", count: 2 } }]);
+		expect(collected).toEqual([{ userId: "u5", message: { type: "unread_count" } }]);
 	});
 
 	it("ignores malformed broker payloads instead of throwing", async () => {
@@ -213,25 +241,39 @@ describe("notification bus (redis mode)", () => {
 });
 
 describe("NOTIFY payloads", () => {
-	const notification = (data: Record<string, unknown>) => ({ type: "notification", data });
+	const sync = { type: INTERNAL_OPERATION_TASK_EVENT_TYPE, ...syncScope } as const;
 
-	it("fits a long title or long parameters, not only a long message", () => {
-		// Only data.message used to be cut, so a very long ticket title dropped the push without a trace.
-		const payload = pgPayload("u1", notification({ id: "n1", title: "t".repeat(20_000), message: "m".repeat(20_000), messageParams: { name: "p".repeat(20_000) } }));
-		expect(payload).not.toBeNull();
-		expect(Buffer.byteLength(payload!)).toBeLessThanOrEqual(7_900);
-		const parsed = JSON.parse(payload!);
-		expect(parsed.message.data.id).toBe("n1");
-		expect(parsed.message.data.title.length).toBeGreaterThan(0);
+	it("encodes complete sync endpoints or drops the refresh when their UTF-8 bytes exceed the limit", () => {
+		const fits = { ...sync, targetPath: "/other" };
+		expect(JSON.parse(pgPayload(OPERATION_TASK_BUS_TARGET, fits)!)).toEqual({ userId: OPERATION_TASK_BUS_TARGET, message: fits });
+		expect(pgPayload(OPERATION_TASK_BUS_TARGET, sync)).toBeNull();
+		expect(pgPayload(OPERATION_TASK_BUS_TARGET, { ...fits, sourcePath: "/" + "界".repeat(3_000) })).toBeNull();
 	});
 
-	it("leaves a normal message untouched", () => {
-		const message = notification({ id: "n2", title: "Backup finished", message: "ok" });
+	it("never shortens identifiers or sign-out markers to make an envelope fit", () => {
+		const longId = "a".repeat(8_000);
+		const small = { ...sync, sourcePath: "/from", targetPath: "/to" };
+		for (const field of ["teamId", "ownerUserId", "sourceServerId", "targetServerId"]) {
+			expect(pgPayload(OPERATION_TASK_BUS_TARGET, { ...small, [field]: longId })).toBeNull();
+		}
+		expect(pgPayload(OPERATION_TASK_BUS_TARGET, {
+			type: INTERNAL_OPERATION_TASK_EVENT_TYPE, source: "download", teamId: "team", ownerUserId: "owner",
+			storageNodeId: longId, targetPath: "",
+		})).toBeNull();
+		expect(pgPayload("u", { type: "notification", data: { id: longId } })).toBeNull();
+		expect(pgPayload(longId, { type: "session_signout", tokenHash: "*" })).toBeNull();
+		expect(pgPayload("u", { type: "session_signout", tokenHash: longId })).toBeNull();
+	});
+
+	it("leaves a normal full message untouched", () => {
+		const message = { type: "notification", data: { id: "n2", title: "Backup finished", message: "ok" } } as const;
 		expect(JSON.parse(pgPayload("u1", message)!)).toEqual({ userId: "u1", message });
 	});
 
-	it("gives up only when even trimmed strings do not fit", () => {
-		const huge = notification({ id: "n3", items: Array.from({ length: 2_000 }, (_, i) => `entry-${i}`) });
-		expect(pgPayload("u1", huge)).toBeNull();
+	it("checks the byte limit against the entire encoded envelope", () => {
+		const message = { type: "unread_count" } as const;
+		const prefix = "u".repeat(7_900 - Buffer.byteLength(JSON.stringify({ userId: "", message })));
+		expect(Buffer.byteLength(pgPayload(prefix, message)!)).toBe(7_900);
+		expect(pgPayload(prefix + "u", message)).toBeNull();
 	});
 });

@@ -211,6 +211,54 @@ describe("notification WebSocket lifecycle", () => {
 		await vi.waitFor(() => expect(getWsServer()!.clients.size).toBe(0));
 	});
 
+	it.each([
+		{ format: "compact", notice: { id: "current" }, badge: { type: "unread_count" } },
+		{
+			format: "full", notice: { id: "current", title: "Stale", message: "Former team", teamId: "team-a" },
+			badge: { type: "unread_count", count: 100, asOfUs: "9999999999999999" },
+		},
+	])("reads live content and database time for $format bus messages only while connected", async ({ notice, badge }) => {
+		const { port } = await listen();
+		const deliver = startBus.mock.calls[0]![0];
+		const announce = () => {
+			deliver("user-1", { type: "notification", data: notice });
+			deliver("user-1", badge);
+		};
+		announce();
+		expect(readUnreadCount).not.toHaveBeenCalled();
+		expect(getVisibleNotificationForPush).not.toHaveBeenCalled();
+
+		const dial = () => new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: "test_session=valid" } });
+		const client = dial();
+		const received: unknown[] = [];
+		client.on("message", data => received.push(JSON.parse(data.toString())));
+		await vi.waitFor(() => expect(received).toHaveLength(2));
+		readUnreadCount.mockClear().mockResolvedValueOnce({ count: 1, asOfUs: "9007199254740993" });
+		const visible = { id: "current", title: "Current", message: "Read this", teamId: "team-b", createdAt: new Date().toISOString() };
+		getVisibleNotificationForPush.mockResolvedValueOnce(visible);
+		announce();
+		await vi.waitFor(() => expect(received.slice(2)).toEqual([
+			{ type: "notification", data: visible }, { type: "unread_count", count: 1, asOfUs: "9007199254740993" },
+		]));
+		expect(getVisibleNotificationForPush.mock.calls).toEqual([["user-1", "current"]]);
+		expect(readUnreadCount.mock.calls).toEqual([["user-1"]]);
+
+		const closed = once(client, "close");
+		client.close();
+		await closed;
+		await vi.waitFor(() => expect(getWsServer()!.clients.size).toBe(0));
+		announce();
+		expect(getVisibleNotificationForPush).toHaveBeenCalledOnce();
+		expect(readUnreadCount).toHaveBeenCalledOnce();
+		readUnreadCount.mockResolvedValueOnce({ count: 2, asOfUs: "9007199254740994" });
+		const reconnected = dial();
+		const frames: unknown[] = [];
+		reconnected.on("message", data => frames.push(JSON.parse(data.toString())));
+		await vi.waitFor(() => expect(frames).toEqual([
+			{ type: "connected", userId: "user-1" }, { type: "unread_count", count: 2, asOfUs: "9007199254740994" },
+		]));
+	});
+
 	it("checks delayed bus notifications against the recipient's current inbox before sending to sockets", async () => {
 		const { port } = await listen();
 		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: "test_session=valid" } });
@@ -263,9 +311,15 @@ describe("notification WebSocket lifecycle", () => {
 		expect(otherDevice.received).toHaveLength(2);
 		// A digest of another user's cookie closes nothing here.
 		deliver("user-2", { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: sessionTokenHash("other-device") });
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(otherDevice.client.readyState).toBe(WebSocket.OPEN);
-		otherDevice.client.terminate();
+		deliver("user-1", { type: SESSION_SIGNOUT_MESSAGE_TYPE });
+		deliver("user-1", { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: "**" });
+		const pong = once(otherDevice.client, "message");
+		otherDevice.client.send(JSON.stringify({ type: "ping" }));
+		expect(JSON.parse((await pong)[0].toString())).toMatchObject({ type: "pong" });
+		const signedOutEverywhere = once(otherDevice.client, "close");
+		deliver("user-1", { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: "*" });
+		await signedOutEverywhere;
+		expect(otherDevice.received).toHaveLength(3);
 	});
 
 	it("believes X-Forwarded-Host for the origin check only behind a trusted proxy", async () => {

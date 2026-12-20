@@ -10,12 +10,14 @@ const {
 	getVisibleNotificationForPush,
 	startBus,
 	getStorageAccessCapabilitiesMock,
+	visibleSyncPaths,
 } = vi.hoisted(() => ({
 	verifySessionTokenMock: vi.fn(),
 	readUnreadCount: vi.fn(),
 	getVisibleNotificationForPush: vi.fn(),
 	startBus: vi.fn<(deliver: (userId: string, message: unknown) => void) => Promise<void>>(),
 	getStorageAccessCapabilitiesMock: vi.fn(),
+	visibleSyncPaths: vi.fn(),
 }));
 
 vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ start: startBus, stop: async () => {} }) }));
@@ -27,6 +29,7 @@ vi.mock("@/lib/notification/inbox", () => ({
 	readUnreadCount,
 	getVisibleNotificationForPush,
 }));
+vi.mock("@/lib/sync/service-crud", () => ({ visibleSyncPaths }));
 vi.mock("@/lib/storage/access-control", () => ({
 	getStorageAccessCapabilityKey: ({ storageNodeId, relativePath }: { storageNodeId: string; relativePath: string }) =>
 		`${storageNodeId}:${relativePath}`,
@@ -38,7 +41,7 @@ import {
 	deliverOperationTasksInvalidation,
 	setupWebSocketServer,
 } from "../notification-ws";
-import { INTERNAL_OPERATION_TASK_EVENT_TYPE } from "@/lib/notification/operation-task-events";
+import { INTERNAL_OPERATION_TASK_EVENT_TYPE, OPERATION_TASK_BUS_TARGET } from "@/lib/notification/operation-task-events";
 
 const servers: ReturnType<typeof createServer>[] = [];
 const sockets: WebSocket[] = [];
@@ -72,8 +75,7 @@ async function connectClient(port: number, cookieToken: string) {
 		}
 	});
 	await once(ws, "open");
-	// Wait briefly for initial connected + unread_count frames
-	await new Promise((r) => setTimeout(r, 40));
+	await vi.waitFor(() => expect(received).toHaveLength(2));
 	received.length = 0;
 	return { ws, received };
 }
@@ -84,6 +86,7 @@ describe("deliverOperationTasksInvalidation per-session authz (INV-WS1..3)", () 
 		getVisibleNotificationForPush.mockReset();
 		startBus.mockReset().mockResolvedValue(undefined);
 		getStorageAccessCapabilitiesMock.mockReset().mockResolvedValue(new Map());
+		visibleSyncPaths.mockReset();
 	});
 
 	afterEach(async () => {
@@ -94,6 +97,34 @@ describe("deliverOperationTasksInvalidation per-session authz (INV-WS1..3)", () 
 		await Promise.all(
 			servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
 		);
+	});
+
+	it("checks both complete sync paths on every delivery and rejects incomplete or unknown routes", async () => {
+		const session = { userId: "owner", currentTeamId: "team", roles: [], permissions: ["task:read", "storage:read"] };
+		verifySessionTokenMock.mockResolvedValue(session);
+		const { port } = await listen();
+		const { ws, received } = await connectClient(port, "token");
+		const deliver = startBus.mock.calls[0]![0];
+		const endpoints = {
+			sourceServerId: "a", targetServerId: "b",
+			sourcePath: ("/" + "x".repeat(99)).repeat(40), targetPath: ("/" + "y".repeat(99)).repeat(40),
+		};
+		const event = { type: INTERNAL_OPERATION_TASK_EVENT_TYPE, source: "sync", teamId: "team", ownerUserId: "owner", ...endpoints };
+		const allowed = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+		visibleSyncPaths.mockResolvedValue(allowed);
+		deliver(OPERATION_TASK_BUS_TARGET, event);
+		await vi.waitFor(() => expect(received).toEqual([{ type: "operation_tasks:updated" }]));
+		deliver(OPERATION_TASK_BUS_TARGET, event);
+		for (const key of Object.keys(endpoints)) {
+			deliver(OPERATION_TASK_BUS_TARGET, { ...event, [key]: undefined });
+		}
+		deliver(OPERATION_TASK_BUS_TARGET, { ...event, source: "unknown" });
+		deliver(OPERATION_TASK_BUS_TARGET, { ...event, sourcePath: 42 });
+		const nextFrame = once(ws, "message");
+		ws.send(JSON.stringify({ type: "ping" }));
+		expect(JSON.parse((await nextFrame)[0].toString())).toMatchObject({ type: "pong" });
+		expect(visibleSyncPaths.mock.calls).toEqual([[[endpoints], session], [[endpoints], session]]);
+		expect(allowed.mock.calls).toEqual([[endpoints], [endpoints]]);
 	});
 
 	it("delivers payload-free operation_tasks:updated ONLY to authorized sessions in matching team/owner/storage scope", async () => {

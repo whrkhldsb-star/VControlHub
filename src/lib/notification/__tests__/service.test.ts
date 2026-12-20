@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { prismaMock, pushUnreadCountMock, pushNotificationMock } = vi.hoisted(() => ({
+const { prismaMock, publish } = vi.hoisted(() => ({
   prismaMock: {
     $transaction<T>(callback: (tx: unknown) => T) { return callback(this); },
     notification: {
@@ -18,17 +18,14 @@ const { prismaMock, pushUnreadCountMock, pushNotificationMock } = vi.hoisted(() 
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
   },
-  pushUnreadCountMock: vi.fn(),
-  pushNotificationMock: vi.fn(),
+  publish: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/notification/publisher", () => ({
-  pushNotification: pushNotificationMock,
-  pushUnreadCount: pushUnreadCountMock,
-}));
+vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ publish }) }));
 
 const { announceStoredNotifications, listUserNotifications, getUnreadCount, readUnreadCount, markAsRead, markAllAsRead, deleteNotification, notifyDownloadResult, notificationContentData, notifyCommandPending } = await import("../service");
+const { getVisibleNotificationForPush } = await import("../inbox");
 const { setBackgroundCopyLocale } = await import("@/lib/i18n/api-copy");
 
 const customer = { userId: "u_1", roles: [], currentTeamId: "team_a" };
@@ -58,10 +55,11 @@ describe("notification service state synchronization", () => {
     };
     prismaMock.notification.findMany.mockResolvedValueOnce([row]);
     const [notice] = await listUserNotifications(customer);
-    await announceStoredNotifications([row]);
+    prismaMock.$queryRaw.mockResolvedValueOnce([row]);
+    const visible = await getVisibleNotificationForPush(customer.userId, row.id);
     const params = { sizes: [Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, { before: (-large).toString(), after: large.toString() }] };
     expect(notice?.messageParams).toEqual(params);
-    expect(pushNotificationMock).toHaveBeenCalledWith(customer.userId, expect.objectContaining({ messageParams: params }));
+    expect(visible?.messageParams).toEqual(params);
     for (const value of [max, -max, large, -large]) {
       prismaMock.$queryRaw.mockResolvedValueOnce([{ count: 1, asOfUs: value }]);
       const stamp = await readUnreadCount(customer.userId);
@@ -74,7 +72,7 @@ describe("notification service state synchronization", () => {
     prismaMock.notification.create.mockImplementation(async ({ data }) => ({ id: "n", createdAt: new Date(), ...data }));
     for (const status of ["completed", "failed"] as const) {
       await notifyDownloadResult("u_1", url, status, `Failed to fetch ${url}`, "team_a");
-      const payload = JSON.stringify([prismaMock.notification.create.mock.lastCall, pushNotificationMock.mock.lastCall]);
+      const payload = JSON.stringify([prismaMock.notification.create.mock.lastCall, publish.mock.calls]);
       expect(payload).toContain("cdn.test");
       expect(payload).not.toMatch(/path-token|query-token|alice:pass/);
     }
@@ -82,7 +80,7 @@ describe("notification service state synchronization", () => {
     expect(prismaMock.notification.create.mock.lastCall?.[0].data).toMatchObject({
       messageCode: "downloadFailed", messageParams: { url: "cdn.test" },
     });
-    expect(JSON.stringify(pushNotificationMock.mock.lastCall)).not.toMatch(/path-token|query-token/);
+    expect(JSON.stringify(publish.mock.calls)).not.toMatch(/path-token|query-token/);
     await notifyDownloadResult("u_1", url, "failed", { key: "notification.reason.downloadTimedOut" }, "team_a");
     expect(prismaMock.notification.create.mock.lastCall?.[0].data.messageParams).toEqual({
       url: "cdn.test", errorKey: "notification.reason.downloadTimedOut",
@@ -129,89 +127,32 @@ describe("notification service state synchronization", () => {
     expect(prismaMock.notification.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { userId: "u_1" } }));
   });
 
-  it("pushes unread counts only after mark-as-read persistence completes", async () => {
-    let resolveUpdate!: (value: { count: number }) => void;
-    const updatePromise = new Promise<{ count: number }>((resolve) => {
-      resolveUpdate = resolve;
-    });
-    prismaMock.$executeRaw.mockReturnValueOnce(updatePromise.then(r => r.count));
-    prismaMock.notification.count.mockResolvedValueOnce(3);
-
-    const resultPromise = markAsRead("n_1", customer);
+  it.each([
+    { action: "mark-as-read", update: () => markAsRead("n_1", customer) },
+    { action: "mark-all", update: () => markAllAsRead(customer) },
+    { action: "delete", update: () => deleteNotification("n_1", customer) },
+  ])("invalidates the badge only after $action commits and leaves counting to the subscriber", async ({ update }) => {
+    const write = Promise.withResolvers<number>();
+    prismaMock.$executeRaw.mockReturnValueOnce(write.promise);
+    const pending = update();
     await Promise.resolve();
+    expect(publish).not.toHaveBeenCalled();
 
+    write.resolve(1);
+    await expect(pending).resolves.toEqual({ count: 1 });
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
     expect(prismaMock.notification.count).not.toHaveBeenCalled();
-    expect(pushUnreadCountMock).not.toHaveBeenCalled();
-
-    resolveUpdate({ count: 1 });
-    await expect(resultPromise).resolves.toEqual({ count: 1 });
-
-    expect(prismaMock.notification.count).toHaveBeenCalledWith({
-      where: { userId: "u_1", isRead: false },
-    });
-    expect(pushUnreadCountMock).toHaveBeenCalledWith("u_1", 3, expect.any(Number));
+    expect(publish.mock.calls).toEqual([["u_1", { type: "unread_count" }]]);
   });
 
-  it("rejects mark-as-read when the notification does not belong to the user", async () => {
+  it.each([
+    { action: "mark-as-read", change: markAsRead },
+    { action: "delete", change: deleteNotification },
+  ])("rejects $action for an inaccessible notification without announcing a change", async ({ change }) => {
     prismaMock.$executeRaw.mockResolvedValueOnce(0);
-
-    await expect(markAsRead("n_missing", customer)).rejects.toThrow("通知不存在或无权访问");
+    await expect(change("n_missing", customer)).rejects.toThrow("通知不存在或无权访问");
     expect(prismaMock.notification.count).not.toHaveBeenCalled();
-    expect(pushUnreadCountMock).not.toHaveBeenCalled();
-  });
-
-  it("pushes zero unread count only after mark-all persistence completes", async () => {
-    let resolveUpdate!: (value: { count: number }) => void;
-    const updatePromise = new Promise<{ count: number }>((resolve) => {
-      resolveUpdate = resolve;
-    });
-    prismaMock.$executeRaw.mockReturnValueOnce(updatePromise.then(r => r.count));
-
-    const resultPromise = markAllAsRead(customer);
-    await Promise.resolve();
-
-    expect(pushUnreadCountMock).not.toHaveBeenCalled();
-
-    resolveUpdate({ count: 4 });
-    await expect(resultPromise).resolves.toEqual({ count: 4 });
-    expect(pushUnreadCountMock).toHaveBeenCalledWith("u_1", 0, expect.any(Number));
-  });
-
-  it("after mark-all, pushes the count as it is then, not a blanket zero", async () => {
-    // A notification created while the update ran is still unread; a late
-    // "0" overwrote the badge that had just announced it.
-    prismaMock.$executeRaw.mockResolvedValueOnce(1);
-    prismaMock.notification.count.mockResolvedValueOnce(1);
-    await markAllAsRead(customer);
-    expect(prismaMock.notification.count).toHaveBeenCalledWith({ where: { userId: "u_1", isRead: false } });
-    expect(pushUnreadCountMock).toHaveBeenLastCalledWith("u_1", 1, expect.any(Number));
-  });
-
-  it("pushes unread counts only after delete persistence completes", async () => {
-    let resolveDelete!: (value: { count: number }) => void;
-    const deletePromise = new Promise<{ count: number }>((resolve) => {
-      resolveDelete = resolve;
-    });
-    prismaMock.$executeRaw.mockReturnValueOnce(deletePromise.then(r => r.count));
-    prismaMock.notification.count.mockResolvedValueOnce(2);
-
-    const resultPromise = deleteNotification("n_1", customer);
-    await Promise.resolve();
-
-    expect(prismaMock.notification.count).not.toHaveBeenCalled();
-    expect(pushUnreadCountMock).not.toHaveBeenCalled();
-
-    resolveDelete({ count: 1 });
-    await expect(resultPromise).resolves.toEqual({ count: 1 });
-    expect(pushUnreadCountMock).toHaveBeenCalledWith("u_1", 2, expect.any(Number));
-  });
-
-  it("rejects delete when the notification does not belong to the user", async () => {
-    prismaMock.$executeRaw.mockResolvedValueOnce(0);
-
-    await expect(deleteNotification("n_missing", customer)).rejects.toThrow("通知不存在或无权访问");
-    expect(prismaMock.notification.count).not.toHaveBeenCalled();
-    expect(pushUnreadCountMock).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it("notifyCommandPending notifies administrators and the customer's approvers when teamId set", async () => {
@@ -282,63 +223,56 @@ describe("notification service state synchronization", () => {
       createdAt: at,
     });
 
-    it("publishes only the current customer's rows and explicitly public announcements", async () => {
+    it("leaves membership, protected content and badge reads to the instance with a live socket", async () => {
+      prismaMock.$queryRaw.mockResolvedValue([]);
       await announceStoredNotifications([
-        row("current", "u1"),
+        { ...row("command", "u1"), type: "command_failed" },
+        { ...row("alert", "u1"), type: "server_alert", actionUrl: "/alert-rules?incident=private" },
         { ...row("former", "u1"), teamId: "team_b" },
-        { ...row("private", "u1"), teamId: null, type: "system" },
-        { ...row("broadcast", "u1"), teamId: null, type: "announcement" },
-        { ...row("foreign-announcement", "u1"), teamId: "team_b", type: "announcement" },
       ]);
-      expect(pushNotificationMock.mock.calls.map(([, notice]) => notice.id)).toEqual(["current", "broadcast"]);
+      expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+      expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+      expect(prismaMock.notification.count).not.toHaveBeenCalled();
+      expect(publish.mock.calls).toEqual([
+        ["u1", { type: "notification", data: { id: "command" } }],
+        ["u1", { type: "notification", data: { id: "alert" } }],
+        ["u1", { type: "notification", data: { id: "former" } }],
+        ["u1", { type: "unread_count" }],
+      ]);
     });
 
-    it("announces every row, and each recipient's unread count once", async () => {
-      prismaMock.notification.count.mockResolvedValue(2);
-
+    it("announces every row and invalidates each recipient's unread count once", async () => {
       await announceStoredNotifications([row("n1", "u1"), row("n2", "u2"), row("n3", "u1")]);
-
-      expect(pushNotificationMock).toHaveBeenCalledTimes(3);
-      expect(pushNotificationMock).toHaveBeenCalledWith("u1", {
-        id: "n1",
-        title: "title n1",
-        message: "message n1",
-        messageCode: "ticketSlaEscalated",
-        messageParams: { title: "n1" },
-        actionUrl: "/tickets/n1",
-        teamId: "team_a",
-        createdAt: at.toISOString(),
-      });
-      expect(pushNotificationMock).toHaveBeenCalledWith("u2", expect.objectContaining({ id: "n2" }));
-      expect(pushNotificationMock).toHaveBeenCalledWith("u1", expect.objectContaining({ id: "n3" }));
-      expect(pushUnreadCountMock).toHaveBeenCalledTimes(2);
-      expect(pushUnreadCountMock).toHaveBeenCalledWith("u1", 2, expect.any(Number));
-      expect(pushUnreadCountMock).toHaveBeenCalledWith("u2", 2, expect.any(Number));
+      expect(publish.mock.calls).toEqual([
+        ["u1", { type: "notification", data: { id: "n1" } }],
+        ["u1", { type: "notification", data: { id: "n3" } }],
+        ["u1", { type: "unread_count" }],
+        ["u2", { type: "notification", data: { id: "n2" } }],
+        ["u2", { type: "unread_count" }],
+      ]);
     });
 
     it("reads nothing when there is nothing to announce", async () => {
       await announceStoredNotifications([]);
       expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
-      expect(pushNotificationMock).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
     });
 
     it("keeps announcing the others when one recipient cannot be reached", async () => {
-      pushNotificationMock.mockImplementationOnce(() => {
+      publish.mockImplementationOnce(() => {
         throw new Error("bus down");
       });
 
       await announceStoredNotifications([row("n1", "u1"), row("n2", "u2")]);
 
-      expect(pushNotificationMock).toHaveBeenCalledWith("u2", expect.objectContaining({ id: "n2" }));
-      expect(pushUnreadCountMock).toHaveBeenCalledWith("u2", 0, expect.any(Number));
+      expect(publish).toHaveBeenCalledWith("u2", { type: "notification", data: { id: "n2" } });
+      expect(publish).toHaveBeenCalledWith("u2", { type: "unread_count" });
     });
 
     it("never fails the caller: the rows are stored whatever happens to the push", async () => {
-      prismaMock.$queryRaw.mockRejectedValueOnce(new Error("database unavailable"));
-
+      publish.mockImplementationOnce(() => { throw new Error("bus down"); });
       await expect(announceStoredNotifications([row("n1", "u1")])).resolves.toBeUndefined();
-
-      expect(pushUnreadCountMock).not.toHaveBeenCalled();
+      expect(publish).toHaveBeenCalledOnce();
     });
   });
 

@@ -21,12 +21,20 @@
 import { config } from "@/lib/config/env";
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
+import { recordDelivery } from "@/lib/logging/runtime-metrics";
+import type { OperationTaskInvalidationPayload } from "./operation-task-events";
 
 const logger = createLogger("ws:notification-bus");
 
 export const NOTIFICATION_BUS_CHANNEL = "vch:notifications";
 
-/** Delivers a parsed message to this instance's local sockets. */
+/** Publishers send routing facts. Subscribers validate the wire input and resolve browser content locally. */
+export type NotificationBusMessage =
+	| { type: "notification"; data: { id: string } }
+	| { type: "unread_count" }
+	| OperationTaskInvalidationPayload
+	| { type: "session_signout"; tokenHash: string };
+
 export type LocalDelivery = (userId: string, message: unknown) => void;
 
 type RedisClientLike = {
@@ -48,7 +56,7 @@ const PG_PAYLOAD_LIMIT = 7_900;
 export type NotificationBus = {
 	readonly mode: NotificationBusMode;
 	/** Fan a message out (locally, or to every instance when Redis backs the bus). */
-	publish: (userId: string, message: unknown) => void;
+	publish: (userId: string, message: NotificationBusMessage) => void;
 	/** Wire the local delivery handler; only the Redis mode needs async setup. */
 	start: (deliver: LocalDelivery) => Promise<void>;
 	/** Tear down the subscription (process shutdown / tests). */
@@ -128,28 +136,10 @@ function databaseUrl(): string | undefined {
 	}
 }
 
-/** Every string in a JSON-like value cut to `max` characters. */
-function shrinkStrings(value: unknown, max: number): unknown {
-	if (typeof value === "string") return value.length > max ? value.slice(0, max) : value;
-	if (Array.isArray(value)) return value.map((item) => shrinkStrings(item, max));
-	if (value && typeof value === "object") {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shrinkStrings(item, max)]));
-	}
-	return value;
-}
-
-/**
- * A notification body cut to fit NOTIFY (8,000 bytes); null when nothing useful fits. Only the message used to be
- * cut, so a long title or long message parameters (an unbounded ticket title) dropped the push without a trace.
- */
-export function pgPayload(userId: string, message: unknown): string | null {
-	for (const max of [Number.POSITIVE_INFINITY, 1_000, 200, 60]) {
-		const candidate = Number.isFinite(max) ? shrinkStrings(message, max) : message;
-		const payload = stringifyWithBigInt({ userId, message: candidate });
-		if (Buffer.byteLength(payload) <= PG_PAYLOAD_LIMIT) return payload;
-	}
-	logger.warn("notification bus message too large for NOTIFY; not pushed", { userId, type: (message as { type?: string } | null)?.type });
-	return null;
+/** Subscribers authorize against these exact values. A missed refresh is reconciled by polling. */
+export function pgPayload(userId: string, message: NotificationBusMessage): string | null {
+	const payload = stringifyWithBigInt({ userId, message });
+	return Buffer.byteLength(payload) <= PG_PAYLOAD_LIMIT ? payload : null;
 }
 
 type PgListener = { connect(): Promise<unknown>; query(sql: string): Promise<unknown>; on(event: string, listener: (...args: unknown[]) => void): unknown; end(): Promise<unknown> };
@@ -200,8 +190,13 @@ export function getNotificationBus(): NotificationBus {
 				// worker) delivers nothing itself; the web server's LISTEN does.
 				const deliveredLocally = !state.subscribed;
 				if (deliveredLocally) state.deliver?.(userId, message);
+				const started = performance.now();
 				const payload = pgPayload(userId, message);
-				if (!payload) return;
+				if (!payload) {
+					recordDelivery("in_app_ws", { ok: false, durationMs: performance.now() - started });
+					logger.warn("notification bus message too large for NOTIFY; not pushed", { type: message.type });
+					return;
+				}
 				void import("@/lib/db")
 					.then(({ prisma }) => prisma.$executeRaw`SELECT pg_notify(${NOTIFICATION_BUS_PG_CHANNEL}, ${payload})`)
 					.catch((error: unknown) => {

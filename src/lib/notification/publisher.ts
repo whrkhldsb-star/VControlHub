@@ -18,13 +18,12 @@ export type WsMessage =
 	| { type: "operation_tasks:updated" }
 	| { type: "pong"; ts: number };
 
-export function pushNotification(userId: string, data: WsNotification) {
-	getNotificationBus().publish(userId, { type: "notification", data } satisfies WsMessage);
+/** Keep data.id at the path read by every WebSocket instance during rolling upgrades. */
+export function pushNotification(userId: string, id: string) {
+	getNotificationBus().publish(userId, { type: "notification", data: { id } });
 }
 
-/** The database timestamp lets the browser discard out-of-order counts. */
-export function pushUnreadCount(userId: string, count: number, asOfUs?: number | string) {
-	getNotificationBus().publish(userId, {
-		type: "unread_count", count, ...(asOfUs !== undefined ? { asOfUs } : {}),
-	} satisfies WsMessage);
+/** Only a subscriber with open sockets needs a database count and its read timestamp. */
+export function pushUnreadCount(userId: string) {
+	getNotificationBus().publish(userId, { type: "unread_count" });
 }

@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { pushNotification, pushUnreadCount } from "@/lib/notification/publisher";
+import { pushNotification, pushUnreadCount as pushCurrentUnreadCount } from "@/lib/notification/publisher";
 import { createLogger } from "@/lib/logging";
 import { NotFoundError } from "@/lib/errors";
 import { timeDelivery } from "@/lib/logging/runtime-metrics";
@@ -11,7 +11,7 @@ import { renderNotificationFallback, type NotificationMessage } from "./message"
 import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
 
-import { currentRecipient, customerInbox, getVisibleNotificationForPush, inboxWhere, PLATFORM_ANNOUNCEMENT, protectedNotice, pushPayload, readUnreadCount, type StoredNotification } from "./inbox";
+import { customerInbox, inboxWhere, PLATFORM_ANNOUNCEMENT, type StoredNotification } from "./inbox";
 export { getUnreadCount, listUserNotifications, readUnreadCount, STORED_NOTIFICATION_SELECT, type StoredNotification } from "./inbox";
 
 const logger = createLogger("notification:service");
@@ -119,49 +119,21 @@ export async function createNotification(input: CreateNotificationInput, deliver
 }
 
 /**
- * Tell the recipients' open pages about rows that are already stored: each
- * row, then the recipient's unread count. While its socket is connected the
- * bell takes both the toast and the badge from these pushes, so a row written
- * without them stays invisible until the page is reloaded. Rows written
- * several at once or inside a transaction are announced here, after the
- * transaction has committed.
- *
- * Best effort and never throws: the rows are stored, and a recipient who
- * cannot be reached sees them on the next load.
+ * Announce committed rows and invalidate the badge once per recipient. Only
+ * the instance holding a socket can check the live inbox at delivery time.
+ * A failed push leaves the stored rows available on the next load.
  */
 export async function announceStoredNotifications(records: readonly StoredNotification[]): Promise<void> {
-	const byRecipient = new Map<string, StoredNotification[]>();
-	for (const record of records) {
-		const rows = byRecipient.get(record.userId);
-		if (rows) rows.push(record);
-		else byRecipient.set(record.userId, [record]);
-	}
-	for (const [userId, rows] of byRecipient) {
+	for (const [userId, rows] of Map.groupBy(records, row => row.userId)) {
 		try {
 			await timeDelivery("in_app_ws", async () => {
-				const recipient = await currentRecipient(userId);
-				if (!recipient) return;
-				for (const row of rows) {
-					const visible = row.teamId === null
-						? row.type === PLATFORM_ANNOUNCEMENT
-						: row.teamId === recipient.currentTeamId;
-					if (!visible && !isGlobalTeamManager(recipient)) continue;
-					if (protectedNotice(row) || (row.actionUrl?.startsWith("/alert-rules?incident=") && (row.type === "server_alert" || row.type === "alert_resolved"))) {
-						const payload = await getVisibleNotificationForPush(userId, row.id);
-						if (payload) pushNotification(userId, payload);
-					} else pushNotification(userId, pushPayload(row));
-				}
-				await pushCurrentUnreadCount(userId);
+				for (const row of rows) pushNotification(userId, row.id);
+				pushCurrentUnreadCount(userId);
 			});
 		} catch (err) {
 			logger.warn("WS push failed (user may be offline)", err);
 		}
 	}
-}
-
-async function pushCurrentUnreadCount(userId: string) {
-	const { count, asOfUs } = await readUnreadCount(userId);
-	pushUnreadCount(userId, count, asOfUs);
 }
 
 async function mutateCustomerInbox(session: TeamSession, id: string | null, remove = false) {

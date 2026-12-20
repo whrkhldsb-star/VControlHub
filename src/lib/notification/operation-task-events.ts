@@ -10,41 +10,33 @@
  *   authorized browser sessions matching `(teamId, ownerUserId, source, storage)`
  *   and sends them the payload-free `{ type: "operation_tasks:updated" }` signal.
  */
+import { z } from "zod";
+import { isRecord } from "@/lib/type-guards";
 import { getNotificationBus } from "./bus";
 
 export const OPERATION_TASK_BUS_TARGET = "__operation_tasks__";
 export const INTERNAL_OPERATION_TASK_EVENT_TYPE = "internal:operation_tasks_updated" as const;
 
-export type OperationTaskEventSource =
-  | "job"
-  | "command"
-  | "download"
-  | "sync"
-  | "backup"
-  | "deployment";
+const id = z.string().min(1);
+const invalidation = z.object({
+  type: z.literal(INTERNAL_OPERATION_TASK_EVENT_TYPE),
+  source: z.enum(["job", "command", "download", "sync", "backup", "deployment"]),
+  teamId: id.nullable(),
+  ownerUserId: id.nullable(),
+  storageNodeId: id.nullish(),
+  targetPath: z.string().optional(),
+  sourceServerId: id.nullish(),
+  targetServerId: id.nullish(),
+  sourcePath: z.string().nullish(),
+});
 
-export type OperationTaskInvalidationPayload = {
-  type: typeof INTERNAL_OPERATION_TASK_EVENT_TYPE;
-  source: OperationTaskEventSource;
-  teamId: string | null;
-  ownerUserId: string | null;
-  /** Optional storage scoping hints so storage invalidations never leak timing across denied paths. */
-  storageNodeId?: string | null;
-  targetPath?: string | null;
-  sourceServerId?: string | null;
-  targetServerId?: string | null;
-  sourcePath?: string | null;
-};
+export type OperationTaskInvalidationPayload = z.infer<typeof invalidation>;
+export type OperationTaskEventSource = OperationTaskInvalidationPayload["source"];
 
 export function isOperationTaskInvalidationPayload(
   value: unknown,
 ): value is OperationTaskInvalidationPayload {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    candidate.type === INTERNAL_OPERATION_TASK_EVENT_TYPE &&
-    typeof candidate.source === "string"
-  );
+  return isRecord(value) && value.type === INTERNAL_OPERATION_TASK_EVENT_TYPE && invalidation.safeParse(value).success;
 }
 
 /**
