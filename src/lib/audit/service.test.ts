@@ -8,25 +8,23 @@ const { mockPrisma } = vi.hoisted(() => ({
   },
 }));
 
-beforeEach(() => { mockPrisma.$transaction.mockImplementation(run => run(mockPrisma)); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  mockPrisma.$transaction.mockImplementation(run => run(mockPrisma));
+});
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: vi.fn((session: { roles?: string[] }, perm: string) => {
-    if (perm === "team:manage") {
-      return Array.isArray(session.roles) && session.roles.includes("admin");
-    }
-    return false;
-  }),
-}));
 
-const { AUDIT_DETAIL_SEARCH_KEYS, listAuditLogs, getAuditStats, prepareAuditExport } = await import("./service");
+// What the queries select is proven against PostgreSQL in __tests__/search-and-customer-scope.integration.test.ts
+// and src/app/api/audit/__tests__/server-visibility.integration.test.ts; here, what the service makes of the rows.
+const { getAuditStats, prepareAuditExport } = await import("./service");
 const { writeAuditLog } = await import("@/lib/auth/audit-log");
 
 import type { RoleKey } from "@/lib/auth/rbac";
 
-const teamUser = { userId: "u1", roles: ["operator"] as RoleKey[], currentTeamId: "team_a" };
-const adminUser = { userId: "admin", roles: ["admin"] as RoleKey[], currentTeamId: "team_a" };
+const member = (teamId: string) => ({ userId: "u1", roles: [] as RoleKey[], currentTeamId: teamId, permissions: ["audit:read" as const, "server:read" as const] });
+const admin = (teamId: string) => ({ userId: "admin", roles: ["admin"] as RoleKey[], currentTeamId: teamId });
+const group = (action: string, count: number, severity = "INFO") => ({ action, severity, count, recent: 1 });
 
 describe("writeAuditLog", () => {
   it("stores user-typed text that holds U+0000, which jsonb cannot", async () => {
@@ -44,46 +42,32 @@ describe("writeAuditLog", () => {
   });
 });
 
-describe("query boundaries", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockPrisma.$queryRaw.mockImplementation(async query => query.text.includes("AS total") ? [{ total: 0 }] : []);
+describe("audit statistics", () => {
+  it("keeps every high-risk action's count beyond the top twenty and files execution outcomes under their family", async () => {
+    const busy = Array.from({ length: 25 }, (_, i) => group(`busy.action.${i}`, 100 + i));
+    mockPrisma.$queryRaw.mockResolvedValueOnce([
+      ...busy, group("command.execute", 1), group("command.execute.completed", 2), group("command.execute.failed", 3, "WARNING"),
+      group("server.delete", 1, "WARNING"), group("api_token.create", 1),
+    ]);
+    const stats = await getAuditStats(member("team-stats"));
+    expect(Object.keys(stats.byAction)).toHaveLength(20);
+    expect(stats.byAction).toMatchObject({ "busy.action.24": 124, "busy.action.5": 105 });
+    expect(stats.byAction).not.toHaveProperty("busy.action.4");
+    expect(stats.highRiskByAction).toEqual({ "command.execute": 6, "server.delete": 1, "api_token.create": 1 });
+    expect(stats.bySeverity).toEqual({ INFO: busy.reduce((sum, row) => sum + row.count, 0) + 4, WARNING: 4 });
+    expect(stats.total).toBe(stats.bySeverity.INFO! + stats.bySeverity.WARNING!);
+    expect(stats.recentCount).toBe(busy.length + 5);
   });
 
-  it("binds literal search terms for the action, actor and every searchable detail in list and count", async () => {
-    await listAuditLogs({ search: "srv_a%", session: teamUser });
-    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);
-    for (const [query] of mockPrisma.$queryRaw.mock.calls) {
-      expect(query.values).toEqual(expect.arrayContaining(["team_a", ...AUDIT_DETAIL_SEARCH_KEYS]));
-      expect(query.values.filter((v: unknown) => v === "%srv\\_a\\%%")).toHaveLength(AUDIT_DETAIL_SEARCH_KEYS.length + 3);
-      expect(query.text).not.toContain("srv_a%");
-      expect(query.text).not.toContain('::"ActorType"');
-    }
-  });
-
-  it("adds an exact actor type only for a valid enum value", async () => {
-    await listAuditLogs({ search: "system" });
-    expect(mockPrisma.$queryRaw.mock.calls[0]![0].values).toContain("SYSTEM");
-  });
-
-  it("keeps selected customer scope on all reads and lifts it for all customers", async () => {
-    await listAuditLogs({ session: { ...adminUser, currentTeamId: null } });
-    expect(mockPrisma.$queryRaw.mock.calls[0]![0].text).not.toContain('l."teamId"');
-    mockPrisma.$queryRaw.mockClear();
-    await listAuditLogs({ session: adminUser });
-    await prepareAuditExport({ session: teamUser });
-    await getAuditStats(teamUser);
-    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(4);
-    for (const [query] of mockPrisma.$queryRaw.mock.calls) expect(query.values).toContain("team_a");
-  });
-
-  it("groups terminal command execution events with historical bare actions and filters the same family", async () => {
-    mockPrisma.$queryRaw.mockResolvedValueOnce(
-      ["command.execute", "command.execute.completed", "command.execute.failed", "command.execute.cancelled"]
-        .map(action => ({ action, severity: "INFO", count: 1, recent: 1 })));
-    expect((await getAuditStats(teamUser)).highRiskByAction).toEqual({ "command.execute": 4 });
-    await listAuditLogs({ action: "command.execute" });
-    expect(mockPrisma.$queryRaw.mock.lastCall![0].values).toEqual(["command.execute", "command.execute.%"]);
+  it("reads a member's statistics afresh on every view and an administrator's from a minute's cache", async () => {
+    mockPrisma.$queryRaw.mockResolvedValueOnce([group("server.create", 1)]).mockResolvedValueOnce([group("server.create", 2)]);
+    expect((await getAuditStats(member("team-fresh"))).total).toBe(1);
+    // An access change between two views (a server taken away) shows on the next one.
+    expect((await getAuditStats(member("team-fresh"))).total).toBe(2);
+    mockPrisma.$queryRaw.mockResolvedValue([group("server.create", 3)]);
+    expect((await getAuditStats(admin("team-cached"))).total).toBe(3);
+    expect((await getAuditStats(admin("team-cached"))).total).toBe(3);
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -92,7 +76,7 @@ it.each([false, true])("probes the first omitted key before signalling truncatio
   const key = { id: "start", createdAt: new Date() };
   for (let i = 0; i < 10; i++) mockPrisma.$queryRaw.mockResolvedValueOnce(Array(5_000).fill(key));
   mockPrisma.$queryRaw.mockResolvedValueOnce(overflow ? [key] : []);
-  const result = await prepareAuditExport({ session: teamUser });
+  const result = await prepareAuditExport({ session: member("team-export") });
   expect(result.truncated).toBe(overflow);
   expect(result.count).toBe(50_000);
   expect(mockPrisma.$queryRaw.mock.lastCall![0].values.at(-1)).toBe(1);

@@ -6,6 +6,7 @@ const tx = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: (run: (db: typeof tx) => unknown) => run(tx) } }));
 
 import { normalizeScopes, revokeApiToken } from "../service";
+import { ALLOWED_API_TOKEN_SCOPES } from "@/lib/auth/api-token-verification";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 
 describe("api-token service", () => {
@@ -38,13 +39,13 @@ describe("api-token service", () => {
       );
     });
 
-    it("caps the number of scopes at 20", () => {
-      // 25 distinct *allowed* scopes don't exist, so pad with repeats of the
-      // full allowed set; after dedup the cap is what matters here.
-      const many = Array.from({ length: 25 }, (_, i) =>
-        i % 2 === 0 ? "health:read" : "server:read",
-      );
-      expect(normalizeScopes(many).length).toBeLessThanOrEqual(20);
+    it("[D5] keeps every supported scope of a long request once and refuses the whole list for one it does not know", () => {
+      // The allow-list is what bounds a token: the longest valid selection is every scope `read` does not cover.
+      const supported = ALLOWED_API_TOKEN_SCOPES.filter((scope) => scope !== "read");
+      const many = Array.from({ length: 25 }, (_, i) => ` ${supported[i % supported.length]} `);
+      expect(normalizeScopes(many)).toEqual(supported);
+      expect(() => normalizeScopes([...many, "admin:everything"])).toThrow(/admin:everything/);
+      expect(() => normalizeScopes([...many, "read"])).toThrow(ValidationError);
     });
   });
 
