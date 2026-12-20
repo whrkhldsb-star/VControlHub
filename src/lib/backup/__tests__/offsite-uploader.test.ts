@@ -248,6 +248,30 @@ describe("uploadBackupToOffsite", () => {
 		}
 	});
 
+	it("lets a lost job lease cancel the upload in flight and records nothing", async () => {
+		loadConfigMock.mockResolvedValue(baseConfig);
+		mockPrisma.backupRecord.findUnique.mockResolvedValue({ ...baseRecord, filePath: "test.sql" });
+		const lease = new AbortController();
+		putObjectMock.mockImplementation(async (_key: string, _body: Buffer, _type: string, signal?: AbortSignal) => {
+			expect(signal).toBe(lease.signal);
+			lease.abort(new Error("job lease lost"));
+			signal!.throwIfAborted();
+		});
+		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
+		const { join } = await import("node:path");
+		const dir = await mkdtemp("/tmp/55a-test-");
+		try {
+			await mkdir(join(dir, "backups"));
+			await writeFile(join(dir, "backups", "test.sql"), "SELECT 1;\n");
+			await expect(uploadBackupToOffsite({ backupId: "rec-1", projectRoot: dir, signal: lease.signal })).rejects.toThrow("job lease lost");
+			expect(mockPrisma.backupRecord.update).not.toHaveBeenCalled();
+			expect(mockPrisma.setting.upsert).not.toHaveBeenCalled();
+			expect(sendEmailMock).not.toHaveBeenCalled();
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it("S3 PUT 抛 S3Error → ok=false code 透传, errorMessage 写回 record (前缀 [offsite-upload])", async () => {
 		loadConfigMock.mockResolvedValue(baseConfig);
 		mockPrisma.backupRecord.findUnique.mockResolvedValue({

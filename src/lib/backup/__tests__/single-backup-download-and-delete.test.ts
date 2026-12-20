@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { mkdtemp, rm, stat, writeFile, mkdir } from "node:fs/promises";
-import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,9 +41,6 @@ vi.mock("@/lib/concurrency/advisory-lock", async importOriginal => ({
 vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 const { deleteBackupRecord, JOBS_READING_A_BACKUP, openBackupArtifact } = await import("@/lib/backup/record-actions");
 const { restoreRunbookFile } = await import("@/app/backups/restore-backup-button");
-
-const ROOT = path.resolve(__dirname, "../../../..");
-const text = (relative: string) => readFileSync(path.join(ROOT, relative), "utf8");
 
 const admin = { userId: "u_admin", roles: ["admin" as const], currentTeamId: null };
 
@@ -111,12 +107,11 @@ describe("S4-10: one backup can be downloaded or deleted", () => {
 		}
 	});
 
-	it("waits for the same jobs the worker runs against a backup", () => {
-		const worker = text("src/lib/backup/job-worker.ts");
-		for (const type of JOBS_READING_A_BACKUP) expect(worker).toContain(`"${type}"`);
-		expect(worker).toContain(`BACKUP_DRILL_JOB_TYPE = "backup.drill"`);
-		expect(worker).toContain(`BACKUP_RESTORE_JOB_TYPE = "backup.restore"`);
-		expect(worker).toContain(`BACKUP_OFFSITE_SYNC_JOB_TYPE = "backup.offsite-sync"`);
+	it("waits for the same jobs the worker runs against a backup", async () => {
+		const worker = await import("../job-worker");
+		expect([...JOBS_READING_A_BACKUP].sort()).toEqual(
+			[worker.BACKUP_DRILL_JOB_TYPE, worker.BACKUP_RESTORE_JOB_TYPE, worker.BACKUP_OFFSITE_SYNC_JOB_TYPE].sort(),
+		);
 	});
 
 	it("saves restore steps as a file with a single comment line for the backup description", () => {

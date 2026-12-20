@@ -407,6 +407,9 @@ describe("backup job worker create path", () => {
     const ran = await runBackupJobWorkerOnce();
 
     expect(ran).toBe(true);
+    // Both sweeps run under the job lease, so losing it cancels them.
+    expect(mocks.retryPendingOffsiteUploads).toHaveBeenCalledWith(expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(mocks.retryPendingVpsOffsiteUploads).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
     expect(mocks.completeJob).toHaveBeenCalledWith(
       "job_offsite_ok",
       expect.any(String),

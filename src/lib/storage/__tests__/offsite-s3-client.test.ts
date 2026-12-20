@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHash, createHmac } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { S3Client, S3Error, randomProbeKey, uriEncodeKey, xmlText } from "../offsite/s3-client";
@@ -146,6 +147,23 @@ describe("S3Client — operations", () => {
 			expect(received).toEqual(expected);
 			expect(receivedHeaders["content-length"]).toBe(String(expected.length));
 			expect(receivedHeaders["x-amz-content-sha256"]).toMatch(/^[a-f0-9]{64}$/);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("putFile: the caller's abort cancels an upload in flight, inside the request budget", async () => {
+		const dir = await mkdtemp(path.join(tmpdir(), "vch-s3-abort-"));
+		const filePath = path.join(dir, "artifact.bin");
+		await writeFile(filePath, "backup");
+		const caller = new AbortController();
+		const fetchImpl = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+			init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason));
+			caller.abort(new Error("job lease lost"));
+		})) as unknown as typeof fetch;
+		try {
+			const client = new S3Client({ ...basicConfig(), fetchImpl, timeoutMs: 60_000 });
+			await expect(client.putFile("large/artifact.bin", filePath, undefined, null, caller.signal)).rejects.toThrow("job lease lost");
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
