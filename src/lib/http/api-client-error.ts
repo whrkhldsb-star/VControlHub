@@ -1,5 +1,5 @@
 /**
- * Client-side API error thrown by csrfFetch / api-client for non-2xx responses.
+ * Client-side API error thrown by the api client (`@/lib/http/api-client`) for non-2xx responses.
  * Carries API error envelope fields (code, category, details) for front-end dispatch.
  */
 

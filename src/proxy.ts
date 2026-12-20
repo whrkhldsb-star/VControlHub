@@ -361,8 +361,8 @@ export function proxy(request: NextRequest) {
     const csrfHeader = request.headers.get(CSRF_HEADER_NAME);
     // Skip CSRF only for endpoints that issue the csrf cookie or run
     // pre-session (e.g. the login flow). /api/auth/signout intentionally
-    // requires CSRF — the SignOutButton uses csrfFetch() so the header is
-    // attached automatically. Removing /api/auth/signout from this list
+    // requires CSRF — the SignOutButton posts through the api client, which
+    // attaches the header. Removing /api/auth/signout from this list
     // closes a real CSRF surface (any third-party origin could otherwise
     // log a user out via a hidden <form action="/api/auth/signout">).
     if (
