@@ -8,7 +8,8 @@ import type { Prisma } from "@prisma/client";
 import { type Aria2Status, computeProgress } from "@/lib/aria2/service";
 import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { ValidationError } from "@/lib/errors";
-import { isSshAuthenticationFailure } from "@/lib/ssh/host-key-error";
+import { isHostKeyRejection, isSshAuthenticationFailure } from "@/lib/ssh/host-key-error";
+import { isRecord } from "@/lib/type-guards";
 import { getDownloadTargetRelativePath } from "@/lib/downloads/target-path";
 import { toRemoteChildPath } from "@/lib/downloads/remote-command";
 import path from "path";
@@ -139,9 +140,20 @@ export function buildProgressText(st: Aria2Status): string {
 
 /* ── Error message sanitization ────────────────────────── */
 
-export function getPublicDownloadError(error: unknown): string {
+export function getPublicDownloadError(error: unknown, checkingTarget = false): string {
  if (isSshAuthenticationFailure(error)) {
   return t("backend.downloads.error.noCredentials");
+ }
+ // A timeout while resolving the source URL says nothing about the target.
+ if (checkingTarget && isRecord(error)) {
+  if (isHostKeyRejection(error)) return t("backend.downloads.error.targetHostKey");
+  if (error.code === "ETIMEDOUT" || error.level === "client-timeout") {
+   return t("backend.downloads.error.targetTimeout");
+  }
+  if (error.level === "client-socket" ||
+      ["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN"].includes(String(error.code))) {
+   return t("backend.downloads.error.targetUnreachable");
+  }
  }
  return t("backend.downloads.error.executionFailed");
 }

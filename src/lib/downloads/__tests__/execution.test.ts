@@ -69,7 +69,6 @@ vi.mock("@/lib/downloads/helpers", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/downloads/helpers")>(),
   deriveDownloadFileNameFromUrl: (url: string) => new URL(url).pathname.split("/").filter(Boolean).pop() ?? null,
   indexDownloadedFileEntry: vi.fn(async () => undefined),
-  getPublicDownloadError: vi.fn(() => "dl error"),
   buildProgressText: vi.fn(() => "progress"),
 }));
 
@@ -209,6 +208,28 @@ describe("executeAria2RelayDownload claim ordering", () => {
 });
 
 describe("executeDirectDownload claim ordering", () => {
+  it.each(["ETIMEDOUT", "ECONNREFUSED", "EHOSTUNREACH"])("explains a target SSH failure (%s) without exposing connection details", async code => {
+    const message = code === "ETIMEDOUT" ? "SSH handshake timed out" : "connect to internal.example";
+    ssh.resolveRemoteRealPath.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+    await executeDirectDownload("offline", server, "https://fixture.invalid/file", "/data/target", "file", undefined,
+      { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 });
+    const { data } = prismaMock.downloadTask.updateMany.mock.calls.at(-1)![0];
+    expect(data.status).toBe("FAILED");
+    expect(data.errorMessage).toMatch(/目标服务器.*SSH.*端口.*防火墙/);
+    if (code === "ETIMEDOUT") expect(data.errorMessage).toContain("超时");
+    expect(data.errorMessage).not.toMatch(/internal\.example|服务器日志/);
+    expect(ssh.execRemoteCommand).not.toHaveBeenCalled();
+  });
+
+  it("does not attribute a source timeout to the target SSH server", async () => {
+    vi.mocked(resolveDownloadRedirects).mockRejectedValueOnce(Object.assign(new Error("private source"), { code: "ETIMEDOUT" }));
+    await executeDirectDownload("source", server, "https://fixture.invalid/file", "/data/target", "file", undefined,
+      { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 });
+    const { data } = prismaMock.downloadTask.updateMany.mock.calls.at(-1)![0];
+    expect(data.status).toBe("FAILED");
+    expect(data.errorMessage).not.toMatch(/private source|SSH/);
+  });
+
   it.each(["", "1234"])("recovers a reserved direct launch from the original start receipt %j", async receipt => {
     const reserved = { directEndpoint: directEndpointIdentity(server), phase: "reserved", cleanupComplete: true };
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });

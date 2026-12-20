@@ -56,6 +56,7 @@ signal?: AbortSignal,
  const directEndpoint = directEndpointIdentity(server);
  const reserved = { directEndpoint, phase: "reserved", cleanupComplete: true, receiptVersion: 2 };
  let recoveringReservation = false;
+ let checkingTarget = false;
  let awaitingLaunchReceipt = false;
  let spawnAttempted = false;
  let remotePid: number | null = null;
@@ -109,9 +110,11 @@ signal?: AbortSignal,
   const relative = relativePathFromDownloadTarget(node.basePath, targetPath, finalName);
   if (!relative) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
   await assertNotRecycled(node.id, relative, "write");
+  checkingTarget = true;
   sshParams = await buildSshParamsFromServer(server, server.sshKey, server.teamId);
   const basePath = resolveDownloadTargetPath(node.basePath, "");
   const physicalFile = await assertRemotePathContained(sshParams, basePath, toRemoteChildPath(targetPath, finalName));
+  checkingTarget = false;
 
   const downloadCmd = buildDirectDownloadCommand({
    taskId,
@@ -172,7 +175,7 @@ signal?: AbortSignal,
   }
   try {
    // A rejected redirect target says why (as for relay downloads).
-   const publicError = error instanceof DownloadSourceRejectedError ? error.message : getPublicDownloadError(error);
+   const publicError = error instanceof DownloadSourceRejectedError ? error.message : getPublicDownloadError(error, checkingTarget);
    await prisma.downloadTask.updateMany({
     where: { id: taskId, status: "RUNNING" },
     data: { status: "FAILED", errorMessage: publicError },
