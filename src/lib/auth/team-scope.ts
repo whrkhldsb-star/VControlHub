@@ -138,6 +138,12 @@ export function serverProfileTeamWhere(session: TeamSession): Record<string, unk
 	return isGlobalTeamManager(session) ? scope : { AND: [scope, { origin: "CUSTOMER" }] };
 }
 
+/** SQL equivalent of serverProfileTeamWhere for queries that alias the servers table as s. */
+export function rawServerProfileScope(session: TeamSession) {
+	const scope = rawServerScope(session, "canManage");
+	return isGlobalTeamManager(session) ? scope : Prisma.sql`${scope} AND s.origin = 'CUSTOMER'`;
+}
+
 /** Origin of a server the session adds. Administrators and system callers
  * (no roles) assign platform servers; customer accounts add their own. */
 export function serverOriginData(session: Partial<Pick<TeamSession, "userId" | "roles">>) {

@@ -3,7 +3,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { getReadableStorageScope } from "@/lib/storage/readable-scope";
 import { prisma } from "@/lib/db";
-import { isGlobalTeamManager, rawServerScope, serverProfileTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, rawServerProfileScope, rawServerScope, serverProfileTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { serverCommandCounts } from "./service-profile-includes";
 import { inventoryRows } from "./inventory-projection";
 import { enrichServer } from "./service-internals";
@@ -97,23 +97,23 @@ export type ServerInventoryData = Awaited<ReturnType<typeof getServerInventory>>
 export async function getServerOperationTargets(session: TeamSession, kind: "command" | "batch", input: Record<string, unknown> = {}) {
   const query = normalizeInventoryQuery(input);
   const pageSize = 24;
-  const capability = kind === "command" ? "connect" : "manage";
-  const scope = rawServerScope(session, capability === "connect" ? "canConnect" : "canManage");
+  // A batch changes server profiles; a command only connects. Each scope comes with its SQL twin.
+  const [scope, where] = kind === "batch"
+    ? [rawServerProfileScope(session), serverProfileTeamWhere(session)]
+    : [rawServerScope(session, "canConnect"), serverTeamWhere(session, "connect")];
   const pattern = `%${query.query.replace(/[\\%_]/g, "\\$&")}%`;
   const search = query.query ? Prisma.sql`(s.name ILIKE ${pattern} OR s.host ILIKE ${pattern}
     OR EXISTS (SELECT 1 FROM unnest(s.tags) AS tag WHERE tag ILIKE ${pattern}))` : Prisma.sql`TRUE`;
-  const eligible = kind === "batch" && !isGlobalTeamManager(session)
-    ? Prisma.sql`s.enabled AND s.origin = 'CUSTOMER'` : Prisma.sql`s.enabled`;
   return prisma.$transaction(async (tx) => {
   const [stats] = await tx.$queryRaw<{ matching: number; enabled: number }[]>(Prisma.sql`
-    SELECT count(*) FILTER (WHERE ${search} AND ${eligible})::int AS matching,
-      count(*) FILTER (WHERE ${eligible})::int AS enabled FROM servers s WHERE ${scope}`);
+    SELECT count(*) FILTER (WHERE ${search} AND s.enabled)::int AS matching,
+      count(*) FILTER (WHERE s.enabled)::int AS enabled FROM servers s WHERE ${scope}`);
   const page = Math.min(query.page, Math.max(1, Math.ceil(stats!.matching / pageSize)));
   const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT s.id FROM servers s
-    WHERE ${scope} AND ${search} AND ${eligible} ORDER BY s.name ASC, s.id ASC
+    WHERE ${scope} AND ${search} AND s.enabled ORDER BY s.name ASC, s.id ASC
     LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
   const rows = ids.length ? await tx.server.findMany({
-    where: { AND: [kind === "batch" ? serverProfileTeamWhere(session) : serverTeamWhere(session, capability), { enabled: true, id: { in: ids.map(({ id }) => id) } }] },
+    where: { AND: [where, { enabled: true, id: { in: ids.map(({ id }) => id) } }] },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true, host: true, enabled: true, ...OPERATION_TARGET_SELECT },
   }) : [];
