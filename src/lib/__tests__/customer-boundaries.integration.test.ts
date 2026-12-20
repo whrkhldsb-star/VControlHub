@@ -459,7 +459,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		const base = { teamId: team, serverId: host, url: "https://example.invalid", targetPath: "/data/visible", status: "COMPLETED" as const };
 		await prisma.downloadTask.createMany({ data: [...Array.from({ length: 110 }, () => base), { ...base, status: "PENDING", createdAt: new Date(0), updatedAt: new Date(0) }, { ...base, targetPath: "/data/denied" }, { ...base, updatedAt: new Date(0) }] });
 		expect((await downloadSummary(session)).totals).toEqual({ COMPLETED: 110, PENDING: 1 });
-		expect(batch).toHaveBeenCalledTimes(1); expect(batch.mock.calls[0]![0].targets.length).toBeLessThanOrEqual(3);
+		// Each distinct target path is checked once, however many rows and statuses share it.
+		expect(batch).toHaveBeenCalledTimes(1); expect(batch.mock.calls[0]![0].targets).toHaveLength(2);
 	});
 
 	it("S5B-P2-11 · archiving a customer removes its incidents, failures and backlog immediately", async () => {

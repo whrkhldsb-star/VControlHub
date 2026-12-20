@@ -3,18 +3,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { rawActiveCustomerScope, rawServerScope } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
-import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
-import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
-
-type Target = { targetPath: string; server: { storageNode: { id: string; basePath: string } | null } };
-async function readableDownloadTargets(session: SessionPayload, rows: Target[]) {
-  const targets = rows.map(row => {
-    const relativePath = taskTargetRelativePath(row);
-    return row.server.storageNode && relativePath !== null ? { storageNodeId: row.server.storageNode.id, relativePath } : null;
-  });
-  const caps = await getStorageAccessCapabilities({ session, targets: targets.flatMap(t => t ?? []) });
-  return targets.map(t => { const key = t && getStorageAccessCapabilityKey(t); return !!key && caps.get(key)?.canRead === true; });
-}
+import { evaluateDownloadTargetsReadable } from "@/lib/operation-task/detail-visibility";
 
 /** Active downloads of any age; terminal counts on the home page cover the last seven days.
  * Group equal ACL targets before crossing into JS; do not return partial totals on overflow. */
@@ -32,7 +21,7 @@ export async function downloadSummary(session: SessionPayload, since?: Date) {
     WHERE ${window} AND ${rawActiveCustomerScope(session, Prisma.sql`d."teamId"`)} AND (${rawServerScope(session, "canRead")})
     GROUP BY 1,2,3,4,5 LIMIT 4001`;
   if (groups.length > 4000) throw new RangeError("Dashboard download target budget exceeded");
-  const allowed = await readableDownloadTargets(session, groups.map(row => ({ ...row, server: { storageNode: row } })));
+  const allowed = await evaluateDownloadTargetsReadable(groups.map(row => ({ targetPath: row.targetPath, storageNode: row })), session);
   groups.forEach((row, index) => {
     if (!allowed[index]) return;
     totals[row.status] = (totals[row.status] ?? 0) + row.count;
