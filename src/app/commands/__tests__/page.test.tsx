@@ -43,6 +43,7 @@ it("links an unavailable command target to its inventory row outside the selecti
 		{ ...server, id: "disabled", name: "Disabled server", enabled: false },
 		{ ...server, id: "draft/1", name: "Draft server", onboardingStatus: "DRAFT" },
 		{ ...server, id: "unpinned", name: "Unpinned server", hostKeySha256: null },
+		{ ...server, id: "quiet", name: "Quiet agent server", managementMode: "AGENT", hostKeySha256: null, agentLastSeenAt: new Date(Date.now() - 60 * 60_000) },
 	]);
 	renderWithI18n(await CommandsPage({}), { locale: "en" });
 	expect(screen.getByRole("checkbox", { name: /Available server/ })).toBeEnabled();
@@ -55,8 +56,12 @@ it("links an unavailable command target to its inventory row outside the selecti
 	// Dispatch refuses a direct node without a pinned host key, so the picker does not offer it either.
 	expect(screen.getByRole("checkbox", { name: /Unpinned server/ })).toBeDisabled();
 	expect(screen.getByText(t("serversPage.command.sshNotReady", "en"))).toBeVisible();
+	// An Agent node whose Agent went quiet, with no SSH login to take over, is refused for that reason, not for a probe.
+	expect(screen.getByRole("checkbox", { name: /Quiet agent server/ })).toBeDisabled();
+	expect(screen.getByText(t("serversPage.command.agentOfflineNoSsh", "en"))).toBeVisible();
+	expect(screen.queryByText(t("serversPage.command.nodeRecentlyOffline", "en"))).toBeNull();
 	const inventoryLinks = screen.getAllByRole("link", { name: t("serversPage.create.viewInventory", "en") });
-	expect(inventoryLinks.map(link => link.getAttribute("href"))).toEqual(["/servers?serverId=draft%2F1", "/servers?serverId=unpinned"]);
+	expect(inventoryLinks.map(link => link.getAttribute("href"))).toEqual(["/servers?serverId=draft%2F1", "/servers?serverId=unpinned", "/servers?serverId=quiet"]);
 	for (const link of inventoryLinks) expect(link.closest("label")).toBeNull();
 });
 

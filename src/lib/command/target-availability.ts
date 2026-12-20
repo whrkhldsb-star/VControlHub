@@ -25,7 +25,7 @@ export function getServerTargetAvailability(input: ServerAvailabilityInput, now 
   // Without a live Agent a command reaches the node over SSH, which dispatch refuses without a stored login and a
   // pinned host key: a target it would refuse is not offered.
   if (input.hasSshCredential === false) {
-    return { available: false, reason: agentMode ? "recently-offline" as const : "ssh-not-ready" as const };
+    return { available: false, reason: agentMode ? "agent-offline" as const : "ssh-not-ready" as const };
   }
   const metric = input.latestMetric;
   const checkedAt = metric ? new Date(metric.createdAt).getTime() : Number.NaN;

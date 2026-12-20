@@ -39,14 +39,15 @@ describe("getServerTargetAvailability", () => {
     expect(getServerTargetAvailability({ ...server, managementMode: "AGENT", agentLastSeenAt: new Date(now) }, now).available).toBe(true);
   });
 
-  it("blocks an offline Agent-only node that has no SSH fallback", () => {
+  it("blocks an offline Agent-only node that has no SSH fallback, naming the Agent rather than a probe", () => {
+    // The latest probe says online: the node is refused because its Agent went quiet and nothing can take over.
     expect(getServerTargetAvailability({
       onboardingStatus: "READY",
       managementMode: "AGENT",
       agentLastSeenAt: "2026-08-09T04:30:00.000Z",
       hasSshCredential: false,
       latestMetric: { isOnline: true, createdAt: "2026-08-09T04:59:00.000Z" },
-    }, now)).toEqual({ available: false, reason: "recently-offline" });
+    }, now)).toEqual({ available: false, reason: "agent-offline" });
   });
 });
 

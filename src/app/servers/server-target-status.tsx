@@ -10,6 +10,7 @@ const reasonLabel = {
   "setup-incomplete": "serversPage.command.nodeSetupIncomplete",
   "recently-offline": "serversPage.command.nodeRecentlyOffline",
   "ssh-not-ready": "serversPage.command.sshNotReady",
+  "agent-offline": "serversPage.command.agentOfflineNoSsh",
   "windows-agent-required": "serversPage.command.windowsAgentRequired",
   "windows-agent-offline": "serversPage.command.windowsAgentOffline",
 };
