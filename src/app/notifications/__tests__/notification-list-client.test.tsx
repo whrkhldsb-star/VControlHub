@@ -24,6 +24,19 @@ describe("NotificationListClient", () => {
     vi.clearAllMocks();
   });
 
+  it("moves relative times on while the page stays open", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date(INITIAL_NOW));
+    try {
+      render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
+      expect(screen.getByText("5 分钟前")).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(3 * 60 * 60_000); });
+      expect(screen.getByText("3 小时前")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows an error and keeps unread state when marking one notification fails", async () => {
     const user = userEvent.setup();
     vi.mocked(api.patch).mockRejectedValue(new Error("单条已读失败"));

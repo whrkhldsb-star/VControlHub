@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
 import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,9 +70,6 @@ vi.mock("@/lib/auth/api-guard", () => ({
 vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: vi.fn(async () => "zh") }));
 const notificationsRoute = await import("@/app/api/notifications/route");
 
-const ROOT = path.resolve(__dirname, "../../../..");
-const text = (relative: string) => readFileSync(path.join(ROOT, relative), "utf8");
-
 /** The text of a `$queryRaw` tagged-template call, nested fragments included; values as `<value>`. */
 function sqlText(call: unknown[]): string {
 	const render = (value: unknown): string => {
@@ -112,9 +106,5 @@ describe("S4-9: notifications read and kept current", () => {
 		db.notification.deleteMany.mockResolvedValueOnce({ count: 2 });
 		await notificationsRoute.PATCH(new Request("https://hub.test/api/notifications", { method: "PATCH", body: JSON.stringify({ action: "deleteRead" }) }));
 		expect(db.notification.deleteMany).toHaveBeenCalledWith({ where: { userId: "u_admin", isRead: true } });
-	});
-
-	it("moves relative times on while the page is open", () => {
-		expect(text("src/app/notifications/notification-list-client.tsx")).toContain("window.setInterval(() => setNowMs(Date.now()), 60_000)");
 	});
 });
