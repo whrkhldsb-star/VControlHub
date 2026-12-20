@@ -18,6 +18,7 @@ import { serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-sc
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
+import { isRecord } from "@/lib/type-guards";
 
 import { allowsAnyLiveTeamForAction, missingHostedPermission, type HostedActionSession } from "./hosted-helpers";
 import { collectHostedActionServerIds, visibleTrafficSummary } from "./hosted-snapshot";
@@ -311,7 +312,7 @@ export function legacyAssistantCouldQuote(origin: AssistantOrigin): boolean {
   try {
     const calls: unknown = JSON.parse(origin.toolCalls ?? "[]");
     return !Array.isArray(calls) || calls.some(call => {
-      const args = typeof call?.function?.arguments === "string" ? parseObject(call.function.arguments) : null;
+      const args = typeof call?.function?.arguments === "string" ? parseJsonObject(call.function.arguments) : null;
       return !args || Object.keys(args).length > 0;
     });
   } catch { return true; }
@@ -375,7 +376,7 @@ export function cardSourceDependencies(action: DisclosableAction): DisclosureDep
 
 export function cardBodyVisible(action: Pick<DisclosableAction, "actionType" | "params">, session: HostedActionSession): boolean {
   if (action.actionType !== "create_automation_task" && action.actionType !== "run_playbook") return true;
-  const params = parseObject(action.params);
+  const params = parseJsonObject(action.params);
   if (!params) return false;
   if (action.actionType === "run_playbook") {
     const steps = params.reviewSteps;
@@ -480,13 +481,9 @@ export async function evaluateDisclosureDependencies(
 type Viewer = HostedActionSession;
 type ListingBody = [kind: "task" | "template", owner: string | null];
 
-function parseObject(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
+/** A stored JSON object, or null for text that is not JSON or not an object, which callers tell apart from an empty object. */
+export function parseJsonObject(raw: string): Record<string, unknown> | null {
+  try { const parsed: unknown = JSON.parse(raw); return isRecord(parsed) ? parsed : null; } catch { return null; }
 }
 
 function listContainer(record: Record<string, unknown>, key: string): { holder: Record<string, unknown>; nested: boolean } | null {
@@ -517,7 +514,7 @@ export function replayedListing(actionType: string, raw: string, actionId: strin
   const kind = actionType === "list_command_templates" ? "template" : actionType === "list_scheduled_tasks" ? "task" : null;
   if (!kind) return;
   const key = kind === "template" ? "templates" : "tasks";
-  const entries = listContainer(parseObject(raw) ?? {}, key)?.holder[key];
+  const entries = listContainer(parseJsonObject(raw) ?? {}, key)?.holder[key];
   if (!Array.isArray(entries)) return { ...emptyDisclosureDependencies(), unbounded: true };
   const bodies: ListingBody[] = [];
   for (const entry of entries) {
@@ -531,7 +528,7 @@ export function replayedListing(actionType: string, raw: string, actionId: strin
 export function listingFieldsStillVisible(action: Pick<DisclosableAction, "actionType" | "result">, viewer: Viewer): boolean {
   if (!["list_scheduled_tasks", "list_command_templates"].includes(action.actionType)) return true;
   if (!action.result) return false;
-  const original = parseObject(action.result);
+  const original = parseJsonObject(action.result);
   if (!original) return false;
   return reprojectStoredQueryResult(action.actionType, action.result, viewer) === JSON.stringify(original);
 }
@@ -543,7 +540,7 @@ export function listingFieldsStillVisible(action: Pick<DisclosableAction, "actio
  */
 export function reprojectStoredQueryResult(actionType: string, raw: string | null | undefined, viewer: Viewer): string | null | undefined {
   if (!raw || (actionType !== "list_scheduled_tasks" && actionType !== "list_command_templates")) return raw;
-  const record = parseObject(raw);
+  const record = parseJsonObject(raw);
   const redacted = JSON.stringify({ redacted: true, data: null });
   if (!record) return redacted;
   const key = actionType === "list_scheduled_tasks" ? "tasks" : "templates";

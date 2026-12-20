@@ -29,6 +29,7 @@ import {
   loadVisibleKnowledgeBases,
   loadServerDisclosureGrants,
   mergeDisclosureDependencies,
+  parseJsonObject,
   type DisclosedServerDependency,
   type DisclosureActionRow,
   type DisclosureDependencies,
@@ -106,18 +107,9 @@ export async function assertDependenciesVisible(
   if (!visible) throw new HostedStreamAccessError(t("backend.ai.hostedAuthorizationChanged", locale));
 }
 
-function storedRecord(raw: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Servers an unbound tool error named (inventory or probe facts), with the grant they need. */
 function disclosedServersOfError(content: string): DisclosedServerDependency[] {
-  const record = storedRecord(content);
+  const record = parseJsonObject(content);
   if (!record || !Array.isArray(record.disclosedServers)) return [];
   return record.disclosedServers.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
@@ -138,7 +130,7 @@ export function historyDisclosureDependencies(conversation: ConversationForChat,
   for (const message of conversation.messages) for (const action of message.hostedActions ?? []) actionIds.add(action.id);
   const sourcesOf = (message: ConversationForChat["messages"][number]): DisclosureDependencies => {
     if (message.role !== "tool") return emptyDisclosureDependencies();
-    const record = storedRecord(message.content);
+    const record = parseJsonObject(message.content);
     // A withheld result is replayed as the redaction marker only: it discloses nothing.
     if (isContentFreeRedaction(message.content)) return emptyDisclosureDependencies();
     const id = actionIds.has(message.id) ? message.id : record && typeof record.actionId === "string" ? record.actionId : null;

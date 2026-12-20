@@ -6,7 +6,9 @@ import { getPendingActions } from "@/lib/ai/hosted-service";
 import { getHostedActionLiveStatus } from "@/lib/ai/hosted-outcome";
 import { executeServerlessQuery } from "@/lib/ai/hosted-safe-queries";
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
-import { emptyDisclosureDependencies, encodeAssistantDisclosure, type DisclosureDependencies } from "@/lib/ai/hosted-disclosure";
+import {
+  cardBodyVisible, emptyDisclosureDependencies, encodeAssistantDisclosure, listingFieldsStillVisible, parseJsonObject, type DisclosureDependencies,
+} from "@/lib/ai/hosted-disclosure";
 
 // Keep the real route, bearer intersection, history builder and card projections. Only the data sources are replaced.
 const db = vi.hoisted(() => ({
@@ -150,5 +152,20 @@ describe("derived replies and replay", () => {
     const conv = await getConversationById("c", session, { id: "cursor", createdAt: now });
     expect(conv.messages[0]).toMatchObject({ content: "", withheldReason: "history_window" });
     expect(conv.messages[2]!.content).toBe("independent");
+  });
+});
+
+describe("stored JSON objects", () => {
+  it("are read as objects, and anything else is null rather than an empty object", () => {
+    expect(parseJsonObject('{"actionId":"a","data":{"tasks":[]}}')).toEqual({ actionId: "a", data: { tasks: [] } });
+    for (const raw of ["", "not json", "[]", '[{"redacted":true}]', '"text"', "null", "42", "true"]) {
+      expect(parseJsonObject(raw)).toBeNull();
+    }
+  });
+
+  it("keep a damaged card body and a damaged stored listing hidden", () => {
+    expect(cardBodyVisible({ actionType: "run_playbook", params: "[]" }, session)).toBe(false);
+    expect(cardBodyVisible({ actionType: "create_automation_task", params: "{" }, session)).toBe(false);
+    expect(listingFieldsStillVisible({ actionType: "list_scheduled_tasks", result: '[{"tasks":[]}]' }, session)).toBe(false);
   });
 });
