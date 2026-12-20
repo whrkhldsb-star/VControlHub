@@ -1,6 +1,6 @@
 # Browser request policy
 
-Use `api` / `apiRequest` from `src/lib/http/api-client.ts`, or the compatible `csrfFetch` wrapper, for authenticated browser API requests. Use `raw: true` when consumers intentionally handle Response status/body, binary or text themselves; otherwise non-2xx responses become ApiError.
+Use `api` / `apiRequest` from `src/lib/http/api-client.ts` for authenticated browser API requests; there is no other wrapper (`csrfFetch` is gone, and `npm run arch:check` counts any new use under `legacy.csrfFetchUses`). Use `raw: true` when consumers intentionally handle Response status/body, binary or text themselves; otherwise non-2xx responses become ApiError.
 
 - CSRF is injected only for same-origin mutations; external targets have that header removed.
 - Requests carrying CSRF reject redirects instead of forwarding the header off-origin.

@@ -11,7 +11,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 | File | Owns |
 |---|---|
 | `path-utils.ts`, `managed-path.ts`, `open-local-file.ts` | LOCAL path validation and containment; opening a file and checking what was opened |
-| `remote-containment.ts`, `remote-path.ts`, `ssh-credentials.ts`, `sftp-node.ts` | SFTP containment, credentials and host-key pin, team-scoped node loading |
+| `remote-containment.ts`, `remote-path.ts`, `sftp-node.ts` | SFTP containment, credentials and host-key pin (resolved by `src/lib/ssh/sftp-credentials.ts`), team-scoped node loading |
 | `agent-file-client.ts`, `agent-file-queue.ts`, `webdav-client.ts` | AGENT and WebDAV clients (`createRemoteStorageClient`) |
 | `drivers/capabilities.ts`, `drivers/index.ts` | Browser-safe driver metadata and the server registry for node-bound `StorageDriver` implementations |
 | `fs-backend.ts`, `file-content.ts` | Backing-object and content entry points, including node loading and download routes |
@@ -90,6 +90,6 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 
 - **Path rules differ.** LOCAL refuses `..`, but `normalizeRemoteRelativePath` collapses `a/../b` to `b`.
 - **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
-- **Stale comments** in `service.ts` (call-site list) and `file-versions.ts` ("LOCAL + SFTP").
-- **Misleading names.** `src/app/api/storage/local/route.ts` serves all four drivers. `src/app/api/storage/sftp-ops/route.ts` is 757 lines.
+- **Stale comment** in `service.ts`: its call-site list ("eight call-sites … src/lib/files/tree.ts") no longer matches the modules that import it.
+- **Misleading name.** `src/app/api/storage/local/route.ts` serves all four drivers.
 - **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json`.

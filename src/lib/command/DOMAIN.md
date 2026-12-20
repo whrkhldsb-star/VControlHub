@@ -40,7 +40,7 @@ Running shell commands on managed servers under change control. A `CommandReques
    - At approval the classifier runs again only to decide whether an acknowledgement is required. Dispatch does not re-classify.
 2. **Denylisted does not mean blocked.** `denylisted` forces approval only when the effective policy is not `"never"`, and the default `commandApprovalPolicy` is `"never"`. So a submitter holding `command:execute` runs a denylisted command directly. AI `AUTO` / `FULL_AUTO` never auto-run one, and the default AI policy is `high_risk`. Do not build on "denylisted commands cannot run" (`decideCommandApproval`).
 3. **Approving a critical, denylisted or protected-config request needs an explicit acknowledgement** (`acknowledgeRisk` / `acknowledgeCritical`). Batch approval leaves such requests out.
-4. **Separation of duties.** Neither the requester nor the run's initiator may review the request. The exceptions are a reviewer with `team:manage`, or one with `command:approve` while the platform's self-review setting is `"approvers"` (`maySelfReviewCommands`). The caller (`src/app/requests/actions.ts`) checks `command:approve`; the service trusts it.
+4. **Separation of duties.** Neither the requester nor the run's initiator may review the request. The exceptions are a reviewer with `team:manage`, or one with `command:approve` while the platform's self-review setting is `"approvers"` (`maySelfReviewCommands`). The caller (`POST /api/commands/review`, `src/app/api/commands/review/route.ts`) checks `command:approve`; the service trusts it.
 5. **Review is scoped to the customer and to every target.** The approval compare-and-swap requires `PENDING_APPROVAL`, the reviewer's customer, and `targets: { every: <reviewer's target scope> }`.
 6. **Approval binds endpoints. AI `execute_command` also binds reviewed content.**
    - Approving writes one receipt per target into `ExecutionLog`, with id `approval-v2-<sha256>`. The hash covers the target, host, port, login, pinned host key, management mode, Agent token, customer, OS, connection type and key.
@@ -69,7 +69,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 14. **Audit.**
     - Command receipts and execution results store message codes and parameters in `ExecutionLog.summary`. Render the visible journal in the reader's locale before combining it with output. Never interpret a target's stdout or stderr as a system message.
     - The domain writes `command.execute.completed|cancelled|failed`, from the call that won the settle compare-and-swap.
-    - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/requests/actions.ts`.
+    - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/api/commands/review/route.ts`.
     - Audit writes swallow errors. `AuditLog` is a plain table with no hash chain; `audit/chain-service.ts` correlates evidence at read time.
 15. **One target eligibility, as dispatch sees it.** `target-availability.ts` decides which servers the command picker, request creation, the server inventory and deployments accept. Without a live Agent a target runs over SSH, which dispatch refuses without a stored login and a pinned host key, so such a target is not offered (`ssh-not-ready`). Whether a stored key holds its private half is still found only at dispatch.
 
@@ -78,13 +78,13 @@ Running shell commands on managed servers under change control. A `CommandReques
 - `src/lib/command/__tests__/`:
   - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`;
   - unit: `reviewed-content`, `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
-- `src/lib/command/execution-worker.test.ts`, `src/app/requests/__tests__/batch-review-action.test.ts`, `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`.
+- `src/lib/command/execution-worker.test.ts`, `src/app/api/commands/review/__tests__/route.test.ts` (single and batch review), `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`.
 - The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt versions: `legacy-password-receipt.test.ts`.
 
 ## Known debt (do not copy)
 
-- The `size.oversizedFiles` cap applies to `risk-classifier.ts` (1,381 lines), `service-execution.ts` (1,114), `sensitive-paths.ts` (702), `approval-policy.ts` (629) and `approval-policy-overrides-service.ts` (611). `service.test.ts` is 2,035 lines.
+- **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them). `__tests__/service.test.ts` holds over 2,000 lines of tests in one file.
 - **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
 - **Duplicates.** The mapping from key prefix to origin is written twice (`request-submission.ts`, `approval-policy.ts`).
 - **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.
-- **Stale comments.** The header of `service.ts` quotes outdated line counts, and the precedence list above `decideCommandApproval` puts the denylist rule before `always` while the code checks `always` first.
+- **Stale comment.** The precedence list above `decideCommandApproval` puts the denylist rule before `always`, while the code checks `always` first and records `policy_always`.

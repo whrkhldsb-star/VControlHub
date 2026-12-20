@@ -25,7 +25,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `execution-mode.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings, the auto-run decision, per-turn budgets, per-customer/tag policy |
 | `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts` | Provider requests, SSE parsing, the generation lease |
 | `chat-message-payload.ts` | History replayed to the provider and tool-call redaction |
-| `service-crud.ts`, `schema.ts` | Provider and conversation CRUD; zod request schemas. `service.ts` is an `export *` barrel |
+| `service-crud.ts`, `schema.ts` | Provider and conversation CRUD; zod request schemas. `service.ts` names the public exports for server callers |
 
 ## Hosted-action lifecycle
 
@@ -72,9 +72,8 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 
 ## Known debt (do not copy)
 
-- The `size.oversizedFiles` cap applies to `hosted-command-builder.ts` (1,158 lines), `service-crud.ts` (972) and `ops/scan-worker.ts` (961).
+- **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json` (`npm run arch:check -- --verbose` lists them).
 - `ai` and `command` import each other: command imports `hosted-outcome` and `hosted-service`, statically and dynamically. `ai` also has mutual imports with `playbook`, `scheduled-task`, `audit` and `workers`. Do not add more. The way out is a registered callback.
-- `service.ts` is an `export *` barrel whose comment points to `@/lib/ai/dto`, which does not exist.
 - One function in `service-runtime.ts` branches on provider type and model-name regexes.
 - Columns carry data they were not named for: a user message's `toolCallId` holds the generation lease and its `toolCalls` the attachment metadata; an assistant message's `imageUrls` holds its disclosure envelope.
 - `src/app/ai/ai-automation-mode.ts` mirrors the mode rules for the browser. Change both together.
