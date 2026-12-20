@@ -4,7 +4,7 @@ import { useCallback, useId, useMemo, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Notice } from "@/components/ui-primitives";
+import { Badge, Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -22,6 +22,13 @@ import { EditDialog, editStateFor, publicationBadge, type EditState } from "./pu
 type ListResponse = { total: number; rows: AdminNodeRow[]; page: number; pageSize: number };
 
 const PAGE_SIZE = 25;
+
+/** The server list's name for how the platform reaches a server; a direct Windows server has RDP and nothing samples it. */
+function channelLabels(row: AdminNodeRow, t: T): string[] {
+	if (row.managementMode === "AGENT") return [t("serversPage.management.agent")];
+	if (row.operatingSystem === "WINDOWS") return [t("serversPage.management.directWindows"), t("publicStatusAdmin.nodes.noMetrics")];
+	return [t("serversPage.management.direct")];
+}
 
 export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	const { locale } = useI18n();
@@ -111,7 +118,11 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	return (
 		<section data-card className="flex flex-col gap-4 p-5" aria-labelledby="nodes-title">
 			<div>
-				<h2 id="nodes-title" className="ui-title-section">{t("publicStatusAdmin.nodes.title")}</h2>
+				{/* The list ignores the customer picked in the sidebar: every customer's servers can be published. */}
+				<div className="flex flex-wrap items-center gap-2">
+					<h2 id="nodes-title" className="ui-title-section">{t("publicStatusAdmin.nodes.title")}</h2>
+					<Badge tone="neutral">{t("common.scope.wholePlatform")}</Badge>
+				</div>
 				<p className="mt-1 text-xs text-[var(--text-muted)]">{t("publicStatusAdmin.nodes.desc")}</p>
 			</div>
 			<div className="flex flex-wrap items-end gap-2">
@@ -179,7 +190,7 @@ export function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 										<span className="min-w-0 break-words">
 											<span className="block font-medium">{row.serverName}</span>
 											<span className="block text-xs text-[var(--text-muted)]">
-												{[row.customerName ?? t("publicStatusAdmin.nodes.platformOwned"), row.managementMode === "AGENT" ? "Agent" : "SSH", row.enabled ? null : t("publicStatusAdmin.nodes.disabled")].filter(Boolean).join(" · ")}
+												{[row.customerName ?? t("publicStatusAdmin.nodes.platformOwned"), ...channelLabels(row, t), row.enabled ? null : t("publicStatusAdmin.nodes.disabled")].filter(Boolean).join(" · ")}
 											</span>
 										</span>
 									</label>

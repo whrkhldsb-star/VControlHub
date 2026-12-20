@@ -119,6 +119,7 @@ export const zh: Record<string, string> = {
 	"common.unsaved.stay": "继续编辑",
 	"common.unsaved.discard": "放弃并离开",
 	"common.listSeparator": "、",
+	"common.scope.wholePlatform": "全平台 · 所有客户",
 	"common.sentenceSeparator": "；",
 
 	"changePassword.currentPassword": "当前密码",
@@ -252,6 +253,7 @@ export const en: Record<string, string> = {
 	"common.unsaved.stay": "Keep editing",
 	"common.unsaved.discard": "Discard and leave",
 	"common.listSeparator": ", ",
+	"common.scope.wholePlatform": "Whole platform · all customers",
 	"common.sentenceSeparator": "; ",
 
 	"changePassword.currentPassword": "Current password",

@@ -20,6 +20,7 @@ const ROW = {
 	customerName: "Acme",
 	enabled: true,
 	managementMode: "DIRECT" as const,
+	operatingSystem: "LINUX" as const,
 	publication: null,
 	lastSampleAt: null,
 };
@@ -64,6 +65,22 @@ describe("PublicStatusAdminClient", () => {
 		api.put.mockResolvedValueOnce({ publicId: "abcdefghijkl", published: true });
 		await user.click(save);
 		await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/admin/public-status/nodes/srv_1", expect.objectContaining({ displayName: "Tokyo 1", tags: ["prod", "ipv6"], published: true })));
+	});
+
+	it("[U5-20] names each server's channel as the server list does and says the list spans every customer", async () => {
+		api.get.mockResolvedValue({
+			total: 3, page: 1, pageSize: 25, rows: [
+				ROW,
+				{ ...ROW, serverId: "srv_2", serverName: "billing-win", customerName: "Qinghe", operatingSystem: "WINDOWS" },
+				{ ...ROW, serverId: "srv_3", serverName: "edge-agent", customerName: null, teamId: null, managementMode: "AGENT" },
+			],
+		});
+		renderAdmin();
+		const row = async (name: string) => (await screen.findByText(name)).closest("tr")!;
+		expect(within(await row("internal-db-01")).getByText("Acme · Direct SSH")).toBeInTheDocument();
+		expect(within(await row("billing-win")).getByText("Qinghe · Direct RDP · no monitoring data")).toBeInTheDocument();
+		expect(within(await row("edge-agent")).getByText("Platform · Node Agent")).toBeInTheDocument();
+		expect(screen.getByText("Whole platform · all customers")).toBeInTheDocument();
 	});
 
 	it("explains the three steps and sends an install with no server to add one", async () => {

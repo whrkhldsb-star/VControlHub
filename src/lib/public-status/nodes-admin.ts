@@ -77,6 +77,8 @@ export type AdminNodeRow = {
 	customerName: string | null;
 	enabled: boolean;
 	managementMode: "DIRECT" | "AGENT";
+	/** With the mode, the channel the server list names (a direct Windows server is reached over RDP only). */
+	operatingSystem: "LINUX" | "WINDOWS";
 	publication: {
 		publicId: string;
 		published: boolean;
@@ -130,6 +132,7 @@ const SERVER_SELECT = {
 	enabled: true,
 	teamId: true,
 	managementMode: true,
+	operatingSystem: true,
 	team: { select: { name: true, deletedAt: true } },
 	metricLatest: { select: { metricsAt: true } },
 	publicStatusNode: true,
@@ -142,6 +145,7 @@ type ServerWithPublication = {
 	enabled: boolean;
 	teamId: string | null;
 	managementMode: "DIRECT" | "AGENT";
+	operatingSystem: string;
 	team: { name: string; deletedAt: Date | null } | null;
 	metricLatest: { metricsAt: Date | null } | null;
 	publicStatusNode: {
@@ -169,6 +173,7 @@ function toAdminRow(server: ServerWithPublication): AdminNodeRow {
 		customerName: server.team?.name ?? null,
 		enabled: server.enabled,
 		managementMode: server.managementMode,
+		operatingSystem: server.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX",
 		publication: node
 			? {
 					publicId: node.publicId,

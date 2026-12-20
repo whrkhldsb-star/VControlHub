@@ -8,6 +8,8 @@ import { getAllUptimeDataInternal, type UptimeDay } from "@/lib/uptime/internal"
 import type { SessionPayload } from "@/lib/auth/session";
 import { canReadInternalStatus } from "@/lib/uptime/access";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { currentCustomerLabel } from "@/lib/team/service";
+import { Badge } from "@/components/ui-primitives";
 import type { SystemHealthCheck } from "@/lib/system-health/service";
 import {
   calculateWeightedSla,
@@ -45,10 +47,11 @@ function translatedOr(key: string, fallback: string, locale: Locale, vars?: Reco
   return text === key ? fallback : text;
 }
 
-function UptimeHeatmaps({ servers, locale }: { servers: Array<{ id: string; name?: string | null; data?: UptimeDay[] }>; locale: Locale }) {
+/** `customer` names whose servers these are: the selected customer, or every customer for an administrator who picked none. */
+function UptimeHeatmaps({ servers, customer, locale }: { servers: Array<{ id: string; name?: string | null; data?: UptimeDay[] }>; customer: string; locale: Locale }) {
   return (
     <div className="mt-8">
-      <h2 className="ui-title-section">{t("statusPage.uptime.title", locale)}</h2>
+      <h2 className="ui-title-section">{t("statusPage.uptime.title", locale, { customer, count: servers.length })}</h2>
       <p className="mt-1 text-xs text-[var(--text-muted)]">{t("statusPage.uptime.desc", locale)}</p>
       {servers.length === 0 ? (
         <p className="mt-4 text-sm text-[var(--text-secondary)]">{t("statusPage.uptime.empty", locale)}</p>
@@ -128,18 +131,20 @@ export async function InternalStatusSection({ session }: { session: SessionPaylo
   // The component checks count every customer's servers and storage nodes ("N VPS instances enabled"): they are for
   // the platform's administrators. A customer account sees its own uptime below.
   const showPlatformChecks = isGlobalTeamManager(session);
-  const [uptimeData, status] = await Promise.all([
+  const [uptimeData, status, selected] = await Promise.all([
     getAllUptimeDataInternal({ session }).catch((err) => {
       logger.error("Failed to fetch uptime data", err);
       return null;
     }),
     showPlatformChecks ? getPublicStatus() : Promise.resolve(null),
+    currentCustomerLabel(session),
   ]);
+  const customer = selected.name ?? t("nav.allCustomers", locale);
   if (!status) {
     return (
       <section aria-labelledby="internal-status-title" className="mt-10 border-t border-[var(--border)] pt-6">
         <h2 id="internal-status-title" className="ui-title-section">{t("statusPage.internal.title", locale)}</h2>
-        <UptimeHeatmaps servers={uptimeData?.servers ?? []} locale={locale} />
+        <UptimeHeatmaps servers={uptimeData?.servers ?? []} customer={customer} locale={locale} />
       </section>
     );
   }
@@ -160,7 +165,12 @@ export async function InternalStatusSection({ session }: { session: SessionPaylo
           {formatDateTime(status.generatedAt, locale)}
         </p>
       </div>
-      <div className="mt-4 grid gap-3">
+      {/* The checks count every customer's servers and storage nodes, whichever customer is selected. */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <h3 className="ui-title-group">{t("statusPage.internal.checksTitle", locale)}</h3>
+        <Badge tone="neutral">{t("common.scope.wholePlatform", locale)}</Badge>
+      </div>
+      <div className="mt-2 grid gap-3">
         {status.checks.map((c: SystemHealthCheck) => (
           <div key={c.id} data-card className="p-4">
             <div className="flex items-center justify-between">
@@ -178,7 +188,7 @@ export async function InternalStatusSection({ session }: { session: SessionPaylo
           </div>
         ))}
       </div>
-      <UptimeHeatmaps servers={uptimeData?.servers ?? []} locale={locale} />
+      <UptimeHeatmaps servers={uptimeData?.servers ?? []} customer={customer} locale={locale} />
     </section>
   );
 }

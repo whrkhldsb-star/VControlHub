@@ -104,6 +104,12 @@ describe("/status page exposure", () => {
     expect(html).toContain("/login?next=%2F");
   });
 
+  it("[U5-23] says the summary at the top is the whole platform's status, not the reader's customer's", async () => {
+    getCurrentSessionMock.mockResolvedValue({ userId: "u2", roles: [], currentTeamId: null, permissions: ["server:read", "health:read"] });
+    readPublicBoardMock.mockResolvedValue(null);
+    expect(await renderPage()).toContain("Whole-platform service status: ");
+  });
+
   it("says the board could not be read rather than calling it closed", async () => {
     getCurrentSessionMock.mockResolvedValue(null);
     readPublicBoardMock.mockRejectedValue(new Error("database down"));
@@ -129,6 +135,8 @@ describe("/status page exposure", () => {
     expect(getAllUptimeDataInternalMock).toHaveBeenCalledTimes(1);
     expect(html).toMatch(/Database/);
     expect(html).toMatch(/edge-1/);
+    // [U5-23] The checks count every customer, whichever is selected.
+    expect(html).toContain("Whole platform · all customers");
   });
 
   it.each([
