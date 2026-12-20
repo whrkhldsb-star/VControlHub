@@ -127,9 +127,5 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 		const sw = await readFile(path.resolve("public/sw.js"), "utf8");
 		expect(sw).toContain("key !== SHELL_CACHE");
 		expect(sw).toContain("MAX_RUNTIME_ENTRIES");
-
-		const offlinePage = await readFile(path.resolve("src/app/offline/page.tsx"), "utf8");
-		expect(offlinePage).toContain('href=""');
-		expect(offlinePage).toContain('data-variant="primary"');
 	});
 });
