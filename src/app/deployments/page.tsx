@@ -94,12 +94,13 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 		<PageShell>
 			{/* An approved deployment moves to running and then to its result without a reload. */}
 			<OperationLiveRefresh active={hasActiveRuns} />
-			<PageHeader eyebrow={tr("deploymentsPage.page.eyebrow")} title={tr("deploymentsPage.page.title")} description={tr("deploymentsPage.page.description")}>
+			<PageHeader eyebrow={tr("deploymentsPage.page.eyebrow")} title={tr("deploymentsPage.page.title")} description={tr(canRun ? "deploymentsPage.page.description" : "deploymentsPage.page.descriptionReadOnly")}>
 				{canCreateCommand && <ButtonLink href="/commands">{tr("deploymentsPage.oneOff")}</ButtonLink>}
 			</PageHeader>
 
-			<PageGuide className="mb-5" title={tr("deploymentsPage.page.howItWorks.title")} summary={tr("deploymentsPage.page.howItWorks.auditNote")}
-				steps={[1, 2, 3, 4, 5].map(step => <span key={step}><strong>{tr(`deploymentsPage.page.howItWorks.step${step}.title`)}</strong> · {tr(`deploymentsPage.page.howItWorks.step${step}.desc`)}</span>)} />
+			{/* How to launch a deployment is for those who may launch one; a reader gets the run records only. */}
+			{canRun ? <PageGuide className="mb-5" title={tr("deploymentsPage.page.howItWorks.title")} summary={tr("deploymentsPage.page.howItWorks.auditNote")}
+				steps={[1, 2, 3, 4, 5].map(step => <span key={step}><strong>{tr(`deploymentsPage.page.howItWorks.step${step}.title`)}</strong> · {tr(`deploymentsPage.page.howItWorks.step${step}.desc`)}</span>)} /> : null}
 			{formError && (
 				<Notice tone="danger" className="mb-6">{tr("deploymentsPage.page.submitFailed")}{formError}</Notice>
 			)}

@@ -165,6 +165,17 @@ describe("DeploymentsPage deploy-export panel", () => {
     expect(screen.getAllByText("等待审批").every((pill) => pill.hasAttribute("data-status-badge"))).toBe(true);
   });
 
+  it("[U5-16] shows a reader its run records without the launch steps it cannot take", async () => {
+    const { sessionHasPermission } = await import("@/lib/auth/authorization");
+    await vi.mocked(sessionHasPermission).withImplementation((_session, permission) => ["deploy:read", "server:read", "command:read"].includes(permission), async () => {
+      wrap(await DeploymentsPage({ searchParams: Promise.resolve({}) }));
+      expect(screen.getByText("查看本客户的部署运行记录：用了哪个模板、部署到哪些服务器，以及审批和执行结果。")).toBeInTheDocument();
+      expect(screen.queryByText(/选择部署模板 →/)).toBeNull();
+      expect(screen.queryByText("使用流程")).toBeNull();
+      expect(screen.getByText("暂无可查看的部署记录。操作员运行部署后，记录会显示在这里。")).toBeInTheDocument();
+    });
+  });
+
   it("puts a template's name into the resend reason as it is written", async () => {
     // The sentence was filled in with String.replaceAll, which reads "$&" and "$'" in the inserted text as
     // instructions: the stored reason of a resend read "回退重发：备份 {name} 库 …".
