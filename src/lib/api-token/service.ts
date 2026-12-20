@@ -30,7 +30,7 @@ export function normalizeScopes(scopes?: string[]) {
   if (!normalized.length || (normalized.includes("read") && normalized.some(scope => scope.endsWith(":read")))) {
     throw new ValidationError(apiCopy("apiCopy.validation.invalidValue"), { field: "scopes" });
   }
-  return normalized.slice(0, 20);
+  return normalized;
 }
 
 const API_TOKEN_SAFE_SELECT = {
