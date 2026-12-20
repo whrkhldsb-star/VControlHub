@@ -133,7 +133,8 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 	// permission would only reach "no permission", so it never sees the row.
 	const setupItems = filterSetupChecklist(
 		buildSetupChecklist({
-			serverCount: servers.length,
+			enabledServerCount: enabledServers.length,
+			draftId: servers.find(server => server.onboardingStatus === "DRAFT")?.id,
 			enabledAlertRuleCount: enabledAlertRuleCount ?? 0,
 			smtpEnabled: smtpEnabledRaw === "true",
 			telegramEnabled: telegramEnabledRaw === "true",
@@ -158,10 +159,10 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			: null,
 		now: checkedAt,
 	});
-	// First run: no server yet. The checklist then comes first, and with no alert rule either the checks above
-	// have nothing to report, so they say "not set up yet" rather than "all clear".
-	const firstRun = canReadServers && servers.length === 0;
-	const notSetUp = firstRun && enabledAlertRuleCount === 0;
+	const firstRun = canReadServers && enabledServers.length === 0;
+	const serverState = !firstRun ? undefined
+		: servers.length > 0 ? "disabled"
+		: enabledAlertRuleCount === 0 ? "unconfigured" : "empty";
 	// The feature map lists the pages the sidebar would show this account.
 	const declaredPermissions = loadSidebarDeclaredPermissions(featureMapHrefs);
 	const visibleHrefs = featureMapHrefs.filter((href) => {
@@ -186,7 +187,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 				setupPending={countPendingSetupItems(setupItems)}
 			/>
 			{firstRun ? <DashboardSetupChecklist items={setupItems} /> : null}
-			<DashboardAttention checks={attentionChecks} checkedAt={formatShortTime(checkedAt, locale)} notSetUp={notSetUp} />
+			<DashboardAttention checks={attentionChecks} checkedAt={formatShortTime(checkedAt, locale)} serverState={serverState} />
 			<DashboardAnnouncements items={dashboardAnnouncements} total={announcements.length} />
 			{firstRun ? null : <DashboardSetupChecklist items={setupItems} />}
 			<DashboardStatsSection

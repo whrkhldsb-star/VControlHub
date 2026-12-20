@@ -48,6 +48,7 @@ export function SetupChecklistReopenButton({ pending }: { pending: number }) {
 
 const ITEM_LABEL_KEY: Record<SetupChecklistItem["id"], string> = {
 	servers: "dashboard.setup.item.servers",
+	verifyServer: "dashboard.setup.item.verifyServer",
 	alertRules: "dashboard.setup.item.alertRules",
 	notificationOutbound: "dashboard.setup.item.notificationOutbound",
 	backupSchedule: "dashboard.setup.item.backupSchedule",
@@ -56,6 +57,7 @@ const ITEM_LABEL_KEY: Record<SetupChecklistItem["id"], string> = {
 
 const ITEM_HINT_KEY: Record<SetupChecklistItem["id"], string> = {
 	servers: "dashboard.setup.hint.servers",
+	verifyServer: "dashboard.setup.hint.verifyServer",
 	alertRules: "dashboard.setup.hint.alertRules",
 	notificationOutbound: "dashboard.setup.hint.notificationOutbound",
 	backupSchedule: "dashboard.setup.hint.backupSchedule",

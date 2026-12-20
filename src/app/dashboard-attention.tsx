@@ -25,6 +25,11 @@ const COPY: Record<AttentionKind, { found: string; clear: string; action: string
 };
 
 const TONE_TEXT = { danger: "text-[var(--danger)]", warning: "text-[var(--warning)]" } as const;
+const IDLE_TITLE = {
+	unconfigured: "dashboard.attention.notSetUp",
+	disabled: "dashboard.attention.noEnabledServers",
+	empty: "dashboard.attention.noVisibleServers",
+};
 
 /**
  * The first thing on the dashboard: whether anything is waiting for this account, and the way to it.
@@ -37,12 +42,18 @@ const TONE_TEXT = { danger: "text-[var(--danger)]", warning: "text-[var(--warnin
  * With no server and no alert rule there is nothing to be clear about: the block says it is not set up yet in a
  * neutral tone instead of a green "All clear", and the setup checklist above it says what to do.
  */
-export function DashboardAttention({ checks, checkedAt, notSetUp = false }: { checks: AttentionCheck[]; checkedAt: string; notSetUp?: boolean }) {
+export function DashboardAttention({ checks, checkedAt, serverState }: {
+	checks: AttentionCheck[]; checkedAt: string; serverState?: keyof typeof IDLE_TITLE;
+}) {
 	const { t } = useI18n();
-	if (checks.length === 0) return null;
+	if (checks.length === 0 && !serverState) return null;
 	const found = countAttention(checks);
 	const tone = attentionTone(checks);
-	const idle = notSetUp && found === 0;
+	const tasksOnly = checks.length === 1 && checks[0]?.kind === "failedTasks";
+	const idle = found === 0 && (serverState !== undefined || tasksOnly);
+	const title = found > 0 ? t("dashboard.attention.found", { count: found })
+		: serverState ? t(IDLE_TITLE[serverState])
+		: tasksOnly ? t("dashboard.attention.tasksClear") : t("dashboard.attention.clear");
 
 	return (
 		<section
@@ -70,12 +81,12 @@ export function DashboardAttention({ checks, checkedAt, notSetUp = false }: { ch
 					>
 						{tone === "danger" ? <AlertTriangle size={16} /> : tone === "warning" ? <Clock size={16} /> : idle ? <Info size={16} /> : <Check size={16} strokeWidth={2.5} />}
 					</span>
-					{idle ? t("dashboard.attention.notSetUp") : found === 0 ? t("dashboard.attention.clear") : t("dashboard.attention.found", { count: found })}
+					{title}
 				</h2>
 				<p className="text-xs tabular-nums text-[var(--text-muted)]">{t("dashboard.attention.checkedAt", { time: checkedAt })}</p>
-				{idle ? <p className="basis-full text-[13px] leading-5 text-[var(--text-secondary)]">{t("dashboard.attention.notSetUpHint")}</p> : null}
+				{idle && serverState === "unconfigured" ? <p className="basis-full text-[13px] leading-5 text-[var(--text-secondary)]">{t("dashboard.attention.notSetUpHint")}</p> : null}
 			</div>
-			<ul className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+			{checks.length > 0 && <ul className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
 				{checks.map((check) => (
 					// Icon, sentence and, when something was found, the way to it. On a phone the button goes under the
 					// sentence: beside it, a long English row squeezed the count onto a line of its own.
@@ -116,7 +127,7 @@ export function DashboardAttention({ checks, checkedAt, notSetUp = false }: { ch
 						)}
 					</li>
 				))}
-			</ul>
+			</ul>}
 		</section>
 	);
 }

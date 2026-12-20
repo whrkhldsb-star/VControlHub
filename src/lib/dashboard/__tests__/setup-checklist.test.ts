@@ -4,7 +4,7 @@ import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } fro
 describe("buildSetupChecklist", () => {
 	it("marks every item pending on a blank install", () => {
 		const items = buildSetupChecklist({
-			serverCount: 0,
+			enabledServerCount: 0,
 			enabledAlertRuleCount: 0,
 			smtpEnabled: false,
 			backupScheduleCount: 0,
@@ -23,7 +23,7 @@ describe("buildSetupChecklist", () => {
 
 	it("marks completed items once data exists", () => {
 		const items = buildSetupChecklist({
-			serverCount: 2,
+			enabledServerCount: 2,
 			enabledAlertRuleCount: 3,
 			smtpEnabled: true,
 			backupScheduleCount: 1,
@@ -35,7 +35,7 @@ describe("buildSetupChecklist", () => {
 
 	it("shows an account only the items it may complete", () => {
 		const items = buildSetupChecklist({
-			serverCount: 0,
+			enabledServerCount: 0,
 			enabledAlertRuleCount: 0,
 			smtpEnabled: false,
 			backupScheduleCount: 0,
@@ -52,7 +52,7 @@ describe("buildSetupChecklist", () => {
 
 	it("keeps cost monthly pending until a positive monthly cost is set", () => {
 		const items = buildSetupChecklist({
-			serverCount: 1,
+			enabledServerCount: 1,
 			enabledAlertRuleCount: 1,
 			smtpEnabled: true,
 			backupScheduleCount: 1,
@@ -64,7 +64,7 @@ describe("buildSetupChecklist", () => {
 	});
 
 	it("counts Telegram as an outbound notification channel as well as SMTP", () => {
-		const base = { serverCount: 1, enabledAlertRuleCount: 1, smtpEnabled: false, backupScheduleCount: 1, serversWithMonthlyCost: 1 };
+		const base = { enabledServerCount: 1, enabledAlertRuleCount: 1, smtpEnabled: false, backupScheduleCount: 1, serversWithMonthlyCost: 1 };
 		const outbound = (input: Parameters<typeof buildSetupChecklist>[0]) => buildSetupChecklist(input).find((item) => item.id === "notificationOutbound");
 		expect(outbound(base)?.done).toBe(false);
 		expect(outbound({ ...base, telegramEnabled: true })?.done).toBe(true);

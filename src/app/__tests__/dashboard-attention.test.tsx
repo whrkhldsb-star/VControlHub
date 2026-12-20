@@ -33,10 +33,16 @@ describe("DashboardAttention", () => {
 	});
 
 	it("does not call an install with nothing to watch all clear", () => {
-		render(<I18nProvider initialLocale="en"><DashboardAttention checks={buildAttentionChecks({ openIncidents: [], failedTasks: [], pendingApprovals: [], now })} checkedAt="20:00" notSetUp /></I18nProvider>);
+		render(<I18nProvider initialLocale="en"><DashboardAttention checks={buildAttentionChecks({ openIncidents: [], failedTasks: [], pendingApprovals: [], now })} checkedAt="20:00" serverState="unconfigured" /></I18nProvider>);
 		const block = screen.getByRole("region", { name: "Not set up yet" });
 		expect(block).toHaveAttribute("data-attention", "idle");
 		expect(screen.queryByText("All clear")).not.toBeInTheDocument();
+	});
+
+	it("limits a task-only verdict to the task check", () => {
+		renderBlock(buildAttentionChecks({ openIncidents: null, failedTasks: [], pendingApprovals: null, now }), "en");
+		expect(screen.getByRole("region", { name: "No failed tasks" })).toHaveAttribute("data-attention", "idle");
+		expect(screen.queryByText("All clear")).toBeNull();
 	});
 
 	it("counts what is waiting, names the newest of each and links to where it is dealt with", () => {

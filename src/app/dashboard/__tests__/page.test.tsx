@@ -164,6 +164,29 @@ describe("Dashboard", () => {
   });
 
 
+  it("keeps setup pending and opens the disabled draft when no server is enabled", async () => {
+    const server = (await listServerProfiles())[0]!;
+    vi.mocked(listServerProfiles).mockResolvedValueOnce([{ ...server, name: "draft & demo", enabled: false, onboardingStatus: "DRAFT" }]);
+    vi.mocked(openIncidentSummary).mockResolvedValueOnce({ count: 0, latest: undefined });
+    render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
+    expect(screen.getByRole("link", { name: /继续验证并启用节点/ })).toHaveAttribute("href", `/servers?serverId=${server.id}`);
+    expect(screen.getByRole("region", { name: "暂无已启用的服务器" })).toHaveAttribute("data-attention", "idle");
+  });
+
+  it("shows an empty viewer inventory without disclosing alert setup", async () => {
+    vi.mocked(requireSession).mockResolvedValueOnce({
+      userId: "reader", username: "reader", roles: [], permissions: ["server:read", "task:read"],
+      currentTeamId: "team_1", mustChangePassword: false,
+    });
+    vi.mocked(listServerProfiles).mockResolvedValueOnce([]);
+    render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
+    const block = screen.getByRole("region", { name: "暂无可见服务器" });
+    expect(block).toHaveAttribute("data-attention", "idle");
+    expect(block).toHaveTextContent("24 小时内没有失败的任务");
+    expect(block).not.toHaveTextContent("告警");
+    expect(prisma.alertRule.count).not.toHaveBeenCalled();
+  });
+
   it("does not load restricted data for an account without dashboard data permissions", async () => {
     vi.mocked(requireSession).mockResolvedValueOnce({
       userId: "restricted", username: "restricted", roles: [], permissions: [],

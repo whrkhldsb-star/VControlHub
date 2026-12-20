@@ -7,6 +7,7 @@ import type { Permission } from "@/lib/auth/rbac";
 
 export type SetupChecklistItemId =
 	| "servers"
+	| "verifyServer"
 	| "alertRules"
 	| "notificationOutbound"
 	| "backupSchedule"
@@ -21,7 +22,8 @@ export type SetupChecklistItem = {
 };
 
 export type SetupChecklistInput = {
-	serverCount: number;
+	enabledServerCount: number;
+	draftId?: string;
 	enabledAlertRuleCount: number;
 	/** SMTP outbound enabled (settings smtp.enabled === "true"). */
 	smtpEnabled: boolean;
@@ -38,11 +40,12 @@ export type SetupChecklistInput = {
  * (typically when `pendingCount > 0`).
  */
 export function buildSetupChecklist(input: SetupChecklistInput): SetupChecklistItem[] {
+	const draft = input.enabledServerCount === 0 ? input.draftId : undefined;
 	return [
 		{
-			id: "servers",
-			done: input.serverCount > 0,
-			href: "/servers",
+			id: draft ? "verifyServer" : "servers",
+			done: input.enabledServerCount > 0,
+			href: draft ? `/servers?serverId=${encodeURIComponent(draft)}` : "/servers",
 			permission: "server:write",
 		},
 		{
@@ -66,7 +69,7 @@ export function buildSetupChecklist(input: SetupChecklistInput): SetupChecklistI
 		{
 			id: "costMonthly",
 			// Only meaningful once at least one server exists.
-			done: input.serverCount === 0 ? false : input.serversWithMonthlyCost > 0,
+			done: input.enabledServerCount > 0 && input.serversWithMonthlyCost > 0,
 			href: "/servers",
 			permission: "server:write",
 		},
