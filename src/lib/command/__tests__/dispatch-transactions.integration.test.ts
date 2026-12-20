@@ -2,9 +2,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const runIntegration = vi.hoisted(() => process.env.RUN_DATABASE_INTEGRATION_TESTS === "1");
 const fault = vi.hoisted(() => ({ model: "" }));
 vi.mock("@/lib/db", async original => {
   const db = await original<typeof import("@/lib/db")>();
+  if (!runIntegration) return db;
   return { ...db, prisma: db.prisma.$extends({ query: {
     $allModels: {
       async $allOperations({ model, operation, args, query }) {
@@ -26,7 +28,7 @@ import { retryScheduledTask, updateScheduledTask } from "@/lib/scheduled-task/se
 import { createTemplate, updateTemplate } from "@/lib/command-template/service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command and schedule transaction boundaries", () => {
+describe.runIf(runIntegration)("command and schedule transaction boundaries", () => {
   const id = "dispatch-" + randomUUID();
   const session = { userId: id, currentTeamId: id, roles: ["admin" as const] };
   beforeAll(async () => {
