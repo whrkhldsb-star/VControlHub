@@ -20,6 +20,8 @@ export interface SettingsPanelProps {
 	settingsForm: SettingsFormState;
 	setSettingsForm: Dispatch<SetStateAction<SettingsFormState>>;
 	modelList: ModelInfo[];
+	/** Why `modelList` is the provider's saved list rather than its answer; null when it answered. */
+	modelsFallbackReason?: string | null;
 	modelsLoading: boolean;
 	modelDropdownOpen: boolean;
 	setModelDropdownOpen: Dispatch<SetStateAction<boolean>>;

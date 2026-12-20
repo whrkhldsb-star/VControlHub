@@ -69,6 +69,21 @@ describe("AiProviderPanel", () => {
     expect(api.patch).toHaveBeenCalledWith("/api/ai/providers/provider-1", expect.objectContaining({ defaultModel: "available" }));
   });
 
+  it("says a saved key was refused and shows the saved list only as such", async () => {
+    const refusal = "提供商拒绝访问（401）。请检查 API Key 是否有效、是否有读取模型清单的权限。";
+    vi.mocked(api.get).mockResolvedValueOnce({ models: [{ id: "gpt-4o-mini" }, { id: "gpt-4o" }], fallbackReason: refusal });
+    render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
+      onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
+      onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: /获取模型清单/ }));
+
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent(refusal);
+    expect(notice).toHaveTextContent("这里列出的是上次保存的清单");
+    expect(addToastMock).not.toHaveBeenCalledWith("success", expect.anything());
+  });
+
   it("discards a model probe after the credentials change", async () => {
     let resolve!: (value: unknown) => void;
     vi.mocked(api.post).mockReturnValueOnce(new Promise((done) => { resolve = done; }));

@@ -8,7 +8,7 @@ import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { Badge, IconButton } from "@/components/ui-primitives";
+import { Badge, IconButton, Notice } from "@/components/ui-primitives";
 import { Pencil, Trash2 } from "@/components/icons";
 import { AiProviderFields } from "./ai-provider-fields";
 import { modelsForEditing, parseStoredModels } from "./provider-models";
@@ -68,8 +68,16 @@ export function AiProviderPanel({
   const [saving, setSaving] = useState(false);
   // Models read for the provider being edited (its stored key, or the key and endpoint typed into the form).
   const [editModels, setEditModels] = useState<string[]>([]);
+  // Why `editModels` is the list saved earlier: the provider did not give its own (a revoked key, an outage).
+  const [editFallback, setEditFallback] = useState<string | null>(null);
   const [editModelsLoading, setEditModelsLoading] = useState(false);
   const editProbeRef = useRef(0);
+  const forgetEditModels = () => {
+    editProbeRef.current += 1;
+    setEditModels([]);
+    setEditFallback(null);
+    setEditModelsLoading(false);
+  };
   const mutationRef = useRef(false);
   const probeRef = useRef<AbortController | null>(null);
   const busy = creatingProvider || saving;
@@ -136,17 +144,23 @@ export function AiProviderPanel({
     }
     const probe = ++editProbeRef.current;
     setEditModelsLoading(true);
+    setEditFallback(null);
     try {
       const baseUrl = editForm.baseUrl.trim();
-      const data = endpointChanged || typedKey
+      const data: { models?: ModelInfo[]; fallbackReason?: string } = endpointChanged || typedKey
         ? await api.post<{ models?: ModelInfo[] }>(
           "/api/ai/models/probe",
           { type: editForm.type, apiKey: typedKey, ...(baseUrl ? { baseUrl } : {}) },
         )
-        : await api.get<{ models?: ModelInfo[] }>(`/api/ai/models?providerId=${encodeURIComponent(original.id)}`);
+        : await api.get<{ models?: ModelInfo[]; fallbackReason?: string }>(`/api/ai/models?providerId=${encodeURIComponent(original.id)}`);
       if (probe !== editProbeRef.current) return;
       const ids = (Array.isArray(data.models) ? data.models : []).map((model) => model.id).filter(Boolean);
       setEditModels(ids);
+      if (data.fallbackReason) {
+        // The provider refused or did not answer: say so, and show the saved list only as such.
+        setEditFallback(data.fallbackReason);
+        return;
+      }
       setEditForm((form) => form && withFetchedModels(form, ids));
       addToast("success", ids.length > 0 ? t("aiPage.modelsFetched", { count: ids.length }) : t("aiPage.modelsFetchedEmpty"));
     } catch (e: unknown) {
@@ -160,9 +174,7 @@ export function AiProviderPanel({
     probeRef.current?.abort();
     probeRef.current = null;
     setModelsLoading(false);
-    editProbeRef.current += 1;
-    setEditModels([]);
-    setEditModelsLoading(false);
+    forgetEditModels();
     setOriginal(provider);
     setEditForm({
       name: provider.name,
@@ -176,9 +188,7 @@ export function AiProviderPanel({
   };
 
   const cancelEditing = () => {
-    editProbeRef.current += 1;
-    setEditModels([]);
-    setEditModelsLoading(false);
+    forgetEditModels();
     setOriginal(null);
     setEditForm(null);
   };
@@ -291,11 +301,7 @@ export function AiProviderPanel({
               <AiProviderFields form={editForm} editing originalType={original?.type}
                 keyRequired={!original || providerEndpointChanged(original, editForm)} models={editModels}
                 onChange={(patch) => {
-                  if ("apiKey" in patch || "baseUrl" in patch || "type" in patch) {
-                    editProbeRef.current += 1;
-                    setEditModels([]);
-                    setEditModelsLoading(false);
-                  }
+                  if ("apiKey" in patch || "baseUrl" in patch || "type" in patch) forgetEditModels();
                   setEditForm((form) => form && { ...form, ...patch });
                 }} />
               <div data-inset className="space-y-2 p-3">
@@ -305,6 +311,7 @@ export function AiProviderPanel({
                     {editModelsLoading ? t("aiPage.fetchingModels") : t("aiPage.fetchModels")}
                   </ActionButton>
                 </div>
+                {editFallback ? <Notice tone="danger" compact title={editFallback}>{t("aiPage.modelsFallback")}</Notice> : null}
                 {editModels.length > 0 && <p className="max-h-24 overflow-y-auto break-words text-xs leading-5 text-[var(--text-secondary)]">{editModels.length > 20 ? t("aiPage.modelsMore", { models: editModels.slice(0, 20).join(t("common.listSeparator")), more: editModels.length - 20 }) : editModels.join(t("common.listSeparator"))}</p>}
               </div>
               <ActionButton type="submit" disabled={busy || editModelsLoading} className="w-full">{t("common.saveChanges")}</ActionButton>

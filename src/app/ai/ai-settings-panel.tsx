@@ -20,6 +20,7 @@ export function AiSettingsPanel({
   settingsForm,
   setSettingsForm,
   modelList,
+  modelsFallbackReason,
   modelsLoading,
   modelDropdownOpen,
   setModelDropdownOpen,
@@ -59,6 +60,7 @@ export function AiSettingsPanel({
           settingsForm={settingsForm}
           setSettingsForm={setSettingsForm}
           modelList={modelList}
+          modelsFallbackReason={modelsFallbackReason}
           modelsLoading={modelsLoading}
           modelDropdownOpen={modelDropdownOpen}
           setModelDropdownOpen={setModelDropdownOpen}

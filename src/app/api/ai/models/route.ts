@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/ai/models?providerId=xxx
- * Fetches available models from a provider's API.
+ * Fetches available models from a provider's API. When the provider does not answer with its list, the saved list
+ * comes back with `fallbackReason`.
  */
 export async function GET(request: Request) {
   return withApiRoute(
@@ -18,8 +19,7 @@ export async function GET(request: Request) {
     async ({ session }) => {
       const { providerId } = parseSearchParams(request, aiModelsQuerySchema);
 
-      const models = await fetchModelsFromProvider(providerId, session.userId);
-      return jsonResponse({ models });
+      return jsonResponse(await fetchModelsFromProvider(providerId, session.userId));
     },
   );
 }

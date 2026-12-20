@@ -12,12 +12,14 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 import type { ModelInfo } from "./ai-types";
 import type { SettingsFormState } from "./ai-settings-types";
-import { Spinner } from "@/components/ui-primitives";
+import { Notice, Spinner } from "@/components/ui-primitives";
 
 type Props = {
   settingsForm: SettingsFormState;
   setSettingsForm: Dispatch<SetStateAction<SettingsFormState>>;
   modelList: ModelInfo[];
+  /** Why `modelList` is the provider's saved list rather than its answer; null when it answered. */
+  modelsFallbackReason?: string | null;
   modelsLoading: boolean;
   modelDropdownOpen: boolean;
   setModelDropdownOpen: Dispatch<SetStateAction<boolean>>;
@@ -36,6 +38,7 @@ export function AiSettingsModelSelector({
   settingsForm,
   setSettingsForm,
   modelList,
+  modelsFallbackReason = null,
   modelsLoading,
   modelDropdownOpen,
   setModelDropdownOpen,
@@ -223,6 +226,7 @@ export function AiSettingsModelSelector({
           </div>
         )}
       </div>
+      {modelsFallbackReason ? <Notice tone="warning" compact title={modelsFallbackReason} className="mt-1">{t("aiPage.modelsFallback")}</Notice> : null}
     </div>
   );
 }

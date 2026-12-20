@@ -1,11 +1,10 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { fetchModelsFromCredentials } from "@/lib/ai/service";
-import { AiProviderHttpError } from "@/lib/ai/provider-errors";
+import { modelListRefusalMessage } from "@/lib/ai/provider-errors";
 import { probeModelsSchema } from "@/lib/ai/schema";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiError } from "@/lib/http/api-error";
-import { t } from "@/lib/i18n/service-translations";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -26,13 +25,8 @@ export async function POST(request: Request) {
         const models = await fetchModelsFromCredentials(body);
         return jsonResponse({ models });
       } catch (error) {
-        if (!AiProviderHttpError.isFailure(error)) throw error;
-        const { failureKind, status } = error;
-        const message = failureKind === "access"
-          ? apiCopy("apiCopy.ai.models.access", { status })
-          : failureKind === "request"
-            ? apiCopy("apiCopy.ai.models.endpoint", { status })
-            : t(`apiAiChat.providerError.${failureKind}`, { status });
+        const message = modelListRefusalMessage(error);
+        if (message === null) throw error;
         return apiError({ code: "EXTERNAL_SERVICE_ERROR", status: 400, message });
       }
     },

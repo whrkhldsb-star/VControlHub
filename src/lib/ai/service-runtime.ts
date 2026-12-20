@@ -11,7 +11,9 @@
  */
 import type { AiProvider } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { AppError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { modelListRefusalMessage } from "./provider-errors";
 import { allowsKeylessProvider, resolveDefaultProviderBaseUrl, fetchProviderModels, postProviderChat, providerApiRoot, trimProviderBaseUrl } from "./provider-http";
 
 import { usableProviderModelIds } from "./schema";
@@ -248,55 +250,39 @@ export async function fetchModelsFromCredentials(input: {
 	return models;
 }
 
-export async function fetchModelsFromProvider(providerId: string, userId: string): Promise<AiModelInfo[]> {
+/** A model known only by its id: capabilities read from the name. */
+function namedModel(id: string): AiModelInfo {
+	const caps = detectModelCapabilities(id);
+	return { id, name: id, vision: caps.vision, capabilities: caps };
+}
+
+export type ProviderModelList = {
+	models: AiModelInfo[];
+	/** Set when the provider did not give its list: why, and `models` is then the list saved earlier. */
+	fallbackReason?: string;
+};
+
+export async function fetchModelsFromProvider(providerId: string, userId: string): Promise<ProviderModelList> {
 	const provider = await prisma.aiProvider.findFirst({
 		where: { id: providerId, createdBy: userId, enabled: true },
 	});
 	if (!provider) throw new NotFoundError(t("backend.ai.providerNotFoundOrDisabled"));
 
-	const baseUrl = trimProviderBaseUrl(provider.baseUrl, resolveDefaultProviderBaseUrl(provider.type));
-
-	// Try the OpenAI-compatible /models endpoint
-	const rawApiKey = safeDecryptApiKey(provider.apiKey);
-	const rawModels: Array<{ id: string; name?: string; owned_by?: string; context_length?: number }> = [];
+	let models: AiModelInfo[];
 	try {
-		rawModels.push(...(await fetchProviderModels({ apiKey: rawApiKey, baseUrl, type: provider.type })));
-	} catch {
-		// Fallback: return saved availableModels (tolerate corrupt JSON)
+		models = await fetchModelsFromCredentials({ apiKey: safeDecryptApiKey(provider.apiKey), baseUrl: provider.baseUrl, type: provider.type });
+	} catch (error) {
+		// The saved list stays usable, but never passes for the provider's answer: a revoked key looked valid.
 		let saved: string[] = [];
 		try {
 			const parsed: unknown = JSON.parse(provider.availableModels || "[]");
-			if (Array.isArray(parsed)) {
-				saved = usableProviderModelIds(parsed);
-			}
+			if (Array.isArray(parsed)) saved = usableProviderModelIds(parsed);
 		} catch {
 			saved = [];
 		}
-		if (saved.length > 0) {
-			return saved.map((id) => {
-				const caps = detectModelCapabilities(id);
-				return { id, name: id, vision: caps.vision, capabilities: caps };
-			});
-		}
-		// Last resort: return the default model
-		const defCaps = detectModelCapabilities(provider.defaultModel);
-		return [{ id: provider.defaultModel, name: provider.defaultModel, vision: defCaps.vision, capabilities: defCaps }];
+		const reason = modelListRefusalMessage(error) ?? (error instanceof AppError ? error.message : apiCopy("apiCopy.failed.to.fetch.model.list.d5934edd"));
+		return { models: (saved.length > 0 ? saved : [provider.defaultModel]).map(namedModel), fallbackReason: reason };
 	}
-
-	// Sort by id and enrich with capability detection
-	const models = rawModels
-		.map((m) => {
-			const caps = detectModelCapabilities(m.id);
-			return {
-				id: m.id,
-				name: m.name || m.id,
-				owned_by: m.owned_by,
-				vision: caps.vision,
-				context_length: m.context_length,
-				capabilities: caps,
-			};
-		})
-		.sort((a, b) => a.id.localeCompare(b.id));
 
 	// Cache the model list back to provider — only over the configuration it
 	// came from: a list fetched from the old endpoint, arriving after the
@@ -307,13 +293,7 @@ export async function fetchModelsFromProvider(providerId: string, userId: string
 			data: { availableModels: JSON.stringify(models.map((m) => m.id)) },
 		});
 	}
-
-	return models.length > 0
-		? models
-		: (() => {
-				const defCaps = detectModelCapabilities(provider.defaultModel);
-				return [{ id: provider.defaultModel, name: provider.defaultModel, vision: defCaps.vision, capabilities: defCaps }];
-			})();
+	return { models: models.length > 0 ? models : [namedModel(provider.defaultModel)] };
 }
 
 /** Detect detailed capabilities of a model from its ID */

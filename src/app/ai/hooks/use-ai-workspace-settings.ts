@@ -20,6 +20,8 @@ export function useAiProviders(
   const { t } = useI18n();
   const [providers, setProviders] = useState(initialProviders);
   const [modelList, setModelList] = useState<ModelInfo[]>([]);
+  // Set when `modelList` is the provider's saved list because it did not give its own: why.
+  const [modelsFallbackReason, setModelsFallbackReason] = useState<string | null>(null);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
@@ -37,6 +39,7 @@ export function useAiProviders(
   const modelsFetchGenRef = useRef(0);
   const loadProviderModels = useCallback(async (providerId: string | undefined) => {
     const gen = ++modelsFetchGenRef.current;
+    setModelsFallbackReason(null);
     if (!providerId) {
       setModelList([]);
       setModelsLoading(false);
@@ -44,9 +47,10 @@ export function useAiProviders(
     }
     setModelsLoading(true);
     try {
-      const data = await api.get<{ models?: ModelInfo[] }>(`/api/ai/models?providerId=${providerId}`);
+      const data = await api.get<{ models?: ModelInfo[]; fallbackReason?: string }>(`/api/ai/models?providerId=${providerId}`);
       if (gen !== modelsFetchGenRef.current) return;
       if (data.models) setModelList(data.models);
+      setModelsFallbackReason(data.fallbackReason ?? null);
     } catch {
       if (gen !== modelsFetchGenRef.current) return;
       // Failed to fetch models — show an empty list so the UI remains usable.
@@ -111,6 +115,7 @@ export function useAiProviders(
     handleExportConversation,
     modelSettings: {
       modelList,
+      modelsFallbackReason,
       modelsLoading,
       modelDropdownOpen,
       setModelDropdownOpen,

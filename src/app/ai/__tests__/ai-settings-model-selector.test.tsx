@@ -20,7 +20,7 @@ const MODELS: ModelInfo[] = [
 	{ id: "deepseek-chat", name: "deepseek-chat", vision: false },
 ];
 
-function Harness({ models = MODELS }: { models?: ModelInfo[] }) {
+function Harness({ models = MODELS, fallbackReason = null }: { models?: ModelInfo[]; fallbackReason?: string | null }) {
 	const [form, setForm] = useState({ model: "gpt-4o", enableVision: true } as SettingsFormState);
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
@@ -30,6 +30,7 @@ function Harness({ models = MODELS }: { models?: ModelInfo[] }) {
 				settingsForm={form}
 				setSettingsForm={setForm}
 				modelList={models}
+				modelsFallbackReason={fallbackReason}
 				modelsLoading={false}
 				modelDropdownOpen={open}
 				setModelDropdownOpen={setOpen}
@@ -144,5 +145,15 @@ describe("AiSettingsModelSelector", () => {
 		expect(within(panel).getByText("无可用模型")).toBeInTheDocument();
 		expect(within(panel).getByRole("button", { name: "刷新" })).toBeInTheDocument();
 		expect(within(panel).queryByText("没有匹配的模型")).not.toBeInTheDocument();
+	});
+
+	it("labels a saved list the provider did not confirm, with its reason", () => {
+		const reason = "AI 服务商暂时不可用（503）：请稍后再试";
+		const { rerender } = render(<Harness fallbackReason={reason} />);
+		const notice = screen.getByText(reason).closest("[data-notice-tone]");
+		expect(notice).toHaveTextContent(reason);
+		expect(notice).toHaveTextContent("提供商这次没有给出模型清单，这里列出的是上次保存的清单。");
+		rerender(<Harness />);
+		expect(screen.queryByText(reason)).not.toBeInTheDocument();
 	});
 });

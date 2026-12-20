@@ -1,4 +1,6 @@
 import { maskSecretsOnly } from "@/lib/command/output-masker";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { t } from "@/lib/i18n/service-translations";
 import { isRecord } from "@/lib/type-guards";
 
 /** Longest provider reason shown to a person. */
@@ -101,4 +103,16 @@ export class AiProviderHttpError extends Error {
 		const duration = Number.isFinite(seconds) ? seconds * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : NaN;
 		this.retryAfterMs = Number.isFinite(duration) && duration > 0 ? Math.min(duration, 24 * 60 * 60 * 1000) : null;
 	}
+}
+
+/**
+ * What a person reads when a provider refused to list its models: a key it rejects, an endpoint it does not have,
+ * or the kind of failure it reported. Null for a failure that is not the provider's answer.
+ */
+export function modelListRefusalMessage(error: unknown): string | null {
+	if (!AiProviderHttpError.isFailure(error)) return null;
+	const { failureKind, status } = error;
+	if (failureKind === "access") return apiCopy("apiCopy.ai.models.access", { status });
+	if (failureKind === "request") return apiCopy("apiCopy.ai.models.endpoint", { status });
+	return t(`apiAiChat.providerError.${failureKind}`, { status });
 }
