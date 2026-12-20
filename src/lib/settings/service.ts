@@ -13,6 +13,7 @@ import {
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
 import { isRuntimeSettingKey } from "./runtime-definitions";
 import { normalizeRuntimeSettingValue } from "./runtime-values";
+import { smtpTestFailureCode } from "./runtime-channel-test";
 import { rememberRuntimeSettingNumber } from "./runtime-cache";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
@@ -260,7 +261,8 @@ export const NOTIFICATION_TEST_KEYS: Record<NotificationTestChannel, readonly st
 export type NotificationTestResult = {
 	ok: boolean;
 	delivered: string[];
-	failed: Array<{ target: string; reason: string }>;
+	failed: Array<{ target: string; reason: string; transport?: boolean }>;
+	errorCode?: ReturnType<typeof smtpTestFailureCode>;
 	/** The transport's own error (SMTP login refused, host unreachable, TLS…): the reason the test failed. */
 	error?: string;
 };
@@ -332,7 +334,7 @@ export async function testNotificationChannel(
 			failed.push(...skipped);
 			return { ok: result.accepted.length > 0 && failed.length === 0, delivered: result.accepted, failed };
 		} catch (error) {
-			return { ok: false, delivered: [], failed: [], error: transportReason(error, [pass]) };
+			return { ok: false, delivered: [], failed: [], error: transportReason(error, [pass]), errorCode: smtpTestFailureCode(error) };
 		}
 	}
 
@@ -349,7 +351,7 @@ export async function testNotificationChannel(
 			await sendTelegramMessage(chatId, `${subject}\n\n${text}`, { botToken });
 			delivered.push(chatId);
 		} catch (error) {
-			failed.push({ target: chatId, reason: transportReason(error, [botToken]) });
+			failed.push({ target: chatId, reason: transportReason(error, [botToken]), transport: true });
 		}
 	}
 	return { ok: failed.length === 0 && delivered.length > 0, delivered, failed };

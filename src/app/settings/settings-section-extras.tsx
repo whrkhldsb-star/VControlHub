@@ -13,6 +13,8 @@ import { Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { channelTestFeedback } from "@/lib/settings/runtime-channel-test";
+import type { NotificationTestResult } from "@/lib/settings/service";
 
 /* ── Turnstile ────────────────────────────────────────────── */
 
@@ -118,12 +120,7 @@ export function TurnstileProbe({ siteKey, token, onToken }: {
 
 /* ── SMTP / Telegram test ─────────────────────────────────── */
 
-export type ChannelTestResponse = {
-  ok: boolean;
-  delivered: string[];
-  failed: Array<{ target: string; reason: string }>;
-  error?: string;
-};
+export type ChannelTestResponse = NotificationTestResult;
 
 /** The settings a channel test sends (the page's current values, saved or not). */
 export const CHANNEL_TEST_KEYS: Record<"smtp" | "telegram", readonly string[]> = {
@@ -134,19 +131,14 @@ export const CHANNEL_TEST_KEYS: Record<"smtp" | "telegram", readonly string[]> =
 export function ChannelTestPanel({ channel, settings }: { channel: "smtp" | "telegram"; settings: Record<string, string> }) {
   const { t } = useI18n();
   const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<{ tone: "success" | "warning" | "danger"; text: string } | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof channelTestFeedback> | null>(null);
   const run = async () => {
     setTesting(true);
     setResult(null);
     try {
       const values = Object.fromEntries(CHANNEL_TEST_KEYS[channel].map((key) => [key, settings[key] ?? ""]));
       const answer = await api.post<ChannelTestResponse>("/api/settings/test-channel", { channel, values });
-      const separator = t("common.listSeparator");
-      const failed = answer.failed.map((entry) => t("settingsClient.channelTest.failedTarget", { target: entry.target, reason: entry.reason })).join(separator);
-      if (answer.error) setResult({ tone: "danger", text: t("settingsClient.channelTest.transportFailed", { reason: answer.error }) });
-      else if (answer.ok) setResult({ tone: "success", text: t("settingsClient.channelTest.sent", { targets: answer.delivered.join(separator) }) });
-      else if (answer.delivered.length > 0) setResult({ tone: "warning", text: t("settingsClient.channelTest.partial", { targets: answer.delivered.join(separator), failed }) });
-      else setResult({ tone: "danger", text: t("settingsClient.channelTest.allFailed", { failed }) });
+      setResult(channelTestFeedback(answer, t));
     } catch (error) {
       setResult({ tone: "danger", text: getErrorMessage(error, t("settingsClient.channelTest.requestFailed")) });
     } finally {
@@ -161,7 +153,12 @@ export function ChannelTestPanel({ channel, settings }: { channel: "smtp" | "tel
         </ActionButton>
         <span className="text-xs text-[var(--text-muted)]">{t(`settingsClient.channelTest.hint.${channel}`)}</span>
       </div>
-      {result ? <Notice tone={result.tone} compact>{result.text}</Notice> : null}
+      {result ? <Notice tone={result.tone} compact>{result.text}
+        {result.detail && <details className="mt-1">
+          <summary className="cursor-pointer">{t("settingsClient.channelTest.details")}</summary>
+          <code className="select-all whitespace-pre-wrap [overflow-wrap:anywhere]">{result.detail}</code>
+        </details>}
+      </Notice> : null}
     </div>
   );
 }

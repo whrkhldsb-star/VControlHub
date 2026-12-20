@@ -16,6 +16,7 @@ import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/field-predicates";
 import { ActionButton } from "@/components/action-button";
 import { CONTROL_CLASS, Notice, Switch } from "@/components/ui-primitives";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
+import { runtimeSummaryLabels } from "@/lib/settings/runtime-labels";
 import type { FieldDef } from "./field-schema";
 import {
   FieldRiskBadge,
@@ -124,26 +125,26 @@ function RuntimeSummaryPanel({
   summary: RuntimeSettingSummary;
 }) {
   const { t } = useI18n();
+  const labels = runtimeSummaryLabels(summary, t);
   return (
     <div
       id={id}
-      data-inset className="px-2.5 py-2 text-xs leading-5 text-[var(--text-secondary)]"
+      data-inset className="px-2.5 py-2 text-xs leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]"
     >
       <p>
         {t("settingsClient.runtimeValueLabel")}
-        <strong className="text-[var(--text-primary)]">{summary.value}</strong> {summary.unit} ·{" "}
+        <strong className="text-[var(--text-primary)]">{summary.value}</strong> {labels.unit} ·{" "}
         {t("settingsClient.runtimeSourceLabel")}
-        {summary.sourceLabel}
+        {labels.source}
       </p>
       <p>
         {t("settingsClient.runtimeAppliesLabel")}
-        {summary.applies}
+        {labels.applies}
       </p>
       <p>
         {t("settingsClient.runtimeEnvLabel")}
-        <code>{summary.env}</code> · {t("settingsClient.runtimeRangeLabel")}
-        {summary.min}–{summary.max}
-        {summary.unit}
+        <code>{summary.env}</code> ·{" "}
+        <span className="inline-block">{t("settingsClient.runtimeRangeLabel")}{summary.min}–{summary.max} {labels.rangeUnit}</span>
       </p>
       {summary.requiresRestart && (
         <p className="font-medium text-[var(--warning)]">

@@ -108,7 +108,7 @@ describe("S2-P2-12 · SMTP and Telegram can be tested with the values on the pag
       return { chatId };
     });
     const result = await testNotificationChannel("telegram", { "telegram.botToken": "***", "telegram.chatId": "-100200, @missing" }, { username: "admin" });
-    expect(result).toEqual({ ok: false, delivered: ["-100200"], failed: [{ target: "@missing", reason: "Telegram API error: chat not found (***)" }] });
+    expect(result).toEqual({ ok: false, delivered: ["-100200"], failed: [{ target: "@missing", reason: "Telegram API error: chat not found (***)", transport: true }] });
     expect(mocks.sendTelegram).toHaveBeenCalledWith("-100200", expect.any(String), { botToken: "123456:stored-token" });
   });
 
