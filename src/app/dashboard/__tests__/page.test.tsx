@@ -100,6 +100,7 @@ vi.mock("@/lib/dashboard/download-summary", () => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "audit_1" }]),
     auditLog: {
       findMany: vi.fn().mockResolvedValue([
         {
