@@ -32,6 +32,11 @@ vi.mock("@/lib/health/service", () => ({
   evaluateAlerts: mocks.evaluateAlerts,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+// Every case here sends its own requests; the write limit is not what these tests are about.
+vi.mock("@/lib/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+  checkRateLimitAsync: async () => ({ allowed: true, retryAfterMs: 0, remaining: 30 }),
+}));
 vi.mock("@/lib/settings/platform-defaults", () => ({
   getPlatformDefaults: mocks.getPlatformDefaults,
 }));
@@ -243,6 +248,43 @@ describe("/api/alert-rules", () => {
 
     expect(res.status).toBe(200);
     expect(mocks.updateAlertRule).toHaveBeenCalledWith("rule1", { threshold: 95 }, expect.anything());
+  });
+
+  const patch = (body: unknown) => route.PATCH(new Request("http://local/api/alert-rules", {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+
+  it.each([
+    { toggleId: "rule1", id: "rule2", threshold: 95 },
+    { toggleId: "rule1", enabled: true },
+    { toggleId: "rule1", testId: "rule1" },
+    { testId: "rule1", threshold: 95 },
+    { testId: "rule1", id: "rule2" },
+    { ensureDefaults: true, id: "rule1", threshold: 95 },
+    { ensureDefaults: true, toggleId: "rule1" },
+  ])("refuses a change that names two intents or two rules: %j", async (body) => {
+    const res = await patch(body);
+    expect(res.status).toBe(400);
+    for (const service of [mocks.toggleAlertRule, mocks.testAlertRule, mocks.updateAlertRule, mocks.ensureDefaultAlertRules]) expect(service).not.toHaveBeenCalled();
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the toggle, the test send and the starter rules, alone or naming their rule twice", async () => {
+    expect((await patch({ toggleId: "rule1", id: "rule1" })).status).toBe(200);
+    expect(mocks.toggleAlertRule).toHaveBeenCalledWith("rule1", expect.anything());
+    expect((await patch({ testId: "rule1" })).status).toBe(200);
+    expect(mocks.testAlertRule).toHaveBeenCalledWith("rule1", expect.anything());
+    mocks.ensureDefaultAlertRules.mockResolvedValueOnce({ created: 1, skipped: 2 });
+    expect((await patch({ ensureDefaults: true })).status).toBe(200);
+    expect(mocks.updateAlertRule).not.toHaveBeenCalled();
+    expect((await patch({})).status).toBe(400);
+  });
+
+  it("turns a rule off as an edit and audits which way it went", async () => {
+    mocks.updateAlertRule.mockResolvedValueOnce(row({ enabled: false }));
+    expect((await patch({ id: "rule1", enabled: false })).status).toBe(200);
+    expect(mocks.updateAlertRule).toHaveBeenCalledWith("rule1", { enabled: false }, expect.anything());
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "alert_rule.update", expect.objectContaining({ ruleId: "rule1", enabled: false }), undefined, null);
   });
 
   it("leaves an update that names the webhook channel without an address to the rule it changes", async () => {

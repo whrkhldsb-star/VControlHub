@@ -130,27 +130,35 @@ const alertRuleSchema = alertRuleSchemaBase
 // The webhook address is not required here, unlike on creation: the stored one is never sent to the page, so
 // an edit names the channel without it, and only the rule knows whether an address is there
 // (updateAlertRule checks). Required here, a rule with a webhook could not be edited without retyping it.
-const updateAlertRuleSchema = z.object(alertRuleFields)
+// Every way a change is named, in one object: the older toggle, a test send, the starter rules, or an edit.
+const patchAlertRuleSchema = z.object(alertRuleFields)
   .partial()
-  .extend({ id: z.string().trim().min(1) })
+  .extend({
+    id: z.string().trim().min(1).optional(),
+    toggleId: z.string().trim().min(1).optional(),
+    testId: z.string().trim().min(1).optional(),
+    ensureDefaults: z.literal(true).optional(),
+  })
   .transform(normalizeOfflineAlertRuleFields);
 
-/* ── PATCH union schema (toggle / test / update) ─────── */
-const toggleAlertRuleSchema = z.object({
-  toggleId: z.string().trim().min(1),
-});
-const testAlertRuleSchema = z.object({
-  testId: z.string().trim().min(1),
-});
-const ensureDefaultsAlertRuleSchema = z.object({
-  ensureDefaults: z.literal(true),
-});
-const patchAlertRuleSchema = z.union([
-  toggleAlertRuleSchema,
-  testAlertRuleSchema,
-  ensureDefaultsAlertRuleSchema,
-  updateAlertRuleSchema,
-]);
+/**
+ * A change is one intent: turn the rule over (the older toggle), send a test, add the starter rules, or edit the rule
+ * (turning it on or off is an edit of enabled). A body that names the rule twice with the same id still means that
+ * rule. Any other mix let the first matching branch swallow the rest and is refused.
+ */
+function patchIntent(body: z.infer<typeof patchAlertRuleSchema>) {
+  const { id, toggleId, testId, ensureDefaults, ...changes } = body;
+  const rules = new Set([id, toggleId, testId].filter(Boolean));
+  const edits = Object.values(changes).some((value) => value !== undefined);
+  if (rules.size > 1 || (toggleId && testId) || ((toggleId || testId) && edits) || (ensureDefaults && (rules.size > 0 || edits))) {
+    throw new ValidationError(t("backend.request.oneChangeAtATime"));
+  }
+  if (ensureDefaults) return { kind: "ensureDefaults" } as const;
+  if (toggleId) return { kind: "toggle", id: toggleId } as const;
+  if (testId) return { kind: "test", id: testId } as const;
+  if (!id) throw new ValidationError(apiCopy("apiCopy.missing.rule.id.be309df5"));
+  return { kind: "update", id, changes } as const;
+}
 
 function wantsHtml(request: Request) {
   return request.headers.get("accept")?.includes("text/html") ?? false;
@@ -278,16 +286,17 @@ export async function PATCH(request: Request) {
       bodySchema: patchAlertRuleSchema,
     },
     async ({ session, body }) => {
-      if ("toggleId" in body) {
-        const result = await toggleAlertRule(body.toggleId, session);
+      const intent = patchIntent(body);
+      if (intent.kind === "toggle") {
+        const result = await toggleAlertRule(intent.id, session);
         await auditUserAction(session.userId, "alert_rule.toggle", {
-          ruleId: body.toggleId,
+          ruleId: intent.id,
           enabled: Boolean(result.enabled),
         }, undefined, result.teamId);
         return jsonResponse({ rule: toAlertRuleDto(result) });
       }
-      if ("testId" in body) {
-        const result = await testAlertRule(body.testId, session);
+      if (intent.kind === "test") {
+        const result = await testAlertRule(intent.id, session);
         await auditUserAction(session.userId, "alert_rule.test", {
           ruleId: result.rule.id,
           name: result.rule.name,
@@ -298,7 +307,7 @@ export async function PATCH(request: Request) {
         const { teamId: _teamId, ...rule } = result.rule;
         return jsonResponse({ ...result, rule });
       }
-      if ("ensureDefaults" in body) {
+      if (intent.kind === "ensureDefaults") {
         const result = await ensureDefaultAlertRules(session, undefined, "manual");
         await auditUserAction(session.userId, "alert_rule.ensure_defaults", {
           created: result.created,
@@ -307,12 +316,13 @@ export async function PATCH(request: Request) {
         const rules = await listAlertRules(session);
         return jsonResponse({ ...result, rules: rules.map(toAlertRuleDto) });
       }
-      const { id, ...change } = body;
-      const result = await updateAlertRule(id, change, session);
+      const { id, changes } = intent;
+      const result = await updateAlertRule(id, changes, session);
       await auditUserAction(
         session.userId,
         "alert_rule.update",
-        auditRuleDetail(result), undefined, result.teamId);
+        // Turning a rule on or off is an edit now: the audit still says which way it went.
+        { ...auditRuleDetail(result), ...(changes.enabled !== undefined && { enabled: Boolean(result.enabled) }) }, undefined, result.teamId);
       return jsonResponse({ rule: toAlertRuleDto(result) });
     },
   );
