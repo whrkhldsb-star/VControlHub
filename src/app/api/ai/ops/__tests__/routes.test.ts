@@ -180,9 +180,9 @@ describe("/api/ai/ops/* routes", () => {
 		});
 
 		it("returns 403 for a non-global-manager even if ai:ops:read passed (platform-admin gate)", async () => {
-			// Defense-in-depth: a custom role mis-granted ai:ops:read still cannot
-			// read cross-team aggregates without team:manage.
-			mocks.sessionHasPermission.mockReturnValue(false);
+			// Defense-in-depth: an account holding ai:ops:read through an older grant
+			// still cannot read cross-customer aggregates without the platform role.
+			mocks.requireApiPermission.mockResolvedValueOnce({ session: { ...adminSession, roles: ["operator"], currentTeamId: "team-1" } });
 			const res = await logsRoute.GET(new Request("http://local/api/ai/ops/logs"));
 			expect(res.status).toBe(403);
 			expect(mocks.listAiOpsLogs).not.toHaveBeenCalled();

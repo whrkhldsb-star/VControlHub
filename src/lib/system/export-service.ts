@@ -24,11 +24,11 @@ import {
   type ExportFile,
 } from "@/lib/system/config-schema";
 import type { SessionPayload } from "@/lib/auth/session";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { ValidationError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { isPlatformAdmin } from "./platform-admin";
 
 import {
   exportPermissions,
@@ -80,7 +80,7 @@ export function resolveExportAuthorization(input: {
 }): { mode: ExportMode; scope: ExportScope; teamId: string | null } {
   const { session } = input;
   let { mode, scope } = input;
-  const platformAdmin = isPlatformAdmin(session);
+  const platformAdmin = isGlobalTeamManager(session);
   const teamId = platformAdmin
     ? (input.teamId ?? session.currentTeamId ?? null)
     : (session.currentTeamId ?? null);

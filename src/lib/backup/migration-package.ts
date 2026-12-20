@@ -29,7 +29,6 @@ import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@
 import { createLogger } from "@/lib/logging";
 import { dateToISO } from "@/lib/system/export-serialization";
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
-import { isPlatformAdmin } from "@/lib/system/platform-admin";
 import { sha256File } from "@/lib/crypto/sha256-file";
 
 import { t } from "@/lib/i18n/service-translations";
@@ -108,7 +107,7 @@ function assertMigrationTeamAccess(
   // A platform admin may open any package; everyone else is held to the
   // team stamp. Go through the shared helper so the definition of "platform
   // admin" stays in one place (it must never be a direct permission grant).
-  if (!session || isPlatformAdmin(session)) return;
+  if (!session || isGlobalTeamManager(session)) return;
   const sourceTeamId = manifest.source?.teamId ?? null;
   // Legacy null-team packages follow the existing shared backup policy. A
   // stamped package is visible only from the matching current team.

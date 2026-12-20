@@ -10,9 +10,7 @@ vi.mock("@/lib/i18n/service-translations", () => ({
 }));
 
 const { parseBigInt, parseDate } = await import("../import-executors-helpers");
-const { assertPlatformAdminForConfigImport, isPlatformAdmin } = await import(
-  "../platform-admin"
-);
+const { assertPlatformAdminForConfigImport } = await import("../platform-admin");
 
 describe("parseBigInt", () => {
   it("treats an absent value as 'no limit set', which the export itself emits", () => {
@@ -76,21 +74,16 @@ describe("parseDate", () => {
 });
 
 describe("platform admin gate for config import", () => {
-  it("counts only the built-in admin role, never a direct permission grant", () => {
-    expect(isPlatformAdmin({ roles: ["admin"] })).toBe(true);
-    // user:manage can arrive as a per-user grant; it must not unlock a global write.
-    expect(isPlatformAdmin({ roles: ["operator"] })).toBe(false);
-    expect(isPlatformAdmin({ roles: ["storage_manager", "viewer"] })).toBe(false);
-    expect(isPlatformAdmin({ roles: [] })).toBe(false);
-  });
-
   it("lets an admin through", () => {
     expect(() => assertPlatformAdminForConfigImport({ roles: ["admin"] })).not.toThrow();
   });
 
   it("rejects a non-admin, a null session and an undefined session", () => {
+    // user:manage can arrive as a per-user grant; it must not unlock a global write.
     const sessions: ({ roles: RoleKey[] } | null | undefined)[] = [
       { roles: ["operator"] },
+      { roles: ["storage_manager", "viewer"] },
+      { roles: [] },
       null,
       undefined,
     ];

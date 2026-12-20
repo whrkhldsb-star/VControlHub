@@ -432,7 +432,7 @@
         "src/lib/public-status/projection.ts": 511,
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
         "src/lib/server/direct-gateway.ts": 633,
-        "src/lib/server/service-internals.ts": 567,
+        "src/lib/server/service-internals.ts": 565,
         "src/lib/ssh/sftp-service.ts": 523,
         "src/lib/storage/file-versions.ts": 546,
         "src/lib/storage/offsite/s3-client.ts": 567,

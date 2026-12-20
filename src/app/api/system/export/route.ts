@@ -18,6 +18,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { formatBytes } from "@/lib/format/bytes";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import type { Locale } from "@/lib/i18n/core";
@@ -30,7 +31,6 @@ import {
   type ExportScope,
 } from "@/lib/system/export-service";
 import { verifyExportStepUp } from "@/lib/system/export-step-up";
-import { isPlatformAdmin } from "@/lib/system/platform-admin";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -132,7 +132,7 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       const locale = await requestLocale(request);
       // Refused before the password is looked at: only a platform administrator takes secrets out.
-      if (!isPlatformAdmin(session)) {
+      if (!isGlobalTeamManager(session)) {
         return jsonResponse({ error: t("backend.system.fullExportWithSecretsRequiresPlatformAdmin", locale) }, { status: 403 });
       }
       // A refused confirmation is recorded too: a signed-in browser asking for every secret of the platform

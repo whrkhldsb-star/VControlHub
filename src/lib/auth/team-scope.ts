@@ -32,7 +32,7 @@ export type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeam
  * True for a platform administrator: it may see and manage every customer.
  * Used by user-directory scoping and other cross-customer surfaces.
  */
-export function isGlobalTeamManager(session: TeamSession): boolean {
+export function isGlobalTeamManager(session: Pick<TeamSession, "roles">): boolean {
 	return session.roles?.includes("admin") === true;
 }
 

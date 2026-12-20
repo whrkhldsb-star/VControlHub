@@ -279,7 +279,7 @@ export async function assertServerHostAllowedForSession(
   session: Pick<ProfileSession, "roles"> | null | undefined,
   translate: TFn,
 ): Promise<void> {
-  if (!session || isGlobalTeamManager({ userId: "", currentTeamId: null, roles: session.roles ?? [] })) {
+  if (!session || isGlobalTeamManager({ roles: session.roles ?? [] })) {
     return;
   }
   const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
@@ -419,9 +419,7 @@ export async function verifyServerSshConnectivity(
 
 export async function enrichServerForSession(server: ServerWithRelations, session?: ProfileSession | null) {
   const counts = await serverCommandCounts([server], session?.roles ? { ...session, roles: session.roles } : null);
-  const canSeePolicyTags =
-    !session ||
-    (Boolean(session.roles) && isGlobalTeamManager({ ...session, roles: session.roles!, userId: session.userId ?? "" }));
+  const canSeePolicyTags = !session || isGlobalTeamManager({ roles: session.roles ?? [] });
   return enrichServer(server, counts.get(server.id), { includePolicyTags: canSeePolicyTags });
 }
 

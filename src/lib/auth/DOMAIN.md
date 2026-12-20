@@ -27,11 +27,12 @@ Password proof → pending second factor when required → full signed cookie �
 5. **Limit bearer authority twice.** Check the path and method in the route as well as at the proxy. Intersect requested permissions with both token scopes and the current owner's permissions. A required `:read` scope cannot authorize a write. Optional scopes cannot substitute for a required grant. The returned session has no roles. Platform-only permissions require the actual `admin` role even with an explicit permission array.
 6. **Scope the outer query and the deciding write.** `teamWhere` / `rawTeamScope` select the active customer. A non-admin with no customer gets an empty scope. Only an administrator without a selection gets the global scope. Null-owner rows are not shared. Use `activeCustomerTeamWhere` to exclude archived customers and `serverTeamWhere(session, capability)` to honor per-server restrictions. Each server scope has an SQL twin (`rawServerScope`, `rawServerProfileScope`) defined next to it; change both together.
 7. **Recheck background work.** `assertRequesterMayExecuteCommand` reloads the account, the command's customer and enabled target with `connect`. An approved request still needs `command:create`; one running without approval needs `command:execute`.
+8. **One test for the platform role.** `isGlobalTeamManager` (the `admin` role, never a permission) decides every surface reserved for platform administrators: `requirePlatformAdminPage`, `assertPlatformAdmin`, the AI operations check and system config import and export. A surface is reserved in three places that must agree: `PLATFORM_ONLY_PAGES` for navigation, `CUSTOMER_PERMISSIONS` for what an identity template may grant, and the surface's own check.
 
 ## Tests
 
 - `__tests__/session.test.ts`, `session-revocation-row-lock.test.ts`, `signout-revocation-and-pending-challenges.test.ts`, `two-factor-replay.test.ts` and `totp-consumption.integration.test.ts` cover identity and replay.
-- `__tests__/api-guard.test.ts`, `bearer-token.test.ts`, `platform-admin-boundary.test.ts`, `team-scope.test.ts`, `server-scope-sql-parity.integration.test.ts`, `archived-resources.integration.test.ts` and `command-execution-authz.test.ts` cover access. `../__tests__/external-persisted-contracts.test.ts` freezes permission keys and login routes.
+- `__tests__/api-guard.test.ts`, `bearer-token.test.ts`, `platform-admin-boundary.test.ts`, `team-scope.test.ts`, `server-scope-sql-parity.integration.test.ts`, `platform-only-surfaces.test.ts`, `archived-resources.integration.test.ts` and `command-execution-authz.test.ts` cover access. `../__tests__/external-persisted-contracts.test.ts` freezes permission keys and login routes.
 
 ## Known debt (do not copy)
 

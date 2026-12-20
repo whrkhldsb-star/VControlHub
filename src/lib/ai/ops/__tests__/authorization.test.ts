@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
  *
  * AI-ops scans collect fleet-health signals across every team and `AiOpsLog` has
  * no `teamId`, so its logs and summary are inherently cross-tenant. Reading them
- * is therefore gated on `team:manage` — a platform-admin capability — *in
- * addition to* the route's `ai:ops:read` permission. The module's own comment
- * calls this defence in depth: a custom DB role mis-granted `ai:ops:read` still
- * must not read cross-team aggregates.
+ * is therefore gated on the platform administrator role *in addition to* the
+ * route's `ai:ops:read` permission. The module's own comment calls this defence
+ * in depth: an account holding `ai:ops:read` through an older grant still must
+ * not read cross-customer aggregates.
  *
  * The `team-scope` and `authorization` modules are kept real so the permission
  * derivation is the production one.

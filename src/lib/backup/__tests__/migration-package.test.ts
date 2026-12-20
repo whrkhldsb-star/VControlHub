@@ -54,6 +54,7 @@ describe("migration packages", () => {
     vi.doMock("@/lib/db", () => ({ prisma: prismaMock }));
     vi.doMock("@/lib/auth/team-scope", () => ({
       teamWhere: () => ({}),
+      isGlobalTeamManager: (session: { roles?: string[] }) => session.roles?.includes("admin") === true,
     }));
   });
 

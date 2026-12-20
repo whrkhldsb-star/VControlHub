@@ -1,5 +1,5 @@
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -8,14 +8,14 @@ import { t } from "@/lib/i18n/service-translations";
  * AiOpsLog model has no teamId, so its logs/summary are inherently cross-tenant.
  * Reading or mutating them is therefore a platform-admin capability.
  *
- * `ai:ops:read` has been removed from the operator/viewer role defaults; this
- * check is defense-in-depth so a custom DB role that is (mis)granted `ai:ops:read`
- * still cannot read cross-team aggregates without global team-management rights.
- * Admins hold `team:manage`; mutation routes reuse this check in addition to
- * their manage/autonomous permission, including for older custom grants.
+ * No identity template can grant an `ai:ops:` permission (`CUSTOMER_PERMISSIONS`); this
+ * check is defense-in-depth so an account that holds one through an older grant, or a
+ * bearer token (no roles), still cannot read cross-customer aggregates. It is the test
+ * the platform pages and `assertPlatformAdmin` apply; mutation routes reuse it in
+ * addition to their manage/autonomous permission.
  */
 export function assertAiOpsPlatformReader(session: SessionPayload | null): void {
-  if (!session || !sessionHasPermission(session, "team:manage")) {
+  if (!session || !isGlobalTeamManager(session)) {
     throw new ForbiddenError(t("backend.ai.opsRecordsRequirePlatformAdmin"));
   }
 }

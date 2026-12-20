@@ -17,17 +17,13 @@
  */
 import { ForbiddenError } from "@/lib/errors";
 import type { RoleKey } from "@/lib/auth/rbac";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
-
-/** Platform admin = the built-in `admin` role, never a direct permission grant. */
-export function isPlatformAdmin(session: { roles: RoleKey[] }): boolean {
-  return session.roles.includes("admin");
-}
 
 export function assertPlatformAdminForConfigImport(
   session: { roles: RoleKey[] } | null | undefined,
 ): void {
-  if (!session || !isPlatformAdmin(session)) {
+  if (!session || !isGlobalTeamManager(session)) {
     throw new ForbiddenError(
       t("backend.system.configImportRequiresPlatformAdmin"),
     );

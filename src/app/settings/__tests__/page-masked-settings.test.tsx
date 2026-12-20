@@ -25,10 +25,9 @@ vi.mock("@/lib/crypto/service", () => ({
   isEncrypted: (value: string) => value.startsWith("enc:"),
 }));
 vi.mock("@/lib/auth/require-session", () => ({
-  requireSession: vi.fn(async () => ({ userId: "admin", role: "admin", permissions: ["user:manage"] })),
+  requireSession: vi.fn(async () => ({ userId: "admin", roles: [], permissions: ["user:manage"] })),
 }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => true }));
-vi.mock("@/lib/system/platform-admin", () => ({ isPlatformAdmin: () => true }));
 vi.mock("@/lib/settings/user-preferences", () => ({ getAvailableDefaultPageOptions: () => [] }));
 vi.mock("@/components/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("../unified-settings-page-client", () => ({

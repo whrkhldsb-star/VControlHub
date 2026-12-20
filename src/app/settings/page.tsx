@@ -4,7 +4,6 @@ import { getAllSettingsMasked, getSettingUpdateMetadata } from "@/lib/settings/s
 import { VALID_SETTING_KEYS } from "@/lib/settings/schema";
 import { getRuntimeSettingSummaries } from "@/lib/settings/runtime";
 import { getAvailableDefaultPageOptions } from "@/lib/settings/user-preferences";
-import { isPlatformAdmin as checkPlatformAdmin } from "@/lib/system/platform-admin";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { listAllServerPickerOptions } from "@/lib/server/option-pages";
 
@@ -23,10 +22,10 @@ export default async function SettingsPage() {
 	// Config import, cross-team export and secret-bearing export are reserved for
 	// the built-in admin role — `user:manage` can also arrive as a direct grant,
 	// and the API refuses those callers (see lib/system/platform-admin.ts).
-	const isPlatformAdmin = checkPlatformAdmin(session);
+	const isPlatformAdmin = isGlobalTeamManager(session);
 	// Layered approval overrides are platform-wide: global team managers only (the API enforces the same).
 	const canManagePolicyOverrides = canManage
-		&& isGlobalTeamManager({ ...session, currentTeamId: session.currentTeamId ?? null })
+		&& isPlatformAdmin
 		&& sessionHasPermission(session, "team:manage");
 	const defaultPageOptions = getAvailableDefaultPageOptions((permission) =>
 		sessionHasPermission(session, permission),
