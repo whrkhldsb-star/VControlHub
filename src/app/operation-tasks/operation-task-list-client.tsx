@@ -41,6 +41,7 @@ export function OperationTaskListClient({
   canReadBackups = false,
   canReadDownloads = false,
   canReadAudit = false,
+  canStartTasks = true,
   ...initial
 }: InitialTaskList & {
   canCreateCommands?: boolean;
@@ -49,6 +50,8 @@ export function OperationTaskListClient({
   canReadBackups?: boolean;
   canReadDownloads?: boolean;
   canReadAudit?: boolean;
+  /** Whether the account can start any task listed here (command, deployment, download, backup). */
+  canStartTasks?: boolean;
 }) {
   const { t, locale } = useI18n();
   const sourceLabels = useMemo(() => getSourceLabels(t), [t]);
@@ -300,7 +303,7 @@ export function OperationTaskListClient({
         count={visibleTasks.length}
         empty={visibleTasks.length === 0 ? (
           <EmptyState
-            text={needleNorm ? t("operationTasksPage.filter.noMatch") : t("operationTasks.tasks.empty")}
+            text={needleNorm ? t("operationTasksPage.filter.noMatch") : t(canStartTasks ? "operationTasks.tasks.empty" : "operationTasks.tasks.emptyReadOnly")}
             action={needleNorm ? (
               <ActionButton size="sm" variant="secondary" onClick={() => setNeedle("")}>{t("common.clearSearch")}</ActionButton>
             ) : (canCreateCommands || canReadDeployments || canReadBackups || canReadDownloads) ? (

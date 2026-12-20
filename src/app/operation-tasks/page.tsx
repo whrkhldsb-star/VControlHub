@@ -33,6 +33,9 @@ export default async function OperationTasksPage({
 	const canReadBackups = sessionHasPermission(session, "backup:read") && isGlobalTeamManager(session);
 	const canReadDownloads = sessionHasPermission(session, "storage:read");
 	const canReadAudit = sessionHasPermission(session, "audit:read");
+	// An account that can start none of the tasks listed here is told who makes them appear, not to start one.
+	const canStartTasks = canCreateCommands || sessionHasPermission(session, "deploy:run")
+		|| sessionHasPermission(session, "storage:write") || (canReadBackups && sessionHasPermission(session, "backup:create"));
 	const locale = await getServerLocale();
 	const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 	const statusRaw = firstSearchParam(resolved.status) ?? "all";
@@ -83,6 +86,7 @@ export default async function OperationTasksPage({
 				canReadBackups={canReadBackups}
 				canReadDownloads={canReadDownloads}
 				canReadAudit={canReadAudit}
+				canStartTasks={canStartTasks}
 			/>
 		</PageShell>
 	);

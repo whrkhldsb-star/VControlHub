@@ -50,6 +50,15 @@ describe("OperationTaskListClient", () => {
     expect(screen.getByLabelText("重启服务 的最近日志")).toHaveTextContent("service restarted");
   });
 
+  it("[U5-16] tells an account that can start no task who makes tasks appear, not to start one", () => {
+    const { unmount } = render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} canStartTasks={false} canReadDownloads />);
+    expect(screen.getByText("暂无匹配任务。当前账号只能查看任务：有权限的同事发起部署、下载或定时命令后，会在这里汇总展示。")).toBeInTheDocument();
+    expect(screen.queryByText(/发起部署、备份、下载或定时命令后会在这里汇总展示/)).not.toBeInTheDocument();
+    unmount();
+    render(<OperationTaskListClient initialTasks={[]} initialSourceSummary={[]} initialFailureSummary={[]} canStartTasks />);
+    expect(screen.getByText("暂无匹配任务，发起部署、备份、下载或定时命令后会在这里汇总展示。")).toBeInTheDocument();
+  });
+
   it("does not repeat the progress as a log, and writes the meta line once", () => {
     // A finished job's log preview is its progress: the row read "… · 100%" and then "最近日志 100%".
     const job: OperationTask = {
