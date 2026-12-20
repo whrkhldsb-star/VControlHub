@@ -164,28 +164,17 @@ describe("abandonOrphanPendingJobs", () => {
   // 24h. `quick_service.lifecycle` was mis-spelled with a hyphen exactly this
   // way. Scan the source for every declared job-type constant instead.
   it("covers every *_JOB_TYPE constant declared in the source tree", async () => {
-    const { readFileSync, readdirSync, statSync } = await import("node:fs");
-    const { join, resolve } = await import("node:path");
+    const { execFileSync } = await import("node:child_process");
+    const { resolve } = await import("node:path");
 
-    const srcRoot = resolve(__dirname, "../../..");
-    const files: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(dir)) {
-        if (entry === "node_modules" || entry === "__tests__") continue;
-        const full = join(dir, entry);
-        if (statSync(full).isDirectory()) walk(full);
-        else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) files.push(full);
-      }
-    };
-    walk(srcRoot);
-
-    const declared = new Set<string>();
-    for (const file of files) {
-      const text = readFileSync(file, "utf8");
-      for (const match of text.matchAll(/_JOB_TYPE(?:_[A-Z]+)?\s*=\s*"([a-z0-9._-]+)"/g)) {
-        if (match[1]) declared.add(match[1]);
-      }
-    }
+    // One git grep reads the tree in native threads, tracked and new files alike, and stays quick on a busy
+    // machine; reading every source file from the test's own thread did not.
+    const declarations = execFileSync("git", [
+      "grep", "--untracked", "--no-color", "-h", "-o", "-E", '_JOB_TYPE(_[A-Z]+)?[[:space:]]*=[[:space:]]*"[a-z0-9._-]+"', "--",
+      ":(glob)src/**/*.ts", ":(glob)src/**/*.tsx",
+      ":(exclude,glob)**/__tests__/**", ":(exclude,glob)**/*.test.ts", ":(exclude,glob)**/*.test.tsx",
+    ], { cwd: resolve(__dirname, "../../../.."), encoding: "utf8" });
+    const declared = new Set(Array.from(declarations.matchAll(/"([a-z0-9._-]+)"/g), (match) => match[1]!));
 
     expect(declared.size).toBeGreaterThan(10);
     expect(declared.has("media.scan")).toBe(true);
@@ -227,6 +216,14 @@ describe("abandonOrphanPendingJobs", () => {
     expect(
       recoveryOptions.staleBefore.getTime() - recoveryOptions.heartbeatStaleBefore.getTime(),
     ).toBe(6 * 60 * 60 * 1000);
+  });
+
+  it("startup tick puts stranded ITSM outbox heads back in the queue", async () => {
+    mocks.findMany.mockResolvedValueOnce([]);
+    const { repairStrandedItsmOutboxHeads } = await import("@/lib/itsm/outbox");
+    vi.mocked(repairStrandedItsmOutboxHeads).mockClear();
+    await runStartupTick();
+    expect(repairStrandedItsmOutboxHeads).toHaveBeenCalledOnce();
   });
 
   it("startup tick reaps stale RUNNING LOCAL backup records", async () => {
