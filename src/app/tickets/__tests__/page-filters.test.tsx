@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { listTicketPage } from "@/lib/ticket/query";
+import { ticketAssigneeChoicesWhere } from "@/lib/ticket/assignee";
 import Page from "../page";
 import TicketDetailPage from "../[id]/page";
 import { requirePagePermission } from "@/lib/auth/page-guard";
@@ -9,7 +10,7 @@ vi.mock("@/lib/auth/page-guard", () => ({
   requirePagePermission: vi.fn().mockResolvedValue({ userId: "reader", roles: [], permissions: ["ticket:read"], currentTeamId: "team" }),
 }));
 vi.mock("@/lib/ticket/service", () => ({
-  getTicketById: vi.fn().mockResolvedValue({ id: "ticket", createdAt: new Date(), updatedAt: new Date(), comments: [] }),
+  getTicketById: vi.fn().mockResolvedValue({ id: "ticket", teamId: "team", createdAt: new Date(), updatedAt: new Date(), comments: [] }),
   countTickets: vi.fn().mockResolvedValue({ open: 0, inProgress: 0, resolved: 0, urgent: 0 }),
 }));
 vi.mock("@/lib/db", () => ({ prisma: { user: { findMany: vi.fn().mockResolvedValue([]) } } }));
@@ -24,15 +25,21 @@ it("queries the RSC first page with the stored status and priority spellings", a
   }));
 });
 
-it("pages and searches all assignable members using the same directory scope", async () => {
-  vi.mocked(requirePagePermission).mockResolvedValueOnce({ userId: "manager", username: "manager", roles: [],
-    currentTeamId: "team", permissions: ["ticket:manage"], mustChangePassword: false });
+it("pages and searches the accounts the ticket may be assigned to", async () => {
+  const manager = { userId: "manager", username: "manager", roles: [], currentTeamId: "team",
+    permissions: ["ticket:manage" as const], mustChangePassword: false };
+  vi.mocked(requirePagePermission).mockResolvedValueOnce(manager);
   await TicketDetailPage({ params: Promise.resolve({ id: "ticket" }), searchParams: Promise.resolve({ q: "ops_1", usersPage: "2" }) });
   expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
     take: 201, skip: 200, orderBy: [{ username: "asc" }, { id: "asc" }],
     where: { AND: [
-      { OR: [{ id: "manager" }, { teamMembership: { is: { teamId: "team" } } }] },
+      // The filter the write checks: readers of the ticket's customer, within the manager's own directory.
+      ticketAssigneeChoicesWhere("team", manager),
       { OR: [{ username: { contains: "ops\\_1", mode: "insensitive" } }, { displayName: { contains: "ops\\_1", mode: "insensitive" } }] },
     ] },
   }));
+  expect(ticketAssigneeChoicesWhere("team", manager)).toEqual({ AND: [
+    expect.objectContaining({ status: { not: "DISABLED" } }),
+    { OR: [{ id: "manager" }, { teamMembership: { is: { teamId: "team" } } }] },
+  ] });
 });

@@ -49,6 +49,17 @@ describe("TicketDetailClient", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("keeps naming the current assignee when that account is no longer among the choices", async () => {
+    // Only accounts that can open the ticket are offered; one who has since lost access is still its assignee.
+    const former = { id: "user-9", username: "former", displayName: "Former agent" };
+    render(<TicketDetailClient initial={{ ...initial, assigneeId: former.id, assignee: former }} canManage users={[{ id: "user-2", username: "ops", displayName: "Ops" }]} />, { locale: "en" });
+
+    const assignee = await screen.findByRole("combobox", { name: "Assign to" });
+    expect(assignee).toHaveValue("user-9");
+    expect(screen.getByRole("option", { name: "Former agent" })).toBeInTheDocument();
+    expect(screen.getByText("Assignee: Former agent")).toBeInTheDocument();
+  });
+
   it("prevents overlapping mutations while a comment is being submitted", async () => {
     let resolveComment!: (value: unknown) => void;
     const pendingComment = new Promise((resolve) => { resolveComment = resolve; });

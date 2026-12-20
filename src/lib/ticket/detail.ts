@@ -1,7 +1,8 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { userDirectoryWhere, type TeamSession } from "@/lib/auth/team-scope";
+import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { ticketAssigneeChoicesWhere } from "./assignee";
 import { getTicketById } from "./service";
 
 const ASSIGNEE_PAGE_SIZE = 200;
@@ -12,23 +13,22 @@ export async function getTicketDetail(id: string, session: TeamSession, query?: 
   const term = { contains: escapeLikeLiteral(search), mode: "insensitive" as const };
   const page = Math.max(1, Math.min(1_000_000, Number.parseInt(query?.usersPage ?? "", 10) || 1));
 
-  // The directory is independent of the ticket lookup, but only managers can browse it.
-  const [ticket, users] = await Promise.all([
-    getTicketById(id, session),
-    canManage
-      ? prisma.user.findMany({
-          where: { AND: [userDirectoryWhere(session), search ? { OR: [{ username: term }, { displayName: term }] } : {}] },
-          select: { id: true, username: true, displayName: true },
-          orderBy: [{ username: "asc" }, { id: "asc" }],
-          take: ASSIGNEE_PAGE_SIZE + 1,
-          skip: (page - 1) * ASSIGNEE_PAGE_SIZE,
-        })
-      : [],
-  ]);
-
+  const ticket = await getTicketById(id, session);
   const isParticipant = ticket?.creator?.id === session.userId || ticket?.assignee?.id === session.userId;
   if (!canManage && !isParticipant) return { kind: "denied" as const };
   if (!ticket) return { kind: "missing" as const };
+
+  // Managers choose among the accounts that can open this ticket. The current assignee is on the ticket itself,
+  // so it stays shown after that account has left this list.
+  const users = canManage
+    ? await prisma.user.findMany({
+        where: { AND: [ticketAssigneeChoicesWhere(ticket.teamId, session), search ? { OR: [{ username: term }, { displayName: term }] } : {}] },
+        select: { id: true, username: true, displayName: true },
+        orderBy: [{ username: "asc" }, { id: "asc" }],
+        take: ASSIGNEE_PAGE_SIZE + 1,
+        skip: (page - 1) * ASSIGNEE_PAGE_SIZE,
+      })
+    : [];
 
   const initial = {
     ...ticket,

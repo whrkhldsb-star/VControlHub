@@ -13,6 +13,7 @@ import { computeSlaDueAt, ticketSlaUpdate } from "./sla-policy";
 import { t } from "@/lib/i18n/service-translations";
 import type { StoredNotification } from "@/lib/notification/service";
 import { announceTicketNotices, storeTicketNotices, ticketNoticeRecipients } from "./notify";
+import { assertTicketAssignee } from "./assignee";
 
 const STATUSES = new Set(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]);
 
@@ -73,39 +74,6 @@ async function assertRelatedResourcesInTeamScope(
     });
     if (!cmd) throw new ValidationError(t("backend.ticket.relatedCommandRequestNotFound"));
   }
-}
-
-/**
- * When assigning a ticket, ensure the assignee is a member of the ticket's
- * team (or the caller's current team). Prevents managers from writing
- * arbitrary foreign-tenant userIds into assigneeId via PATCH.
- */
-async function assertAssigneeInTeamScope(
-  tx: Prisma.TransactionClient,
-  assigneeId: string | null | undefined,
-  session?: TeamSession | null,
-  ticketTeamId?: string | null,
-) {
-  if (!assigneeId || !session) return;
-  // Platform admins may assign anyone.
-  if (sessionHasPermission(session, "team:manage")) return;
-
-  const teamId = ticketTeamId ?? session.currentTeamId;
-  if (!teamId) {
-    // No team context: only allow self-assignment.
-    if (assigneeId !== session.userId) {
-      throw new ValidationError(t("backend.ticket.assigneeIsNotAvailableInThisTeam"));
-    }
-    return;
-  }
-
-  if (assigneeId === session.userId) return;
-
-  const membership = await tx.teamMember.findUnique({
-    where: { teamId_userId: { teamId, userId: assigneeId } },
-    select: { userId: true },
-  });
-  if (!membership) throw new ValidationError(t("backend.ticket.assigneeIsNotAMemberOfThisTeam"));
 }
 
 export async function createTicket(input: {
@@ -287,7 +255,11 @@ export async function updateTicketStatus(input: {
     if (input.status !== undefined && !TRANSITIONS[current.status]?.has(input.status)) {
       throw new ValidationError(t("backend.ticket.ticketStatusTransitionInvalid", { from: current.status, to: input.status }));
     }
-    await assertAssigneeInTeamScope(tx, input.assigneeId, input.session, current.teamId);
+    // Checked when the ticket changes hands, whoever asks. An assignee who has since lost access stays on the
+    // ticket: edits that keep or clear it go through.
+    if (typeof input.assigneeId === "string" && input.assigneeId !== current.assigneeId) {
+      await assertTicketAssignee(tx, current, input.assigneeId, input.session);
+    }
     const updated = await tx.ticket.update({
       where,
       data: {

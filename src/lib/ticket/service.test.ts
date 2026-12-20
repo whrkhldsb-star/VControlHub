@@ -14,11 +14,11 @@ const { mockPrisma } = vi.hoisted(() => ({
     ticketComment: { create: vi.fn() },
     server: { findFirst: vi.fn() },
     commandRequest: { findFirst: vi.fn() },
-    teamMember: { findUnique: vi.fn() },
     itsmConnection: { findMany: vi.fn().mockResolvedValue([]) },
     ticketEscalation: { create: vi.fn() },
-    // The people on a ticket are told about its changes (./notify).
-    user: { findMany: vi.fn().mockResolvedValue([]) },
+    // The people on a ticket are told about its changes (./notify). Every account asked for here may take a
+    // ticket: who may is covered by __tests__/assignee-eligibility.test.ts.
+    user: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn(async () => ({ id: "assignable" })) },
     notification: { createManyAndReturn: vi.fn().mockResolvedValue([]) },
   },
 }));
@@ -150,26 +150,6 @@ describe("ticket service", () => {
       where: { id: "tk1" },
       data: { assigneeId: "u2" },
     });
-  });
-
-  it("rejects assignee outside ticket team when session is present", async () => {
-    mockPrisma.ticket.findUnique.mockResolvedValueOnce({ teamId: "team-a" });
-    mockPrisma.teamMember.findUnique.mockResolvedValueOnce(null);
-
-    await expect(
-      updateTicketStatus({ id: "tk1", assigneeId: "foreign-user", session: teamSession }),
-    ).rejects.toThrow(/不是当前客户的账号|not a member of this customer/);
-    expect(mockPrisma.ticket.update).not.toHaveBeenCalled();
-  });
-
-  it("allows self-assignment without membership lookup", async () => {
-    mockPrisma.ticket.findUnique
-      .mockResolvedValueOnce({ teamId: "team-a" });
-
-    await updateTicketStatus({ id: "tk1", assigneeId: "u1", session: teamSession });
-
-    expect(mockPrisma.teamMember.findUnique).not.toHaveBeenCalled();
-    expect(mockPrisma.ticket.update).toHaveBeenCalled();
   });
 
   it("preserves assignee when status changes omit assigneeId and clears assignee only for explicit null", async () => {
