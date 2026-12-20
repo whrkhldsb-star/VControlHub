@@ -44,11 +44,12 @@ export function usePinnedServers({
 		// change waits for a confirmation). Without them the pin did nothing until a switch in the settings was found.
 		const enableTools = canUseServerTools && !activeConv.hostingEnabled && unique.length > 0;
 		try {
-			const data = await api.patch<{ conversation?: ConvItem }>(
+			const data = await api.patch<{ conversation?: ConvItem & { scopeExpanded?: boolean } }>(
 				`/api/ai/conversations/${conversationId}`,
 				enableTools ? { pinnedServerIds: unique, hostingEnabled: true } : { pinnedServerIds: unique },
 			);
 			if (data?.conversation) onConversationUpdated(data.conversation);
+			if (data?.conversation?.scopeExpanded) addToast("warning", t("aiPage.pins.scopeExpanded"));
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("aiPage.pins.saveFailed")));
 		} finally {

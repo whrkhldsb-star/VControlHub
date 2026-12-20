@@ -76,6 +76,16 @@ describe("AI conversation, hosted action and ops log routes", () => {
 		expect((await conversation.GET(req("GET", "http://local/api/ai/conversations/c_1"), { params })).status).toBe(403);
 	});
 
+	it.each(["AUTO", "FULL_AUTO"])("requires an explicit reviewed scope for %s even when enabling tools", async (automationMode) => {
+		const url = "http://local/api/ai/conversations/c_1";
+		const body = { automationMode, hostingEnabled: true };
+		expect((await conversation.PATCH(req("PATCH", url, body), { params })).status).toBe(409);
+		expect(mocks.updateConversation).not.toHaveBeenCalled();
+		const grant = { ...body, expectedPinnedServerIds: [] };
+		expect((await conversation.PATCH(req("PATCH", url, grant), { params })).status).toBe(200);
+		expect(mocks.updateConversation).toHaveBeenCalledWith("c_1", routeSession.current, grant);
+	});
+
 	it("reports a failed execution after accepting confirmation", async () => {
 		const failure = { id: "c_1", status: "FAILED", errorMessage: "task missing" };
 		mocks.hostedFindUnique.mockResolvedValueOnce(failure);

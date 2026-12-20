@@ -15,7 +15,7 @@ export function AiWorkspaceDialogs({
   automation,
   hasConversation,
   capabilities,
-  pinnedServerCount,
+  pinnedServerNames,
   rename,
 }: {
   confirm: ReturnType<typeof useAiConfirmAction>;
@@ -25,7 +25,7 @@ export function AiWorkspaceDialogs({
   automation: AutomationModeController;
   hasConversation: boolean;
   capabilities: AiCapabilities;
-  pinnedServerCount: number;
+  pinnedServerNames: string[];
   rename: ReturnType<typeof useConvRename>;
 }) {
   const { t } = useI18n();
@@ -66,7 +66,7 @@ export function AiWorkspaceDialogs({
           maxTtlMinutes={capabilities.maxFullAutoTtlMinutes}
           defaultTtlMinutes={capabilities.defaultFullAutoTtlMinutes}
           allowCritical={capabilities.fullAutoAllowCritical}
-          pinnedServerCount={pinnedServerCount}
+          pinnedServerNames={pinnedServerNames}
           renewing={automation.effective.effective === "FULL_AUTO" && automation.effective.remainingMs !== null}
           onCancel={automation.closeFullAutoDialog}
           onConfirm={(ttl) => void automation.confirmFullAuto(ttl)}

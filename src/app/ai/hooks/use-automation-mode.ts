@@ -2,8 +2,8 @@
 
 /**
  * `useAutomationMode` — the conversation's AI working mode (Manual / Auto / Full auto): what is requested, what is in effect (platform
- * ceiling, the account's permissions, the Full auto window), and the changes made from the composer switcher,
- * the header and the settings panel. A change is saved at once with PATCH /api/ai/conversations/[id];
+ * ceiling, the account's permissions, the Full auto window), and the changes made from the composer switcher
+ * and the header. A change is saved at once with PATCH /api/ai/conversations/[id];
  * Full auto first asks for confirmation and a duration.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -73,14 +73,14 @@ export function useAutomationMode({
 }): AutomationModeController {
 	const { t } = useI18n();
 	const [busy, setBusy] = useState(false);
-	const [fullAutoDialogConvId, setFullAutoDialogConvId] = useState<string | null>(null);
+	const [fullAutoScope, setFullAutoScope] = useState<string | null>(null);
 	// Read in effects and handlers only: a render that read the clock would differ between server and browser.
 	const [now, setNow] = useState<number | null>(null);
 	const busyRef = useRef(false);
 
-	const activeConvId = activeConv?.id ?? null;
+	const scope = activeConv ? JSON.stringify([activeConv.id, activeConv.pinnedServerIds ?? []]) : null;
 	const fullAutoLockMessage = modeLockMessage(t, "FULL_AUTO", caps);
-	if (fullAutoDialogConvId !== null && (fullAutoDialogConvId !== activeConvId || fullAutoLockMessage !== null)) setFullAutoDialogConvId(null);
+	if (fullAutoScope !== null && (fullAutoScope !== scope || fullAutoLockMessage !== null)) setFullAutoScope(null);
 
 	const requested: AutomationMode = activeConv?.automationMode ?? "ASSISTED";
 	const expiresAt = activeConv?.automationModeExpiresAt ?? null;
@@ -115,6 +115,7 @@ export function useAutomationMode({
 		setBusy(true);
 		try {
 			const body: Record<string, unknown> = { automationMode: mode };
+			if (mode === "AUTO" || mode === "FULL_AUTO") body.expectedPinnedServerIds = activeConv.pinnedServerIds ?? [];
 			if (mode === "FULL_AUTO") {
 				const max = caps.maxFullAutoTtlMinutes;
 				if (max === null) return false;
@@ -142,30 +143,30 @@ export function useAutomationMode({
 		}
 		if (mode === "FULL_AUTO") {
 			if (!activeConv) return;
-			setFullAutoDialogConvId(activeConv.id);
+			setFullAutoScope(scope);
 			return;
 		}
 		if (mode === effective.effective && mode === requested && activeConv?.hostingEnabled) return;
 		void applyMode(mode);
-	}, [activeConv, addToast, applyMode, caps, effective.effective, requested, t]);
+	}, [activeConv, addToast, applyMode, caps, effective.effective, requested, scope, t]);
 
 	const confirmFullAuto = useCallback(async (ttlMinutes: number) => {
-		if (!activeConv || fullAutoDialogConvId !== activeConv.id) {
-			setFullAutoDialogConvId(null);
+		if (!activeConv || fullAutoScope !== scope) {
+			setFullAutoScope(null);
 			return;
 		}
-		if (await applyMode("FULL_AUTO", ttlMinutes)) setFullAutoDialogConvId(null);
-	}, [activeConv, applyMode, fullAutoDialogConvId]);
+		if (await applyMode("FULL_AUTO", ttlMinutes)) setFullAutoScope(null);
+	}, [activeConv, applyMode, fullAutoScope, scope]);
 
 	const closeFullAutoDialog = useCallback(() => {
-		if (!busyRef.current) setFullAutoDialogConvId(null);
+		if (!busyRef.current) setFullAutoScope(null);
 	}, []);
 
 	const dropToConfirm = useCallback(() => {
 		void applyMode("ASSISTED");
 	}, [applyMode]);
 
-	const fullAutoDialogOpen = Boolean(fullAutoDialogConvId && activeConv?.id === fullAutoDialogConvId);
+	const fullAutoDialogOpen = Boolean(fullAutoScope && scope === fullAutoScope);
 
 	return {
 		requested,

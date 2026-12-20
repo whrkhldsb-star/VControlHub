@@ -23,7 +23,7 @@ export function AiFullAutoDialog({
 	maxTtlMinutes,
 	defaultTtlMinutes,
 	allowCritical,
-	pinnedServerCount,
+	pinnedServerNames,
 	renewing = false,
 	onCancel,
 	onConfirm,
@@ -33,7 +33,7 @@ export function AiFullAutoDialog({
 	maxTtlMinutes: number;
 	defaultTtlMinutes: number;
 	allowCritical: boolean;
-	pinnedServerCount: number;
+	pinnedServerNames: string[];
 	/** Full auto is already on: confirming starts the window again from now. */
 	renewing?: boolean;
 	onCancel: () => void;
@@ -81,9 +81,9 @@ export function AiFullAutoDialog({
 							continues: maxConsecutiveAutoContinues("FULL_AUTO"),
 						})}
 					</li>
-					<li>
-						{pinnedServerCount > 0
-							? t("aiPage.fullAuto.pinsNote", { count: pinnedServerCount })
+					<li className="[overflow-wrap:anywhere]">
+						{pinnedServerNames.length > 0
+							? t("aiPage.fullAuto.pinsNote", { servers: pinnedServerNames.join(t("common.listSeparator")) })
 							: t("aiPage.fullAuto.noPinsNote")}
 					</li>
 				</ul>

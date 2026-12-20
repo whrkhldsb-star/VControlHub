@@ -44,7 +44,18 @@ describe("AiModeSwitcher", () => {
 		fireEvent.click(screen.getByRole("button", { name: "全自动" }));
 		expect(onRequestMode).toHaveBeenCalledWith("FULL_AUTO");
 		// The hint says what the mode in effect does.
-		expect(screen.getByText("只读诊断和低、中风险命令自动执行；高风险命令（如重启服务、改配置、部署）和超过 5 台服务器的批量操作仍需你一键确认。")).toBeInTheDocument();
+		expect(screen.getByText(/低、中风险命令自动执行.*5 台.*没有倒计时/)).toBeInTheDocument();
+	});
+
+	it("lets a phone user read all three modes before granting anything", () => {
+		const { onRequestMode } = renderSwitcher(allModes);
+		fireEvent.click(screen.getByRole("button", { name: "模式说明" }));
+		const hints = document.querySelector("[data-mode-hint]");
+		expect(hints).toHaveTextContent(/由你确认后才执行/);
+		expect(hints).toHaveTextContent(/没有倒计时/);
+		expect(hints).toHaveTextContent(/有效期内.*高风险命令/);
+		expect(hints).toHaveTextContent(/未固定.*任意服务器/);
+		expect(onRequestMode).not.toHaveBeenCalled();
 	});
 
 	it("keeps modes beyond the account's permissions visible, locked, with the reason", () => {
@@ -100,11 +111,11 @@ describe("AiFullAutoDialog", () => {
 		const onConfirm = vi.fn();
 		const onCancel = vi.fn();
 		render(
-			<AiFullAutoDialog open busy={false} maxTtlMinutes={240} defaultTtlMinutes={240} allowCritical={false} pinnedServerCount={2} onCancel={onCancel} onConfirm={onConfirm} />,
+			<AiFullAutoDialog open busy={false} maxTtlMinutes={240} defaultTtlMinutes={240} allowCritical={false} pinnedServerNames={["主节点", "备用节点"]} onCancel={onCancel} onConfirm={onConfirm} />,
 		);
 		const dialog = screen.getByRole("alertdialog", { name: "开启全自动模式？" });
 		expect(dialog).toHaveTextContent("严重命令仍需你确认，黑名单命令永远不会自动执行。");
-		expect(dialog).toHaveTextContent("已固定 2 台服务器：只会在这些服务器上自动执行。");
+		expect(dialog).toHaveTextContent("仅在以下固定服务器上自动执行：主节点、备用节点。");
 		const durations = screen.getByRole("group", { name: "有效期" });
 		expect(Array.from(durations.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["30 分钟", "2 小时", "4 小时"]);
 		expect(screen.getByRole("button", { name: "4 小时" })).toHaveAttribute("aria-pressed", "true");
@@ -117,7 +128,7 @@ describe("AiFullAutoDialog", () => {
 
 	it("drops a selected week if refreshed capabilities shorten an open renewal dialog", () => {
 		const onConfirm = vi.fn();
-		const dialog = (max: number) => <AiFullAutoDialog open renewing busy={false} maxTtlMinutes={max} defaultTtlMinutes={Math.min(240, max)} allowCritical={false} pinnedServerCount={0} onCancel={vi.fn()} onConfirm={onConfirm} />;
+		const dialog = (max: number) => <AiFullAutoDialog open renewing busy={false} maxTtlMinutes={max} defaultTtlMinutes={Math.min(240, max)} allowCritical={false} pinnedServerNames={[]} onCancel={vi.fn()} onConfirm={onConfirm} />;
 		const { rerender } = render(dialog(10_080));
 		fireEvent.click(screen.getByRole("button", { name: "7 天" }));
 		rerender(dialog(30));
@@ -128,8 +139,8 @@ describe("AiFullAutoDialog", () => {
 	});
 
 	it("warns when no server is pinned", () => {
-		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={60} defaultTtlMinutes={30} allowCritical pinnedServerCount={0} onCancel={vi.fn()} onConfirm={vi.fn()} />);
-		expect(screen.getByText("未固定服务器：AI 可以在你有权限的任意服务器上自动执行命令。")).toBeInTheDocument();
+		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={60} defaultTtlMinutes={30} allowCritical pinnedServerNames={[]} onCancel={vi.fn()} onConfirm={vi.fn()} />);
+		expect(screen.getByText(/未固定服务器.*新增.*新获授权/)).toBeInTheDocument();
 		expect(screen.getByText("平台允许全自动执行严重命令，黑名单命令永远不会自动执行。")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "30 分钟" })).toHaveAttribute("aria-pressed", "true");
 	});

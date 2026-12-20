@@ -1,4 +1,5 @@
 import type { AiAutomationMode } from "@prisma/client";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
@@ -22,20 +23,31 @@ export function conversationOwnerWhere(session: TeamSession) {
 }
 
 /**
- * The pinned servers a viewer may see now (a server-read grant, in their scope). Only disclosure uses this list:
- * the stored pin set keeps scoping AUTO / FULL_AUTO execution, so pins hidden from the viewer never broaden it.
+ * The pinned servers a viewer may see now (a server-read grant, in their scope): the pins the page shows and the
+ * switcher sends back with a grant. The stored pin set keeps scoping AUTO / FULL_AUTO execution, so pins hidden from
+ * the viewer never broaden it. `db` is the transaction holding the conversation row when the answer must be locked.
  */
-export async function disclosablePinnedServerIds(ids: readonly string[], session: TeamSession): Promise<string[]> {
+export async function disclosablePinnedServerIds(
+	ids: readonly string[],
+	session: TeamSession,
+	db?: Parameters<typeof loadServerDisclosureGrants>[2],
+): Promise<string[]> {
 	if (ids.length === 0) return [];
-	const grants = await loadServerDisclosureGrants(session, ids);
+	const grants = await loadServerDisclosureGrants(session, ids, db);
 	return ids.filter((id) => grants.read.has(id));
 }
 
-export async function withDisclosablePins<T extends { pinnedServerIds?: string[] | null }>(rows: T[], session: TeamSession): Promise<T[]> {
+export async function withDisclosablePins<T extends { pinnedServerIds?: string[] | null }>(rows: T[], session: TeamSession) {
 	const all = [...new Set(rows.flatMap((row) => row.pinnedServerIds ?? []))];
-	if (all.length === 0) return rows.map((row) => ({ ...row, pinnedServerIds: [] }));
-	const grants = await loadServerDisclosureGrants(session, all);
-	return rows.map((row) => ({ ...row, pinnedServerIds: (row.pinnedServerIds ?? []).filter((id) => grants.read.has(id)) }));
+	// A saved pin can be outside the bounded picker. Resolve its name under the same read grant as its id.
+	const servers = all.length && sessionHasPermission(session, "server:read")
+		? await prisma.server.findMany({ where: { id: { in: all }, AND: [serverTeamWhere(session)] }, select: { id: true, name: true } })
+		: [];
+	const names = new Map(servers.map(({ id, name }) => [id, name]));
+	return rows.map((row) => {
+		const pinnedServerIds = (row.pinnedServerIds ?? []).filter((id) => names.has(id));
+		return { ...row, pinnedServerIds, pinnedServerNames: pinnedServerIds.map((id) => names.get(id)!) };
+	});
 }
 
 /**
@@ -90,10 +102,19 @@ export async function assertRequestedAutomationModeAllowed(
 		return { mode, expiresAt: null };
 	}
 	const viaToken = Boolean(verifiedBearerTokenId(session));
+	// A Full auto grant is checked with the window it gets: without one it would count as expired.
+	let expiresAt: Date | null = null;
+	if (mode === "FULL_AUTO") {
+		// Existing windows keep their stored expiry. Only a new grant or explicit renewal reads the live cap.
+		const { getAiMaxFullAutoTtlMinutes } = await import("@/lib/settings/service");
+		const clampedMinutes = clampFullAutoTtlMinutes(ttlMinutes, await getAiMaxFullAutoTtlMinutes());
+		expiresAt = new Date(Date.now() + clampedMinutes * 60_000);
+	}
 	// The conversation-wide ceiling (no target yet): each action is capped again by its own targets' policy.
 	const { policies } = await getScopedApprovalPolicies({ targets: [], fresh: true });
 	const resolved = resolveEffectiveAutomationMode({
 		requestedMode: mode,
+		expiresAt,
 		policies,
 		session,
 		viaToken,
@@ -102,13 +123,7 @@ export async function assertRequestedAutomationModeAllowed(
 		const permission = mode === "FULL_AUTO" ? "ai:action:full-auto" : "ai:action:auto";
 		throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission }));
 	}
-	if (mode === "FULL_AUTO") {
-		// Existing windows keep their stored expiry. Only a new grant or explicit renewal reads the live cap.
-		const { getAiMaxFullAutoTtlMinutes } = await import("@/lib/settings/service");
-		const clampedMinutes = clampFullAutoTtlMinutes(ttlMinutes, await getAiMaxFullAutoTtlMinutes());
-		return { mode, expiresAt: new Date(Date.now() + clampedMinutes * 60_000) };
-	}
-	return { mode, expiresAt: null };
+	return { mode, expiresAt };
 }
 
 export const HOSTED_ACTION_SELECT = {

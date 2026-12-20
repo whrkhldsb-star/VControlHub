@@ -5,7 +5,7 @@
  * first, and Auto / Full auto run commands only on them while any are pinned. Adding needs `server:read` (the
  * page then lists the servers this account may reach); a pin whose server is not listed shows its id.
  */
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Plus, Search, Server, X } from "@/components/icons";
 import { Chip } from "@/components/ui-primitives";
@@ -37,8 +37,19 @@ export function AiPinnedServers({
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const menuRef = useRef<HTMLDivElement | null>(null);
+	const searchRef = useRef<HTMLInputElement | null>(null);
 	const listId = useId();
-	useDismiss({ open, refs: [menuRef], onDismiss: () => setOpen(false) });
+	useDismiss({
+		open,
+		refs: [menuRef],
+		onDismiss: (reason) => {
+			setOpen(false);
+			if (reason === "escape") menuRef.current?.querySelector("button")?.focus({ preventScroll: true });
+		},
+	});
+	useLayoutEffect(() => {
+		if (open) searchRef.current?.focus({ preventScroll: true });
+	}, [open]);
 
 	const byId = useMemo(() => new Map(servers.map((server) => [server.id, server])), [servers]);
 	const filtered = useMemo(() => {
@@ -85,6 +96,7 @@ export function AiPinnedServers({
 						{canEdit ? (
 							<button
 								type="button"
+								disabled={saving}
 								onClick={() => onChange(pinnedIds.filter((pinned) => pinned !== id))}
 								aria-label={t("aiPage.pins.remove", { name })}
 								title={t("aiPage.pins.remove", { name })}
@@ -108,7 +120,8 @@ export function AiPinnedServers({
 					<span className="max-w-[10rem] truncate">{t("aiPage.pins.quickPin", { name: onlyServer.name })}</span>
 				</Chip>
 			) : canEdit && servers.length > 0 ? (
-				<div ref={menuRef} className="relative">
+				// On narrow screens the composer anchors the picker, even if a long pin wraps the trigger.
+				<div ref={menuRef} className="lg:relative">
 					<Chip
 						dashed
 						icon={<Plus size={12} aria-hidden />}
@@ -116,20 +129,20 @@ export function AiPinnedServers({
 						aria-haspopup="listbox"
 						aria-controls={open ? listId : undefined}
 						aria-label={t("aiPage.pins.add")}
-						disabled={full}
+						disabled={saving || full}
 						title={full ? t("aiPage.pins.max", { max: MAX_PINNED_SERVERS }) : t("aiPage.pins.hint")}
 						onClick={() => setOpen((value) => !value)}
 					>
 						<span className="hidden sm:inline">{t("aiPage.pins.add")}</span>
 					</Chip>
 					{open ? (
-						<div data-popover className="absolute bottom-full left-0 z-30 mb-1.5 w-72 max-w-[calc(100vw-2rem)] p-2">
+						<div data-popover className="absolute inset-x-3 bottom-full z-30 mb-1.5 p-2 lg:inset-x-auto lg:left-0 lg:w-72">
 							<label className="relative block">
 								<Search size={13} aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
 								<input
 									type="search"
 									value={query}
-									autoFocus
+									ref={searchRef}
 									onChange={(event) => setQuery(event.target.value)}
 									aria-label={t("aiPage.pins.search")}
 									placeholder={t("aiPage.pins.search")}
@@ -154,13 +167,13 @@ export function AiPinnedServers({
 												type="button"
 												role="option"
 												aria-selected={pinned}
-												disabled={!pinned && full}
+												disabled={saving || (!pinned && full)}
 												onClick={() => toggle(server.id)}
 												data-menu-item
 												className={cn("w-full", pinned && "font-medium !text-[var(--accent)]")}
 											>
-												<span className="min-w-0 flex-1 truncate text-left">{server.name}</span>
-												<span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">{server.host}</span>
+												<span className="min-w-0 flex-1 whitespace-normal text-left [overflow-wrap:anywhere]">{server.name}</span>
+												<span className="max-w-[45%] whitespace-normal font-mono text-[10px] text-[var(--text-muted)] [overflow-wrap:anywhere]">{server.host}</span>
 											</button>
 										);
 									})

@@ -1,5 +1,6 @@
 import type { AiAutomationMode, Prisma } from "@prisma/client";
 import { commandContentSha256, type CommandReview } from "@/lib/command/service";
+import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
@@ -57,6 +58,9 @@ export async function prepareHostedCommand(
     payload.command = editedCommand;
     reviewedCommand = { ...reviewedCommand, sha256: commandContentSha256(payload, review.executionTimeoutMs) };
     params = { ...params, originalCommand, command: editedCommand, reviewedCommand };
+    if (typeof params.commandOperatingSystem === "string") {
+      params.commandRisk = classifyCommandRisk(editedCommand, params.commandOperatingSystem).level;
+    }
   }
   // The compare-and-swap locks exactly the card used to build this request, including its policy target list.
   const where = {

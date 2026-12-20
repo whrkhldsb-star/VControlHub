@@ -162,18 +162,32 @@ export function AiModeSwitcher({
 			>
 				<Info size={14} aria-hidden />
 			</button>
-			{/* One line on wider screens (the full text in its title); behind the info button on phones. */}
+			{/* A touch user needs to compare the modes before tapping one: Auto takes effect on the first tap. */}
 			<p
 				id={hintId}
 				aria-live="polite"
 				title={busy ? undefined : hint}
 				data-mode-hint=""
 				className={cn(
-					"order-last min-w-0 basis-full text-[11px] leading-4 text-[var(--text-muted)] sm:truncate",
+					"order-last min-w-0 basis-full text-[11px] leading-4 text-[var(--text-muted)]",
+					infoOpen ? "max-h-[30dvh] space-y-1 overflow-y-auto text-xs" : "sm:truncate",
 					infoOpen || explainedLock ? "block" : "hidden sm:block",
 				)}
 			>
-				{busy ? t("aiPage.mode.saving") : hint}
+				{busy ? t("aiPage.mode.saving") : infoOpen ? (
+					<>
+						{!hostingEnabled || effective.effective === "PLAN_ONLY" || capabilities.aiCommandPolicy === "always" ? (
+							<span className="block">{capabilities.aiCommandPolicy === "always" && hostingEnabled ? t("aiPage.mode.policyAlways") : hint}</span>
+						) : null}
+						{AUTOMATION_TIERS.map((mode) => (
+							<span key={mode} className="block">
+								<strong>{label(mode)}</strong>{" "}
+								{modeLockMessage(t, mode, capabilities) ?? modeHint(t, mode, capabilities)}
+							</span>
+						))}
+						<span className="block">{t("aiPage.pins.hint")}</span>
+					</>
+				) : hint}
 			</p>
 		</div>
 	);

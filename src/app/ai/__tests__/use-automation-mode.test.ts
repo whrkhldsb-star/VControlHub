@@ -51,7 +51,7 @@ describe("useAutomationMode", () => {
 	it("saves a mode at once and hands the updated conversation back", async () => {
 		const { result, updated } = setup(conv());
 		await act(async () => { result.current.requestMode("AUTO"); });
-		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]]);
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO", expectedPinnedServerIds: [] }]]);
 		expect(updated).toHaveBeenCalledWith(expect.objectContaining({ automationMode: "AUTO" }));
 	});
 
@@ -75,15 +75,26 @@ describe("useAutomationMode", () => {
 		expect(result.current.fullAutoDialogOpen).toBe(true);
 		expect(api.patch).not.toHaveBeenCalled();
 		await act(async () => { await result.current.confirmFullAuto(15); });
-		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", automationModeTtlMinutes: 15 }]]);
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", expectedPinnedServerIds: [], automationModeTtlMinutes: 15 }]]);
 		expect(result.current.fullAutoDialogOpen).toBe(false);
+	});
+
+	it("withdraws confirmation if the open conversation's pins change", async () => {
+		const { result, rerender } = setup(conv({ pinnedServerIds: ["web"] }));
+		act(() => { result.current.requestMode("FULL_AUTO"); });
+		rerender({ activeConv: conv({ pinnedServerIds: [] }) });
+		expect(result.current.fullAutoDialogOpen).toBe(false);
+		await act(() => result.current.confirmFullAuto(30));
+		expect(api.patch).not.toHaveBeenCalled();
+		await act(async () => { result.current.requestMode("AUTO"); });
+		expect(api.patch).toHaveBeenCalledWith("/api/ai/conversations/conv-1", { automationMode: "AUTO", expectedPinnedServerIds: [] });
 	});
 
 	it("caps a submitted Full auto duration at the page's current limit", async () => {
 		const { result } = setup(conv(), { ...allModes, maxFullAutoTtlMinutes: 60 });
 		act(() => { result.current.requestMode("FULL_AUTO"); });
 		await act(async () => { await result.current.confirmFullAuto(10_080); });
-		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", automationModeTtlMinutes: 60 }]]);
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", expectedPinnedServerIds: [], automationModeTtlMinutes: 60 }]]);
 	});
 
 	it("keeps the dialog open when the server refuses Full auto", async () => {
@@ -108,7 +119,7 @@ describe("useAutomationMode", () => {
 		expect(api.patch).not.toHaveBeenCalled();
 		expect(addToast).toHaveBeenCalledWith("error", result.current.fullAutoLockMessage);
 		await act(async () => result.current.requestMode("AUTO"));
-		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]]);
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO", expectedPinnedServerIds: [] }]]);
 	});
 
 	it("drops back to Confirm in one call", async () => {

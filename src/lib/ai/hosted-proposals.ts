@@ -217,10 +217,9 @@ export async function createHostedAction(input: {
     if (!parsed.success) {
       throw new HostedNonDisclosingError(firstSchemaSentence(parsed.error) ?? t("backend.ai.invalidActionParameters"));
     }
-    const assessment = classifyCommandRisk(
-      parsed.data.command,
-      typeof resolvedServer?.operatingSystem === "string" ? resolvedServer.operatingSystem : "LINUX",
-    );
+    const commandOperatingSystem = typeof resolvedServer?.operatingSystem === "string" ? resolvedServer.operatingSystem : "LINUX";
+    const assessment = classifyCommandRisk(parsed.data.command, commandOperatingSystem);
+    params = { ...params, commandRisk: assessment.level, commandOperatingSystem };
     effectiveRisk = configRiskFloor(tool.actionType, params, maxRiskLevel(tool.riskLevel, assessment.level));
     riskReasons = withProtectedReason(tool.actionType, params, assessment.reasons);
     denylisted = assessment.denylisted;

@@ -55,6 +55,10 @@ describe("AI working mode rules (client mirror of lib/ai/execution-mode)", () =>
 		const active = resolveEffectiveMode({ requested: "FULL_AUTO", expiresAt: "2026-11-28T10:10:00.000Z", caps: caps(), now });
 		expect(active).toMatchObject({ effective: "FULL_AUTO", downgraded: false, remainingMs: 600_000 });
 
+		for (const expiresAt of [null, undefined, "not-a-date"]) {
+			expect(resolveEffectiveMode({ requested: "FULL_AUTO", expiresAt, caps: caps(), now }))
+				.toMatchObject({ effective: "ASSISTED", reasons: ["expired"], remainingMs: null });
+		}
 		const expired = resolveEffectiveMode({ requested: "FULL_AUTO", expiresAt: "2026-11-28T09:59:59.000Z", caps: caps(), now });
 		expect(expired).toMatchObject({ effective: "ASSISTED", downgraded: true, reasons: ["expired"], remainingMs: null });
 

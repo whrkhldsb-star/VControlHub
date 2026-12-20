@@ -148,7 +148,7 @@ export async function requestConfigRollback(
     conversationId: source.conversationId,
     messageId: source.messageId,
     tool,
-    params,
+    params: { ...params, commandRisk: assessment.level },
     serverId: server.id,
     teamId: server.teamId,
     effectiveRisk,

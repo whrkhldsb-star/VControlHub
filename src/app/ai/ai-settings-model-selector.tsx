@@ -86,7 +86,7 @@ export function AiSettingsModelSelector({
   });
 
   return (
-    <div className="col-span-2 md:col-span-2 relative">
+    <div className="relative col-span-full min-w-0 md:col-span-2">
       <span id={labelId} className="ui-label">
         {t("aiPage.model")}
         {modelsLoading && (

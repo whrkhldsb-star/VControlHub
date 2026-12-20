@@ -183,19 +183,19 @@ describe("three tiers in the composer", () => {
 describe("Full auto that lasts", () => {
 	it("offers half an hour to seven days, preselects four hours, and confirms a week", () => {
 		const onConfirm = vi.fn();
-		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={10_080} defaultTtlMinutes={240} allowCritical pinnedServerCount={1} onCancel={vi.fn()} onConfirm={onConfirm} />);
+		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={10_080} defaultTtlMinutes={240} allowCritical pinnedServerNames={["主节点"]} onCancel={vi.fn()} onConfirm={onConfirm} />);
 		const windows = screen.getByRole("group", { name: "有效期" });
 		expect(Array.from(windows.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["30 分钟", "2 小时", "4 小时", "8 小时", "1 天", "7 天"]);
 		expect(screen.getByRole("button", { name: "4 小时" })).toHaveAttribute("aria-pressed", "true");
 		expect(screen.getByText(/每轮最多自动执行 20 项变更，一次回答最多 25 轮工具调用.*最多连续 10 次/)).toBeInTheDocument();
-		expect(screen.getByText(/改动含密钥的文件/)).toBeInTheDocument();
+		expect(screen.getByText(/受保护、涉及密钥或无法核对原内容的配置变更.*始终需要确认/)).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "7 天" }));
 		fireEvent.click(screen.getByRole("button", { name: "开启 7 天" }));
 		expect(onConfirm).toHaveBeenCalledWith(10_080);
 	});
 
 	it("says a renewal starts the window again", () => {
-		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={10_080} defaultTtlMinutes={240} allowCritical={false} pinnedServerCount={0} renewing onCancel={vi.fn()} onConfirm={vi.fn()} />);
+		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={10_080} defaultTtlMinutes={240} allowCritical={false} pinnedServerNames={[]} renewing onCancel={vi.fn()} onConfirm={vi.fn()} />);
 		expect(screen.getByText("从现在起重新计时。")).toBeInTheDocument();
 	});
 
@@ -329,13 +329,15 @@ describe("starting work on a server is one click", () => {
 describe("the settings open as a sheet over the transcript", () => {
 	beforeEach(() => vi.clearAllMocks());
 
-	it("is bounded, closes with its button or Escape, and offers the three tiers", () => {
+	it.each([
+		["zh", "当前模式：手动（只读）", "请在输入栏上方查看模式说明或切换模式。", "关闭设置"],
+		["en", "Current mode: Manual (read-only)", "Use the controls above the message box to review or change the mode.", "Close settings"],
+	] as const)("shows the saved mode as text in %s and closes with its button or Escape", (locale, mode, hint, close) => {
 		const onClose = vi.fn();
-		const onRequestMode = vi.fn();
 		render(
 			<AiSettingsPanel
 				show
-				settingsForm={{ model: "gpt-4o", systemPrompt: "", temperature: 0.7, maxTokens: 4096, topP: 1, frequencyPenalty: 0, presencePenalty: 0, enableVision: false, hostingEnabled: true, automationMode: "PLAN_ONLY" }}
+				settingsForm={{ model: "gpt-4o", systemPrompt: "", temperature: 0.7, maxTokens: 4096, topP: 1, frequencyPenalty: 0, presencePenalty: 0, enableVision: false, hostingEnabled: true }}
 				setSettingsForm={vi.fn()}
 				modelList={[]}
 				modelsLoading={false}
@@ -346,20 +348,19 @@ describe("the settings open as a sheet over the transcript", () => {
 				currentModelSupportsVision={false}
 				onSaveSettings={vi.fn()}
 				onRefreshModels={vi.fn()}
-				capabilities={everything}
-				onRequestMode={onRequestMode}
+				currentMode="PLAN_ONLY"
 				onClose={onClose}
 			/>,
+			{ locale },
 		);
 		const sheet = document.querySelector("[data-ai-settings-panel]") as HTMLElement;
 		expect(sheet.className).toMatch(/absolute inset-x-0 top-0 z-20 max-h-\[min\(36rem,85%\)\] overflow-y-auto/);
-		const tiers = Array.from(sheet.querySelectorAll("[data-mode]")).map((button) => button.getAttribute("data-mode"));
-		expect(tiers).toEqual(["ASSISTED", "AUTO", "FULL_AUTO"]);
-		// A legacy plan-only conversation shows under Manual.
-		expect(sheet.querySelector("[data-mode='ASSISTED']")).toHaveAttribute("aria-pressed", "true");
+		expect(sheet.querySelector("[data-mode]")).toBeNull();
+		expect(sheet).toHaveTextContent(mode);
+		expect(sheet).toHaveTextContent(hint);
 		fireEvent.keyDown(sheet, { key: "Escape" });
 		expect(onClose).toHaveBeenCalledOnce();
-		fireEvent.click(screen.getByRole("button", { name: "关闭设置" }));
+		fireEvent.click(screen.getByRole("button", { name: close }));
 		expect(onClose).toHaveBeenCalledTimes(2);
 	});
 });

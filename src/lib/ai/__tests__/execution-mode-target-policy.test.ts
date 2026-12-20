@@ -32,6 +32,7 @@ describe("target_policy_ceiling", () => {
   it("caps the effective mode by the targets' layered ceiling and says so", () => {
     const result = resolveEffectiveAutomationMode({
       requestedMode: "FULL_AUTO",
+      expiresAt: new Date(Date.now() + 60_000),
       policies: platform,
       targetPolicies: { ...platform, aiMaxAutomationMode: "confirm" },
       session: admin,

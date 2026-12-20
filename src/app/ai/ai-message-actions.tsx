@@ -1,4 +1,5 @@
 import { useI18n } from "@/lib/i18n/use-locale";
+import { approvalRiskDisplay } from "./ai-automation-mode";
 import {
   canRollbackConfig,
   hostedActionCommandRequestId,
@@ -50,7 +51,7 @@ export function AiMessageActions({
         {t("aiPage.toolActivity")}
       </div>
       {hostedActions.map((action) => {
-        const risk = action.effectiveRisk || action.riskLevel;
+        const { risk, floor } = approvalRiskDisplay(action, null);
         const tracked = trackedActions[action.id];
         const requested = action.status === "APPROVED" && Boolean(hostedActionCommandRequestId(action));
         return (
@@ -88,6 +89,9 @@ export function AiMessageActions({
                 </span>
               )}
             </div>
+            {floor && action.status !== "PENDING_APPROVAL" && <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              {t(floor.note, { risk: label(`aiPage.risk.${floor.level}`, floor.level) })}
+            </p>}
             {action.errorMessage && (
               <p className="mt-1 break-words text-xs text-[var(--danger)]">
                 {action.errorMessage}

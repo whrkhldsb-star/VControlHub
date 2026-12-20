@@ -87,15 +87,22 @@ describe("useConvSettingsForm when a save is refused", () => {
 	});
 });
 
-it("discards the automation mode before another edit in the same conversation", async () => {
+it("stages server tools and discards them before another edit in the same conversation", async () => {
 	api.patch.mockReset().mockResolvedValue({});
 	const props = { activeConvId: "same", activeConv: { ...conversation("model-a"), automationMode: "PLAN_ONLY" as const }, refreshConversations: vi.fn(), onSaved: vi.fn(), addToast: vi.fn() };
 	const { result } = renderHook(() => useConvSettingsForm(props));
-	await waitFor(() => expect(result.current.settingsForm.automationMode).toBe("PLAN_ONLY"));
-	act(() => result.current.setSettingsForm((form) => ({ ...form, automationMode: "ASSISTED" })));
+	await waitFor(() => expect(result.current.settingsForm.model).toBe("model-a"));
+	expect(result.current.settingsForm).not.toHaveProperty("automationMode");
+	act(() => result.current.setSettingsForm((form) => ({ ...form, hostingEnabled: true })));
+	expect(api.patch).not.toHaveBeenCalled();
+	expect(result.current.dirty).toBe(true);
 	act(() => result.current.resetForm());
+	expect(result.current.settingsForm.hostingEnabled).toBe(false);
 	expect(result.current.dirty).toBe(false);
 	act(() => result.current.setSettingsForm((form) => ({ ...form, temperature: 0.9 })));
 	await act(() => result.current.handleSaveSettings());
 	expect(api.patch).toHaveBeenLastCalledWith("/api/ai/conversations/same", { temperature: 0.9 });
+	act(() => result.current.setSettingsForm((form) => ({ ...form, hostingEnabled: true })));
+	await act(() => result.current.handleSaveSettings());
+	expect(api.patch).toHaveBeenLastCalledWith("/api/ai/conversations/same", { hostingEnabled: true });
 });

@@ -14,9 +14,6 @@ import { AiSettingsModelSelector } from "./ai-settings-model-selector";
 import { ActionButton } from "@/components/action-button";
 import { X } from "@/components/icons";
 import { IconButton } from "@/components/ui-primitives";
-import { AUTOMATION_TIERS, DEFAULT_AI_CAPABILITIES, tierOf } from "./ai-automation-mode";
-import { LockGlyph, modeHint } from "./ai-mode-switcher";
-import { modeLockMessage } from "./hooks/use-automation-mode";
 
 export function AiSettingsPanel({
   show,
@@ -31,14 +28,11 @@ export function AiSettingsPanel({
   currentModelSupportsVision,
   onSaveSettings,
   onRefreshModels,
-  capabilities,
-  onRequestMode,
-  modeBusy = false,
+  currentMode,
   onClose,
 }: SettingsPanelProps) {
   const { t } = useI18n();
   if (!show) return null;
-  const caps = capabilities ?? DEFAULT_AI_CAPABILITIES;
 
   return (
     <div
@@ -248,8 +242,7 @@ export function AiSettingsPanel({
           </label>
         </div>
 
-        {/* Hosting (AI托管) toggle */}
-        <div className="flex items-end gap-2">
+        <div className="col-span-full flex min-w-0 flex-col gap-1.5 md:col-span-2">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -264,63 +257,18 @@ export function AiSettingsPanel({
             />
             <span className="text-xs text-[var(--text-secondary)]">
               {t("aiPage.hostedMode")}
-              <span className="text-xs text-[var(--warning)]/60 ml-1">
-                {t("aiPage.hostedHint")}
-              </span>
             </span>
           </label>
+          <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("aiPage.hostedHint")}</p>
         </div>
 
-        {settingsForm.hostingEnabled && (
-          <fieldset className="col-span-full flex min-w-0 flex-col gap-1.5 md:col-span-2">
-            <legend className="ui-label">
-              {t("aiPage.automationMode")}
-            </legend>
-            {/* The same three tiers, locks and reasons as the composer: a change here is saved at once. A legacy
-                PLAN_ONLY conversation shows under Manual. */}
-            <div data-inset className="grid min-h-10 grid-cols-3 gap-1 p-1">
-              {AUTOMATION_TIERS.map((mode) => {
-                const lock = modeLockMessage(t, mode, caps);
-                const selected = tierOf(settingsForm.automationMode) === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-mode={mode}
-                    aria-pressed={selected}
-                    aria-disabled={lock || modeBusy || !onRequestMode ? "true" : undefined}
-                    aria-label={lock ? t("aiPage.mode.lockedAria", { mode: t(`aiPage.mode.${mode}.label`) }) : undefined}
-                    title={lock ?? modeHint(t, mode, caps)}
-                    onClick={() => {
-                      if (modeBusy || !onRequestMode) return;
-                      onRequestMode(mode);
-                    }}
-                    className={cn(
-                      "inline-flex min-w-0 items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                      selected
-                        ? "bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-sm"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]",
-                      lock && "cursor-not-allowed opacity-60",
-                    )}
-                  >
-                    {lock ? <LockGlyph /> : null}
-                    <span className="truncate">{t(`aiPage.mode.${mode}.label`)}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-xs leading-4 text-[var(--text-muted)]" aria-live="polite">
-              {modeBusy ? t("aiPage.mode.saving") : modeHint(t, settingsForm.automationMode, caps)}
-            </p>
-          </fieldset>
-        )}
-
-        {/* Save button */}
-        <div className="flex items-end gap-2">
-          <ActionButton size="sm" type="button" variant="ghost"
-            onClick={onSaveSettings}>
-            {t("aiPage.saveSettings")}
-          </ActionButton>
+        <div className="col-span-full min-w-0 space-y-1.5 md:col-span-2" data-current-mode="">
+          <p className="text-sm font-medium" aria-live="polite">
+            {t("aiPage.automationMode", {
+              mode: currentMode ? t(`aiPage.mode.${currentMode}.label`) : t("aiPage.mode.toolsDisabled"),
+            })}
+          </p>
+          <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("aiPage.mode.switchInComposer")}</p>
         </div>
       </div>
 
@@ -342,6 +290,11 @@ export function AiSettingsPanel({
           placeholder={t("aiPage.systemPromptPlaceholder")}
           className={cn(UI_INPUT, "mt-1 resize-none text-xs")}
         />
+      </div>
+      <div className="mt-3 flex justify-end">
+        <ActionButton type="button" onClick={onSaveSettings}>
+          {t("aiPage.saveSettings")}
+        </ActionButton>
       </div>
     </div>
   );

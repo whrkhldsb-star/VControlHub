@@ -17,7 +17,6 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { type ConvItem, DEFAULT_SETTINGS_FORM } from "../ai-types";
 import type { ToastFn } from "@/components/toast-provider";
 
-
 export function useConvSettingsForm({
   activeConv,
   activeConvId,
@@ -59,7 +58,6 @@ export function useConvSettingsForm({
           presencePenalty: activeConv.presencePenalty,
           enableVision: activeConv.enableVision,
           hostingEnabled: activeConv.hostingEnabled,
-          automationMode: activeConv.automationMode ?? "ASSISTED",
         };
         setSettingsForm(next);
         setBaseline(next);
@@ -83,17 +81,6 @@ export function useConvSettingsForm({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [serverModel]);
-
-  // The working mode is switched at once (composer, header, this panel) and never saved from here:
-  // the form only mirrors it, so it can neither look unsaved nor go back out stale with another field.
-  const serverMode = activeConv?.automationMode ?? "ASSISTED";
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setBaseline((previous) => (previous.automationMode === serverMode ? previous : { ...previous, automationMode: serverMode }));
-      setSettingsForm((form) => (form.automationMode === serverMode ? form : { ...form, automationMode: serverMode }));
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [serverMode]);
 
   // Choosing a mode turns the server tools on: follow that unless this field has its own unsaved edit.
   const serverHosting = activeConv?.hostingEnabled;

@@ -13,7 +13,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { jsonResponse } from "@/lib/http/json-response";
 
@@ -62,9 +62,13 @@ export async function PATCH(
         return NextResponse.json({ conversation: serializeConversation(conv) });
       }
 
+      // A settings draft or old tab cannot grant automation without the scope reviewed in the switcher.
+      if ((body.automationMode === "AUTO" || body.automationMode === "FULL_AUTO") && !body.expectedPinnedServerIds) {
+        throw new ConflictError(apiCopy("apiCopy.ai.pinScopeChanged"));
+      }
       const conv = await updateConversation(id, session, body);
       if (!conv) throw new NotFoundError(apiCopy("apiCopy.conversation.not.found.d8e4dcef"));
-      if (body.automationMode !== undefined || body.pinnedServerIds !== undefined) {
+      if (body.automationMode !== undefined || body.pinnedServerIds !== undefined || body.hostingEnabled !== undefined) {
         await auditUserAction(
           session.userId,
           "ai.conversation.mode_change",
@@ -74,6 +78,7 @@ export async function PATCH(
             hostingEnabled: conv.hostingEnabled,
             automationModeExpiresAt: conv.automationModeExpiresAt?.toISOString() ?? null,
             pinnedServerCount: conv.pinnedServerIds?.length ?? 0,
+            scopeExpanded: conv.scopeExpanded,
           },
           undefined,
           session.currentTeamId,

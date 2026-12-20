@@ -16,6 +16,9 @@
  */
 
 import { DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
+import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
+import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-rules";
+import { parseParams, parseRiskReasons } from "./ai-hosted-action-utils";
 
 export type AutomationMode = "PLAN_ONLY" | "ASSISTED" | "AUTO" | "FULL_AUTO";
 export type MaxAutomationSetting = "plan" | "confirm" | "auto" | "full_auto";
@@ -162,7 +165,8 @@ export function resolveEffectiveMode(input: {
 	const reasons: EffectiveModeReason[] = [];
 	let rank = modeRank(requested);
 	const expiresAt = requested === "FULL_AUTO" ? parseTime(input.expiresAt) : null;
-	if (expiresAt !== null && expiresAt <= input.now) {
+	// As on the server, Full auto without a valid end has expired.
+	if (requested === "FULL_AUTO" && (expiresAt === null || expiresAt <= input.now)) {
 		rank = Math.min(rank, MODE_RANK.ASSISTED);
 		reasons.push("expired");
 	}
@@ -299,6 +303,45 @@ const COMMAND_ACTION_TYPES = new Set(["execute_command", "restart_service", "mod
 /** Whether a hosted action becomes a CommandRequest on confirmation (and so can run inline or go to review). */
 export function isCommandActionType(actionType: string): boolean {
 	return COMMAND_ACTION_TYPES.has(actionType);
+}
+
+/** The higher level automatic execution uses for a command card, and the sentence that says why. */
+type RiskFloor = { level: string; note: "aiPage.approvalCard.toolFloor" | "aiPage.approvalCard.protectedFloor" };
+
+/** The card stores the tool's own minimum as `riskLevel`. A level above what it and the command explain is a protected file's. */
+function riskFloor(risk: string, effective: string, toolMinimum: string): RiskFloor | null {
+	if (effective === risk) return null;
+	const byTool = maxRiskLevel(toolMinimum as CommandRiskLevel, risk as CommandRiskLevel) === effective;
+	return { level: effective, note: byTool ? "aiPage.approvalCard.toolFloor" : "aiPage.approvalCard.protectedFloor" };
+}
+
+/** Keep the command request's classification distinct from the floor used to authorize the assistant. */
+export function approvalRiskDisplay(approval: {
+	actionType: string;
+	params: Record<string, unknown> | string;
+	riskLevel: string;
+	effectiveRisk?: string | null;
+	riskReasons?: unknown;
+}, draftAssessment: CommandRiskAssessment | null): { risk: string; floor: RiskFloor | null } {
+	const effective = approval.effectiveRisk || approval.riskLevel;
+	if (!isCommandActionType(approval.actionType)) return { risk: effective, floor: null };
+	if (draftAssessment) {
+		// Only execute_command is editable. A draft replaces the original command, including its risk.
+		const level = draftAssessment.level;
+		return { risk: level, floor: riskFloor(level, maxRiskLevel(approval.riskLevel as CommandRiskLevel, level), approval.riskLevel) };
+	}
+	const params = typeof approval.params === "string" ? parseParams(approval.params) : approval.params;
+	const risk = params.commandRisk;
+	if (risk === "low" || risk === "medium" || risk === "high" || risk === "critical") {
+		return { risk, floor: riskFloor(risk, effective, approval.riskLevel) };
+	}
+	// compat(remove by 2027-03-31): cards proposed before params.commandRisk kept only the combined level and the
+	// classifier's reasons, so a read-only command is guessed from them (a sudo elevation adds its own reason).
+	// Without the guess such a card shows its combined level.
+	const reasons = parseRiskReasons(approval.riskReasons);
+	const readOnly = approval.actionType === "execute_command" && effective === approval.riskLevel
+		&& reasons.length > 0 && reasons.every((reason) => reason.startsWith("low."));
+	return readOnly ? { risk: "low", floor: riskFloor("low", effective, approval.riskLevel) } : { risk: effective, floor: null };
 }
 
 /**

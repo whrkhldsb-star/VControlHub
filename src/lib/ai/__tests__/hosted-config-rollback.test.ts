@@ -146,6 +146,7 @@ describe("one-click config rollback (R20 Item 5)", () => {
     await requestConfigRollback("act_src", requester);
     const data = (prismaMock.aiHostedAction.create.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
     expect(data.effectiveRisk).toBe("critical");
+    expect(JSON.parse(data.params as string).commandRisk).toBe("high");
     expect(data.riskReasons).toContain("high.sensitive_path");
   });
 

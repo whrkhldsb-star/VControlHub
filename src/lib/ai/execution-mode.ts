@@ -9,7 +9,7 @@
  * 3. User's live RBAC permissions (`ai:action:auto` + `command:execute`, or
  *    `ai:action:full-auto` + `command:execute`)
  * 4. API bearer token cap (`ASSISTED` max)
- * 5. Expiry (`automationModeExpiresAt` elapsed -> falls back to `ASSISTED`)
+ * 5. Expiry (`automationModeExpiresAt` elapsed, or missing or invalid in Full auto -> falls back to `ASSISTED`)
  * 6. Target policy ceiling: the strictest `aiMaxAutomationMode` of the layered (customer / tag /
  *    customer+tag) overrides of every target an action names, and `aiFullAutoAllowCritical` ANDed across them.
  */
@@ -42,6 +42,11 @@ export const MODE_RANK: Record<AiAutomationMode, number> = {
   AUTO: 2,
   FULL_AUTO: 3,
 };
+
+/** With no pins, any otherwise permitted target is in scope. The first pin therefore narrows a grant. */
+export function widensAutomationScope(previous: readonly string[], next: readonly string[]): boolean {
+  return previous.length > 0 && (next.length === 0 || next.some((id) => !previous.includes(id)));
+}
 
 const RANK_TO_MODE: Record<number, AiAutomationMode> = {
   0: "PLAN_ONLY",
@@ -129,9 +134,10 @@ export function resolveEffectiveAutomationMode(input: {
 
   let rank = MODE_RANK[input.requestedMode] ?? MODE_RANK.ASSISTED;
 
-  if (input.requestedMode === "FULL_AUTO" && input.expiresAt) {
-    const exp = input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt);
-    if (!Number.isNaN(exp.getTime()) && exp.getTime() <= now.getTime()) {
+  // Full auto is a window: without a valid end it has expired. No grant writes such a row; direct SQL or a restored dump can.
+  if (input.requestedMode === "FULL_AUTO") {
+    const exp = input.expiresAt instanceof Date ? input.expiresAt : new Date(input.expiresAt ?? Number.NaN);
+    if (Number.isNaN(exp.getTime()) || exp.getTime() <= now.getTime()) {
       rank = Math.min(rank, MODE_RANK.ASSISTED);
       reasons.push("expired");
     }

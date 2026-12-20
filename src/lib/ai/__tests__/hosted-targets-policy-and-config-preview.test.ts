@@ -156,8 +156,10 @@ describe("R20 hosted service", () => {
       await propose("execute_command", { serverId: "srv_a", canaryFirst: true, maxConcurrency: 3, command: "uptime", reason: "r" });
       const data = createdData();
       expect(data).not.toHaveProperty("targetServerIds");
+      expect(data.effectiveRisk).toBe("medium");
       expect(data.params).toEqual({
         serverId: "srv_a", command: "uptime", reason: "r", serverSnapshot: { id: "srv_a", name: "name-srv_a", host: "10.0.0.5" },
+        commandRisk: "low", commandOperatingSystem: "LINUX",
         targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
         reviewedCommand: { sha256: expect.stringMatching(/^[0-9a-f]{64}$/), executionTimeoutMs: 300_000 },
       });

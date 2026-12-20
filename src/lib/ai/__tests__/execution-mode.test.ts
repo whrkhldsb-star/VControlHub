@@ -25,6 +25,7 @@ describe("resolveEffectiveAutomationMode", () => {
     // Operator has ai:action:auto + command:execute, not full-auto
     const opFull = resolveEffectiveAutomationMode({
       requestedMode: "FULL_AUTO",
+      expiresAt: new Date(Date.now() + 10 * 60_000),
       policies: DEFAULT_APPROVAL_POLICIES,
       session: operatorSession,
     });
@@ -62,11 +63,30 @@ describe("resolveEffectiveAutomationMode", () => {
     // Platform ceiling overrides user permissions
     const ceilingCapped = resolveEffectiveAutomationMode({
       requestedMode: "FULL_AUTO",
+      expiresAt: new Date(Date.now() + 10 * 60_000),
       policies: { ...DEFAULT_APPROVAL_POLICIES, aiMaxAutomationMode: "confirm" },
       session: adminSession,
     });
     expect(ceilingCapped.effectiveMode).toBe("ASSISTED");
     expect(ceilingCapped.reasons).toContain("platform_ceiling");
+  });
+
+  it.each([
+    ["no expiry", null],
+    ["an omitted expiry", undefined],
+    ["an unreadable expiry", "not-a-date"],
+    ["an invalid date", new Date(Number.NaN)],
+  ])("treats Full auto with %s as expired", (_, expiresAt) => {
+    const resolved = resolveEffectiveAutomationMode({
+      requestedMode: "FULL_AUTO",
+      expiresAt,
+      policies: DEFAULT_APPROVAL_POLICIES,
+      session: adminSession,
+    });
+    expect(resolved).toMatchObject({ effectiveMode: "ASSISTED", downgraded: true, reasons: ["expired"] });
+    // Auto has no window: a missing expiry changes nothing there.
+    expect(resolveEffectiveAutomationMode({ requestedMode: "AUTO", expiresAt, policies: DEFAULT_APPROVAL_POLICIES, session: adminSession }))
+      .toMatchObject({ effectiveMode: "AUTO", reasons: [] });
   });
 });
 

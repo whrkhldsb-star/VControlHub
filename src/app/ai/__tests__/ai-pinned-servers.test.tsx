@@ -39,6 +39,23 @@ describe("AiPinnedServers", () => {
 		expect(screen.getByText("没有匹配的服务器")).toBeInTheDocument();
 	});
 
+	it("focuses search without scrolling the conversation and restores the trigger on Escape", () => {
+		const focus = vi.spyOn(HTMLInputElement.prototype, "focus");
+		try {
+			render(<AiPinnedServers servers={servers} pinnedIds={["srv-2"]} canEdit onChange={vi.fn()} />);
+			const trigger = screen.getByRole("button", { name: "固定服务器" });
+			fireEvent.click(trigger);
+			const search = screen.getByRole("searchbox");
+			expect(search).toHaveFocus();
+			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+			fireEvent.keyDown(search, { key: "Escape" });
+			expect(screen.queryByRole("listbox")).toBeNull();
+			expect(trigger).toHaveFocus();
+		} finally {
+			focus.mockRestore();
+		}
+	});
+
 	it("names a pin it cannot list by its id, read-only without server:read", () => {
 		render(<AiPinnedServers servers={[]} pinnedIds={["srv-hidden-123456"]} canEdit={false} onChange={vi.fn()} />);
 		expect(screen.getByText("服务器 srv-hidden")).toBeInTheDocument();
@@ -81,6 +98,17 @@ describe("usePinnedServers", () => {
 		});
 		expect(updated).toHaveBeenCalledWith(expect.objectContaining({ pinnedServerIds: ["srv-1", "srv-2"] }));
 		expect(result.current.saving).toBe(false);
+	});
+
+	it("explains when saving a wider scope revoked automation on the server", async () => {
+		const addToast = vi.fn();
+		const updated = vi.fn();
+		const saved = { ...conv, pinnedServerIds: [], automationMode: "ASSISTED", scopeExpanded: true };
+		api.patch.mockResolvedValue({ conversation: saved });
+		const { result } = renderHook(() => usePinnedServers({ activeConv: conv, onConversationUpdated: updated, addToast }));
+		await act(() => result.current.setPinned([]));
+		expect(updated).toHaveBeenCalledWith(saved);
+		expect(addToast).toHaveBeenCalledWith("warning", "aiPage.pins.scopeExpanded");
 	});
 
 	it("puts the pins back and says why when the server refuses them", async () => {

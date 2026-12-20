@@ -105,6 +105,7 @@ describe("reviewed execute_command proposals", () => {
     else if (path === "approve") await approveHostedAction(card.id, reviewer);
     else await auto(card);
     const request = db.commandRequest.create.mock.lastCall![0].data;
+    expect(params.commandRisk).toBe(request.riskLevel);
     expect(request).toMatchObject({ command, requesterId: session.userId, teamId: session.currentTeamId,
       canaryFirst: true, maxConcurrency: 2, stopOnFailure: true, policyEvidence: { reviewedCommand: params.reviewedCommand },
       targets: { create: ids.map((serverId, dispatchOrder) => ({ serverId, dispatchOrder })) } });
@@ -147,7 +148,7 @@ describe("reviewed execute_command proposals", () => {
     const { data, where } = db.aiHostedAction.updateMany.mock.calls[0]![0];
     expect(where).toMatchObject({ status: "PENDING_APPROVAL", params: card.params, requesterId: session.userId });
     const edited = JSON.parse(data.params);
-    expect(edited).toMatchObject({ originalCommand: command, command: editedCommand, serverIds: ids });
+    expect(edited).toMatchObject({ originalCommand: command, command: editedCommand, serverIds: ids, commandRisk: "critical" });
     expect(edited.reviewedCommand.sha256).not.toBe(JSON.parse(card.params).reviewedCommand.sha256);
     expect(edited.reviewedCommand.sha256).toBe(commandContentSha256({ ...edited, teamId: "team", requesterId: "author" }, 42_000));
     expect(data.effectiveRisk).toBe("critical");

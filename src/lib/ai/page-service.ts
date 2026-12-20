@@ -1,7 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { disclosablePinnedServerIds, pinnedAutomationCeiling } from "./service-crud";
+import { withAutomationCeiling, withDisclosablePins } from "./conversation-access";
 
 /** A deep link outside the picker still needs both read and connect access. */
 export async function listPinnableServers(session: TeamSession, requestedId: string | null) {
@@ -29,12 +29,7 @@ export async function getLinkedConversation(session: TeamSession, id: string) {
   });
   if (!conversation) return null;
   // The stored pins constrain automation even when the viewer can no longer see them.
-  const pins = conversation.pinnedServerIds ?? [];
-  return {
-    ...conversation,
-    automationCeiling: await pinnedAutomationCeiling(pins),
-    pinnedServerIds: await disclosablePinnedServerIds(pins, session),
-  };
+  return (await withDisclosablePins(await withAutomationCeiling([conversation]), session))[0]!;
 }
 
 export async function listKnowledgeCustomers(session: TeamSession) {

@@ -1,19 +1,22 @@
 /** Provider and conversation CRUD for the AI service. */
-import type { AiAutomationMode } from "@prisma/client";
+import type { AiAutomationMode, AiConversation } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { getAiConversationListLimit } from "@/lib/settings/runtime";
 import {
 	assertRequestedAutomationModeAllowed,
 	conversationOwnerWhere,
+	disclosablePinnedServerIds,
 	validatePinnedServerIds,
 	withAutomationCeiling,
 	withDisclosablePins,
 } from "./conversation-access";
+import { widensAutomationScope } from "./execution-mode";
 
 export {
 	createProvider,
@@ -62,6 +65,7 @@ export interface UpdateConversationInput {
 	automationMode?: AiAutomationMode;
 	automationModeTtlMinutes?: number;
 	pinnedServerIds?: string[];
+	expectedPinnedServerIds?: string[];
 }
 
 export async function createConversation(input: CreateConversationInput, session: TeamSession) {
@@ -72,8 +76,10 @@ export async function createConversation(input: CreateConversationInput, session
 	});
 	if (!provider) throw new NotFoundError(t("backend.ai.aiProviderNotFound"));
 
+	// A token client opts in to tools explicitly. A disabled conversation cannot hold a dormant grant.
+	const hostingEnabled = input.hostingEnabled ?? (!verifiedBearerTokenId(session) && sessionHasPermission(session, "server:ssh"));
 	const modeResolution = await assertRequestedAutomationModeAllowed(
-		input.automationMode ?? "ASSISTED",
+		!hostingEnabled && input.automationMode !== "PLAN_ONLY" ? "ASSISTED" : input.automationMode ?? "ASSISTED",
 		session,
 		input.automationModeTtlMinutes,
 	);
@@ -91,11 +97,7 @@ export async function createConversation(input: CreateConversationInput, session
 			frequencyPenalty: input.frequencyPenalty,
 			presencePenalty: input.presencePenalty,
 			enableVision: input.enableVision ?? false,
-			// Server tools are on by default for an account that may use them (server:ssh): in the default Confirm
-			// mode every change still waits for the user, and a new conversation no longer answers "I cannot
-			// reach your servers" until a switch buried in the settings is found. A token-authenticated API
-			// client keeps choosing explicitly.
-			hostingEnabled: input.hostingEnabled ?? (!verifiedBearerTokenId(session) && sessionHasPermission(session, "server:ssh")),
+			hostingEnabled,
 			automationMode: modeResolution.mode,
 			...(modeResolution.expiresAt !== null ? { automationModeExpiresAt: modeResolution.expiresAt } : {}),
 			...(pinnedServerIds !== undefined ? { pinnedServerIds } : {}),
@@ -144,19 +146,42 @@ export async function updateConversation(id: string, session: TeamSession, input
 		data.automationMode = resolved.mode;
 		data.automationModeExpiresAt = resolved.expiresAt;
 	}
-	if (input.pinnedServerIds !== undefined) {
-		data.pinnedServerIds = await validatePinnedServerIds(input.pinnedServerIds, session);
-	}
+	const pins = await validatePinnedServerIds(input.pinnedServerIds, session);
+	if (pins !== undefined) data.pinnedServerIds = pins;
 
 	const owner = conversationOwnerWhere(session);
+	type LockedConversation = Pick<AiConversation, "updatedAt" | "automationMode" | "pinnedServerIds" | "hostingEnabled">;
 	const updated = await prisma.$transaction(async (tx) => {
-		const [row] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM ai_conversations
+		const [row] = await tx.$queryRaw<LockedConversation[]>`SELECT "updatedAt", "automationMode", "pinnedServerIds", "hostingEnabled" FROM ai_conversations
 			WHERE id = ${id} AND "createdBy" = ${owner.createdBy} AND "teamId" IS NOT DISTINCT FROM ${owner.teamId} FOR UPDATE`;
 		if (!row) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-		return tx.aiConversation.update({
+		const expected = input.expectedPinnedServerIds;
+		if (expected) {
+			// The switcher sends the pins this viewer can still read; compare those under the same lock as the write. A
+			// stored pin that was deleted, moved or became unreadable is left out, and a grant drops it: the stored scope
+			// becomes the one reviewed (with no readable pin left, the unpinned scope the switcher showed).
+			const reviewed = await disclosablePinnedServerIds(row.pinnedServerIds, session, tx);
+			if (expected.length !== reviewed.length || reviewed.some((id) => !expected.includes(id))) {
+				throw new ConflictError(apiCopy("apiCopy.ai.pinScopeChanged"));
+			}
+			const granting = input.automationMode === "AUTO" || input.automationMode === "FULL_AUTO";
+			if (granting && pins === undefined && reviewed.length < row.pinnedServerIds.length) data.pinnedServerIds = reviewed;
+		}
+		const mode = input.automationMode ?? row.automationMode;
+		const automatic = mode === "AUTO" || mode === "FULL_AUTO";
+		const scopeExpanded = automatic && pins !== undefined && widensAutomationScope(row.pinnedServerIds, pins);
+		// Enabling tools on an older disabled conversation cannot restore a previous grant.
+		const toolsOff = (input.hostingEnabled ?? row.hostingEnabled) === false;
+		const restoringTools = row.hostingEnabled === false && input.automationMode === undefined;
+		if (automatic && (scopeExpanded || toolsOff || restoringTools)) {
+			data.automationMode = "ASSISTED";
+			data.automationModeExpiresAt = null;
+		}
+		const conversation = await tx.aiConversation.update({
 			where: { id, ...owner }, data: { ...data, updatedAt: new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1)) },
 			include: { provider: { select: { id: true, name: true, type: true } } },
 		});
+		return { ...conversation, scopeExpanded };
 	});
 	// The response discloses only the pins the viewer may still see; the stored set is unchanged.
 	return (await withDisclosablePins(await withAutomationCeiling([updated]), session))[0]!;

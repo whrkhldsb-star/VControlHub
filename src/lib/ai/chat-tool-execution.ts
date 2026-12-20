@@ -116,20 +116,19 @@ export async function processHostedTools(input: HostedToolInput): Promise<ToolRe
       await input.checkContext();
       input.signal.throwIfAborted();
       // Creation rechecks the live mode. A rejected proposal must never appear as awaiting approval.
+      const params = JSON.parse(action.params) as Record<string, unknown>;
       input.send({
         type: "tool_call",
         toolCall: {
           id: toolCallId,
           name: tool.name,
           args,
-          riskLevel: tool.riskLevel,
+          riskLevel: params.commandRisk ?? action.effectiveRisk,
           autoApproved: tool.autoApproved,
           actionName: tool.actionName,
           actionType: tool.actionType,
         },
       });
-      const params = JSON.parse(action.params) as Record<string, unknown>;
-
       if (!tool.autoApproved) {
         const result = await dispatchHostedChange(input, {
           action, tool, toolCallId, dispatchSession, params, scope, revalidate,

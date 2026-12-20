@@ -1,0 +1,103 @@
+import { fireEvent, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { classifyCommandRisk } from "@/lib/command/risk-classifier";
+import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+import { approvalRiskDisplay } from "../ai-automation-mode";
+import { pendingApprovalsFromMessages } from "../ai-hosted-action-utils";
+import { AiMessageActions } from "../ai-message-actions";
+import { AiToolApprovalCard } from "../ai-tool-approval-card";
+import type { HostedAction, Message } from "../ai-types";
+import { approvalFromFrame, toolExecutionStepUpdate } from "../hooks/ai-stream-frames";
+
+const proposal = approvalFromFrame({
+	toolCallId: "tc", actionId: "a", actionType: "execute_command", actionName: "Execute command",
+	riskLevel: "medium", effectiveRisk: "medium", riskReasons: ["low.readonly_inspect"],
+	params: { command: "df -h", commandRisk: "low" },
+});
+const toolFloor = (level: string) => ({ level, note: "aiPage.approvalCard.toolFloor" });
+
+/** A rollback of `.env`: the tool's own minimum is High, the protected file makes it Critical. */
+const protectedRollback: HostedAction = {
+	id: "r", conversationId: "conversation", messageId: "message", toolCallId: "tc-r", serverId: "srv",
+	actionType: "rollback_config", actionName: "Roll back config file",
+	params: JSON.stringify({ configPath: "/srv/app/.env", backupId: "backup-1", rollbackOf: "a", configProtected: true, commandRisk: "high" }),
+	status: "PENDING_APPROVAL", riskLevel: "high", effectiveRisk: "critical", riskReasons: ["high.sensitive_path"], autoApproved: false,
+	result: null, errorMessage: null, createdAt: new Date().toISOString(), approvedAt: null, executedAt: null, completedAt: null, server: null,
+};
+
+describe("the command risk and the assistant's tool floor", () => {
+	it("shows the same risk as command review and explains the more restrictive automation rule", () => {
+		render(<AiToolApprovalCard approval={proposal} busy={false} onDecide={vi.fn()} />);
+		expect(screen.getByText("低风险")).toBeInTheDocument();
+		expect(screen.getByText(/至少按中风险/)).toBeInTheDocument();
+		expect(proposal.effectiveRisk).toBe("medium");
+		fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "systemctl restart nginx" } });
+		expect(screen.getByText("高风险")).toBeInTheDocument();
+		expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
+	});
+
+	it("explains the same two levels in the saved receipt after automatic execution", () => {
+		render(<AiMessageActions
+			hostedActions={[{
+				id: "a", conversationId: "conversation", messageId: "message", toolCallId: "tc", serverId: "srv",
+				actionType: "execute_command", actionName: "Execute command", params: JSON.stringify(proposal.params),
+				status: "COMPLETED", riskLevel: "medium", effectiveRisk: "medium", autoApproved: false, result: null,
+				errorMessage: null, createdAt: "2026-11-28T00:00:00.000Z", approvedAt: null, executedAt: null,
+				completedAt: null, server: null, decisionSource: "AI_MODE_AUTO",
+			}]}
+			trackedActions={{}} canReviewOwn={false} canCancel={false} cancel={vi.fn()} rollbackById={{}}
+		/>, { locale: "en" });
+		expect(screen.getByText(/Risk.*Low/i)).toBeInTheDocument();
+		expect(screen.getByText(/at least Medium risk/)).toBeInTheDocument();
+	});
+
+	it("names the protected file, not the tool, when the file raised the level", () => {
+		const [restored] = pendingApprovalsFromMessages([{ hostedActions: [protectedRollback] } as unknown as Message]);
+		render(<AiToolApprovalCard approval={restored!} busy={false} onDecide={vi.fn()} />);
+		expect(screen.getByText("高风险")).toBeInTheDocument();
+		expect(screen.getByText("这是受保护的文件，AI 按严重风险处理此更改，并始终请你确认。")).toBeInTheDocument();
+		expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
+	});
+
+	it("names the protected file in the saved receipt too", () => {
+		render(<AiMessageActions
+			hostedActions={[{ ...protectedRollback, status: "COMPLETED", decisionSource: "REQUESTER_CONFIRMED" }]}
+			trackedActions={{}} canReviewOwn={false} canCancel={false} cancel={vi.fn()} rollbackById={{}}
+		/>, { locale: "en" });
+		expect(screen.getByText(/Risk.*High/i)).toBeInTheDocument();
+		expect(screen.getByText("This is a protected file, so the assistant treats the change as Critical risk and always asks for your confirmation.")).toBeInTheDocument();
+		expect(screen.queryByText(/at least/)).not.toBeInTheDocument();
+	});
+
+	it("explains an edited command with the tool's own minimum, not the original command's level", () => {
+		const restart = approvalFromFrame({
+			toolCallId: "tc-2", actionId: "b", actionType: "execute_command", actionName: "Execute command",
+			riskLevel: "medium", effectiveRisk: "high", riskReasons: ["high.service_restart"],
+			params: { command: "systemctl restart nginx", commandRisk: "high" },
+		});
+		render(<AiToolApprovalCard approval={restart} busy={false} onDecide={vi.fn()} />);
+		expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
+		fireEvent.change(screen.getByRole("textbox"), { target: { value: "df -h" } });
+		expect(screen.getByText("低风险")).toBeInTheDocument();
+		expect(screen.getByText(/至少按中风险/)).toBeInTheDocument();
+	});
+
+	it("uses server evidence for older read-only commands and preserves privilege elevation", () => {
+		const legacy = { ...proposal, params: { command: "whoami" } };
+		expect(approvalRiskDisplay(legacy, null)).toEqual({ risk: "low", floor: toolFloor("medium") });
+		expect(approvalRiskDisplay({ ...legacy, riskReasons: ["low.readonly_inspect", "elevated.sudo"] }, null))
+			.toEqual({ risk: "medium", floor: null });
+		expect(approvalRiskDisplay({ ...legacy, effectiveRisk: "critical", riskReasons: ["critical.firewall_flush"] }, null))
+			.toEqual({ risk: "critical", floor: null });
+		expect(approvalRiskDisplay({ ...legacy, effectiveRisk: "high" }, classifyCommandRisk("df -h")))
+			.toEqual({ risk: "low", floor: toolFloor("medium") });
+	});
+
+	it("uses the command classification in a running automatic step", () => {
+		expect(toolExecutionStepUpdate({ toolCallId: "tc", phase: "running", commandRisk: "low", effectiveRisk: "medium" }))
+			.toMatchObject({ riskLevel: "low" });
+	});
+});

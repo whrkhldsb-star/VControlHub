@@ -104,7 +104,7 @@ describe("1B Manual / Auto / Full auto, with PLAN_ONLY kept for stored conversat
     expect(aiZh["aiPage.mode.PLAN_ONLY.label"]).toBe("手动（只读）");
     expect(aiZh["aiPage.mode.ASSISTED.hint"]).toMatch(/由你确认后才执行/);
     expect(aiZh["aiPage.mode.AUTO.hint"]).toMatch(/低、中风险命令自动执行/);
-    expect(aiZh["aiPage.mode.FULL_AUTO.hint"]).toMatch(/有效期内完全放开/);
+    expect(aiZh["aiPage.mode.FULL_AUTO.hint"]).toMatch(/有效期内.*高风险命令/);
     expect(aiEn["aiPage.mode.FULL_AUTO.hint"]).toMatch(/rm -rf \//);
   });
 
@@ -149,8 +149,7 @@ describe("1B Manual / Auto / Full auto, with PLAN_ONLY kept for stored conversat
     }
   });
 
-  it("shows the three tiers in the settings panel, the per-customer ceiling and the composer", () => {
-    expect(read("src/app/ai/ai-settings-panel.tsx")).toMatch(/AUTOMATION_TIERS\.map/);
+  it("shows the three tiers in the per-customer ceiling and the composer", () => {
     expect(read("src/app/ai/ai-mode-switcher.tsx")).toMatch(/AUTOMATION_TIERS\.map/);
     const overrides = read("src/app/settings/approval-overrides-section.tsx");
     expect(overrides).toMatch(/const MAX_MODES: MaxAiAutomationMode\[\] = \["confirm", "auto", "full_auto"\];/);
