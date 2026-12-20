@@ -268,6 +268,21 @@ describe("Dashboard", () => {
     });
   });
 
+  it("completes the monthly cost step for a server editor who cannot read costs once one of its servers has a price", async () => {
+    const { serverProfileTeamWhere } = await import("@/lib/auth/team-scope");
+    const editor = {
+      userId: "editor", username: "editor", roles: [] as never[], currentTeamId: "team_1", mustChangePassword: false,
+      permissions: ["server:read" as const, "server:write" as const, "notification:manage" as const],
+    };
+    vi.mocked(requireSession).mockResolvedValueOnce(editor);
+    // An unfinished alert step keeps the checklist on screen.
+    vi.mocked(prisma.alertRule.count).mockResolvedValueOnce(0);
+    render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);
+    const checklist = screen.getByRole("region", { name: "首次设置清单" });
+    expect(within(checklist).getByText(/填写节点月费/)).toHaveTextContent("(已完成)");
+    expect(prisma.server.count).toHaveBeenCalledWith({ where: { AND: [serverProfileTeamWhere(editor), { costMonthlyAmount: { gt: 0 } }] } });
+  });
+
   it("shows an unavailable download count when the path ACL cannot be read", async () => {
     vi.mocked(downloadSummary).mockRejectedValueOnce(new Error("ACL unavailable"));
     const { container } = render(<I18nProvider initialLocale="en">{await Dashboard()}</I18nProvider>);

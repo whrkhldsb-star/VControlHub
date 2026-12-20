@@ -23,8 +23,13 @@ export async function dashboardStats(session: SessionPayload) {
         ? prisma.backupSchedule.count({ where: isGlobalTeamManager(session) ? {} : activeTeamScope }).catch(() => 0) : 0,
       canReadBackups
         ? prisma.vpsBackupSchedule.count({ where: { server: serverScope } }).catch(() => 0) : 0,
+      // Servers with a monthly cost, for the setup step that asks for one. An editor without cost:read fills the cost
+      // in on the profiles it may edit, so it counts those: the step completes for it as well.
       sessionHasPermission(session, "cost:read")
-        ? prisma.server.count({ where: { ...serverScope, costMonthlyAmount: { gt: 0 } } }).catch(() => 0) : 0,
+        ? prisma.server.count({ where: { ...serverScope, costMonthlyAmount: { gt: 0 } } }).catch(() => 0)
+        : sessionHasPermission(session, "server:write")
+          ? prisma.server.count({ where: { AND: [serverProfileTeamWhere(session), { costMonthlyAmount: { gt: 0 } }] } }).catch(() => 0)
+          : 0,
       // Where a monthly cost can be filled in: the servers whose profile this account may edit.
       sessionHasPermission(session, "server:write")
         ? prisma.server.count({ where: serverProfileTeamWhere(session) }).catch(() => null) : null,
