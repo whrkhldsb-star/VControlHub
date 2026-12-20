@@ -53,6 +53,15 @@ function niceCeiling(value: number): number {
 	return 10 * base;
 }
 
+function timeTicks(from: number, span: number, plotWidth: number, format: Props["formatX"]) {
+	// End labels point inward, so their nearest centred neighbour needs
+	// one and a half label widths. Allow 6.5px per digit at 11px plus a gap.
+	const labelWidth = Math.max(format(from).length, format(from + span).length) * 6.5;
+	if (plotWidth < 2 * labelWidth + 8) return [from];
+	const intervals = Math.min(3, Math.floor(plotWidth / (1.5 * labelWidth + 8)));
+	return Array.from({ length: intervals + 1 }, (_, index) => from + span * index / intervals);
+}
+
 export function TimeSeriesChart(props: Props) {
 	const { ariaLabel, from, to, series, formatY, formatX, markers = [], emptyLabel, tableLabel, timeLabel, height = 180 } = props;
 	const titleId = useId();
@@ -132,7 +141,7 @@ export function TimeSeriesChart(props: Props) {
 	};
 
 	const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * yMax);
-	const xTicks = [0, 1 / 3, 2 / 3, 1].map((f) => from + f * span);
+	const xTicks = timeTicks(from, span, plotW, formatX);
 
 	return (
 		<figure className="min-w-0">
