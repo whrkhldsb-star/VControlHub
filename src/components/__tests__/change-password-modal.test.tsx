@@ -32,11 +32,11 @@ describe("ChangePasswordModal", () => {
 
     const dialog = screen.getByRole("dialog", { name: "修改登录密码" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAccessibleDescription("输入当前密码后设置新密码。修改后不会强制退出，下次登录需使用新密码。");
+    expect(dialog).toHaveAccessibleDescription("修改密码后，本设备会保持登录，其他设备下次访问时需要用新密码重新登录。");
 
     for (const [label, description] of [
       ["当前密码", "请输入当前正在使用的登录密码。"],
-      ["新密码", "至少 8 位，建议混合大小写、数字和符号。"],
+      ["新密码", "新密码须符合平台的密码策略。"],
       ["确认新密码", "再次输入新密码，避免输错。"],
     ] as const) {
       const input = within(dialog).getByLabelText(label);
@@ -62,7 +62,7 @@ describe("ChangePasswordModal", () => {
     const dialog = screen.getByRole("dialog", { name: "Change login password" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAccessibleDescription(
-      "Enter your current password to set a new one. The change won't force a logout; the new password is required for the next login.",
+      "You’ll stay signed in on this device. On other devices, you’ll need to sign in again with the new password on your next visit.",
     );
     expect(
       screen.getByRole("button", { name: "Close change password modal" }),
@@ -77,7 +77,7 @@ describe("ChangePasswordModal", () => {
 
     for (const [label, description] of [
       ["Current password", "Enter your current login password."],
-      ["New password", "At least 8 characters. Use a mix of upper/lower case, digits and symbols."],
+      ["New password", "The new password must meet your platform’s password policy."],
       ["Confirm new password", "Re-enter the new password to avoid typos."],
     ] as const) {
       const input = within(dialog).getByLabelText(label);

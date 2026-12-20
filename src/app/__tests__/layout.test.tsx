@@ -8,6 +8,9 @@ import { getCurrentSession } from "@/lib/auth/server-session";
 const cookieGetMock = vi.fn();
 const headerGetMock = vi.fn();
 
+vi.mock("@/lib/i18n/use-switch-locale", () => ({ useSwitchLocale: () => vi.fn() }));
+vi.mock("@/lib/preferences/cache-session", () => ({ PreferenceCacheSession: () => <div data-testid="preferences" /> }));
+
 vi.mock("next/font/google", () => ({
 	Geist: () => ({ variable: "geist-sans" }),
 	Geist_Mono: () => ({ variable: "geist-mono" }),
@@ -116,6 +119,23 @@ describe("RootLayout", () => {
 		await renderLayoutBody(<div>Redirecting</div>);
 		expect(screen.queryByTestId("app-topbar")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("pwa-register")).not.toBeInTheDocument();
+	});
+
+	it("offers only appearance, language and sign-out controls during a forced password change", async () => {
+		cookieGetMock.mockReturnValue({ value: "session-token" });
+		vi.mocked(getCurrentSession).mockResolvedValueOnce({
+			userId: "u1", username: "admin", roles: ["admin"], currentTeamId: null, mustChangePassword: true,
+		});
+		await renderLayoutBody(<div>修改密码</div>);
+
+		expect(screen.getByRole("main")).toHaveTextContent("修改密码");
+		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+			"languageToggle.switchLabel", "theme.toggleToLight", "auth.logout",
+		]);
+		expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+		for (const id of ["sidebar-loader", "app-topbar", "preferences", "global-search", "web-vitals-reporter", "keyboard-shortcuts"]) {
+			expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+		}
 	});
 
 	it("renders mobile navigation and global search for authenticated sessions", async () => {

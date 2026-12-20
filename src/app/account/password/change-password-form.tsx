@@ -31,9 +31,15 @@ function destinationLabel(path: string, t: Translate): string | null {
 	return label === location.item.labelKey ? location.item.fallbackLabel : label;
 }
 
-export function ChangePasswordForm() {
+function continueAfterChange(forced: boolean, router: ReturnType<typeof useRouter>, path: string) {
+	if (forced) window.location.replace(path);
+	else router.push(path);
+}
+
+export function ChangePasswordForm({ forced = false, rules }: { forced?: boolean; rules?: string[] }) {
 	const { t } = useI18n();
-	const { state, submit } = usePasswordChange();
+	// Refreshing the restricted layout would unmount the form before the success countdown finishes.
+	const { state, submit } = usePasswordChange({ refreshOnSuccess: !forced });
 	// A refused change keeps what was typed: React empties the fields after every answer of the action.
 	const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));
 	const router = useRouter();
@@ -53,13 +59,13 @@ export function ChangePasswordForm() {
 		}, 1000);
 		const timer = setTimeout(() => {
 			clearInterval(interval);
-			router.push(safeNext);
+			continueAfterChange(forced, router, safeNext);
 		}, POST_SUCCESS_REDIRECT_DELAY_MS);
 		return () => {
 			clearTimeout(timer);
 			clearInterval(interval);
 		};
-	}, [state.success, router, safeNext]);
+	}, [state.success, forced, router, safeNext]);
 
 	return (
 		<div className="grid gap-3">
@@ -67,12 +73,13 @@ export function ChangePasswordForm() {
 			<div>
 				<h2 className="ui-title-section">{t("common.editPassword")}</h2>
 				<p className="mt-2 text-sm text-[var(--text-secondary)]">
-					{t("accountPasswordPage.formDescription")}
+					{t("common.changePasswordDescription")}
 				</p>
 			</div>
 
 			<ChangePasswordFields
 				state={state}
+				rules={rules}
 				successDetail={countdown !== null && countdown > 0 ? (
 					<span className="ml-2 text-[var(--text-muted)]">
 						{destination
@@ -86,9 +93,7 @@ export function ChangePasswordForm() {
 				{state.success ? (
 					<ActionButton
 						variant="outline"
-						onClick={() => {
-							router.push(safeNext);
-						}}
+						onClick={() => continueAfterChange(forced, router, safeNext)}
 					>
 						{destination ? t("accountPasswordPage.redirectNow", { destination }) : t("accountPasswordPage.redirectNowGeneric")}
 					</ActionButton>

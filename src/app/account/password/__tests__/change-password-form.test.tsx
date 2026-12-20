@@ -37,6 +37,38 @@ afterEach(() => {
 });
 
 describe("ChangePasswordForm", () => {
+  it.each([true, false])("explains which device stays signed in before saving (forced=%s)", (forced) => {
+    render(<ChangePasswordForm forced={forced} />);
+    expect(screen.getByText(/本设备会保持登录，其他设备下次访问时需要用新密码重新登录/)).toBeInTheDocument();
+  });
+
+  it("describes the new password with the actual policy, including temporary password restrictions", () => {
+    const rules = ["至少 14 个字符", "包含至少一个特殊字符（如 !@#$%）", "不能与临时密码相同"];
+    render(<ChangePasswordForm forced rules={rules} />);
+    const input = screen.getByLabelText("新密码");
+    expect(input).toHaveAccessibleDescription(/至少 14 个字符.*特殊字符.*不能与临时密码相同/);
+    expect(input).not.toHaveAccessibleDescription(/建议|大写字母|至少一个数字/);
+    expect(input).not.toHaveAttribute("placeholder", "至少 8 位");
+  });
+
+  it("brings each refusal into view even when the same error recurs", async () => {
+    const scroll = vi.fn();
+    const previous = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      post.mockRejectedValue(new Error("密码至少包含一个大写字母"));
+      render(<ChangePasswordForm />);
+      await submit();
+      await submit();
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(scroll).toHaveBeenCalledWith({ block: "center" });
+      expect(scroll.mock.contexts[1]).toContainElement(screen.getByRole("alert"));
+      expect(screen.getByLabelText("新密码")).toHaveValue("after");
+    } finally {
+      HTMLElement.prototype.scrollIntoView = previous;
+    }
+  });
+
   it("lets operators show and hide each password field while editing", async () => {
     const user = userEvent.setup();
 

@@ -14,6 +14,11 @@ import { StorageUploadProvider, StorageUploadStatus } from "@/components/storage
 import { MobileNav } from "@/components/mobile-nav";
 import { GlobalSearch } from "@/components/global-search";
 import { AppTopbar } from "@/components/app-topbar";
+import { BrandTile } from "@/components/nav-icons";
+import { LanguageToggle } from "@/components/language-toggle";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { SignOutButton } from "@/components/sign-out-button";
+import { UrgentAnnouncements } from "./announcements/urgent-announcements";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SkipLink } from "@/components/skip-link";
 import { mainNavItems, systemNavItems } from "@/components/nav-items";
@@ -87,7 +92,7 @@ export default async function RootLayout({
 	// also calls it. Empty gate when the cookie is missing / invalid → fail-
 	// safe (every `can()` returns false → UI elements disappear).
 	const session = hasSessionCookie && !isPublicAuthPage ? await getCurrentSession() : null;
-	const shouldRenderAuthenticatedChrome = Boolean(session);
+	const shouldRenderAuthenticatedChrome = Boolean(session && !session.mustChangePassword);
 	// A protected page can start streaming before its guard redirects an expired session.
 	const canRegisterPwa = headerStore.get("x-vcontrolhub-protected-page") !== "1" || Boolean(session);
 	// The sidebar loader supplies the authorized navigation and service links.
@@ -127,6 +132,18 @@ export default async function RootLayout({
 			<body className={`min-h-full ${brandStyle ? brandStyles.customLogo : ""}`} style={brandStyle}>
 				<ThemeProvider initialTheme={initialTheme}>
 					<I18nProvider initialLocale={initialLocale}>
+						{session?.mustChangePassword ? (
+							<div className="mx-auto max-w-2xl">
+								<header className="flex items-center gap-1 px-4 py-3 sm:px-6 lg:px-8">
+									<BrandTile size={28} />
+									<span className="ml-1 min-w-0 flex-1 truncate font-semibold">{platformDefaults.name ?? getAppName()}</span>
+									<LanguageToggle />
+									<ThemeToggle />
+									<div className="shrink-0 [&>button]:min-h-11"><SignOutButton /></div>
+								</header>
+								<main id="main-content" tabIndex={-1}>{children}</main>
+							</div>
+						) : <>
 						<PreferenceCacheSession userId={session?.userId ?? null} />
 						<SentryProvider />
 						{shouldRenderAuthenticatedChrome ? <WebVitalsReporter /> : null}
@@ -147,6 +164,7 @@ export default async function RootLayout({
 										tabIndex={-1}
 										className={`min-w-0 flex-1 overflow-x-clip outline-none ${shouldRenderAuthenticatedChrome ? "pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0" : ""}`}
 									>
+										{shouldRenderAuthenticatedChrome && session ? <UrgentAnnouncements key={session.userId} userId={session.userId} /> : null}
 										<StorageUploadStatus />
 										{children}
 									</main>
@@ -165,6 +183,7 @@ export default async function RootLayout({
 							</SshTerminalProvider>
 							</StorageUploadProvider>
 						</ToastProvider>
+						</>}
 					</I18nProvider>
 				</ThemeProvider>
 			</body>

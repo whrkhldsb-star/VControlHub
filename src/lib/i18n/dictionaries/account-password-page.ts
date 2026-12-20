@@ -24,14 +24,9 @@ export const zh: Record<string, string> = {
 	"accountPasswordPage.description": "修改当前账号的登录密码。两步验证和登录会话在账户安全页面管理。",
 	"accountPasswordPage.securityTips": "安全建议",
 	"accountPasswordPage.tip1": "新密码建议使用 12 位以上，并混合大小写字母、数字与符号。",
-	"accountPasswordPage.tip2": "修改成功后，现有会话不会立即失效；如需让其他设备退出，请在账户安全页面使用“退出所有设备”。",
 	"accountPasswordPage.tip3": "若多人共用管理员账号，建议在用户管理中为每个人创建独立账号并分配角色，而不是长期共用默认管理员。",
 	"accountPasswordPage.link.security": "账户安全",
 	"accountPasswordPage.link.users": "用户管理",
-
-	// change-password-form.tsx (client)
-	"accountPasswordPage.formDescription":
-		"输入当前密码后设置新密码。修改后不会强制退出，但下次登录需使用新密码。",
 
 	// post-success redirect (countdown template + immediate button)
 	"accountPasswordPage.redirectCountdown": "（{seconds}s 后自动跳到{destination}…）",
@@ -63,16 +58,10 @@ export const en: Record<string, string> = {
 	"accountPasswordPage.securityTips": "Security recommendations",
 	"accountPasswordPage.tip1":
 		"Use a password of at least 12 characters and mix upper/lower-case letters, digits, and symbols.",
-	"accountPasswordPage.tip2":
-		"Existing sessions are not ended right away; to sign out other devices, use “Sign out of all devices” on the account security page.",
 	"accountPasswordPage.tip3":
 		"If several people share the admin account, create a separate account for each of them under Users and assign roles, instead of sharing the default admin.",
 	"accountPasswordPage.link.security": "Account security",
 	"accountPasswordPage.link.users": "Users",
-
-	// change-password-form.tsx (client)
-	"accountPasswordPage.formDescription":
-		"Enter your current password to set a new one. Existing sessions will not be terminated, but the new password will be required at next sign-in.",
 
 	// post-success redirect (countdown template + immediate button)
 	"accountPasswordPage.redirectCountdown": "({seconds}s until redirect to {destination}…)",

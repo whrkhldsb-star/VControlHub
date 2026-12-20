@@ -19,7 +19,7 @@ export const zh: Record<string, string> = {
 	"common.backToDashboard": "返回仪表盘",
 	"common.backupType": "备份类型",
 	"common.cancel": "取消",
-	"common.changePasswordDescription": "输入当前密码后设置新密码。修改后不会强制退出，下次登录需使用新密码。",
+	"common.changePasswordDescription": "修改密码后，本设备会保持登录，其他设备下次访问时需要用新密码重新登录。",
 	"common.clear": "清除",
 	"common.close": "关闭",
 	"common.collapse": "收起",
@@ -124,7 +124,7 @@ export const zh: Record<string, string> = {
 	"changePassword.currentPassword": "当前密码",
 	"changePassword.currentPasswordDesc": "请输入当前正在使用的登录密码。",
 	"changePassword.newPassword": "新密码",
-	"changePassword.newPasswordDesc": "至少 8 位，建议混合大小写、数字和符号。",
+	"changePassword.newPasswordDesc": "新密码须符合平台的密码策略。",
 	"changePassword.confirmPassword": "确认新密码",
 	"changePassword.confirmPasswordDesc": "再次输入新密码，避免输错。",
 	"changePassword.saving": "保存中…",
@@ -133,7 +133,6 @@ export const zh: Record<string, string> = {
 	"changePassword.show": "显示",
 	"changePassword.showField": "显示{label}",
 	"changePassword.currentPasswordPlaceholder": "请输入当前密码",
-	"changePassword.newPasswordPlaceholder": "至少 8 位",
 	"changePassword.confirmPasswordPlaceholder": "再次输入新密码",
 
 };
@@ -152,7 +151,7 @@ export const en: Record<string, string> = {
 	"common.backToDashboard": "Back to dashboard",
 	"common.backupType": "Backup type",
 	"common.cancel": "Cancel",
-	"common.changePasswordDescription": "Enter your current password to set a new one. The change won't force a logout; the new password is required for the next login.",
+	"common.changePasswordDescription": "You’ll stay signed in on this device. On other devices, you’ll need to sign in again with the new password on your next visit.",
 	"common.clear": "Clear",
 	"common.close": "Close",
 	"common.collapse": "Collapse",
@@ -258,7 +257,7 @@ export const en: Record<string, string> = {
 	"changePassword.currentPassword": "Current password",
 	"changePassword.currentPasswordDesc": "Enter your current login password.",
 	"changePassword.newPassword": "New password",
-	"changePassword.newPasswordDesc": "At least 8 characters. Use a mix of upper/lower case, digits and symbols.",
+	"changePassword.newPasswordDesc": "The new password must meet your platform’s password policy.",
 	"changePassword.confirmPassword": "Confirm new password",
 	"changePassword.confirmPasswordDesc": "Re-enter the new password to avoid typos.",
 	"changePassword.saving": "Saving…",
@@ -267,7 +266,6 @@ export const en: Record<string, string> = {
 	"changePassword.show": "Show",
 	"changePassword.showField": "Show {label}",
 	"changePassword.currentPasswordPlaceholder": "Enter current password",
-	"changePassword.newPasswordPlaceholder": "At least 8 characters",
 	"changePassword.confirmPasswordPlaceholder": "Re-enter new password",
 
 };

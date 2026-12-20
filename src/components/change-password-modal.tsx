@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 const POST_SUCCESS_CLOSE_DELAY_MS = 1200;
 
-export function usePasswordChange() {
+export function usePasswordChange({ refreshOnSuccess = true } = {}) {
   const router = useRouter();
   const { t } = useI18n();
   const [state, setState] = useState<PasswordChangeState>({});
@@ -24,7 +24,7 @@ export function usePasswordChange() {
         confirmPassword: data.get("confirmPassword"),
       });
       startTransition(() => setState(result));
-      if (result.success) router.refresh();
+      if (result.success && refreshOnSuccess) router.refresh();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         router.push("/login?next=%2Faccount%2Fpassword");
