@@ -19,20 +19,24 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 	beforeEach(() => {
 		root = mkdtempSync(path.join(tmpdir(), "vch-i18n-keys-"));
 		mkdirSync(path.join(root, "src", "lib", "i18n", "dictionaries"), { recursive: true });
-		writeFileSync(
-			path.join(root, "src", "lib", "i18n", "dictionaries", "fixture.ts"),
-			`export const zh: Record<string, string> = {\n\t"fixture.known": "已知",\n};\nexport const en: Record<string, string> = {\n\t"fixture.known": "Known",\n};\n`,
-		);
 	});
 	afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-	const run = () =>
-		spawnSync(process.execPath, [tsxCli, path.join(repo, "scripts", "i18n-key-completeness.ts")], {
+	const run = (keys = ["fixture.known"]) => {
+		const dictionary = (value: string) => JSON.stringify(Object.fromEntries(keys.map((key) => [key, value])));
+		writeFileSync(
+			path.join(root, "src", "lib", "i18n", "dictionaries", "fixture.ts"),
+			`export const zh = ${dictionary("已知")};\nexport const en = ${dictionary("Known")};\n`,
+		);
+		return spawnSync(process.execPath, [tsxCli, path.join(repo, "scripts", "i18n-key-completeness.ts")], {
 			cwd: root,
 			encoding: "utf8",
 			env: { ...process.env, I18N_KEY_CHECK_ROOT: root },
 		});
+	};
 	const source = (body: string) => writeFileSync(path.join(root, "src", "code.ts"), body);
+	const expressions = (calls: Record<string, string>) =>
+		source(Object.entries(calls).map(([name, call]) => `export const ${name}Text = ${call};`).join("\n"));
 
 	it("fails when only the dictionary, a comment or an unrelated prefix names a key", () => {
 		source('// t("fixture.known")\nexport const prefix = "fixture";');
@@ -42,17 +46,19 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 		expect(result.stderr).toContain("fixture.known");
 	});
 
-	it.each([
-		'enumLabel(t, "fixture", value)',
-		'eventLabel(t, "fixture", value)',
-		'label(locale, "fixture", value)',
-		'`${t(`fixture.${name}`)} ${count}`',
-		't("fixture." + name)',
-	])("recognizes a dynamic key in %s", (expression) => {
-		source(`export const text = ${expression};`);
-		const result = run();
+	it("recognizes distinct dynamic key prefixes in all five expressions", () => {
+		const calls = {
+			enumLabel: 'enumLabel(t, "enumLabel", value)',
+			eventLabel: 'eventLabel(t, "eventLabel", value)',
+			label: 'label(locale, "label", value)',
+			nested: '`${t(`nested.${name}`)} ${count}`',
+			concat: 't("concat." + name)',
+		};
+		expressions(calls);
+		const result = run(Object.keys(calls).map((prefix) => `${prefix}.known`));
 		expect(result.status, result.stdout + result.stderr).toBe(0);
-		expect(result.stdout).toContain("orphanInDict=0");
+		expect(result.stdout).toContain("used=5  definedZh=5  definedEn=5");
+		expect(result.stdout).toContain("missingInDict=0  orphanInDict=0  zhEnMismatch=0");
 	});
 
 	it("passes when every key that is asked for exists", () => {
@@ -61,21 +67,24 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 		expect(result.status, result.stderr).toBe(0);
 	});
 
-	it.each([
-		["t", `t("fixture.missing")`],
-		["apiCopy", `apiCopy("fixture.missing")`],
-		["tr (a Server Action's translator)", `tr("fixture.missing", { name })`],
-		["tt", `tt("fixture.missing")`],
-		["browserT", `browserT("fixture.missing", locale)`],
-		["serviceT", `serviceT("fixture.missing")`],
-		["translate", `translate("fixture.missing", locale)`],
-		["a translator kept in a ref", `tRef.current("fixture.missing")`],
-		["tplT", `tplT("fixture.missing")`],
-	])("fails on a key no dictionary has, asked for through %s", (_name, call) => {
-		source(`export const text = ${call};\n`);
-		const result = run();
-		expect(result.status).toBe(1);
-		expect(result.stderr).toContain("fixture.missing");
+	it("reports a distinct missing key for each translator", () => {
+		const calls = {
+			t: 't("missing.t")',
+			apiCopy: 'apiCopy("missing.apiCopy")',
+			tr: 'tr("missing.tr", { name })',
+			tt: 'tt("missing.tt")',
+			browserT: 'browserT("missing.browserT", locale)',
+			serviceT: 'serviceT("missing.serviceT")',
+			translate: 'translate("missing.translate", locale)',
+			tRef: 'tRef.current("missing.tRef")',
+			tplT: 'tplT("missing.tplT")',
+		};
+		expressions(calls);
+		const result = run([]);
+		expect(result.status, result.stdout + result.stderr).toBe(1);
+		const reported = Array.from(result.stderr.matchAll(/^  - (\S+)$/gm), (match) => match[1]);
+		expect(reported.sort()).toEqual(Object.keys(calls).map((name) => `missing.${name}`).sort());
+		expect(result.stdout).toContain("missingInDict=9  orphanInDict=0  zhEnMismatch=0");
 	});
 
 	it("does not take a string in a comment or another function's argument for a key", () => {
