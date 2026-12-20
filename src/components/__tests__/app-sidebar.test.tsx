@@ -90,6 +90,36 @@ describe("AppSidebar", () => {
 		expect(screen.getAllByRole("navigation")[0]).toHaveAttribute("data-i18n-skip");
 	});
 
+	it("gives a drawer link and its visible favourite separate touch targets", () => {
+		const { container } = renderSidebar({ username: "admin" });
+		const link = container.querySelector('#mobile-app-navigation a[href="/shares"]')!;
+		const star = link.nextElementSibling!;
+		expect(link.parentElement).toHaveClass("flex");
+		expect(link).toHaveClass("max-lg:min-h-11", "any-pointer-coarse:min-h-11");
+		expect(star).toHaveAttribute("aria-pressed", "false");
+		expect(star).toHaveClass("max-lg:size-11", "any-pointer-coarse:size-11", "any-pointer-coarse:opacity-100");
+		expect(star).not.toHaveClass("absolute");
+	});
+
+	it("brings the first link of the group just opened into view", async () => {
+		const user = userEvent.setup();
+		const { container } = renderSidebar({ username: "admin" });
+		const toggle = container.querySelector<HTMLButtonElement>('[aria-controls="nav-group-desktop-apps"]')!;
+		const scroll = vi.fn();
+		const original = Element.prototype.scrollIntoView;
+		Element.prototype.scrollIntoView = scroll;
+		try {
+			await user.click(toggle);
+			await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: "nearest" }));
+			expect(scroll.mock.contexts[0]).toBe(container.querySelector("#nav-group-desktop-apps")?.firstElementChild);
+			await user.click(toggle);
+			expect(scroll).toHaveBeenCalledOnce();
+		} finally {
+			Element.prototype.scrollIntoView = original;
+			localStorage.removeItem("vch:nav-groups");
+		}
+	});
+
 	it("lets people pin pages to the top of the sidebar", async () => {
 		const user = userEvent.setup();
 		localStorage.removeItem("vch:nav-pins");

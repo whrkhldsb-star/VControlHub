@@ -72,7 +72,7 @@ function NavLink({
 	pinLabel?: string;
 }) {
 	return (
-		<div className="group/item relative">
+		<div className="group/item flex items-center">
 			<Link
 				href={item.href}
 				onClick={onNavigate}
@@ -81,7 +81,7 @@ function NavLink({
 				title={collapsed ? (description ? `${label} — ${description}` : label) : description}
 				className={cn(
 					"relative flex min-h-8 min-w-0 items-center gap-2.5 rounded-md text-[13.5px] transition-colors duration-150",
-					collapsed ? "mx-auto h-9 w-9 justify-center" : "px-2.5 py-1.5 pr-8",
+					collapsed ? "mx-auto h-9 w-9 justify-center" : "flex-1 px-2.5 py-1.5 max-lg:min-h-11 any-pointer-coarse:min-h-11",
 					active
 						? "bg-[var(--sidebar-active)] font-medium text-[var(--sidebar-active-fg)]"
 						: "text-[var(--text-secondary)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]",
@@ -103,11 +103,11 @@ function NavLink({
 					aria-pressed={pinned}
 					title={pinLabel}
 					className={cn(
-						"absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--warning)] focus-visible:opacity-100",
-						pinned ? "text-[var(--warning)] opacity-100" : "opacity-0 group-hover/item:opacity-100",
+						"flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--warning)] focus-visible:opacity-100 max-lg:size-11 any-pointer-coarse:size-11",
+						pinned ? "text-[var(--warning)] opacity-100" : "opacity-0 group-hover/item:opacity-100 max-lg:opacity-100 any-pointer-coarse:opacity-100",
 					)}
 				>
-					<IconStar size={13} fill={pinned ? "currentColor" : "none"} />
+					<IconStar size={16} fill={pinned ? "currentColor" : "none"} />
 				</button>
 			) : null}
 		</div>
@@ -204,7 +204,7 @@ export function AppSidebar({
 						onClick={toggle.onToggle}
 						aria-expanded={toggle.open}
 						aria-controls={`nav-group-${mode}-${key}`}
-						className="group/heading flex h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-xs font-medium text-[var(--text-muted)] transition hover:text-[var(--text-secondary)]"
+						className="group/heading flex min-h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-xs font-medium text-[var(--text-muted)] transition hover:text-[var(--text-secondary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
 					>
 						<span className="min-w-0 flex-1 truncate">{title}</span>
 						<IconChevronRight size={13} className={cn("shrink-0 transition-transform duration-150", toggle.open && "rotate-90")} />
@@ -249,7 +249,15 @@ export function AppSidebar({
 						return section(group.id, navLabel(t, group), group.items.map((item) => link(item)), {
 							open,
 							count: group.items.length,
-							onToggle: () => setGroupOpen(group.id, !open),
+							onToggle: () => {
+								setGroupOpen(group.id, !open);
+								if (open) return;
+								// Wait for the links to mount in the navigation that was opened.
+								requestAnimationFrame(() => {
+									const panel = document.getElementById(`nav-group-${mode}-${group.id}`);
+									panel?.firstElementChild?.scrollIntoView?.({ block: "nearest" });
+								});
+							},
 						});
 					})}
 					{quickServices.length > 0
@@ -285,7 +293,7 @@ export function AppSidebar({
 									target="_blank"
 									rel="noopener noreferrer"
 									onClick={close}
-									className="flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]"
+									className="flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
 								>
 									<span className="w-[17px] shrink-0 text-center text-[15px] leading-none" aria-hidden="true">{service.icon}</span>
 									<span className="min-w-0 flex-1 truncate" title={name}>
