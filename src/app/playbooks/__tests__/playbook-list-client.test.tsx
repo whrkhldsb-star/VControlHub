@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { PlaybookListClient } from "../playbook-list-client";
+import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
 import { reorderSteps } from "../playbook-types";
 
 const addToastMock = vi.fn();
@@ -47,6 +48,14 @@ const testServers = [
 	{ id: "srv1", name: "主节点", host: "10.0.0.1", enabled: true },
 	{ id: "srv2", name: "备节点", host: "10.0.0.2", enabled: true },
 ];
+
+/** A run in progress, as the page and the runs API hand it out. */
+const liveRun = (step: Partial<RunSummary["stepResults"][number]>, startedAt: string | null = null): RunSummary => ({
+	id: "run_live", playbookId: "pb_1", status: "running", dryRun: false, triggerContext: null, triggerKey: null,
+	stepResults: [{ stepId: "a", status: "running", startedAt: "2026-01-01T00:00:00.000Z", completedAt: "2026-01-01T00:00:01.000Z", summary: "", ...step }],
+	errorMessage: null, startedAt, completedAt: null, createdById: "u1",
+	createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+});
 
 function renderClient() {
 	return renderWithI18n(
@@ -338,12 +347,10 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 
 	it("S1-P2-12 / S5-P2-10: stops a running run after confirmation, words step results itself and links their command", async () => {
 		const user = userEvent.setup();
-		const running = {
-			id: "run_live", status: "running", dryRun: false, startedAt: "2026-01-01T00:00:00.000Z", completedAt: null, errorMessage: null,
-			stepResults: [
-				{ stepId: "a", status: "failed", summary: "", summaryCode: "command_failed", commandRequestId: "cmd_1", error: "command request cmd_1 ended with FAILED" },
-			],
-		};
+		const running = liveRun(
+			{ status: "failed", summaryCode: "command_failed", commandRequestId: "cmd_1", error: "command request cmd_1 ended with FAILED" },
+			"2026-01-01T00:00:00.000Z",
+		);
 		vi.mocked(api.get).mockResolvedValue({ runs: [{ ...running, status: "cancelled" }] });
 		vi.mocked(api.post).mockResolvedValue({ run: { ...running, status: "cancelled" } });
 		renderWithI18n(
@@ -369,7 +376,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 
 	it("S1-P2-12: offers no stop button without playbook:run, and no command link without command:read", async () => {
 		const user = userEvent.setup();
-		const running = { id: "run_live", status: "running", dryRun: false, startedAt: null, completedAt: null, errorMessage: null, stepResults: [{ stepId: "a", status: "running", summaryCode: "command_dispatched", commandRequestId: "cmd_1" }] };
+		const running = liveRun({ summaryCode: "command_dispatched", commandRequestId: "cmd_1" });
 		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [running] }} servers={testServers} canManage={false} canRun={false} />, { locale: "zh" });
 		await user.click(screen.getByText("最近 1 次运行"));
 		expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();

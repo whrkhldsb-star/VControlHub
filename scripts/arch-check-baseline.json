@@ -626,7 +626,7 @@
     "legacy.rawNextResponseJsonInRoutes": {
       "title": "raw NextResponse.json/Response.json calls in src/app/api (use jsonResponse)",
       "gate": "total",
-      "value": 23,
+      "value": 20,
       "items": {
         "src/app/api/ai/conversations/[id]/route.ts": 2,
         "src/app/api/ai/hosted-actions/[id]/route.ts": 1,
@@ -643,10 +643,7 @@
         "src/app/api/health/route.ts": 1,
         "src/app/api/itsm/connections/[id]/test/route.ts": 1,
         "src/app/api/itsm/events/route.ts": 1,
-        "src/app/api/playbooks/[id]/dry-run/route.ts": 1,
-        "src/app/api/playbooks/[id]/run/route.ts": 1,
         "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts": 1,
-        "src/app/api/playbooks/[id]/runs/route.ts": 1,
         "src/app/api/tickets/[id]/timeline/route.ts": 2
       }
     },

@@ -2,12 +2,12 @@ import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { firstSearchParam } from "@/lib/http/first-search-param";
+import { toPlaybookRunDto } from "@/lib/playbook/run-dto";
 import { getPlaybook, listPlaybooks, listRecentPlaybookRunsForPlaybooks } from "@/lib/playbook/service";
 import { listServerProfiles } from "@/lib/server/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
 import { PageShell } from "@/components/page-shell";
-import { runSource } from "./playbook-types";
 import { PlaybookListClient } from "./playbook-list-client";
 
 export const dynamic = "force-dynamic";
@@ -49,38 +49,9 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 			}))
 		: [];
 
-	// Fetch run history for each playbook in parallel; empty array per playbook
-	// is fine for the M04 plan (limit to 5 per playbook, latest first).
-	const runsByPlaybook: Record<string, Array<{
-		id: string;
-		status: string;
-		dryRun: boolean;
-		source?: string;
-		startedAt: string | null;
-		completedAt: string | null;
-		errorMessage: string | null;
-		stepResults: Array<{ stepId: string; status: string; summary?: string; summaryCode?: string; error?: string; commandRequestId?: string }>;
-	}>> = {};
-	if (playbooks.length > 0) {
-		const batch = await listRecentPlaybookRunsForPlaybooks(
-			playbooks.map((p) => p.id),
-			session,
-			5,
-		);
-		for (const p of playbooks) {
-			const runs = batch[p.id] ?? [];
-			runsByPlaybook[p.id] = runs.map((r) => ({
-				id: r.id,
-				status: r.status,
-				dryRun: r.dryRun,
-				source: runSource(r.triggerContext),
-				startedAt: r.startedAt ? r.startedAt.toISOString() : null,
-				completedAt: r.completedAt ? r.completedAt.toISOString() : null,
-				errorMessage: r.errorMessage,
-				stepResults: r.stepResults,
-			}));
-		}
-	}
+	// The five latest runs of each playbook, in the rows the runs API reloads one playbook's history with.
+	const recentRuns = await listRecentPlaybookRunsForPlaybooks(playbooks.map((p) => p.id), session, 5);
+	const runsByPlaybook = Object.fromEntries(playbooks.map((p) => [p.id, (recentRuns[p.id] ?? []).map(toPlaybookRunDto)]));
 
 	const serialized = playbooks.map((p) => ({
 		id: p.id,

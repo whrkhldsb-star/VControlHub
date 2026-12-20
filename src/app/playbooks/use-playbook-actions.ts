@@ -6,7 +6,8 @@ import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { dryRunStepCounts, statusLabelFor, type RunSummary, type SerializedPlaybook } from "./playbook-types";
+import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
+import { dryRunStepCounts, statusLabelFor, type SerializedPlaybook } from "./playbook-types";
 
 /** What can be done to a playbook from its card: run, dry-run, stop a run, claim, switch and delete. */
 export function usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRunPolling, refreshRuns, refresh, setPendingDelete }: {

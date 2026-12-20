@@ -1,3 +1,4 @@
+import type { PlaybookRunDto } from "@/lib/playbook/run-dto";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 
 export type TriggerType = "cron" | "metric" | "manual";
@@ -36,15 +37,8 @@ export type SerializedPlaybook = {
 	createdAt: string;
 };
 
-export type RunStepSummary = {
-	stepId: string;
-	status: "running" | "ok" | "failed" | "skipped" | "dry_run" | string;
-	summary?: string;
-	/** A fixed outcome the page words itself (playbooksPage.stepSummary.*); `summary` is the worker's English. */
-	summaryCode?: string;
-	error?: string;
-	commandRequestId?: string;
-};
+/** What the history shows of a step's receipt: `summaryCode` is a fixed outcome the page words itself, `summary` the worker's English. */
+export type RunStepSummary = Pick<PlaybookRunDto["stepResults"][number], "stepId" | "status" | "summary" | "summaryCode" | "error" | "commandRequestId">;
 
 type Translate = (k: string, vars?: Record<string, string | number>) => string;
 
@@ -72,20 +66,8 @@ export function runSource(context: unknown) {
 	if (value === "alert_rule" || value === "capacity_forecast") return "alert";
 }
 
-export type RunSummary = {
-	source?: string;
-	triggerContext?: unknown;
-	id: string;
-	status: string;
-	dryRun: boolean;
-	startedAt: string | null;
-	completedAt: string | null;
-	errorMessage: string | null;
-	stepResults?: RunStepSummary[];
-};
-
-export function dryRunStepCounts(run: Pick<RunSummary, "stepResults">): { ok: number; total: number } {
-	const steps = run.stepResults ?? [];
+export function dryRunStepCounts(run: Pick<PlaybookRunDto, "stepResults">): { ok: number; total: number } {
+	const steps = run.stepResults;
 	return {
 		ok: steps.filter((step) => step.status === "dry_run" || step.status === "ok").length,
 		total: steps.length,

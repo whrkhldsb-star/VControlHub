@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { dryRunStepCounts, statusLabelFor, type RunSummary } from "./playbook-types";
+import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
+import { dryRunStepCounts, statusLabelFor } from "./playbook-types";
 
 const RUN_POLL_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000, 180_000, 240_000, 300_000] as const;
 

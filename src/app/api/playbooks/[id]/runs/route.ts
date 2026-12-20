@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { jsonResponse } from "@/lib/http/json-response";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { requirePlaybookId } from "@/lib/playbook/route-params";
 import { PLAYBOOK_APPROVAL_PERMISSION, PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_SERVER_READ_PERMISSION } from "@/lib/playbook/permissions";
+import { toPlaybookRunDto } from "@/lib/playbook/run-dto";
 import { listPlaybookRuns } from "@/lib/playbook/service";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function GET(request: Request, { params }: Context) {
     async ({ session }) => {
       const id = await requirePlaybookId(params);
       const runs = await listPlaybookRuns(id, session);
-      return NextResponse.json({ runs });
+      return jsonResponse({ runs: runs.map(toPlaybookRunDto) });
     },
   );
 }

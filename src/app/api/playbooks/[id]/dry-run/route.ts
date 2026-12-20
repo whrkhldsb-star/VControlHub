@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
+import { toPlaybookRunDto } from "@/lib/playbook/run-dto";
 import { runPlaybook } from "@/lib/playbook/service";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { jsonResponse } from "@/lib/http/json-response";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { requirePlaybookId } from "@/lib/playbook/route-params";
 
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: PlaybookRouteContext) {
         createdById: session.userId,
         session,
       });
-      return NextResponse.json({ run }, { status: 202 });
+      return jsonResponse({ run: toPlaybookRunDto(run) }, { status: 202 });
     },
   );
 }
