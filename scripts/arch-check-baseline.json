@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 270,
+      "value": 269,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/backups/offsite/dry-run/route.ts -> src/lib/storage/offsite/dry-run.ts": 1,
@@ -315,8 +315,7 @@
         "src/lib/upload/service.ts -> src/lib/storage/upload-types.ts": 1,
         "src/lib/user/permission-grants.ts -> src/lib/storage/access-control.ts": 1,
         "src/lib/user/permission-grants.ts -> src/lib/storage/path-utils.ts": 1,
-        "src/lib/user/permissions.ts -> src/lib/storage/path-utils.ts": 1,
-        "src/lib/ws/notification-ws.ts -> src/lib/storage/access-control.ts": 1
+        "src/lib/user/permissions.ts -> src/lib/storage/path-utils.ts": 1
       }
     },
     "layers.appImportsDb": {
@@ -408,31 +407,30 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 32,
+      "value": 30,
       "items": {
-        "src/app/ai/ai-hosted-action-utils.ts": 525,
-        "src/components/audit-chain-drawer.tsx": 501,
+        "src/app/ai/ai-hosted-action-utils.ts": 517,
         "src/components/ssh-terminal-panel.tsx": 633,
         "src/components/ui-primitives.tsx": 690,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 565,
         "src/lib/ai/hosted-tools.ts": 519,
-        "src/lib/ai/ops/service.ts": 595,
+        "src/lib/ai/ops/service.ts": 574,
         "src/lib/ai/service-runtime.ts": 550,
         "src/lib/alert/service.ts": 678,
-        "src/lib/backup/service-runtime.ts": 588,
+        "src/lib/backup/service-runtime.ts": 558,
         "src/lib/command/approval-policy-overrides-service.ts": 579,
         "src/lib/command/approval-policy.ts": 594,
         "src/lib/command/sensitive-paths.ts": 702,
         "src/lib/cost/cloud-billing/service.ts": 585,
-        "src/lib/files/content-search.ts": 580,
+        "src/lib/files/content-search.ts": 566,
         "src/lib/itsm/adapters.ts": 540,
         "src/lib/playbook/executor.ts": 726,
         "src/lib/playbook/trigger-service.ts": 588,
         "src/lib/public-status/projection.ts": 511,
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
         "src/lib/server/direct-gateway.ts": 633,
-        "src/lib/server/service-internals.ts": 565,
+        "src/lib/server/service-internals.ts": 562,
         "src/lib/ssh/sftp-service.ts": 523,
         "src/lib/storage/file-versions.ts": 546,
         "src/lib/storage/offsite/s3-client.ts": 567,
@@ -440,8 +438,7 @@
         "src/lib/storage/sftp-sync.ts": 505,
         "src/lib/system/config-schema.ts": 539,
         "src/lib/system/export-collectors.ts": 753,
-        "src/lib/system/import-preview-tables.ts": 505,
-        "src/lib/ws/notification-ws.ts": 577
+        "src/lib/system/import-preview-tables.ts": 505
       }
     },
     "size.oversizedFunctions": {
@@ -650,12 +647,11 @@
     "legacy.useEffectApiGetFiles": {
       "title": "UI files where useEffect reaches api.get (use a resource hook)",
       "gate": "set",
-      "value": 21,
+      "value": 20,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/hooks/use-conversations.ts": 1,
         "src/app/ai/hooks/use-hosted-action-tracker.ts": 1,
-        "src/app/alert-rules/use-alert-rule-actions.ts": 1,
         "src/app/commands/direct-command-composer.tsx": 1,
         "src/app/cost-summary/cost-budget-panel.tsx": 1,
         "src/app/dashboard-preference-client.tsx": 1,
