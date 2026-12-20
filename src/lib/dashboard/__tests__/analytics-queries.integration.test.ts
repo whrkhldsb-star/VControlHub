@@ -260,14 +260,15 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 			days.map((day) => ({ date: day.date, actions: Object.fromEntries(Object.entries(day.actions).filter(([action]) => action.startsWith(prefix))) }))
 				.filter((day) => Object.keys(day.actions).length > 0);
 
-		const scoped = await dailyAuditActivity(windowStart, team, now);
+		const admin = { userId: `${prefix}-admin`, roles: ["admin" as const], permissions: [] };
+		const scoped = await dailyAuditActivity(windowStart, { ...admin, currentTeamId: team }, now);
 		expect(scoped).toEqual([
 			{ date: appTimeZoneDateKey(evening), total: 3, actions: { [login]: 2, [logout]: 1 } },
 			{ date: appTimeZoneDateKey(afterMidnight), total: 1, actions: { [login]: 1 } },
 		]);
 		expect(appTimeZoneDateKey(evening)).not.toBe(appTimeZoneDateKey(afterMidnight));
 
-		expect(mine(await dailyAuditActivity(windowStart, null, now))).toEqual([
+		expect(mine(await dailyAuditActivity(windowStart, { ...admin, currentTeamId: null }, now))).toEqual([
 			{ date: appTimeZoneDateKey(evening), actions: { [login]: 2, [logout]: 1 } },
 			{ date: appTimeZoneDateKey(afterMidnight), actions: { [login]: 3 } },
 		]);

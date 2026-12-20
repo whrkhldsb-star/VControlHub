@@ -1,5 +1,6 @@
 
 import { requirePagePermission } from "@/lib/auth/page-guard";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { getAuditStats, HIGH_RISK_AUDIT_ACTIONS } from "@/lib/audit/service";
 import { interpolate } from "@/lib/i18n/core";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
@@ -62,7 +63,8 @@ export default async function AuditPage() {
 
 	return (
 		<PageShell>
-			<PageHeader eyebrow={t("auditPage.eyebrow", locale)} title={copy.title} description={copy.description} />
+			<PageHeader eyebrow={t("auditPage.eyebrow", locale)} title={copy.title}
+				description={isGlobalTeamManager(session) ? copy.description : t("audit.page.serverScope", locale)} />
 			<a href="#audit-results" className="mb-3 inline-block text-sm underline xl:hidden">{t("ux.jumpResults", locale)}</a>
 
 						{statsFailed && (
@@ -112,7 +114,10 @@ export default async function AuditPage() {
 							</div>
 						</section>
 					)}
-					<AuditLogClient />
+					<AuditLogClient
+						key={session.currentTeamId}
+						customerScope={session.currentTeamId ? (isGlobalTeamManager(session) ? "selected" : "own") : undefined}
+					/>
 		</PageShell>
 	);
 }

@@ -8,6 +8,7 @@
  * one grouped statement; 144,000 rows (a 1-minute cadence) took 29 queries and
  * 1.46 s against 43 ms, on every visit to the dashboard.
  */
+import { auditScope, type AuditSessionScope } from "@/lib/audit/service";
 import { rawServerScope, rawTeamScope, type TeamSession } from "@/lib/auth/team-scope";
 import { Prisma } from "@prisma/client";
 
@@ -55,20 +56,19 @@ export async function hourlyServerUsage(since: Date, session: TeamSession): Prom
  * The days are cut in this process and handed over as instants: PostgreSQL
  * then needs no time zone name, which it may not know as the runtime does.
  */
-export async function dailyAuditActivity(since: Date, teamId: string | null, now = new Date()): Promise<DailyAuditActivity[]> {
+export async function dailyAuditActivity(since: Date, session: AuditSessionScope, now = new Date()): Promise<DailyAuditActivity[]> {
 	// Start of every day the window touches, and of the day after it: a row belongs to the last start it is not before.
 	const dayStarts: Date[] = [];
 	const end = shiftAppTimeZoneDay(now, 1);
 	for (let start = startOfDayInAppTimeZone(since); start <= end; start = shiftAppTimeZoneDay(start, 1)) dayStarts.push(start);
 	const boundaries = dayStarts.map((start) => start.getTime());
-	const customer = teamId === null ? Prisma.empty : Prisma.sql`AND "teamId" = ${teamId}`;
 	const rows = await prisma.$queryRaw<Array<{ day: number; action: string; count: number }>>(Prisma.sql`
-		SELECT width_bucket((extract(epoch from "createdAt") * 1000)::float8, ${boundaries}::float8[]) AS day,
-		       action,
+		SELECT width_bucket((extract(epoch from l."createdAt") * 1000)::float8, ${boundaries}::float8[]) AS day,
+		       l.action,
 		       count(*)::int AS count
-		FROM audit_logs
-		WHERE "createdAt" >= ${since}
-		  ${customer}
+		FROM audit_logs l
+		WHERE l."createdAt" >= ${since}
+		  AND ${auditScope(session)}
 		GROUP BY 1, 2
 		ORDER BY 1, 2
 	`);

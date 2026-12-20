@@ -89,7 +89,7 @@ export async function GET(request: Request) {
       const thirtyDaysAgo = new Date(Date.now() - 30 * DAY_MS);
       const teamId = session.currentTeamId || null;
       results.audit = teamId || seesAllCustomers(session)
-        ? await dailyAuditActivity(thirtyDaysAgo, teamId)
+        ? await dailyAuditActivity(thirtyDaysAgo, session)
         : [];
     }
 

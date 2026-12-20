@@ -119,7 +119,7 @@ describe("/api/dashboard/analytics", () => {
 
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
     expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), session);
-    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), "team_a");
+    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: "team_a" }));
     const downloads = downloadQuery();
     expect(downloads.sql).toContain('d."teamId" = ?');
     expect(downloads.sql).toContain('s."teamId" = ?');
@@ -141,7 +141,7 @@ describe("/api/dashboard/analytics", () => {
     expect(response.status).toBe(200);
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
     expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, roles: ["admin"], currentTeamId: null });
-    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), null);
+    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: null }));
     const downloads = downloadQuery();
     expect(downloads.sql).toContain('owner.id = d."teamId" AND owner."deletedAt" IS NOT NULL');
     expect(downloads.sql).toContain('t.id = s."teamId" AND t."deletedAt" IS NOT NULL');

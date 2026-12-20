@@ -73,6 +73,7 @@ export async function GET(request: Request) {
     // instead of a 400 naming the bad field.
     {
       permission: "audit:read",
+      optionalTokenPermissions: ["server:read"],
       rateLimit: GENERAL_READ_LIMIT,
       querySchema: exportQuerySchema,
     },

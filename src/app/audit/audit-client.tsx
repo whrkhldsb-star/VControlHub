@@ -12,6 +12,7 @@ import { AUDIT_EXPORT_MAX_ROWS } from "@/lib/audit/filters";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
+import { announceCustomerScope } from "@/components/customer-switcher";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
@@ -83,7 +84,39 @@ function attachmentName(disposition: string | null, fallback: string): string {
   return /filename="?([^";]+)"?/.exec(disposition ?? "")?.[1] ?? fallback;
 }
 
-export function AuditLogClient() {
+type CustomerScope = "own" | "selected";
+
+function ActorScope({ scope }: { scope: CustomerScope }) {
+  const { t } = useI18n();
+  const [switching, setSwitching] = useState(false);
+  const [error, setError] = useState("");
+  async function showAll() {
+    setSwitching(true);
+    setError("");
+    try {
+      await api.post("/api/teams/switch", { teamId: null });
+      announceCustomerScope(null, null);
+      // Reload the same URL so the overview, list and export use the new session and the same filters.
+      window.location.reload();
+    } catch (cause) {
+      setError(getErrorMessage(cause, t("nav.customerSwitchFailed")));
+      setSwitching(false);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
+      {t("audit.filter.customerScope")}
+      {scope === "selected" && (
+        <ActionButton size="sm" variant="secondary" loading={switching} onClick={showAll}>
+          {t("audit.filter.allCustomers")}
+        </ActionButton>
+      )}
+      {error && <Notice tone="danger" compact>{error}</Notice>}
+    </div>
+  );
+}
+
+export function AuditLogClient({ customerScope }: { customerScope?: CustomerScope } = {}) {
   const { t, locale } = useI18n();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
     page: "1",
@@ -339,6 +372,7 @@ export function AuditLogClient() {
             </Chip>
           ) : null}
         </div>
+        {actorIdFilter && customerScope && <ActorScope scope={customerScope} />}
         {bounds.invalidFrom && <Notice id="audit-filter-from-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.from"), zone: APP_TIME_ZONE })}</Notice>}
         {bounds.invalidTo && <Notice id="audit-filter-to-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.to"), zone: APP_TIME_ZONE })}</Notice>}
         <p id="audit-export-cap" className="text-xs text-[var(--text-muted)]">{t("audit.export.capHint", { max: exportCap })}</p>

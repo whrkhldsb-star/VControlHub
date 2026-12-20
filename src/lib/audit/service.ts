@@ -1,8 +1,9 @@
 import { projectPlaybookAuditEntry } from "./playbook-messages";
-import type { ActorType, Prisma } from "@prisma/client";
+import { type ActorType, Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { isGlobalTeamManager, rawServerScope, rawTeamScope } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { paginationOffset } from "@/lib/http/parse-search-params";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -17,6 +18,7 @@ function normalizeActorTypeSearch(search: string): ActorType | null {
 }
 
 type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId" | "permissions">;
+export type AuditSessionScope = SessionScope;
 
 type ListAuditLogsInput = {
 	actorType?: string;
@@ -33,7 +35,7 @@ type ListAuditLogsInput = {
 	/** Sort column: time (default), actor name, or action type. */
 	sort?: "time" | "actor" | "action";
 	direction?: "asc" | "desc";
-	/** When provided, list is filtered with teamWhere (admin sees all). */
+	/** Omitted only by internal callers without a viewing account. */
 	session?: SessionScope | null;
 };
 
@@ -58,14 +60,8 @@ export type AuditLogListResult = {
 
 const COMMAND_EXECUTION = "command.execute";
 const SYSTEM_EXPORT = "system.export";
-/** Actions written with a suffix as well ("command.execute.failed", "system.export.full"): the filter takes them all. */
-const ACTION_FAMILIES = new Set<string>([COMMAND_EXECUTION, SYSTEM_EXPORT]);
-function actionWhere(action: string): Prisma.AuditLogWhereInput {
-	return ACTION_FAMILIES.has(action)
-		? { OR: [{ action }, { action: { startsWith: action + "." } }] }
-		: { action };
-}
-
+/** Include outcome and autonomous dispatch variants in the corresponding action filter and export. */
+const ACTION_FAMILIES = new Set<string>([COMMAND_EXECUTION, SYSTEM_EXPORT, "ai.ops.recommendation.execute"]);
 /**
  * Detail fields the search box reads besides the action and the actor: an incident starts from an address, a
  * server or a file, and those were in no searchable column (only the action name and the actor were).
@@ -76,88 +72,88 @@ export const AUDIT_DETAIL_SEARCH_KEYS = [
 ] as const;
 
 /**
- * Build Prisma where for audit list/export/stats.
- * Customer filter is AND-composed so it never overwrites search `OR` clauses.
- *
- * `teamWhere` scopes a customer account to its own rows and an administrator
- * to the selected customer, or to every row in "all customers" mode. Rows with
- * `teamId: null` are platform-level — pre-login events that have no customer
- * to attribute them to (`auth.login_rate_limited`, `auth.account_locked`,
- * `auth.login_failed`) and account-level password events — and only that mode
- * reaches them. Every write that *does* have a customer in hand must pass its
- * `teamId`; otherwise customer-authored content (command titles and execution
- * summaries, playbook names, storage paths, file names, breaching server ids)
- * would be hidden from that customer's own `audit:read` holders.
+ * Hide a row that names a live server the account cannot read, including either half of a sync and any
+ * target of a batch. A deleted server's history stays visible to the customer's auditors: its access rows
+ * went with it, and who deleted it is part of that history. An account without `server:read` sees no
+ * server's events. Aggregates, snapshot keys and streamed rows all use this predicate.
  */
-function buildAuditWhere(input: {
-	actorType?: string;
-	action?: string;
-	severity?: string;
-	actorId?: string;
-	search?: string;
-	from?: Date;
-	to?: Date;
-	session?: SessionScope | null;
-	extra?: Record<string, unknown>;
-}): Record<string, unknown> {
-	const clauses: Record<string, unknown>[] = [];
-	if (input.session) {
-		const scope = teamWhere(input.session);
-		if (Object.keys(scope).length > 0) {
-			clauses.push(scope);
-		}
-	}
-	if (input.action) clauses.push(actionWhere(input.action));
-	if (input.severity) clauses.push({ severity: input.severity });
-	if (input.actorId) clauses.push({ actorId: input.actorId });
-	if (input.actorType) clauses.push({ actorType: input.actorType });
-	if (input.from || input.to) {
-		clauses.push({ createdAt: { ...(input.from ? { gte: input.from } : {}), ...(input.to ? { lte: input.to } : {}) } });
-	}
-	if (input.search) {
-		const literal = escapeLikeLiteral(input.search);
-		const searchClauses: Record<string, unknown>[] = [
-			{ action: { contains: literal, mode: "insensitive" } },
-			{
-				actor: {
-					is: {
-						OR: [
-							{ username: { contains: literal, mode: "insensitive" } },
-							{ displayName: { contains: literal, mode: "insensitive" } },
-						],
-					},
-				},
-			},
-			...AUDIT_DETAIL_SEARCH_KEYS.map((key) => ({ detail: { path: [key], string_contains: literal, mode: "insensitive" } })),
-		];
-		const actorType = normalizeActorTypeSearch(input.search);
-		if (actorType) {
-			searchClauses.push({ actorType });
-		}
-		clauses.push({ OR: searchClauses });
-	}
-	if (input.extra && Object.keys(input.extra).length > 0) {
-		clauses.push(input.extra);
-	}
-	if (clauses.length === 0) return {};
-	if (clauses.length === 1) return clauses[0]!;
-	return { AND: clauses };
+export function auditScope(session?: SessionScope | null): Prisma.Sql {
+	if (!session) return Prisma.sql`TRUE`;
+	const customer = rawTeamScope(session, Prisma.sql`l."teamId"`);
+	if (isGlobalTeamManager(session)) return customer;
+	const hidden = sessionHasPermission(session, "server:read")
+		? Prisma.sql`EXISTS (SELECT 1 FROM servers s WHERE s.id = ref.id AND (${rawServerScope(session, "canRead")}) IS NOT TRUE)`
+		: Prisma.sql`TRUE`;
+	return Prisma.sql`${customer} AND NOT EXISTS (
+		SELECT 1 FROM jsonb_array_elements_text(
+			jsonb_build_array(l.detail->'serverId', l.detail->'sourceServerId', l.detail->'targetServerId')
+			|| COALESCE(l.detail->'serverIds', '[]'::jsonb)
+		) AS ref(id)
+		WHERE ref.id IS NOT NULL AND ${hidden}
+	)`;
 }
 
-/**
- * Sort mapping for the audit list. Relation sorts (actor) need the nested
- * orderBy form. Entries written in one burst share a createdAt, so the id
- * ends every order: without it, page boundaries among equal timestamps were
- * resolved differently per query and entries were repeated or skipped.
- */
-function auditOrderBy(
-	sort: ListAuditLogsInput["sort"],
-	direction: ListAuditLogsInput["direction"],
-): Prisma.AuditLogOrderByWithRelationInput[] {
-	const dir = direction === "asc" ? "asc" : "desc";
-	if (sort === "actor") return [{ actor: { username: dir } }, { createdAt: "desc" }, { id: "desc" }];
-	if (sort === "action") return [{ action: dir }, { createdAt: "desc" }, { id: "desc" }];
-	return [{ createdAt: dir }, { id: dir }];
+/** The dashboard's latest events, under the same visibility as the audit page. */
+export async function listRecentAuditLogs(session: SessionScope, take: number) {
+	const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+		SELECT l.id FROM audit_logs l WHERE ${auditScope(session)}
+		ORDER BY l."createdAt" DESC, l.id DESC LIMIT ${take}
+	`);
+	if (!rows.length) return [];
+	return prisma.auditLog.findMany({
+		where: { id: { in: rows.map(row => row.id) } },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+		select: {
+			id: true, action: true, severity: true, actorType: true, createdAt: true,
+			actor: { select: { username: true, displayName: true } },
+		},
+	});
+}
+
+function buildAuditWhere(input: ListAuditLogsInput) {
+	const clauses = [auditScope(input.session)];
+	if (input.action) {
+		const action = input.action;
+		clauses.push(ACTION_FAMILIES.has(action)
+			? Prisma.sql`(l.action = ${action} OR l.action LIKE ${action + ".%"})`
+			: Prisma.sql`l.action = ${action}`);
+	}
+	if (input.severity) clauses.push(Prisma.sql`l.severity = ${input.severity}::"AuditSeverity"`);
+	if (input.actorId) clauses.push(Prisma.sql`l."actorId" = ${input.actorId}`);
+	if (input.actorType) clauses.push(Prisma.sql`l."actorType" = ${input.actorType}::"ActorType"`);
+	if (input.from) clauses.push(Prisma.sql`l."createdAt" >= ${input.from}`);
+	if (input.to) clauses.push(Prisma.sql`l."createdAt" <= ${input.to}`);
+	if (input.search) {
+		const pattern = `%${escapeLikeLiteral(input.search)}%`;
+		const matches = [
+			Prisma.sql`l.action ILIKE ${pattern}`,
+			Prisma.sql`EXISTS (SELECT 1 FROM "User" u WHERE u.id = l."actorId"
+				AND (u.username ILIKE ${pattern} OR u."displayName" ILIKE ${pattern}))`,
+			...AUDIT_DETAIL_SEARCH_KEYS.map(key => Prisma.sql`(l.detail->>${key}::text) ILIKE ${pattern}`),
+		];
+		const type = normalizeActorTypeSearch(input.search);
+		if (type) matches.push(Prisma.sql`l."actorType" = ${type}::"ActorType"`);
+		clauses.push(Prisma.sql`(${Prisma.join(matches, " OR ")})`);
+	}
+	return Prisma.join(clauses, " AND ");
+}
+
+// The id breaks ties across pages, including bursts with the same timestamp.
+function auditOrderBy({ sort, direction }: ListAuditLogsInput) {
+	const dir = direction === "asc" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+	if (sort === "actor") return Prisma.sql`actor.username ${dir}, l."createdAt" DESC, l.id DESC`;
+	if (sort === "action") return Prisma.sql`l.action ${dir}, l."createdAt" DESC, l.id DESC`;
+	return Prisma.sql`l."createdAt" ${dir}, l.id ${dir}`;
+}
+
+async function readEntries(input: ListAuditLogsInput, where: Prisma.Sql, limit: Prisma.Sql) {
+	const rows = await prisma.$queryRaw<AuditLogEntry[]>(Prisma.sql`
+		SELECT l.*, CASE WHEN actor.id IS NOT NULL THEN
+			jsonb_build_object('username', actor.username, 'displayName', actor."displayName") END AS actor
+		FROM audit_logs l LEFT JOIN "User" actor ON actor.id = l."actorId"
+		WHERE ${where} ORDER BY ${auditOrderBy(input)} ${limit}`);
+	const entries = rows.map(projectPlaybookAuditEntry);
+	return input.session ? redactHiddenCommandTitles(entries, input.session) : entries;
 }
 
 export async function listAuditLogs(
@@ -167,28 +163,12 @@ export async function listAuditLogs(
 	const pageSize = Math.min(100, Math.max(1, input.pageSize ?? 50));
 	const where = buildAuditWhere(input);
 
-	const [logs, total] = await Promise.all([
-		prisma.auditLog.findMany({
-			where,
-			include: {
-				actor: { select: { username: true, displayName: true } },
-			},
-			orderBy: auditOrderBy(input.sort, input.direction),
-			skip: paginationOffset(page, pageSize),
-			take: pageSize,
-		}),
-		prisma.auditLog.count({ where }),
+	const [logs, [count]] = await Promise.all([
+		readEntries(input, where, Prisma.sql`LIMIT ${pageSize} OFFSET ${paginationOffset(page, pageSize)}`),
+		prisma.$queryRaw<{ total: number }[]>(Prisma.sql`SELECT count(*)::int AS total FROM audit_logs l WHERE ${where}`),
 	]);
-
-	const entries = logs.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
-	return {
-		// A title copied from a command the reader may not see is withheld (command-title).
-		logs: input.session ? await redactHiddenCommandTitles(entries, input.session) : entries,
-		total,
-		page,
-		pageSize,
-		totalPages: Math.ceil(total / pageSize),
-	};
+	const total = count!.total;
+	return { logs, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
 }
 
 export { AUDIT_EXPORT_MAX_ROWS };
@@ -196,7 +176,6 @@ export { AUDIT_EXPORT_MAX_ROWS };
 const EXPORT_KEY_BATCH = 5_000;
 /** Whole entries (details included) read per batch while an export streams. */
 export const AUDIT_EXPORT_ROW_BATCH = 1_000;
-const EXPORT_ORDER = [{ createdAt: "desc" }, { id: "desc" }] satisfies Prisma.AuditLogOrderByWithRelationInput[];
 type ExportKey = { createdAt: Date; id: string };
 
 /**
@@ -218,13 +197,12 @@ export async function prepareAuditExport(input: Omit<ListAuditLogsInput, "page" 
 			signal?.throwIfAborted();
 			const remaining = AUDIT_EXPORT_MAX_ROWS - ids.length;
 			const take = Math.min(EXPORT_KEY_BATCH, remaining + 1);
-			const keys = await tx.auditLog.findMany({
-				where: cursor ? { AND: [where, { OR: [
-					{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-				] }] } : where,
-				select: { id: true, createdAt: true },
-				orderBy: EXPORT_ORDER, take,
-			});
+			const boundary: Prisma.Sql = cursor
+				? Prisma.sql`AND (l."createdAt", l.id) < (${cursor.createdAt}, ${cursor.id})`
+				: Prisma.empty;
+			const keys: ExportKey[] = await tx.$queryRaw(Prisma.sql`
+				SELECT l.id, l."createdAt" FROM audit_logs l WHERE ${where} ${boundary}
+				ORDER BY l."createdAt" DESC, l.id DESC LIMIT ${take}`);
 			if (keys.length > remaining) {
 				ids.push(...keys.slice(0, remaining).map((key) => key.id));
 				return { ids, truncated: true };
@@ -237,14 +215,8 @@ export async function prepareAuditExport(input: Omit<ListAuditLogsInput, "page" 
 	async function* batches() {
 		for (let start = 0; start < ids.length; start += AUDIT_EXPORT_ROW_BATCH) {
 			signal?.throwIfAborted();
-			const rows = await prisma.auditLog.findMany({
-				where: { AND: [where, { id: { in: ids.slice(start, start + AUDIT_EXPORT_ROW_BATCH) } }] },
-				include: { actor: { select: { username: true, displayName: true } } },
-				orderBy: EXPORT_ORDER,
-			});
-			const projected = rows.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
-			// Same rule as the list: no command-derived title the reader may not see.
-			const page = input.session ? await redactHiddenCommandTitles(projected, input.session) : projected;
+			const batch = ids.slice(start, start + AUDIT_EXPORT_ROW_BATCH);
+			const page = await readEntries({ session: input.session }, Prisma.sql`${where} AND l.id IN (${Prisma.join(batch)})`, Prisma.empty);
 			if (page.length) yield page;
 		}
 	}
@@ -268,13 +240,12 @@ export async function getAuditStats(
 	recentCount: number;
 	total: number;
 }> {
-	const baseWhere = buildAuditWhere({ session });
-	// Three groupBys and two counts over the whole retention window per page view:
-	// one answer serves a scope for a minute.
-	const cacheKey = JSON.stringify(baseWhere);
+	// Customer accounts can lose access to one server between any two requests.
+	if (session && !isGlobalTeamManager(session)) return computeAuditStats(session);
+	const cacheKey = session?.currentTeamId ?? "";
 	const cached = auditStatsCache.get(cacheKey);
 	if (cached && Date.now() - cached.at < AUDIT_STATS_CACHE_MS) return cached.value;
-	const value = await computeAuditStats(baseWhere, session);
+	const value = await computeAuditStats(session);
 	if (auditStatsCache.size >= 100) auditStatsCache.delete(auditStatsCache.keys().next().value!);
 	auditStatsCache.set(cacheKey, { at: Date.now(), value });
 	return value;
@@ -283,46 +254,28 @@ export async function getAuditStats(
 const AUDIT_STATS_CACHE_MS = 60_000;
 const auditStatsCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof getAuditStats>> }>();
 
-async function computeAuditStats(baseWhere: Record<string, unknown>, session?: SessionScope | null): Promise<Awaited<ReturnType<typeof getAuditStats>>> {
-	const recentWhere = buildAuditWhere({
-		session,
-		extra: { createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
-	});
-
-	const [total, recentCount, severityGroups, actionGroups, highRiskGroups] = await Promise.all([
-		prisma.auditLog.count({ where: baseWhere }),
-		prisma.auditLog.count({ where: recentWhere }),
-		// Group by severity (team-scoped)
-		prisma.auditLog.groupBy({
-			by: ["severity"],
-			where: baseWhere,
-			_count: true,
-		}),
-		// Group by action (top 20, team-scoped)
-		prisma.auditLog.groupBy({
-			by: ["action"],
-			where: baseWhere,
-			_count: true,
-			orderBy: { _count: { action: "desc" } },
-			take: 20,
-		}),
-		prisma.auditLog.groupBy({
-			by: ["action"],
-			where: { AND: [baseWhere, { OR: HIGH_RISK_AUDIT_ACTIONS.map(actionWhere) }] },
-			_count: true,
-		}),
-	]);
-
+async function computeAuditStats(session?: SessionScope | null) {
+	const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+	// One pass over the visible rows, including high-risk actions outside the top twenty.
+	const groups = await prisma.$queryRaw<{ action: string; severity: string; count: number; recent: number }[]>(Prisma.sql`
+		SELECT l.action, l.severity, count(*)::int AS count,
+			(count(*) FILTER (WHERE l."createdAt" >= ${since}))::int AS recent
+		FROM audit_logs l WHERE ${auditScope(session)} GROUP BY l.action, l.severity`);
+	const bySeverity: Record<string, number> = {};
+	const byAction = new Map<string, number>();
 	const highRiskByAction: Record<string, number> = {};
-	for (const group of highRiskGroups) {
+	let total = 0;
+	let recentCount = 0;
+	for (const group of groups) {
+		total += group.count;
+		recentCount += group.recent;
+		bySeverity[group.severity] = (bySeverity[group.severity] ?? 0) + group.count;
+		byAction.set(group.action, (byAction.get(group.action) ?? 0) + group.count);
 		const family = group.action.startsWith(COMMAND_EXECUTION + ".") ? COMMAND_EXECUTION : group.action;
-		highRiskByAction[family] = (highRiskByAction[family] ?? 0) + group._count;
+		if (HIGH_RISK_AUDIT_ACTIONS.some(action => action === family)) {
+			highRiskByAction[family] = (highRiskByAction[family] ?? 0) + group.count;
+		}
 	}
-	return {
-		bySeverity: Object.fromEntries(severityGroups.map((g) => [g.severity, g._count])),
-		byAction: Object.fromEntries(actionGroups.map((g) => [g.action, g._count])),
-		highRiskByAction,
-		recentCount,
-		total,
-	};
+	const topActions = [...byAction].sort((a, b) => b[1] - a[1]).slice(0, 20);
+	return { bySeverity, byAction: Object.fromEntries(topActions), highRiskByAction, recentCount, total };
 }

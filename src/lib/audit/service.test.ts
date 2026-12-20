@@ -3,12 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
     $transaction: vi.fn(),
-    auditLog: {
-      create: vi.fn(),
-      findMany: vi.fn(), findFirst: vi.fn(),
-      count: vi.fn(),
-      groupBy: vi.fn(),
-    },
+    $queryRaw: vi.fn(),
+    auditLog: { create: vi.fn() },
   },
 }));
 
@@ -26,9 +22,6 @@ vi.mock("@/lib/auth/authorization", () => ({
 
 const { AUDIT_DETAIL_SEARCH_KEYS, listAuditLogs, getAuditStats, prepareAuditExport } = await import("./service");
 const { writeAuditLog } = await import("@/lib/auth/audit-log");
-
-/** The detail fields the search box reads too (an address, a server, a file), each case-insensitively. */
-const detailMatches = (literal: string) => AUDIT_DETAIL_SEARCH_KEYS.map((key) => ({ detail: { path: [key], string_contains: literal, mode: "insensitive" } }));
 
 import type { RoleKey } from "@/lib/auth/rbac";
 
@@ -51,147 +44,57 @@ describe("writeAuditLog", () => {
   });
 });
 
-describe("listAuditLogs", () => {
+describe("query boundaries", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockPrisma.auditLog.findMany.mockResolvedValue([]);
-    mockPrisma.auditLog.count.mockResolvedValue(0);
+    mockPrisma.$queryRaw.mockImplementation(async query => query.text.includes("AS total") ? [{ total: 0 }] : []);
   });
 
-  it("escapes literal search terms in both action and actor fields", async () => {
-    await listAuditLogs({ search: "srv_a%" });
-    const { where } = mockPrisma.auditLog.findMany.mock.calls[0]![0];
-    const match = { contains: "srv\\_a\\%", mode: "insensitive" };
-    // An address, a server or a file name is matched in the detail too, escaped the same way.
-    expect(where.OR).toEqual([{ action: match }, { actor: { is: { OR: [{ username: match }, { displayName: match }] } } }, ...detailMatches("srv\\_a\\%")]);
+  it("binds literal search terms for the action, actor and every searchable detail in list and count", async () => {
+    await listAuditLogs({ search: "srv_a%", session: teamUser });
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);
+    for (const [query] of mockPrisma.$queryRaw.mock.calls) {
+      expect(query.values).toEqual(expect.arrayContaining(["team_a", ...AUDIT_DETAIL_SEARCH_KEYS]));
+      expect(query.values.filter((v: unknown) => v === "%srv\\_a\\%%")).toHaveLength(AUDIT_DETAIL_SEARCH_KEYS.length + 3);
+      expect(query.text).not.toContain("srv_a%");
+      expect(query.text).not.toContain('::"ActorType"');
+    }
   });
 
-  it("uses PostgreSQL-compatible case-insensitive search filters without querying enum fields for arbitrary terms", async () => {
-    await listAuditLogs({ search: "login" });
-
-    const where = mockPrisma.auditLog.findMany.mock.calls[0]?.[0]?.where;
-    expect(where).toEqual({
-      OR: [
-        { action: { contains: "login", mode: "insensitive" } },
-        {
-          actor: {
-            is: {
-              OR: [
-                { username: { contains: "login", mode: "insensitive" } },
-                { displayName: { contains: "login", mode: "insensitive" } },
-              ],
-            },
-          },
-        },
-        ...detailMatches("login"),
-      ],
-    });
-    expect(mockPrisma.auditLog.count).toHaveBeenCalledWith({ where });
-  });
-
-  it("adds an exact actorType filter only when the search term is a valid ActorType enum value", async () => {
+  it("adds an exact actor type only for a valid enum value", async () => {
     await listAuditLogs({ search: "system" });
-
-    const where = mockPrisma.auditLog.findMany.mock.calls[0]?.[0]?.where;
-    expect(where.OR).toContainEqual({ actorType: "SYSTEM" });
+    expect(mockPrisma.$queryRaw.mock.calls[0]![0].values).toContain("SYSTEM");
   });
 
-  it("AND-composes teamWhere with search for non-admin sessions", async () => {
-    await listAuditLogs({ search: "login", session: teamUser });
-
-    const where = mockPrisma.auditLog.findMany.mock.calls[0]?.[0]?.where;
-    expect(where).toEqual({
-      AND: [
-        { teamId: "team_a" },
-        {
-          OR: [
-            { action: { contains: "login", mode: "insensitive" } },
-            {
-              actor: {
-                is: {
-                  OR: [
-                    { username: { contains: "login", mode: "insensitive" } },
-                    { displayName: { contains: "login", mode: "insensitive" } },
-                  ],
-                },
-              },
-            },
-            ...detailMatches("login"),
-          ],
-        },
-      ],
-    });
-  });
-
-  it("does not apply a customer filter for administrators viewing all customers", async () => {
+  it("keeps selected customer scope on all reads and lifts it for all customers", async () => {
     await listAuditLogs({ session: { ...adminUser, currentTeamId: null } });
-
-    const where = mockPrisma.auditLog.findMany.mock.calls[0]?.[0]?.where;
-    expect(where).toEqual({});
-  });
-
-  it("scopes administrators to the customer they selected", async () => {
+    expect(mockPrisma.$queryRaw.mock.calls[0]![0].text).not.toContain('l."teamId"');
+    mockPrisma.$queryRaw.mockClear();
     await listAuditLogs({ session: adminUser });
-
-    const where = mockPrisma.auditLog.findMany.mock.calls[0]?.[0]?.where;
-    expect(where).toEqual({ teamId: adminUser.currentTeamId });
-  });
-});
-
-describe("prepareAuditExport", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockPrisma.auditLog.findMany.mockResolvedValue([]);
-  });
-
-  it("scopes export with teamWhere for non-admin sessions", async () => {
     await prepareAuditExport({ session: teamUser });
-    expect(mockPrisma.auditLog.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { teamId: "team_a" },
-      }),
-    );
-  });
-});
-
-describe("getAuditStats", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockPrisma.auditLog.count.mockResolvedValue(0);
-    mockPrisma.auditLog.groupBy.mockResolvedValue([]);
-  });
-
-  it("scopes stats queries with teamWhere for non-admin sessions", async () => {
     await getAuditStats(teamUser);
-    expect(mockPrisma.auditLog.count).toHaveBeenCalledWith({
-      where: { teamId: "team_a" },
-    });
-    expect(mockPrisma.auditLog.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { teamId: "team_a" },
-      }),
-    );
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(4);
+    for (const [query] of mockPrisma.$queryRaw.mock.calls) expect(query.values).toContain("team_a");
   });
-});
 
-it("groups terminal command execution events with historical bare actions and filters the same family", async () => {
-  mockPrisma.auditLog.groupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce(
-    ["command.execute", "command.execute.completed", "command.execute.failed", "command.execute.cancelled"].map(action => ({ action, _count: 1 })));
-  expect((await getAuditStats({ ...teamUser, currentTeamId: "stats-family" })).highRiskByAction).toEqual({ "command.execute": 4 });
-  await listAuditLogs({ action: "command.execute" });
-  expect(mockPrisma.auditLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-    where: { OR: [{ action: "command.execute" }, { action: { startsWith: "command.execute." } }] },
-  }));
+  it("groups terminal command execution events with historical bare actions and filters the same family", async () => {
+    mockPrisma.$queryRaw.mockResolvedValueOnce(
+      ["command.execute", "command.execute.completed", "command.execute.failed", "command.execute.cancelled"]
+        .map(action => ({ action, severity: "INFO", count: 1, recent: 1 })));
+    expect((await getAuditStats(teamUser)).highRiskByAction).toEqual({ "command.execute": 4 });
+    await listAuditLogs({ action: "command.execute" });
+    expect(mockPrisma.$queryRaw.mock.lastCall![0].values).toEqual(["command.execute", "command.execute.%"]);
+  });
 });
 
 it.each([false, true])("probes the first omitted key before signalling truncation (%s)", async (overflow) => {
   // The snapshot reads ids only, 5,000 a page: ten full pages reach the cap, then one more key is asked for.
   const key = { id: "start", createdAt: new Date() };
-  for (let i = 0; i < 10; i++) mockPrisma.auditLog.findMany.mockResolvedValueOnce(Array(5_000).fill(key));
-  mockPrisma.auditLog.findMany.mockResolvedValueOnce(overflow ? [key] : []);
+  for (let i = 0; i < 10; i++) mockPrisma.$queryRaw.mockResolvedValueOnce(Array(5_000).fill(key));
+  mockPrisma.$queryRaw.mockResolvedValueOnce(overflow ? [key] : []);
   const result = await prepareAuditExport({ session: teamUser });
   expect(result.truncated).toBe(overflow);
   expect(result.count).toBe(50_000);
-  expect(mockPrisma.auditLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 1, select: { id: true, createdAt: true } }));
+  expect(mockPrisma.$queryRaw.mock.lastCall![0].values.at(-1)).toBe(1);
   expect(mockPrisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: "RepeatableRead" }));
 });

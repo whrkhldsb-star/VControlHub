@@ -204,8 +204,7 @@ describe("F4 — a blank command title never copies the command into the audit t
 			{ id: "2", action: "command.submit", actorId: "u_requester", severity: "INFO", createdAt: at, actor: null, detail: { commandRequestId: "cr-2", title: "Restart app" } },
 			{ id: "3", action: "command.execute.completed", actorId: null, severity: "INFO", createdAt: at, actor: null, detail: { commandRequestId: "cr-gone", title: "rm -rf /tmp/x", requesterId: "u_requester" } },
 		];
-		h.db.auditLog.findMany.mockImplementation(async ({ where }: { where?: { AND?: unknown[] } }) => (where && "AND" in where && JSON.stringify(where).includes("lt") ? [] : logs));
-		h.db.auditLog.count.mockResolvedValue(logs.length);
+		h.db.$queryRaw.mockImplementation(async query => query.text.includes("AS total") ? [{ total: logs.length }] : logs);
 		h.db.commandRequest.findMany.mockResolvedValue([
 			{ id: "cr-1", requesterId: "u_requester", command: secretLine },
 			{ id: "cr-2", requesterId: "u_requester", command: "systemctl restart app" },

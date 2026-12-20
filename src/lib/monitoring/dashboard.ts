@@ -2,8 +2,9 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import {
   activeCustomerTeamWhere, imageTeamWhere, isGlobalTeamManager, liveCustomerRowsWhere,
-  serverTeamWhere, teamWhere,
+  serverTeamWhere,
 } from "@/lib/auth/team-scope";
+import { listRecentAuditLogs } from "@/lib/audit/service";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 
@@ -13,15 +14,7 @@ export async function dashboardStats(session: SessionPayload) {
   const canReadBackups = sessionHasPermission(session, "backup:read");
   const [recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, projectBackups, vpsBackups, serversWithMonthlyCost] =
     await Promise.all([
-      sessionHasPermission(session, "audit:read") ? prisma.auditLog.findMany({
-        where: teamWhere(session),
-        take: 5,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true, action: true, severity: true, actorType: true, createdAt: true,
-          actor: { select: { username: true, displayName: true } },
-        },
-      }) : [],
+      sessionHasPermission(session, "audit:read") ? listRecentAuditLogs(session, 5) : [],
       sessionHasPermission(session, "command:read")
         ? prisma.scheduledTask.count({ where: { status: "ACTIVE", ...activeTeamScope } }) : 0,
       sessionHasPermission(session, "notification:manage")

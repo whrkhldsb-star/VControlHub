@@ -7,7 +7,7 @@ import { APP_TIME_ZONE, appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { api, apiRequest } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() }, apiRequest: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() }, apiRequest: vi.fn() }));
 
 vi.mock("@/lib/datetime/time-zone", async original => ({ ...await original<typeof import("@/lib/datetime/time-zone")>(), APP_TIME_ZONE: "America/New_York" }));
 
@@ -33,6 +33,25 @@ const auditResponse = {
 describe("AuditLogClient", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("explains the actor boundary to members and offers the switch only to platform admins", async () => {
+    window.history.replaceState({}, "", "/audit?actorId=user_1&from=2026-12-07T00%3A00&to=2026-12-13T23%3A59");
+    vi.mocked(api.get).mockResolvedValue(auditResponse);
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("切换失败"));
+    const { rerender } = render(<AuditLogClient customerScope="own" />);
+    expect(await screen.findByText(/不含个人改密/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /切换到全部客户/ })).toBeNull();
+    rerender(<AuditLogClient customerScope="selected" />);
+    await userEvent.click(screen.getByRole("button", { name: /切换到全部客户/ }));
+    expect(api.post).toHaveBeenCalledWith("/api/teams/switch", { teamId: null });
+    expect(await screen.findByText("切换失败")).toBeVisible();
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toMatchObject({
+      actorId: "user_1", from: "2026-12-07T00:00", to: "2026-12-13T23:59",
+    });
+    rerender(<AuditLogClient />);
+    expect(screen.queryByText(/不含个人改密/)).toBeNull();
+    window.history.replaceState({}, "", "/audit");
   });
 
   it("surfaces audit log load failures instead of showing an empty audit trail", async () => {
