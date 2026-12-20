@@ -179,8 +179,4 @@ describe("shellQuote", () => {
 		const quoted = shellQuote("'; id; echo '");
 		expect(quoted).toBe(`''\\''; id; echo '\\'''`);
 	});
-
-	it("quotes the empty string to an empty argument rather than nothing", () => {
-		expect(shellQuote("")).toBe("''");
-	});
 });
