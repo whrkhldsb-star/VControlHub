@@ -19,6 +19,7 @@ const {
   errorMock,
   jobMocks,
   existingJobs,
+  failedDays,
   lastSnapshot,
   groupByMock,
   findManyMock,
@@ -41,6 +42,7 @@ const {
     failJob: vi.fn(),
   },
   existingJobs: vi.fn(),
+  failedDays: vi.fn(async (..._query: unknown[]) => []),
   lastSnapshot: vi.fn(),
   groupByMock: vi.fn(),
   findManyMock: vi.fn(),
@@ -63,7 +65,7 @@ vi.mock("@/lib/db", () => ({
       costEntry: { groupBy: groupByMock }, setting: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       costSnapshot: { findFirst: lastSnapshot },
       job: { findFirst: jobMocks.findFirst, findMany: jobMocks.findMany, update: jobMocks.update },
-      $queryRaw: (sql: TemplateStringsArray, ...args: unknown[]) => sql[0]?.includes("WITH days") ? [] : existingJobs(sql, ...args),
+      $queryRaw: (sql: TemplateStringsArray, ...args: unknown[]) => sql[0]?.includes("WITH days") ? failedDays(sql, ...args) : existingJobs(sql, ...args),
     }),
     job: {
       findFirst: jobMocks.findFirst,
@@ -302,6 +304,15 @@ describe("cost-snapshot-worker", () => {
     expect(result).toBe(false);
     expect(upsertDailySnapshotMock).not.toHaveBeenCalled();
     expect(jobMocks.completeJob).not.toHaveBeenCalled();
+  });
+
+  it("puts a failed day back in the queue only once it has been failed for half an hour", async () => {
+    const before = Date.now();
+    await worker.runCostSnapshotWorkerOnce("interval");
+    const after = Date.now();
+    const cutoff = failedDays.mock.calls[0]!.slice(1).find((arg): arg is Date => arg instanceof Date)!;
+    expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - 30 * 60_000);
+    expect(cutoff.getTime()).toBeLessThanOrEqual(after - 30 * 60_000);
   });
 
   it("failJob is called when upsertDailySnapshot throws", async () => {
