@@ -359,7 +359,7 @@ export function UnifiedSettingsPageClient({
           {visited.has(SYSTEM_CONFIG_TAB) && <div id="system-config" className={activeTab === SYSTEM_CONFIG_TAB ? "scroll-mt-24" : "hidden"}>
             <SystemConfigSection isPlatformAdmin={isPlatformAdmin} onSettingsImported={refreshImportedSettings} pendingSettings={pendingSettings} />
           </div>}
-          {canManagePolicyOverrides && visited.has(APPROVAL_OVERRIDES_TAB) && <div hidden={activeTab !== APPROVAL_OVERRIDES_TAB}><ApprovalOverridesSection serverOptions={policyPreviewServers} /></div>}
+          {canManagePolicyOverrides && visited.has(APPROVAL_OVERRIDES_TAB) && <div hidden={activeTab !== APPROVAL_OVERRIDES_TAB}><ApprovalOverridesSection serverOptions={policyPreviewServers} savedSettings={settings} /></div>}
         </div>}
       </SplitPane>
       </div>

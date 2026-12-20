@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { APPROVAL_OVERRIDE_CONFLICT, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
+import { APPROVAL_POLICY_SETTING_KEYS } from "@/lib/settings/command-policy";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage, refusalSentence } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -23,10 +24,12 @@ type LoadState =
   | { status: "error"; message: string }
   | { status: "ready"; data: ApprovalOverridesList };
 
-export function useApprovalOverrides() {
+export function useApprovalOverrides(savedSettings: Record<string, string> = {}) {
+  // The page refreshes server props after a save. Edits in the form are still drafts.
+  const revision = JSON.stringify(APPROVAL_POLICY_SETTING_KEYS.map((key) => savedSettings[key]));
   const { t } = useI18n();
   const list = useApiResource<ApprovalOverridesList>({
-    key: "approval-overrides",
+    key: `approval-overrides:${revision}`,
     fetcher: (signal) => api.get<ApprovalOverridesList>("/api/settings/approval-overrides", { signal }),
     errorFallback: t("settingsPage.approvalOverrides.loadFailed"),
   });

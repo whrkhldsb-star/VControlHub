@@ -55,10 +55,13 @@ const MAX_MODES: MaxAiAutomationMode[] = ["confirm", "auto", "full_auto"];
  * "Preview effective policy" asks the server which rules apply to chosen servers and what results; servers are
  * picked by name, customer or tag (the preview used to ask for raw server ids).
  */
-export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions?: PolicyPreviewServer[] } = {}) {
+export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: {
+  serverOptions?: PolicyPreviewServer[];
+  savedSettings?: Record<string, string>;
+} = {}) {
   const { t } = useI18n();
   const formId = useId();
-  const overrides = useApprovalOverrides();
+  const overrides = useApprovalOverrides(savedSettings);
   const { load, data, platform, draft, setDraft, conflictLatest } = overrides;
   const { optionLabel, ceilingLabel } = approvalLabels(t);
   const customersById = useMemo(() => new Map((data?.customers ?? []).map((customer) => [customer.id, customer])), [data]);
@@ -387,7 +390,8 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
         )
       ) : null}
 
-      <ApprovalOverridePreview formId={formId} serverOptions={serverOptions} />
+      <ApprovalOverridePreview formId={formId} serverOptions={serverOptions}
+        policyRevision={data ? JSON.stringify([data.platform, data.overrides.map(({ id, version }) => [id, version])]) : null} />
     </section>
   );
 }

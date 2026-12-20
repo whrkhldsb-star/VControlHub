@@ -6,7 +6,7 @@ import { Badge, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import type { OverrideField } from "@/lib/command/approval-policy";
 import type { ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -41,7 +41,8 @@ export function matchPreviewServers(servers: readonly PolicyPreviewServer[], que
   });
 }
 
-export function ApprovalOverridePreview({ formId, serverOptions }: {
+export function ApprovalOverridePreview({ formId, serverOptions, policyRevision }: {
+  policyRevision: string | null;
   formId: string;
   serverOptions: PolicyPreviewServer[];
 }) {
@@ -49,9 +50,17 @@ export function ApprovalOverridePreview({ formId, serverOptions }: {
   const { optionLabel, ceilingLabel } = approvalLabels(t);
   const [previewQuery, setPreviewQuery] = useState("");
   const [previewSelection, setPreviewSelection] = useState<string[]>([]);
-  const [preview, setPreview] = useState<ResolvePreview | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewing, setPreviewing] = useState(false);
+  const [previewRound, setPreviewRound] = useState(0);
+  const [needServers, setNeedServers] = useState(false);
+  // Keep the selection while the saved policy reloads. An open preview
+  // follows that policy and a late response for an older revision is ignored.
+  const result = useApiResource<ResolvePreview>({
+    key: policyRevision && previewRound ? JSON.stringify([policyRevision, previewSelection, previewRound]) : null,
+    fetcher: (signal) => api.post<ResolvePreview>("/api/settings/approval-overrides/resolve", { serverIds: previewSelection }, { signal }),
+    errorFallback: t("settingsPage.approvalOverrides.preview.failed"),
+  });
+  const preview = result.loading || result.error ? null : result.data;
+  const previewError = needServers ? t("settingsPage.approvalOverrides.preview.needServers") : result.error;
   const serversById = useMemo(() => new Map(serverOptions.map((server) => [server.id, server])), [serverOptions]);
   const previewMatches = useMemo(
     () => matchPreviewServers(serverOptions, previewQuery, new Set(previewSelection)).slice(0, PREVIEW_MATCH_LIMIT),
@@ -61,31 +70,21 @@ export function ApprovalOverridePreview({ formId, serverOptions }: {
   const addPreviewServer = (serverId: string) => {
     setPreviewSelection((current) => (current.includes(serverId) || current.length >= PREVIEW_SERVER_LIMIT ? current : [...current, serverId]));
     setPreviewQuery("");
-    setPreviewError(null);
+    setNeedServers(false);
+    setPreviewRound(0);
   };
 
   const removePreviewServer = (serverId: string) => {
+    setPreviewRound(0);
     setPreviewSelection((current) => current.filter((id) => id !== serverId));
   };
 
-  const runPreview = async () => {
-    const serverIds = previewSelection.slice(0, PREVIEW_SERVER_LIMIT);
-    if (serverIds.length === 0) {
-      setPreviewError(t("settingsPage.approvalOverrides.preview.needServers"));
-      setPreview(null);
+  const runPreview = () => {
+    if (!previewSelection.length) {
+      setNeedServers(true);
       return;
     }
-    setPreviewing(true);
-    setPreviewError(null);
-    try {
-      const result = await api.post<ResolvePreview>("/api/settings/approval-overrides/resolve", { serverIds });
-      setPreview(result);
-    } catch (error) {
-      setPreview(null);
-      setPreviewError(getErrorMessage(error, t("settingsPage.approvalOverrides.preview.failed")));
-    } finally {
-      setPreviewing(false);
-    }
+    setPreviewRound((round) => round + 1);
   };
 
   return (
@@ -98,7 +97,7 @@ export function ApprovalOverridePreview({ formId, serverOptions }: {
           event.preventDefault();
           // Enter in the search field picks the first match; the button runs the preview.
           if (previewQuery.trim() && previewMatches[0]) addPreviewServer(previewMatches[0].id);
-          else void runPreview();
+          else runPreview();
         }}
       >
         <div className="flex flex-wrap gap-2">
@@ -112,7 +111,7 @@ export function ApprovalOverridePreview({ formId, serverOptions }: {
             disabled={previewSelection.length >= PREVIEW_SERVER_LIMIT}
             onChange={(event) => setPreviewQuery(event.target.value)}
           />
-          <ActionButton size="sm" variant="secondary" onClick={() => void runPreview()} loading={previewing}>
+          <ActionButton size="sm" variant="secondary" onClick={runPreview} loading={result.loading}>
             {t("settingsPage.approvalOverrides.preview.run")}
           </ActionButton>
         </div>
@@ -148,7 +147,7 @@ export function ApprovalOverridePreview({ formId, serverOptions }: {
                 </Badge>
               );
             })}
-            <ActionButton size="xs" variant="ghost" onClick={() => setPreviewSelection([])}>
+            <ActionButton size="xs" variant="ghost" onClick={() => { setPreviewRound(0); setPreviewSelection([]); }}>
               {t("settingsPage.approvalOverrides.preview.clearSelection")}
             </ActionButton>
           </div>

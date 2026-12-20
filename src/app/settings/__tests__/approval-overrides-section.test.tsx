@@ -188,10 +188,32 @@ describe("ApprovalOverridesSection", () => {
     expect(screen.getByTestId("policy-preview-selection")).toHaveTextContent("2 servers chosen");
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Overrides apply")).toBeInTheDocument();
-    expect(api.post).toHaveBeenCalledWith("/api/settings/approval-overrides/resolve", { serverIds: ["srv_1", "srv_2"] });
+    expect(api.post).toHaveBeenCalledWith("/api/settings/approval-overrides/resolve", { serverIds: ["srv_1", "srv_2"] }, { signal: expect.any(AbortSignal) });
     expect(container.querySelector("[data-effective='commandApprovalPolicy']")).toHaveTextContent("Always require review");
     expect(container.querySelector("[data-effective='aiMaxAutomationMode']")).toHaveTextContent("Manual");
     expect(container.querySelector("[data-preview-server='srv_1']")).toHaveTextContent("team:team_a");
+  });
+
+  it("reloads the summary and the same selected server's preview when platform policy is saved", async () => {
+    const servers = [{ id: "srv", name: "web", host: "example.test", teamName: "Acme", policyTags: [] }];
+    const panel = (mode: string) => <ApprovalOverridesSection serverOptions={servers} savedSettings={{ "ai.maxAutomationMode": mode }} />;
+    const reply = { policies: platform, platform, overridden: false, degraded: false, matchedRules: [], perTarget: [], servers: [] };
+    api.post.mockResolvedValueOnce(reply);
+    const { container, rerender } = render(panel("auto"));
+    await screen.findByText("Customer: Acme");
+    fireEvent.change(screen.getByLabelText("Search servers to preview"), { target: { value: "web" } });
+    fireEvent.click(container.querySelector("[data-preview-option='srv']")!);
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const effective = () => container.querySelector("[data-effective='aiMaxAutomationMode']");
+    await waitFor(() => expect(effective()).toHaveTextContent("Auto"));
+    const saved = { ...platform, aiMaxAutomationMode: "confirm" as const };
+    api.get.mockResolvedValue(list({ platform: saved }));
+    api.post.mockResolvedValue({ ...reply, platform: saved, policies: saved });
+    rerender(panel("confirm"));
+    await waitFor(() => expect(effective()).toHaveTextContent("Manual"));
+    expect(container.querySelector("[data-platform-defaults]")).toHaveTextContent("Manual");
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.post.mock.calls[1]?.[1]).toEqual({ serverIds: ["srv"] });
   });
 
   it("locks the AI ceiling fields without AI operations management access", async () => {
