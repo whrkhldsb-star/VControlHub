@@ -120,7 +120,6 @@ export const config = {
 				readString("NEXTAUTH_SECRET")
 			);
 		},
-		get sessionTtlSeconds(): number { return readInt("AUTH_SESSION_TTL_SECONDS", 7 * 24 * 60 * 60); },
 		get rememberSessionTtlSeconds(): number {
 			return readInt("AUTH_REMEMBER_SESSION_TTL_SECONDS", 30 * 24 * 60 * 60);
 		},
@@ -156,16 +155,6 @@ export const config = {
 		get encryptionKeyOptional(): string | undefined { return readOptionalString("ENCRYPTION_KEY"); },
 	},
 
-	/** Command execution worker / runtime. */
-	command: {
-		// Timeout, output limit, heartbeat, reconcile interval and stale-after are runtime settings: their
-		// environment names and the defaults in effect are in RUNTIME_SETTING_DEFINITIONS (settings/runtime-definitions).
-		// Five getters here read the same names with other defaults (60 s, 1 MiB, 5 s, 30 s, 5 min) and were
-		// read by nothing.
-		get demoFallback(): boolean { return readBool("COMMAND_DEMO_FALLBACK", false); },
-		get startWorkerInNext(): boolean { return readBool("VCONTROLHUB_START_COMMAND_WORKER_IN_NEXT", false); },
-	},
-
 	/** SSH / WebSocket proxy. */
 	ssh: {
 		get keepaliveIntervalMs(): number { return readInt("SSH_KEEPALIVE_INTERVAL_MS", 15_000); },
@@ -197,7 +186,6 @@ export const config = {
 
 	/** Storage / direct-access gateway. */
 	storage: {
-		get directAccessSecret(): string | undefined { return readOptionalString("STORAGE_DIRECT_ACCESS_SECRET"); },
 		get backupDir(): string | undefined { return readOptionalString("BACKUP_DIR"); },
 		get imageUploadDir(): string | undefined { return readOptionalString("IMAGE_UPLOAD_DIR"); },
 		/** Local storage root for hub-side paths (VPS backup cache, etc.). */
@@ -261,8 +249,6 @@ export const config = {
 		get baseUrl(): string | undefined {
 			return readOptionalString("NEXT_PUBLIC_APP_URL") ?? readOptionalString("APP_BASE_URL") ?? domainBaseUrl();
 		},
-		get demoMode(): boolean { return readBool("DEMO_MODE", false); },
-		get publicDemoMode(): boolean { return readBool("NEXT_PUBLIC_DEMO_MODE", false); },
 		get publicQuickServiceHost(): string | undefined { return readOptionalString("NEXT_PUBLIC_QUICK_SERVICE_PUBLIC_HOST"); },
 	},
 

@@ -391,13 +391,6 @@ const worker = defineJob({
   },
 });
 
-export function runScheduledTaskTickJobWorkerOnce(reason = "manual") {
-  return worker.runNext(reason).catch(error => {
-    logger.error("Scheduled task tick failed", error, { reason });
-    return false;
-  });
-}
-
 export async function startScheduledTaskWorker() {
   return (await worker.startWorker()).state;
 }

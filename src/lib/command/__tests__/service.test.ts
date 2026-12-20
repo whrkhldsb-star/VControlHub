@@ -140,9 +140,6 @@ describe("command service execution flow", () => {
     // Pin the local sshpass transport so argv assertions are identical on every
     // OS; the ssh2 Windows fallback has its own dispatch tests.
     setPasswordExecutorMode("sshpass");
-    process.env.COMMAND_DEMO_FALLBACK = "false";
-    delete process.env.NEXT_PUBLIC_DEMO_MODE;
-    delete process.env.DEMO_MODE;
     delete process.env.COMMAND_EXECUTION_TIMEOUT_MS;
     delete process.env.COMMAND_OUTPUT_LIMIT_BYTES;
     delete process.env.COMMAND_EXECUTION_HEARTBEAT_MS;

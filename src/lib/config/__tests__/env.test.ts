@@ -101,20 +101,20 @@ describe("lib/config/env", () => {
 
 	describe("readBool", () => {
 		it("accepts true/false/1/0/yes/no", () => {
-			process.env.DEMO_MODE = "true";
-			expect(config.app.demoMode).toBe(true);
-			process.env.DEMO_MODE = "0";
-			expect(config.app.demoMode).toBe(false);
-			process.env.DEMO_MODE = "YES";
-			expect(config.app.demoMode).toBe(true);
+			process.env.SSH_ENFORCE_HOST_KEY_PIN = "true";
+			expect(config.ssh.enforceHostKeyPin).toBe(true);
+			process.env.SSH_ENFORCE_HOST_KEY_PIN = "0";
+			expect(config.ssh.enforceHostKeyPin).toBe(false);
+			process.env.SSH_ENFORCE_HOST_KEY_PIN = "YES";
+			expect(config.ssh.enforceHostKeyPin).toBe(true);
 		});
 		it("falls back when unset", () => {
-			delete process.env.DEMO_MODE;
-			expect(config.app.demoMode).toBe(false);
+			delete process.env.SSH_ENFORCE_HOST_KEY_PIN;
+			expect(config.ssh.enforceHostKeyPin).toBe(false);
 		});
 		it("throws on garbage", () => {
-			process.env.DEMO_MODE = "maybe";
-			expect(() => config.app.demoMode).toThrow(/Invalid boolean/);
+			process.env.SSH_ENFORCE_HOST_KEY_PIN = "maybe";
+			expect(() => config.ssh.enforceHostKeyPin).toThrow(/Invalid boolean/);
 		});
 	});
 
