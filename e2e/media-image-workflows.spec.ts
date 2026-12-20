@@ -102,7 +102,9 @@ test("image-bed search, preview, copy controls and delete isolated image", async
 	await page.getByRole("button", { name: filename, exact: true }).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText(filename);
-	await dialog.getByRole("button", { name: /复制外链|Copy URL|Copy link/i }).click();
+	// A private upload has no external link until someone publishes it.
+	await expect(dialog.getByRole("button", { name: /复制外链|Copy link/i })).toBeDisabled();
+	await expect(dialog.getByText(/私有图片无法通过外链访问|Private images have no public link/).first()).toBeVisible();
 	await dialog.getByRole("button", { name: /关闭|Close/i }).click();
 	await page.getByRole("button", { name: /删除(?:图片)?|Delete image/i }).click();
 	await page.getByRole("dialog", { name: /确认删除图片|Delete image/i }).getByRole("button", { name: /^(确认删除|Delete)$/i }).click();
