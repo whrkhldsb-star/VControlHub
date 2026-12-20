@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T05:07:45.333Z",
+  "generatedAt": "2026-12-20T11:08:56.170Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -325,6 +325,7 @@
         "command:execute",
         "command:read",
         "server:read",
+        "server:write",
         "snippet:manage",
         "task:read"
       ],
@@ -1894,7 +1895,8 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "audit:read"
+        "audit:read",
+        "server:read"
       ],
       "methodPermissions": {
         "GET": [
@@ -1917,7 +1919,8 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "audit:read"
+        "audit:read",
+        "server:read"
       ],
       "methodPermissions": {
         "GET": [

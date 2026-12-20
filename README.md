@@ -182,9 +182,9 @@ python3 scripts/webdav-http-smoke.py http://127.0.0.1:3000
 | 功能页面            | 59                                               |
 | API 路由文件        | 229                                              |
 | 数据模型            | 90                                               |
-| UI 组件           | 108                                              |
+| UI 组件           | 109                                              |
 | Docker 应用模板     | 42 (本地) + 社区源实时同步                                |
-| i18n            | 107 字典文件                                         |
+| i18n            | 108 字典文件                                         |
 <!-- README_METRICS_END -->
 
 通过 `npm run readme:metrics:write` 更新。
