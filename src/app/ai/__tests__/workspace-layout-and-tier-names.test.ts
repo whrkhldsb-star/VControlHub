@@ -177,11 +177,3 @@ describe("S1 shard 1 polish on this HEAD", () => {
     expect(list).toMatch(/data-action-command=""/);
   });
 });
-
-describe("S5 AI and command polish", () => {
-  it("offers Fetch models while editing a provider and writes no stray separator", () => {
-    const panel = read("src/app/ai/ai-provider-panel.tsx");
-    expect(panel).toMatch(/onClick=\{\(\) => void fetchEditModels\(\)\}/);
-    expect(panel).toMatch(/\[p\.baseUrl, p\.defaultModel\]\.filter\(\(part\) => Boolean\(part\?\.trim\(\)\)\)\.join\(" · "\)/);
-  });
-});

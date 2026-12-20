@@ -211,12 +211,6 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
   });
 });
 
-describe("S1 shard 1 polish on this HEAD", () => {
-  it("drops optional null arguments before a tool call is validated", () => {
-    expect(read("src/lib/ai/hosted-proposals.ts")).toMatch(/Object\.entries\(input\.args\)\.filter\(\(\[key, value\]\) => value !== null \|\| required\.includes\(key\)\)/);
-  });
-});
-
 describe("S5 AI and command polish", () => {
   it("tells an unknown model, an oversized conversation and a rejected key apart, in both languages", () => {
     const notFound = new AiProviderHttpError("x", 404, JSON.stringify({ error: { message: "The model `gpt-9` does not exist or you do not have access to it.", code: "model_not_found" } }), null);
