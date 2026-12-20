@@ -98,6 +98,7 @@ vi.mock("@/lib/db", () => ({
   isUniqueViolation: (error: unknown) => (error as { code?: string })?.code === "P2002",
   prisma: {
     sshKey: {
+      findFirst: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
@@ -2658,106 +2659,32 @@ describe("server service", () => {
   });
 
   it("stamps teamId on create when session has currentTeamId", async () => {
-    vi.mocked(prisma.sshKey.findUnique).mockResolvedValueOnce({
-      id: "key_1",
-      name: "prod",
-      fingerprint: "SHA256:x",
-      publicKey: "ssh-rsa AAA",
-      privateKey: "-----BEGIN PRIVATE KEY-----\nA\n-----END PRIVATE KEY-----",
-      passphrase: null,
-      createdAt: new Date(),
-    } as any);
+    const session = { userId: "u_member", roles: ["operator" as const], currentTeamId: "team_ops" };
+    const sshKey = {
+      id: "key_1", teamId: session.currentTeamId, name: "prod", fingerprint: "SHA256:x",
+      privateKey: "fixture", createdAt: new Date(),
+    };
+    const profile = {
+      name: "team-box", host: "8.8.8.8", port: 22, username: "root",
+      connectionType: "SSH_KEY" as const, sshKeyId: sshKey.id, tags: [],
+    };
+    const created = {
+      ...profile, id: "srv_team", teamId: session.currentTeamId, sshKey, enabled: true,
+      storageNode: null, commandTargets: [], createdAt: new Date(), updatedAt: new Date(),
+    };
+    vi.mocked(prisma.sshKey.findFirst).mockResolvedValueOnce(sshKey as never);
     vi.mocked(prisma.server.findFirst).mockResolvedValueOnce(null);
-    vi.mocked(prisma.server.create).mockResolvedValueOnce({
-      id: "srv_team",
-      name: "team-box",
-      host: "10.0.0.9",
-      port: 22,
-      username: "root",
-      description: null,
-      tags: [],
-      enabled: true,
-      connectionType: "SSH_KEY",
-      sshKeyId: "key_1",
-      password: null,
-      teamId: "team_ops",
-      sshKey: {
-        id: "key_1",
-        name: "prod",
-        fingerprint: "SHA256:x",
-        publicKey: "ssh-rsa AAA",
-        privateKey: "-----BEGIN PRIVATE KEY-----\nA\n-----END PRIVATE KEY-----",
-        passphrase: null,
-        createdAt: new Date(),
-      },
-      storageNode: null,
-      commandTargets: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any);
+    vi.mocked(prisma.server.create).mockResolvedValueOnce(created as never);
     vi.mocked(prisma.storageNode.count).mockResolvedValueOnce(1);
-    vi.mocked(prisma.storageNode.create).mockResolvedValueOnce({
-      id: "sn_1",
-    } as any);
-    vi.mocked(prisma.server.findUnique).mockResolvedValueOnce({
-      id: "srv_team",
-      name: "team-box",
-      host: "10.0.0.9",
-      port: 22,
-      username: "root",
-      description: null,
-      tags: [],
-      enabled: true,
-      connectionType: "SSH_KEY",
-      sshKeyId: "key_1",
-      password: null,
-      teamId: "team_ops",
-      sshKey: {
-        id: "key_1",
-        name: "prod",
-        fingerprint: "SHA256:x",
-        publicKey: "ssh-rsa AAA",
-        privateKey: "-----BEGIN PRIVATE KEY-----\nA\n-----END PRIVATE KEY-----",
-        passphrase: null,
-        createdAt: new Date(),
-      },
-      storageNode: null,
-      commandTargets: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as any);
+    vi.mocked(prisma.storageNode.create).mockResolvedValueOnce({ id: "sn_1" } as never);
+    vi.mocked(prisma.server.findUnique).mockResolvedValueOnce(created as never);
 
-    const { requireApprovedSshHostKey } = await import("@/lib/ssh/host-key");
-    vi.mocked(requireApprovedSshHostKey as any).mockResolvedValueOnce?.(
-      "sha256",
-    );
+    const result = await createServerProfile({ ...profile, approvedHostKeySha256: "hk-prod-1 storage" }, session);
 
-    // If host-key mock shape differs, skip assert on create data via try
-    try {
-      await createServerProfile(
-        {
-          name: "team-box",
-          host: "10.0.0.9",
-          port: 22,
-          username: "root",
-          connectionType: "SSH_KEY",
-          sshKeyId: "key_1",
-          tags: [],
-          approvedHostKeySha256: "sha256",
-        } as any,
-        { currentTeamId: "team_ops" },
-      );
-    } catch {
-      // connectivity preflight may fail without full mocks; still assert create call if reached
-    }
-
-    if (vi.mocked(prisma.server.create).mock.calls.length > 0) {
-      expect(prisma.server.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ teamId: "team_ops" }),
-        }),
-      );
-    }
+    expect(result).toMatchObject({ id: "srv_team", teamId: "team_ops" });
+    expect(prisma.server.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      data: expect.objectContaining({ teamId: "team_ops", onboardingStatus: "READY" }),
+    }));
   });
 
   it.each(["relative/data", "/data/../other", "/./proc/", "//sys", "/dev/.", "/"])("refuses an unsafe edited root %s before committing profile changes", async storagePath => {
