@@ -4,6 +4,7 @@ import { ticketAssigneeChoicesWhere } from "@/lib/ticket/assignee";
 import Page from "../page";
 import TicketDetailPage from "../[id]/page";
 import { requirePagePermission } from "@/lib/auth/page-guard";
+import { getTicketById } from "@/lib/ticket/service";
 import { prisma } from "@/lib/db";
 
 vi.mock("@/lib/auth/page-guard", () => ({
@@ -42,4 +43,14 @@ it("pages and searches the accounts the ticket may be assigned to", async () => 
     expect.objectContaining({ status: { not: "DISABLED" } }),
     { OR: [{ id: "manager" }, { teamMembership: { is: { teamId: "team" } } }] },
   ] });
+});
+
+it("[U5-16] describes a ticket to its submitter without promising to change the assignee", async () => {
+  vi.mocked(getTicketById).mockResolvedValueOnce({
+    id: "ticket", teamId: "team", title: "需要只读账号", creator: { id: "reader" }, assignee: null,
+    createdAt: new Date(), updatedAt: new Date(), comments: [],
+  } as never);
+  const page = JSON.stringify(await TicketDetailPage({ params: Promise.resolve({ id: "ticket" }) }));
+  expect(page).toContain("查看工单详情、跟进进度和添加评论");
+  expect(page).not.toContain("调整处理人");
 });

@@ -18,7 +18,8 @@ export default async function TicketDetailPage({ params, searchParams }: { param
 
   return (
     <PageShell width="narrow">
-      <PageHeader eyebrow={t("ticketsDetail.eyebrow", locale)} title={detail.props.initial.title || t("ticketsDetail.title", locale)} description={t("ticketsDetail.desc", locale)} className="mb-6" />
+      {/* Only a ticket manager reassigns; a submitter or assignee follows the ticket and comments. */}
+      <PageHeader eyebrow={t("ticketsDetail.eyebrow", locale)} title={detail.props.initial.title || t("ticketsDetail.title", locale)} description={t(detail.props.canManage ? "ticketsDetail.desc" : "ticketsDetail.descParticipant", locale)} className="mb-6" />
       <TicketDetailClient {...detail.props} />
     </PageShell>
   );
