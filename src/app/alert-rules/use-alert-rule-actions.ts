@@ -8,31 +8,9 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 
-import type { AlertIncident, AlertRule, TestDelivery } from "./alert-rule-types";
+import type { AlertIncident, AlertRule, TestResult } from "./alert-rule-types";
 
 type IncidentPage = { incidents?: AlertIncident[]; nextCursor?: string | null };
-
-/**
- * What a test send amounted to. "Succeeded" is only true when a channel took the message: a rule whose
- * every channel was skipped (no webhook address, a channel the customer may not use) reached nobody.
- */
-export function testOutcome(deliveries: ReadonlyArray<Pick<TestDelivery, "status">>): "sent" | "skipped" | "failed" {
-	if (deliveries.some((delivery) => delivery.status === "failed")) return "failed";
-	return deliveries.some((delivery) => delivery.status === "sent") ? "sent" : "skipped";
-}
-
-/**
- * How the result of a test send reads: delivered everywhere, partly, nowhere because every channel
- * failed, or nowhere because every channel was skipped. The last two used to share the green "test sent".
- */
-export type TestSummary = "sent" | "partial" | "failed" | "skipped";
-
-export function testSummary(deliveries: ReadonlyArray<Pick<TestDelivery, "status">>): TestSummary {
-	const sent = deliveries.some((delivery) => delivery.status === "sent");
-	const failed = deliveries.some((delivery) => delivery.status === "failed");
-	if (sent) return failed ? "partial" : "sent";
-	return failed ? "failed" : "skipped";
-}
 
 export function useAlertRuleActions({
 	initialRules,
@@ -61,11 +39,7 @@ export function useAlertRuleActions({
 	const incidentStatus = selectedStatus ?? (incidents[0]?.status === "RESOLVED" ? "RESOLVED" : "ACTIVE");
 	const [showCreate, setShowCreate] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
-	const [testResult, setTestResult] = useState<{
-		ruleName: string;
-		deliveries: TestDelivery[];
-		summary?: TestSummary;
-	} | null>(null);
+	const [testResult, setTestResult] = useState<TestResult | null>(null);
 	const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
 	const busyActionRef = useRef<string | null>(null);
@@ -267,19 +241,20 @@ export function useAlertRuleActions({
 			setActionError(null);
 			setTestResult(null);
 			try {
-				const data = await api.patch<{ deliveries?: TestDelivery[] }>("/api/alert-rules", { testId: rule.id });
-				const deliveries = Array.isArray(data?.deliveries) ? data?.deliveries : [];
-				const summary = testSummary(deliveries);
-				setTestResult({ ruleName: rule.name, deliveries, summary });
+				const data = await api.patch<Omit<TestResult, "ruleName">>("/api/alert-rules", { testId: rule.id });
+				const deliveries = Array.isArray(data.deliveries) ? data.deliveries : [];
+				// The server says what the send amounted to; the page does not work it out again.
+				const { outcome } = data;
+				setTestResult({ ruleName: rule.name, deliveries, outcome });
 				// Green only when a channel took the message; every channel failing is an error, not "partly".
 				addToast(
-					summary === "sent" ? "success" : summary === "failed" ? "error" : "warning",
+					outcome === "sent" ? "success" : outcome === "failed" ? "error" : "warning",
 					t(
-						summary === "sent"
+						outcome === "sent"
 							? "alertRulesPage.toast.testSucceeded"
-							: summary === "skipped"
+							: outcome === "skipped"
 								? "alertRulesPage.toast.testSkipped"
-								: summary === "failed"
+								: outcome === "failed"
 									? "alertRulesPage.toast.testFailed"
 									: "alertRulesPage.toast.testPartial",
 					),

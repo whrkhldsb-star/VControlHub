@@ -3,7 +3,6 @@ import path from "node:path";
 
 import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { testOutcome } from "@/app/alert-rules/use-alert-rule-actions";
 import { incidentOwnership } from "@/lib/alert/incident-visibility";
 import { acknowledgeAlertIncident, hasAlertOnCallDuty } from "@/lib/alert/incidents";
 import { testAlertRule } from "@/lib/alert/service";
@@ -225,20 +224,12 @@ describe("S4-P2-2: the link in an alert notification leads to that incident", ()
 });
 
 describe("Shard 4 polish", () => {
-	it("calls a test send a success only when a channel took it", () => {
-		expect(testOutcome([{ status: "sent" }, { status: "skipped" }])).toBe("sent");
-		expect(testOutcome([{ status: "sent" }, { status: "failed" }])).toBe("failed");
-		// Every channel skipped (no webhook address, a channel the customer may not use): nobody was told.
-		expect(testOutcome([{ status: "skipped" }, { status: "skipped" }])).toBe("skipped");
-		expect(testOutcome([])).toBe("skipped");
-	});
-
 	it("reports an in-app test with nobody to receive it as skipped, not as sent to 0 administrators", async () => {
 		db.alertRule.findUnique.mockResolvedValue({ id: "rule_1", teamId: "team_a", name: "cpu", metric: "cpu_usage", threshold: 90, notifyChannels: ["in_app"], webhookUrl: null, serverIds: [], enabled: true });
 		db.user.findMany.mockResolvedValue([]);
 		const result = await testAlertRule("rule_1");
 		expect(result.deliveries).toEqual([{ channel: "in_app", status: "skipped", message: expect.any(String) }]);
-		expect(testOutcome(result.deliveries)).toBe("skipped");
+		expect(result.outcome).toBe("skipped");
 	});
 
 	it("stops waiting for unsent channels once a person has acknowledged", async () => {

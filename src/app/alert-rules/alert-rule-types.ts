@@ -1,4 +1,5 @@
 import type { AlertRuleDto } from "@/lib/alert/rule-dto";
+import type { AlertRuleTestOutcome } from "@/lib/alert/service";
 
 /** A rule as the page and the API hand it out (one shape for both: lib/alert/rule-dto.ts). */
 export type AlertRule = AlertRuleDto;
@@ -40,6 +41,9 @@ export type TestDelivery = {
 	status: "sent" | "skipped" | "failed";
 	message: string;
 };
+
+/** A test send as the page shows it: each channel's answer, and what they amounted to as the API decided. */
+export type TestResult = { ruleName: string; deliveries: TestDelivery[]; outcome: AlertRuleTestOutcome };
 
 export type ServerOption = { id: string; name: string };
 export type PlaybookOption = { id: string; name: string; enabled: boolean };

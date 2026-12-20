@@ -71,7 +71,6 @@ vi.mock("@/lib/auth/api-guard", () => ({
 	}),
 }));
 vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: vi.fn(async () => "zh") }));
-const { testSummary } = await import("@/app/alert-rules/use-alert-rule-actions");
 const { summarizeTestDeliveries, updateAlertRule } = await import("@/lib/alert/service");
 const { decodeAlertIncidentCursor, encodeAlertIncidentCursor, resolveAlertIncidentManually } = await import("@/lib/alert/incidents");
 const incidentsRoute = await import("@/app/api/alert-incidents/route");
@@ -116,9 +115,6 @@ describe("S4-2: a test send that reached nobody is not a success", () => {
 		expect(summarizeTestDeliveries([{ status: "failed" }, { status: "skipped" }])).toBe("failed");
 		expect(summarizeTestDeliveries([{ status: "skipped" }])).toBe("skipped");
 		expect(summarizeTestDeliveries([])).toBe("skipped");
-		for (const deliveries of [[{ status: "skipped" as const }], [{ status: "failed" as const }], [{ status: "sent" as const }, { status: "failed" as const }]]) {
-			expect(testSummary(deliveries)).toBe(summarizeTestDeliveries(deliveries));
-		}
 		expect(text("src/app/alert-rules/alert-rules-sections.tsx")).toContain('t("alertRulesPage.testResult.nothingDelivered")');
 	});
 });

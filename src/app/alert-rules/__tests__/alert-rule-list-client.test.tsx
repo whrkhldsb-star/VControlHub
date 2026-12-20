@@ -342,6 +342,7 @@ describe("alert rules client", () => {
 				{ channel: "webhook", status: "sent", message: "Webhook 测试请求已发送" },
 				{ channel: "in_app", status: "sent", message: "已写入通知中心" },
 			],
+			outcome: "sent",
 		}));
 
 		await user.click(await ruleAction(user, "Webhook rule", "测试发送"));

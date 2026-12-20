@@ -67,6 +67,7 @@ describe("/api/alert-rules", () => {
     mocks.testAlertRule.mockResolvedValue({
       rule: { id: "rule1", teamId: "customer", name: "CPU", webhookUrl: "https://hooks.example.com/secret" },
       deliveries: [{ channel: "webhook", status: "sent", message: "Webhook test request sent" }],
+      outcome: "sent",
     });
     mocks.deleteAlertRule.mockResolvedValue({ id: "rule1", teamId: "customer" });
     mocks.evaluateAlerts.mockResolvedValue(undefined);
@@ -272,8 +273,12 @@ describe("/api/alert-rules", () => {
   it("keeps the toggle, the test send and the starter rules, alone or naming their rule twice", async () => {
     expect((await patch({ toggleId: "rule1", id: "rule1" })).status).toBe(200);
     expect(mocks.toggleAlertRule).toHaveBeenCalledWith("rule1", expect.anything());
-    expect((await patch({ testId: "rule1" })).status).toBe(200);
+    const tested = await patch({ testId: "rule1" });
+    expect(tested.status).toBe(200);
     expect(mocks.testAlertRule).toHaveBeenCalledWith("rule1", expect.anything());
+    // The page reads what the send amounted to from here, and the audit records the same verdict.
+    expect(await tested.json()).toMatchObject({ outcome: "sent" });
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "alert_rule.test", expect.objectContaining({ outcome: "sent" }), undefined, "customer");
     mocks.ensureDefaultAlertRules.mockResolvedValueOnce({ created: 1, skipped: 2 });
     expect((await patch({ ensureDefaults: true })).status).toBe(200);
     expect(mocks.updateAlertRule).not.toHaveBeenCalled();

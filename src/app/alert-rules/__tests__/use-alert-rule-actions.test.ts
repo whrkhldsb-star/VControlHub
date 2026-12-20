@@ -227,20 +227,32 @@ describe("useAlertRuleActions", () => {
 			await settled(result);
 			api.patch.mockResolvedValue({
 				deliveries: [{ channel: "email", status: "failed" }, { channel: "telegram", status: "sent" }],
+				outcome: "partial",
 			});
 			mocks.addToast.mockClear();
 			await result.current.testRule(rule);
 			expect(mocks.addToast).toHaveBeenCalledWith("warning", expect.stringContaining("testPartial"));
-			await waitFor(() => expect(result.current.testResult).toMatchObject({ ruleName: "cpu high" }));
+			await waitFor(() => expect(result.current.testResult).toMatchObject({ ruleName: "cpu high", outcome: "partial" }));
 		});
 
 		it("reports success when every delivery landed", async () => {
 			const { result } = setup();
 			await settled(result);
-			api.patch.mockResolvedValue({ deliveries: [{ channel: "email", status: "sent" }] });
+			api.patch.mockResolvedValue({ deliveries: [{ channel: "email", status: "sent" }], outcome: "sent" });
 			mocks.addToast.mockClear();
 			await result.current.testRule(rule);
 			expect(mocks.addToast).toHaveBeenCalledWith("success", expect.stringContaining("testSucceeded"));
+		});
+
+		it("takes what a test send amounted to from the API's answer instead of working it out again", async () => {
+			const { result } = setup();
+			await settled(result);
+			// Only the server knows what a channel's answer counts as; the page shows its verdict as given.
+			api.patch.mockResolvedValue({ deliveries: [{ channel: "webhook", status: "sent" }], outcome: "failed" });
+			mocks.addToast.mockClear();
+			await result.current.testRule(rule);
+			expect(mocks.addToast).toHaveBeenCalledWith("error", expect.stringContaining("testFailed"));
+			await waitFor(() => expect(result.current.testResult).toMatchObject({ outcome: "failed" }));
 		});
 
 		it("uses the rules the defaults call returned instead of a second round trip", async () => {
