@@ -6,7 +6,8 @@ import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { csvCell } from "@/lib/http/csv";
 import { GENERAL_READ_LIMIT, rateLimitResponse } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";
-import { t } from "@/lib/i18n/service-translations";
+import type { TFn } from "@/lib/i18n/core";
+import { serverT } from "@/lib/i18n/server-locale";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,7 @@ const exportQuerySchema = auditFilterQuerySchema.extend({
   format: z.enum(["csv", "json"]).default("csv"),
 });
 
-function csvHeader(): string {
+function csvHeader(t: TFn): string {
   return [
     t("backend.audit.export.timestamp"),
     t("backend.audit.export.action"),
@@ -49,7 +50,8 @@ function csvHeader(): string {
   ].map(csvCell).join(",");
 }
 
-function csvRows(logs: AuditLogEntry[]): string[] {
+// The detail column is read by people: change lists are written out in the viewer's language.
+function csvRows(logs: AuditLogEntry[], t: TFn): string[] {
   return logs.map((log) =>
     [
       new Date(log.createdAt).toISOString(),
@@ -57,7 +59,7 @@ function csvRows(logs: AuditLogEntry[]): string[] {
       log.severity,
       log.actor ? (log.actor.displayName ?? log.actor.username) : "",
       log.actorType,
-      formatAuditDetail(log.detail, "; "),
+      formatAuditDetail(log.detail, "; ", { action: log.action, t }),
     ]
       .map(csvCell)
       .join(","),
@@ -79,6 +81,7 @@ export async function GET(request: Request) {
     },
     async ({ session, query: params }) => {
       request.signal.throwIfAborted();
+      const t = await serverT();
       const slot = acquireAuditExportSlot(session.userId);
       if (!slot) return rateLimitResponse(5_000);
       const releaseSlot = slot;
@@ -95,7 +98,7 @@ export async function GET(request: Request) {
       }
       const json = params.format === "json";
       const encoder = new TextEncoder();
-      const prefix = json ? "[" : `\ufeff${csvHeader()}`;
+      const prefix = json ? "[" : `\ufeff${csvHeader(t)}`;
       const suffix = json ? "]" : truncated ? `\n${csvCell(t("backend.audit.export.truncated", { max: AUDIT_EXPORT_MAX_ROWS }))}` : "";
       let firstBatch = true;
       let stopped = false;
@@ -128,7 +131,7 @@ export async function GET(request: Request) {
             }
             const chunk = json
               ? (firstBatch ? "" : ",") + next.value.map((log) => stringifyWithBigInt(log)).join(",")
-              : "\n" + csvRows(next.value).join("\n");
+              : "\n" + csvRows(next.value, t).join("\n");
             firstBatch = false;
             controller.enqueue(encoder.encode(chunk));
           } catch (error) {

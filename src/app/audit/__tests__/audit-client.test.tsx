@@ -178,6 +178,30 @@ describe("AuditLogClient", () => {
     expect(within(dialog).getByText('{"enabled":{"from":true,"to":false}}')).toBeInTheDocument();
   });
 
+  it("[U5-10] reads a server save as the settings it changed, credentials first, and marks a save recorded before that", async () => {
+    const user = userEvent.setup();
+    const save = { ...auditResponse.logs[0]!, action: "server.update", severity: "INFO" };
+    vi.mocked(api.get).mockResolvedValue({ ...auditResponse, total: 2, logs: [
+      { ...save, id: "audit_2", detail: { serverId: "srv_1", name: "生产节点",
+        changes: { description: { before: "旧描述", after: "新描述" }, rdpPassword: { credential: "replaced" } } } },
+      { ...save, id: "audit_3", detail: { serverId: "srv_1", fields: ["description", "rdpPassword"] } },
+    ] });
+
+    render(<AuditLogClient />);
+    const [changed, legacy] = await screen.findAllByRole("button", { name: "查看完整记录" });
+    expect(changed).toHaveTextContent("changes=RDP 密码：已替换；描述：旧描述 → 新描述");
+    await user.click(changed!);
+    let dialog = screen.getByRole("dialog", { name: "更新节点" });
+    expect(within(dialog).getByText("改动")).toHaveAttribute("title", "changes");
+    expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["RDP 密码：已替换", "描述：旧描述 → 新描述"]);
+    await user.click(within(dialog).getByRole("button", { name: "关闭" }));
+
+    await user.click(legacy!);
+    dialog = screen.getByRole("dialog", { name: "更新节点" });
+    expect(within(dialog).getByText("提交的字段")).toHaveAttribute("title", "fields");
+    expect(within(dialog).getByText("当时只记录了表单提交的字段，未记录实际改动：描述、RDP 密码")).toBeInTheDocument();
+  });
+
   it("exports what the search box shows right after it is cleared", async () => {
     // The export read the 350 ms debounced copy and still sent the old keyword. It is fetched now:
     // window.open(…, "_self") replaced the page with a refusal's JSON.

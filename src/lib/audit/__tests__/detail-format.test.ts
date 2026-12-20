@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
  * the audit trail into rows that record that *something* changed without
  * recording what.
  */
-import { auditDetailEntries, formatAuditDetail, formatAuditDetailValue } from "../detail-format";
+import { t } from "@/lib/i18n/translations";
+import { auditDetailEntries, describeAuditChanges, describeAuditDetailValue, formatAuditDetail, formatAuditDetailValue } from "../detail-format";
 
 describe("formatAuditDetailValue", () => {
 	it.each([
@@ -84,5 +85,43 @@ describe("formatAuditDetail", () => {
 
 	it("returns an empty string for an empty detail", () => {
 		expect(formatAuditDetail(null)).toBe("");
+	});
+});
+
+describe("change lists in the viewer's language", () => {
+	const reader = (locale: "zh" | "en", action = "server.update") =>
+		({ action, t: (key: string, vars?: Record<string, string | number>) => t(key, locale, vars) });
+	const changes = {
+		description: { before: "旧描述", after: "新描述" },
+		managementMode: { before: "DIRECT", after: "AGENT" },
+		rdpPassword: { credential: "replaced" },
+		tags: { before: [], after: ["prod", "billing"] },
+	};
+
+	it("[U5-10] names each changed setting and each credential, credentials first, in both languages", () => {
+		expect(describeAuditDetailValue(reader("zh"), "changes", changes)).toBe(
+			"RDP 密码：已替换；描述：旧描述 → 新描述；管理方式：直连 → Agent；标签：（空） → prod、billing",
+		);
+		expect(describeAuditDetailValue(reader("en"), "changes", changes)).toBe(
+			"RDP password: replaced; Description: 旧描述 → 新描述; Management mode: Direct → Agent; Tags: (empty) → prod, billing",
+		);
+		expect(describeAuditChanges({ password: { credential: "cleared" }, enabled: { before: true, after: false } }, reader("en").t))
+			.toEqual(["SSH password: cleared", "Enabled: yes → no"]);
+	});
+
+	it("says when a save changed nothing, and marks a profile save recorded before changes were", () => {
+		expect(describeAuditDetailValue(reader("en"), "changes", {})).toBe("No saved setting changed");
+		expect(describeAuditDetailValue(reader("zh"), "fields", ["description", "rdpPassword"]))
+			.toBe("当时只记录了表单提交的字段，未记录实际改动：描述、RDP 密码");
+		// Another action's `fields`, or a `changes` value of another shape, reads as stored.
+		expect(describeAuditDetailValue(reader("zh", "report.create"), "fields", ["a"])).toBe('["a"]');
+		expect(describeAuditDetailValue(reader("zh"), "changes", { mode: { from: "a", to: "b" } })).toBe('{"mode":{"from":"a","to":"b"}}');
+	});
+
+	it("writes the change list into the one-line detail the table and the CSV show", () => {
+		const detail = { serverId: "srv_1", name: "billing", operation: "recheck", changes: { rdpPassword: { credential: "replaced" } } };
+		expect(formatAuditDetail(detail, "; ", reader("en")))
+			.toBe("serverId=srv_1; name=billing; operation=Recheck the setup; changes=RDP password: replaced");
+		expect(formatAuditDetail(detail, "; ")).toContain('changes={"rdpPassword":{"credential":"replaced"}}');
 	});
 });

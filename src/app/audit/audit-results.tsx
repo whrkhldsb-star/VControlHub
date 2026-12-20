@@ -5,7 +5,7 @@ import { EmptyState, ListPanel } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
 import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
-import { formatAuditDetail, formatAuditDetailValue } from "@/lib/audit/detail-format";
+import { auditFieldLabel, describeAuditChanges, describeAuditDetailValue, formatAuditDetail } from "@/lib/audit/detail-format";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -61,6 +61,7 @@ function extractCommandRequestId(detail: Record<string, unknown> | null | undefi
 
 /** The detail on one line, which opens the whole record: the line is cut off at the column's width. */
 function DetailCell({ log, label, onOpen }: { log: AuditLog; label: string; onOpen: (log: AuditLog) => void }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
@@ -69,7 +70,7 @@ function DetailCell({ log, label, onOpen }: { log: AuditLog; label: string; onOp
       title={label}
       className="block min-w-0 max-w-full truncate rounded-sm text-left font-mono text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
     >
-      {formatAuditDetail(log.detail) || label}
+      {formatAuditDetail(log.detail, ", ", { action: log.action, t }) || label}
     </button>
   );
 }
@@ -105,9 +106,16 @@ export function formatAction(action: string, t: (k: string, vars?: Record<string
  * which stays in the tooltip either way so the raw record can still be matched.
  */
 function detailLabel(key: string, t: (k: string) => string) {
-  const labelKey = `audit.detailKey.${key}`;
-  const label = t(labelKey);
-  return label === labelKey ? key : <span title={key}>{label}</span>;
+  const label = auditFieldLabel(key, t);
+  return label === key ? key : <span title={key}>{label}</span>;
+}
+
+/** A detail value in words; a change list one change a line. */
+function DetailValue({ action, name, value }: { action: string; name: string; value: unknown }) {
+  const { t } = useI18n();
+  const changes = name === "changes" ? describeAuditChanges(value, t) : null;
+  if (changes?.length) return <ul className="flex flex-col gap-1">{changes.map((line) => <li key={line}>{line}</li>)}</ul>;
+  return <>{describeAuditDetailValue({ action, t }, name, value)}</>;
 }
 
 export function AuditResults({
@@ -329,7 +337,7 @@ export function AuditResults({
                     items={Object.entries(openLog.detail).map(([key, value]) => ({ key, label: detailLabel(key, t),
                       value: key === "jobId" && typeof value === "string" && openLog.action === "ai.ops.recommendation.execute.autonomous"
                         ? <Link className="underline" href={operationTaskHref(`job:${value}`)}>{value}</Link>
-                        : formatAuditDetailValue(value), mono: true, wide: true }))}
+                        : <DetailValue action={openLog.action} name={key} value={value} />, mono: key !== "changes", wide: true }))}
                   />
                 </div>
               )}

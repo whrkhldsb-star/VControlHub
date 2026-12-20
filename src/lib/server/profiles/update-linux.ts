@@ -28,6 +28,7 @@ import {
   verifyServerSshConnectivity,
   type ServerWithRelations,
 } from "../service-internals";
+import { serverProfileChanges, type ServerProfileChanges } from "../profile-audit";
 import { findServerProfileForSession, probeEndpointWhere, savedProfileBinding } from "../service-profile-includes";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileUpdate } from "../service-profile-input";
 import { applyStoragePathChange, onboardingState, recheckLinuxSetup, usesRemoteStorage } from "./provisioning";
@@ -110,6 +111,7 @@ export async function updateLinuxServerProfile({ current, input, session, billin
 
   // Assigned under host lock before post-update onboarding uses it.
   let updated: Server;
+  let profileChanges: ServerProfileChanges = {};
   const onboardingWarnings: string[] = [];
   const releaseHostLock = await acquireAdvisoryLock("server-host", normalized.host.toLowerCase());
   try {
@@ -211,6 +213,8 @@ export async function updateLinuxServerProfile({ current, input, session, billin
         ...(input.enabled !== undefined && { enabled: input.enabled }),
       },
     } satisfies Prisma.ServerUpdateArgs;
+    profileChanges = serverProfileChanges(current, update.data,
+      moveRoot && priorNode ? [["storagePath", priorNode.basePath, storagePath ?? null]] : []);
     // Same address, different key: the pin was replaced after an explicit approval.
     const pinReplaced = normalized.host === current.host && normalized.port === current.port
       && isHostKeyReplacement(current.hostKeySha256, hostKeySha256);
@@ -291,5 +295,6 @@ export async function updateLinuxServerProfile({ current, input, session, billin
   return {
     ...await enrichServerForSession(refreshed, session),
     onboardingWarnings,
+    profileChanges,
   };
 }

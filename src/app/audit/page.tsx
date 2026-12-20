@@ -1,4 +1,5 @@
 
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { getAuditStats, HIGH_RISK_AUDIT_ACTIONS } from "@/lib/audit/service";
@@ -64,7 +65,8 @@ export default async function AuditPage() {
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("auditPage.eyebrow", locale)} title={copy.title}
-				description={isGlobalTeamManager(session) ? copy.description : t("audit.page.serverScope", locale)} />
+				description={isGlobalTeamManager(session) ? copy.description
+					: t(sessionHasPermission(session, "server:read") ? "audit.page.serverScope" : "audit.page.serverScopeNone", locale)} />
 			<a href="#audit-results" className="mb-3 inline-block text-sm underline xl:hidden">{t("ux.jumpResults", locale)}</a>
 
 						{statsFailed && (

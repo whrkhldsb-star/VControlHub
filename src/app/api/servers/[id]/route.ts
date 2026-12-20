@@ -6,7 +6,6 @@ import { apiError } from "@/lib/http/api-error";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
-import { billingAuditFields } from "@/lib/server/billing";
 import { findManagedProfile } from "@/lib/server/profile-management";
 import { deleteServerProfile, getBlockingServerDeletionImpact, getServerDeletionImpact, updateServerProfile } from "@/lib/server/service";
 import { describeServerDeletionBlockers } from "@/lib/server/service-deletion-impact";
@@ -30,9 +29,10 @@ export async function PATCH(request: Request, context: ServerContext) {
         : body.operation === "recheck" ? { repairStoragePath: true }
         : { operatingSystem: "WINDOWS" as const, managementMode: "AGENT" as const };
       const updated = await updateServerProfile(serverId, billing ? { ...changes, billing } : changes, session);
+      // Filed under the server's customer, so its auditors see who changed it, an administrator viewing all customers included.
       await auditUserAction(session.userId, "server.update", {
-        serverId, fields: [...Object.keys(changes), ...billingAuditFields(billing ?? null)],
-      }, undefined, session.currentTeamId);
+        serverId, name: updated.name, ...("operation" in body && { operation: body.operation }), changes: updated.profileChanges,
+      }, undefined, updated.teamId ?? session.currentTeamId);
       refreshProfiles();
       const warnings = updated && "onboardingWarnings" in updated ? updated.onboardingWarnings ?? [] : [];
       return jsonResponse({

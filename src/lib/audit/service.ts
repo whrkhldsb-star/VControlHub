@@ -72,25 +72,43 @@ export const AUDIT_DETAIL_SEARCH_KEYS = [
 ] as const;
 
 /**
- * Hide a row that names a live server the account cannot read, including either half of a sync and any
- * target of a batch. A deleted server's history stays visible to the customer's auditors: its access rows
- * went with it, and who deleted it is part of that history. An account without `server:read` sees no
- * server's events. Aggregates, snapshot keys and streamed rows all use this predicate.
+ * True when the row reaches a server for which `hidden` holds: one it names (either half of a sync, each target of
+ * a batch, each reading of a metric trigger) or one of the command request, sync job or scheduled task it names,
+ * read now. A sync job or scheduled task deleted since leaves only the servers its rows named themselves. Each
+ * lookup is gated by the key or action that calls for it and goes through an index.
+ */
+function reachesServer(hidden: (id: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
+	return Prisma.sql`(EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+			jsonb_build_array(l.detail->'serverId', l.detail->'sourceServerId', l.detail->'targetServerId')
+			|| COALESCE(l.detail->'serverIds', '[]'::jsonb)
+		) AS ref(id) WHERE ref.id IS NOT NULL AND ${hidden(Prisma.sql`ref.id`)})
+		OR (l.detail ? 'readings' AND EXISTS (SELECT 1 FROM jsonb_array_elements(
+			CASE jsonb_typeof(l.detail->'readings') WHEN 'array' THEN l.detail->'readings' ELSE '[]'::jsonb END
+		) AS reading WHERE ${hidden(Prisma.sql`reading->>'serverId'`)}))
+		OR (l.detail->>'commandRequestId' IS NOT NULL AND EXISTS (SELECT 1 FROM command_targets t
+			WHERE t."commandRequestId" = l.detail->>'commandRequestId' AND ${hidden(Prisma.sql`t."serverId"`)}))
+		OR (l.action LIKE 'sync_job.%' AND EXISTS (SELECT 1 FROM sync_jobs j WHERE j.id = l.detail->>'jobId'
+			AND (${hidden(Prisma.sql`j."sourceServerId"`)} OR ${hidden(Prisma.sql`j."targetServerId"`)})))
+		OR (l.action LIKE 'scheduled_task.%' AND EXISTS (SELECT 1 FROM scheduled_tasks task, unnest(task."serverIds") AS task_server(id)
+			WHERE task.id = l.detail->>'taskId' AND ${hidden(Prisma.sql`task_server.id`)})))`;
+}
+
+/**
+ * Hide a row that reaches a live server the account cannot read. A deleted server's history stays visible to
+ * the customer's auditors: its access rows went with it, and who deleted it is part of that history. An account
+ * without `server:read` sees no server's events. Lists, counts, searches, exports and the dashboard's audit
+ * widgets all use this predicate.
  */
 export function auditScope(session?: SessionScope | null): Prisma.Sql {
 	if (!session) return Prisma.sql`TRUE`;
 	const customer = rawTeamScope(session, Prisma.sql`l."teamId"`);
 	if (isGlobalTeamManager(session)) return customer;
+	// Left as an expression (IS TRUE), the set of hidden servers is hashed once per query instead of being looked
+	// up in the servers index for every row of the customer's history.
 	const hidden = sessionHasPermission(session, "server:read")
-		? Prisma.sql`EXISTS (SELECT 1 FROM servers s WHERE s.id = ref.id AND (${rawServerScope(session, "canRead")}) IS NOT TRUE)`
-		: Prisma.sql`TRUE`;
-	return Prisma.sql`${customer} AND NOT EXISTS (
-		SELECT 1 FROM jsonb_array_elements_text(
-			jsonb_build_array(l.detail->'serverId', l.detail->'sourceServerId', l.detail->'targetServerId')
-			|| COALESCE(l.detail->'serverIds', '[]'::jsonb)
-		) AS ref(id)
-		WHERE ref.id IS NOT NULL AND ${hidden}
-	)`;
+		? (id: Prisma.Sql) => Prisma.sql`(${id} IN (SELECT s.id FROM servers s WHERE (${rawServerScope(session, "canRead")}) IS NOT TRUE)) IS TRUE`
+		: (id: Prisma.Sql) => Prisma.sql`${id} IS NOT NULL`;
+	return Prisma.sql`${customer} AND NOT ${reachesServer(hidden)}`;
 }
 
 /** The dashboard's latest events, under the same visibility as the audit page. */

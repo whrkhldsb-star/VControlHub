@@ -26,6 +26,7 @@ import {
   type ProfileSession,
 } from "./service-internals";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileCreate, type ProfileUpdate } from "./service-profile-input";
+import { serverProfileChanges, windowsSftpChanges } from "./profile-audit";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 
@@ -213,8 +214,7 @@ export async function updateWindowsServerProfile(
       const cleanup = await removeAgentFromHost(serverId);
       if (!cleanup.removed) onboardingWarnings.push(t(cleanup.requested ? "backend.server.agentCleanupRequested" : "backend.server.agentCleanupPending"));
     }
-    const updated = await prisma.$transaction(async (tx) => {
-    const saved = await tx.server.update({ where: { ...profileUpdateWhere(current, session), rdpPassword: current.rdpPassword }, data: {
+    const data = {
       ...billing,
       ...(reconfigureAgent ? { ...resetAgentForModeChange(), onboardingStatus: "NEEDS_ATTENTION", onboardingLastError: null } : {}),
       name: payload.name, host: payload.host, port: payload.port, username: payload.username,
@@ -238,7 +238,10 @@ export async function updateWindowsServerProfile(
       costCurrency: input.costCurrency ?? current.costCurrency,
       costProvider: input.costProvider !== undefined ? input.costProvider || null : current.costProvider,
       ...(input.enabled !== undefined && { enabled: input.enabled }),
-    } });
+    } satisfies Prisma.ServerUpdateInput;
+    const profileChanges = serverProfileChanges(current, data, windowsSftpChanges(existingSftp, nextSftp));
+    const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.server.update({ where: { ...profileUpdateWhere(current, session), rdpPassword: current.rdpPassword }, data });
     if (reconfigureAgent) await discardInstallSlots(tx, serverId);
     if (nextSftp) {
       if (existingSftp) {
@@ -278,6 +281,6 @@ export async function updateWindowsServerProfile(
     if (!refreshed) throw new NotFoundError(t("backend.server.nodeNotFound"));
     safeRevalidatePath("/storage");
     safeRevalidatePath("/files");
-    return { ...await enrichServerForSession(refreshed, session), onboardingWarnings };
+    return { ...await enrichServerForSession(refreshed, session), onboardingWarnings, profileChanges };
   } finally { await release(); }
 }

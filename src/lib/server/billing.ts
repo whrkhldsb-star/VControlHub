@@ -62,11 +62,3 @@ export function normalizeServerBilling(input: ServerBillingInput = {}): ServerBi
 		}),
 	};
 }
-
-export function billingAuditFields(input: ServerBillingInput | null) {
-	const fields: (keyof ServerBillingValues)[] = [];
-	if (input?.expiresOn !== undefined) fields.push("expiresAt");
-	if (input?.trafficQuotaGb !== undefined) fields.push("trafficQuotaBytes");
-	if (input?.trafficQuotaMode !== undefined) fields.push("trafficQuotaMode");
-	return fields;
-}

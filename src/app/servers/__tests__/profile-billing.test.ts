@@ -90,6 +90,8 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
     password: windows ? null : "saved-ssh", rdpPassword: windows ? "saved-rdp" : null,
     sshKeyId: null, hostKeySha256: null, directGatewayKeyVersion: 1, directGatewayDesiredEnabled: false,
     createdAt: new Date(), updatedAt: new Date(), tags: [], policyTags: ["prior"], storageNode: null,
+    description: null, syncTargetAuth: "inherit", agentTokenHash: null, rdpDomain: null, rdpIgnoreCertificate: false,
+    rdpCertificateSha256: null, costAutoSync: false, costMonthlyAmount: null, costCurrency: "CNY", costProvider: null,
   };
   const writer = windows ? tx.server : db.server;
 
@@ -142,7 +144,13 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
     expect(windows ? db.server.update : tx.server.update).not.toHaveBeenCalled();
     expect(db.$transaction).toHaveBeenCalledTimes(windows ? 1 : 0);
     expect(audit).toHaveBeenCalledWith(session.userId, "server.update", {
-      serverId: current.id, fields: expect.arrayContaining(["name", ...Object.keys(stored)]),
+      serverId: current.id, name: expect.any(String), changes: {
+        name: { before: "old name", after: profile.name },
+        policyTags: { before: ["prior"], after: ["prod"] },
+        expiresOn: { before: "2025-01-01", after: billing.expiresOn },
+        trafficQuotaGb: { before: 0, after: 1.5 },
+        trafficQuotaMode: { before: "max", after: "out" },
+      },
     }, undefined, current.teamId);
     for (const path of ["/", "/servers", "/storage", "/files"]) expect(revalidatePath).toHaveBeenCalledWith(path);
   });
@@ -151,8 +159,8 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
     expect((await serverRequest("update", form(profile))).error).toBeUndefined();
     expect(writer.update).toHaveBeenCalledOnce();
     expectNoBillingWrite(writer.update.mock.calls[0]![0].data);
-    const { fields } = audit.mock.calls[0]![2];
-    for (const key of Object.keys(stored)) expect(fields).not.toContain(key);
+    const { changes } = audit.mock.calls[0]![2];
+    for (const key of ["expiresOn", "trafficQuotaGb", "trafficQuotaMode"]) expect(changes).not.toHaveProperty(key);
   });
 
   it("clears only explicitly emptied fields and reports only those billing changes", async () => {
@@ -161,9 +169,9 @@ describe.each(["LINUX", "WINDOWS"] as const)("%s profile billing", (operatingSys
     const { data } = writer.update.mock.calls[0]![0];
     expect(data).toMatchObject({ name: profile.name, expiresAt: null, trafficQuotaBytes: null });
     expect(data).not.toHaveProperty("trafficQuotaMode");
-    const { fields } = audit.mock.calls[0]![2];
-    expect(fields).toEqual(expect.arrayContaining(["expiresAt", "trafficQuotaBytes"]));
-    expect(fields).not.toContain("trafficQuotaMode");
+    const { changes } = audit.mock.calls[0]![2];
+    expect(changes).toMatchObject({ expiresOn: { before: "2025-01-01", after: null }, trafficQuotaGb: { before: 0, after: null } });
+    expect(changes).not.toHaveProperty("trafficQuotaMode");
   });
 
   it.each([
