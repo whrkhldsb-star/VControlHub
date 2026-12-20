@@ -34,8 +34,16 @@ describe("MediaImageUploadPanel", () => {
 
 		render(<MediaImageUploadPanel />);
 
+		expect(screen.queryByLabelText("上传到存储目录（可改）")).toBeNull();
+		expect(screen.getByText(/图片仅保存到图床/)).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "加载存储节点" }));
 		expect(await screen.findByRole("option", { name: "本机图片 · 本机存储" })).toBeInTheDocument();
+		expect(screen.getByRole("combobox")).toHaveValue("");
+		await user.selectOptions(screen.getByRole("combobox"), "node_1");
+		const directory = screen.getByLabelText("上传到存储目录（可改）");
+		await user.clear(directory);
+		await user.type(directory, "相册资料");
+		expect(screen.queryByText(/图片仅保存到图床/)).toBeNull();
 
 		const input = document.querySelector('input[type="file"]') as HTMLInputElement;
 		fireEvent.change(input, {
@@ -50,6 +58,11 @@ describe("MediaImageUploadPanel", () => {
 		expect(await screen.findByRole("status", { name: "媒体图片上传进度" })).toBeInTheDocument();
 		await waitFor(() => expect(screen.getByText(/上传完成：成功 2 张/)).toBeInTheDocument());
 		expect(api.post).toHaveBeenCalledWith("/api/images/upload", expect.any(FormData));
+		const data = vi.mocked(api.post).mock.calls[0]?.[1] as FormData;
+		expect(data.get("storageNodeId")).toBe("node_1");
+		expect(data.get("relativePath")).toBe("相册资料");
+		await user.selectOptions(screen.getByRole("combobox"), "");
+		expect(screen.queryByLabelText("上传到存储目录（可改）")).toBeNull();
 	});
 
 	it("skips non-image files instead of pretending they uploaded", async () => {

@@ -153,7 +153,9 @@ describe("image-bed storage linking only offers and admits LOCAL/SFTP nodes", ()
     const select = screen.getByLabelText("存储节点") as HTMLSelectElement;
     const offered = Array.from(select.options).map((option) => option.value).filter(Boolean);
     expect(offered).toEqual(["node_local", "node_sftp"]);
-    // The first node of the list was pre-selected: it used to be the WebDAV one.
+    // Loading choices keeps uploads in the image bed until the user asks for a linked copy.
+    expect(select.value).toBe("");
+    fireEvent.change(select, { target: { value: "node_local" } });
     expect(select.value).toBe("node_local");
   });
 

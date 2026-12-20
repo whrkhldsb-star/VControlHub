@@ -109,7 +109,7 @@ export function MediaImageUploadPanel({ canWriteStorage = true, canScan = true }
 			setNodes(previous => cursor ? [...previous, ...next.filter(node => !previous.some(item => item.id === node.id))] : next);
 			setNextCursor(data.nextCursor);
 			setNodesLoaded(true);
-			if (!cursor && !next.some(node => node.id === storageNodeId)) setStorageNodeId(next[0]?.id ?? "");
+			if (!cursor) setStorageNodeId(current => next.some(node => node.id === current) ? current : "");
 			if (!cursor && next.length === 0 && !data.nextCursor) setMessage(t("mediaUploadPanel.errorNoNodes"));
 		} catch (loadError) {
 			setError(getErrorMessage(loadError, t("mediaUploadPanel.errorLoadNodes")));
@@ -275,12 +275,13 @@ export function MediaImageUploadPanel({ canWriteStorage = true, canScan = true }
 						))}
 					</select>
 				</div>
-				<div className="text-xs text-[var(--text-secondary)]">
+				{storageNodeId && <div className="text-xs text-[var(--text-secondary)]">
 					<label htmlFor="media-image-target-path" className="block">{t("mediaUploadPanel.targetPathLabel")}</label>
 					<input id="media-image-target-path" value={targetPath} onChange={(e) => setTargetPath(e.target.value)} placeholder={t("mediaUploadPanel.targetPathPlaceholder")} className={cn(UI_INPUT, "mt-1 w-full text-sm")} />
-				</div>
+				</div>}
 			</div>}
 
+			{!storageNodeId && <p className="mt-2 text-sm text-[var(--text-secondary)]">{t("mediaUploadPanel.defaultDestination")}</p>}
 			<p className="mt-2 text-xs text-[var(--text-muted)]">{t("mediaUploadPanel.chunkedSizeHint")}</p>
 
 			<input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files && void uploadFiles(e.target.files)} />
