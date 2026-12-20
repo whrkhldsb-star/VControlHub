@@ -81,8 +81,11 @@ describe("POST /api/commands/review", () => {
   });
 
   it("deduplicates repeated ids", async () => {
-    await batchReview(["req_1", "req_1", "req_2"]);
-    expect(reviewCommandRequest).toHaveBeenCalledTimes(2);
+    const receipt = await batchReview(["req_1", "req_1", "req_2"]);
+    const reviewedIds = reviewCommandRequest.mock.calls.map(([request]) => request.commandRequestId);
+    expect(reviewedIds.sort()).toEqual(["req_1", "req_2"]);
+    expect(receipt.results).toEqual({ req_1: "ok", req_2: "ok" });
+    expect(receipt.success).toBe("已批准 2 条命令请求。");
   });
 
 
