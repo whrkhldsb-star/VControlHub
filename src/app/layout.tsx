@@ -21,7 +21,7 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { UrgentAnnouncements } from "./announcements/urgent-announcements";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { SkipLink } from "@/components/skip-link";
-import { mainNavItems, systemNavItems } from "@/components/nav-items";
+import { navItems } from "@/components/nav-items";
 import { PwaRegister } from "@/components/pwa-register";
 import { SentryProvider } from "@/components/sentry-provider";
 import { WebVitalsReporter } from "@/components/web-vitals-reporter";
@@ -106,7 +106,7 @@ export default async function RootLayout({
 	// Same permission map as SidebarLoader so ⌘K search cannot list
 	// routes the user cannot open (filterItemsByPermissions is a no-op when empty).
 	const declaredPermissionsByHref = shouldRenderAuthenticatedChrome
-		? loadSidebarDeclaredPermissions([...mainNavItems, ...systemNavItems].map((item) => item.href))
+		? loadSidebarDeclaredPermissions(navItems.map((item) => item.href))
 		: {};
 
 	return (

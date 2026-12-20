@@ -6,7 +6,9 @@
  * state also in a cookie so the server renders the right width); every
  * storage access tolerates private mode and disabled storage.
  */
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+
+import { isRecord } from "@/lib/type-guards";
 
 const PINS_KEY = "vch:nav-pins";
 const GROUPS_KEY = "vch:nav-groups";
@@ -66,7 +68,7 @@ function cachedSnapshot<T>(key: string, fallback: T): T {
 }
 
 const EMPTY_LIST: string[] = [];
-const EMPTY_MAP: Record<string, boolean> = {};
+const EMPTY_MAP: Record<string, unknown> = {};
 
 /**
  * Drop every shell preference stored for the previous browser user.
@@ -98,12 +100,27 @@ export function useNavPins() {
 
 /* ── Open navigation groups ───────────────────────────────────────────── */
 
-export function useNavGroupState() {
-	const groups = useSyncExternalStore(subscribe, () => cachedSnapshot<Record<string, boolean>>(GROUPS_KEY, EMPTY_MAP), () => EMPTY_MAP);
+function knownGroupChoices(value: unknown, knownIds: readonly string[]): Partial<Record<string, boolean>> {
+	const choices: Record<string, boolean> = {};
+	if (!isRecord(value)) return choices;
+	for (const id of knownIds) {
+		if (typeof value[id] === "boolean") choices[id] = value[id];
+	}
+	return choices;
+}
+
+/**
+ * The groups someone opened or closed, by group id. Only a yes or no stored for one of `knownIds` counts: a
+ * choice left under the id of a group that was renamed or split is ignored and dropped at the next write, so it
+ * can neither hide a group nor return to a later group that reuses the id. Pass a stable array.
+ */
+export function useNavGroupState(knownIds: readonly string[]) {
+	const stored = useSyncExternalStore(subscribe, () => cachedSnapshot<unknown>(GROUPS_KEY, EMPTY_MAP), () => EMPTY_MAP);
+	const groups = useMemo(() => knownGroupChoices(stored, knownIds), [stored, knownIds]);
 	const setOpen = useCallback((id: string, open: boolean) => {
-		writeJson(GROUPS_KEY, { ...readJson<Record<string, boolean>>(GROUPS_KEY, {}), [id]: open });
-	}, []);
-	return { groups: groups && typeof groups === "object" ? groups : EMPTY_MAP, setOpen };
+		writeJson(GROUPS_KEY, { ...knownGroupChoices(readJson<unknown>(GROUPS_KEY, {}), knownIds), [id]: open });
+	}, [knownIds]);
+	return { groups, setOpen };
 }
 
 /* ── Recently visited pages ───────────────────────────────────────────── */

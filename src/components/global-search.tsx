@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { requestNavigation } from "@/lib/forms/navigation-request";
-import { mainNavItems, systemNavItems } from "./nav-items";
+import { navItems } from "./nav-items";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useSwitchLocale } from "@/lib/i18n/use-switch-locale";
 import { type Permission } from "@/lib/auth/rbac";
@@ -24,7 +24,7 @@ import { OPEN_SHORTCUTS_EVENT } from "./user-menu";
 import { OPEN_MOBILE_NAV_EVENT } from "./app-sidebar";
 import { localizeSearchItems, REMOTE_CATEGORY_KEYS, type LocalSearchItem, type SearchItem } from "./global-search-catalog";
 
-const navigationIcons = new Map([...mainNavItems, ...systemNavItems].map((item) => [item.href, item.icon]));
+const navigationIcons = new Map(navItems.map((item) => [item.href, item.icon]));
 function searchIcon(href: string) {
 	const pathname = href.split(/[?#]/)[0] ?? "/";
 	return navigationIcons.get(pathname) ?? navigationIcons.get(`/${pathname.split("/")[1]}`) ?? <IconSearch size={17} />;

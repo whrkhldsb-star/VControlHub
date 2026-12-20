@@ -9,11 +9,11 @@ import { buildQuickServiceAccessUrl } from "@/lib/quick-service/access-url";
 import { listQuickServices } from "@/lib/quick-service/service";
 import { getPublicLabel } from "@/lib/branding";
 import { getAppName } from "@/lib/settings/app-identity";
-import { mainNavItems, systemNavItems } from "./nav-items";
+import { navItems } from "./nav-items";
 
 import { AppSidebar } from "@/components/app-sidebar";
 
-const sidebarHrefs = [...mainNavItems, ...systemNavItems].map((item) => item.href);
+const sidebarHrefs = navItems.map((item) => item.href);
 
 export async function SidebarLoader() {
 	const session = await getCurrentSession();

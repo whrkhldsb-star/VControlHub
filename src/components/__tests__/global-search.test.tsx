@@ -88,6 +88,19 @@ describe("GlobalSearch", () => {
 		expect(pushMock).toHaveBeenCalledWith(href);
 	});
 
+	it("lists the pages of a sidebar group when its name is typed", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise(() => {})));
+		const user = userEvent.setup();
+		renderGlobalSearch();
+		act(() => window.dispatchEvent(new Event("vcontrolhub:open-global-search")));
+		await user.type(await screen.findByRole("combobox"), "平台运维");
+		const options = (await screen.findAllByRole("option")).map((option) => option.textContent ?? "");
+		for (const page of ["平台健康", "Hub 主机监控", "备份与迁移", "状态展示页", "状态展示页设置"]) {
+			expect(options.some((text) => text.startsWith(page))).toBe(true);
+		}
+		expect(options.some((text) => text.startsWith("设置"))).toBe(false);
+	});
+
 	it("finds a page by the sentence under its name", async () => {
 		// The description is shown under each page, but typing words from it found nothing.
 		vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise(() => {})));

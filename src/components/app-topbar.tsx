@@ -64,7 +64,8 @@ function useCrumbs(pathname: string): Crumb[] {
 		return value === key ? fallback : value;
 	};
 	if (ACCOUNT_CRUMBS[pathname]) {
-		return [{ label: t("shell.crumb.account"), group: true }, { label: t(ACCOUNT_CRUMBS[pathname]) }];
+		// Account pages sit in the account menu, so the crumb names the menu as the sidebar shows it.
+		return [{ label: t("shell.user.menu"), group: true }, { label: t(ACCOUNT_CRUMBS[pathname]) }];
 	}
 	if (pathname === "/offline") return [{ label: t("shell.crumb.offline") }];
 	const location = findNavLocation(pathname);

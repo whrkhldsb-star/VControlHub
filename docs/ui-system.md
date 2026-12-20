@@ -236,11 +236,13 @@ breadcrumb names the area, so page eyebrows are hidden.
 
 ## Application shell
 
-- **Sidebar** — collapsible groups (state remembered per browser), a pinned
-  section (star any page), quick-service links, a collapsed icon rail
-  (`[` toggles; the choice is stored in the `vch-sidebar` cookie so the server
-  renders the right width), and the account menu at the foot (workspace,
-  security, password, preferences, shortcuts, theme, language, sign out).
+- **Sidebar** — collapsible groups (state remembered per browser; the daily
+  ones and the current page's group start open, and the platform's own upkeep
+  comes last), a pinned section (star any page), quick-service links, a
+  collapsed icon rail (`[` toggles; the choice is stored in the `vch-sidebar`
+  cookie so the server renders the right width), and the account menu at the
+  foot, captioned "Account & preferences" under the account name (security,
+  password, preferences, shortcuts, theme, language, sign out).
 - **Top bar** — breadcrumb from `findNavLocation`, search, notifications,
   theme and language; it also names the browser tab and records recent pages.
 - **Command palette** (⌘K / Ctrl+K or `/`) — recent pages, actions (theme,
@@ -252,7 +254,8 @@ breadcrumb names the area, so page eyebrows are hidden.
   N notifications, I AI, `,` settings). Shortcuts never fire while typing in a
   field, editor or terminal.
 - **Phones** — four tabs (dashboard, servers, tasks, files) and "More", which
-  opens the full navigation drawer.
+  opens the full navigation drawer: pinned pages first, then every group by
+  name with only the current page's group open.
 
 ## Interaction rules
 

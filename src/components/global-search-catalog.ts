@@ -5,7 +5,7 @@
 import { type Permission } from "@/lib/auth/rbac";
 import { browserT as translate, type Locale } from "@/lib/i18n/browser-translations";
 import { aiProvidersHref, apiTokenCreateHref, userCreateHref } from "@/lib/ui/deep-links";
-import { mainNavItems, systemNavItems } from "./nav-items";
+import { navGroups } from "./nav-items";
 
 export interface SearchItem {
 	/** A resource's own id (`server:…`, `playbook:…`): two playbooks may share a name and a page. */
@@ -85,25 +85,18 @@ export type LocalSearchItem = SearchItem & {
 	requiredPermission?: Permission;
 };
 
-function categoryForHref(href: string) {
-	if (href === "/status") return { key: "search.category.public", fallback: "Public page" };
-	if (href === "/users" || href === "/api-tokens" || href === "/audit") return { key: "search.category.system", fallback: "System" };
-	return { key: "search.category.page", fallback: "Page" };
-}
-
-const navigationSearchItems: SearchItemDefinition[] = [...mainNavItems, ...systemNavItems].map((item) => {
-	const metadata = searchItemMetadata[item.href];
-	const category = categoryForHref(item.href);
-	return {
+/** A page is filed under its sidebar group, so typing a group's name lists the pages in it. */
+const navigationSearchItems: SearchItemDefinition[] = navGroups.flatMap((group) =>
+	group.items.map((item) => ({
 		labelKey: item.labelKey,
 		fallbackLabel: item.fallbackLabel,
 		descKey: item.descKey,
 		href: item.href,
-		categoryKey: category.key,
-		fallbackCategory: category.fallback,
-		keywordsKey: metadata?.keywordsKey,
-	};
-});
+		categoryKey: group.labelKey,
+		fallbackCategory: group.fallbackLabel,
+		keywordsKey: searchItemMetadata[item.href]?.keywordsKey,
+	})),
+);
 
 /** The password page returns to the security page it is reached from. */
 const CHANGE_PASSWORD_HREF = `/account/password?next=${encodeURIComponent("/account/security")}`;

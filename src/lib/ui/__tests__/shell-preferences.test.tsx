@@ -7,6 +7,7 @@ import {
   clearShellPreferences,
   recordRecentPage,
   SHELL_PREFERENCE_KEYS,
+  useNavGroupState,
   useNavPins,
   useRecentPages,
 } from "../shell-preferences";
@@ -87,5 +88,36 @@ describe("shell preferences clear on account change (D-04)", () => {
     await act(async () => view.rerender(<Session userId="only" />));
     expect(window.localStorage.getItem("vch:nav-pins")).toContain("/settings");
     view.unmount();
+  });
+});
+
+describe("open navigation groups", () => {
+  const GROUP_IDS = ["overview", "platform"] as const;
+
+  function Groups() {
+    const { groups, setOpen } = useNavGroupState(GROUP_IDS);
+    return (
+      <>
+        <output>{JSON.stringify(groups)}</output>
+        <button type="button" onClick={() => setOpen("platform", true)}>open</button>
+      </>
+    );
+  }
+
+  it("counts only a yes or no stored for an existing group and drops the rest at the next choice", async () => {
+    // Choices left from before groups were renamed or split, and a value that is not a yes or no.
+    window.localStorage.setItem("vch:nav-groups", JSON.stringify({ system: true, assist: false, overview: false, platform: "yes" }));
+    render(<Groups />);
+    expect(screen.getByRole("status")).toHaveTextContent('{"overview":false}');
+
+    await act(async () => screen.getByRole("button", { name: "open" }).click());
+    expect(JSON.parse(window.localStorage.getItem("vch:nav-groups") ?? "null")).toEqual({ overview: false, platform: true });
+    expect(screen.getByRole("status")).toHaveTextContent('{"overview":false,"platform":true}');
+  });
+
+  it("reads a stored value that is not a map of choices as no choices", () => {
+    window.localStorage.setItem("vch:nav-groups", JSON.stringify(["overview"]));
+    render(<Groups />);
+    expect(screen.getByRole("status")).toHaveTextContent("{}");
   });
 });

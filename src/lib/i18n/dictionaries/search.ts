@@ -7,9 +7,6 @@
 
 export const zh: Record<string, string> = {
 	"search.category.action": "操作",
-	"search.category.page": "页面",
-	"search.category.public": "公开页面",
-	"search.category.system": "系统",
 	"search.category.tool": "工具",
 	"search.category.server": "服务器",
 	"search.category.playbook": "Playbook",
@@ -83,9 +80,6 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"search.category.action": "Action",
-	"search.category.page": "Page",
-	"search.category.public": "Public page",
-	"search.category.system": "System",
 	"search.category.tool": "Tool",
 	"search.category.server": "Server",
 	"search.category.playbook": "Playbook",

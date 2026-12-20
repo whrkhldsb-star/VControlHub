@@ -42,9 +42,9 @@ async function ensureAuthenticated(
 async function navigateThroughApp(page: Page, href: string) {
 	const groupByRoute: Record<string, RegExp> = {
 		"/dashboard": /^(总览|Overview)$/i,
-		"/servers": /^(服务器|Servers)$/i,
+		"/servers": /^(服务器与监控|Servers & monitoring)$/i,
 		"/files": /文件与传输|Files(?: & transfer)?/i,
-		"/settings": /系统管理|System/i,
+		"/settings": /^(组织与系统|Organization & system)$/i,
 	};
 	const link = page.locator(`a[href="${href}"]:visible`).first();
 	if (await link.count() === 0) {
@@ -118,7 +118,7 @@ test.describe("authenticated golden path", () => {
 	test("an unconfirmed sign-out can be retried from the account menu", async ({ page, context }) => {
 		test.setTimeout(90_000);
 		await ensureAuthenticated(page, context);
-		await page.getByRole("button", { name: /Account menu|账户菜单/i }).first().click();
+		await page.getByRole("button", { name: /Account & preferences|账户与偏好/i }).first().click();
 		const signOut = page.getByRole("button", { name: /^(Sign out|退出登录)$/i });
 		await context.setOffline(true);
 		try {

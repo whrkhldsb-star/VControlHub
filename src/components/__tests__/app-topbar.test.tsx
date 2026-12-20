@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -58,6 +58,19 @@ describe("AppTopbar", () => {
 		// The separator after the hidden group goes with it; the one before the sub-page stays.
 		expect(parent?.querySelector("svg")).toHaveClass("max-sm:hidden");
 		expect(screen.getByText("WebDAV 接入").closest("li")?.querySelector("svg")).not.toHaveClass("max-sm:hidden");
+	});
+
+	it.each([
+		["/backups", "平台运维", "备份与迁移"],
+		["/itsm", "工单与集成", "ITSM 集成"],
+		["/settings", "组织与系统", "设置"],
+		["/account/security", "账户与偏好", "账户安全"],
+	])("names the group %s sits in, as the sidebar and account menu show it", (pathname, group, page) => {
+		navigation.pathname = pathname;
+		renderTopbar();
+
+		const crumbs = within(screen.getByRole("navigation", { name: "当前位置" })).getAllByRole("listitem");
+		expect(crumbs.map((crumb) => crumb.textContent)).toEqual([group, page]);
 	});
 
 	it("names the browser tab after the current page", () => {

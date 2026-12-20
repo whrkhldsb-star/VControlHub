@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -17,12 +17,7 @@ import { CustomerSwitcher } from "./customer-switcher";
 import { BrandTile, IconChevronRight, IconExternalLink, IconStar } from "./nav-icons";
 import { X } from "./icons";
 import { IconButton } from "./ui-primitives";
-import {
-	mainNavGroups,
-	systemNavGroup,
-	type AppNavGroup,
-	type AppNavItem,
-} from "./nav-items";
+import { navGroups, type AppNavGroup, type AppNavItem } from "./nav-items";
 
 interface QuickServiceLink {
 	slug: string;
@@ -114,8 +109,9 @@ function NavLink({
 	);
 }
 
-/** The daily core stays open until someone collapses it; other groups open on demand. */
-const DEFAULT_OPEN_GROUPS = new Set(["overview", "servers", "files"]);
+/** On a wide screen the daily core stays open until someone collapses it; other groups open on demand. */
+const DESKTOP_OPEN_GROUPS = new Set(["overview", "servers", "files"]);
+const NAV_GROUP_IDS = navGroups.map((group) => group.id);
 
 export function AppSidebar({
 	username,
@@ -135,12 +131,25 @@ export function AppSidebar({
 	const gate = useGateRoute();
 	const collapsed = useSidebarCollapsed();
 	const { pins, toggle: togglePin } = useNavPins();
-	const { groups: storedGroups, setOpen: setGroupOpen } = useNavGroupState();
+	const { groups: storedGroups, setOpen: setGroupOpen } = useNavGroupState(NAV_GROUP_IDS);
 	const [mobileOpen, setMobileOpen] = useState(false);
 	const mobileDialogRef = useDialogFocus<HTMLElement>({
 		open: mobileOpen,
 		onClose: () => setMobileOpen(false),
 	});
+	const desktopRef = useRef<HTMLElement>(null);
+
+	// The wide-screen sidebar brings the current page's entry into sight: with the daily groups open, the last groups
+	// end below the fold. Centred, the entry stays in sight when the customer switcher above it finishes loading.
+	// The phone drawer opens at its favourites instead.
+	useEffect(() => {
+		const entry = desktopRef.current?.querySelector('[aria-current="page"]');
+		const list = entry?.closest("[data-nav-scroll]");
+		if (!entry || !list) return;
+		const { top, bottom } = entry.getBoundingClientRect();
+		const view = list.getBoundingClientRect();
+		if (top < view.top || bottom > view.bottom) entry.scrollIntoView?.({ block: "center" });
+	}, [pathname]);
 
 	useEffect(() => {
 		const open = () => setMobileOpen(true);
@@ -155,7 +164,7 @@ export function AppSidebar({
 	}, []);
 
 	const visibleGroups = useMemo(() => {
-		return [...mainNavGroups, systemNavGroup]
+		return navGroups
 			.map((group) => ({
 				...group,
 				items: filterByHrefPermissions(group.items, declaredPermissionsByHref, gate.canAny),
@@ -172,7 +181,9 @@ export function AppSidebar({
 	if (!username) return null;
 
 	const activeGroupId = visibleGroups.find((group) => group.items.some((item) => isActiveHref(pathname, item.href)))?.id;
-	const isGroupOpen = (group: AppNavGroup) => storedGroups[group.id] ?? (group.id === activeGroupId || DEFAULT_OPEN_GROUPS.has(group.id));
+	// The phone drawer opens only the current page's group, so its first screen lists the groups by name.
+	const isGroupOpen = (group: AppNavGroup, mode: "desktop" | "mobile") =>
+		storedGroups[group.id] ?? (group.id === activeGroupId || (mode === "desktop" && DESKTOP_OPEN_GROUPS.has(group.id)));
 
 	const renderNav = (mode: "desktop" | "mobile") => {
 		const compact = mode === "desktop" && collapsed;
@@ -197,7 +208,8 @@ export function AppSidebar({
 			);
 		};
 		const section = (key: string, title: ReactNode, body: ReactNode, toggle?: { open: boolean; onToggle: () => void; count: number }) => (
-			<div key={key} className={compact ? "border-t border-[var(--sidebar-border)] py-1.5 first:border-t-0" : "py-1"}>
+			// The drawer's rows are 44px touch targets already; no padding between groups keeps all their names on a phone's first screen.
+			<div key={key} className={compact ? "border-t border-[var(--sidebar-border)] py-1.5 first:border-t-0" : "py-1 max-lg:py-0"}>
 				{compact ? null : toggle ? (
 					<button
 						type="button"
@@ -245,7 +257,7 @@ export function AppSidebar({
 						? section("pinned", t("shell.nav.pinned"), pinnedItems.map((item) => link(item, true)))
 						: null}
 					{visibleGroups.map((group) => {
-						const open = isGroupOpen(group);
+						const open = isGroupOpen(group, mode);
 						return section(group.id, navLabel(t, group), group.items.map((item) => link(item)), {
 							open,
 							count: group.items.length,
@@ -343,6 +355,7 @@ export function AppSidebar({
 			{/* Desktop spacer + fixed rail; width follows html[data-sidebar]. */}
 			<div className="hidden w-[var(--sidebar-current)] shrink-0 transition-[width] duration-200 lg:block" aria-hidden="true" />
 			<aside
+				ref={desktopRef}
 				data-app-sidebar
 				data-collapsed={collapsed || undefined}
 				className="hidden h-dvh w-[var(--sidebar-current)] shrink-0 border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] transition-[width] duration-200 lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex"

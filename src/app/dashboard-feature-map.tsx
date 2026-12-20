@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { mainNavGroups, systemNavGroup } from "@/components/nav-items";
+import { navGroups } from "@/components/nav-items";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -14,7 +14,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 export function DashboardFeatureMap({ visibleHrefs }: { visibleHrefs: readonly string[] }) {
 	const { t } = useI18n();
 	const visible = new Set(visibleHrefs);
-	const groups = [...mainNavGroups, systemNavGroup]
+	const groups = navGroups
 		.map((group) => ({ ...group, items: group.items.filter((item) => visible.has(item.href)) }))
 		.filter((group) => group.items.length > 0);
 	if (groups.length === 0) return null;

@@ -9,7 +9,7 @@ import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import { buildAttentionChecks } from "@/lib/dashboard/attention";
 import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } from "@/lib/dashboard/setup-checklist";
 import { loadSidebarDeclaredPermissions } from "@/lib/auth/declared-permissions";
-import { mainNavItems, systemNavItems } from "@/components/nav-items";
+import { navItems } from "@/components/nav-items";
 import { dashboardStats } from "@/lib/monitoring/dashboard";
 import { getOperationTaskTitle } from "@/lib/i18n/domain-labels";
 import { getServerLocale, t } from "@/lib/i18n/translations";
@@ -35,7 +35,7 @@ import {
 import { DashboardPreferenceClient } from "./dashboard-preference-client";
 import { DashboardSetupChecklist } from "./dashboard-setup-checklist";
 
-const featureMapHrefs = [...mainNavItems, ...systemNavItems].map((item) => item.href);
+const featureMapHrefs = navItems.map((item) => item.href);
 
 export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/dashboard" }) {
 	const session = await requireSession(sessionPath);

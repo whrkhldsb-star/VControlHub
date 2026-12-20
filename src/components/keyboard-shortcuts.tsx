@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { toggleSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { useModifierKey } from "@/lib/ui/use-modifier-key";
 import { Dialog } from "./ui/dialog";
-import { mainNavItems, systemNavItems } from "./nav-items";
+import { navItems } from "./nav-items";
 import { OPEN_SHORTCUTS_EVENT } from "./user-menu";
 
 /** `G` then a letter jumps to a page. */
@@ -110,8 +110,7 @@ export function KeyboardShortcuts({
 	}, [router]);
 
 	const pageLabels = useMemo(() => {
-		const items = [...mainNavItems, ...systemNavItems];
-		return Object.fromEntries(items.map((item) => {
+		return Object.fromEntries(navItems.map((item) => {
 			const label = t(item.labelKey);
 			return [item.href, label === item.labelKey ? item.fallbackLabel : label];
 		}));

@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Account menu at the foot of the sidebar: who is signed in, the customer,
- * personal settings, appearance and sign-out — everything that used to be a
- * stack of separate rows under the navigation.
+ * Account menu at the foot of the sidebar ("Account & preferences"): who is
+ * signed in, personal settings, appearance and sign-out — everything that used
+ * to be a stack of separate rows under the navigation.
  */
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
@@ -129,6 +129,8 @@ export function UserMenu({
 							<span className="block truncate text-sm font-medium text-[var(--text-primary)]" title={username}>
 								{username}
 							</span>
+							{/* Says where personal settings live, apart from the platform's own settings in the navigation. */}
+							<span className="block truncate text-[11px] leading-4 text-[var(--text-muted)]">{t("shell.user.menu")}</span>
 						</span>
 						<IconChevronsUpDown size={14} className="shrink-0 text-[var(--text-muted)]" />
 					</>

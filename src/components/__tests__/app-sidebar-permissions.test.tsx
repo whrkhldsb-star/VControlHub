@@ -1,10 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppSidebar } from "../app-sidebar";
+import { navItems } from "../nav-items";
 import { ToastProvider } from "../toast-provider";
+import { loadSidebarDeclaredPermissions } from "@/lib/auth/declared-permissions";
+import { BUILTIN_IDENTITY_TEMPLATES, resolveSessionPermissions } from "@/lib/auth/identity-templates";
 import { SessionGateProvider } from "@/lib/auth/session-context";
 import { gateFromRoles, type SessionGate } from "@/lib/auth/session-gate";
 import { I18nProvider } from "@/lib/i18n/provider";
@@ -91,6 +94,24 @@ const STORAGE_GATE: SessionGate = {
 };
 const ADMIN_GATE: SessionGate = gateFromRoles(["admin"]);
 
+/** The wide-screen sidebar; the phone drawer (`#mobile-app-navigation`) mounts the same tree beside it. */
+function desktopNav() {
+	return within(document.querySelector<HTMLElement>("aside[data-app-sidebar]:not(#mobile-app-navigation)")!);
+}
+
+function drawer() {
+	return within(document.getElementById("mobile-app-navigation")!);
+}
+
+/** Group headings of one navigation, in order, with whether each is open. */
+function groupHeadings(nav: "desktop" | "mobile") {
+	return Array.from(document.querySelectorAll<HTMLButtonElement>(`[aria-controls^="nav-group-${nav}-"]`)).map(
+		(toggle) => [toggle.textContent, toggle.getAttribute("aria-expanded")],
+	);
+}
+
+const ALL_GROUPS = ["总览", "服务器与监控", "文件与传输", "应用", "自动化与审批", "AI 与知识", "工单与集成", "平台运维", "组织与系统"];
+
 /** Ops/collab groups are collapsed by default for scanability — expand when asserting nested links. */
 async function expandNavGroup(name: RegExp) {
 	const user = userEvent.setup();
@@ -106,16 +127,59 @@ async function expandNavGroup(name: RegExp) {
 describe("AppSidebar permission-gated render", () => {
 	beforeEach(() => {
 		navigationMocks.pathname = "/dashboard";
+		localStorage.removeItem("vch:nav-groups");
+		localStorage.removeItem("vch:nav-pins");
 	});
 
-	it("opens the daily core groups and keeps the rest collapsed by default", () => {
+	it("opens the daily core groups on a wide screen and keeps the rest collapsed by default", () => {
 		renderWithGate(ADMIN_GATE, SAMPLE_DECLARED);
 
-		expect(screen.getAllByRole("button", { name: /^总览/ })[0]).toHaveAttribute("aria-expanded", "true");
-		expect(screen.getAllByRole("button", { name: /^服务器/ })[0]).toHaveAttribute("aria-expanded", "true");
-		expect(screen.getAllByRole("button", { name: /文件与传输/ })[0]).toHaveAttribute("aria-expanded", "true");
-		expect(screen.getAllByRole("button", { name: /^自动化/ })[0]).toHaveAttribute("aria-expanded", "false");
-		expect(screen.getAllByRole("button", { name: /系统管理/ })[0]).toHaveAttribute("aria-expanded", "false");
+		expect(groupHeadings("desktop")).toEqual(ALL_GROUPS.map((name) => [
+			name,
+			["总览", "服务器与监控", "文件与传输"].includes(name) ? "true" : "false",
+		]));
+	});
+
+	it("opens only the current page's group in the phone drawer, below the favourites", () => {
+		navigationMocks.pathname = "/backups";
+		localStorage.setItem("vch:nav-pins", JSON.stringify(["/files"]));
+		renderWithGate(ADMIN_GATE, SAMPLE_DECLARED);
+
+		// Every group's name, all but the current one folded: the drawer's first screen shows where each page lives.
+		expect(groupHeadings("mobile")).toEqual(ALL_GROUPS.map((name) => [name, name === "平台运维" ? "true" : "false"]));
+		const favourites = drawer().getByText("收藏");
+		expect(favourites.compareDocumentPosition(drawer().getByRole("button", { name: "总览" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Rows are 44px touch targets on a phone, with no padding between groups on top of that.
+		expect(drawer().getByRole("button", { name: "总览" })).toHaveClass("max-lg:min-h-11");
+		expect(drawer().getByRole("button", { name: "总览" }).parentElement).toHaveClass("max-lg:py-0");
+		expect(drawer().getAllByRole("link", { name: "文件管理" })).toHaveLength(1);
+		expect(drawer().getByRole("link", { name: "备份与迁移" })).toHaveAttribute("aria-current", "page");
+		// The wide-screen sidebar keeps its daily core open beside the current group.
+		expect(groupHeadings("desktop").filter(([, open]) => open === "true").map(([name]) => name)).toEqual(["总览", "服务器与监控", "文件与传输", "平台运维"]);
+	});
+
+	it("keeps every group when stored choices name groups that no longer exist, and drops those choices", async () => {
+		const user = userEvent.setup();
+		localStorage.setItem("vch:nav-groups", JSON.stringify({ system: true, assist: false, overview: false, files: "yes" }));
+		renderWithGate(ADMIN_GATE, SAMPLE_DECLARED);
+
+		expect(groupHeadings("desktop")).toEqual(ALL_GROUPS.map((name) => [name, ["服务器与监控", "文件与传输"].includes(name) ? "true" : "false"]));
+		await user.click(desktopNav().getByRole("button", { name: "平台运维" }));
+		expect(desktopNav().getByRole("button", { name: "平台运维" })).toHaveAttribute("aria-expanded", "true");
+		expect(JSON.parse(localStorage.getItem("vch:nav-groups") ?? "{}")).toEqual({ overview: false, platform: true });
+	});
+
+	it("labels the account menu beside the account name and keeps the personal entries in it", async () => {
+		const user = userEvent.setup();
+		renderWithGate(ADMIN_GATE, SAMPLE_DECLARED);
+
+		const account = drawer().getByRole("button", { name: "账户与偏好" });
+		expect(account).toHaveTextContent("admin");
+		expect(account).toHaveTextContent("账户与偏好");
+		await user.click(account);
+		expect(drawer().getByRole("link", { name: "账户安全" })).toHaveAttribute("href", "/account/security");
+		expect(drawer().getByRole("button", { name: "修改密码" })).toBeInTheDocument();
+		expect(drawer().getByRole("link", { name: "个人偏好" })).toHaveAttribute("href", "/settings#personal-preferences");
 	});
 
 	it("treats the post-login root route as the dashboard workspace", () => {
@@ -139,13 +203,28 @@ describe("AppSidebar permission-gated render", () => {
 		expect(screen.queryByRole("link", { name: /用户管理/ })).not.toBeInTheDocument();
 	});
 
-	it("hides the system-management section entirely when no system nav items are visible", () => {
+	it("hides the organization pages a read-only session may not open", () => {
 		renderWithGate(READ_ONLY_GATE, SAMPLE_DECLARED);
 
 		// READ_ONLY_GATE has only read access to servers/files; system controls stay gated.
 		expect(screen.queryByRole("link", { name: /用户管理/ })).not.toBeInTheDocument();
 		expect(screen.queryByRole("link", { name: /API Token/ })).not.toBeInTheDocument();
 		expect(screen.queryByRole("link", { name: /审计日志/ })).not.toBeInTheDocument();
+	});
+
+	it("shows a customer account only the groups it may open a page in, and no platform-only page", async () => {
+		const viewer = BUILTIN_IDENTITY_TEMPLATES.find((template) => template.key === "viewer")!;
+		const permissions = resolveSessionPermissions({ roles: [], accountPermissions: [], identityPermissions: viewer.permissions });
+		renderWithGate(gateFromRoles([], permissions, "team_customer"), loadSidebarDeclaredPermissions(navItems.map((item) => item.href)));
+		await expandNavGroup(/^平台运维$/);
+		await expandNavGroup(/^组织与系统$/);
+
+		expect(groupHeadings("desktop").map(([name]) => name)).toEqual(ALL_GROUPS.filter((name) => name !== "AI 与知识"));
+		const platform = document.getElementById("nav-group-desktop-platform")!;
+		expect(within(platform).getAllByRole("link").map((link) => link.textContent)).toEqual(["状态展示页"]);
+		for (const page of ["平台健康", "Hub 主机监控", "备份与迁移", "状态展示页设置", "设置", "客户管理"]) {
+			expect(screen.queryByRole("link", { name: page })).not.toBeInTheDocument();
+		}
 	});
 
 	it("admits items via canAny — storage manager sees /files but not /users", async () => {
@@ -161,8 +240,9 @@ describe("AppSidebar permission-gated render", () => {
 
 		// Non-current workspaces stay collapsed; expand the groups under test.
 		await expandNavGroup(/文件与传输/);
-		await expandNavGroup(/^自动化/);
-		await expandNavGroup(/系统管理/);
+		await expandNavGroup(/^自动化与审批$/);
+		await expandNavGroup(/^平台运维$/);
+		await expandNavGroup(/^组织与系统$/);
 
 		expect(screen.getAllByRole("link", { name: /仪表盘/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("link", { name: /VPS 管理/ }).length).toBeGreaterThan(0);

@@ -92,7 +92,8 @@ describe("AppSidebar", () => {
 
 	it("gives a drawer link and its visible favourite separate touch targets", () => {
 		const { container } = renderSidebar({ username: "admin" });
-		const link = container.querySelector('#mobile-app-navigation a[href="/shares"]')!;
+		// The drawer opens the current page's group (/settings: organization).
+		const link = container.querySelector('#mobile-app-navigation a[href="/users"]')!;
 		const star = link.nextElementSibling!;
 		expect(link.parentElement).toHaveClass("flex");
 		expect(link).toHaveClass("max-lg:min-h-11", "any-pointer-coarse:min-h-11");
@@ -117,6 +118,33 @@ describe("AppSidebar", () => {
 		} finally {
 			Element.prototype.scrollIntoView = original;
 			localStorage.removeItem("vch:nav-groups");
+		}
+	});
+
+	it.each([
+		["below the fold", 900, 1],
+		["in sight", 300, 0],
+	])("brings the current page's entry into sight in the wide-screen sidebar when it is %s, never in the drawer", (_, entryTop, calls) => {
+		const scroll = vi.fn();
+		const original = Element.prototype.scrollIntoView;
+		const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+			const top = this.hasAttribute("data-nav-scroll") ? 120 : this.getAttribute("aria-current") === "page" ? entryTop : 0;
+			const height = this.hasAttribute("data-nav-scroll") ? 716 : 32;
+			return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) };
+		});
+		Element.prototype.scrollIntoView = scroll;
+		try {
+			const { container } = renderSidebar({ username: "admin" });
+			expect(scroll).toHaveBeenCalledTimes(calls);
+			if (calls === 0) return;
+			expect(scroll).toHaveBeenCalledWith({ block: "center" });
+			const scrolled = scroll.mock.contexts[0] as Element;
+			expect(scrolled).toHaveAttribute("href", "/settings");
+			expect(scrolled).toHaveAttribute("aria-current", "page");
+			expect(container.querySelector("#mobile-app-navigation")?.contains(scrolled)).toBe(false);
+		} finally {
+			Element.prototype.scrollIntoView = original;
+			rect.mockRestore();
 		}
 	});
 
