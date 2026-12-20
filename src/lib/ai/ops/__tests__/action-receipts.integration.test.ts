@@ -64,16 +64,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     const previous = (await prisma.setting.findUnique({ where: { key } }))?.value;
     let dispatch: ReturnType<typeof executeScanAction> | undefined;
     try {
+      // The holder waits until the dispatch queues behind it, however long a busy machine takes to get there.
       await prisma.$transaction(async (tx) => {
         const [owner] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid FROM jobs WHERE id = ${job.id} FOR UPDATE`;
         dispatch = executeScanAction(job.id, "first", 1, action, new AbortController().signal, expected);
+        // Poll outside the holder's transaction: inside it, pg_stat_activity stays the snapshot of its first
+        // read and never shows a dispatch whose connection opened afterwards.
         await vi.waitFor(async () => {
-          const [waiter] = await tx.$queryRaw<Array<{ waiting: boolean }>>`SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ${owner!.pid}::integer = ANY(pg_blocking_pids(pid))) AS waiting`;
+          const [waiter] = await prisma.$queryRaw<Array<{ waiting: boolean }>>`SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ${owner!.pid}::integer = ANY(pg_blocking_pids(pid))) AS waiting`;
           expect(waiter?.waiting).toBe(true);
-        });
+        }, { timeout: 4_000 });
         const value = change === "mode" ? "recommendation" : "a different binding";
         await tx.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
-      });
+      }, { timeout: 10_000 });
       expect(await dispatch).toMatchObject({ executed: false });
       expect(await alertJobs(action.id)).toBe(0);
       expect((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).payload).toEqual({ reason: "manual" });
