@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { formatBytes } from "@/lib/format/bytes";
+import type { previewPlatformRetention } from "@/lib/backup/service";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -11,51 +13,32 @@ import { ActionButton } from "@/components/action-button";
 import { NumberInput } from "@/components/ui/number-input";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 
-type Props = {
-  /** 当前已超过 30 天的记录数。0 时按钮 disabled。 */
-  olderThan30Days: number;
-  /** 整个 backups 总数（包含 FAILED / PENDING / RUNNING），用于决策提示。 */
-  totalRecords: number;
-};
+type Preview = Awaited<ReturnType<typeof previewPlatformRetention>>;
 
-const MIN_OLDER_THAN_DAYS = 30;
-const DEFAULT_KEEP_LATEST_PER_TYPE = 3;
-
-export function RetentionButton({ olderThan30Days, totalRecords }: Props) {
+export function RetentionButton() {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [olderThanDays, setOlderThanDays] = useState(MIN_OLDER_THAN_DAYS);
-  const [keepLatestPerType, setKeepLatestPerType] = useState(DEFAULT_KEEP_LATEST_PER_TYPE);
-  // Deleting backup files cannot be undone (they are the way back from every other failure), so the first press only
-  // says what will be deleted; a second press on the same settings does it.
-  const [confirming, setConfirming] = useState(false);
-
-  // Allow submit even when the 30-day summary is 0 — operator may choose a
-  // shorter olderThanDays (1–3650). Only block while a request is in flight or
-  // there are zero backup records at all.
-  const disabled = pending || totalRecords === 0;
+  const [olderThanDays, setOlderThanDays] = useState(30);
+  const [keepLatestPerType, setKeepLatestPerType] = useState(3);
+  const [preview, setPreview] = useState<Preview | null>(null);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (disabled) return;
-    if (!confirming) {
-      setTaskId(null);
-      setError(null);
-      setConfirming(true);
-      return;
-    }
-    setConfirming(false);
+    if (pending || preview?.total === 0) return;
     setPending(true);
     setTaskId(null);
     setError(null);
     try {
-      const result = await api.post<{ taskId?: string }>("/api/backups/retention", {
-        olderThanDays: Number(olderThanDays) || MIN_OLDER_THAN_DAYS,
-        keepLatestPerType: Number(keepLatestPerType),
-      });
+      if (!preview) {
+        const query = new URLSearchParams({ olderThanDays: String(olderThanDays), keepLatestPerType: String(keepLatestPerType) });
+        setPreview(await api.get<Preview>(`/api/backups/retention?${query}`));
+        return;
+      }
+      setPreview(null);
+      const result = await api.post<{ taskId?: string }>("/api/backups/retention", { olderThanDays, keepLatestPerType });
       setTaskId(result?.taskId ?? null);
       router.refresh();
     } catch (submitError) {
@@ -75,7 +58,7 @@ export function RetentionButton({ olderThan30Days, totalRecords }: Props) {
             max={3650}
             integer
             value={olderThanDays}
-            onValueChange={(next) => { setConfirming(false); setOlderThanDays(next); }}
+            onValueChange={(next) => { setPreview(null); setOlderThanDays(next); }}
             className="w-24 text-sm"
             disabled={pending}
           />
@@ -87,30 +70,33 @@ export function RetentionButton({ olderThan30Days, totalRecords }: Props) {
             max={1000}
             integer
             value={keepLatestPerType}
-            onValueChange={(next) => { setConfirming(false); setKeepLatestPerType(next); }}
+            onValueChange={(next) => { setPreview(null); setKeepLatestPerType(next); }}
             className="w-24 text-sm"
             disabled={pending}
           />
         </label>
-        <ActionButton size="sm" variant={confirming ? "warning" : "outline"}
+        <ActionButton size="sm" variant={preview ? "warning" : "outline"}
           type="submit"
-          disabled={disabled}>
-          {pending ? t("backupsPage.retention.pending") : confirming ? t("backupsPage.retention.confirmSubmit") : t("backupsPage.retention.submit")}
+          disabled={pending || preview?.total === 0}>
+          {pending ? t("backupsPage.retention.pending") : preview ? t("backupsPage.retention.confirmSubmit") : t("backupsPage.retention.submit")}
         </ActionButton>
-        {confirming ? (
-          <ActionButton size="sm" variant="secondary" type="button" onClick={() => setConfirming(false)}>
+        {preview ? (
+          <ActionButton size="sm" variant="secondary" type="button" onClick={() => setPreview(null)}>
             {t("common.cancel")}
           </ActionButton>
         ) : null}
       </div>
-      {confirming ? (
-        <p role="alert" className="text-xs text-[var(--warning)]">
-          {t("backupsPage.retention.confirmWarning", { days: olderThanDays, keep: keepLatestPerType })}
-        </p>
-      ) : null}
-      <p className="text-xs text-[var(--text-muted)]">
-        {t("backupsPage.retention.matchInfo", { total: totalRecords, older: olderThan30Days })}
+      <p className="text-xs leading-5 text-[var(--text-secondary)]">
+        {t("backupsPage.retention.matchInfo", { days: olderThanDays, keep: keepLatestPerType })}
       </p>
+      {preview && (
+        <p role="alert" className="text-xs leading-5 text-[var(--warning)]">
+          {t("backupsPage.retention.confirmWarning", {
+            completed: preview.counts.COMPLETED, failed: preview.counts.FAILED,
+            voided: preview.counts.VOIDED, pruning: preview.counts.PRUNING, size: formatBytes(preview.bytes),
+          })}
+        </p>
+      )}
       {taskId && (
         <p role="status" className="text-xs text-[var(--success)]">
           {t("backupsPage.retention.queued", { taskId })} <Link href={operationTaskHref(taskId)} className="underline">{t("backupsPage.retry.taskCenter")}</Link>

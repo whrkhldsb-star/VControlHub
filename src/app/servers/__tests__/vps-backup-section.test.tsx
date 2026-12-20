@@ -2,6 +2,7 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formatDateTime } from "@/lib/datetime/format";
 import { VpsBackupSection } from "../vps-backup-section";
 
 function jsonResponse(body: unknown, ok = true) {
@@ -21,7 +22,7 @@ describe("VpsBackupSection", () => {
 
   it("shows the server error instead of hiding a failed load behind empty lists", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ error: "Backup permission denied" }), { status: 403 })));
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
     expect(await screen.findByText("Backup permission denied")).toBeInTheDocument();
   });
 
@@ -29,7 +30,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
 
     expect(await screen.findByText("No backup schedules")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Quick: Nginx daily 03:00" }));
@@ -52,7 +53,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [{ id: "sch-1", name: "Nightly", cronExpression: "0 3 * * *", backupType: "nginx-config", status: "ACTIVE", retentionDays: 7, lastRunAt: null, nextRunAt: null }]);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
 
     await screen.findByText("Nightly");
     fireEvent.click(screen.getByRole("button", { name: "Delete Nightly" }));
@@ -71,7 +72,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [{ id: "sch-1", name: "Nightly", cronExpression: "0 3 * * *", backupType: "nginx-config", status: "ACTIVE", paths: [], retentionDays: 7, lastRunAt: null, nextRunAt: "2026-01-02T03:00:00Z" }]);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
 
     await screen.findByText("Nightly");
     expect(screen.getByRole("button", { name: "Edit backup schedule Nightly" })).toBeInTheDocument();
@@ -92,7 +93,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [{ id: "sch-1", name: "Nightly", cronExpression: "0 3 * * *", backupType: "custom", status: "PAUSED", paths: ["/srv/app"], retentionDays: 7, lastRunAt: null, nextRunAt: null }]);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
 
     await screen.findByText("Nightly");
     fireEvent.click(screen.getByRole("button", { name: "Edit backup schedule Nightly" }));
@@ -115,7 +116,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [{ id: "sch-1", name: "Nightly", cronExpression: "0 3 * * *", backupType: "nginx-config", status: "ACTIVE", retentionDays: 7, lastRunAt: null, nextRunAt: null }]);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
     await screen.findByText("Nightly");
     fireEvent.click(screen.getByRole("button", { name: "Delete Nightly" }));
     const dialog = screen.getByRole("dialog", { name: "Delete backup schedule" });
@@ -136,7 +137,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
     await screen.findByText("No backup schedules");
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: "FORBIDDEN", error: "Forbidden", message: "Missing permission: server:backup" }, false));
@@ -150,18 +151,44 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [], [{ id: "rec-1", backupType: "docker-volumes", status: "FAILED", fileSize: null, localPath: null, offsiteKey: null, errorMessage: reason, createdAt: "2026-01-01T00:00:00Z", durationMs: 1200 }]);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
     const line = await screen.findByText(/Cannot open: Permission denied/);
     // One cut line with no way to the rest; now it wraps, and scrolls when it is long.
     expect(line).not.toHaveClass("truncate");
     expect(line).toHaveClass("whitespace-pre-wrap", "break-words", "overflow-y-auto");
   });
 
+  it.each([
+    [null, null, "Failed", "Only the backup record"],
+    ["local.tar", null, "Completed", "local archive"],
+    [null, "remote.tar", "Completed", "offsite copy"],
+    ["local.tar", "remote.tar", "Completed", "local archive, offsite copy"],
+  ])("names the selected server, record and copies to remove (%s, %s)", async (localPath, offsiteKey, status, consequence) => {
+    const fetchMock = vi.fn();
+    const createdAt = "2026-04-08T00:00:00Z";
+    mockInitialLoad(fetchMock, [], [{
+      id: "rec-1", backupType: "nginx-config", status: status.toUpperCase(),
+      fileSize: localPath || offsiteKey ? "2048" : null, localPath, offsiteKey, createdAt,
+    }]);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete backup record" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete backup record" });
+    for (const value of ["Order DB", "Nginx config", formatDateTime(createdAt, "en"), status, consequence]) {
+      expect(dialog).toHaveTextContent(value);
+    }
+    if (localPath || offsiteKey) expect(dialog).toHaveTextContent("2.0 KB");
+    if (!localPath) expect(dialog).not.toHaveTextContent("local archive");
+    if (!offsiteKey) expect(dialog).not.toHaveTextContent("offsite copy");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("uses accessible icon actions for completed records", async () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [], [{ id: "rec-1", backupType: "nginx-config", status: "COMPLETED", fileSize: "1024", localPath: "/tmp/a.tar", offsiteKey: null, errorMessage: null, createdAt: "2026-01-01T00:00:00Z", durationMs: "1000" }]);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage />, { locale: "en" });
 
     await screen.findByText("Completed");
     expect(screen.getByRole("link", { name: "Download backup record" })).toHaveAttribute("href", "/api/servers/srv-1/vps-backup/records/rec-1/download");
@@ -172,7 +199,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock, [], [{ id: "rec-1", backupType: "nginx-config", status: "COMPLETED", localPath: "/tmp/a.tar", createdAt: "2026-01-01T00:00:00Z" }], false);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage={false} />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage={false} />, { locale: "en" });
     await screen.findByText("Completed");
     expect(screen.queryByRole("link", { name: "Download backup record" })).not.toBeInTheDocument();
   });
@@ -181,7 +208,7 @@ describe("VpsBackupSection", () => {
     const fetchMock = vi.fn();
     mockInitialLoad(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
-    render(<VpsBackupSection serverId="srv-1" canManage={false} />, { locale: "en" });
+    render(<VpsBackupSection serverId="srv-1" serverName="Order DB" canManage={false} />, { locale: "en" });
 
     await screen.findByText("No backup schedules");
     expect(screen.queryByText("Manual backup trigger")).not.toBeInTheDocument();

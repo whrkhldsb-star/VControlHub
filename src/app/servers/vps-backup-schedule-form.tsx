@@ -43,7 +43,7 @@ export type BackupRecord = {
 
 export type DeleteTarget =
 	| { kind: "schedule"; id: string; name: string }
-	| { kind: "record"; id: string }
+	| ({ kind: "record" } & BackupRecord)
 	| null;
 
 export const PRESET_OPTIONS = [
@@ -188,6 +188,7 @@ export function ScheduleFormFields({
 					{submitting ? t("common.submitting") : submitLabel}
 				</ActionButton>
 			</div>
+			{form.retentionDays && <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.vpsRetentionHint")}</p>}
 		</fieldset>
 	);
 }

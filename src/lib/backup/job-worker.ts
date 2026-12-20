@@ -25,10 +25,6 @@ import { backupRecordDto } from "./record-dto";
 import { backupExecutor } from "./job-link";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
-/** The offsite prune is platform-wide; keep it to one run per day across retention tasks. */
-const OFFSITE_PRUNE_INTERVAL_MS = 24 * 60 * 60_000;
-let lastOffsitePruneAt = 0;
-
 const logger = createLogger("backup-job-worker");
 
 class PermanentBackupJobError extends Error {}
@@ -101,11 +97,6 @@ function parseRetentionPayload(
   };
 }
 
-/**
- * A schedule's retention covers the backups that schedule made. Manual
- * backups belong to no schedule; as for VPS backups they follow the longest
- * retention among the customer's active schedules.
- */
 async function pruneScheduledBackups(payload: BackupRetentionPayload, signal: AbortSignal) {
   signal.throwIfAborted();
   const base = {
@@ -119,25 +110,7 @@ async function pruneScheduledBackups(payload: BackupRetentionPayload, signal: Ab
     where: { id: payload.scheduleId, teamId: payload.teamId ?? null, status: "ACTIVE" }, select: { retentionDays: true },
   });
   if (!schedule?.retentionDays) return null;
-  const own = await pruneOldBackupRecordsNow({ ...base, olderThanDays: schedule.retentionDays, scheduleId: payload.scheduleId });
-  signal.throwIfAborted();
-  // Manual backups follow the longest retention among the owner's active schedules: the customer's, or for the
-  // platform's own backups the platform's (schedules made in the all-customers view have no customer).
-  if (!payload.teamId && !payload.platformScope) return own;
-  const longest = await prisma.backupSchedule.aggregate({
-    where: { teamId: payload.teamId ?? null, status: "ACTIVE", retentionDays: { gt: 0 } },
-    _max: { retentionDays: true },
-  });
-  if (!longest._max.retentionDays) return own;
-  const manual = await pruneOldBackupRecordsNow({ ...base, olderThanDays: longest._max.retentionDays, scheduleId: null });
-  return {
-    ...own,
-    deletedRecords: own.deletedRecords + manual.deletedRecords,
-    filesDeleted: own.filesDeleted + manual.filesDeleted,
-    filesSkipped: own.filesSkipped + manual.filesSkipped,
-    fileErrors: [...own.fileErrors, ...manual.fileErrors],
-    candidateIds: [...own.candidateIds, ...manual.candidateIds],
-  };
+  return pruneOldBackupRecordsNow({ ...base, olderThanDays: schedule.retentionDays, scheduleId: payload.scheduleId });
 }
 
 function parseCreatePayload(payload: Prisma.JsonValue) {
@@ -151,7 +124,6 @@ function parseCreatePayload(payload: Prisma.JsonValue) {
   return {
     ...backupPayloadScope(payload),
     backupId: payload.backupId.trim(),
-    retentionDays: retentionDays(payload.retentionDays),
   };
 }
 
@@ -205,18 +177,12 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
   return {
     result: backupRecordDto({ backupId: backup.id, status: backup.status, filePath: backup.filePath, fileSize: backup.fileSize ?? null }),
     async afterComplete() {
-      // A schedule resolves its policy at cleanup time. Older manual jobs carry days.
-      if (!payload.scheduleId && !payload.retentionDays) return;
+      if (!payload.scheduleId) return;
       const teamId = payload.teamId ?? job.teamId ?? backup.teamId ?? null;
-      if (!teamId && !payload.scheduleId) {
-        logger.warn("skip retention enqueue: no teamId on backup create job", { backupId: backup.id });
-        return;
-      }
       await enqueueJob({
         type: BACKUP_RETENTION_JOB_TYPE,
         title: "Clean up old backups (automatic retention policy)",
         payload: {
-          ...(!payload.scheduleId ? { olderThanDays: payload.retentionDays } : {}),
           ...(teamId ? { teamId } : { platformScope: true }),
           projectRoot: payload.projectRoot,
           scheduleId: payload.scheduleId,
@@ -248,11 +214,10 @@ async function runRetention({ job, signal, reportProgress }: JobContext) {
         });
   signal.throwIfAborted();
   let offsite = null;
-  if (payload.offsiteOnly || Date.now() - lastOffsitePruneAt >= OFFSITE_PRUNE_INTERVAL_MS) {
+  if (payload.offsiteOnly) {
     try {
       const { pruneOffsiteObjects } = await import("./offsite-retention");
       offsite = await pruneOffsiteObjects({ signal });
-      lastOffsitePruneAt = Date.now();
     } catch (error) {
       if (error instanceof LeaseLostError || signal.aborted) throw error;
       logger.warn("offsite retention prune failed (non-fatal)", { error: error instanceof Error ? error.message : String(error) });

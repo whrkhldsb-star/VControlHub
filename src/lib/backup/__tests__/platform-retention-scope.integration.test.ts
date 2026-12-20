@@ -38,6 +38,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 				record("daily-a", new Date(), `${prefix}-daily`),
 				record("daily-b", new Date(), `${prefix}-daily`),
 				record("daily-c", new Date(), `${prefix}-daily`),
+				...[1, 2, 3, 40].map(day => ({ ...record(`manual-${day}`, daysAgo(day), null), type: "FILES" })),
 			],
 		});
 	});
@@ -61,7 +62,57 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 		});
 		await expect(runBackupJobWorkerOnce()).resolves.toBe(true);
 		const left = (await prisma.backupRecord.findMany({ where: { teamId: prefix }, select: { id: true } })).map((row) => row.id.slice(prefix.length + 1)).sort();
-		expect(left).toEqual(["daily-a", "daily-b", "daily-c", "monthly-5d"]);
+		expect(left).toEqual(["daily-a", "daily-b", "daily-c", "manual-1", "manual-2", "manual-3", "manual-40", "monthly-5d"]);
+	});
+
+	it("counts platform backups and failures alongside a selected customer across pages, excluding other customers", async () => {
+		const { listBackupRecords } = await import("../service-crud");
+		const selected = { userId: prefix, currentTeamId: prefix, roles: ["admin" as const] };
+		const before = await listBackupRecords(selected);
+		const ids = ["platform", "failure", "other"].map(suffix => `${prefix}-${suffix}`);
+		const otherTeam = prefix + "-other";
+		await prisma.team.create({ data: { id: otherTeam, name: otherTeam, slug: otherTeam } });
+		try {
+			await prisma.backupRecord.createMany({ data: ids.map((id, index) => ({
+				id, type: "DATABASE", teamId: index === 2 ? otherTeam : null, fileSize: "42", filePath: "backups/" + id,
+				status: index === 1 ? "FAILED" : "COMPLETED", errorMessage: index === 1 ? "Permission denied" : "[offsite-upload] AccessDenied",
+			})) });
+			const { policySummary: summary } = await listBackupRecords(selected, 1);
+			expect(summary.totalRecords).toBe(before.length + 2);
+			expect(summary.completedRecords).toBe(before.policySummary.completedRecords + 1);
+			expect(summary.byType.DATABASE.sizeBytes).toBe(Number(before.policySummary.byType.DATABASE.sizeBytes) + 42);
+			expect(summary.failedRecords).toBe(before.policySummary.failedRecords + 2);
+			expect(summary.failureSummary).toContainEqual(expect.objectContaining({ category: "offsite", count: 1, latestRecordPath: "backups/" + ids[0] }));
+			expect(summary.failureSummary).toContainEqual(expect.objectContaining({ category: "permission", latestRecordPath: "backups/" + ids[1] }));
+			const all = await listBackupRecords({ ...selected, currentTeamId: null });
+			expect(all.policySummary.totalRecords).toBe(all.length);
+			expect(all.map(row => row.id)).toContain(ids[2]);
+		} finally {
+			await prisma.backupRecord.deleteMany({ where: { id: { in: ids } } });
+			await prisma.team.delete({ where: { id: otherTeam } });
+		}
+	});
+
+	it("distinguishes a probe, an upload receipt and a verified copy for the current target", async () => {
+		const { offsiteHistory, offsiteTestTarget, recordOffsiteTest, platformOffsiteDestination } = await import("../service");
+		const { PLATFORM_RECEIPT_PREFIX } = await import("@/lib/settings/internal-keys");
+		const { parseConfigFromMap } = await import("@/lib/settings/offsite-schema");
+		const config = parseConfigFromMap({ "offsite.endpoint": "https://example.invalid", "offsite.bucket": prefix, "offsite.pathPrefix": prefix });
+		const key = PLATFORM_RECEIPT_PREFIX + prefix;
+		const target = offsiteTestTarget(config);
+		try {
+			await recordOffsiteTest(prefix, target, { kind: "s3_error", problem: "dns" });
+			const receipt = { destination: platformOffsiteDestination(config), key: prefix + "/backup", type: "FULL", uploadedAt: new Date(), etag: "tag", versionId: "v1" };
+			await prisma.setting.create({ data: { key, value: JSON.stringify(receipt) } });
+			expect(await offsiteHistory(config)).toMatchObject({ lastTest: { kind: "s3_error", problem: "dns" }, verifiedAt: null });
+			await prisma.setting.update({ where: { key }, data: { value: JSON.stringify({ ...receipt, verifiedAt: receipt.uploadedAt }) } });
+			expect((await offsiteHistory(config)).verifiedAt).toEqual(receipt.uploadedAt);
+			expect(await offsiteHistory({ ...config, bucket: "other" })).toMatchObject({ lastTest: null, verifiedAt: null });
+			expect(await offsiteHistory({ ...config, pathPrefix: "other/" })).toMatchObject({ lastTest: null, verifiedAt: null });
+		} finally {
+			await prisma.setting.deleteMany({ where: { key } });
+			await prisma.auditLog.deleteMany({ where: { actorId: prefix, action: "backup.offsite.test" } });
+		}
 	});
 
 	it("aggregates more than 500 records across pages, separates inventory, and matches manual cleanup", async () => {

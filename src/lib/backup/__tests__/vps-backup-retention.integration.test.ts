@@ -106,12 +106,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS backup 
 				{ id: `${server}-40d`, serverId: server, scheduleId: `${server}-active`, backupType: "full", status: "COMPLETED", completedAt: daysAgo(40) },
 				{ id: `${server}-now`, serverId: server, scheduleId: `${server}-active`, backupType: "full", status: "COMPLETED", completedAt: new Date() },
 				{ id: `${server}-manual-5d`, serverId: server, backupType: "full", status: "COMPLETED", completedAt: daysAgo(5) },
+				{ id: `${server}-manual-40d`, serverId: server, backupType: "full", status: "COMPLETED", completedAt: daysAgo(40) },
 			],
 		});
 		try {
 			await pruneAfterBackup(`${server}-now`);
+			await pruneAfterBackup(`${server}-manual-5d`);
 			const left = (await prisma.vpsBackupRecord.findMany({ where: { serverId: server }, select: { id: true } })).map((row) => row.id).sort();
-			expect(left).toEqual([`${server}-5d`, `${server}-manual-5d`, `${server}-now`].sort());
+			expect(left).toEqual([`${server}-5d`, `${server}-manual-5d`, `${server}-manual-40d`, `${server}-now`].sort());
 		} finally {
 			await prisma.vpsBackupRecord.deleteMany({ where: { serverId: server } });
 			await prisma.vpsBackupSchedule.deleteMany({ where: { serverId: server } });

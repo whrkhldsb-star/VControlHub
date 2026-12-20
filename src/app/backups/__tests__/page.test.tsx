@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { backupRunnerSpec, restoreRunnerSpec } from "@/lib/backup/platform-runner";
 import { api } from "@/lib/http/api-client";
+import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { MigrationWizardPanel } from "../migration-wizard-panel";
 
-const { loadOffsiteConfigMock, coverageMock } = vi.hoisted(() => ({
+const { loadOffsiteConfigMock, coverageMock, refresh } = vi.hoisted(() => ({
+  refresh: vi.fn(),
   loadOffsiteConfigMock: vi.fn(),
   coverageMock: vi.fn(),
 }));
@@ -30,7 +32,7 @@ vi.mock("@/lib/auth/authorization", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh }),
   usePathname: () => "/backups",
 }));
 
@@ -42,6 +44,11 @@ vi.mock("@/lib/backup/service", async () => {
   const actual = await vi.importActual<typeof import("@/lib/backup/service")>("@/lib/backup/service");
   return {
     ...actual,
+    offsiteHistory: vi.fn().mockResolvedValue({ lastTest: null, verifiedAt: null, endpoint: "https://example.invalid" }),
+    latestBackupDrills: vi.fn().mockResolvedValue(new Map([["bak-db", {
+      id: "drill-1", status: "COMPLETED", time: new Date("2026-05-29T00:01:00Z"),
+      result: { drillReport: { checks: ["artifact", "sha256", "gzip", "database-format"].map(name => ({ name, status: "passed" })) } },
+    }]])),
     getBackupPolicySummary: vi.fn(),
     listCompletedBackupOptions: vi.fn().mockResolvedValue({ backups: [
       { id: "bak-db", type: "DATABASE", filePath: "backups/database.sql.gz" },
@@ -69,7 +76,7 @@ vi.mock("@/lib/backup/service", async () => {
         createdAt: new Date("2026-05-29T00:00:00.000Z"),
         fileSize: String(2 * 1024 * 1024),
         completedAt: new Date("2026-05-29T00:00:00.000Z"),
-        errorMessage: null,
+        errorMessage: "[offsite-upload] UploadError: getaddrinfo ENOTFOUND backup.invalid",
         note: null,
         creator: { username: "admin", displayName: "Admin" },
       },
@@ -165,18 +172,27 @@ describe("BackupsPage", () => {
     expect(screen.getByText("最大：完整备份 · 3.0 MB")).toBeInTheDocument();
     expect(screen.getByText("超过 30 天的备份")).toBeInTheDocument();
     expect(screen.getByText("完成已超过 30 天的备份，建议复核后清理")).toBeInTheDocument();
+    expect(screen.getByText("最近演练 · 通过")).toBeInTheDocument();
+    for (const label of ["文件可读", "SHA-256 摘要匹配", "压缩流完整", "数据库转储格式"]) {
+      expect(screen.getByText(`${label} · 通过`)).toBeInTheDocument();
+    }
+    expect(screen.getByText(/未执行真实导入/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看任务报告" })).toHaveAttribute("href", "/operation-tasks?task=job%3Adrill-1");
     expect(screen.getAllByText("数据库备份").find((element) => element.tagName === "P")?.closest("div")).toHaveTextContent("1 个 · 1.0 MB");
     expect(screen.getAllByText("文件备份").find((element) => element.tagName === "P")?.closest("div")).toHaveTextContent("1 个 · 2.0 MB");
     expect(screen.getAllByText("完整备份").find((element) => element.tagName === "P")?.closest("div")).toHaveTextContent("1 个 · 3.0 MB");
     expect(screen.getByRole("heading", { name: "备份失败原因聚合" })).toBeInTheDocument();
-    expect(screen.getByText(/按最近 200 条失败备份记录中的错误文本归类/)).toBeInTheDocument();
-    expect(screen.getByText("失败记录：1")).toBeInTheDocument();
+    expect(screen.getByText(/汇总当前范围内所有备份的失败原因/)).toBeInTheDocument();
+    expect(screen.getByText("失败记录：2")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /文件备份 · 本地完成 \/ 异地失败/ })).toBeVisible();
+    expect(screen.getByText("本地完成 / 异地失败")).toBeVisible();
+    expect(screen.getAllByText(/无法解析端点域名/)).toHaveLength(2);
     expect(screen.getByText("权限不足或路径只读")).toBeInTheDocument();
     expect(screen.getByText("最新记录：backups/failed.sql.gz")).toBeInTheDocument();
     expect(screen.getByText(/确认备份目录可写/)).toBeInTheDocument();
     expect(screen.getByText("readonly path")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "定时备份" })).toBeInTheDocument();
-    expect(screen.getByText(/选择备份类型和 Cron 时间后保存为备份计划/)).toBeInTheDocument();
+    expect(screen.getByText(/手动备份不会自动清理/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "创建备份计划" })).toBeInTheDocument();
 
     // Displayed commands come from the platform runner specs: bash deploy/
@@ -232,6 +248,43 @@ describe("BackupsPage", () => {
     expect(document.querySelector('[data-backup-coverage-error="true"]')).toBeInTheDocument();
   });
 
+  it("refreshes while a visible backup or drill is active and stops after both finish", async () => {
+    const { listBackupRecords, latestBackupDrills } = await import("@/lib/backup/service");
+    const records = await listBackupRecords();
+    const finished = records.filter(record => record.status === "COMPLETED");
+    const drill = (await latestBackupDrills(["bak-db"])).get("bak-db")!;
+    vi.useFakeTimers();
+    refresh.mockClear();
+    try {
+      const { rerender } = render(await BackupsPage({}));
+      vi.advanceTimersByTime(5_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      vi.mocked(listBackupRecords).mockResolvedValueOnce(finished as typeof records);
+      vi.mocked(latestBackupDrills).mockResolvedValueOnce(new Map([["bak-db", { ...drill, status: "RUNNING" }]]));
+      rerender(await BackupsPage({}));
+      vi.advanceTimersByTime(5_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      vi.mocked(listBackupRecords).mockResolvedValueOnce(finished as typeof records);
+      rerender(await BackupsPage({}));
+      vi.advanceTimersByTime(5_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the next daily catch-up in the scheduler's time zone after today's window", async () => {
+    loadOffsiteConfigMock.mockResolvedValueOnce({ enabled: true, provider: "minio", dailyWindowHour: 4, retentionDays: 14 });
+    vi.setSystemTime(zonedDateTimeToDate("2026-05-29T05:15"));
+    try {
+      render(await BackupsPage({}));
+      expect(screen.getByText(/每日补传窗口/)).toHaveTextContent(`04:00（${APP_TIME_ZONE}）`);
+      expect(screen.getByText(/下次补传/)).toHaveTextContent("2026/05/30 04:00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows an explicit error when the offsite configuration cannot be loaded", async () => {
     loadOffsiteConfigMock.mockRejectedValueOnce(new Error("settings unavailable"));
 
@@ -241,9 +294,9 @@ describe("BackupsPage", () => {
     expect(screen.queryByText("尚未测试连通性")).not.toBeInTheDocument();
   });
 
-  it("aligns retention cleanup counts with platform backups when a customer is selected", async () => {
+  it("labels the selected inventory and identifies the platform-only cleanup scope", async () => {
     const { requireSession } = await import("@/lib/auth/require-session");
-    const { getBackupPolicySummary, listBackupRecords, summarizeBackupPolicy } = await import("@/lib/backup/service");
+    const { listBackupRecords } = await import("@/lib/backup/service");
     vi.mocked(requireSession).mockResolvedValueOnce({
       userId: "u1",
       username: "admin",
@@ -253,13 +306,12 @@ describe("BackupsPage", () => {
       mustChangePassword: false,
     });
     vi.mocked(listBackupRecords).mockClear().mockResolvedValueOnce([] as never);
-    vi.mocked(getBackupPolicySummary).mockResolvedValueOnce({ ...summarizeBackupPolicy([]), totalRecords: 1, teamId: null, eligibleRecords: 1, eligibleSizeBytes: 1024, inventoryTotalRecords: 501 });
 
     await act(async () => { render(await BackupsPage({})); });
 
     expect(listBackupRecords).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ currentTeamId: "team-a" }), 21, 0);
-    expect(getBackupPolicySummary).toHaveBeenCalledWith(expect.objectContaining({ currentTeamId: null }));
-    expect(screen.getByRole("button", { name: "立即清理", hidden: true })).toBeEnabled();
-    expect(screen.getByText(/当前共 1 条备份记录/)).toBeInTheDocument();
+    expect(screen.getByText(/平台及当前客户（所有分页）/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "预览清理", hidden: true })).toBeEnabled();
+    expect(screen.getByText(/仅清理平台自有备份/)).toBeInTheDocument();
   });
 });

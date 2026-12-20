@@ -6,24 +6,26 @@
  */
 import { useState, useTransition } from "react";
 
+import { offsiteProblem, type OffsiteTest } from "@/lib/backup/offsite-status";
+import { formatDateTime } from "@/lib/datetime/format";
+import type { TFn } from "@/lib/i18n/core";
 import { apiRequest } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage, refusalSentence } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
+import { OffsiteIssue } from "./offsite-problem";
 
 type DryRunState =
 	| { kind: "idle" }
 	| { kind: "running" }
-	| { kind: "ok"; latencyMs: number; probeKey: string }
+	| (OffsiteTest & { diagnostic?: string; issues?: string[] })
 	| { kind: "disabled" }
-	| { kind: "config_invalid"; issues: string[] }
-	| { kind: "s3_error"; code: string; message: string; status: number }
 	| { kind: "error"; message: string };
 
-export function OffsiteDryRunButton() {
-	const { t } = useI18n();
-	const [state, setState] = useState<DryRunState>({ kind: "idle" });
+export function OffsiteDryRunButton({ lastTest }: { lastTest?: OffsiteTest | null }) {
+	const { t, locale } = useI18n();
+	const [state, setState] = useState<DryRunState>(lastTest ?? { kind: "idle" });
 	const [pending, startTransition] = useTransition();
 
 	const run = () => {
@@ -34,12 +36,13 @@ export function OffsiteDryRunButton() {
 					method: "POST",
 					raw: true,
 				});
+				const time = new Date().toISOString();
 				if (res.status === 422) {
 					const body = (await res.json()) as { reason?: string; issues?: string[]; message?: unknown; error?: unknown };
 					if (body.reason === "offsite_disabled") {
 						setState({ kind: "disabled" });
 					} else if (body.reason === "config_invalid") {
-						setState({ kind: "config_invalid", issues: body.issues ?? [] });
+						setState({ kind: "config_invalid", issues: body.issues, time });
 					} else {
 						setState({ kind: "error", message: refusalText(body, res.status) });
 					}
@@ -47,12 +50,8 @@ export function OffsiteDryRunButton() {
 				}
 				if (res.status === 502) {
 					const body = (await res.json()) as { code?: string; message?: string; status?: number };
-					setState({
-						kind: "s3_error",
-						code: body.code ?? "Unknown",
-						message: body.message ?? "(no message)",
-						status: body.status ?? 0,
-					});
+					const diagnostic = [body.code, body.status ? `HTTP ${body.status}` : "", body.message].filter(Boolean).join(" · ");
+					setState({ kind: "s3_error", problem: offsiteProblem(diagnostic, body.status), diagnostic, time });
 					return;
 				}
 				if (!res.ok) {
@@ -61,8 +60,8 @@ export function OffsiteDryRunButton() {
 					setState({ kind: "error", message: refusalText(body, res.status) });
 					return;
 				}
-				const body = (await res.json()) as { probeKey?: string; latencyMs?: number };
-				setState({ kind: "ok", latencyMs: body.latencyMs ?? 0, probeKey: body.probeKey ?? "" });
+				const body = (await res.json()) as { latencyMs?: number };
+				setState({ kind: "ok", latencyMs: body.latencyMs ?? 0, time });
 			} catch (err) {
 				setState({ kind: "error", message: getErrorMessage(err, String(err)) });
 			}
@@ -73,13 +72,17 @@ export function OffsiteDryRunButton() {
 
 	return (
 		<div className="flex flex-col gap-2" data-component="offsite-dry-run">
+			{"time" in state && <p className="text-xs">{t("backupsPage.offsite.lastTest", { time: formatDateTime(state.time, locale) })}</p>}
+			{state.kind === "idle" && lastTest === null && (
+				<p className="text-xs text-[var(--text-muted)]">{t("backupsPage.offsite.dryRunNever")}</p>
+			)}
+			<StateView state={state} t={t} />
 			<ActionButton size="sm" variant="outline"
 				onClick={run}
 				disabled={isRunning}
 				data-action="offsite-dry-run">
 				{isRunning ? t("backupsPage.offsite.dryRunning") : t("backupsPage.offsite.dryRunButton")}
 			</ActionButton>
-			<StateView state={state} t={t} />
 		</div>
 	);
 }
@@ -94,7 +97,7 @@ function StateView({
 	t,
 }: {
 	state: DryRunState;
-	t: (key: string, vars?: Record<string, string | number>) => string;
+	t: TFn;
 }) {
 	if (state.kind === "idle") return null;
 	if (state.kind === "running") {
@@ -118,7 +121,7 @@ function StateView({
 		return (
 			<Notice tone="warning" compact title={t("backupsPage.offsite.dryRunConfigInvalid")}>
 				<ul className="list-disc pl-4">
-					{state.issues.map((issue) => (
+					{state.issues?.map((issue) => (
 						<li key={issue}>{issue}</li>
 					))}
 				</ul>
@@ -128,7 +131,7 @@ function StateView({
 	if (state.kind === "s3_error") {
 		return (
 			<Notice tone="danger" compact>
-				{t("backupsPage.offsite.dryRunFailed", { message: `[${state.code} / HTTP ${state.status}] ${state.message}` })}
+				<OffsiteIssue t={t} problem={state.problem} diagnostic={state.diagnostic} />
 			</Notice>
 		);
 	}

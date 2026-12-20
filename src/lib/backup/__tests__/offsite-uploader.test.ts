@@ -200,7 +200,7 @@ describe("uploadBackupToOffsite", () => {
 		}
 	});
 
-	it("happy path: 上传成功 → key 含 backupId, etag 写回, prisma.update 调一次", async () => {
+	it.each([undefined, "v1"])("records verification after a matching HEAD for version %s", async versionId => {
 		loadConfigMock.mockResolvedValue(baseConfig);
 		// 用真 backup 文件路径: 临时建一个 .sql 让 fs.readFile 成功
 		const { mkdtemp, writeFile, rm, mkdir } = await import("node:fs/promises");
@@ -217,12 +217,16 @@ describe("uploadBackupToOffsite", () => {
 				...baseRecord,
 				filePath: relPath,
 			});
-			putObjectMock.mockResolvedValue({ etag: "etag-abc" });
-			headObjectMock.mockResolvedValue({ etag: "etag-abc", lastModified: "Thu, 01 Jan 2026 00:00:05 GMT" });
+			putObjectMock.mockResolvedValue({ etag: "etag-abc", versionId });
+			headObjectMock.mockImplementation(async () => ({
+				etag: "etag-abc", versionId, size: putObjectMock.mock.calls[0]![1].length, lastModified: "Thu, 01 Jan 2026 00:00:05 GMT",
+			}));
 			const result = await uploadBackupToOffsite({ backupId: "rec-1", projectRoot: dir });
 			// The receipt names the object by what the store reported for it right after the upload.
 			const receipt = JSON.parse(mockPrisma.setting.upsert.mock.calls[0]![0].create.value);
-			expect(receipt).toMatchObject({ etag: "etag-abc", modifiedAt: "2026-01-01T00:00:05.000Z" });
+			expect(receipt.verifiedAt).toEqual(expect.any(String));
+			if (versionId) expect(headObjectMock).toHaveBeenCalledWith(receipt.key, versionId);
+			else expect(receipt).toMatchObject({ etag: "etag-abc", modifiedAt: "2026-01-01T00:00:05.000Z" });
 			expect(result.ok).toBe(true);
 			if (result.ok && !result.skipped) {
 				expect(result.etag).toBe("etag-abc");

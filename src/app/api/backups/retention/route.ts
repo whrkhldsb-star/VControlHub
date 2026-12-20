@@ -2,7 +2,9 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { BACKUP_RETENTION_JOB_TYPE } from "@/lib/backup/job-worker";
-import { getBackupPolicySummary } from "@/lib/backup/service";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
+import { z } from "zod";
+import { getBackupPolicySummary, previewPlatformRetention } from "@/lib/backup/service";
 import { backupRetentionInputSchema } from "@/lib/backup/schema";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -10,13 +12,18 @@ import { enqueueJob } from "@/lib/job/service";
 import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
-/**
- * GET — return the current backup policy summary so the UI can show
- * the current "X records older than 30 days" hint and let the admin
- * decide whether to enqueue a retention cleanup.
- */
+const previewQuery = z.object({
+  olderThanDays: z.string().regex(/^\d+$/).transform(Number),
+  keepLatestPerType: z.string().regex(/^\d+$/).transform(Number),
+}).pipe(backupRetentionInputSchema.required());
+
 export async function GET(request: Request) {
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
+    const params = new URL(request.url).searchParams;
+    if (params.has("olderThanDays") || params.has("keepLatestPerType")) {
+      const policy = parseSearchParams(request, previewQuery);
+      return jsonResponse(await previewPlatformRetention(policy));
+    }
     const summary = await getBackupPolicySummary(session);
     return jsonResponse({ summary });
   });

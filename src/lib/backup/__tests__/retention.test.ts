@@ -36,7 +36,7 @@ vi.mock("node:fs/promises", () => ({
   stat: statMock,
 }));
 
-const { pruneOldBackupRecords, pruneOldBackupRecordsNow } = await import("../service");
+const { previewPlatformRetention, pruneOldBackupRecords, pruneOldBackupRecordsNow } = await import("../service");
 
 const baseRecord = (overrides: Record<string, unknown>) => ({
   id: "bak_default",
@@ -132,6 +132,20 @@ describe("pruneOldBackupRecordsNow — runtime orchestrator", () => {
     mockPrisma.job.count.mockResolvedValue(0);
     rmMock.mockReset();
     process.env.BACKUP_DIR = "/var/backups/vcontrolhub";
+  });
+
+  it("previews the worker's expired failures and voids even when the newest completed copies are protected", async () => {
+    const records = ["COMPLETED", "FAILED", "VOIDED"].map(status =>
+      baseRecord({ id: status, status, filePath: `backups/${status}.sql.gz`, createdAt: new Date(0), completedAt: new Date(0) }));
+    mockPrisma.backupRecord.findMany.mockResolvedValue(records);
+    const policy = { olderThanDays: 15, keepLatestPerType: 4 };
+    expect(await previewPlatformRetention(policy)).toEqual({
+      counts: { COMPLETED: 0, FAILED: 1, VOIDED: 1, PRUNING: 0 }, total: 2, bytes: 2048,
+    });
+    expect(mockPrisma.backupRecord.deleteMany).not.toHaveBeenCalled();
+    const result = await pruneOldBackupRecordsNow({ ...policy, platformScope: true });
+    expect(result.candidateIds).toEqual(["FAILED", "VOIDED"]);
+    expect((await previewPlatformRetention({ ...policy, keepLatestPerType: 0 })).counts.COMPLETED).toBe(1);
   });
 
   it("skips pruning entirely when teamId is missing (fail closed)", async () => {

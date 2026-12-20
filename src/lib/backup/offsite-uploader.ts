@@ -32,6 +32,7 @@ import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 
 import { compressBuffer, compressFileToGz } from "./compress";
+import { OFFSITE_FAILURE_PREFIX } from "./offsite-status";
 import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
 import { resolveBackupPath, platformOffsiteDestination } from "./service-types";
 import { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
@@ -120,6 +121,19 @@ export async function uploadBackupToOffsite(input: PlatformUpload): Promise<Offs
 	}
 }
 
+/** Read back on the default request budget. A version ID alone only proves a PUT. */
+async function readUploadMetadata(config: S3ClientConfig, key: string, put: { etag: string; versionId?: string }, size: number) {
+	const reader = new S3Client({ ...config, timeoutMs: undefined });
+	const versionId = receiptVersionId(put.versionId);
+	if (!versionId) {
+		const object = await readUploadedObject(reader, key, put);
+		return { versionId, verified: !!object, modifiedAt: object?.modifiedAt };
+	}
+	const head = await reader.headObject(key, versionId).catch(() => null);
+	const verified = !!head && head.versionId === versionId && !!put.etag && head.etag === put.etag && head.size === size;
+	return { versionId, verified, modifiedAt: undefined };
+}
+
 async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult> {
 	const projectRoot = input.projectRoot || appConfig.app.appDir || process.cwd();
 	const alertOn = input.alert !== false;
@@ -131,7 +145,6 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 	const reason = offsiteSkipReason(record);
 	if (reason) return { ok: true, skipped: true, reason };
 
-	// 1. 加载 offsite 配置
 	let config;
 	try {
 		config = await loadOffsiteConfig();
@@ -154,7 +167,6 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 			error: `Offsite configuration invalid: ${issues.join("; ")}`,
 		});
 	}
-	// 3. 读 backup 文件
 	let fullPath: string;
 	try {
 		fullPath = resolveBackupPath(projectRoot, record.filePath);
@@ -185,7 +197,6 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 			error: "Backup artifact is missing or cannot be read",
 		});
 	}
-	// 4. 决定是否压缩
 	let compressSetting: string;
 	try {
 		compressSetting = (await getSetting("offsite.compress")) || "true";
@@ -250,11 +261,9 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 	}
 	const ext = compressed ? ".gz" : "";
 	const contentType = compressed ? "application/gzip" : "application/octet-stream";
-	// 5. 构造 S3 key
 	const dateStr = appTimeZoneDateKey(new Date());
 	const prefix = (config.pathPrefix || "vcontrolhub-backups/").replace(/\/+$/, "") + "/";
 	const key = `${prefix}${dateStr}/${record.id}-${record.type.toLowerCase()}${ext}`;
-	// 6. 推 S3
 	const clientConfig: S3ClientConfig = {
 		endpoint: config.endpoint,
 		region: config.region,
@@ -266,44 +275,37 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 	try {
 		input.signal?.throwIfAborted();
 		const client = new S3Client(clientConfig);
-		const { etag, versionId } = uploadPath
+		const put = uploadPath
 			? await client.putFile(key, uploadPath, contentType, compressed ? undefined : record.checksumSha256, ...(input.signal ? [input.signal] : []))
 			: await client.putObject(key, body!, contentType, ...(input.signal ? [input.signal] : []));
-		// Read back on the default request budget: the upload's allowance is for the transfer.
-		const object = await readUploadedObject(new S3Client({ ...clientConfig, timeoutMs: undefined }), key, { etag, versionId });
+		const { etag } = put;
+		const { versionId, verified, modifiedAt } = await readUploadMetadata(clientConfig, key, put, compressedSize);
 		// 7. 写 DB (always persist receipt once the remote object upload succeeded)
 		const uploadedAt = new Date();
 		const receiptKey = PLATFORM_RECEIPT_PREFIX + record.id;
-		const receipt = JSON.stringify({ destination: platformOffsiteDestination(config), key, versionId: receiptVersionId(versionId), type: record.type, uploadedAt, etag, modifiedAt: object?.modifiedAt });
-		await prisma.$transaction([prisma.setting.upsert({ where: { key: receiptKey }, create: { key: receiptKey, value: receipt }, update: { value: receipt } }),
-			prisma.backupRecord.update({
-			where: { id: record.id, status: "COMPLETED", offsiteKey: null, offsiteSize: null },
-			data: {
-				offsiteKey: key,
-				offsiteUploadedAt: uploadedAt,
-				offsiteSize: String(compressedSize),
-				errorMessage: null,
-			},
-		})]);
-		logger.info("offsite upload ok", {
-			backupId: record.id,
-			key,
-			originalSize,
-			compressedSize,
-			ratio,
-			etag,
+		const receipt = JSON.stringify({
+			destination: platformOffsiteDestination(config), key, versionId, type: record.type,
+			uploadedAt, etag, modifiedAt, verifiedAt: verified ? uploadedAt : undefined,
 		});
-		return {
-			ok: true,
-			skipped: false,
-			key,
-			etag,
-			originalSize,
-			compressedSize,
-			compressed,
-			ratio,
-			uploadedAt,
-		};
+		await prisma.$transaction([
+			prisma.setting.upsert({
+				where: { key: receiptKey },
+				create: { key: receiptKey, value: receipt },
+				update: { value: receipt },
+			}),
+			prisma.backupRecord.update({
+				where: { id: record.id, status: "COMPLETED", offsiteKey: null, offsiteSize: null },
+				data: {
+					offsiteKey: key,
+					offsiteUploadedAt: uploadedAt,
+					offsiteSize: String(compressedSize),
+					errorMessage: null,
+				},
+			}),
+		]);
+		const metrics = { key, etag, originalSize, compressedSize, ratio };
+		logger.info("offsite upload ok", { backupId: record.id, ...metrics });
+		return { ok: true, skipped: false, ...metrics, compressed, uploadedAt };
 	} catch (err) {
 		if (input.signal?.aborted) throw err;
 		const message = formatError(err);
@@ -339,7 +341,7 @@ async function recordOffsiteFailure(input: {
 	code: string;
 	error: string;
 }): Promise<OffsiteUploadResult> {
-	const failMessage = `[offsite-upload] ${input.code}: ${input.error}`.slice(0, 2000);
+	const failMessage = `${OFFSITE_FAILURE_PREFIX} ${input.code}: ${input.error}`.slice(0, 2000);
 	await prisma.backupRecord.update({
 		where: { id: input.record.id },
 		data: { errorMessage: failMessage },

@@ -1,3 +1,6 @@
+export { offsiteHistory, offsiteTestTarget, recordOffsiteTest } from "./offsite-history";
+export { previewPlatformRetention } from "./retention-plan";
+export { latestBackupDrills, type BackupDrill } from "./drill-history";
 export {
   BACKUP_CREATE_JOB_TYPE,
   VPS_BACKUP_CREATE_JOB_TYPE,

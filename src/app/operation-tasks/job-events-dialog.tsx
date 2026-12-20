@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { DrillChecks, readDrillChecks } from "@/app/backups/drill-checks";
 import { api } from "@/lib/http/api-client";
 import { localizeJobEventMessage } from "@/lib/i18n/structured-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -188,7 +189,8 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
               {events.map((event) => {
                 const tone = levelTone(event.level);
                 const typeLabel = typeLabels[event.type] ?? event.type;
-                const summary = summarizePayload(event.payload);
+                const checks = readDrillChecks(event.payload);
+                const summary = checks ? null : summarizePayload(event.payload);
                 return (
                   <li
                     key={event.id}
@@ -205,6 +207,12 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
                       ) : null}
                     </div>
                     <p className="mt-1 break-words text-[var(--text-secondary)]">{localizeJobEventMessage(event, locale)}</p>
+                    {checks && (
+                      <div className="mt-2 space-y-2">
+                        <DrillChecks checks={checks} t={t} />
+                        <p>{t("backupsPage.drill.limit")}</p>
+                      </div>
+                    )}
                     {summary ? (
                       <pre tabIndex={0} aria-label={typeLabel} data-inset className="mt-2 max-h-32 overflow-auto px-3 py-2 font-mono text-xs text-[var(--text-secondary)]">
                         {summary}

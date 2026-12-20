@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => ({
 	getBackupPolicySummary: vi.fn(),
+	previewPlatformRetention: vi.fn(),
 	enqueueJob: vi.fn(),
 	auditUserAction: vi.fn(),
 	runOffsiteDryRun: vi.fn(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/backup/service", () => ({
 	getBackupPolicySummary: mocks.getBackupPolicySummary,
+	previewPlatformRetention: mocks.previewPlatformRetention,
 }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
@@ -86,6 +88,16 @@ describe("backup retention + offsite dry-run routes", () => {
 	});
 
 	describe("GET /api/backups/retention", () => {
+		it("previews the selected policy against platform records without enqueueing a job", async () => {
+			const preview = { counts: { COMPLETED: 0, FAILED: 1, VOIDED: 1, PRUNING: 0 }, bytes: 0, total: 2 };
+			mocks.previewPlatformRetention.mockResolvedValue(preview);
+			const res = await retention.GET(new Request(RETENTION_URL + "?olderThanDays=15&keepLatestPerType=4"));
+			expect(await res.json()).toEqual(preview);
+			expect(mocks.previewPlatformRetention).toHaveBeenCalledWith({ olderThanDays: 15, keepLatestPerType: 4 });
+			expect(mocks.enqueueJob).not.toHaveBeenCalled();
+			expect((await retention.GET(new Request(RETENTION_URL + "?olderThanDays=0&keepLatestPerType=4"))).status).toBe(400);
+		});
+
 		it("reads the policy summary under backup:read for this session", async () => {
 			const res = await retention.GET(new Request(RETENTION_URL));
 

@@ -30,26 +30,42 @@ export type OffsitePruneSummary = {
   cutoffIso: string;
 };
 const receiptSchema = z.object({
-  etag: z.string().optional(), modifiedAt: z.string().datetime().optional(),
+  etag: z.string().optional(), modifiedAt: z.string().datetime().optional(), verifiedAt: z.string().datetime().optional(),
   destination: z.string(), key: z.string(), type: z.string(), versionId: z.string().nullable().transform(receiptVersionId), uploadedAt: z.string().datetime(),
 });
 type Receipt = z.infer<typeof receiptSchema> & { id: string; value: string };
 
-async function platformReceipts(destination: string) {
-  const bound = new Map<string, string>();
-  const receipts: Receipt[] = [];
+async function* storedReceipts() {
   let after = "";
   for (;;) {
     const rows = await prisma.setting.findMany({ where: { key: { startsWith: PLATFORM_RECEIPT_PREFIX, gt: after } },
       select: { key: true, value: true }, orderBy: { key: "asc" }, take: 500 });
-    for (const row of rows) {
-      const receipt = receiptSchema.parse(JSON.parse(row.value));
-      const id = row.key.slice(PLATFORM_RECEIPT_PREFIX.length);
-      bound.set(id, receipt.key);
-      if (receipt.destination === destination) receipts.push({ ...receipt, id, value: row.value });
-    }
+    yield* rows;
     if (rows.length < 500) break;
     after = rows[rows.length - 1]!.key;
+  }
+}
+
+export async function latestVerifiedOffsiteCopy(destination: string, prefix: string) {
+  let latest: Date | null = null;
+  for await (const row of storedReceipts()) {
+    const receipt = receiptSchema.parse(JSON.parse(row.value));
+    if (receipt.destination !== destination || !receipt.key.startsWith(prefix)) continue;
+    // Earlier unversioned uploads saved the modification time only after a matching HEAD.
+    const verified = receipt.verifiedAt ?? (!receipt.versionId && receipt.etag && receipt.modifiedAt ? receipt.uploadedAt : null);
+    if (verified && (!latest || Date.parse(verified) > latest.getTime())) latest = new Date(verified);
+  }
+  return latest;
+}
+
+async function platformReceipts(destination: string) {
+  const bound = new Map<string, string>();
+  const receipts: Receipt[] = [];
+  for await (const row of storedReceipts()) {
+    const receipt = receiptSchema.parse(JSON.parse(row.value));
+    const id = row.key.slice(PLATFORM_RECEIPT_PREFIX.length);
+    bound.set(id, receipt.key);
+    if (receipt.destination === destination) receipts.push({ ...receipt, id, value: row.value });
   }
   const historical = await prisma.backupRecord.findMany({ where: { offsiteKey: { not: null } }, select: { id: true, offsiteKey: true, offsiteSize: true } });
   const sizes = new Map(historical.map(row => [row.id, row.offsiteSize]));

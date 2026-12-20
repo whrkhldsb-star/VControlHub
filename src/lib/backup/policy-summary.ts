@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
+import { OFFSITE_FAILURE_PREFIX } from "./offsite-status";
 import { exportInteger } from "@/lib/system/export-serialization";
 import { DEFAULT_KEEP_LATEST_PER_TYPE, DEFAULT_RETENTION_DAYS, FAILURE_CATEGORIES, summarizeBackupPolicy } from "./service-policy";
 import { isBackupType, type BackupFailureSummaryItem, type BackupPolicySummary } from "./service-types";
@@ -11,18 +12,34 @@ type Aggregate = {
 	oldest: Date; latest: Date; largest: string; path: string;
 };
 
-/** The manual cleanup always has one owner, including the platform (null). */
-export async function getBackupPolicySummary(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
+type BackupSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+
+/** The list and its aggregates include platform records even with a customer selected. */
+export function backupRecordScope(session?: BackupSession) {
+	if (!session) return { where: {}, sql: Prisma.sql`TRUE` };
+	const where = activeCustomerTeamWhere(session);
+	const sql = rawActiveCustomerScope(session, Prisma.sql`backup_records."teamId"`);
+	if (isGlobalTeamManager(session) && session.currentTeamId) {
+		return { where: { OR: [{ teamId: null }, where] }, sql: Prisma.sql`("teamId" IS NULL OR (${sql}))` };
+	}
+	return { where, sql };
+}
+
+/** An explicit cleanup has a single owner, while inventory can span several owners. */
+export async function getBackupPolicySummary(session?: BackupSession, scope: "inventory" | "retention" = "retention") {
 	const visible = session ? teamWhere(session) : {};
-	const teamId = visible.teamId ?? null;
+	const teamId = typeof visible.teamId === "string" ? visible.teamId : null;
+	const inventory = backupRecordScope(session);
+	const filter = scope === "inventory" ? inventory.sql
+		: visible.teamId && !teamId ? Prisma.sql`FALSE` : Prisma.sql`"teamId" IS NOT DISTINCT FROM ${teamId}::text`;
 	const cutoff = new Date(Date.now() - DEFAULT_RETENTION_DAYS * 86_400_000);
 	return prisma.$transaction(async (tx) => {
 		const groups = await tx.$queryRaw<Aggregate[]>`
 			WITH ranked AS (
-				SELECT type, status, "filePath", COALESCE("completedAt", "createdAt") AS finished, "createdAt",
+				SELECT COALESCE("typeV2"::text, type) AS type, status, "filePath", COALESCE("completedAt", "createdAt") AS finished, "createdAt",
 					CASE WHEN trim("fileSize") ~ '^[0-9]+$' THEN trim("fileSize")::numeric ELSE 0 END AS bytes,
 					row_number() OVER (PARTITION BY type, status ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id) AS position
-				FROM backup_records WHERE "teamId" IS NOT DISTINCT FROM ${teamId}::text
+				FROM backup_records WHERE ${filter}
 			), candidates AS (
 				SELECT *, (status = 'PRUNING' OR (status IN ('FAILED', 'VOIDED') AND "createdAt" < ${cutoff})
 					OR (status = 'COMPLETED' AND type IN ('FILES','FULL','DATABASE') AND position > ${DEFAULT_KEEP_LATEST_PER_TYPE} AND finished < ${cutoff})) AS eligible
@@ -40,16 +57,18 @@ export async function getBackupPolicySummary(session?: Pick<SessionPayload, "use
 			WHEN lower("errorMessage") ~ ${pattern.source} THEN ${category}::text`);
 		summary.failureSummary = await tx.$queryRaw<BackupFailureSummaryItem[]>`
 			WITH failures AS (
-				SELECT id, CASE ${Prisma.join(categories, " ")} ELSE 'unknown' END AS category,
+				SELECT id, CASE WHEN status = 'COMPLETED' THEN 'offsite' ${Prisma.join(categories, " ")} ELSE 'unknown' END AS category,
 					COALESCE("completedAt", "createdAt") AS finished, "filePath" AS "latestRecordPath",
 					COALESCE(NULLIF("errorMessage", ''), NULLIF(note, '')) AS "latestMessage"
-				FROM backup_records WHERE "teamId" IS NOT DISTINCT FROM ${teamId}::text AND status = 'FAILED'
+				FROM backup_records WHERE (${filter}) AND (status = 'FAILED'
+					OR (status = 'COMPLETED' AND starts_with("errorMessage", ${OFFSITE_FAILURE_PREFIX})))
 			), latest AS (
 				SELECT DISTINCT ON (category) *, (count(*) OVER (PARTITION BY category))::int AS count
 				FROM failures ORDER BY category, finished DESC, id
 			)
 			SELECT category, count, "latestMessage", "latestRecordPath" FROM latest ORDER BY count DESC, finished DESC
 		`;
+		summary.failedRecords = summary.failureSummary.reduce((total, item) => total + item.count, 0);
 		let eligibleRecords = 0;
 		let eligibleSizeBytes = BigInt(0);
 		let completedBytes = BigInt(0);
@@ -57,7 +76,6 @@ export async function getBackupPolicySummary(session?: Pick<SessionPayload, "use
 			summary.totalRecords += group.count;
 			eligibleRecords += group.eligible;
 			eligibleSizeBytes += BigInt(group.eligibleBytes);
-			if (group.status === "FAILED") summary.failedRecords += group.count;
 			if (group.status === "RUNNING" || group.status === "PENDING") summary.runningRecords += group.count;
 			if (group.status !== "COMPLETED") continue;
 			summary.completedRecords += group.count;
@@ -72,7 +90,7 @@ export async function getBackupPolicySummary(session?: Pick<SessionPayload, "use
 				summary.largestCompleted = { type: group.type, sizeBytes: exportInteger(largest), filePath: group.path };
 			}
 		}
-		const inventoryTotalRecords = visible.teamId ? summary.totalRecords : await tx.backupRecord.count({ where: visible });
+		const inventoryTotalRecords = scope === "inventory" ? summary.totalRecords : await tx.backupRecord.count({ where: inventory.where });
 		return {
 			...summary, teamId, eligibleRecords, inventoryTotalRecords,
 			eligibleSizeBytes: exportInteger(eligibleSizeBytes), totalCompletedSizeBytes: exportInteger(completedBytes),

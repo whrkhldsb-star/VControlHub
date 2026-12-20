@@ -416,14 +416,17 @@ describe("backup job worker create path", () => {
     expect(mocks.failJob).not.toHaveBeenCalled();
   });
 
-  it("does not enqueue backup.retention when completeJob rejects a stale/cancelled backup.create attempt", async () => {
+  it.each([
+    { count: 0, scheduleId: "schedule" },
+    { count: 1, scheduleId: undefined },
+  ])("skips automatic cleanup on a lost claim or a manual job carrying legacy retention days ($count)", async ({ count, scheduleId }) => {
     mocks.claimNextJob.mockResolvedValueOnce({
       id: "job_create_stale",
       type: BACKUP_CREATE_JOB_TYPE,
       attempts: 1,
       teamId: "team-1",
       createdBy: "user-1",
-      payload: { backupId: "bk-1", retentionDays: 7, teamId: "team-1" },
+      payload: { backupId: "bk-1", retentionDays: 7, teamId: "team-1", scheduleId },
     });
     mocks.getBackupRecord.mockResolvedValueOnce({
       id: "bk-1",
@@ -438,7 +441,7 @@ describe("backup job worker create path", () => {
       fileSize: 1024,
       teamId: "team-1",
     });
-    mocks.completeJob.mockResolvedValueOnce({ count: 0 });
+    mocks.completeJob.mockResolvedValueOnce({ count });
 
     const ran = await runBackupJobWorkerOnce();
     expect(ran).toBe(true);

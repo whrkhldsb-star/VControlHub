@@ -37,6 +37,7 @@ export type BackupRecordForSummary = {
 };
 
 type BackupFailureCategory =
+	| "offsite"
 	| "path"
 	| "permission"
 	| "timeout"

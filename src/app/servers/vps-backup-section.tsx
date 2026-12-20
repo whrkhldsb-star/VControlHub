@@ -18,9 +18,11 @@ import { PRESET_OPTIONS, ScheduleFormFields, formatDuration, scheduleFormFrom, s
 
 export function VpsBackupSection({
 	serverId,
+	serverName,
 	canManage,
 }: {
 	serverId: string;
+	serverName: string;
 	canManage: boolean;
 }) {
 	const { t, locale } = useI18n();
@@ -43,6 +45,12 @@ export function VpsBackupSection({
 
 	const scheduleStatusLabel = (status: string) =>
 		status === "ACTIVE" ? t("vpsBackup.status.active") : t("vpsBackup.status.paused");
+
+	const record = deleteTarget?.kind === "record" ? deleteTarget : null;
+	const copies = [
+		record?.localPath && t("backupsPage.vps.localArchive"),
+		record?.offsiteKey && t("backupsPage.vps.offsiteCopy"),
+	].filter(Boolean).join(t("common.listSeparator"));
 
 	if (loading) {
 		return (
@@ -295,7 +303,7 @@ export function VpsBackupSection({
 										</IconButton>
 									) : null}
 									{canManage ? (
-										<IconButton label={t("vpsBackup.deleteRecord")} tone="danger" onClick={() => { setDeleteTarget({ kind: "record", id: r.id }); }} className="h-8 w-8 text-xs"><Trash2 size={16} aria-hidden /></IconButton>
+										<IconButton label={t("vpsBackup.deleteRecord")} tone="danger" onClick={() => setDeleteTarget({ ...r, kind: "record" })} className="h-8 w-8 text-xs"><Trash2 size={16} aria-hidden /></IconButton>
 									) : null}
 								</div>
 							</div>
@@ -314,7 +322,16 @@ export function VpsBackupSection({
 			<ConfirmDialog
 				open={deleteTarget !== null}
 				title={deleteTarget?.kind === "schedule" ? t("vpsBackup.deleteScheduleTitle") : t("vpsBackup.deleteRecord")}
-				description={deleteTarget?.kind === "schedule" ? t("vpsBackup.deleteScheduleConfirm", { name: deleteTarget.name }) : t("vpsBackup.deleteRecordConfirm")}
+				description={deleteTarget?.kind === "schedule" ? t("vpsBackup.deleteScheduleConfirm", { name: deleteTarget.name }) : record && (
+					<div className="space-y-1 [overflow-wrap:anywhere]">
+						<p className="font-medium text-[var(--text-primary)]">{serverName} · {presetLabel(record.backupType)}</p>
+						<p>
+							{formatDateTime(record.createdAt, locale)} · {getDomainStatusLabel(t, record.status)}
+							{record.fileSize != null && ` · ${formatBytes(record.fileSize)}`}
+						</p>
+						<p>{copies ? t("vpsBackup.deleteRecordConfirm", { copies }) : t("backupsPage.vps.recordOnly")}</p>
+					</div>
+				)}
 				cancelLabel={t("common.cancel")}
 				confirmLabel={t("vpsBackup.confirmDelete")}
 				errorFallback={t("vpsBackup.error.delete")}

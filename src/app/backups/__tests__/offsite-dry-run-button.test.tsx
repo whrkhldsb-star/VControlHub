@@ -18,6 +18,20 @@ describe("OffsiteDryRunButton", () => {
 		mocks.fetch.mockReset();
 	});
 
+	it.each([
+		["getaddrinfo ENOTFOUND backup.invalid", 0, "无法解析端点域名"],
+		["connect ECONNREFUSED", 0, "拒绝连接"],
+		["ETIMEDOUT", 0, "连接超时"],
+		["AccessDenied", 403, "访问密钥"],
+	])("explains %s and folds away the diagnostic", async (message, status, hint) => {
+		mocks.fetch.mockResolvedValueOnce(answer(502, { error: "s3_error", code: "Dry-run failed", message, status }));
+		render(<OffsiteDryRunButton />);
+		await userEvent.click(screen.getByRole("button"));
+		expect(await screen.findByText(new RegExp(hint))).toBeVisible();
+		expect(screen.getByText(new RegExp(message)).closest("details")).not.toHaveAttribute("open");
+		expect(screen.queryByText(/HTTP 0/)).toBeNull();
+	});
+
 	it("reports a successful probe and a switched-off target", async () => {
 		const user = userEvent.setup();
 		mocks.fetch.mockResolvedValueOnce(answer(200, { ok: true, probeKey: "probe/1", latencyMs: 42 }));

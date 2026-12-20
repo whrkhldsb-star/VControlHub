@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const postMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/http/api-client", () => ({ api: { post: postMock } }));
 import { BackupDrillButton } from "../backup-drill-button";

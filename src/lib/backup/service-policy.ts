@@ -11,6 +11,7 @@ import type {
 	BackupRecordForSummary,
 } from "./service-types";
 import { isBackupType } from "./service-types";
+import { hasOffsiteFailure } from "./offsite-status";
 import { exportInteger } from "@/lib/system/export-serialization";
 
 type BackupFailureCategory = BackupFailureSummaryItem["category"];
@@ -28,7 +29,7 @@ export const FAILURE_CATEGORIES: ReadonlyArray<[BackupFailureCategory, RegExp]> 
 	["script", /exit code|command failed|backup\.sh|restore-db\.sh|脚本|execution failed/],
 ];
 
-function parseBackupSizeBytes(value: BackupRecordForSummary["fileSize"]) {
+export function parseBackupSizeBytes(value: BackupRecordForSummary["fileSize"]) {
 	// Match the database summary's treatment of missing and malformed legacy sizes.
 	if (value == null || !/^\d+$/.test(String(value).trim())) return BigInt(0);
 	return BigInt(value);
@@ -42,8 +43,9 @@ function classifyBackupFailure(message: string | null | undefined): BackupFailur
 function summarizeBackupFailures(records: BackupRecordForSummary[]): BackupFailureSummaryItem[] {
 	const grouped = new Map<BackupFailureCategory, BackupFailureSummaryItem & { latestAt: Date }>();
 	for (const record of records) {
-		if (record.status !== "FAILED") continue;
-		const category = classifyBackupFailure(record.errorMessage);
+		const offsite = hasOffsiteFailure(record);
+		if (!offsite && record.status !== "FAILED") continue;
+		const category = offsite ? "offsite" : classifyBackupFailure(record.errorMessage);
 		const latestAt = record.completedAt ?? record.createdAt;
 		const existing = grouped.get(category);
 		if (!existing) {
@@ -172,7 +174,7 @@ export function summarizeBackupPolicy(records: BackupRecordForSummary[] & { poli
 		FULL: { count: 0, sizeBytes: 0 },
 	};
 	let completedRecords = 0;
-	let failedRecords = 0;
+	const failureSummary = summarizeBackupFailures(records);
 	let runningRecords = 0;
 	let totalCompletedSizeBytes = BigInt(0);
 	let latestCompletedAt: Date | null = null;
@@ -181,7 +183,6 @@ export function summarizeBackupPolicy(records: BackupRecordForSummary[] & { poli
 	let largestCompleted: BackupPolicySummary["largestCompleted"] = null;
 
 	for (const record of records) {
-		if (record.status === "FAILED") failedRecords += 1;
 		if (record.status === "RUNNING" || record.status === "PENDING") runningRecords += 1;
 		if (record.status !== "COMPLETED") continue;
 
@@ -206,14 +207,14 @@ export function summarizeBackupPolicy(records: BackupRecordForSummary[] & { poli
 	return {
 		totalRecords: records.length,
 		completedRecords,
-		failedRecords,
+		failedRecords: failureSummary.reduce((total, item) => total + item.count, 0),
 		runningRecords,
 		totalCompletedSizeBytes: exportInteger(totalCompletedSizeBytes),
 		latestCompletedAt,
 		oldestCompletedAt,
 		recordsOlderThan30Days,
 		byType,
-		failureSummary: summarizeBackupFailures(records),
+		failureSummary,
 		largestCompleted,
 	};
 }

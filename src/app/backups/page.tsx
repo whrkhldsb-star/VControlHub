@@ -1,7 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupPolicySummary, isBackupType, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
+import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, isBackupType, latestBackupDrills, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
 import { DELETABLE_BACKUP_STATUSES } from "@/lib/backup/record-actions";
 import { config } from "@/lib/config/env";
@@ -20,10 +19,12 @@ import { RetryBackupRecordButton } from "./retry-backup-record-button";
 import { VoidBackupRecordButton } from "./void-backup-record-button";
 import { DeleteBackupRecordButton } from "./delete-backup-record-button";
 import { Download } from "@/components/icons";
-import { OffsiteDryRunButton } from "./offsite-dry-run-button";
+import { loadOffsitePanel, OffsitePanel } from "./offsite-panel";
+import { OffsiteIssue } from "./offsite-problem";
+import { LatestDrill } from "./drill-report";
 import { BackupDrillButton } from "./backup-drill-button";
 import { MigrationWizardPanel } from "./migration-wizard-panel";
-import { loadOffsiteConfig } from "@/lib/settings/offsite";
+import { hasOffsiteFailure } from "@/lib/backup/offsite-status";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { createLogger } from "@/lib/logging";
@@ -45,19 +46,12 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canReadTasks = sessionHasPermission(session, "task:read");
 	const canManageSettings = sessionHasPermission(session, "user:manage");
-	const needsSeparatePlatformSummary = canCreate && isGlobalTeamManager(session) && session.currentTeamId !== null;
 	const page = Math.max(1, Math.min(1_000_000, Number.parseInt((await searchParams)?.page ?? "", 10) || 1));
 	const pageSize = 20;
-	const [records, completed, platformSummary, offsiteState, coverageState] = await Promise.all([
+	const [records, completed, offsiteState, coverageState] = await Promise.all([
 		listBackupRecords(session, pageSize + 1, (page - 1) * pageSize),
 		canCreate ? listCompletedBackupOptions(session) : null,
-		needsSeparatePlatformSummary ? getBackupPolicySummary({ ...session, currentTeamId: null }) : Promise.resolve(null),
-		loadOffsiteConfig()
-			.then((value) => ({ value, failed: false }))
-			.catch((error) => {
-				logger.warn("Failed to load offsite backup config", error);
-				return { value: null, failed: true };
-			}),
+		canCreate ? loadOffsitePanel() : null,
 		getLocalStorageBackupCoverage()
 			.then((value) => ({ value, failed: false }))
 			.catch((error): { value: LocalStorageBackupCoverage; failed: boolean } => {
@@ -71,17 +65,17 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 		directories.length > 3
 			? t("backupsPage.coverage.more", { paths: directories.slice(0, 3).join(t("common.listSeparator")), count: directories.length })
 			: directories.join(t("common.listSeparator"));
-	const offsite = offsiteState.value;
 	const summary = summarizeBackupPolicy(records);
+	const offsiteFailures = summary.failureSummary.find(item => item.category === "offsite")?.count ?? 0;
+	const running = t("backupsPage.summary.inProgress", { count: summary.runningRecords });
 	const backups = records.slice(0, pageSize);
-	// POST /api/backups/retention always cleans platform-owned backups (teamId: null);
-	// keep its count aligned with that target even while a customer is selected.
-	const retentionSummary = platformSummary ?? summary;
+	const drills = await latestBackupDrills(canRestore ? backups.map(b => b.id) : []);
+	const drilling = Array.from(drills.values()).some(drill => isActiveBackupStatus(drill.status));
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("backupsPage.eyebrow")} title={t("backupsPage.title")} description={t("backupsPage.description")} />
 			{/* A queued or running backup finishes on its own: keep the list current until it has. */}
-			<BackupsAutoRefresh active={summary.runningRecords > 0 || backups.some((backup) => isActiveBackupStatus(backup.status))} />
+			<BackupsAutoRefresh active={drilling || summary.runningRecords > 0 || backups.some((backup) => isActiveBackupStatus(backup.status))} />
 			<PageGuide
 				className="mb-5"
 				title={t("backupsPage.guide.title")}
@@ -100,12 +94,13 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 				]}
 			/>
 
+			<p className="mb-2 text-xs text-[var(--text-secondary)]">{t(session.currentTeamId ? "backupsPage.scope.current" : "backupsPage.scope.all")}</p>
 			<StatGrid cols={4}>
 				<StatCard label={t("backupsPage.summary.completed")} value={String(summary.completedRecords)} detail={t("backupsPage.summary.totalRecords", { count: summary.totalRecords })} accent={summary.completedRecords > 0} accentColor="emerald" />
 				<StatCard label={t("backupsPage.summary.usedSpace")} value={formatBackupSize(summary.totalCompletedSizeBytes)} detail={summary.largestCompleted ? t("backupsPage.summary.largestRecord", { type: getBackupTypeLabel(t, summary.largestCompleted.type), size: formatBackupSize(summary.largestCompleted.sizeBytes) }) : t("backupsPage.summary.largestNone")} />
 				<StatCard label={t("backupsPage.summary.retentionNote")} value={String(summary.recordsOlderThan30Days)} detail={t("backupsPage.summary.retentionHint")} accent={summary.recordsOlderThan30Days > 0} accentColor="amber" />
 				{/* One number per card: "异常/执行中 0 / 0" made the reader work out which figure was which. */}
-				<StatCard label={t("backupsPage.summary.failed")} value={String(summary.failedRecords)} detail={t("backupsPage.summary.inProgress", { count: summary.runningRecords })} accent={summary.failedRecords > 0} accentColor="rose" />
+				<StatCard label={t("backupsPage.summary.failed")} value={String(summary.failedRecords)} detail={offsiteFailures ? `${t("backupsPage.failure.offsite.label")} · ${offsiteFailures} · ${running}` : running} accent={summary.failedRecords > 0} accentColor="rose" />
 			</StatGrid>
 
 			{coverageState.failed && (
@@ -164,8 +159,12 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 									<StatusBadge tone="danger">{t("backupsPage.failures.itemCount", { count: item.count })}</StatusBadge>
 								</div>
 								{item.latestRecordPath && <p className="mt-2 text-xs text-[var(--text-muted)]">{t("backupsPage.failures.latestRecord", { path: item.latestRecordPath })}</p>}
-								<p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">{t("backupsPage.failures.remediation", { remediation: t(`backupsPage.failure.${item.category}.remediation`) })}</p>
-								{item.latestMessage && <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{item.latestMessage}</p>}
+								{item.category === "offsite" ? <OffsiteIssue t={t} diagnostic={item.latestMessage} /> : (
+									<>
+										<p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">{t("backupsPage.failures.remediation", { remediation: t(`backupsPage.failure.${item.category}.remediation`) })}</p>
+										{item.latestMessage && <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{item.latestMessage}</p>}
+									</>
+								)}
 							</div>
 						))}
 					</div>
@@ -175,7 +174,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 
 			{canCreate && (
 				<Disclosure className="mb-5" title={t("backupsPage.section.retention")} description={t("backupsPage.retention.description")}>
-						<RetentionButton olderThan30Days={retentionSummary.recordsOlderThan30Days} totalRecords={retentionSummary.totalRecords} />
+						<RetentionButton />
 				</Disclosure>
 			)}
 
@@ -189,36 +188,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 				</Disclosure>
 			)}
 
-			{canCreate && (
-				<Disclosure className="mb-5" title={t("backupsPage.section.offsite")} description={t("backupsPage.offsite.description")}>
-					{canManageSettings ? (
-						<div className="mb-3 flex justify-end">
-							<ButtonLink href="/settings#offsite" size="sm" variant="secondary">{t("backupsPage.offsite.openSettings")}</ButtonLink>
-						</div>
-					) : null}
-						{offsiteState.failed ? (
-							<Notice tone="danger" compact>{t("backupsPage.offsite.loadFailed")}</Notice>
-						) : offsite ? (
-						<div className="grid gap-3 text-xs text-[var(--text-secondary)] md:grid-cols-2">
-							<p>
-								<Badge tone={offsite.enabled ? "emerald" : "neutral"} className="mr-2">
-									{offsite.enabled ? t("backupsPage.offsite.status.enabled") : t("backupsPage.offsite.status.disabled")}
-								</Badge>
-								{t("backupsPage.offsite.provider", { provider: offsite.provider })}
-							</p>
-							{offsite.bucket && <p>{t("backupsPage.offsite.bucket", { bucket: offsite.bucket })}</p>}
-							{offsite.region && <p>{t("backupsPage.offsite.region", { region: offsite.region })}</p>}
-							<p>{t("backupsPage.offsite.window", { hour: offsite.dailyWindowHour })}</p>
-							<p>{t("backupsPage.offsite.retention", { days: offsite.retentionDays })}</p>
-						</div>
-					) : (
-						<p className="text-xs text-[var(--text-muted)]">{t("backupsPage.offsite.dryRunNever")}</p>
-					)}
-					<div className="mt-3">
-						<OffsiteDryRunButton />
-					</div>
-				</Disclosure>
-			)}
+			{canCreate && <OffsitePanel t={t} locale={locale} state={offsiteState} canManageSettings={canManageSettings} failures={offsiteFailures} />}
 
 			{canCreate && (
 				<div id="schedule" className="mb-5 scroll-mt-24">
@@ -231,14 +201,14 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 			<ListPanel
 				title={t("backupsPage.records.title")}
 				description={t("backupsPage.records.count", { count: backups.length })}
-				count={backups.length}
+				count={summary.totalRecords}
 				empty={backups.length === 0 ? <EmptyState title={t("backupsPage.records.empty")} text={t("backupsPage.records.emptyHint")} /> : undefined}
 			>
 					{backups.map((b) => (
 						<ListRow key={b.id}>
 							<div className="flex items-center justify-between gap-3">
-								<div>
-									<h3 className="ui-title-group">{t("backupsPage.records.typeStatus", { type: getBackupTypeLabel(t, b.type), status: getDomainStatusLabel(t, b.status) })}</h3>
+								<div className="min-w-0 [overflow-wrap:anywhere]">
+									<h3 className="ui-title-group">{t("backupsPage.records.typeStatus", { type: getBackupTypeLabel(t, b.type), status: hasOffsiteFailure(b) ? t("backupsPage.failure.offsite.label") : getDomainStatusLabel(t, b.status) })}</h3>
 									<p className="mt-1 text-xs text-[var(--text-muted)]">{t("backupsPage.records.pathTime", { path: b.filePath, time: formatDateTime(b.createdAt, locale) })}</p>
 								</div>
 								<Badge>{b.creator?.displayName || b.creator?.username || t("backupsPage.records.creatorSystem")}</Badge>
@@ -246,13 +216,20 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 							<div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
 								<span>{t("backupsPage.records.size", { size: formatBackupSize(b.fileSize) })}</span>
 								<span>{b.completedAt ? t("backupsPage.records.completedAt", { time: formatDateTime(b.completedAt, locale) }) : t("backupsPage.records.notCompleted")}</span>
-								{b.errorMessage && <span className="text-[var(--danger)]">{t("backupsPage.records.error", { message: localizeStoredSentence(b.errorMessage, locale) })}</span>}
+								{b.errorMessage && !hasOffsiteFailure(b) && <span className="text-[var(--danger)]">{t("backupsPage.records.error", { message: localizeStoredSentence(b.errorMessage, locale) })}</span>}
 							</div>
+							{hasOffsiteFailure(b) && <OffsiteIssue t={t} diagnostic={b.errorMessage} />}
 							{b.note && <p className="mt-2 text-xs text-[var(--text-muted)]">{b.note}</p>}
+							{canRestore && <LatestDrill drill={drills.get(b.id)} locale={locale} t={t} />}
 							{canRestore || canCreate ? (
 								<div className="mt-3 flex flex-wrap items-start gap-2">
-									{canRestore ? <RestoreBackupButton backupId={b.id} backupType={b.type} disabled={b.status !== "COMPLETED"} /> : null}
-									{canRestore ? <BackupDrillButton backupId={b.id} disabled={b.status !== "COMPLETED"} /> : null}
+									{canRestore && (
+										<RestoreBackupButton
+											backupId={b.id} backupType={b.type} createdAt={b.createdAt.toISOString()}
+											filePath={b.filePath} note={b.note} disabled={b.status !== "COMPLETED"}
+										/>
+									)}
+									{canRestore ? <BackupDrillButton key={drills.get(b.id)?.id} backupId={b.id} disabled={b.status !== "COMPLETED" || isActiveBackupStatus(drills.get(b.id)?.status ?? "")} /> : null}
 									{canCreate && b.status === "FAILED" ? <RetryBackupRecordButton backupId={b.id} status={b.status} /> : null}
 									{canCreate && b.status !== "COMPLETED" ? <VoidBackupRecordButton backupId={b.id} status={b.status} /> : null}
 									{/* One backup at a time: its file, or the record with its file. */}

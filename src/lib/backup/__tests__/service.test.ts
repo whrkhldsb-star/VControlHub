@@ -27,7 +27,10 @@ const { mockPrisma, runBackupCommandMock, statMock, createReadStreamMock } = vi.
   createReadStreamMock: vi.fn(),
 }));
 
-vi.mock("../policy-summary", () => ({ getBackupPolicySummary: async () => ({ totalRecords: 0 }) }));
+vi.mock("../policy-summary", async importOriginal => ({
+  ...await importOriginal<typeof import("../policy-summary")>(),
+  getBackupPolicySummary: async () => ({ totalRecords: 0 }),
+}));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),

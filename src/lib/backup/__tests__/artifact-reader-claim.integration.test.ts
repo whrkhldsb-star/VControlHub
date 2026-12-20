@@ -14,6 +14,8 @@ import type { SessionPayload } from "@/lib/auth/session";
 import * as payload from "../../../../scripts/lib/backup-common.mjs";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { backupArtifactKey } from "../service-crud";
+import { latestBackupDrills } from "../drill-history";
+import { requireJobForEvents } from "@/lib/job/event-access";
 
 const teamId = randomUUID(), userId = randomUUID();
 const session: SessionPayload = { userId, currentTeamId: teamId, roles: ["admin"], username: userId, mustChangePassword: false };
@@ -49,6 +51,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup read
     expect((await drill(record.id)).status).toBe(404);
     expect(await prisma.job.count({ where: { payload: { path: ["backupId"], equals: record.id } } })).toBe(0);
   });
+  it("shows the latest platform drill in customer view without opening other jobs or customer reports", async () => {
+    const record = await archive();
+    await prisma.backupRecord.update({ where: { id: record.id }, data: { teamId: null } });
+    try {
+      const { jobId } = await (await drill(record.id)).json();
+      await expect(requireJobForEvents(jobId, session)).resolves.toMatchObject({ id: jobId });
+      await expect(requireJobForEvents(jobId, { ...session, roles: ["operator"] })).rejects.toMatchObject({ status: 404 });
+      const data = { createdBy: userId, payload: { backupId: record.id }, title: "test" };
+      const other = await prisma.job.create({ data: { ...data, type: "backup.create" } });
+      await expect(requireJobForEvents(other.id, session)).rejects.toMatchObject({ status: 404 });
+      await prisma.job.update({ where: { id: jobId }, data: { status: "COMPLETED", createdAt: new Date(0) } });
+      const latest = await prisma.job.create({ data: { ...data, type: "backup.drill", status: "FAILED", errorMessage: "missing" } });
+      await prisma.job.create({ data: { ...data, type: "backup.drill", teamId } });
+      expect((await latestBackupDrills([record.id])).get(record.id)).toMatchObject({ id: latest.id, status: "FAILED", errorMessage: "missing" });
+    } finally {
+      await prisma.backupRecord.delete({ where: { id: record.id } });
+    }
+  });
+
   it("an admitted drill pins the file through manual and retention claims until the job terminates", async () => {
     const record = await archive();
     expect((await drill(record.id)).status).toBe(202);

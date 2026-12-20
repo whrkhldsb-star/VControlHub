@@ -119,10 +119,9 @@ describe("S4-10: one backup can be downloaded or deleted", () => {
 		expect(worker).toContain(`BACKUP_OFFSITE_SYNC_JOB_TYPE = "backup.offsite-sync"`);
 	});
 
-	it("saves the offline restore steps as a file, and warns before the step that stops the page", () => {
+	it("saves restore steps as a file with a single comment line for the backup description", () => {
 		const file = restoreRunbookFile("Offline restore steps", [{ label: "Stop services", command: "systemctl stop vch" }], "cl/../x y");
 		expect(file).toEqual({ name: "restore-clxy.txt", text: "# Offline restore steps\n\n# 1. Stop services\nsystemctl stop vch\n" });
-		const dialog = text("src/app/backups/restore-backup-button.tsx");
-		expect(dialog.indexOf('data-testid="restore-stop-warning"')).toBeLessThan(dialog.indexOf("{steps.map((step) => ("));
+		expect(restoreRunbookFile("Snapshot\r\nsecond line", [], "backup").text).toMatch(/^# Snapshot second line\n/);
 	});
 });

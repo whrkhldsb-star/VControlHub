@@ -47,7 +47,8 @@ import {
 	getBackupRecord,
 	updateBackupRecordStatus,
 } from "./service-crud";
-import { DEFAULT_KEEP_LATEST_PER_TYPE, DEFAULT_RETENTION_DAYS, pruneOldBackupRecords } from "./service-policy";
+import { loadRetentionPlan } from "./retention-plan";
+import { DEFAULT_KEEP_LATEST_PER_TYPE, DEFAULT_RETENTION_DAYS } from "./service-policy";
 import { uploadBackupToOffsite } from "./offsite-uploader";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -484,47 +485,16 @@ export async function pruneOldBackupRecordsNow(input: {
 			oldestKeptByType: {},
 		};
 	}
-	// Prefer candidates likely to be pruned: completed/failed older than cutoff, larger page.
-	const olderThanDays = input.olderThanDays ?? DEFAULT_RETENTION_DAYS;
-	const cutoffForQuery = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
-	const records = await prisma.backupRecord.findMany({
-		where: {
-			...(teamId ? { teamId } : input.platformScope ? { teamId: null } : {}),
-			...(input.scheduleId !== undefined ? { scheduleId: input.scheduleId } : {}),
-			OR: [
-				{ status: { in: ["COMPLETED", "FAILED", "VOIDED"] }, createdAt: { lt: cutoffForQuery } },
-				{ status: "PRUNING" },
-				// still load recent completed so keepLatestPerType can protect newest
-				{ status: "COMPLETED" },
-			],
-		},
-		orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-	});
-	const plan = pruneOldBackupRecords(records, {
-		olderThanDays: input.olderThanDays,
-		keepLatestPerType: input.keepLatestPerType,
-	});
-	// FAILED/VOIDED rows older than the cutoff go too: the policy only
-	// nominates COMPLETED ones, so failures and their partial files piled up and
-	// pushed real backups out of the page's 200-row window.
-	for (const record of records) {
-		if (!["FAILED", "VOIDED", "PRUNING"].includes(record.status)) continue;
-		if (record.status !== "PRUNING" && record.createdAt >= plan.cutoff) continue;
-		plan.candidates.push({
-			id: record.id,
-			type: record.type,
-			filePath: record.filePath ?? null,
-			completedAt: record.completedAt ?? record.createdAt,
-			reason: "failed-expired",
-		});
-	}
+	const { plan, observed } = await loadRetentionPlan({
+		...(teamId ? { teamId } : input.platformScope ? { teamId: null } : {}),
+		...(input.scheduleId !== undefined ? { scheduleId: input.scheduleId } : {}),
+	}, { olderThanDays: input.olderThanDays, keepLatestPerType: input.keepLatestPerType });
 
 	let filesDeleted = 0;
 	let filesSkipped = 0;
 	const fileErrors: string[] = [];
 	const deletedIds: string[] = [];
 
-	const observed = new Map(records.map((record) => [record.id, record]));
 	for (const candidate of plan.candidates) {
 		input.signal?.throwIfAborted();
 		const record = observed.get(candidate.id)!;

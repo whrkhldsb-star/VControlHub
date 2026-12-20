@@ -17,20 +17,29 @@ import { formatDateTime } from "@/lib/datetime/format";
 type Props = {
   backupId: string;
   backupType: string;
+  createdAt: string;
+  filePath: string;
+  note?: string | null;
   disabled?: boolean;
 };
 
 const COPY_ALL_KEY = "all";
 
-/** The steps as one text to paste into a terminal or a note: numbered comment, then the command. */
-export function buildRestoreRunbook(steps: ReadonlyArray<{ label: string; command: string }>): string {
-  return steps.map((step, index) => `# ${index + 1}. ${step.label}\n${step.command}`).join("\n\n") + "\n";
+type RunbookStep = { label: string } & ({ command: string } | { instruction: string });
+
+/** Only executable lines may be pasted as commands, including on hosts without systemd. */
+export function buildRestoreRunbook(steps: ReadonlyArray<RunbookStep>): string {
+  return steps.map((step, index) => {
+    const body = "command" in step ? step.command : `# ${step.instruction}`;
+    return `# ${index + 1}. ${step.label}\n${body}`;
+  }).join("\n\n") + "\n";
 }
 
 /** The file "Download steps" saves: a heading line saying what it is for, then the runbook. */
-export function restoreRunbookFile(header: string, steps: ReadonlyArray<{ label: string; command: string }>, backupId: string) {
+export function restoreRunbookFile(header: string, steps: ReadonlyArray<RunbookStep>, backupId: string) {
   const name = `restore-${backupId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || "backup"}.txt`;
-  return { name, text: `# ${header}\n\n${buildRestoreRunbook(steps)}` };
+  const singleLine = header.replace(/[\r\n\u2028\u2029]+/g, " ");
+  return { name, text: `# ${singleLine}\n\n${buildRestoreRunbook(steps)}` };
 }
 
 type OfflineRestorePlan = {
@@ -50,7 +59,7 @@ type OfflineRestorePlan = {
  * server and shows the exact commands to run with the services stopped; the
  * restore scripts refuse to run while the platform is online.
  */
-export function RestoreBackupButton({ backupId, backupType, disabled = false }: Props) {
+export function RestoreBackupButton({ backupId, backupType, createdAt, filePath, note, disabled = false }: Props) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -102,20 +111,14 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
     }
   };
 
-  const copyAll = async () => {
-    if (!(await copyText(buildRestoreRunbook(steps)))) return;
-    setCopiedKey(COPY_ALL_KEY);
-    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = setTimeout(() => {
-      copiedTimerRef.current = null;
-      setCopiedKey(null);
-    }, 2000);
-  };
+  const typeLabel = getBackupTypeLabel(t, backupType);
+  const source = t("backupsPage.records.pathTime", { path: filePath, time: formatDateTime(createdAt, locale) });
 
   /** Save the steps as a text file, to keep them once this page is gone with the stopped services. */
   const downloadSteps = () => {
     const file = restoreRunbookFile(
-      t("backupsPage.restore.downloadHeader", { id: backupId, type: getBackupTypeLabel(t, backupType), time: formatDateTime(new Date(), locale) }),
+      [t("backupsPage.restore.downloadHeader", { id: backupId, type: typeLabel, time: formatDateTime(new Date(), locale) }),
+        source, note, t(`backupsPage.restore.component.${plan?.component ?? component}`)].filter(Boolean).join(" · "),
       steps,
       backupId,
     );
@@ -130,12 +133,16 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const serviceStep = (key: "start" | "stop", command: string | null): RunbookStep & { key: string } => {
+    const label = t(`backupsPage.restore.step.${key}`);
+    return command ? { key, label, command } : { key, label, instruction: t(`backupsPage.restore.step.${key}Manual`) };
+  };
   const steps = plan
     ? [
-        { key: "stop", label: t("backupsPage.restore.step.stop"), command: plan.commands.stopServices ?? t("backupsPage.restore.step.stopManual") },
+        serviceStep("stop", plan.commands.stopServices),
         { key: "snapshot", label: t("backupsPage.restore.step.snapshot"), command: plan.commands.safetySnapshot },
         { key: "restore", label: t("backupsPage.restore.step.restore"), command: plan.commands.restore },
-        { key: "start", label: t("backupsPage.restore.step.start"), command: plan.commands.startServices ?? t("backupsPage.restore.step.startManual") },
+        serviceStep("start", plan.commands.startServices),
       ]
     : [];
 
@@ -153,7 +160,7 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
           closeOnBackdrop={false}
           busy={pending}
           title={t("backupsPage.restore.offlineTitle")}
-          description={t("backupsPage.restore.offlineIntro", { type: getBackupTypeLabel(t, backupType) })}
+          description={<span className="block [overflow-wrap:anywhere]">{typeLabel} · {source}</span>}
           footer={plan ? (
             <ActionButton variant="primary" onClick={() => setOpen(false)}>
               {t("common.close")}
@@ -170,6 +177,8 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
           )}
         >
           <div className="space-y-4">
+            {note && <p className="text-sm [overflow-wrap:anywhere]">{note}</p>}
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("backupsPage.restore.offlineIntro")}</p>
             {backupType === "FULL" ? (
               <div className="grid gap-1.5">
                 <span className={UI_LABEL}>{t("backupsPage.restore.component.label")}</span>
@@ -200,7 +209,7 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
                       size="sm"
                       variant="secondary"
                       icon={copiedKey === COPY_ALL_KEY ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-                      onClick={() => void copyAll()}
+                      onClick={() => void copyCommand(COPY_ALL_KEY, buildRestoreRunbook(steps))}
                     >
                       {copiedKey === COPY_ALL_KEY ? t("backupsPage.restore.copiedAll") : t("backupsPage.restore.copyAll")}
                     </ActionButton>
@@ -211,22 +220,26 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
                 </Notice>
                 <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.restore.copyAllHint")}</p>
                 <ol className="space-y-3">
-                  {steps.map((step) => (
+                  {steps.map((step, index) => (
                     <li key={step.key} className="grid gap-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-[var(--text-primary)]">{step.label}</span>
-                        <ActionButton
-                          size="xs"
-                          variant="ghost"
-                          icon={copiedKey === step.key ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
-                          onClick={() => void copyCommand(step.key, step.command)}
-                        >
-                          {copiedKey === step.key ? t("backupsPage.restore.copied") : t("backupsPage.restore.copy")}
-                        </ActionButton>
+                        <span className="text-xs font-medium text-[var(--text-primary)]">{index + 1}. {step.label}</span>
+                        {"command" in step && (
+                          <ActionButton
+                            size="xs"
+                            variant="ghost"
+                            icon={copiedKey === step.key ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                            onClick={() => void copyCommand(step.key, step.command)}
+                          >
+                            {copiedKey === step.key ? t("backupsPage.restore.copied") : t("backupsPage.restore.copy")}
+                          </ActionButton>
+                        )}
                       </div>
-                      <code data-inset="" className="block overflow-x-auto whitespace-pre p-2 font-mono text-xs text-[var(--text-secondary)]">
-                        {step.command}
-                      </code>
+                      {"command" in step ? (
+                        <code data-inset="" className="block overflow-x-auto whitespace-pre p-2 font-mono text-xs text-[var(--text-secondary)]">
+                          {step.command}
+                        </code>
+                      ) : <p className="text-xs leading-5 text-[var(--text-secondary)]">{step.instruction}</p>}
                     </li>
                   ))}
                 </ol>

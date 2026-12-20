@@ -24,13 +24,14 @@ export type OffsiteDryRunResult =
 	| { ok: false; reason: "offsite_disabled" }
 	| { ok: false; reason: "config_invalid"; issues: string[] };
 
-export async function runOffsiteDryRun(): Promise<OffsiteDryRunResult> {
+export async function runOffsiteDryRun(onConfig?: (config: Awaited<ReturnType<typeof loadOffsiteConfig>>) => void): Promise<OffsiteDryRunResult> {
 	let config;
 	try {
 		config = await loadOffsiteConfig();
 	} catch (err) {
 		return { ok: false, reason: "config_invalid", issues: formatZodIssues(err) };
 	}
+	onConfig?.(config);
 	if (!config.enabled) {
 		return { ok: false, reason: "offsite_disabled" };
 	}

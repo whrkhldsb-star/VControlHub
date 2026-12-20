@@ -8,12 +8,11 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * (mark-as-void, queue-for-retry) that compose the CRUD primitives.
  */
 import { Prisma } from "@prisma/client";
-import { getBackupPolicySummary } from "./policy-summary";
+import { backupRecordScope, getBackupPolicySummary } from "./policy-summary";
 import { voidBackupAttempt } from "./job-link";
 import { backupRecordDto } from "./record-dto";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
-import { activeCustomerTeamWhere, isGlobalTeamManager } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import {
@@ -90,20 +89,9 @@ export async function hasBackupArtifactReference(tx: Prisma.TransactionClient, a
 	return row!.used;
 }
 
-function backupRecordScope(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
-	if (!session) return {};
-	const teamScope = activeCustomerTeamWhere(session);
-	// Platform backups are stored with teamId: null; keep them visible
-	// to platform admins even while a specific customer is selected.
-	if (isGlobalTeamManager(session) && session.currentTeamId) {
-		return { OR: [{ teamId: null }, teamScope] };
-	}
-	return teamScope;
-}
-
 export async function listCompletedBackupOptions(session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, after?: string) {
 	const rows = await prisma.backupRecord.findMany({
-		where: { ...backupRecordScope(session), status: "COMPLETED" },
+		where: { ...backupRecordScope(session).where, status: "COMPLETED" },
 		select: { id: true, type: true, typeV2: true, filePath: true },
 		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		...(after && { cursor: { id: after }, skip: 1 }),
@@ -115,19 +103,19 @@ export async function listCompletedBackupOptions(session: Pick<SessionPayload, "
 
 export async function listBackupRecords(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, take = 500, skip = 0) {
 	const rows = prisma.backupRecord.findMany({
-		where: backupRecordScope(session),
+		where: backupRecordScope(session).where,
 		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		...(skip && { skip }),
 		take,
 		include: { creator: { select: { username: true, displayName: true } } },
 	});
-	const [records, policySummary] = await Promise.all([rows, getBackupPolicySummary(session)]);
+	const [records, policySummary] = await Promise.all([rows, getBackupPolicySummary(session, "inventory")]);
 	return Object.assign(records.map(backupRecordDto), { policySummary });
 }
 
 export async function getBackupRecord(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, client: Pick<typeof prisma, "backupRecord"> = prisma) {
 	const record = session
-		? await client.backupRecord.findFirst({ where: { id, ...backupRecordScope(session) } })
+		? await client.backupRecord.findFirst({ where: { id, ...backupRecordScope(session).where } })
 		: await client.backupRecord.findUnique({ where: { id } });
 	// compat(remove by 2027-03-31): older writers and unknown kinds only populate type.
 	return record?.typeV2 ? { ...record, type: record.typeV2 } : record;

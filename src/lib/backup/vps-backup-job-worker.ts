@@ -11,31 +11,15 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { isRecord } from "@/lib/type-guards";
 
-/**
- * Prune after a successful backup, by the retention of whoever owns it.
- *
- * A scheduled backup follows its own schedule: the server's first schedule
- * (any, even a paused one with a 1-day window) used to set the cutoff for
- * every backup of the server. Manual backups belong to no schedule; they
- * follow the longest retention among the server's active schedules, and are
- * kept when none sets one (the operator opted out of automatic pruning).
- */
 export async function pruneAfterBackup(recordId: string): Promise<void> {
   const record = await prisma.vpsBackupRecord.findUnique({ where: { id: recordId }, select: { serverId: true, scheduleId: true } });
-  if (!record) return;
-  if (record.scheduleId) {
-    const schedule = await prisma.vpsBackupSchedule.findUnique({ where: { id: record.scheduleId }, select: { retentionDays: true } });
-    if (schedule?.retentionDays && schedule.retentionDays > 0) {
-      await pruneOldVpsBackupRecords(record.serverId, schedule.retentionDays, { scheduleId: record.scheduleId });
-    }
-    return;
-  }
-  const longest = await prisma.vpsBackupSchedule.aggregate({
-    where: { serverId: record.serverId, status: "ACTIVE", retentionDays: { gt: 0 } },
-    _max: { retentionDays: true },
+  if (!record?.scheduleId) return;
+  const schedule = await prisma.vpsBackupSchedule.findUnique({
+    where: { id: record.scheduleId, serverId: record.serverId, status: "ACTIVE" },
+    select: { retentionDays: true },
   });
-  if (longest._max.retentionDays) {
-    await pruneOldVpsBackupRecords(record.serverId, longest._max.retentionDays, { scheduleId: null });
+  if (schedule?.retentionDays && schedule.retentionDays > 0) {
+    await pruneOldVpsBackupRecords(record.serverId, schedule.retentionDays, { scheduleId: record.scheduleId });
   }
 }
 

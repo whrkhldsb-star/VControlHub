@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
@@ -10,6 +11,7 @@ import { operationTaskHref } from "@/lib/ui/deep-links";
 
 export function BackupDrillButton({ backupId, disabled }: { backupId: string; disabled: boolean }) {
   const { t } = useI18n();
+  const router = useRouter();
   const drill = useAsyncAction();
   const pending = drill.busyKey !== null;
   const { error } = drill;
@@ -20,6 +22,7 @@ export function BackupDrillButton({ backupId, disabled }: { backupId: string; di
     await drill.run("drill", async () => {
       const result = await api.post<{ taskId: string; deduped: boolean }>(`/api/backups/${encodeURIComponent(backupId)}/drill`);
       setTaskId(result.taskId);
+      router.refresh();
       setMessage(t(result.deduped ? "backupsPage.drill.deduped" : "backupsPage.drill.queued", { taskId: result.taskId }));
     }, { fallback: t("backupsPage.drill.error") });
   }
