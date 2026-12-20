@@ -15,16 +15,17 @@ describe("api-token service", () => {
   });
 
   describe("normalizeScopes", () => {
-    it("defaults to ['read'] when scopes are omitted or empty", () => {
+    it("applies the default only to omitted scopes and rejects empty or ambiguous selections", () => {
       expect(normalizeScopes()).toEqual(["read"]);
-      expect(normalizeScopes([])).toEqual(["read"]);
-      expect(normalizeScopes(["  "])).toEqual(["read"]);
+      expect(() => normalizeScopes([])).toThrow(ValidationError);
+      expect(() => normalizeScopes(["  "])).toThrow(ValidationError);
+      expect(() => normalizeScopes(["server:read", " read "])).toThrow(ValidationError);
     });
 
     it("trims and de-duplicates while preserving allowed scopes", () => {
-      expect(normalizeScopes([" read ", "read", "server:read"])).toEqual([
+      expect(normalizeScopes([" read ", "read", "storage:write"])).toEqual([
         "read",
-        "server:read",
+        "storage:write",
       ]);
     });
 
@@ -41,7 +42,7 @@ describe("api-token service", () => {
       // 25 distinct *allowed* scopes don't exist, so pad with repeats of the
       // full allowed set; after dedup the cap is what matters here.
       const many = Array.from({ length: 25 }, (_, i) =>
-        i % 2 === 0 ? "read" : "server:read",
+        i % 2 === 0 ? "health:read" : "server:read",
       );
       expect(normalizeScopes(many).length).toBeLessThanOrEqual(20);
     });

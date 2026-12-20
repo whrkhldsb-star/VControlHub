@@ -93,6 +93,14 @@ describe("/api/api-tokens", () => {
     expect(JSON.stringify(body)).not.toContain("whr_plain_once");
   });
 
+  it.each([[], ["read", "server:read"]].map(scopes => ({ scopes })))("rejects ambiguous or empty grants $scopes", async ({ scopes }) => {
+    const response = await route.POST(new Request("http://local/api/api-tokens", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "cli", scopes }),
+    }));
+    expect(response.status).toBe(400);
+    expect(mocks.createApiToken).not.toHaveBeenCalled();
+  });
+
   it("rejects unknown scopes before creating a token", async () => {
     const req = new Request("http://local/api/api-tokens", {
       method: "POST",
@@ -134,7 +142,7 @@ describe("/api/api-tokens", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         name: " cli ",
-        scopes: ["read", "health:read"],
+        scopes: ["server:read", "health:read"],
         expiresAt,
       }),
     });
@@ -147,7 +155,7 @@ describe("/api/api-tokens", () => {
     expect(mocks.createApiToken).toHaveBeenCalledWith({
       session,
       name: "cli",
-      scopes: ["read", "health:read"],
+      scopes: ["server:read", "health:read"],
       expiresAt: new Date(expiresAt),
     });
     expect(mocks.auditUserAction).toHaveBeenCalledWith(
@@ -155,7 +163,7 @@ describe("/api/api-tokens", () => {
       "api_token.create",
       expect.objectContaining({
         tokenId: "tok1",
-        scopes: ["read", "health:read"],
+        scopes: ["server:read", "health:read"],
       }),
     undefined, null);
     expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain(
@@ -166,7 +174,7 @@ describe("/api/api-tokens", () => {
   it("accepts browser form token creation but answers with the JSON body, never a redirect", async () => {
     const body = new URLSearchParams([
       ["name", "mobile cli"],
-      ["scopes", "read"],
+      ["scopes", "server:read"],
       ["scopes", "status:read"],
     ]);
     const req = new Request("http://local/api/api-tokens", {
@@ -185,7 +193,7 @@ describe("/api/api-tokens", () => {
     expect(mocks.createApiToken).toHaveBeenCalledWith({
       session,
       name: "mobile cli",
-      scopes: ["read", "status:read"],
+      scopes: ["server:read", "status:read"],
       expiresAt: null,
     });
   });

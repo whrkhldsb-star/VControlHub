@@ -109,7 +109,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
   onCreated: (plaintext: string, close: boolean, scopes: string[]) => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [name, setName] = useState("");
   const [selectedScopes, setSelectedScopes] = useState<string[]>(["read"]);
   const [expiresAt, setExpiresAt] = useState("");
@@ -125,13 +125,16 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
 
   const toggleScope = (scope: string) => {
     setSelectedScopes((prev) => {
-      const next = prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope];
-      return next.length > 0 ? next : ["read"];
+      if (prev.includes(scope)) return prev.filter(item => item !== scope);
+      if (scope === "read") return ["read", ...prev.filter(item => !item.endsWith(":read"))];
+      if (scope.endsWith(":read")) return [...prev.filter(item => item !== "read"), scope];
+      return [...prev, scope];
     });
   };
 
   const createToken = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting || !currentCustomerName || !selectedScopes.length) return;
     const submitted = { name, expiresAt, scopes: selectedScopes.join() };
     setSubmitting(true);
     setError(null);
@@ -188,8 +191,15 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
         </div>
       </div>
 
+      <p role="status" className="text-sm text-[var(--text-secondary)]">
+        {selectedScopes.length
+          ? t("apiTokensPage.create.effective", {
+              scopes: new Intl.ListFormat(locale).format(selectedScopes.map(scope => scopeLabel(t, scope))),
+            })
+          : t("apiTokensPage.create.chooseScope")}
+      </p>
       <div className="flex flex-wrap gap-3">
-        <ActionButton variant="primary" type="submit" disabled={submitting || !currentCustomerName}>
+        <ActionButton variant="primary" type="submit" disabled={submitting || !currentCustomerName || !selectedScopes.length}>
           {submitting ? t("apiTokensPage.create.submitting") : t("apiTokensPage.create.submit")}
         </ActionButton>
         <ActionButton variant="secondary" type="button" disabled={submitting} onClick={requestDiscard}>

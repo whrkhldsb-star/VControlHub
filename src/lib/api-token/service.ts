@@ -9,6 +9,7 @@ import { writeAuditLog } from "@/lib/auth/audit-log";
 import { prisma } from "@/lib/db";
 import { AuthError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { lockUserRow } from "@/lib/auth/user-lock";
 import { ALLOWED_API_TOKEN_SCOPES, hashApiToken, isAllowedApiTokenScope } from "@/lib/auth/api-token-verification";
 import { apiTokenScopeAllowedForSession } from "./authorization";
@@ -26,7 +27,10 @@ export function normalizeScopes(scopes?: string[]) {
       t("backend.api-token.unsupportedScope", { scopes: invalid.join(", ") }),
     );
   }
-  return (normalized.length > 0 ? normalized : ["read"]).slice(0, 20);
+  if (!normalized.length || (normalized.includes("read") && normalized.some(scope => scope.endsWith(":read")))) {
+    throw new ValidationError(apiCopy("apiCopy.validation.invalidValue"), { field: "scopes" });
+  }
+  return normalized.slice(0, 20);
 }
 
 const API_TOKEN_SAFE_SELECT = {

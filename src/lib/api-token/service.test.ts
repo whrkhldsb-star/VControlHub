@@ -73,12 +73,12 @@ describe("api token service", () => {
       scopes: data.scopes, teamId: data.teamId,
     }));
     const session = await authenticate();
-    const result = await createApiToken({ session, name: "cli", scopes: [" read ", "read", "health:read"] });
+    const result = await createApiToken({ session, name: "cli", scopes: [" health:read ", "health:read"] });
     expect(result.token).toMatch(/^whr_/);
     const { data, select } = tx.apiToken.create.mock.calls[0]![0];
     expect(data).toMatchObject({
       tokenHash: hashApiToken(result.token), tokenPrefix: result.token.slice(0, 8), tokenSuffix: result.token.slice(-6),
-      scopes: ["read", "health:read"], teamId: "team_1", createdBy: "u1",
+      scopes: ["health:read"], teamId: "team_1", createdBy: "u1",
     });
     expect(JSON.stringify(data)).not.toContain(result.token);
     expect(select).not.toHaveProperty("tokenHash");

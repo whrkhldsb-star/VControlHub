@@ -109,8 +109,31 @@ describe("ApiTokenManagerClient", () => {
 		expect(fetchMock.mock.lastCall![0]).toContain("status=active");
 	});
 
+	it("can deselect every scope and switch between all reads and individual reads without losing writes", () => {
+		render(<ApiTokenManagerClient header={header} initialPage={page([token])} pageSize={25}
+			allowedScopes={["read", "server:read", "storage:read", "storage:write"]} currentCustomerName="Ops" />);
+		fireEvent.click(screen.getByRole("button", { name: "创建 API Token" }));
+		const all = screen.getByLabelText("read");
+		const server = screen.getByLabelText("server:read");
+		const storage = screen.getByLabelText("storage:read");
+		fireEvent.click(all);
+		expect(all).not.toBeChecked();
+		expect(screen.getByRole("button", { name: "创建 Token" })).toBeDisabled();
+		fireEvent.click(server);
+		expect(screen.getByText("此 Token 的权限范围为VPS 读取。")).toBeVisible();
+		fireEvent.click(storage);
+		fireEvent.click(screen.getByLabelText("storage:write"));
+		fireEvent.click(all);
+		expect(server).not.toBeChecked();
+		expect(storage).not.toBeChecked();
+		expect(screen.getByText(/此 Token 的权限范围为本账号拥有的全部读取权限.*云盘写入/)).toBeVisible();
+		fireEvent.click(server);
+		expect(all).not.toBeChecked();
+		expect(screen.getByLabelText("storage:write")).toBeChecked();
+	});
+
 	it("creates an API token through JSON and shows the plaintext only in the one-time result panel", async () => {
-		const created = { ...token, id: "tok_2", name: "mobile", scopes: ["read", "status:read"], tokenSuffix: "n_once" };
+		const created = { ...token, id: "tok_2", name: "mobile", scopes: ["status:read"], tokenSuffix: "n_once" };
 		const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: "whr_plain_once", apiToken: created }, 201))
 			.mockResolvedValueOnce(json(page([created, token])));
 		vi.stubGlobal("fetch", fetchMock);
@@ -128,7 +151,7 @@ describe("ApiTokenManagerClient", () => {
 		expect(screen.getByText("whr_plain_once")).toBeInTheDocument();
 		expect(fetchMock).toHaveBeenCalledWith("/api/api-tokens", expect.objectContaining({
 			method: "POST",
-			body: JSON.stringify({ name: "mobile", scopes: ["read", "status:read"], expiresAt: null }),
+			body: JSON.stringify({ name: "mobile", scopes: ["status:read"], expiresAt: null }),
 		}));
 		expect(await screen.findByText("mobile")).toBeInTheDocument();
 		// Created: the form closed under the plaintext, and the next token starts from the header again.
