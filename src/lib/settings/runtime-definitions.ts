@@ -353,7 +353,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30,
     min: 1,
     max: 365,
-    label: "Failed and cancelled job retention",
+    label: "Failed, cancelled and AI ops receipt job retention",
     unit: "days",
     applies: "Takes effect at the next maintenance sweep",
     requiresRestart: false,

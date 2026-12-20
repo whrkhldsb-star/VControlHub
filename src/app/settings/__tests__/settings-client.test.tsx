@@ -235,6 +235,14 @@ describe("SettingsClient", () => {
     expect(fieldCard).toHaveAttribute("data-inset");
   });
 
+  it("says the terminal job retention also bounds the jobs AI ops receipts link to", () => {
+    render(<SettingsClient visibleSectionIds={["retention"]} settings={{}} canManage />);
+
+    expect(screen.getByLabelText("失败、取消及 AI 运维回执作业保留（天）")).toHaveValue(30);
+    expect(screen.getByText(/AI 运维回执所关联、已完成的告警评估作业的保留天数/)).toBeInTheDocument();
+    expect(screen.getByText(/已失败\/已取消作业和 AI 运维回执所关联作业的保留天数/)).toBeInTheDocument();
+  });
+
   it("surfaces SSH terminal settings via the new idle-timeout dropdown in the admin Settings UX", () => {
     render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{}} canManage />);
 
