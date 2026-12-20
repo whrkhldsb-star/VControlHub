@@ -64,7 +64,9 @@ it("keeps statically traceable OS paths out of production modules", async () => 
   }
 });
 
-describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
+// Each case runs the real checker two to five times, every run a Node start, tsx and a TypeScript program over the
+// fixture repository: seconds apiece on a busy machine, more than the default per-test budget in all.
+describe.skipIf(!existsSync(tsxCli))("arch:check gate", { timeout: 90_000 }, () => {
   let root: string;
   const write = (file: string, text: string) => {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
