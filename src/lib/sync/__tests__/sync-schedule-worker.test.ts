@@ -1,5 +1,7 @@
 /** @vitest-environment node */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setImmediate as settle } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { drainJobWork, resumeJobClaims, stopJobClaims } from "@/lib/job/drain";
 
 /**
  * Dispatch behaviour of the sync schedule tick.
@@ -19,10 +21,13 @@ const mocks = vi.hoisted(() => ({
   reclaimStaleRunningSyncJobs: vi.fn(),
   isSyncJobDue: vi.fn(),
   errorLog: vi.fn(),
+  disconnect: vi.fn(async () => {}),
+  closeSsh: vi.fn(async () => {}),
 }));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $disconnect: mocks.disconnect,
     syncJob: {
       findMany: mocks.syncJobFindMany,
       findUnique: mocks.syncJobFindUnique,
@@ -49,10 +54,24 @@ vi.mock("@/lib/logging", () => ({
   }),
 }));
 vi.mock("@/lib/config/env", () => ({
-  config: { app: { hostname: "test-host" } },
+  config: { app: { hostname: "test-host" }, test: { isVitest: false }, worker: { disabled: false } },
+}));
+vi.mock("@/lib/settings/prime", () => ({ primeSettingCaches: async () => {} }));
+vi.mock("@/lib/settings/background-locale", () => ({ startBackgroundCopyLocaleSync: async () => {} }));
+vi.mock("@/lib/ssh/client", () => ({ closeSshPool: mocks.closeSsh }));
+vi.mock("@/lib/command/execution-worker", () => ({ drainCommandExecutionWorker: async () => {} }));
+vi.mock("@/lib/workers/runtime-heartbeat", () => ({
+  startWorkerRuntimeHeartbeat: async () => {}, stopWorkerRuntimeHeartbeat: async () => {},
+}));
+vi.mock("@/lib/composition/worker-registry", () => ({
+  async startAllWorkers() {
+    await startSyncScheduleWorker();
+    return { started: ["sync-schedule"], failed: [] };
+  },
+  stopAllWorkers: () => stopSyncScheduleWorkerForTests(),
 }));
 
-const { runSyncScheduleWorkerOnce, stopSyncScheduleWorkerForTests } = await import(
+const { runSyncScheduleWorkerOnce, startSyncScheduleWorker, stopSyncScheduleWorkerForTests } = await import(
   "../sync-schedule-worker"
 );
 
@@ -80,6 +99,123 @@ describe("runSyncScheduleWorkerOnce", () => {
     });
     mocks.executeSyncJob.mockResolvedValue({ ok: true });
     mocks.syncLogGroupBy.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    stopSyncScheduleWorkerForTests();
+    resumeJobClaims();
+  });
+
+  it("lets the standalone worker exit after one eight-second budget with a stuck scan and cleanup", async () => {
+    vi.useFakeTimers();
+    const scan = Promise.withResolvers<ReturnType<typeof dueJobs>>();
+    const cleanup = Promise.withResolvers<string[]>();
+    mocks.syncJobFindMany.mockReturnValueOnce(scan.promise);
+    mocks.reclaimStaleRunningSyncJobs.mockReturnValueOnce(cleanup.promise);
+    const events = ["SIGTERM", "SIGINT", "unhandledRejection"] as const;
+    const original = new Set<unknown>(events.flatMap(event => process.listeners(event)));
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    try {
+      await import("../../../worker");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.syncJobFindMany).toHaveBeenCalledOnce();
+      const stop = process.listeners("SIGTERM").find(listener => !original.has(listener));
+      stop!("SIGTERM");
+      await vi.advanceTimersByTimeAsync(7_999);
+      expect(mocks.closeSsh).not.toHaveBeenCalled();
+      expect(exit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.closeSsh).toHaveBeenCalledBefore(mocks.disconnect);
+      expect(mocks.disconnect).toHaveBeenCalledBefore(exit);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+      expect(vi.getTimerCount()).toBe(0);
+      resumeJobClaims();
+      scan.resolve(dueJobs(1));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.tryAcquireAdvisoryLock).not.toHaveBeenCalled();
+    } finally {
+      cleanup.resolve([]);
+      scan.resolve([]);
+      for (const event of events) {
+        for (const listener of process.listeners(event)) {
+          if (!original.has(listener)) process.removeListener(event, listener);
+        }
+      }
+      exit.mockRestore();
+    }
+  });
+
+  it("drains the five admitted transfers and leaves the sixth for a new startup", async () => {
+    const jobs = dueJobs(6);
+    const slots = new Map(jobs.map(job => [job.id, Promise.withResolvers<void>()]));
+    const settled: string[] = [];
+    mocks.syncJobFindMany.mockResolvedValueOnce(jobs).mockResolvedValue([jobs[5]]);
+    mocks.executeSyncJob.mockImplementation(async (id: string) => {
+      await slots.get(id)!.promise;
+      settled.push(id);
+    });
+
+    await startSyncScheduleWorker();
+    await settle();
+    try {
+      expect(mocks.executeSyncJob).toHaveBeenCalledTimes(5);
+      stopJobClaims();
+      stopSyncScheduleWorkerForTests();
+      const drained = vi.fn();
+      const stopping = drainJobWork().then(drained);
+      slots.get("job-0")!.resolve();
+      await settle();
+      expect(mocks.tryAcquireAdvisoryLock).toHaveBeenCalledTimes(5);
+      expect(mocks.executeSyncJob).toHaveBeenCalledTimes(5);
+      expect(drained).not.toHaveBeenCalled();
+      for (const slot of slots.values()) slot.resolve();
+      await stopping;
+      expect(settled).toEqual(jobs.slice(0, 5).map(job => job.id));
+      expect(await runSyncScheduleWorkerOnce()).toBe(0);
+      expect(mocks.syncJobFindMany).toHaveBeenCalledOnce();
+      resumeJobClaims();
+      await startSyncScheduleWorker();
+      await drainJobWork();
+      expect(settled.at(-1)).toBe("job-5");
+      expect(mocks.executeSyncJob).toHaveBeenCalledTimes(6);
+    } finally {
+      for (const slot of slots.values()) slot.resolve();
+      await settle();
+    }
+  });
+
+  it("releases a lock obtained after intake closed without reading or claiming the job", async () => {
+    const lock = Promise.withResolvers<() => Promise<void>>();
+    const release = vi.fn(async () => {});
+    mocks.syncJobFindMany.mockResolvedValue(dueJobs(1));
+    mocks.tryAcquireAdvisoryLock.mockReturnValueOnce(lock.promise);
+    const tick = runSyncScheduleWorkerOnce();
+    await settle();
+    expect(mocks.tryAcquireAdvisoryLock).toHaveBeenCalledOnce();
+    stopJobClaims();
+    lock.resolve(release);
+    expect(await tick).toBe(0);
+    expect(release).toHaveBeenCalledOnce();
+    expect(mocks.syncJobFindUnique).not.toHaveBeenCalled();
+    expect(mocks.executeSyncJob).not.toHaveBeenCalled();
+  });
+
+  it("rechecks intake after reading the latest attempt under the lock", async () => {
+    const attempts = Promise.withResolvers<[]>();
+    const release = vi.fn(async () => {});
+    const jobs = dueJobs(1);
+    mocks.syncJobFindMany.mockResolvedValue(jobs);
+    mocks.tryAcquireAdvisoryLock.mockResolvedValueOnce(release);
+    mocks.syncJobFindUnique.mockResolvedValueOnce({ ...jobs[0], status: "ERROR" });
+    mocks.syncLogGroupBy.mockReturnValueOnce(attempts.promise);
+    const tick = runSyncScheduleWorkerOnce();
+    await settle();
+    expect(mocks.syncLogGroupBy).toHaveBeenCalledOnce();
+    stopJobClaims();
+    attempts.resolve([]);
+    expect(await tick).toBe(0);
+    expect(release).toHaveBeenCalledOnce();
+    expect(mocks.executeSyncJob).not.toHaveBeenCalled();
   });
 
   it("waits for a failed job's next occurrence instead of retrying it every tick", async () => {

@@ -1,3 +1,4 @@
+import { runIntervalTick } from "@/lib/job/drain";
 import { createLogger } from "@/lib/logging";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
@@ -12,9 +13,13 @@ const logger = createLogger("command-maintenance-worker");
 
 const commandMaintenanceWorker = createSingletonIntervalWorker({
   globalKey: "__vcontrolhubCommandMaintenanceWorker",
-  resolveIntervalMs: () => getRuntimeSettingNumber("runtime.commandReconcileIntervalMs"),
+  resolveIntervalMs: getCommandReconcileIntervalMs,
   tick: (state, reason) => {
-    void reconcileStaleCommandsOnce(state, reason);
+    void runIntervalTick(
+      state,
+      ({ canClaim }) => reconcileStaleCommandsOnce(reason, canClaim),
+      () => logger.warn("Skipping command reconciliation because a previous tick is still running", { reason }),
+    );
   },
   onStarted: (_state, intervalMs) => {
     logger.info("Command maintenance worker started", { intervalMs });
@@ -22,30 +27,30 @@ const commandMaintenanceWorker = createSingletonIntervalWorker({
 });
 
 async function getCommandReconcileIntervalMs() {
-  return getRuntimeSettingNumber("runtime.commandReconcileIntervalMs");
+  try {
+    return await getRuntimeSettingNumber("runtime.commandReconcileIntervalMs");
+  } catch (error) {
+    logger.error("Command maintenance worker failed to resolve interval; not started", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error;
+  }
 }
 
-async function reconcileStaleCommandsOnce(
-  state: ReturnType<typeof commandMaintenanceWorker.getState>,
-  reason: string,
-) {
-  if (state.running) {
-    logger.warn("Skipping command reconciliation because a previous tick is still running", { reason });
-    return;
-  }
-
-  state.running = true;
+async function reconcileStaleCommandsOnce(reason: string, canClaim: () => boolean) {
   try {
     const queued = await recoverQueuedApprovedCommandRequests();
     if (queued.enqueued > 0) {
       logger.warn("Re-enqueued approved command requests", { reason, enqueued: queued.enqueued });
     }
 
+    if (!canClaim()) return;
     const result = await recoverStaleRunningCommandRequests();
     if (result.recovered > 0) {
       logger.warn("Recovered stale command requests", { reason, recovered: result.recovered });
     }
 
+    if (!canClaim()) return;
     const actions = await recoverCommandOutcomes();
     if (actions && actions.recovered > 0) {
       logger.warn("Settled AI actions interrupted mid-execution", { reason, recovered: actions.recovered });
@@ -55,25 +60,11 @@ async function reconcileStaleCommandsOnce(
       reason,
       error: error instanceof Error ? error.message : String(error),
     });
-  } finally {
-    state.running = false;
   }
 }
 
 export async function startCommandMaintenanceWorker() {
-  // Resolve interval BEFORE starting so a settings/DB failure does not
-  // permanently latch started=true with timer=null (no recovery forever).
-  let intervalMs: number;
-  try {
-    intervalMs = await getCommandReconcileIntervalMs();
-  } catch (error) {
-    logger.error("Command maintenance worker failed to resolve interval; not started", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    throw error;
-  }
-
-  return (await commandMaintenanceWorker.start({ intervalMs })).state;
+  return (await commandMaintenanceWorker.start()).state;
 }
 
 export function stopCommandMaintenanceWorkerForTests() {

@@ -11,6 +11,7 @@ import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
 import { config } from "@/lib/config/env";
 import { createLogger } from "@/lib/logging";
+import { runIntervalTick } from "@/lib/job/drain";
 import { cancelOrphanPendingJobs, type OrphanJobOptions } from "@/lib/job/orphan-pending";
 import { pruneJobEvents } from "@/lib/job/events";
 import { recoverStaleRunningJobs } from "@/lib/job/service";
@@ -46,22 +47,16 @@ const DEFAULT_INTERVAL_MS = 15 * 60_000;
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:job-maintenance:${process.pid}`;
 const MAINTENANCE_PRUNE_COMPLETED_KEEP_LATEST = 25;
 
-type State = { started: boolean; running: boolean; timer: NodeJS.Timeout | null };
-
 const jobMaintenanceWorker = createSingletonIntervalWorker({
   globalKey: "__vcontrolhubJobMaintenanceWorker",
   resolveIntervalMs: () => DEFAULT_INTERVAL_MS,
-  tick: (_state, reason) => {
-    void tick(reason);
+  tick: (state, reason) => {
+    void runIntervalTick(state, ({ canClaim }) => tick(reason, canClaim));
   },
   onStarted: (_state, intervalMs) => {
     logger.info("job maintenance worker started", { workerId: WORKER_ID, intervalMs });
   },
 });
-
-function getState(): State {
-  return jobMaintenanceWorker.getState();
-}
 
 export function abandonOrphanPendingJobs(options?: OrphanJobOptions) {
   return cancelOrphanPendingJobs({
@@ -75,30 +70,21 @@ export function abandonOrphanPendingJobs(options?: OrphanJobOptions) {
   }, options);
 }
 
-/**
- * Every sweep below used to share a single try/catch around the whole tick, so
- * the first step that threw (a DB hiccup in the VPS-backup reaper, an
- * unreachable node in the download reconciler) silently skipped the remaining
- * sweeps for that tick — job_events and the thumbnail cache then grew unbounded
- * while the log showed one generic "tick failed". Each step is isolated so a
- * failing sweep is named and the rest still run.
- */
-async function runStep(name: string, run: () => Promise<void>) {
-  try {
-    await run();
-  } catch (error) {
-    logger.error("job maintenance step failed", {
-      workerId: WORKER_ID,
-      step: name,
-      error: error instanceof Error ? error.message : String(error),
-    });
+async function tick(reason: string, canClaim: () => boolean) {
+  // A failed sweep must not starve later steps. Shutdown closes admission between them.
+  async function runStep(name: string, run: () => Promise<void>) {
+    if (!canClaim()) return;
+    try {
+      await run();
+    } catch (error) {
+      logger.error("job maintenance step failed", {
+        workerId: WORKER_ID,
+        step: name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
-}
 
-async function tick(reason: string) {
-  const state = getState();
-  if (state.running) return;
-  state.running = true;
   try {
     await runStep("abandon-orphan-pending-jobs", async () => {
       await abandonOrphanPendingJobs();
@@ -107,6 +93,7 @@ async function tick(reason: string) {
 
     await runStep("repair-stranded-itsm-outbox", async () => {
       const { repairStrandedItsmOutboxHeads } = await import("@/lib/itsm/outbox");
+      if (!canClaim()) return;
       const res = await repairStrandedItsmOutboxHeads();
       if (res.repaired > 0) {
         logger.info("repaired stranded ITSM outbox heads", { workerId: WORKER_ID, repaired: res.repaired });
@@ -206,7 +193,9 @@ async function tick(reason: string) {
     // curl is still writing.
     await runStep("reconcile-stale-running-downloads", async () => {
       const reconciled = await reconcileStaleRunningDownloadTasks();
+      if (!canClaim()) return;
       const { sweepTerminalRelays } = await import("@/lib/downloads/relay-cleanup");
+      if (!canClaim()) return;
       await sweepTerminalRelays();
       if (reconciled.completed > 0 || reconciled.failed > 0) {
         logger.info("reconciled stale RUNNING download tasks", {
@@ -303,6 +292,7 @@ async function tick(reason: string) {
       const olderThan = new Date(Date.now() - 24 * 60 * 60 * 1000);
       let deleted = 0;
       for (const type of MAINTENANCE_PRUNE_COMPLETED_TYPES) {
+        if (!canClaim()) break;
         const pruned = await pruneCompletedJobsByType({
           type,
           keepLatest: MAINTENANCE_PRUNE_COMPLETED_KEEP_LATEST,
@@ -332,9 +322,9 @@ async function tick(reason: string) {
     // batches (see pruneAuditLogs) keep the first post-enable sweep from
     // monopolising the table; AUDIT_RETENTION_DAYS=0 disables pruning.
     await runStep("prune-audit-logs", async () => {
-      const pruned = await pruneAuditLogs({
-        retentionDays: await getRuntimeSettingNumberStrict("retention.auditLogDays"),
-      });
+      const retentionDays = await getRuntimeSettingNumberStrict("retention.auditLogDays");
+      if (!canClaim()) return;
+      const pruned = await pruneAuditLogs({ retentionDays });
       if (pruned.deleted > 0 || pruned.truncated) {
         logger.info("pruned audit logs", {
           workerId: WORKER_ID,
@@ -351,8 +341,6 @@ async function tick(reason: string) {
       reason,
       error: error instanceof Error ? error.message : String(error),
     });
-  } finally {
-    state.running = false;
   }
 }
 

@@ -27,6 +27,8 @@
 
 export type SingletonIntervalWorkerState = {
   starting?: Promise<SingletonIntervalWorkerStartResult>;
+  /** A stopped tick must stay closed even if the singleton starts again. */
+  intake?: AbortController;
   started: boolean;
   running: boolean;
   timer: NodeJS.Timeout | null;
@@ -72,6 +74,8 @@ export function getSingletonIntervalWorkerState(globalKey: string): SingletonInt
  */
 export function stopSingletonIntervalWorkerForTests(globalKey: string): SingletonIntervalWorkerState {
   const state = getSingletonIntervalWorkerState(globalKey);
+  state.intake?.abort();
+  delete state.intake;
   if (state.timer) {
     clearInterval(state.timer);
   }

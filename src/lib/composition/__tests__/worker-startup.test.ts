@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineJob } from "@/lib/job/runner";
 import { jobClaimsAllowed } from "@/lib/job/drain";
 import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { startSyncScheduleWorker, stopSyncScheduleWorkerForTests } from "@/lib/sync/sync-schedule-worker";
+import { startCommandMaintenanceWorker, stopCommandMaintenanceWorkerForTests } from "@/lib/command/worker";
+import { startJobMaintenanceWorker, stopJobMaintenanceWorkerForTests } from "../maintenance-worker";
 
 /**
  * The startup orchestrator decides whether to start
@@ -43,6 +46,25 @@ const queue = vi.hoisted(() => ({
   claimNextJob: vi.fn(), heartbeatJob: vi.fn(), completeJob: vi.fn(), failJob: vi.fn(),
 }));
 vi.mock("@/lib/job/service", () => queue);
+const sync = vi.hoisted(() => ({
+  scan: vi.fn(), cleanup: vi.fn(), lock: vi.fn(), execute: vi.fn(),
+}));
+vi.mock("@/lib/db", () => ({ prisma: { syncJob: { findMany: sync.scan } } }));
+vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: sync.lock }));
+vi.mock("@/lib/sync/service-runtime", () => ({
+  reclaimStaleRunningSyncJobs: sync.cleanup, executeSyncJob: sync.execute,
+}));
+const maintenance = vi.hoisted(() => ({
+  approved: vi.fn(), stale: vi.fn(), outcomes: vi.fn(), orphans: vi.fn(), reveals: vi.fn(),
+}));
+vi.mock("@/lib/settings/runtime", () => ({ getRuntimeSettingNumber: async () => 60_000 }));
+vi.mock("@/lib/command/service", () => ({
+  recoverQueuedApprovedCommandRequests: maintenance.approved,
+  recoverStaleRunningCommandRequests: maintenance.stale,
+}));
+vi.mock("@/lib/command/outcome-hooks", () => ({ recoverCommandOutcomes: maintenance.outcomes }));
+vi.mock("@/lib/job/orphan-pending", () => ({ cancelOrphanPendingJobs: maintenance.orphans }));
+vi.mock("@/lib/quick-service/install-reveal", () => ({ pruneInstallReveals: maintenance.reveals }));
 
 vi.mock("@/lib/logging", () => ({
   createLogger: mockCreateLogger,
@@ -81,6 +103,8 @@ const ALL_STARTED = [
 
 beforeEach(() => {
   _resetWorkerLifecycleForTests();
+  for (const mock of Object.values(maintenance)) mock.mockReset();
+  for (const mock of Object.values(sync)) mock.mockReset();
   startAllWorkersMock.mockReset();
   stopAllWorkersMock.mockReset();
   drainCommands.mockReset();
@@ -175,6 +199,97 @@ describe("startWorkerLifecycle", () => {
 
 describe("stopWorkerLifecycle", () => {
   const options = { type: "test.drain", workerId: "test-worker", intervalMs: 1_000, leaseMs: 30_000 };
+
+  it.each(["scan", "cleanup"])("drains an outstanding sync %s before closing the runtime", async held => {
+    vi.useFakeTimers();
+    const scan = Promise.withResolvers<unknown[]>();
+    const cleanup = Promise.withResolvers<string[]>();
+    sync.scan.mockReturnValueOnce(scan.promise);
+    sync.cleanup.mockReturnValueOnce(cleanup.promise);
+    stopAllWorkersMock.mockImplementationOnce(stopSyncScheduleWorkerForTests);
+    await startWorkerLifecycle();
+    await startSyncScheduleWorker();
+    const stopping = stopWorkerLifecycle();
+    const due = { id: "due", status: "IDLE", schedule: "every:15m", lastSyncAt: null };
+    if (held === "scan") cleanup.resolve([]);
+    else scan.resolve([due]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    try {
+      expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    } finally {
+      scan.resolve([due]);
+      cleanup.resolve([]);
+      await stopping;
+    }
+    expect(sync.lock).not.toHaveBeenCalled();
+    expect(sync.execute).not.toHaveBeenCalled();
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["command", "job"])("drains %s maintenance without starting another step", async held => {
+    vi.useFakeTimers();
+    const commands = Promise.withResolvers<{ recovered: number }>();
+    const orphans = Promise.withResolvers<void>();
+    maintenance.approved.mockResolvedValueOnce({ enqueued: 0 });
+    maintenance.stale.mockReturnValueOnce(commands.promise);
+    maintenance.orphans.mockReturnValueOnce(orphans.promise);
+    stopAllWorkersMock.mockImplementationOnce(() => {
+      stopCommandMaintenanceWorkerForTests();
+      stopJobMaintenanceWorkerForTests();
+    });
+    await startWorkerLifecycle();
+    await Promise.all([startCommandMaintenanceWorker(), startJobMaintenanceWorker()]);
+    expect(maintenance.stale).toHaveBeenCalledOnce();
+    expect(maintenance.orphans).toHaveBeenCalledOnce();
+    const stopping = stopWorkerLifecycle();
+    try {
+      if (held === "command") orphans.resolve();
+      else commands.resolve({ recovered: 0 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    } finally {
+      orphans.resolve();
+      commands.resolve({ recovered: 0 });
+      await stopping;
+    }
+    expect(maintenance.reveals).not.toHaveBeenCalled();
+    expect(maintenance.outcomes).not.toHaveBeenCalled();
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+  });
+
+  it("bounds a hung reconciliation at eight seconds and keeps its old tick closed after restart", async () => {
+    vi.useFakeTimers();
+    const old = Promise.withResolvers<{ enqueued: number }>();
+    const next = Promise.withResolvers<{ enqueued: number }>();
+    maintenance.approved.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    maintenance.stale.mockResolvedValue({ recovered: 0 });
+    stopAllWorkersMock.mockImplementation(stopCommandMaintenanceWorkerForTests);
+    await startWorkerLifecycle();
+    await startCommandMaintenanceWorker();
+    const stopping = stopWorkerLifecycle();
+    await vi.advanceTimersByTimeAsync(7_999);
+    try {
+      expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await stopping;
+      expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+      await startWorkerLifecycle();
+      const state = await startCommandMaintenanceWorker();
+      old.resolve({ enqueued: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(maintenance.stale).not.toHaveBeenCalled();
+      expect(state.running).toBe(true);
+      next.resolve({ enqueued: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(maintenance.stale).toHaveBeenCalledOnce();
+    } finally {
+      old.resolve({ enqueued: 0 });
+      next.resolve({ enqueued: 0 });
+      await stopWorkerLifecycle();
+    }
+  });
 
   it("closes intake immediately, renews through the drain and waits for confirmed cleanup", async () => {
     vi.useFakeTimers();

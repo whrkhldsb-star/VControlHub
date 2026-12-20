@@ -7,7 +7,8 @@ import { config } from "@/lib/config/env";
 import { createLogger } from "@/lib/logging";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
-import { createSingletonIntervalWorker, type SingletonIntervalWorkerState } from "@/lib/workers/singleton-interval-worker";
+import { beginJobWork, runIntervalTick, type IntervalTick } from "@/lib/job/drain";
+import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 import { isSyncJobDue } from "./schedule";
 import { SYNC_CANCELLED_RESULT } from "./cancel";
@@ -30,8 +31,6 @@ const INTERVAL_MS = 60_000;
 const DISPATCH_CONCURRENCY = 5;
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:sync-schedule:${process.pid}`;
 
-type State = SingletonIntervalWorkerState;
-
 const syncScheduleWorker = createSingletonIntervalWorker({
   globalKey: "__vcontrolhubSyncScheduleWorker",
   resolveIntervalMs: () => INTERVAL_MS,
@@ -44,10 +43,6 @@ const syncScheduleWorker = createSingletonIntervalWorker({
     logger.info("sync schedule worker started", { workerId: WORKER_ID, intervalMs: INTERVAL_MS });
   },
 });
-
-function getState(): State {
-  return syncScheduleWorker.getState();
-}
 
 type DueJob = {
   id: string;
@@ -87,18 +82,18 @@ function dueAfterAttempt(job: Parameters<typeof isSyncJobDue>[0], attemptedAt: D
  * Dispatch one due job under its own advisory lock. Returns whether it ran, and
  * never throws: one failed sync must not abort the rest of the batch.
  */
-async function dispatchOne(job: DueJob, reason: string): Promise<boolean> {
+async function dispatchOne(job: DueJob, reason: string, canClaim: () => boolean): Promise<boolean> {
   const release = await tryAcquireAdvisoryLock("sync-schedule", job.id);
   if (!release) return false;
   try {
-    // re-check after lock
+    if (!canClaim()) return false;
     const fresh = await prisma.syncJob.findUnique({
       where: { id: job.id },
       select: { schedule: true, lastSyncAt: true, createdAt: true, status: true, updatedAt: true, lastSyncResult: true },
     });
-    if (!fresh) return false;
+    if (!fresh || !canClaim()) return false;
     const attempts = await lastFailedAttempts([{ id: job.id, status: fresh.status, lastSyncResult: fresh.lastSyncResult }]);
-    if (!dueAfterAttempt(fresh, attempts.get(job.id))) return false;
+    if (!dueAfterAttempt(fresh, attempts.get(job.id)) || !canClaim()) return false;
     logger.info("dispatching scheduled sync job", {
       workerId: WORKER_ID,
       jobId: job.id,
@@ -128,21 +123,38 @@ const SCHEDULE_SCAN_PAGE = 500;
 
 const active = new Map<string, Promise<boolean>>();
 const queued = new Set<string>();
-let cleanup: Promise<void> | undefined;
+let cleanup: ReturnType<typeof beginJobWork> | undefined;
+
+// Remote cleanup can outlast several scans. Share one cleanup across those
+// scans, but let a restarted worker take over after the old deadline expires.
+async function cleanStaleJobs() {
+  if (cleanup && !cleanup.deadline.aborted) return;
+  const work = beginJobWork();
+  cleanup = work;
+  try {
+    const ids = await reclaimStaleRunningSyncJobs();
+    if (ids.length) logger.warn("reclaimed stale RUNNING sync jobs", { count: ids.length, ids });
+  } catch (error) {
+    logger.error("stale sync cleanup failed", { error: String(error) });
+  } finally {
+    if (cleanup === work) cleanup = undefined;
+    work.finish();
+  }
+}
 
 export async function runSyncScheduleWorkerOnce(reason = "manual"): Promise<number> {
-  const state = getState();
-  if (state.running) {
-    logger.warn("sync schedule tick skipped (already running)", { reason });
-    return 0;
-  }
-  state.running = true;
+  const count = await runIntervalTick(
+    syncScheduleWorker.getState(),
+    tick => dispatchDueJobs(reason, tick),
+    () => logger.warn("sync schedule tick skipped (already running)", { reason }),
+  );
+  return count ?? 0;
+}
+
+async function dispatchDueJobs(reason: string, { canClaim, release, stopped }: IntervalTick) {
+  void cleanStaleJobs();
   const dueJobs: DueJob[] = [];
   try {
-    cleanup ??= reclaimStaleRunningSyncJobs().then(ids => {
-      if (ids.length) logger.warn("reclaimed stale RUNNING sync jobs", { count: ids.length, ids });
-    }).catch(error => logger.error("stale sync cleanup failed", { error: String(error) })).finally(() => { cleanup = undefined; });
-
     // Whether a job is due is decided here, not in SQL, so every scheduled
     // job is read: a fixed first page (oldest lastSyncAt, where PostgreSQL
     // sorts never-run jobs last) could hold back due jobs indefinitely.
@@ -170,7 +182,9 @@ export async function runSyncScheduleWorkerOnce(reason = "manual"): Promise<numb
         take: SCHEDULE_SCAN_PAGE,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
+      if (!canClaim()) return 0;
       const attempts = await lastFailedAttempts(page);
+      if (!canClaim()) return 0;
       dueJobs.push(...page.filter(job => !queued.has(job.id) && dueAfterAttempt(job, attempts.get(job.id))));
       cursor = page.length === SCHEDULE_SCAN_PAGE ? page[page.length - 1]!.id : undefined;
     } while (cursor);
@@ -178,17 +192,30 @@ export async function runSyncScheduleWorkerOnce(reason = "manual"): Promise<numb
     dueJobs.sort((a, b) => (a.lastSyncAt?.getTime() ?? -Infinity) - (b.lastSyncAt?.getTime() ?? -Infinity));
     for (const job of dueJobs) queued.add(job.id);
   } finally {
-    state.running = false;
+    release();
   }
+
   const work: Promise<boolean>[] = [];
-  for (const job of dueJobs) {
-    while (active.size >= DISPATCH_CONCURRENCY) await Promise.race(active.values());
-    const transfer = dispatchOne(job, reason).catch(error => {
-      logger.error("sync dispatch failed", { jobId: job.id, error: String(error) });
-      return false;
-    }).finally(() => { active.delete(job.id); queued.delete(job.id); });
-    active.set(job.id, transfer);
-    work.push(transfer);
+  const closed = Promise.withResolvers<void>();
+  const wake = () => closed.resolve();
+  stopped.addEventListener("abort", wake, { once: true });
+  try {
+    for (const job of dueJobs) {
+      while (active.size >= DISPATCH_CONCURRENCY && canClaim()) {
+        await Promise.race([...active.values(), closed.promise]);
+      }
+      if (!canClaim()) break;
+      const transfer = dispatchOne(job, reason, canClaim).catch(error => {
+        logger.error("sync dispatch failed", { jobId: job.id, error: String(error) });
+        return false;
+      }).finally(() => { active.delete(job.id); queued.delete(job.id); });
+      active.set(job.id, transfer);
+      work.push(transfer);
+    }
+  } finally {
+    stopped.removeEventListener("abort", wake);
+    // Dispatched transfers own their reservations until they settle.
+    for (const job of dueJobs.slice(work.length)) queued.delete(job.id);
   }
   return (await Promise.all(work)).filter(Boolean).length;
 }
