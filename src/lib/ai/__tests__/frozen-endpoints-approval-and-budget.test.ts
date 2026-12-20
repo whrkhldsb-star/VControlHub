@@ -56,7 +56,7 @@ vi.mock("@/lib/playbook/service", () => ({
   reconcileTerminalPlaybookJobs: vi.fn(),
 }));
 vi.mock("@/lib/command/service", async () => ({ ...await import("@/lib/command/reviewed-content"), createCommandRequest: mocks.createCommandRequest, cancelCommandRequest: vi.fn() }));
-vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditAssistantAction: vi.fn(), auditSystemAction: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({
   listScheduledTasks: mocks.listScheduledTasks,
   createScheduledTask: vi.fn(),

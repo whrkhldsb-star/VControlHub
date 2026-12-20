@@ -42,6 +42,15 @@ export function accountSecurityAuditTeam(session: Pick<SessionPayload, "roles" |
 	return session.roles?.includes("admin") ? null : session.currentTeamId;
 }
 
+/** Persist one record before the caller completes. A failed write is logged and never fails the operation. */
+async function persistAuditLog(input: WriteAuditLogInput): Promise<void> {
+	try {
+		await writeAuditLog(input);
+	} catch (err) {
+		logger.error("audit write failed", err, { action: input.action, ...(input.actorId ? { actorId: input.actorId } : {}) });
+	}
+}
+
 /** Convenience: persist a USER audit record before the caller completes. */
 export async function auditUserAction(
 	actorId: string,
@@ -50,11 +59,22 @@ export async function auditUserAction(
 	severity: AuditSeverity = "INFO",
 	teamId?: string | null,
 ): Promise<void> {
-	try {
-		await writeAuditLog({ actorType: "USER", actorId, action, severity, detail, teamId });
-	} catch (err) {
-		logger.error("audit write failed", err, { action, actorId });
-	}
+	await persistAuditLog({ actorType: "USER", actorId, action, severity, detail, teamId });
+}
+
+/**
+ * Convenience: persist a record of something the assistant did without a person confirming that action.
+ * `actorId` is the account whose conversation authorised it, so the entry stays attributable to a person while
+ * the source filter separates it from what that person did by hand.
+ */
+export async function auditAssistantAction(
+	actorId: string,
+	action: string,
+	detail: Record<string, AuditInputValue>,
+	severity: AuditSeverity = "INFO",
+	teamId?: string | null,
+): Promise<void> {
+	await persistAuditLog({ actorType: "ASSISTANT", actorId, action, severity, detail, teamId });
 }
 
 /** Convenience: persist a SYSTEM audit record before the caller completes. */
@@ -64,9 +84,5 @@ export async function auditSystemAction(
 	severity: AuditSeverity = "INFO",
 	teamId?: string | null,
 ): Promise<void> {
-	try {
-		await writeAuditLog({ actorType: "SYSTEM", action, severity, detail, teamId });
-	} catch (err) {
-		logger.error("audit write failed", err, { action });
-	}
+	await persistAuditLog({ actorType: "SYSTEM", action, severity, detail, teamId });
 }

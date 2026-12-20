@@ -24,7 +24,7 @@ const { db, enqueue } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: enqueue }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: vi.fn(async () => {}), notifyCommandPending: vi.fn(async () => {}) }));
-vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(), auditAssistantAction: vi.fn() }));
 vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("../hosted-outcome", () => ({ projectCommandOutcomeToHostedAction: vi.fn() }));
 

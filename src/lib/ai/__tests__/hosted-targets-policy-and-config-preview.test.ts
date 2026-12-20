@@ -24,7 +24,7 @@ const prismaMock = vi.hoisted(() => ({
 const commandServiceMock = vi.hoisted(() => ({ createCommandRequest: vi.fn() }));
 const agentDispatchMock = vi.hoisted(() => ({ executeCommandWithAgent: vi.fn() }));
 const sshClientMock = vi.hoisted(() => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
-const auditMock = vi.hoisted(() => ({ auditUserAction: vi.fn() }));
+const auditMock = vi.hoisted(() => ({ auditUserAction: vi.fn(), auditAssistantAction: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/command/service", async () => ({ ...commandServiceMock, ...await import("@/lib/command/reviewed-content") }));
@@ -188,6 +188,9 @@ describe("R20 hosted service", () => {
         expect.objectContaining({ serverIds: ["srv_a", "srv_b"], canaryFirst: true, stopOnFailure: true, maxConcurrency: 2, approvalRequired: false }),
         expect.anything(), undefined, expect.any(Function), expect.objectContaining({ origin: "AI_CHAT", decisionSource: "AI_MODE_FULL_AUTO" }),
       );
+      // No person confirmed the run: the audit entry has the assistant as its source and the conversation owner as its account.
+      expect(auditMock.auditAssistantAction.mock.calls.map((call) => call.slice(0, 2))).toEqual([[admin.userId, "ai.hosted-action.auto_execute"]]);
+      expect(auditMock.auditUserAction.mock.calls.map((call) => call[1])).not.toContain("ai.hosted-action.auto_execute");
     });
 
     it("refuses at commit time when a target's layered ceiling forbids auto-execution", async () => {
@@ -230,6 +233,9 @@ describe("R20 hosted service", () => {
       prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);
       await confirmHostedAction("act_9", admin);
       expect(commandServiceMock.createCommandRequest.mock.calls.at(-1)![4]).toMatchObject({ decisionSource: "REQUESTER_CONFIRMED" });
+      // A run the requester confirmed is that person's own action in the audit trail.
+      expect(auditMock.auditUserAction.mock.calls.map((call) => call[1])).toContain("ai.hosted-action.execute");
+      expect(auditMock.auditAssistantAction).not.toHaveBeenCalled();
 
       useInventory([server("srv_a", { policyTags: ["pci"] })]);
       prismaMock.approvalPolicyOverride.findMany.mockResolvedValue([{ ...frozen, id: "rule_pci", serverTag: "pci", aiMaxAutomationMode: null, aiCommandApprovalPolicy: "always" }]);

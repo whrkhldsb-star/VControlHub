@@ -1,5 +1,5 @@
 import type { AiAutomationMode } from "@prisma/client";
-import { auditUserAction } from "@/lib/auth/audit-log";
+import { auditAssistantAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { teamWhere } from "@/lib/auth/team-scope";
@@ -158,7 +158,8 @@ export async function executeAutoHostedCommandAction(input: {
     throw error;
   }
 
-  await auditUserAction(
+  // No person confirmed this action: the entry names the assistant as its source and the conversation owner as the account.
+  await auditAssistantAction(
     session.userId,
     request.requiresApproval ? "ai.hosted-action.submit" : "ai.hosted-action.auto_execute",
     {
