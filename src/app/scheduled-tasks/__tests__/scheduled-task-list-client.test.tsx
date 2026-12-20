@@ -196,7 +196,7 @@ describe("ScheduledTaskListClient", () => {
     expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
 
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/scheduled-tasks", { retryId: "task_1" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/scheduled-tasks", { retryId: "task_1", idempotencyKey: expect.stringMatching(/^scheduled-task-ui:/) }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/scheduled-tasks"));
     // The request only starts a run: the list looked the same afterwards, and nothing said it had been taken.
     const said = await screen.findByRole("status");
@@ -239,16 +239,44 @@ describe("ScheduledTaskListClient", () => {
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
     // Running a command on servers is confirmed first: nothing is sent until then.
     expect(api.patch).not.toHaveBeenCalled();
-    await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("重试无需逐次审批的任务需要命令执行权限");
-    // A toast, which stays in view; the notice above the toolbar was off screen from the tenth task down.
-    expect(container.firstElementChild?.contains(alert)).toBe(false);
+    const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
+    await actor.click(within(dialog).getByRole("button", { name: "立即运行" }));
+    // The refusal stays in the dialog that asked, which is still open to try the same confirmation again.
+    expect(await within(dialog).findByText("重试无需逐次审批的任务需要命令执行权限")).toBeInTheDocument();
+    expect(container.firstElementChild?.contains(dialog)).toBe(false);
+    await actor.click(within(dialog).getByRole("button", { name: "取消" }));
 
     vi.mocked(api.patch).mockRejectedValueOnce(new Error(""));
     await actor.click(screen.getByRole("button", { name: "暂停" }));
     expect(await screen.findByText("切换定时任务状态失败")).toBeInTheDocument();
     expect(api.patch).toHaveBeenLastCalledWith("/api/scheduled-tasks", { id: task.id, status: "PAUSED" });
+  });
+
+  it("runs a confirmation once: pressing again repeats its operation, a new confirmation brings a new one", async () => {
+    const actor = userEvent.setup();
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("网络中断")).mockResolvedValue({ task: { id: "task_1" } });
+    vi.mocked(api.get).mockResolvedValue({ tasks: [task] });
+    render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
+    const confirm = async () => {
+      const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
+      await actor.click(within(dialog).getByRole("button", { name: "立即运行" }));
+      return dialog;
+    };
+
+    await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    const dialog = await confirm();
+    expect(await within(dialog).findByText("网络中断")).toBeInTheDocument();
+    await actor.click(within(dialog).getByRole("button", { name: "立即运行" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const sent = vi.mocked(api.patch).mock.calls.map(([, body]) => body as { retryId: string; idempotencyKey: string });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+
+    await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    await confirm();
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(3));
+    const [, , third] = vi.mocked(api.patch).mock.calls.map(([, body]) => body as { idempotencyKey: string });
+    expect(third!.idempotencyKey).not.toBe(sent[0]!.idempotencyKey);
   });
 
   it("asks for a target when none is ticked, instead of saying that no server is enabled", async () => {

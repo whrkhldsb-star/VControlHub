@@ -36,6 +36,11 @@ vi.mock("@/lib/scheduled-task/task-queries", () => ({
   listRecentScheduledTaskRuns: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+// Every case here sends its own requests; the write limit is not what these tests are about.
+vi.mock("@/lib/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+  checkRateLimitAsync: async () => ({ allowed: true, retryAfterMs: 0, remaining: 30 }),
+}));
 // The handlers read the caller's language from the locale cookie (getServerLocale).
 const localeCookie = vi.hoisted(() => ({ value: "zh" }));
 vi.mock("next/headers", () => ({
@@ -79,13 +84,16 @@ describe("/api/scheduled-tasks audit coverage", () => {
       status: "PAUSED",
     });
     mocks.retryScheduledTask.mockResolvedValue({
-      id: "task1",
-      name: "Clean logs",
-      cronExpression: "0 2 * * *",
-      command: "journalctl --vacuum-time=7d && cat /etc/shadow",
-      reason: "maintenance",
-      serverIds: ["srv1", "srv2"],
-      status: "ACTIVE",
+      task: {
+        id: "task1",
+        name: "Clean logs",
+        cronExpression: "0 2 * * *",
+        command: "journalctl --vacuum-time=7d && cat /etc/shadow",
+        reason: "maintenance",
+        serverIds: ["srv1", "srv2"],
+        status: "ACTIVE",
+      },
+      replayed: false,
     });
     mocks.deleteScheduledTask.mockResolvedValue({
       id: "task1",
@@ -288,7 +296,7 @@ describe("/api/scheduled-tasks audit coverage", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(mocks.retryScheduledTask).toHaveBeenCalledWith("task1", session);
+    expect(mocks.retryScheduledTask).toHaveBeenCalledWith("task1", session, undefined);
     expect(mocks.auditUserAction).toHaveBeenCalledWith(
       "u1",
       "scheduled_task.retry",
@@ -296,6 +304,47 @@ describe("/api/scheduled-tasks audit coverage", () => {
       undefined, null);
     expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("journalctl");
     expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("/etc/shadow");
+  });
+
+  const patch = (body: unknown) => route.PATCH(new Request("http://local/api/scheduled-tasks", {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+
+  it.each([
+    { toggleId: "task1", id: "task2" },
+    { retryId: "task1", id: "task2" },
+    { toggleId: "task1", retryId: "task1" },
+    { toggleId: "task1", status: "ACTIVE" },
+    { retryId: "task1", name: "Renamed" },
+    { retryId: "task1", runAt: null },
+    { id: "task1", status: "PAUSED", idempotencyKey: "confirmation-1" },
+  ])("refuses a change that names two intents or two tasks: %j", async (body) => {
+    const res = await patch(body);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { message: string }).message).toBe("This request names more than one action or more than one item. Send one change at a time.");
+    for (const service of [mocks.toggleScheduledTask, mocks.retryScheduledTask, mocks.updateScheduledTask]) expect(service).not.toHaveBeenCalled();
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the older bodies that name one task twice", async () => {
+    expect((await patch({ id: "task1", toggleId: "task1" })).status).toBe(200);
+    expect(mocks.toggleScheduledTask).toHaveBeenCalledWith("task1", session);
+    expect((await patch({ id: "task1", retryId: "task1" })).status).toBe(200);
+    expect(mocks.retryScheduledTask).toHaveBeenCalledWith("task1", session, undefined);
+    expect(mocks.updateScheduledTask).not.toHaveBeenCalled();
+  });
+
+  it("runs a confirmation once: its operation reaches the service and a repeat is not audited again", async () => {
+    expect((await patch({ retryId: "task1", idempotencyKey: " confirmation-1 " })).status).toBe(200);
+    expect(mocks.retryScheduledTask).toHaveBeenLastCalledWith("task1", session, "confirmation-1");
+    expect(mocks.auditUserAction).toHaveBeenCalledTimes(1);
+
+    const [first] = mocks.retryScheduledTask.mock.results;
+    mocks.retryScheduledTask.mockResolvedValueOnce({ ...(await first!.value), replayed: true });
+    const repeat = await patch({ retryId: "task1", idempotencyKey: "confirmation-1" });
+    expect(repeat.status).toBe(200);
+    expect(await repeat.json()).toMatchObject({ task: { id: "task1", name: "Clean logs" } });
+    expect(mocks.auditUserAction).toHaveBeenCalledTimes(1);
   });
 
   it("audits scheduled task lifecycle changes without leaking command text", async () => {

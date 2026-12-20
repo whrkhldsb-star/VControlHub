@@ -6,9 +6,13 @@ export function manualRunPrefix(initiatorId: string) {
   return manualRunKeyPrefix + encodeURIComponent(initiatorId) + ":";
 }
 
-/** The request keeps its plan author as requester. Only the internal producer can mint this key. */
-export function manualRunKey(initiatorId: string) {
-  return manualRunPrefix(initiatorId) + randomUUID();
+/**
+ * The request keeps its plan author as requester. Only the internal producer can mint this key. Given the operation
+ * a confirmation carries, it is the same key each time that confirmation is sent, within one customer.
+ */
+export function manualRunKey(initiatorId: string, operation?: { teamId: string | null; id: string }) {
+  const suffix = operation ? createHash("sha256").update(JSON.stringify([operation.teamId, operation.id])).digest("hex") : randomUUID();
+  return manualRunPrefix(initiatorId) + suffix;
 }
 
 export function manualRunInitiator(key: string | null) {

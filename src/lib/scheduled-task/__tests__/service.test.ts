@@ -294,7 +294,7 @@ describe("scheduled task service", () => {
         dispatchedAt: expect.any(Date),
       },
     });
-    expect(result).toEqual({ id: "task1", serverIds: ["srv1"], lastResult: expect.stringContaining("cmd1") });
+    expect(result).toEqual({ task: { id: "task1", serverIds: ["srv1"], lastResult: expect.stringContaining("cmd1") }, replayed: false });
   });
 
   it("reconciles a completed command into the latest task result", async () => {
@@ -580,7 +580,11 @@ describe("scheduled task service", () => {
     });
 
     it("requires both execution and access to the command for an unattended retry", async () => {
-      mockCreateCommandRequest.mockResolvedValue({ id: "cmd1" });
+      // A created request records its run in the same transaction.
+      mockCreateCommandRequest.mockImplementation(async (_input, _session, _key, record) => {
+        await record(mockPrisma, "cmd1");
+        return { id: "cmd1" };
+      });
       mockPrisma.scheduledTask.findUniqueOrThrow.mockResolvedValue(unattended);
       await expect(service.retryScheduledTask("task1", createOnly)).rejects.toThrow(/执行权限/);
       const executor: SessionScope = { ...createOnly, permissions: ["command:create", "command:read", "command:execute"] };

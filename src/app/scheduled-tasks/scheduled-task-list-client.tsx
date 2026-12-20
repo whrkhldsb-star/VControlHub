@@ -20,6 +20,7 @@ import { formatDateTime } from "@/lib/datetime/format";
 import { IconCalendarClock } from "@/components/nav-icons";
 import { Plus } from "@/components/icons";
 import { cn } from "@/lib/ui/cn";
+import { randomId } from "@/lib/ui/random-id";
 import {
 	describeCron,
 	isShortIntervalWithApproval,
@@ -93,8 +94,10 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 		if (showCreate) formPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 	}, [showCreate, editing]);
 	const [taskPendingDelete, setTaskPendingDelete] = useState<Task | null>(null);
-	// "Run now" starts a command on servers: it is confirmed first, like a playbook run.
-	const [taskPendingRun, setTaskPendingRun] = useState<Task | null>(null);
+	// "Run now" starts a command on servers: it is confirmed first, like a playbook run. A confirmation is one run:
+	// sent again (an answer that never arrived, a second press), its operation is answered with the run it started.
+	const [pendingRun, setPendingRun] = useState<{ task: Task; operation: string } | null>(null);
+	const taskPendingRun = pendingRun?.task ?? null;
 	const runStatusLabel = (status: string) => status === "SUPERSEDED" ? t("scheduledTasksPage.runs.superseded") : getDomainStatusLabel(t, status);
 	// One task action at a time; only a refused delete is said in place, in the dialog that asked.
 	const { run: runTaskAction, busyKey: busyId, error: deleteError, clearError: clearDeleteError } = useAsyncAction();
@@ -144,15 +147,17 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 		}, { fallback: t("scheduledTasks.toggleFailed"), onError: toastFailure });
 	}, [addToast, refresh, runTaskAction, t, tasks, toastFailure]);
 
-	const retryTask = useCallback((task: Task) => runTaskAction(task.id, async () => {
-		await api.patch("/api/scheduled-tasks", { retryId: task.id });
+	// A refusal stays in the dialog that asked, where pressing again sends the same operation.
+	const retryTask = useCallback(async ({ task, operation }: { task: Task; operation: string }) => {
+		await api.patch("/api/scheduled-tasks", { retryId: task.id, idempotencyKey: operation });
+		setPendingRun(null);
 		// The request files a command request and returns: the card looked the same, with nothing to say the
 		// click had been taken. Where it goes next depends on whether each run of this task is approved.
 		addToast("success", t(task.approvalRequired === false ? "scheduledTasksPage.runNow.started" : "scheduledTasksPage.runNow.submitted"), task.canReadBody ? {
 			action: { label: t("nav.requests"), href: "/requests" },
 		} : undefined);
 		void refresh();
-	}, { fallback: t("scheduledTasks.retryFailed"), onError: toastFailure }), [addToast, refresh, runTaskAction, t, toastFailure]);
+	}, [addToast, refresh, t]);
 
 	// The dialog stays open with the reason in it; it used to close first and leave the reason above the list.
 	const deleteTask = useCallback((task: Task) => runTaskAction(task.id, async () => {
@@ -337,7 +342,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 									{canOperate(task) && (
 										<ActionButton size="sm" variant="secondary"
 											aria-describedby={!task.canReadBody ? `restricted-${task.id}` : undefined}
-											onClick={() => setTaskPendingRun(task)} disabled={busyId !== null || (!task.approvalRequired && !task.canReadBody)}>
+											onClick={() => setPendingRun({ task, operation: `scheduled-task-ui:${randomId()}` })} disabled={busyId !== null || (!task.approvalRequired && !task.canReadBody)}>
 											{t("scheduledTasksPage.retry")}
 										</ActionButton>
 									)}
@@ -384,14 +389,9 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 				cancelLabel={t("scheduledTasksPage.cancel")}
 				confirmLabel={t("scheduledTasksPage.retry")}
 				confirmVariant={taskPendingRun?.approvalRequired === false ? "danger-solid" : "primary"}
-				busy={busyId !== null}
-				onCancel={() => { if (!busyId) setTaskPendingRun(null); }}
-				onConfirm={() => {
-					if (!taskPendingRun) return;
-					const target = taskPendingRun;
-					setTaskPendingRun(null);
-					void retryTask(target);
-				}}
+				onCancel={() => setPendingRun(null)}
+				onConfirm={() => pendingRun && retryTask(pendingRun)}
+				errorFallback={t("scheduledTasks.retryFailed")}
 				closeOnBackdrop={false}
 			/>
 			<ConfirmDialog

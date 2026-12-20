@@ -7,7 +7,7 @@ import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-p
 import { idQuerySchema, paginationOffset, paginationQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { ValidationError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { getServerLocale, t } from "@/lib/i18n/translations";
+import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import {
   createScheduledTask,
   deleteScheduledTask,
@@ -51,6 +51,8 @@ const scheduledTaskPatchSchema = z.object({
   id: z.string().optional(),
   toggleId: z.string().optional(),
   retryId: z.string().optional(),
+  /** One confirmation of a manual run: the same value again is answered with the run it started. */
+  idempotencyKey: z.string().trim().min(1).max(200).optional(),
   name: z.string().min(1).max(100).optional(),
   cron: z.string().max(120).optional(),
   cronExpression: z.string().max(120).optional(),
@@ -70,6 +72,23 @@ const scheduledTaskPatchSchema = z.object({
 });
 
 export const dynamic = "force-dynamic";
+
+/**
+ * A change is one intent on one task: an edit (the target status is one), the older toggle, or a manual run. A body
+ * that names the task twice with the same id still means that task. Any other mix let the first branch swallow the
+ * rest (a toggle and an edit, a run and an edit, two different tasks) and is refused.
+ */
+function patchIntent(body: z.infer<typeof scheduledTaskPatchSchema>, locale: Locale) {
+  const { id, toggleId, retryId, idempotencyKey, ...changes } = body;
+  const tasks = new Set([id, toggleId, retryId].filter(Boolean));
+  const edits = Object.values(changes).some(value => value !== undefined);
+  if (tasks.size > 1 || (toggleId && retryId) || ((toggleId || retryId) && edits) || (idempotencyKey && !retryId)) {
+    throw new ValidationError(t("backend.request.oneChangeAtATime", locale));
+  }
+  if (toggleId) return { kind: "toggle", id: toggleId } as const;
+  if (retryId) return { kind: "run", id: retryId, operation: idempotencyKey } as const;
+  return { kind: "update", id, changes } as const;
+}
 
 type ScheduledTaskAuditPayload = {
   id?: string;
@@ -173,31 +192,36 @@ export async function PATCH(request: Request) {
       errorStatus: 400,
       errorMessage: t("api.updateFailed", await requestLocale(request)),
     },
-    async ({ session, body: data }) => {
+    async ({ session, body }) => {
       const locale = await getServerLocale();
-      if (data.toggleId) {
-        const result = await toggleScheduledTask(data.toggleId, session);
+      const intent = patchIntent(body, locale);
+      if (intent.kind === "toggle") {
+        const result = await toggleScheduledTask(intent.id, session);
         await auditUserAction(
           session.userId,
           "scheduled_task.toggle",
           auditScheduledTaskDetail(result), undefined, session.currentTeamId);
         return jsonResponse({ task: projectScheduledTask(result, session) });
       }
-      if (data.retryId) {
-        const result = await retryScheduledTask(data.retryId, session);
-        await auditUserAction(
-          session.userId,
-          "scheduled_task.retry",
-          auditScheduledTaskDetail(result), undefined, session.currentTeamId);
-        return jsonResponse({ task: projectScheduledTask(result, session) });
+      if (intent.kind === "run") {
+        const { task, replayed } = await retryScheduledTask(intent.id, session, intent.operation);
+        // A repeated confirmation started nothing: the run it answers with was audited when it started.
+        if (!replayed) {
+          await auditUserAction(
+            session.userId,
+            "scheduled_task.retry",
+            auditScheduledTaskDetail(task), undefined, session.currentTeamId);
+        }
+        return jsonResponse({ task: projectScheduledTask(task, session) });
       }
-    if (!data.id)
+      const { id, changes: data } = intent;
+    if (!id)
         throw new ValidationError(t("api.missingTaskId", locale));
     if (data.approvalRequired === false && !sessionHasPermission(session, "command:approve")) {
       throw new ValidationError(t("backend.scheduled-task.disableApprovalRequiresApprover", locale));
     }
       const result = await updateScheduledTask(
-        data.id,
+        id,
         {
           name: data.name,
           cronExpression: data.cronExpression ?? data.cron,

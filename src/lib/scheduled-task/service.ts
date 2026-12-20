@@ -274,9 +274,28 @@ export async function toggleScheduledTask(
 	return getScheduledTask(id, session);
 }
 
+/**
+ * The run a manual run request with this key already started, as the task is now. The key names its initiator,
+ * customer and operation; a run of another task under it means the operation was sent for two tasks.
+ */
+async function startedManualRun(idempotencyKey: string, task: { id: string; teamId: string | null }, session: SessionScope) {
+	const run = await prisma.scheduledTaskRun.findFirst({
+		where: { commandRequest: { is: { idempotencyKey, teamId: task.teamId } } },
+		select: { scheduledTaskId: true },
+	});
+	if (!run) return null;
+	if (run.scheduledTaskId !== task.id) throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
+	return { task: await getScheduledTask(task.id, session), replayed: true };
+}
+
+/**
+ * Run a task once now. With the operation of one confirmation, a repeat of that request (a lost answer, a second
+ * click) is answered with the run it already started instead of starting another; without one, every call runs.
+ */
 export async function retryScheduledTask(
 	id: string,
 	session: SessionScope & { username?: string },
+	operation?: string,
 ) {
 	const task = await getScheduledTaskForSession(id, session);
 	if (!task) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
@@ -301,19 +320,25 @@ export async function retryScheduledTask(
 		throw new BusinessError(t("backend.scheduled-task.scheduledTaskMissingTargetServerOrCreatorCannot"));
 	}
 
+	const idempotencyKey = manualRunKey(session.userId, operation ? { teamId: task.teamId, id: operation } : undefined);
+	if (operation) {
+		const started = await startedManualRun(idempotencyKey, task, session);
+		if (started) return started;
+	}
+
 	// System path (no session on createCommandRequest): stamp teamId from the parent task.
 	// The requester shown on the command is the plan author. Name a different operator at dispatch time.
 	const title = session.userId === task.createdById
 		? commandRequestTitle("Scheduled task retry: ", task.name)
 		: commandRequestTitle((await serviceT())("backend.scheduled-task.manualRunBy", { actor: session.username || session.userId, name: task.name }), "");
-	let dispatchedTask = task;
+	const dispatched: { task?: NonNullable<typeof task> } = {};
 	await createCommandRequest({
 		title,
 		command: task.command,
 		reason: task.reason ?? `Manually retry scheduled task ${task.name}`,
 		submissionMode: "user",
 		requesterId: task.createdById,
-		idempotencyKey: manualRunKey(session.userId),
+		idempotencyKey,
 		serverIds: task.serverIds,
 		teamId: task.teamId ?? null,
 		approvalRequired: task.approvalRequired,
@@ -325,9 +350,15 @@ export async function retryScheduledTask(
 		});
 		if (!changed.count) throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
 		await tx.scheduledTaskRun.create({ data: { scheduledTaskId: id, commandRequestId, dispatchedAt, manual: true } });
-		dispatchedTask = await tx.scheduledTask.findUniqueOrThrow({ where: { id } });
+		dispatched.task = await tx.scheduledTask.findUniqueOrThrow({ where: { id } });
 	}, ...(task.source === "AI" || reviewedScheduleEndpoints(task) ? [{ origin: "SCHEDULED_TASK", scheduledTaskGuard: async (tx: Prisma.TransactionClient) => ({
 		approvalRequired: task.approvalRequired, aiSchedule: task.source === "AI", recordEndpointReceipts: await lockScheduledEndpoints(tx, task),
 	}) }] as const : []));
-	return (await visibleScheduledTargets([dispatchedTask], session))[0]!;
+	// A copy of this request committed first: the command request was answered by its key, without a run recorded here.
+	if (!dispatched.task) {
+		const started = await startedManualRun(idempotencyKey, task, session);
+		if (!started) throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
+		return started;
+	}
+	return { task: (await visibleScheduledTargets([dispatched.task], session))[0]!, replayed: false };
 }
