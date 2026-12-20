@@ -20,6 +20,24 @@ describe("StorageNodeList health UI", () => {
     vi.resetAllMocks();
   });
 
+  it.each([
+    ["zh", "通过文件 Agent 代理访问"],
+    ["en", "Proxied through the file Agent"],
+  ] as const)("names the bound server and describes Agent access once in the %s browser", (locale, access) => {
+    render(<StorageNodeList
+      canManageNodes
+      servers={[{ id: "agent", name: "Home server", host: "example.invalid" }]}
+      nodes={[{
+        id: "share", name: "Photos", serverId: "agent", driver: "AGENT", basePath: "/share",
+        isDefault: false, connectionSummary: "", fileCount: 0,
+        directAccess: { mode: "proxy", description: "", href: null },
+      }]}
+    />, { locale });
+    expect(screen.getByText(access)).toBeVisible();
+    expect(screen.getByText("Home server")).toBeVisible();
+    expect(screen.queryByText(/backend\.fileAgent/)).toBeNull();
+  });
+
   it("shows health status, last check time, latency, error summary and can trigger a manual check", async () => {
     post.mockResolvedValueOnce({ success: "节点健康检查完成：健康", health: { healthStatus: "HEALTHY" } });
 

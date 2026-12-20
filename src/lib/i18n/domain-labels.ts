@@ -122,7 +122,7 @@ const STORAGE_DRIVER_KEYS: Record<string, string> = {
 
 // A proxy-only connection shows the same description in place of a filesystem path.
 const PROXY_ONLY_KEYS: Record<string, string> = {
-  AGENT: "backend.fileAgent.proxy",
+  AGENT: "storagePage.agent.proxy",
 };
 
 const STORAGE_ACCESS_KEYS: Record<string, string> = {

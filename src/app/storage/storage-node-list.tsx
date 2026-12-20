@@ -103,6 +103,9 @@ function StorageNodeCard({
 	const [isPending, startTransition] = useTransition();
 	const health = getHealthPresentation(node.healthStatus, t);
 	const capabilities = findStorageDriverCapabilities(node.driver);
+	const connection = capabilities?.serverBinding === "file-share"
+		? servers.find(server => server.id === node.serverId)?.name
+		: getStorageConnectionLabel(t, node);
 	const sourceLabel = node.serverId
 			? t("storagePage.list.source.serverBound")
 			: capabilities?.transport === "filesystem" && node.isDefault
@@ -128,13 +131,13 @@ function StorageNodeCard({
 
 	return (
 		<article data-inset>
-			<div className="flex items-start justify-between gap-3">
-				<div>
+			<div className="flex flex-wrap items-start justify-between gap-3">
+				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-2">
 						<h3 className="ui-title-section">{node.name}</h3>
 						{node.teamName ? <Badge tone="neutral">{node.teamName}</Badge> : null}
 					</div>
-					{node.connectionHidden ? null : <p className="mt-2 break-all text-sm leading-7 text-[var(--text-secondary)]">{getStorageConnectionLabel(t, node)}</p>}
+					{!node.connectionHidden && connection && <p className="mt-2 break-all text-sm leading-7 text-[var(--text-secondary)]">{connection}</p>}
 				</div>
 					<div className="flex items-center gap-2">
 						<StatusBadge tone="neutral" className="!rounded-lg px-3 py-1 !text-sm">
