@@ -1,11 +1,7 @@
 // @vitest-environment node
 import { randomBytes, randomUUID, createHash } from "node:crypto";
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { createServer, type Server } from "node:https";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createSessionToken, getSessionCookieName, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
@@ -21,7 +17,7 @@ import { completeStorageFileUpload } from "../resumable-upload";
 import { createAgentFileClient } from "../agent-file-client";
 
 import { checkDriveWorkflows, checkDriveOwnership } from "./agent-drive-workflows";
-import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { startNativeAgentHub } from "@/lib/server/__tests__/native-agent-hub";
 
 const sessionCookieState = vi.hoisted(() => ({ name: "", value: "" }));
 vi.mock("next/headers", () => ({
@@ -53,66 +49,41 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
     };
     let apiToken: string;
     let dir: string, nodeId: string, hub: string, token: string, sessionId: string;
-    let http: Server, agent: ChildProcess | undefined;
+    let fixture: Awaited<ReturnType<typeof startNativeAgentHub>>;
     let disconnectAfterChunk = false;
     let successfulPolls = 0;
     const operations = new Map<string, string>();
     const resumeOffsets: number[] = [];
     async function start(writable: boolean) {
-      await writeFile(
-        join(dir, "config.json"),
-        JSON.stringify({ hub, token, root: join(dir, "shared"), writable }),
-        { mode: 0o600 },
-      );
       // seenAt is throttled and may still belong to the previous process on restart.
       const previousPolls = successfulPolls;
-      const child = spawn(binary!, ["-config", join(dir, "config.json")], {
-        env: {
-          ...process.env, SSL_CERT_FILE: join(dir, "cert.pem"),
-          ...(process.platform === "win32" && { GODEBUG: [process.env.GODEBUG, "x509sslcertoverrideplatform=1"].filter(Boolean).join(",") }),
-        },
-        stdio: ["ignore", "ignore", "pipe"],
-      });
-      agent = child;
-      let stderr = "", startupError = "";
-      child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-8192); });
-      child.once("error", error => { startupError = error.message; });
-      for (let i = 0; i < 100; i++) {
+      const agent = await fixture.start(binary!, JSON.stringify({ hub, token, root: join(dir, "shared"), writable }));
+      await agent.waitFor("file Agent pairing", async () => {
         const share = await prisma.agentFileShare.findUniqueOrThrow({ where: { storageNodeId: nodeId } });
-        if (startupError || child.exitCode !== null || child.signalCode !== null) {
-          throw new Error(`file Agent failed before pairing (${startupError || child.signalCode || child.exitCode}): ${stderr}`);
-        }
-        if (successfulPolls > previousPolls && share.seenAt && share.writable === writable) return;
-        await delay(100);
-      }
-      throw new Error(`file Agent timed out before pairing: ${stderr}`);
+        return successfulPolls > previousPolls && !!share.seenAt && share.writable === writable;
+      });
     }
     beforeAll(async () => {
-      assertDisposableTestDatabase();
-      dir = await mkdtemp(join(tmpdir(), "vch-agent-files-"));
+      fixture = await startNativeAgentHub(id, {
+        path: "/api/agent/v1/files",
+        post: POST,
+        observe(body, raw, status) {
+          const previous = JSON.parse(body).receipt;
+          const previousOp = previous && operations.get(previous.id);
+          if (previousOp === "begin") resumeOffsets.push(previous.result.offset);
+          if (status === 200) {
+            successfulPolls++;
+            const { job } = JSON.parse(raw);
+            if (job) operations.set(job.id, job.operation.op);
+          }
+          if (disconnectAfterChunk && previousOp === "chunk") {
+            disconnectAfterChunk = false;
+            return "disconnect";
+          }
+        },
+      });
+      ({ dir, hub } = fixture);
       await mkdir(join(dir, "shared"));
-      execFileSync(
-        "openssl",
-        [
-          "req",
-          "-x509",
-          "-newkey",
-          "rsa:2048",
-          "-nodes",
-          "-days",
-          "1",
-          "-subj",
-          "/CN=localhost",
-          "-addext",
-          "subjectAltName=IP:127.0.0.1",
-          "-keyout",
-          join(dir, "key.pem"),
-          "-out",
-          join(dir, "cert.pem"),
-        ],
-        { stdio: "ignore" },
-      );
-      await prisma.team.create({ data: { id, slug: id, name: id } });
       await prisma.identityTemplate.create({ data: { id, name: id, permissions: ["storage:read", "storage:write", "api-token:manage", "share:create"] } });
       await prisma.user.create({
         data: {
@@ -130,18 +101,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       apiToken = (
         await createApiToken({ session: await verifySessionToken(sessionCookieState.value), name: "download fixture", scopes: ["storage:read", "storage:write"] })
       ).token;
-      await prisma.server.create({
-        data: {
-          id,
-          name: id,
-          teamId: id,
-          tags: [],
-          host: "node.invalid",
-          username: "operator",
-          managementMode: "AGENT",
-          agentTokenHash: "management-identity",
-        },
-      });
       const node = await createStorageNode(
         {
           name: id,
@@ -156,55 +115,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       );
       nodeId = node.id;
       token = await pairFileShare(nodeId, actor);
-      http = createServer(
-        { key: await readFile(join(dir, "key.pem")), cert: await readFile(join(dir, "cert.pem")) },
-        async (req, res) => {
-          try {
-            const chunks: Buffer[] = [];
-            for await (const chunk of req) chunks.push(chunk);
-            const body = Buffer.concat(chunks).toString("utf8");
-            const response = await POST(
-              new Request(hub + "/api/agent/v1/files", {
-                method: "POST",
-                body,
-                headers: { authorization: req.headers.authorization ?? "" },
-              }),
-            );
-            const raw = await response.text();
-            const previous = JSON.parse(body).receipt;
-            const previousOp = previous && operations.get(previous.id);
-            if (previousOp === "begin") resumeOffsets.push(previous.result.offset);
-            if (response.ok) {
-              successfulPolls++;
-              const { job } = JSON.parse(raw);
-              if (job) operations.set(job.id, job.operation.op);
-            }
-            if (disconnectAfterChunk && previousOp === "chunk") {
-              disconnectAfterChunk = false;
-              agent?.kill("SIGKILL");
-            }
-            res.writeHead(response.status, { "Content-Type": "application/json" });
-            res.end(raw);
-          } catch {
-            res.writeHead(500);
-            res.end();
-          }
-        },
-      );
-      await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
-      hub = `https://127.0.0.1:${(http.address() as { port: number }).port}`;
     }, 30_000);
     afterAll(async () => {
-      agent?.kill();
-      http?.closeAllConnections();
-      if (http) await new Promise<void>((resolve) => http.close(() => resolve()));
+      await fixture?.stop();
       if (sessionId) await cleanupMediaUploadTempDir(sessionId);
       if (nodeId) await prisma.storageNode.deleteMany({ where: { id: nodeId } });
-      await prisma.server.deleteMany({ where: { id } });
       await prisma.user.deleteMany({ where: { id } });
-      await prisma.team.deleteMany({ where: { id } });
       await prisma.identityTemplate.deleteMany({ where: { id } });
-      if (dir) await rm(dir, { recursive: true, force: true });
+      await fixture?.close();
     });
     it("resumes a website upload after the Agent process dies, checks the bytes, and revokes the old drive on a mode switch", async () => {
       await start(true);
@@ -277,7 +195,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       const observation = await prisma.agentFileShare.findUniqueOrThrow({ where: { storageNodeId: nodeId } });
       expect(observation.lastReadAt).toBeInstanceOf(Date);
       expect(observation.lastWriteAt).toBeInstanceOf(Date);
-      agent?.kill();
       await start(false);
       await expect(client.write("disabled.txt", "test")).rejects.toThrow();
       await prisma.server.update({ where: { id }, data: { managementMode: "DIRECT", agentTokenHash: null } });
