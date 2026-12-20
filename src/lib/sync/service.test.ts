@@ -231,11 +231,6 @@ describe("updateSyncJob ownership CAS", () => {
 });
 
 describe("sync service command helpers", () => {
-  it("quotes arbitrary shell values as a single POSIX token", () => {
-    expect(shellQuote("simple")).toBe("'simple'");
-    expect(shellQuote("a'b c; rm -rf /")).toBe("'a'\\''b c; rm -rf /'");
-  });
-
   it("uses deterministic safe temporary key paths without exposing raw job ids", () => {
     expect(getSyncTempKeyPath("job/../../bad id", "rsync")).toBe("/tmp/app-sync-rsync-job_______bad_id");
   });

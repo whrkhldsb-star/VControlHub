@@ -1,21 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-	warn: vi.fn(),
-	backlog: vi.fn(),
-	prisma: {
-		itsmConnection: { findMany: vi.fn(async () => []) },
-		$queryRaw: vi.fn(),
-	},
-}));
+import { describe, expect, it } from "vitest";
 
 const repoFile = (relative: string) => readFileSync(path.resolve(__dirname, "../..", relative), "utf8");
-
-beforeEach(() => {
-	mocks.warn.mockClear();
-});
 
 describe("FR2-P2-4: pre-migration snapshot switches", () => {
 	it("passes both switches into the app container next to RUN_MIGRATIONS_ON_START", () => {
