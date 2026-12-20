@@ -191,7 +191,38 @@ describe("ApprovalOverridesSection", () => {
     expect(api.post).toHaveBeenCalledWith("/api/settings/approval-overrides/resolve", { serverIds: ["srv_1", "srv_2"] }, { signal: expect.any(AbortSignal) });
     expect(container.querySelector("[data-effective='commandApprovalPolicy']")).toHaveTextContent("Always require review");
     expect(container.querySelector("[data-effective='aiMaxAutomationMode']")).toHaveTextContent("Manual");
-    expect(container.querySelector("[data-preview-server='srv_1']")).toHaveTextContent("team:team_a");
+    expect(container.querySelector("[data-preview-server='srv_1']")).toHaveTextContent("rule “Acme is trusted” (Customer: Acme)");
+  });
+
+  it("[U5-21] names the matched rule and its customer, and re-resolves the open preview once that rule is deleted", async () => {
+    const servers = [{ id: "srv_1", name: "web-1", host: "10.0.0.1", teamName: "Acme", policyTags: [] }];
+    const target = { serverId: "srv_1", command: "always", ai: "always", deploy: "always", aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: false };
+    api.post.mockResolvedValueOnce({
+      policies: { ...platform, commandApprovalPolicy: "always" }, platform, overridden: true, degraded: false,
+      matchedRules: [{ id: "rule_1", scope: "customer", scopeKey: "team:team_a", fields: ["commandApprovalPolicy"], serverIds: ["srv_1"] }],
+      perTarget: [{ ...target, ruleIds: ["rule_1"] }], servers,
+    });
+    const { container } = render(<ApprovalOverridesSection serverOptions={servers} />);
+    await screen.findByText("Customer: Acme");
+    fireEvent.change(screen.getByLabelText("Search servers to preview"), { target: { value: "web" } });
+    fireEvent.click(container.querySelector("[data-preview-option='srv_1']")!);
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const line = () => container.querySelector("[data-preview-server='srv_1']");
+    await waitFor(() => expect(line()).toHaveTextContent("rule “Acme is trusted” (Customer: Acme)"));
+    expect(line()).not.toHaveTextContent("team:team_a");
+
+    let finishList = () => {};
+    api.get.mockImplementation(() => new Promise((resolve) => { finishList = () => resolve(list({ overrides: [] })); }));
+    api.delete.mockResolvedValue({ deleted: true });
+    api.post.mockResolvedValueOnce({ policies: platform, platform, overridden: false, degraded: false, matchedRules: [], perTarget: [{ ...target, ruleIds: [] }], servers });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    // The answer about the deleted rule is gone while the rules are read again, then the same server is asked again.
+    await waitFor(() => expect(container.querySelector("[data-policy-preview]")).toBeNull());
+    finishList();
+    await waitFor(() => expect(line()).toHaveTextContent("no rules"));
+    expect(screen.getByText("Platform defaults only")).toBeInTheDocument();
+    expect(api.post).toHaveBeenLastCalledWith("/api/settings/approval-overrides/resolve", { serverIds: ["srv_1"] }, { signal: expect.any(AbortSignal) });
   });
 
   it("reloads the summary and the same selected server's preview when platform policy is saved", async () => {

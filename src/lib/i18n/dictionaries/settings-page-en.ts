@@ -531,6 +531,8 @@ export const en: Record<string, string> = {
 	"settingsPage.approvalOverrides.preview.platformOnly": "Platform defaults only",
 	"settingsPage.approvalOverrides.preview.degraded": "Policy could not be read: failing closed",
 	"settingsPage.approvalOverrides.preview.noRules": "no rules",
+	"settingsPage.approvalOverrides.preview.ruleName": "rule “{name}” ({scope})",
+	"settingsPage.approvalOverrides.preview.changedRule": "a rule that has changed since; preview again",
 	"settingsPage.approvalOverrides.preview.noServers": "None of the chosen servers exists any more.",
 	"settingsPage.approvalOverrides.preview.serverSearch": "Search servers by name, address, customer or tag",
 	"settingsPage.approvalOverrides.preview.serverSearchAria": "Search servers to preview",

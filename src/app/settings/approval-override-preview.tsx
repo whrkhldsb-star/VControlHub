@@ -41,10 +41,12 @@ export function matchPreviewServers(servers: readonly PolicyPreviewServer[], que
   });
 }
 
-export function ApprovalOverridePreview({ formId, serverOptions, policyRevision }: {
+export function ApprovalOverridePreview({ formId, serverOptions, policyRevision, ruleLabel }: {
   policyRevision: string | null;
   formId: string;
   serverOptions: PolicyPreviewServer[];
+  /** A matched rule's name and scope as the rule list shows them; null for a rule that has changed since. */
+  ruleLabel: (ruleId: string) => string | null;
 }) {
   const { t } = useI18n();
   const { optionLabel, ceilingLabel } = approvalLabels(t);
@@ -189,7 +191,9 @@ export function ApprovalOverridePreview({ formId, serverOptions, policyRevision 
                     <span className="font-medium text-[var(--text-primary)]">{server.name}</span>
                     {server.teamName ? <span> · {server.teamName}</span> : null}
                     {server.policyTags.length > 0 ? <span className="font-mono"> · {server.policyTags.join(", ")}</span> : null}
-                    <span> · {rules.length > 0 ? rules.map((rule) => rule.scopeKey).join(t("common.listSeparator")) : t("settingsPage.approvalOverrides.preview.noRules")}</span>
+                    <span> · {rules.length > 0
+                      ? rules.map((rule) => ruleLabel(rule.id) ?? t("settingsPage.approvalOverrides.preview.changedRule")).join(t("common.listSeparator"))
+                      : t("settingsPage.approvalOverrides.preview.noRules")}</span>
                   </li>
                 );
               })}

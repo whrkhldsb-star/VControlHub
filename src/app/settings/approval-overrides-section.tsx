@@ -74,6 +74,15 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
     return t("settingsPage.approvalOverrides.scope.tagValue", { tag: row.serverTag ?? "" });
   };
 
+  // The preview names a matched rule as this list does, by its name and whom it applies to, never by its scope key.
+  // It resolves against the same saved revision as the list; a rule missing here has changed since (null).
+  const ruleLabel = (ruleId: string) => {
+    const row = data?.overrides.find((override) => override.id === ruleId);
+    if (!row) return null;
+    const scope = scopeLabel(row);
+    return row.description ? t("settingsPage.approvalOverrides.preview.ruleName", { name: row.description, scope }) : scope;
+  };
+
   const fieldValue = (value: string | false | null, field: OverrideField) => {
     if (value === null) return inheritLabel;
     if (field === "aiFullAutoAllowCritical") return t("settingsPage.approvalOverrides.neverAllowCritical");
@@ -390,7 +399,7 @@ export function ApprovalOverridesSection({ serverOptions = [], savedSettings }: 
         )
       ) : null}
 
-      <ApprovalOverridePreview formId={formId} serverOptions={serverOptions}
+      <ApprovalOverridePreview formId={formId} serverOptions={serverOptions} ruleLabel={ruleLabel}
         policyRevision={data ? JSON.stringify([data.platform, data.overrides.map(({ id, version }) => [id, version])]) : null} />
     </section>
   );

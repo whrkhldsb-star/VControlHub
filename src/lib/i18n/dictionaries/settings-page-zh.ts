@@ -554,6 +554,8 @@ export const zh: Record<string, string> = {
 	"settingsPage.approvalOverrides.preview.platformOnly": "仅平台默认",
 	"settingsPage.approvalOverrides.preview.degraded": "策略读取失败：按最严格处理",
 	"settingsPage.approvalOverrides.preview.noRules": "无规则",
+	"settingsPage.approvalOverrides.preview.ruleName": "规则“{name}”（{scope}）",
+	"settingsPage.approvalOverrides.preview.changedRule": "一条已变更的规则，请重新预览",
 	"settingsPage.approvalOverrides.preview.noServers": "所选服务器都已不存在。",
 	"settingsPage.approvalOverrides.preview.serverSearch": "搜索服务器：名称、地址、客户或标签",
 	"settingsPage.approvalOverrides.preview.serverSearchAria": "搜索要预览的服务器",
