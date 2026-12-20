@@ -138,7 +138,8 @@ export const WORKER_REGISTRY = Object.freeze(
   getWorkerDefinitions().map(definition => ({ ...definition, ...lifecycles[definition.id] })),
 );
 
-type RegistryState = Record<WorkerId, { started: boolean }>;
+/** `starts` counts start calls, so a start that finishes late can tell that a later one began meanwhile. */
+type RegistryState = Record<WorkerId, { started: boolean; starts?: number }>;
 
 /** Local flags survive hot reloads. Production health uses persistent heartbeats. */
 function getRegistryState(): RegistryState {
@@ -148,12 +149,20 @@ function getRegistryState(): RegistryState {
   ) as RegistryState;
 }
 
-export async function startWorker(id: WorkerId): Promise<void> {
+/**
+ * Resolves true when this call ran the start and no later start of the worker began while it waited. False when the
+ * worker was already running, or a later start (a restarted fleet) has it now.
+ */
+export async function startWorker(id: WorkerId): Promise<boolean> {
   const spec = WORKER_REGISTRY.find((w) => w.id === id);
   if (!spec) throw new Error(`Unknown worker: ${id}`);
-  if (getRegistryState()[id].started) return;
+  const state = getRegistryState()[id];
+  if (state.started) return false;
+  const turn = state.starts = (state.starts ?? 0) + 1;
   await spec.start();
-  getRegistryState()[id].started = true;
+  if (state.starts !== turn) return false;
+  state.started = true;
+  return true;
 }
 
 export function stopWorker(id: WorkerId): void {
@@ -177,8 +186,10 @@ export async function startAllWorkers(options: {
   for (const spec of WORKER_REGISTRY) {
     if (options.signal?.aborted) break;
     try {
-      await startWorker(spec.id);
-      if (options.signal?.aborted) { stopWorker(spec.id); break; }
+      const startedHere = await startWorker(spec.id);
+      // Stopped meanwhile: take back only what this fleet started. After a restart in the same process the
+      // worker may already belong to the next fleet, whose timer a blind stop cleared.
+      if (options.signal?.aborted) { if (startedHere) stopWorker(spec.id); break; }
       started.push(spec.id);
       log("worker started", { id: spec.id, jobType: spec.jobType });
     } catch (error) {

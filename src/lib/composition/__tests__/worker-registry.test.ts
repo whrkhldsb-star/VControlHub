@@ -54,7 +54,7 @@ const {
   startItsmOutboundWorkerMock,
   stopItsmOutboundWorkerForTestsMock,
 } = vi.hoisted(() => ({
-  startAiOpsScanWorkerMock: vi.fn(() => undefined),
+  startAiOpsScanWorkerMock: vi.fn(async () => undefined),
   stopAiOpsScanWorkerForTestsMock: vi.fn(),
   startAlertEvaluationWorkerMock: vi.fn(async () => undefined),
   stopAlertEvaluationWorkerForTestsMock: vi.fn(),
@@ -312,6 +312,50 @@ describe("worker registry", () => {
     const result = await startAllWorkers({ signal: shutdown.signal, logger: () => shutdown.abort() });
     expect(result.started).toHaveLength(1);
     expect(result.failed).toEqual([]);
+  });
+
+  it("leaves a worker the next fleet started running when an aborted fleet's start of it finishes late", async () => {
+    // A restart in the same process: the first fleet is still waiting on this worker's start when it is stopped.
+    const lookup = Promise.withResolvers<undefined>();
+    startAiOpsScanWorkerMock.mockImplementationOnce(() => lookup.promise);
+    const restart = new AbortController();
+    const first = startAllWorkers({ signal: restart.signal });
+    restart.abort();
+    stopAllWorkers();
+    await startAllWorkers({});
+    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(true);
+    stopAiOpsScanWorkerForTestsMock.mockClear();
+
+    lookup.resolve(undefined);
+    await first;
+
+    expect(stopAiOpsScanWorkerForTestsMock).not.toHaveBeenCalled();
+    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(true);
+  });
+
+  it("an aborted fleet takes back a start that finished after the stop when no later fleet has the worker", async () => {
+    const lookup = Promise.withResolvers<undefined>();
+    startAiOpsScanWorkerMock.mockImplementationOnce(() => lookup.promise);
+    const shutdown = new AbortController();
+    const first = startAllWorkers({ signal: shutdown.signal });
+    shutdown.abort();
+    stopAllWorkers();
+    stopAiOpsScanWorkerForTestsMock.mockClear();
+
+    lookup.resolve(undefined);
+    await first;
+
+    expect(stopAiOpsScanWorkerForTestsMock).toHaveBeenCalledOnce();
+    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(false);
+  });
+
+  it("an aborted fleet still stops what it started itself", async () => {
+    const shutdown = new AbortController();
+    startAiOpsScanWorkerMock.mockImplementationOnce(async () => { shutdown.abort(); return undefined; });
+    const result = await startAllWorkers({ signal: shutdown.signal });
+    expect(result.started).toEqual([]);
+    expect(stopAiOpsScanWorkerForTestsMock).toHaveBeenCalledOnce();
+    expect(getWorkerStatuses().find((s) => s.id === "ai-ops-scan")?.started).toBe(false);
   });
 
   it("startWorker marks the worker as started and is idempotent", async () => {
