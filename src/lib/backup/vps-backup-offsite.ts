@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { offsiteDestination, receiptVersionId } from "@/lib/storage/offsite/destination";
+import { offsiteDestination, readUploadedObject, receiptVersionId } from "@/lib/storage/offsite/destination";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -104,6 +104,8 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       record.checksumSha256,
       ...(options.signal ? [options.signal] : []),
     );
+    // Read back on the default request budget: the upload's allowance is for the transfer.
+    const object = await readUploadedObject(new S3Client(offsiteConfig), offsiteKey, uploaded);
     await prisma.vpsBackupRecord.update({
       where: { id: record.id },
       data: {
@@ -112,6 +114,8 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
         offsiteVersionId: receiptVersionId(uploaded.versionId),
         offsiteUploadedAt: new Date(),
         offsiteSize: localStat.size.toString(),
+        offsiteEtag: object?.etag ?? null,
+        offsiteModifiedAt: object?.modifiedAt ?? null,
         errorMessage: null,
       },
     });

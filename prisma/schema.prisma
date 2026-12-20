@@ -1661,6 +1661,10 @@ model VpsBackupRecord {
   offsiteKey         String?
   offsiteUploadedAt  DateTime?
   offsiteSize        String?
+  // What the store reported for the object right after the upload: an unversioned copy is told apart from a
+  // later replacement by these, not by comparing the store's clock with this host's.
+  offsiteEtag        String?
+  offsiteModifiedAt  DateTime?
 
   jobId                  String?   @unique
   job                    Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull, onUpdate: Cascade)

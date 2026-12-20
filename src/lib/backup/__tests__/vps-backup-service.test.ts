@@ -558,6 +558,7 @@ describe("uploadVpsBackupToOffsite", () => {
         expect(mocks.deleteMany).not.toHaveBeenCalled();
         return { etag: "etag-1" };
       });
+      offsiteMocks.headObject.mockResolvedValueOnce({ etag: "etag-1", lastModified: "Thu, 01 Jan 2026 00:00:05 GMT" });
 
       const { uploadVpsBackupToOffsite } = await import("../vps-backup-service");
       const result = await uploadVpsBackupToOffsite("rec_to");
@@ -566,11 +567,17 @@ describe("uploadVpsBackupToOffsite", () => {
       // Regression: the default 30s AbortSignal budget aborted large-artifact
       // uploads mid-stream. The client must be built with the 30-minute
       // streaming allowance (same as the control-plane offsite uploader).
-      expect(offsiteMocks.constructedWith).toHaveLength(1);
       expect(offsiteMocks.constructedWith[0]).toMatchObject({
         endpoint: "https://s3.example.com",
         timeoutMs: 30 * 60 * 1000,
       });
+      // The read-back of the uploaded object keeps the default budget and names the object in the receipt.
+      expect(offsiteMocks.constructedWith).toHaveLength(2);
+      expect(offsiteMocks.constructedWith[1]).not.toHaveProperty("timeoutMs");
+      expect(offsiteMocks.headObject).toHaveBeenCalledWith("vps-backups/srv_1/nginx-config-rec_to.tar.gz");
+      expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+        offsiteEtag: "etag-1", offsiteModifiedAt: new Date("2026-01-01T00:00:05.000Z"),
+      }) }));
       expect(offsiteMocks.putFile).toHaveBeenCalledWith("vps-backups/srv_1/nginx-config-rec_to.tar.gz", artifactPath, "application/gzip", "a".repeat(64));
     } finally {
       rmSync(artifactPath, { force: true });

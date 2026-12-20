@@ -94,6 +94,7 @@ async function removeVpsBackupArtifacts(recordId: string) {
     where: { id: recordId },
     select: {
       localPath: true, status: true, offsiteKey: true, offsiteDestination: true, offsiteVersionId: true, offsiteUploadedAt: true, offsiteSize: true,
+      offsiteEtag: true, offsiteModifiedAt: true,
     },
   });
   if (!record) {
@@ -120,7 +121,7 @@ async function removeVpsBackupArtifacts(recordId: string) {
     await deleteVpsOffsiteCopy(record.offsiteKey, record);
     await prisma.vpsBackupRecord.update({
       where: { id: recordId, status: "DELETING", ...offsite },
-      data: { offsiteKey: null, offsiteDestination: null, offsiteVersionId: null, offsiteUploadedAt: null, offsiteSize: null },
+      data: { offsiteKey: null, offsiteDestination: null, offsiteVersionId: null, offsiteUploadedAt: null, offsiteSize: null, offsiteEtag: null, offsiteModifiedAt: null },
     });
   }
 

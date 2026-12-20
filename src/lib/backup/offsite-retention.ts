@@ -3,7 +3,7 @@
  */
 import { createHash } from "node:crypto";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { offsiteDestination, receiptVersionId } from "@/lib/storage/offsite/destination";
+import { isUploadedObject, offsiteDestination, receiptVersionId } from "@/lib/storage/offsite/destination";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
@@ -30,7 +30,7 @@ export type OffsitePruneSummary = {
   cutoffIso: string;
 };
 const receiptSchema = z.object({
-  etag: z.string().optional(),
+  etag: z.string().optional(), modifiedAt: z.string().datetime().optional(),
   destination: z.string(), key: z.string(), type: z.string(), versionId: z.string().nullable().transform(receiptVersionId), uploadedAt: z.string().datetime(),
 });
 type Receipt = z.infer<typeof receiptSchema> & { id: string; value: string };
@@ -146,7 +146,7 @@ export async function pruneOffsiteObjects(options?: {
 
   const target = digest(destination);
   const skippedKeys = new Set<string>();
-  const managedKeys = new Map<string, { uploadedAt: Date; size?: string | null; etag?: string }>();
+  const managedKeys = new Map<string, { uploadedAt: Date; size?: string | null; etag?: string | null; modifiedAt?: Date | null }>();
   const verifiedIntents = new Set<string>();
   // The references to an object are expired in one committed transaction together with a durable intent. S3 is
   // called only after the commit, and the intent survives a failed or unacknowledged delete for the next run.
@@ -205,7 +205,7 @@ export async function pruneOffsiteObjects(options?: {
     const { key, versionId } = receipt;
     if (!versionId) {
       const uploadedAt = new Date(receipt.uploadedAt);
-      if (uploadedAt < cutoff) managedKeys.set(key, { uploadedAt, size: sizes.get(receipt.id), etag: receipt.etag });
+      if (uploadedAt < cutoff) managedKeys.set(key, { uploadedAt, size: sizes.get(receipt.id), etag: receipt.etag, modifiedAt: receipt.modifiedAt ? new Date(receipt.modifiedAt) : null });
       else skippedKeys.add(key);
       const entries = plainReceipts.get(key) ?? [];
       entries.push(receipt);
@@ -224,16 +224,16 @@ export async function pruneOffsiteObjects(options?: {
   }
   let cursor: string | undefined;
   while (deleted < maxDeletes) {
-    const rows: Array<{ id: string; offsiteKey: string | null; offsiteVersionId: string | null; offsiteUploadedAt: Date | null; offsiteSize: string | null }> = await prisma.vpsBackupRecord.findMany({
+    const rows: Array<{ id: string; offsiteKey: string | null; offsiteVersionId: string | null; offsiteUploadedAt: Date | null; offsiteSize: string | null; offsiteEtag: string | null; offsiteModifiedAt: Date | null }> = await prisma.vpsBackupRecord.findMany({
       where: { offsiteDestination: destination, offsiteKey: { startsWith: escapeLikeLiteral(prefix) }, offsiteUploadedAt: { lt: cutoff } },
-      select: { id: true, offsiteKey: true, offsiteVersionId: true, offsiteUploadedAt: true, offsiteSize: true }, orderBy: { id: "asc" }, take: 200,
+      select: { id: true, offsiteKey: true, offsiteVersionId: true, offsiteUploadedAt: true, offsiteSize: true, offsiteEtag: true, offsiteModifiedAt: true }, orderBy: { id: "asc" }, take: 200,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     for (const row of rows) {
       options?.signal?.throwIfAborted();
       const key = row.offsiteKey;
       const version = receiptVersionId(row.offsiteVersionId);
-      if (key && !version && row.offsiteUploadedAt) managedKeys.set(key, { uploadedAt: row.offsiteUploadedAt, size: row.offsiteSize });
+      if (key && !version && row.offsiteUploadedAt) managedKeys.set(key, { uploadedAt: row.offsiteUploadedAt, size: row.offsiteSize, etag: row.offsiteEtag, modifiedAt: row.offsiteModifiedAt });
       if (!key || !version || protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(version) || deleted >= maxDeletes) continue;
       versionedKeys.add(key);
       try {
@@ -242,7 +242,7 @@ export async function pruneOffsiteObjects(options?: {
         const intent = await prisma.$transaction(async tx => {
           const result = await tx.vpsBackupRecord.updateMany({
             where: { id: row.id, offsiteKey: key, offsiteVersionId: version, offsiteDestination: destination, offsiteUploadedAt: { lt: cutoff } },
-            data: { offsiteKey: null, offsiteUploadedAt: null, offsiteVersionId: null },
+            data: { offsiteKey: null, offsiteUploadedAt: null, offsiteVersionId: null, offsiteEtag: null, offsiteModifiedAt: null },
           });
           return result.count ? recordVersionIntent(tx, key, version, row.id) : null;
         });
@@ -305,7 +305,7 @@ export async function pruneOffsiteObjects(options?: {
       // Expire the references together before removing their object. A database failure leaves the
       // copy available. A failed S3 delete leaves an expired object for the next listing to retry.
       // Keep its last uploaded size, including zero, so catch-up can distinguish expiry from a first upload.
-      const data = { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: String(size), offsiteVersionId: null };
+      const data = { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: String(size), offsiteVersionId: null, offsiteEtag: null, offsiteModifiedAt: null };
       const intent = await prisma.$transaction(async tx => {
         const intentKey = intentKeyFor(target, key, null);
         const pending = await tx.offsiteBackupPendingDeletion.upsert({
@@ -358,7 +358,7 @@ export async function pruneOffsiteObjects(options?: {
       const receipt = managedKeys.get(obj.key);
       if (!isRecovery && !isProbe && !verifiedIntents.has(obj.key) && !receipt) continue;
       // Before the first deletion intent, compare against the upload, not the current listing alone.
-      if (receipt && (lastModified > receipt.uploadedAt || (receipt.size != null && receipt.size !== String(obj.size))
+      if (receipt && (!isUploadedObject(receipt, obj) || (receipt.size != null && receipt.size !== String(obj.size))
         || (receipt.etag && receipt.etag !== obj.etag))) continue;
       if (isRecovery && (!newestRecovery || lastModified.getTime() > newestRecovery.at)) {
         newestRecovery = { key: obj.key, at: lastModified.getTime() };

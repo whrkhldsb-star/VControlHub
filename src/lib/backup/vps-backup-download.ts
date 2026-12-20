@@ -46,6 +46,7 @@ export async function openVpsBackupDownload(serverId: string, recordId: string) 
 		select: {
 			localPath: true, backupType: true, status: true, checksumSha256: true,
 			offsiteKey: true, offsiteDestination: true, offsiteVersionId: true, offsiteSize: true, offsiteUploadedAt: true,
+			offsiteEtag: true, offsiteModifiedAt: true,
 		},
 	});
 	if (!record) throw new NotFoundError(apiCopy("apiCopy.record.not.found.60de363f"));

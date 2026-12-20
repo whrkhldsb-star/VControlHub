@@ -85,9 +85,31 @@ describe("offsite retention selection", () => {
     expect(mocks.vpsExpire).toHaveBeenCalledWith({
       where: { offsiteKey: "vch/2026-01-01/a-database.gz", offsiteDestination: DESTINATION, offsiteUploadedAt: { lt: new Date("2026-10-13T00:00:00Z") },
         OR: [{ offsiteVersionId: null }, { offsiteVersionId: { in: ["null", ""] } }] },
-      data: { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: "42", offsiteVersionId: null },
+      data: { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: "42", offsiteVersionId: null, offsiteEtag: null, offsiteModifiedAt: null },
     });
     expect(mocks.del).toHaveBeenCalledWith("vch/2026-01-01/a-database.gz", null, "etag-vch/2026-01-01/a-database.gz");
+  });
+
+  it("recognises an upload by what the store reported for it, whichever clock is behind", async () => {
+    const destination = platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" });
+    // The store dated both uploads an hour after this host recorded them.
+    const stored = "2026-01-02T01:00:00.000Z";
+    mocks.receipts.mockResolvedValue([
+      { key: PLATFORM_RECEIPT_PREFIX + "old", value: JSON.stringify({ destination, key: "vch/platform", versionId: null, type: "FULL",
+        etag: "etag-vch/platform", uploadedAt: "2026-01-02T00:00:00.000Z", modifiedAt: stored }) },
+      { key: PLATFORM_RECEIPT_PREFIX + "new", value: JSON.stringify({ destination, key: "vch/latest", versionId: null, type: "FULL",
+        etag: "latest", uploadedAt: "2026-01-03T00:00:00.000Z" }) },
+    ]);
+    const vps = (key: string, etag: string) => ({ id: key, offsiteKey: key, offsiteVersionId: null, offsiteUploadedAt: new Date("2026-01-02"),
+      offsiteSize: "42", offsiteEtag: etag, offsiteModifiedAt: new Date(stored) });
+    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? [vps("vch/vps", "etag-vch/vps"), vps("vch/replaced", "original")] : []);
+    mocks.list.mockResolvedValueOnce({ objects: [
+      object("vch/platform", stored), object("vch/vps", "2026-01-02T01:00:00.730Z"),
+      // Same size and an earlier date than the receipt's upload time: only the ETag tells it is another object.
+      object("vch/replaced", "2026-01-01T00:00:00.000Z"),
+    ] });
+    expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 2, errors: [] });
+    expect(deletedKeys()).toEqual(["vch/platform", "vch/vps"]);
   });
 
   it("requires a listed identity for historic platform and VPS null-version receipts", async () => {

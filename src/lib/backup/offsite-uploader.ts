@@ -27,7 +27,7 @@ import { getSetting } from "@/lib/settings/service";
 import { sendEmail } from "@/lib/notification/email";
 
 import { S3Client, S3Error, type S3ClientConfig } from "@/lib/storage/offsite/s3-client";
-import { receiptVersionId } from "@/lib/storage/offsite/destination";
+import { readUploadedObject, receiptVersionId } from "@/lib/storage/offsite/destination";
 import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 
@@ -269,10 +269,12 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 		const { etag, versionId } = uploadPath
 			? await client.putFile(key, uploadPath, contentType, compressed ? undefined : record.checksumSha256, ...(input.signal ? [input.signal] : []))
 			: await client.putObject(key, body!, contentType, ...(input.signal ? [input.signal] : []));
+		// Read back on the default request budget: the upload's allowance is for the transfer.
+		const object = await readUploadedObject(new S3Client({ ...clientConfig, timeoutMs: undefined }), key, { etag, versionId });
 		// 7. 写 DB (always persist receipt once the remote object upload succeeded)
 		const uploadedAt = new Date();
 		const receiptKey = PLATFORM_RECEIPT_PREFIX + record.id;
-		const receipt = JSON.stringify({ destination: platformOffsiteDestination(config), key, versionId: receiptVersionId(versionId), type: record.type, uploadedAt, etag });
+		const receipt = JSON.stringify({ destination: platformOffsiteDestination(config), key, versionId: receiptVersionId(versionId), type: record.type, uploadedAt, etag, modifiedAt: object?.modifiedAt });
 		await prisma.$transaction([prisma.setting.upsert({ where: { key: receiptKey }, create: { key: receiptKey, value: receipt }, update: { value: receipt } }),
 			prisma.backupRecord.update({
 			where: { id: record.id, status: "COMPLETED", offsiteKey: null, offsiteSize: null },

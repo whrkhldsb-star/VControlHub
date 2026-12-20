@@ -83,6 +83,7 @@ import { getSetting } from "@/lib/settings/service";
 import { retryPendingOffsiteUploads, uploadBackupToOffsite } from "../offsite-uploader";
 
 const mockPrisma = prisma as unknown as {
+	setting: { upsert: ReturnType<typeof vi.fn> };
 	backupRecord: {
 		findUnique: ReturnType<typeof vi.fn>;
 		update: ReturnType<typeof vi.fn>;
@@ -217,7 +218,11 @@ describe("uploadBackupToOffsite", () => {
 				filePath: relPath,
 			});
 			putObjectMock.mockResolvedValue({ etag: "etag-abc" });
+			headObjectMock.mockResolvedValue({ etag: "etag-abc", lastModified: "Thu, 01 Jan 2026 00:00:05 GMT" });
 			const result = await uploadBackupToOffsite({ backupId: "rec-1", projectRoot: dir });
+			// The receipt names the object by what the store reported for it right after the upload.
+			const receipt = JSON.parse(mockPrisma.setting.upsert.mock.calls[0]![0].create.value);
+			expect(receipt).toMatchObject({ etag: "etag-abc", modifiedAt: "2026-01-01T00:00:05.000Z" });
 			expect(result.ok).toBe(true);
 			if (result.ok && !result.skipped) {
 				expect(result.etag).toBe("etag-abc");
