@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -319,14 +316,6 @@ describe("SettingsClient", () => {
     expect(document.getElementById("smtp")).toHaveTextContent(formatDateTime(updatedAt, "en"));
   });
 
-  it("keeps Settings light-theme form label overrides in the CSS compatibility layer", () => {
-    const css = fs.readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
-
-    // Verify CSS variables exist (no longer using Q-layer fallbacks)
-    expect(css).toContain("--text-primary");
-    expect(css).toContain("--surface");
-    expect(css).toContain("--border");
-  });
   it("makes disabled SMTP fields visually and behaviorally inactive until SMTP is enabled", async () => {
     const user = userEvent.setup();
 

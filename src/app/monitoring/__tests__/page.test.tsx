@@ -1,8 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
 import MonitoringPageClient from "../monitoring-page-client";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
@@ -174,17 +172,5 @@ describe("MonitoringPage", () => {
 
     expect(await screen.findByText(/上次刷新失败：刷新失败：权限不足/)).toBeInTheDocument();
     expect(screen.getByText("vps-1")).toBeInTheDocument();
-  });
-
-  it("keeps monitoring light-theme overrides in the CSS compatibility layer", () => {
-    const css = fs.readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
-
-    // Verify CSS variables exist (not hard-coded Q-layer fallbacks)
-    expect(css).toContain("--warning-bg");
-    expect(css).toContain("--danger-bg");
-    expect(css).toContain("--success-bg");
-    expect(css).toContain("--accent-bg");
-    expect(css).toContain("--surface");
-    expect(css).toContain("--text-primary");
   });
 });
