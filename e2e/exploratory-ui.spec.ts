@@ -172,7 +172,7 @@ test("global search, language and theme controls work end to end", async ({ page
 	await expect(dialog).toBeVisible();
 	const searchbox = dialog.getByRole("combobox");
 	await searchbox.fill("设置");
-	await page.keyboard.press("ArrowDown");
+	// The page named exactly "设置" ranks first, so Enter opens it.
 	await page.keyboard.press("Enter");
 	await page.waitForURL(/\/settings/);
 
