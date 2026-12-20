@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-20T19:02:06.380Z",
+  "generatedAt": "2026-12-20T20:38:36.037Z",
   "summary": {
-    "sidebarMain": 27,
-    "sidebarSystem": 12,
+    "sidebarMain": 28,
+    "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 59,
     "apiRoutes": 229,
@@ -117,21 +117,13 @@
       {
         "href": "/tickets",
         "fallbackLabel": "Tickets & requests"
+      },
+      {
+        "href": "/itsm",
+        "fallbackLabel": "ITSM"
       }
     ],
     "system": [
-      {
-        "href": "/settings",
-        "fallbackLabel": "Settings"
-      },
-      {
-        "href": "/customers",
-        "fallbackLabel": "Customers"
-      },
-      {
-        "href": "/users",
-        "fallbackLabel": "Users"
-      },
       {
         "href": "/health",
         "fallbackLabel": "Platform health"
@@ -145,6 +137,26 @@
         "fallbackLabel": "Backups & migration"
       },
       {
+        "href": "/status",
+        "fallbackLabel": "Status board"
+      },
+      {
+        "href": "/public-status",
+        "fallbackLabel": "Status board settings"
+      },
+      {
+        "href": "/settings",
+        "fallbackLabel": "Settings"
+      },
+      {
+        "href": "/customers",
+        "fallbackLabel": "Customers"
+      },
+      {
+        "href": "/users",
+        "fallbackLabel": "Users"
+      },
+      {
         "href": "/audit",
         "fallbackLabel": "Audit log"
       },
@@ -155,18 +167,6 @@
       {
         "href": "/api-docs",
         "fallbackLabel": "API docs"
-      },
-      {
-        "href": "/itsm",
-        "fallbackLabel": "ITSM"
-      },
-      {
-        "href": "/status",
-        "fallbackLabel": "Status board"
-      },
-      {
-        "href": "/public-status",
-        "fallbackLabel": "Status board settings"
       }
     ],
     "mobileHrefs": [
@@ -532,8 +532,8 @@
     {
       "path": "/itsm",
       "file": "src/app/itsm/page.tsx",
-      "inSidebarMain": false,
-      "inSidebarSystem": true,
+      "inSidebarMain": true,
+      "inSidebarSystem": false,
       "declaredPermissions": [
         "ticket:manage"
       ],
