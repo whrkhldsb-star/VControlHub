@@ -11,7 +11,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * - permissions/roles always (RBAC catalog, no secrets)
  * - settings/aiProviders/announcements only on global scope
  * - commandTemplates shared catalog (no secrets)
- * - snippets: public + team members' private on team scope
+ *
+ * Snippets follow their teamId: team scope carries the customer's own, private ones included.
  *
  * Sensitive fields stripped in standard mode; full mode includes secrets.
  *

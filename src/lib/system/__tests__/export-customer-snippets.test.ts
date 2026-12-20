@@ -46,7 +46,7 @@ const h = vi.hoisted(() => {
 
 vi.mock("@/lib/db", () => ({ prisma: h.db, isUniqueViolation: () => false }));
 import { createSnippet } from "@/lib/snippet/service";
-import { exportSnippets, teamSnippetIdPrefix } from "@/lib/system/export-collectors";
+import { exportSnippets } from "@/lib/system/export-collectors";
 
 type Row = Record<string, unknown>;
 
@@ -82,29 +82,29 @@ afterEach(() => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe("F2 — a customer export carries only that customer's snippets", () => {
-	const snippet = (id: string, over: Row = {}) => ({
-		id, title: id, description: null, language: "text", osDialect: "ANY", content: "echo " + id, tags: [], isPrivate: true,
+	const snippet = (id: string, scope: string, teamId: string | null, over: Row = {}) => ({
+		id, scope, teamId, title: id, description: null, language: "text", osDialect: "ANY", content: "echo " + id, tags: [], isPrivate: true,
 		createdBy: "u_mover", createdAt: new Date("2026-11-01T00:00:00Z"), ...over,
 	});
 
-	it("records the owning customer in the snippet id and exports by it", async () => {
+	it("records the owning customer on the snippet", async () => {
 		h.db.snippet.create.mockImplementation(async ({ data }: { data: Row }) => ({ ...data, createdAt: new Date() }));
 		const created = await createSnippet({ title: "Private", content: "secret notes", isPrivate: true }, { userId: "u_mover", currentTeamId: "team_a", platformAdmin: false });
-		expect(String(created.id).startsWith(teamSnippetIdPrefix("team_a"))).toBe(true);
+		expect(created).toMatchObject({ scope: "CUSTOMER", teamId: "team_a" });
 	});
 
 	it("leaves another customer's private snippet behind when its author moved here", async () => {
 		// u_mover wrote a private snippet in team_a, then was transferred to team_b.
 		const rows = [
-			snippet(teamSnippetIdPrefix("team_a") + "private-in-a"),
-			snippet(teamSnippetIdPrefix("team_b") + "written-in-b"),
-			snippet("clegacycuid000000000000"), // legacy: no provable customer
-			snippet("sn-platform-shared", { isPrivate: false }),
+			snippet("private-in-a", "CUSTOMER", "team_a"),
+			snippet("written-in-b", "CUSTOMER", "team_b"),
+			snippet("no-customer", "UNSCOPED", null),
+			snippet("platform-shared", "PLATFORM", null, { isPrivate: false }),
 		];
-		const findMany = vi.fn(async ({ where, skip }: { where: { id?: { startsWith: string } }; skip?: number }) =>
-			skip ? [] : rows.filter((row) => !where.id || row.id.startsWith(where.id.startsWith)));
+		const findMany = vi.fn(async ({ where, skip }: { where: { teamId?: string }; skip?: number }) =>
+			skip ? [] : rows.filter((row) => !where.teamId || row.teamId === where.teamId));
 		const exported = await exportSnippets("team", "team_b", { snippet: { findMany } } as never);
-		expect(exported.map((row) => row.id)).toEqual([teamSnippetIdPrefix("team_b") + "written-in-b"]);
+		expect(exported).toEqual([expect.objectContaining({ id: "written-in-b", scope: "CUSTOMER", teamId: "team_b" })]);
 		expect(JSON.stringify(findMany.mock.calls)).not.toContain("createdBy");
 		expect(await exportSnippets("team", null, { snippet: { findMany } } as never)).toEqual([]);
 	});

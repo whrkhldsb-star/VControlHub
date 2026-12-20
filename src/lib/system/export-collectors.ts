@@ -7,7 +7,6 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
 import { isPortableSettingKey, PORTABLE_SETTING_KEYS } from "@/lib/settings/portable-keys";
 import type { Prisma } from "@prisma/client";
 
@@ -708,16 +707,6 @@ export async function exportApprovalPolicyOverrides(scope: ExportScope, db: Expo
   }));
 }
 
-/**
- * The id prefix of every snippet written in customer `teamId`: Snippet has no
- * owner column, so its immutable, server-generated id records the customer it
- * was created in (`sn-team-<sha256(teamId)>-…`, see teamSnippetPrefix in
- * snippet/service; a regression test keeps the two in step).
- */
-export function teamSnippetIdPrefix(teamId: string): string {
-  return `sn-team-${createHash("sha256").update(teamId).digest("hex")}-`;
-}
-
 export async function exportSnippets(
   scope: ExportScope,
   teamId: string | null,
@@ -725,8 +714,8 @@ export async function exportSnippets(
 ) {
   if (scope === "team" && !teamId) return [];
   const rows = await readAllPages(async (page) => db.snippet.findMany({
-    // The stamped customer stays authoritative even after the author transfers.
-    ...(scope === "team" && teamId ? { where: { id: { startsWith: teamSnippetIdPrefix(teamId) } } } : {}),
+    // The customer a snippet was created for owns it, even after its author transfers.
+    ...(scope === "team" && teamId ? { where: teamScopedWhere(teamId) } : {}),
     orderBy: [{ title: "asc" }, { id: "asc" }],
     ...page,
   }));
@@ -735,6 +724,8 @@ export async function exportSnippets(
 
 function mapSnippet(r: {
   id: string;
+  scope: "UNSCOPED" | "PLATFORM" | "CUSTOMER";
+  teamId: string | null;
   title: string;
   description: string | null;
   language: string;
@@ -747,6 +738,8 @@ function mapSnippet(r: {
 }) {
   return {
     id: r.id,
+    scope: r.scope,
+    teamId: r.teamId,
     title: r.title,
     description: r.description,
     language: r.language,

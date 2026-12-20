@@ -143,11 +143,17 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 	const ambiguousNames = new Set([...repeatedKeys(tables.identityTemplates.map((r) => r.name)), ...repeatedKeys(templates.map((r) => r.name))]);
 	const templateMap = mapByKey(tables.identityTemplates.filter((r) => !r.isBuiltin && !ambiguousNames.has(r.name)), templateKey,
 		templates.filter((r) => !r.isBuiltin && !builtinIds.has(r.id)).map((r) => ({ id: r.id, key: templateKey(r) })), new Set(byTemplateId.keys()));
+	// compat(remove by 2027-03-31): a package exported before snippets had a scope and a customer column records
+	// the owner in the id ("sn-platform-…", "sn-team-<sha256 of the customer id>-…"), and such an id follows its
+	// customer onto this instance's id. A row that carries a scope keeps its id and is never read this way.
 	const snippetPrefix = (teamId: string) => "sn-team-" + createHash("sha256").update(teamId).digest("hex") + "-";
-	const prefixes = new Map([...teamMap].map(([source, target]) => [snippetPrefix(source), snippetPrefix(target)]));
-	function snippetId(id: string) {
-		const prefix = /^sn-team-[a-f0-9]{64}-/.exec(id)?.[0];
-		return prefix && prefixes.has(prefix) ? prefixes.get(prefix) + id.slice(prefix.length) : id;
+	const prefixOwners = new Map(tables.teams.map((r) => [snippetPrefix(r.id), r.id]));
+	function ownerFromId(r: Tables["snippets"][number]): Tables["snippets"][number] {
+		const prefix = /^sn-team-[a-f0-9]{64}-/.exec(r.id)?.[0] ?? "";
+		const teamId = prefixOwners.get(prefix) ?? null;
+		const target = teamId && teamMap.get(teamId);
+		const scope = r.id.startsWith("sn-platform-") ? "PLATFORM" : r.id.startsWith("sn-team-") ? "CUSTOMER" : "UNSCOPED";
+		return { ...r, id: target ? snippetPrefix(target) + r.id.slice(prefix.length) : r.id, scope, teamId };
 	}
 
 	const id = (map: IdMap) => (value: string) => map.get(value) ?? value;
@@ -191,7 +197,8 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 		}),
 		aiProviders: tables.aiProviders.map((r) => ({ ...r, createdBy: user(r.createdBy) })),
 		announcements: tables.announcements.map((r) => ({ ...r, createdBy: userOrNull(r.createdBy) })),
-		snippets: tables.snippets.map((r) => ({ ...r, id: snippetId(r.id), createdBy: userOrNull(r.createdBy) })),
+		snippets: tables.snippets.map((r) => (r.scope ? r : ownerFromId(r)))
+			.map((r) => ({ ...r, teamId: teamOrNull(r.teamId), createdBy: userOrNull(r.createdBy) })),
 	};
 }
 
@@ -203,7 +210,7 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 export async function findMissingTeamIds(db: Pick<Tx, "team">, tables: Tables, overwrite: boolean): Promise<string[]> {
 	const referenced = unique([
 		...tables.sshKeys, ...tables.servers, ...tables.storageNodes, ...tables.commandTemplates, ...tables.playbooks, ...tables.alertRules,
-		...(tables.approvalPolicyOverrides ?? []),
+		...(tables.approvalPolicyOverrides ?? []), ...tables.snippets,
 	].map((row) => row.teamId).filter((teamId): teamId is string => Boolean(teamId)));
 	const projected = await projectTeamRows(db, referenced, tables.teams, overwrite);
 	return referenced.filter((teamId) => !projected.has(teamId));

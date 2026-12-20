@@ -57,6 +57,16 @@ enum SnippetOsDialect {
   WINDOWS
 }
 
+/// Who a snippet was created for, written once. Only a CUSTOMER snippet names a customer (a CHECK constraint);
+/// one whose customer row is gone keeps its scope with a null teamId and reaches only an administrator viewing
+/// all customers. An UNSCOPED row has no owner: it is older than the scope, or its creator had neither a
+/// customer nor the platform role, and its author is the one who reads it in a customer view.
+enum SnippetScope {
+  UNSCOPED
+  PLATFORM
+  CUSTOMER
+}
+
 enum CommandHaltReason {
   CANARY_FAILED
   TARGET_FAILED
@@ -223,6 +233,7 @@ model Team {
   shareLinks           ShareLink[]           @relation("TeamShareLinks")
   tickets              Ticket[]              @relation("TeamTickets")
   playbooks            Playbook[]            @relation("TeamPlaybooks")
+  snippets             Snippet[]             @relation("TeamSnippets")
   playbookRuns         PlaybookRun[]         @relation("TeamPlaybookRuns")
   notifications        Notification[]        @relation("TeamNotifications")
   auditLogs            AuditLog[]            @relation("TeamAuditLogs")
@@ -1767,9 +1778,13 @@ model Snippet {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   creator     User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  scope       SnippetScope     @default(UNSCOPED)
+  teamId      String?
+  team        Team?            @relation("TeamSnippets", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([createdBy, updatedAt])
   @@index([osDialect, updatedAt])
+  @@index([teamId, updatedAt])
   @@map("snippets")
 }
 

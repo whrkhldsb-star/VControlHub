@@ -1,5 +1,4 @@
 /** @vitest-environment node */
-import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { exportFileSchema } from "../config-schema";
 
@@ -253,9 +252,8 @@ describe("team scope leaves platform-wide tables out entirely", () => {
 
   it("exports a customer's snippets by the customer they were written in, not by today's members", async () => {
     await exportSnippets("team", "team_a");
-    const prefix = `sn-team-${createHash("sha256").update("team_a").digest("hex")}-`;
     expect(model("snippet").findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: { startsWith: prefix } },
+      where: { teamId: "team_a" },
     }));
     // Never selected by creator: a member moved in from another customer
     // brings none of that customer's private snippets along.

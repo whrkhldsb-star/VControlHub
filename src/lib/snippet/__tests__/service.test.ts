@@ -85,10 +85,19 @@ describe("snippet service", () => {
       await createSnippet(input, author);
       await createSnippet(input, { ...author, currentTeamId: "team-b" });
       await createSnippet(input, { ...author, currentTeamId: null, platformAdmin: true });
-      const ids = state.createCalls.map(call => String(call.data.id));
-      expect(ids[0]).toMatch(/^sn-team-[0-9a-f]{64}-/);
-      expect(ids[1]!.slice(0, 72)).not.toBe(ids[0]!.slice(0, 72));
-      expect(ids[2]).toMatch(/^sn-platform-/);
+      await createSnippet(input, { ...author, currentTeamId: null });
+      await createSnippet(input);
+      const owners = state.createCalls.map(({ data }) => ({ scope: data.scope, teamId: data.teamId }));
+      expect(owners).toEqual([
+        { scope: "CUSTOMER", teamId: "team-a" },
+        { scope: "CUSTOMER", teamId: "team-b" },
+        { scope: "PLATFORM", teamId: undefined },
+        // Neither a customer nor an administrator, and an internal caller: the column defaults (unscoped, no customer).
+        { scope: undefined, teamId: undefined },
+        { scope: undefined, teamId: undefined },
+      ]);
+      // The id says nothing about the owner: it is left to the column default.
+      expect(state.createCalls.every(({ data }) => !("id" in data))).toBe(true);
       expect(state.createCalls[0]!.data.createdBy).toBe(author.userId);
     });
 

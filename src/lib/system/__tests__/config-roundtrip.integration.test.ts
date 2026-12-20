@@ -70,7 +70,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 			steps: [{ id: "notify", name: "Notify", type: "send_notification", config: { recipientUserId: `${p}-user`, subject: "Status", body: "Done" } }],
 			teamId: `${p}-team-src`, createdById: `${p}-maker` } });
 		await prisma.announcement.create({ data: { id: `${p}-ann`, title: `${p}-notice`, body: "maintenance", createdBy: `${p}-maker` } });
-		await prisma.snippet.create({ data: { id: `${p}-snip`, title: `${p}-snippet`, content: "echo ok", createdBy: `${p}-maker` } });
+		await prisma.snippet.create({ data: { id: `${p}-snip`, title: `${p}-snippet`, content: "echo ok", createdBy: `${p}-maker`, scope: "CUSTOMER", teamId: `${p}-team-src` } });
 
 		const exported = await buildExportFile({ session: admin as never, mode: "full", scope: "global", sourceDomain: "source.test" });
 		// Validate this test's rows as uploaded JSON. Other suites sharing the
@@ -119,6 +119,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		expect(file.tables.teams.map((team) => team.slug)).toEqual([`${p}-acme`]);
 		expect(file.tables.teamMembers).toEqual([expect.objectContaining({ userId: `${p}-user`, identityTemplateId: "identity:customer_admin" })]);
 		expect(file.tables.servers.find((server) => server.id === `${p}-win`)).toMatchObject({ operatingSystem: "WINDOWS", managementMode: "AGENT", rdpPassword });
+		expect(file.tables.snippets).toEqual([expect.objectContaining({ id: `${p}-snip`, scope: "CUSTOMER", teamId: `${p}-team-src` })]);
 	});
 
 	it("imports into an instance whose objects carry other ids, keeping every link", async () => {
@@ -141,6 +142,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		// A WebDAV node keeps its endpoint, an SFTP node its host-key pin, a 2FA account its recovery codes.
 		expect(await prisma.storageNode.findUniqueOrThrow({ where: { id: `${p}-dav` } })).toMatchObject({ teamId: `${p}-team-dst`, webdavConfigEncrypted: "enc:dav" });
 		expect(await prisma.storageNode.findUniqueOrThrow({ where: { id: `${p}-sftp` } })).toMatchObject({ hostKeySha256: "SHA256:sftp" });
+		expect(await prisma.snippet.findUniqueOrThrow({ where: { id: `${p}-snip` } })).toMatchObject({ scope: "CUSTOMER", teamId: `${p}-team-dst` });
 		expect(decrypt(user.twoFactorSecret!)).toBe("JBSWY3DPEHPK3PXP");
 		expect(user.twoFactorRecoveryCodes).toEqual(["hash-1", "hash-2"]);
 		// Nothing duplicated under the source ids.

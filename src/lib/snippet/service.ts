@@ -1,9 +1,8 @@
 import { Prisma, type SnippetOsDialect } from "@prisma/client";
-import { createHash, randomUUID } from "node:crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
 import type { SnippetOsDialectValue, SnippetTargetOs } from "./schema";
 import { canMutateSnippet } from "./permissions";
@@ -15,62 +14,41 @@ export function snippetViewer(session: TeamSession): SnippetViewer {
   return { userId: session.userId, currentTeamId: session.currentTeamId ?? null, platformAdmin: isGlobalTeamManager(session) };
 }
 
-// Snippet has no ownership column. Its server-generated, immutable ID records
-// the original sharing scope. Legacy CUIDs have no provable scope and only
-// their owner and platform administrators can read them.
-function teamSnippetPrefix(teamId: string) {
-  return `sn-team-${createHash("sha256").update(teamId).digest("hex")}-`;
-}
-
-const TEAM_PREFIX = "sn-team-";
-const PLATFORM_PREFIX = "sn-platform-";
-/** Upper bound on archived customers excluded by prefix in the all-customers view. */
-const MAX_ARCHIVED_TEAM_EXCLUSIONS = 5_000;
-
 /** A platform admin in "all customers" mode (same rule as `seesAllCustomers`). */
 function viewerSeesAllCustomers(viewer: SnippetViewer) {
   return viewer.platformAdmin && !viewer.currentTeamId;
 }
 
 /**
- * Which snippets the viewer may see:
+ * Which snippets the viewer may see. The owner is the row's `scope` and `teamId`, written once at creation;
+ * ids generated before those columns existed still start with a scope prefix, which nothing reads.
  * - all-customers platform admin: every shared snippet plus their own, minus archived customers' snippets;
  * - otherwise: platform-shared snippets, shared snippets of the current live customer, and their own
  *   snippets only when they belong to that live customer, to the platform (platform admins only) or are
- *   unscoped legacy rows. A transferred or demoted author no longer reaches their old scope's snippets.
+ *   unscoped. A transferred or demoted author no longer reaches their old scope's snippets.
  */
-async function snippetScopeWhere(viewer: SnippetViewer): Promise<Prisma.SnippetWhereInput> {
+function snippetScopeWhere(viewer: SnippetViewer): Prisma.SnippetWhereInput {
   if (viewerSeesAllCustomers(viewer)) {
-    const archived = await prisma.team.findMany({
-      where: { deletedAt: { not: null } },
-      select: { id: true },
-      take: MAX_ARCHIVED_TEAM_EXCLUSIONS,
-    });
-    return {
-      OR: [{ isPrivate: false }, { createdBy: viewer.userId }],
-      ...(archived.length ? { NOT: archived.map((team) => ({ id: { startsWith: teamSnippetPrefix(team.id) } })) } : {}),
-    };
+    return { AND: [{ OR: [{ isPrivate: false }, { createdBy: viewer.userId }] }, liveCustomerRowsWhere()] };
   }
-  const liveTeam = viewer.currentTeamId
-    ? await prisma.team.findFirst({ where: { id: viewer.currentTeamId, deletedAt: null }, select: { id: true } })
-    : null;
-  const teamId = liveTeam?.id ?? null;
-  const teamPrefix = teamId ? teamSnippetPrefix(teamId) : null;
+  const teamId = viewer.currentTeamId;
+  // The selected customer's snippets, only while that customer is live.
+  const inCustomer = teamId ? { scope: "CUSTOMER" as const, teamId, team: { deletedAt: null } } : null;
   const admin = { roles: { some: { role: { key: "admin" } } } };
   return {
     OR: [
-      { isPrivate: false, id: { startsWith: PLATFORM_PREFIX }, creator: { is: admin } },
-      ...(teamId && teamPrefix ? [{
+      { isPrivate: false, scope: "PLATFORM", creator: { is: admin } },
+      ...(inCustomer ? [{
         isPrivate: false,
-        id: { startsWith: teamPrefix },
-        creator: { is: { OR: [admin, { teamMembership: { is: { teamId } } }] } },
+        ...inCustomer,
+        creator: { is: { OR: [admin, { teamMembership: { is: { teamId: inCustomer.teamId } } }] } },
       }] : []),
       {
         createdBy: viewer.userId,
         OR: [
-          ...(teamPrefix ? [{ id: { startsWith: teamPrefix } }] : []),
-          ...(viewer.platformAdmin ? [{ id: { startsWith: PLATFORM_PREFIX } }] : []),
-          { NOT: [{ id: { startsWith: TEAM_PREFIX } }, { id: { startsWith: PLATFORM_PREFIX } }] },
+          ...(inCustomer ? [inCustomer] : []),
+          ...(viewer.platformAdmin ? [{ scope: "PLATFORM" as const }] : []),
+          { scope: "UNSCOPED" },
         ],
       },
     ],
@@ -100,10 +78,12 @@ export async function createSnippet(
 ) {
   requireNonBlank(input.title, t("backend.snippet.titleAndContentRequired"));
   requireNonBlank(input.content, t("backend.snippet.titleAndContentRequired"));
-  const prefix = viewer?.currentTeamId ? teamSnippetPrefix(viewer.currentTeamId) : viewer?.platformAdmin ? PLATFORM_PREFIX : null;
+  // The selected customer owns it, else the platform (administrators only); any other caller leaves it unscoped.
+  const owner = viewer?.currentTeamId ? { scope: "CUSTOMER" as const, teamId: viewer.currentTeamId }
+    : viewer?.platformAdmin ? { scope: "PLATFORM" as const } : {};
   return prisma.snippet.create({
     data: {
-      ...(prefix ? { id: prefix + randomUUID() } : {}),
+      ...owner,
       title: input.title.trim(),
       content: input.content,
       language: input.language?.trim() || "text",
@@ -144,7 +124,7 @@ export async function listSnippets(input: {
   // Literal search: `%`, `_` and a trailing `\` are text, not LIKE syntax.
   const needle = q ? escapeLikeLiteral(q) : "";
   // Shared snippets the viewer's customer may see, plus their own ones in scope.
-  const privacyFilter = await snippetScopeWhere(input.viewer);
+  const privacyFilter = snippetScopeWhere(input.viewer);
   const baseAnd: Prisma.SnippetWhereInput[] = [
     input.language ? { language: input.language } : {},
     q
@@ -235,11 +215,11 @@ export async function listSnippets(input: {
 
 type MutationActor = Partial<SnippetViewer> & { canManageAll?: boolean };
 
-async function visibleSnippet(id: string, actor?: MutationActor): Promise<Prisma.SnippetWhereInput> {
+function visibleSnippet(id: string, actor?: MutationActor): Prisma.SnippetWhereInput {
   const viewer = { userId: actor?.userId ?? "", currentTeamId: actor?.currentTeamId ?? null, platformAdmin: actor?.platformAdmin ?? false };
   // The management override reaches every snippet only from the all-customers view.
   if (viewerSeesAllCustomers(viewer) && actor?.canManageAll) return { id };
-  return { id, AND: [await snippetScopeWhere(viewer)] };
+  return { id, AND: [snippetScopeWhere(viewer)] };
 }
 
 export async function getSnippet(
@@ -247,7 +227,7 @@ export async function getSnippet(
   actor: SnippetViewer & { canManageAll?: boolean },
 ) {
   const visible = await prisma.snippet.findFirst({
-    where: await visibleSnippet(id, actor),
+    where: visibleSnippet(id, actor),
   });
   if (!visible) throw new NotFoundError(t("backend.snippet.snippetNotFound"));
   return visible;
@@ -266,7 +246,7 @@ export async function updateSnippet(
   },
   actor?: MutationActor,
 ) {
-  const existing = await prisma.snippet.findFirst({ where: await visibleSnippet(id, actor) });
+  const existing = await prisma.snippet.findFirst({ where: visibleSnippet(id, actor) });
   if (!existing) throw new NotFoundError(t("backend.snippet.snippetNotFound"));
   if (!canMutateSnippet(existing.createdBy, actor)) {
     throw new ForbiddenError(t("backend.snippet.noPermissionToModifyOthersSnippets"));
@@ -290,7 +270,7 @@ export async function updateSnippet(
 }
 
 export async function deleteSnippet(id: string, actor?: MutationActor) {
-  const existing = await prisma.snippet.findFirst({ where: await visibleSnippet(id, actor) });
+  const existing = await prisma.snippet.findFirst({ where: visibleSnippet(id, actor) });
   if (!existing) throw new NotFoundError(t("backend.snippet.snippetNotFound"));
   if (!canMutateSnippet(existing.createdBy, actor)) {
     throw new ForbiddenError(t("backend.snippet.noPermissionToDeleteOthersSnippets"));

@@ -8,7 +8,6 @@
  * - AiProvider.apiKey → null
  * - Setting sensitive keys → ""
  */
-import { createHash } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 
 // Mock prisma
@@ -272,11 +271,10 @@ describe("export-service multi-tenant scope", () => {
       } as never,
     });
 
-    // The owning customer is recorded in the snippet's immutable id (see
-    // snippet/service): a private snippet a transferred member wrote in
-    // another customer is not this customer's.
+    // A snippet belongs to the customer it was created for: a private snippet
+    // a transferred member wrote in another customer is not this customer's.
     expect(prisma.snippet.findMany).toHaveBeenLastCalledWith({
-      where: { id: { startsWith: `sn-team-${createHash("sha256").update("team_a").digest("hex")}-` } },
+      where: { teamId: "team_a" },
       orderBy: [{ title: "asc" }, { id: "asc" }],
       skip: 0,
       take: 500,

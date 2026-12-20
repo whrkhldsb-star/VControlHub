@@ -237,8 +237,10 @@ export async function importSnippets(
   counts.skipped += t.snippets.length - plan.length;
   const creates = [];
   for (const { row, action } of plan) {
-    const { id, createdAt, ...data } = row;
-    if (action === "create") creates.push({ id, ...data, createdAt: parseDate(createdAt, "snippets.createdAt") });
+    const { id, createdAt, scope, teamId, ...data } = row;
+    // The owner is written once: an existing snippet keeps its own, and only a customer snippet names a customer.
+    const owner = { scope, teamId: scope === "CUSTOMER" ? teamId : null };
+    if (action === "create") creates.push({ id, ...owner, ...data, createdAt: parseDate(createdAt, "snippets.createdAt") });
     else {
       await tx.snippet.update({ where: { id }, data });
       counts.updated++;

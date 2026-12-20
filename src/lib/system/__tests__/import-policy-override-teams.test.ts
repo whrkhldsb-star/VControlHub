@@ -102,6 +102,7 @@ describe("R20 post-merge deep audit regressions", () => {
         commandTemplates: [],
         playbooks: [],
         alertRules: [],
+        snippets: [],
         approvalPolicyOverrides: [
           {
             id: "ovr-1",

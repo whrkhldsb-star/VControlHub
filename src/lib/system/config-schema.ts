@@ -16,7 +16,6 @@
 import { z } from "zod";
 import { refineApprovalOverride } from "@/lib/command/approval-override-refinement";
 import { userDisplayNameSchema } from "@/lib/user/schema";
-
 import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { createServerSchema } from "@/lib/server/schema";
 import { assertRdpHostAllowed } from "@/lib/server/rdp-profile";
@@ -342,6 +341,7 @@ const announcementSchema = z.object({
 
 const snippetSchema = z.object({
   id: z.string(),
+  scope: z.enum(["UNSCOPED", "PLATFORM", "CUSTOMER"]).optional(), teamId: z.string().nullable().optional(),
   title: z.string(),
   description: z.string().nullable(),
   language: z.string(),
