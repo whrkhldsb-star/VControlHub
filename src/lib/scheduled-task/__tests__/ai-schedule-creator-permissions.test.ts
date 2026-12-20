@@ -21,7 +21,7 @@ vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTas
 vi.mock("@/lib/notification/service", () => ({ notifyCommandPending: vi.fn(async () => {}), notifyCommandResult: vi.fn(async () => {}) }));
 
 const server = { id: "server", host: "node.example", port: 22, username: "user", hostKeySha256: "pin", managementMode: "DIRECT",
-  agentTokenHash: null, teamId: "team", operatingSystem: "LINUX", connectionType: "PASSWORD", sshKeyId: null, enabled: true };
+  agentTokenHash: null, teamId: "team", operatingSystem: "LINUX", connectionType: "PASSWORD", password: "stored", sshKeyId: null, enabled: true };
 beforeEach(() => { vi.resetAllMocks(); db.setting.findMany.mockResolvedValue([]); });
 
 describe.each(["worker", "manual"])("AI schedules via %s", path => {

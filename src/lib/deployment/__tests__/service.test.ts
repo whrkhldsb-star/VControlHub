@@ -54,7 +54,7 @@ describe("deployment service", () => {
     mockTeamCreateData.mockImplementation((session: SessionScope) => (session.currentTeamId ? { teamId: session.currentTeamId } : {}));
     mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
     mockPrisma.server.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
-      (where.id.in ?? []).map((id: string) => ({ id })),
+      (where.id.in ?? []).map((id: string) => ({ id, connectionType: "SSH_KEY", sshKeyId: "key1", hostKeySha256: "SHA256:pinned" })),
     );
     mockPrisma.commandTemplate.findUnique.mockResolvedValue({ id: "tmpl1", name: "Nginx", command: "apt install {{pkg}}", rollbackCommand: "apt remove {{pkg}}", variables: ["pkg"] });
     mockPrisma.commandTemplate.findFirst.mockResolvedValue({ id: "tmpl1", name: "Nginx", command: "apt install {{pkg}}", rollbackCommand: "apt remove {{pkg}}", variables: ["pkg"] });

@@ -36,12 +36,13 @@ it.each([true, false])("shows the next step for an empty inventory according to 
 
 it("links an unavailable command target to its inventory row outside the selection label", async () => {
 	mocks.perms.add("server:read");
-	const server = { host: "server.local", enabled: true, operatingSystem: "LINUX", onboardingStatus: "READY" };
+	const server = { host: "server.local", enabled: true, operatingSystem: "LINUX", onboardingStatus: "READY", connectionType: "SSH_KEY", sshKeyId: "key", hostKeySha256: "pinned" };
 	mocks.servers.mockResolvedValue([
 		{ ...server, id: "ready", name: "Available server" },
 		{ ...server, id: "fallback", name: "Fallback server", managementMode: "AGENT", connectionType: "PASSWORD", password: "configured", hostKeySha256: "pinned" },
 		{ ...server, id: "disabled", name: "Disabled server", enabled: false },
 		{ ...server, id: "draft/1", name: "Draft server", onboardingStatus: "DRAFT" },
+		{ ...server, id: "unpinned", name: "Unpinned server", hostKeySha256: null },
 	]);
 	renderWithI18n(await CommandsPage({}), { locale: "en" });
 	expect(screen.getByRole("checkbox", { name: /Available server/ })).toBeEnabled();
@@ -51,9 +52,12 @@ it("links an unavailable command target to its inventory row outside the selecti
 	expect(screen.getByRole("checkbox", { name: /Disabled server/ })).toBeDisabled();
 	expect(screen.getByText(t("serverOverviewCard.disabled", "en"))).toBeVisible();
 	expect(screen.getByRole("checkbox", { name: /Draft server/ })).toBeDisabled();
-	const inventoryLink = screen.getByRole("link", { name: t("serversPage.create.viewInventory", "en") });
-	expect(inventoryLink).toHaveAttribute("href", "/servers?serverId=draft%2F1");
-	expect(inventoryLink.closest("label")).toBeNull();
+	// Dispatch refuses a direct node without a pinned host key, so the picker does not offer it either.
+	expect(screen.getByRole("checkbox", { name: /Unpinned server/ })).toBeDisabled();
+	expect(screen.getByText(t("serversPage.command.sshNotReady", "en"))).toBeVisible();
+	const inventoryLinks = screen.getAllByRole("link", { name: t("serversPage.create.viewInventory", "en") });
+	expect(inventoryLinks.map(link => link.getAttribute("href"))).toEqual(["/servers?serverId=draft%2F1", "/servers?serverId=unpinned"]);
+	for (const link of inventoryLinks) expect(link.closest("label")).toBeNull();
 });
 
 it.each(["hidden", "missing", "no command:read"])("refuses rerun prefill for %s", async condition => {
@@ -86,7 +90,7 @@ it("explains missing server:read before querying inventory or history", async ()
 
 it.each([{ first: [] }, { first: [{ dispatchOrder: 0, server: null }] }])("does not promote the first visible server when the historical canary is gone (%j)", async ({ first }) => {
 	mocks.perms.add("server:read"); mocks.perms.add("command:read");
-	mocks.servers.mockResolvedValue([{ id: "b", name: "Beta", host: "b.local", enabled: true, operatingSystem: "LINUX" }]);
+	mocks.servers.mockResolvedValue([{ id: "b", name: "Beta", host: "b.local", enabled: true, operatingSystem: "LINUX", connectionType: "SSH_KEY", sshKeyId: "key", hostKeySha256: "pinned" }]);
 	mocks.detail.mockResolvedValue({ command: "hostname", title: "Check", canaryFirst: true, maxConcurrency: 2, stopOnFailure: true, targets: [...first, { dispatchOrder: 1, server: { id: "b" } }] });
 	renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original" }) }), { locale: "en" });
 	expect(screen.getByText(/previous canary is unavailable/)).toBeVisible(); expect(screen.getByLabelText("Target #1 (canary)")).toHaveValue("");

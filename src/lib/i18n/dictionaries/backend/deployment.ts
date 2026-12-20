@@ -1,7 +1,7 @@
 export const zh: Record<string, string> = {
 	"backend.deployment.deploymentTemplateIsRequired": "必须选择部署模板",
 	"backend.deployment.invalidVariablesJson": "部署变量 JSON 格式无效，无法安全启动部署",
-	"backend.deployment.targetUnavailable": "一个或多个目标 VPS 已禁用、尚未完成初始化或最近监控为离线；请先恢复节点可用性",
+	"backend.deployment.targetUnavailable": "一个或多个目标 VPS 已禁用、尚未完成初始化、没有可用的 SSH 登录，或最近监控为离线；请先恢复节点可用性",
 	"backend.deployment.requesterIsRequired": "必须指定请求人",
 	"backend.deployment.atLeast1TargetVpsMustBeSelected": "至少选择 1 台目标 VPS",
 	"backend.deployment.reasonMustBeAtMost500Characters": "原因最多 500 个字符",
@@ -108,7 +108,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
 	"backend.deployment.deploymentTemplateIsRequired": "Deployment template is required",
 	"backend.deployment.invalidVariablesJson": "Deployment variables JSON is malformed; refusing to start the deployment",
-	"backend.deployment.targetUnavailable": "One or more target VPS nodes are disabled, have incomplete setup, or were recently reported offline; restore node availability first",
+	"backend.deployment.targetUnavailable": "One or more target VPS nodes are disabled, have incomplete setup, have no usable SSH login, or were recently reported offline; restore node availability first",
 	"backend.deployment.requesterIsRequired": "Requester is required",
 	"backend.deployment.atLeast1TargetVpsMustBeSelected": "At least 1 target VPS must be selected",
 	"backend.deployment.reasonMustBeAtMost500Characters": "Reason must be at most 500 characters",

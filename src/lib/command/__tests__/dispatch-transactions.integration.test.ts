@@ -35,7 +35,8 @@ describe.runIf(runIntegration)("command and schedule transaction boundaries", ()
     assertDisposableTestDatabase();
     await prisma.team.create({ data: { id, slug: id, name: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });
-    await prisma.server.create({ data: { id, teamId: id, host: "fixture.invalid", name: id, username: "fixture", onboardingStatus: "READY", tags: [] } });
+    // A target creation accepts: a stored login and a pinned host key.
+    await prisma.server.create({ data: { id, teamId: id, host: "fixture.invalid", name: id, username: "fixture", onboardingStatus: "READY", tags: [], connectionType: "PASSWORD", password: "fixture", hostKeySha256: "SHA256:fixture" } });
   });
   afterAll(async () => {
     fault.model = "";

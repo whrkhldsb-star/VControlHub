@@ -9,6 +9,7 @@ export type ServerTargetReason = ServerOperationTargets["rows"][number]["reason"
 const reasonLabel = {
   "setup-incomplete": "serversPage.command.nodeSetupIncomplete",
   "recently-offline": "serversPage.command.nodeRecentlyOffline",
+  "ssh-not-ready": "serversPage.command.sshNotReady",
   "windows-agent-required": "serversPage.command.windowsAgentRequired",
   "windows-agent-offline": "serversPage.command.windowsAgentOffline",
 };

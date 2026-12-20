@@ -162,7 +162,8 @@ describe("command service execution flow", () => {
     mockPrisma.user.findMany.mockResolvedValue([]);
     mockPrisma.server.findMany.mockImplementation(async (args: { where?: { id?: { in?: string[] } } }) => {
       const ids = args?.where?.id?.in ?? [];
-      return ids.map((id: string) => ({ id }));
+      // A target creation accepts: a stored login and a pinned host key.
+      return ids.map((id: string) => ({ id, connectionType: "SSH_KEY", sshKeyId: "key_1", hostKeySha256: "SHA256:testpinnedhostkeyfingerprintvalue000000000" }));
     });
     mockPrisma.notification.count.mockResolvedValue(0);
     mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma));
@@ -1420,7 +1421,7 @@ describe("command service execution flow", () => {
   });
 
   it("stamps CommandRequest.teamId from session and accepts in-scope servers", async () => {
-    mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv_1" }]);
+    mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv_1", connectionType: "SSH_KEY", sshKeyId: "key_1", hostKeySha256: "SHA256:testpinnedhostkeyfingerprintvalue000000000" }]);
     mockPrisma.commandRequest.create.mockResolvedValue({
       id: "req_team_1",
       status: "PENDING_APPROVAL",
@@ -1454,7 +1455,7 @@ describe("command service execution flow", () => {
   });
 
   it("does not replay another team's command via shared idempotencyKey", async () => {
-    mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv_1" }]);
+    mockPrisma.server.findMany.mockResolvedValueOnce([{ id: "srv_1", connectionType: "SSH_KEY", sshKeyId: "key_1", hostKeySha256: "SHA256:testpinnedhostkeyfingerprintvalue000000000" }]);
     // Scoped findFirst sees nothing for team_a even if the global key exists elsewhere.
     mockPrisma.commandRequest.findFirst.mockResolvedValueOnce(null);
     const uniqueError = Object.assign(new Error("Unique constraint failed on the fields: (`idempotencyKey`)"), {

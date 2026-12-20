@@ -6,6 +6,7 @@ export type ServerAvailabilityInput = {
   onboardingStatus?: string | null;
   managementMode?: string | null;
   agentLastSeenAt?: Date | string | null;
+  /** A stored SSH login (key or password) and a pinned host key: what an SSH dispatch needs. */
   hasSshCredential?: boolean;
   latestMetric?: { isOnline: boolean; createdAt: Date | string } | null;
 };
@@ -21,8 +22,10 @@ export function getServerTargetAvailability(input: ServerAvailabilityInput, now 
     return { available: false, reason: "setup-incomplete" as const };
   }
   if (agentOnline) return { available: true, reason: null };
-  if (agentMode && input.hasSshCredential === false) {
-    return { available: false, reason: "recently-offline" as const };
+  // Without a live Agent a command reaches the node over SSH, which dispatch refuses without a stored login and a
+  // pinned host key: a target it would refuse is not offered.
+  if (input.hasSshCredential === false) {
+    return { available: false, reason: agentMode ? "recently-offline" as const : "ssh-not-ready" as const };
   }
   const metric = input.latestMetric;
   const checkedAt = metric ? new Date(metric.createdAt).getTime() : Number.NaN;

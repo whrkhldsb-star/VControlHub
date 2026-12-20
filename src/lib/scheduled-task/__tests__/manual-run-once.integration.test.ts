@@ -25,7 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("one manual 
     assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.user.createMany({ data: ["owner", "op", "peer"].map(user => ({ id: `${prefix}-${user}`, username: `${prefix}-${user}`, passwordHash: "unused" })) });
-    await prisma.server.create({ data: { id: prefix, teamId: prefix, name: prefix, host: "run-once.invalid", username: "fixture" } });
+    await prisma.server.create({ data: { id: prefix, teamId: prefix, name: prefix, host: "run-once.invalid", username: "fixture", connectionType: "PASSWORD", password: "fixture", hostKeySha256: "SHA256:fixture" } });
     await prisma.scheduledTask.createMany({ data: ["nightly", "weekly", "legacy", "edited"].map(task) });
   });
 

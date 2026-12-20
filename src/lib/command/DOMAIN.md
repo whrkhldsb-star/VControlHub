@@ -71,6 +71,7 @@ Running shell commands on managed servers under change control. A `CommandReques
     - The domain writes `command.execute.completed|cancelled|failed`, from the call that won the settle compare-and-swap.
     - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/requests/actions.ts`.
     - Audit writes swallow errors. `AuditLog` is a plain table with no hash chain; `audit/chain-service.ts` correlates evidence at read time.
+15. **One target eligibility, as dispatch sees it.** `target-availability.ts` decides which servers the command picker, request creation, the server inventory and deployments accept. Without a live Agent a target runs over SSH, which dispatch refuses without a stored login and a pinned host key, so such a target is not offered (`ssh-not-ready`). Whether a stored key holds its private half is still found only at dispatch.
 
 ## Tests
 
