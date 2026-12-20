@@ -18,6 +18,8 @@ async function pruneCompletedAlertEvaluationJobs() {
     const result = await pruneCompletedJobsByType({
       type: ALERT_EVALUATION_JOB_TYPE,
       keepLatest: ALERT_EVALUATION_RETENTION_KEEP_LATEST,
+      // An evaluation AI Ops queued (ai/ops/action-executor) is linked from its action receipt.
+      retainReason: "ai.ops",
     });
     if (result.count > 0) {
       logger.info("Pruned completed alert evaluation jobs", {

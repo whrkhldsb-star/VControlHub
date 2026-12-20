@@ -107,11 +107,11 @@ export async function recoverStaleRunningJobs(options: {
   };
 }
 
-async function pruneJobsInScope(type: string, statuses: JobStatus[], keepLatest: number, olderThan?: Date) {
+async function pruneJobsInScope(type: string, statuses: JobStatus[], keepLatest: number, olderThan?: Date, retained?: Prisma.Sql) {
   const status = Prisma.sql`status IN (${Prisma.join(statuses.map(s => Prisma.sql`${s}::"JobStatus"`))})`;
   const count = await prisma.$executeRaw`WITH ranked AS (
     SELECT id, row_number() OVER (PARTITION BY "teamId" ORDER BY "completedAt" DESC, "createdAt" DESC, id DESC) AS n
-    FROM jobs WHERE type = ${type} AND ${status})
+    FROM jobs WHERE type = ${type} AND ${retained ? Prisma.sql`${status} ${retained}` : status})
     DELETE FROM jobs j USING ranked r WHERE j.id = r.id AND r.n > ${keepLatest} AND ${status}
     ${olderThan ? Prisma.sql`AND j."completedAt" < ${olderThan}` : Prisma.empty}`;
   return { count };
@@ -120,7 +120,14 @@ async function pruneJobsInScope(type: string, statuses: JobStatus[], keepLatest:
 export async function pruneCompletedJobsByType(options: PruneCompletedJobsByTypeOptions) {
   const type = options.type.trim();
   if (!type) return { count: 0 };
-  return pruneJobsInScope(type, [JobStatus.COMPLETED], Math.max(1, Math.floor(options.keepLatest ?? 25)), options.olderThan);
+  let retained: Prisma.Sql | undefined;
+  if (options.retainReason) {
+    // A record still links these rows (an action receipt): they leave with the terminal job retention instead.
+    const days = await getRuntimeSettingNumberStrict("retention.terminalJobsDays");
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    retained = Prisma.sql`AND (payload->>'reason' IS DISTINCT FROM ${options.retainReason} OR "completedAt" < ${cutoff})`;
+  }
+  return pruneJobsInScope(type, [JobStatus.COMPLETED], Math.max(1, Math.floor(options.keepLatest ?? 25)), options.olderThan, retained);
 }
 
 /**

@@ -118,6 +118,7 @@ describe("alert evaluation worker", () => {
       expect.objectContaining({
         type: "alert.evaluate",
         keepLatest: 25,
+        retainReason: "ai.ops",
       }),
     );
     expect(jobMocks.pruneCompletedJobsByType.mock.calls[0]?.[0]).not.toHaveProperty("olderThan");

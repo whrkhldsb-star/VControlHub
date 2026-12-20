@@ -67,6 +67,8 @@ export type PruneCompletedJobsByTypeOptions = {
   type: string;
   keepLatest?: number;
   olderThan?: Date;
+  /** Rows queued with this payload `reason` neither count nor go until they are older than the terminal job retention. */
+  retainReason?: string;
 };
 
 export type PruneTerminalJobsByTypeOptions = {
