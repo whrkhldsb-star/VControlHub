@@ -55,6 +55,7 @@ export async function GET(
           schedule: job.schedule,
           lastSyncAt: job.lastSyncAt?.toISOString() ?? null,
           lastSyncResult: job.lastSyncResult,
+          cancelRequestedAt: job.cancelRequestedAt?.toISOString() ?? null,
           sourcePath: job.sourcePath,
           targetPath: job.targetPath,
         },

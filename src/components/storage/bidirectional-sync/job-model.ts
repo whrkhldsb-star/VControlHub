@@ -16,6 +16,7 @@ export type SyncJobRow = {
   compress?: boolean;
   lastSyncAt: string | null;
   lastSyncResult: string | null;
+  cancelRequestedAt: string | null;
   sourceServer: ServerOption | null;
   targetServer: ServerOption | null;
 };

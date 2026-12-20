@@ -1312,23 +1312,25 @@ model Notification {
 }
 
 model SyncJob {
-  id             String        @id @default(cuid())
-  name           String
-  sourceServerId String
-  sourcePath     String
-  targetServerId String
-  targetPath     String
-  syncType       String        @default("MIRROR")
-  status         SyncJobStatus @default(IDLE)
-  activeRunId    String?
-  schedule       String?
-  lastSyncAt     DateTime?
-  lastSyncResult String?
-  deleteOrphans  Boolean       @default(false)
-  compress       Boolean       @default(false)
-  createdBy      String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id                String        @id @default(cuid())
+  name              String
+  sourceServerId    String
+  sourcePath        String
+  targetServerId    String
+  targetPath        String
+  syncType          String        @default("MIRROR")
+  status            SyncJobStatus @default(IDLE)
+  activeRunId       String?
+  /// Set while the active run is asked to stop; cleared when a run is claimed and when it settles.
+  cancelRequestedAt DateTime?
+  schedule          String?
+  lastSyncAt        DateTime?
+  lastSyncResult    String?
+  deleteOrphans     Boolean       @default(false)
+  compress          Boolean       @default(false)
+  createdBy         String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   sourceServer Server    @relation("SourceSyncs", fields: [sourceServerId], references: [id], onDelete: Cascade)
   targetServer Server    @relation("TargetSyncs", fields: [targetServerId], references: [id], onDelete: Cascade)

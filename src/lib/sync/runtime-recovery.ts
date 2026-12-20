@@ -46,7 +46,7 @@ export async function reclaimStaleRunningSyncJobs(options?: {
 			// keep the destination busy until both hosts have confirmed removal.
 			const claimed = await tx.syncJob.updateMany({
 				where: { id: job.id, activeRunId: job.activeRunId, status: "RUNNING", updatedAt: { lt: cutoff } },
-				data: { activeRunId: marker, updatedAt: now,
+				data: { activeRunId: marker, updatedAt: now, cancelRequestedAt: null,
 					lastSyncResult: "Failed: worker lost; temporary SSH credential cleanup pending" },
 			});
 			if (!claimed.count) return false;
@@ -59,7 +59,7 @@ export async function reclaimStaleRunningSyncJobs(options?: {
 				const summary = "Failed: interrupted sync; temporary SSH credential cleanup completed";
 				const result = await tx.syncJob.updateMany({
 					where: { id: job.id, status: "RUNNING", activeRunId: marker },
-					data: { status: "ERROR", activeRunId: null, lastSyncResult: summary },
+					data: { status: "ERROR", activeRunId: null, cancelRequestedAt: null, lastSyncResult: summary },
 				});
 				if (result.count) await tx.syncLog.updateMany({
 					where: { syncJobId: job.id, ...(job.activeRunId && leaseId !== job.id ? { id: leaseId } : { status: "RUNNING" }) },

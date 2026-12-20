@@ -399,7 +399,7 @@ describe("runs that died", () => {
       : [{ host: "source", pattern: /^rm -f -- '\/tmp\/app-sync-rsync-[^&]*$/ }];
     const result = await executeSyncJob("job-1");
     expect(result.ok).toBe(false);
-    expect(prismaMock.syncJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "RUNNING", activeRunId: expect.stringMatching(/^cleanup:/) }) }));
+    expect(prismaMock.syncJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "RUNNING", activeRunId: expect.stringMatching(/^cleanup:/), cancelRequestedAt: null }) }));
     expect(revocations()).toHaveLength(1);
   });
   it("have their keys and key files removed on both servers by the stale-run reclaim", async () => {
@@ -426,7 +426,7 @@ describe("runs that died", () => {
 
     await expect(reclaimStaleRunningSyncJobs()).resolves.toEqual([]);
     expect(prismaMock.syncJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ activeRunId: "cleanup:dead-run" }),
+      data: expect.objectContaining({ activeRunId: "cleanup:dead-run", cancelRequestedAt: null }),
     }));
     expect(prismaMock.syncJob.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ activeRunId: null }),
@@ -437,7 +437,7 @@ describe("runs that died", () => {
     expect(revocations("source").at(-1)?.command).toContain("app-sync-env-dead-run-fwd-leg");
     expect(prismaMock.syncJob.updateMany).toHaveBeenLastCalledWith({
       where: { id: "job-1", status: "RUNNING", activeRunId: "cleanup:dead-run" },
-      data: expect.objectContaining({ activeRunId: null, status: "ERROR" }),
+      data: expect.objectContaining({ activeRunId: null, status: "ERROR", cancelRequestedAt: null }),
     });
   });
 

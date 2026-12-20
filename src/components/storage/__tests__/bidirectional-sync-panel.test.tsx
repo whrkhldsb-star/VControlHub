@@ -140,13 +140,13 @@ describe("BidirectionalSyncPanel", () => {
 	it("stops a running job after asking, and shows that the stop is under way (S3-P2-9)", async () => {
 		const running = {
 			id: "job-run", name: "nightly", syncType: "MIRROR", status: "RUNNING", schedule: null, deleteOrphans: false,
-			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null,
+			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null, cancelRequestedAt: null,
 			sourceServer: servers[0], targetServer: servers[1],
 		};
 		vi.mocked(globalThis.fetch)
 			.mockResolvedValueOnce(jsonResponse({ jobs: [running] }))
 			.mockResolvedValueOnce(jsonResponse({ success: true, cancelRequested: true }))
-			.mockResolvedValue(jsonResponse({ jobs: [{ ...running, lastSyncResult: "Cancel requested" }] }));
+			.mockResolvedValue(jsonResponse({ jobs: [{ ...running, cancelRequestedAt: "2026-12-19T08:00:00.000Z" }] }));
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
 		// A running job had a disabled "run now" and nothing else: it could only be waited out.

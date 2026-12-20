@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         status: result.status, lastSyncResult: result.lastSyncResult, ok: result.ok }, undefined, session.currentTeamId);
     });
     return jsonResponse({ success: true, jobId: id, runId: run.runId, job: {
-      id, status: "RUNNING", lastSyncAt: job.lastSyncAt?.toISOString() ?? null, lastSyncResult: job.lastSyncResult, syncType: job.syncType,
+      id, status: "RUNNING", lastSyncAt: job.lastSyncAt?.toISOString() ?? null, lastSyncResult: job.lastSyncResult, cancelRequestedAt: null, syncType: job.syncType,
     } }, { status: 202 });
   });
 }

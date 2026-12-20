@@ -26,7 +26,7 @@ import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runne
 import { logError } from "@/lib/logging";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { formatBidirectionalResult, isBidirectionalSyncType, mergeSyncStats } from "./bidirectional";
-import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "./cancel";
+import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SyncCancelledError } from "./cancel";
 import { cleanupEndpoint, encodeSyncRun, type SyncRunReceipt } from "./run-receipt";
 import { endpointIdentity, type MirrorConsent } from "./runtime-preflight";
 import { CLEANUP_PREFIX, STALE_SYNC_RUNNING_MS } from "./runtime-recovery";
@@ -104,7 +104,8 @@ export async function claimSyncJob(
 		if (busy) throw new Error("Sync destination is already in use");
 		const claimed = await tx.syncJob.updateMany({
 			where: { id: jobId, updatedAt: job.updatedAt, ...options?.expectedOccurrence, status: { in: ["IDLE", "ERROR"] } },
-			data: { status: "RUNNING", activeRunId: leaseId },
+			// A stop request is addressed to one run: none is carried into this one, however the last one ended.
+			data: { status: "RUNNING", activeRunId: leaseId, cancelRequestedAt: null },
 		});
 		if (!claimed.count) throw new Error("Sync job is already running or paused");
 		await tx.syncLog.create({ data: { id: leaseId, syncJobId: jobId, status: "RUNNING", errorMessage: encodeSyncRun(receipt) } });
@@ -159,8 +160,8 @@ function monitorRun({ jobId, owner }: SyncRun) {
 	}).catch((error: unknown) => { if (!cancel.signal.aborted && !controller.signal.aborted) controller.abort(error); });
 	// The request may have reached another process: it leaves a mark on the job row.
 	const cancelPoll = setInterval(() => {
-		void prisma.syncJob.findFirst({ where: owner, select: { lastSyncResult: true } }).then(row => {
-			if (row?.lastSyncResult === SYNC_CANCEL_REQUESTED) cancel.abort(new SyncCancelledError());
+		void prisma.syncJob.findFirst({ where: owner, select: { cancelRequestedAt: true } }).then(row => {
+			if (row?.cancelRequestedAt) cancel.abort(new SyncCancelledError());
 		}).catch(() => undefined);
 	}, SYNC_CANCEL_POLL_MS);
 	cancelPoll.unref?.();
@@ -183,8 +184,8 @@ function createRunSettlement({ owner, receipt, emitSyncInvalidation }: SyncRun) 
 			const changed = await tx.syncJob.updateMany({
 				where: owner,
 				data: cleanupPending
-					? { status: "RUNNING", activeRunId: CLEANUP_PREFIX + leaseId, lastSyncResult: "Cleanup pending", lastSyncAt }
-					: { status, activeRunId: null, lastSyncResult: status === "ERROR" ? "Failed" : lastSyncResult, lastSyncAt },
+					? { status: "RUNNING", activeRunId: CLEANUP_PREFIX + leaseId, cancelRequestedAt: null, lastSyncResult: "Cleanup pending", lastSyncAt }
+					: { status, activeRunId: null, cancelRequestedAt: null, lastSyncResult: status === "ERROR" ? "Failed" : lastSyncResult, lastSyncAt },
 			});
 			if (!changed.count) return false;
 			await tx.syncLog.update({ where: { id: leaseId }, data: { ...log, ...(cleanupPending && { status: "RUNNING", completedAt: null }), errorMessage: encodeSyncRun({
@@ -300,7 +301,7 @@ export async function requestSyncJobCancel(id: string, session?: Parameters<type
 	}
 	const marked = await prisma.syncJob.updateMany({
 		where: { id, status: "RUNNING", activeRunId: job.activeRunId },
-		data: { lastSyncResult: SYNC_CANCEL_REQUESTED },
+		data: { cancelRequestedAt: new Date() },
 	});
 	if (!marked.count) throw new ValidationError(t("backend.storageHardening.sync.notRunning"));
 	activeSyncCancels.get(job.activeRunId)?.abort(new SyncCancelledError());

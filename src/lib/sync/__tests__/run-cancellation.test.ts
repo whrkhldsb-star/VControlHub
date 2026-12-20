@@ -24,7 +24,7 @@ vi.mock("@/lib/sync/service-crud", async (importOriginal) => ({
 import { syncResultLabel } from "@/components/storage/sync-result-label";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import * as filesPageCopy from "@/lib/i18n/dictionaries/files-page";
-import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "@/lib/sync/cancel";
+import { SYNC_CANCELLED_RESULT, SyncCancelledError } from "@/lib/sync/cancel";
 import { filterSyncHistory } from "@/lib/sync/service-crud";
 import { requestSyncJobCancel } from "@/lib/sync/service-runtime";
 
@@ -37,14 +37,15 @@ beforeEach(() => {
 describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
   const session = { userId: "u1", roles: ["operator"], currentTeamId: "team-1" } as never;
 
-  it("keeps only a running job's cancellation marker when its history is hidden", async () => {
+  it("reports a pending stop in its own field, and never a result the run has not produced", async () => {
     const job = { sourceServerId: "a", targetServerId: "b", sourcePath: "/", targetPath: "/", syncLogs: [] };
+    const asked = new Date("2026-12-19T08:00:00.000Z");
     const rows = await filterSyncHistory([
-      { ...job, status: "RUNNING", lastSyncResult: SYNC_CANCEL_REQUESTED },
-      { ...job, status: "RUNNING", lastSyncResult: "hidden" },
-      { ...job, status: "FAILED", lastSyncResult: SYNC_CANCEL_REQUESTED },
+      { ...job, status: "RUNNING", lastSyncResult: "hidden", cancelRequestedAt: asked },
+      // A job the previous release was stopping when it was replaced still carries that release's text.
+      { ...job, status: "RUNNING", lastSyncResult: "Cancel requested", cancelRequestedAt: null },
     ]);
-    expect(rows.map(row => row.lastSyncResult)).toEqual([SYNC_CANCEL_REQUESTED, null, null]);
+    expect(rows.map(row => [row.lastSyncResult, row.cancelRequestedAt])).toEqual([[null, asked], [null, null]]);
   });
 
   it("marks the run so that its runner stops it, wherever that runner is", async () => {
@@ -59,7 +60,8 @@ describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
     // Only that run: a job that finished and started again meanwhile is not stopped by an old click.
     expect(mocks.syncUpdateMany).toHaveBeenCalledWith({
       where: { id: "job-1", status: "RUNNING", activeRunId: "run-1~endpoints" },
-      data: { lastSyncResult: SYNC_CANCEL_REQUESTED },
+      // The last result is left alone: it still describes the last finished run.
+      data: { cancelRequestedAt: expect.any(Date) },
     });
   });
 
@@ -92,7 +94,6 @@ describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
     const runtime = source("src/lib/sync/service-runtime.ts");
     // The transfer listens to the cancel signal; the clean-up commands in `finally` do not.
     expect(source("src/lib/sync/runtime-transfer.ts")).toContain("signal: input.cancelSignal ? AbortSignal.any([input.signal, input.cancelSignal]) : input.signal,");
-    expect(runtime).toContain("if (row?.lastSyncResult === SYNC_CANCEL_REQUESTED) cancel.abort(new SyncCancelledError());");
     expect(runtime).toContain('await finish("IDLE", SYNC_CANCELLED_RESULT, {');
     // A cancelled return leg is a cancelled run, not a "partial" one.
     expect(source("src/lib/sync/runtime-legs.ts")).toContain("if (cancelSignal.aborted) throw revErr;");
@@ -101,9 +102,8 @@ describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
     expect(source("src/lib/sync/sync-schedule-worker.ts")).toContain('job.status === "ERROR" || job.lastSyncResult === SYNC_CANCELLED_RESULT');
   });
 
-  it("words the two new results, and offers Stop and Edit over the existing PATCH", () => {
+  it("words a cancelled result, and offers Stop and Edit over the existing PATCH", () => {
     const t = (key: string) => filesPageCopy.zh[key] ?? key;
-    expect(syncResultLabel(SYNC_CANCEL_REQUESTED, t)).toBe(filesPageCopy.zh["filesPage.syncJobs.result.cancelRequested"]);
     expect(syncResultLabel(` ${SYNC_CANCELLED_RESULT} `, t)).toBe(filesPageCopy.zh["filesPage.syncJobs.result.cancelled"]);
     expect(syncResultLabel("Success: 3 files, 1 KB, 2s", t)).toBe(t("filesPage.syncJobs.result.oneWay"));
 

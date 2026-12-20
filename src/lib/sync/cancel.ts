@@ -3,13 +3,13 @@
  *
  * A run belongs to the process that claimed it, which may not be the one that
  * answers the request. The request therefore leaves a mark on the job row
- * (`lastSyncResult`, which a running job does not otherwise use) and the
- * runner, which looks at its row every few seconds, stops the transfer, cleans
- * up on both servers as after any run, and records the run as cancelled.
+ * (`cancelRequestedAt`) and the runner, which looks at its row every few
+ * seconds, stops the transfer, cleans up on both servers as after any run, and
+ * records the run as cancelled. The mark is addressed to that one run: every
+ * update that changes which run owns the job (claim, settlement, recovery)
+ * clears it, and `lastSyncResult` keeps describing the last finished run.
  */
 
-/** Stored on a RUNNING job: its runner is asked to stop. */
-export const SYNC_CANCEL_REQUESTED = "Cancel requested";
 /** A job's last result after its run was cancelled. */
 export const SYNC_CANCELLED_RESULT = "Cancelled";
 /** How often a runner looks for the mark. */

@@ -1,4 +1,3 @@
-import { SYNC_CANCEL_REQUESTED } from "./cancel";
 import { readSyncRun } from "./run-receipt";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
@@ -288,7 +287,7 @@ export async function visibleSyncPaths(jobs: SyncPaths[], session?: SyncSessionS
 	};
 }
 
-type HistoryRow = SyncPaths & { status?: string; lastSyncResult: string | null; syncLogs: { errorMessage: string | null }[] };
+type HistoryRow = SyncPaths & { lastSyncResult: string | null; syncLogs: { errorMessage: string | null }[] };
 
 export async function filterSyncHistory<T extends HistoryRow>(jobs: T[], session?: SyncSessionScope) {
 	const histories = jobs.map(job => (job.syncLogs ?? []).map(log => readSyncRun(log.errorMessage)));
@@ -300,8 +299,7 @@ export async function filterSyncHistory<T extends HistoryRow>(jobs: T[], session
 			&& receipt.scope.targetServerId === job.targetServerId && allowed(receipt.scope));
 		return {
 			...job,
-			lastSyncResult: job.status === "RUNNING" && job.lastSyncResult === SYNC_CANCEL_REQUESTED
-				? SYNC_CANCEL_REQUESTED : readable[0] ? receipts[0]?.result ?? null : null,
+			lastSyncResult: readable[0] ? receipts[0]?.result ?? null : null,
 			syncLogs: (job.syncLogs ?? []).flatMap((log, j) =>
 				receipts[j] && !readable[j] ? [] : [{ ...log, errorMessage: receipts[j]?.error ?? null }]),
 		};

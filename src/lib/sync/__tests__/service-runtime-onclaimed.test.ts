@@ -66,6 +66,7 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 const { claimSyncJob, executeSyncJob, requestSyncJobCancel } = await import("../service-runtime");
+const { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS } = await import("../cancel");
 
 beforeEach(() => {
   order.length = 0;
@@ -91,6 +92,43 @@ describe("executeSyncJob onClaimed ordering", () => {
     });
     getSyncJob.mockResolvedValueOnce({ id: "job-1", status: "RUNNING", activeRunId: run.runId });
     expect(await run.execute()).toMatchObject({ ok: false, status: "IDLE" });
+  });
+
+  it("stops a run whose stop request was recorded by another process, at its next look at the job row", async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await executeSyncJob("job-1", {
+        async onClaimed() {
+          prismaMock.syncJob.findFirst.mockResolvedValueOnce({ cancelRequestedAt: new Date() } as never);
+          await vi.advanceTimersByTimeAsync(SYNC_CANCEL_POLL_MS);
+          throw new Error("transfer stopped");
+        },
+      });
+      expect(result).toEqual({ ok: false, status: "IDLE", lastSyncResult: SYNC_CANCELLED_RESULT });
+      // It looks only at the row it still owns, and only for the request.
+      expect(prismaMock.syncJob.findFirst).toHaveBeenCalledWith({
+        where: { id: "job-1", status: "RUNNING", activeRunId: expect.any(String) }, select: { cancelRequestedAt: true },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the stop request in every update that changes which run owns the job", async () => {
+    // One run that fails by itself and one that is stopped: two claims and two settlements.
+    await executeSyncJob("job-1");
+    const run = await claimSyncJob("job-1", {
+      async onClaimed() {
+        await requestSyncJobCancel("job-1");
+        throw new Error("transfer stopped");
+      },
+    });
+    getSyncJob.mockResolvedValueOnce({ id: "job-1", status: "RUNNING", activeRunId: run.runId });
+    await run.execute();
+
+    const ownerChanges = prismaMock.syncJob.updateMany.mock.calls.map(([args]) => args.data).filter(data => "activeRunId" in data);
+    expect(ownerChanges.map(data => (data as { activeRunId: string | null }).activeRunId)).toEqual([expect.any(String), null, expect.any(String), null]);
+    for (const data of ownerChanges) expect(data).toHaveProperty("cancelRequestedAt", null);
   });
 
   it("ignores a delayed cancellation acknowledgement for the previous run of this job", async () => {

@@ -97,6 +97,28 @@ describe("sync job CRUD scoping", () => {
 		] });
 	});
 
+	it("shows a pending stop whatever the viewer may read of the run history, and nothing of a job they may not see", async () => {
+		const scope = { ...baseInput, sourcePath: "/drive/new", targetPath: "/drive/new" };
+		const session = { ...storageManager, permissions: ["storage:read"] as never };
+		mocks.prisma.storageNode.findMany.mockResolvedValue(["srv_a", "srv_b"].map(serverId => ({
+			serverId, basePath: "/drive", accessGrants: [{ pathPrefix: "new", canRead: true }],
+		})));
+		const cancelRequestedAt = new Date("2026-12-19T08:00:00.000Z");
+		const running = { ...jobRow, ...scope, status: "RUNNING", cancelRequestedAt, lastSyncResult: "/drive/old", syncLogs: [
+			{ id: "hidden", errorMessage: encodeSyncRun({ scope: { ...scope, sourcePath: "/drive/old" }, result: "/drive/old" }) },
+		] };
+		mocks.prisma.syncJob.findFirst.mockResolvedValue(running);
+		mocks.prisma.syncJob.findMany.mockResolvedValue([running]);
+		expect(await getSyncJob("job_1", session)).toMatchObject({ lastSyncResult: null, cancelRequestedAt, syncLogs: [] });
+		expect((await listSyncJobs(session)).jobs).toMatchObject([{ lastSyncResult: null, cancelRequestedAt }]);
+
+		const outOfReach = { ...running, sourcePath: "/drive/old" };
+		mocks.prisma.syncJob.findFirst.mockResolvedValue(outOfReach);
+		mocks.prisma.syncJob.findMany.mockResolvedValue([outOfReach]);
+		expect(await getSyncJob("job_1", session)).toBeNull();
+		expect((await listSyncJobs(session)).jobs).toEqual([]);
+	});
+
 	beforeEach(() => {
 		for (const stub of [
 			mocks.prisma.server.findMany,

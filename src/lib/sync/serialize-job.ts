@@ -10,7 +10,8 @@ export function serializeSyncJob(j: SyncJob & { sourceServer: Endpoint | null; t
     id: j.id, name: j.name, teamId: j.teamId, sourceServerId: j.sourceServerId, targetServerId: j.targetServerId,
     sourcePath: j.sourcePath, targetPath: j.targetPath, syncType: j.syncType, status: j.status, schedule: j.schedule,
     deleteOrphans: j.deleteOrphans, compress: j.compress, lastSyncAt: j.lastSyncAt?.toISOString() ?? null,
-    lastSyncResult: j.lastSyncResult, sourceServer: endpoint(j.sourceServer), targetServer: endpoint(j.targetServer),
+    lastSyncResult: j.lastSyncResult, cancelRequestedAt: j.cancelRequestedAt?.toISOString() ?? null,
+    sourceServer: endpoint(j.sourceServer), targetServer: endpoint(j.targetServer),
     ...(j._count && { logCount: j._count.syncLogs }), createdAt: j.createdAt.toISOString(),
   };
 }

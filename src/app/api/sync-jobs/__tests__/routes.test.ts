@@ -108,6 +108,7 @@ const jobRow = {
 	compress: false,
 	lastSyncAt: new Date("2026-08-30T02:00:00.000Z"),
 	lastSyncResult: "SUCCESS",
+	cancelRequestedAt: null as Date | null,
 	sourceServer: { id: "srv_a", name: "a", host: "10.0.0.1" },
 	targetServer: { id: "srv_b", name: "b", host: "10.0.0.2" },
 	teamId: "team_1",
@@ -174,12 +175,19 @@ describe("sync-job routes", () => {
 				compress: false,
 				lastSyncAt: "2026-08-30T02:00:00.000Z",
 				lastSyncResult: "SUCCESS",
+				cancelRequestedAt: null,
 				sourceServer: { id: "srv_a", name: "a", host: "10.0.0.1" },
 				targetServer: { id: "srv_b", name: "b", host: "10.0.0.2" },
 				logCount: 4,
 				teamId: "team_1",
 				createdAt: "2026-08-01T00:00:00.000Z",
 			});
+		});
+
+		it("says when the run in progress was asked to stop, apart from the last result", async () => {
+			mocks.listSyncJobs.mockResolvedValue({ jobs: [{ ...jobRow, status: "RUNNING", cancelRequestedAt: new Date("2026-08-30T02:05:00.000Z") }], nextCursor: null });
+			const json = await (await collection.GET(req("GET"))).json();
+			expect(json.jobs[0]).toMatchObject({ status: "RUNNING", lastSyncResult: "SUCCESS", cancelRequestedAt: "2026-08-30T02:05:00.000Z" });
 		});
 	});
 
@@ -353,6 +361,7 @@ describe("sync-job routes", () => {
 				status: "RUNNING",
 				lastSyncAt: "2026-08-30T02:00:00.000Z",
 				lastSyncResult: "SUCCESS",
+				cancelRequestedAt: null,
 				syncType: "MIRROR",
 			});
 			expect(mocks.claim).toHaveBeenCalledWith("job_1", expect.objectContaining({ actor: session }));

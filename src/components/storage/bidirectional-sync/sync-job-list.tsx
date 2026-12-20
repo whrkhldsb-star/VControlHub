@@ -5,7 +5,6 @@ import { formatDateTime } from "@/lib/datetime/format";
 import { EmptyState } from "@/components/page-shell";
 import { RefreshCw } from "@/components/icons";
 import { syncResultLabel } from "../sync-result-label";
-import { SYNC_CANCEL_REQUESTED } from "@/lib/sync/cancel";
 import { directionKey, SCHEDULES, useSyncJobLabels, type ReportPayload, type SyncJobRow } from "./job-model";
 
 function syncTypeLabel(t: (key: string) => string, value: string): string {
@@ -83,9 +82,9 @@ export function SyncJobList({
                 {canManage && <>
                 {job.status === "RUNNING" ? (
                   <ActionButton size="sm" variant="secondary"
-                    disabled={busyId === `cancel-${job.id}` || job.lastSyncResult === SYNC_CANCEL_REQUESTED}
+                    disabled={busyId === `cancel-${job.id}` || Boolean(job.cancelRequestedAt)}
                     onClick={() => onCancel(job)}>
-                    {job.lastSyncResult === SYNC_CANCEL_REQUESTED ? t("filesPage.syncJobs.cancelling") : t("filesPage.syncJobs.cancel")}
+                    {job.cancelRequestedAt ? t("filesPage.syncJobs.cancelling") : t("filesPage.syncJobs.cancel")}
                   </ActionButton>
                 ) : (
                   <ActionButton size="sm" variant="secondary"
@@ -111,7 +110,9 @@ export function SyncJobList({
             <p className="mt-1 text-[var(--text-muted)]">
               {t(directionKey(job.syncType, job.deleteOrphans), { source: endpoint(job.sourceServer, job.sourcePath), target: endpoint(job.targetServer, job.targetPath) })}
             </p>
-            {job.lastSyncResult ? (
+            {job.cancelRequestedAt ? (
+              <p className="mt-1 text-[var(--text-secondary)]">{t("filesPage.syncJobs.result.cancelRequested")}</p>
+            ) : job.lastSyncResult ? (
               <p className="mt-1 text-[var(--text-secondary)]">{syncResultLabel(job.lastSyncResult, t)}</p>
             ) : null}
             {reportJobId === job.id && report ? (

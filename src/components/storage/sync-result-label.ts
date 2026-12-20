@@ -1,4 +1,4 @@
-import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_REQUESTED } from "@/lib/sync/cancel";
+import { SYNC_CANCELLED_RESULT } from "@/lib/sync/cancel";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -16,7 +16,6 @@ const FAILED = /^Failed: ([\s\S]+)$/;
  */
 export function syncResultLabel(raw: string, t: Translate): string {
 	const text = raw.trim();
-	if (text === SYNC_CANCEL_REQUESTED) return t("filesPage.syncJobs.result.cancelRequested");
 	if (text === SYNC_CANCELLED_RESULT) return t("filesPage.syncJobs.result.cancelled");
 	const twoWay = TWO_WAY.exec(text);
 	if (twoWay) return t("filesPage.syncJobs.result.twoWay", { forward: twoWay[1]!, reverse: twoWay[2]!, total: twoWay[3]!, seconds: twoWay[4]! });
