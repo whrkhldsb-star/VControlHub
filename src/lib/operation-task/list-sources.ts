@@ -6,7 +6,7 @@ import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destinati
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { prisma } from "@/lib/db";
 import { filterLegacyJobTargets, jobVisibilityWhere } from "@/lib/job/visibility";
-import { detailVisibility, jobDetailSelection, jobSearch, jobStatusOverrides } from "./detail-visibility";
+import { detailVisibility, jobDetailSelection, jobDetailStatusConditions, jobSearch, jobStatusOverrides } from "./detail-visibility";
 import {
   computeUnfilteredOperationTaskCounts,
   deploymentStatusWhere,
@@ -168,20 +168,13 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
   const creatorCi = ci ? { OR: [{ username: ci }, { displayName: ci }] } : null;
   const awaitingApproval = Boolean(options.awaitingApproval);
 
-  const jobSearchWhere = jobSearch(needle);
-  // Fetch both possible buckets before take. The path ACL decides which one
-  // applies, so readJobs continues paging past rejected candidates.
+  // The path ACL can still deny a linked outcome, so include the job's own
+  // bucket before take and let readJobs page past rejected candidates.
   function jobStatusWhere(statuses: ReadonlySet<OperationTaskStatus>) {
     const own = rawStatusWhere(statuses, Object.values(JobStatus), false);
-    const download = rawStatusWhere(statuses, Object.values(DownloadTaskStatus), false);
-    const backup = rawStatusWhere(statuses, KNOWN_RAW_STATUSES, true);
-    const clauses: Prisma.JobWhereInput[] = own ? [own] : [];
-    if (canReadStorage && download) clauses.push({
-      type: "download.execute", downloadTask: { is: { AND: [links.downloadTask.where, download] } },
-    });
-    if (canReadBackups && backup) clauses.push({
-      type: "backup.create", backupRecord: { is: { AND: [links.backupRecord.where, backup] } },
-    });
+    const clauses = jobDetailStatusConditions(session, links, values =>
+      rawStatusWhere(statuses, values ?? KNOWN_RAW_STATUSES, values === null));
+    if (own) clauses.unshift(own);
     return clauses.length ? { OR: clauses } : null;
   }
   const commandServerSearch = ci && canReadServers
@@ -215,7 +208,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     ? {}
     : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }, { commandRequest: { workerId: ci } }] };
 
-  const readJobsWhere = awaitingApproval ? null : mergeWhere(typedWhere, jobSearchWhere);
+  const readJobsWhere = awaitingApproval ? null : mergeWhere(typedWhere, jobSearch(needle));
   // A visible executor represents its detail across all status passes. A detail-only
   // title, path or type search can still match the standalone detail.
   const details = detailVisibility(session, jobsWhere, readJobsWhere ?? { id: { in: [] } });

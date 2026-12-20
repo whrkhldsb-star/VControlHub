@@ -1,9 +1,30 @@
-import type { Prisma } from "@prisma/client";
+import { DownloadTaskStatus, JobStatus, type Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
+
+// A null "from" accepts any executor status. A null "to" accepts the open-ended
+// status column of a platform backup, including newly introduced values.
+const download = {
+  type: "download.execute", relation: "downloadTask", permission: "storage:read",
+  from: null, to: Object.values(DownloadTaskStatus),
+} as const;
+const backup = {
+  type: "backup.create", relation: "backupRecord", permission: "backup:read",
+  from: null, to: null,
+} as const;
+const vpsBackup = {
+  type: "vps-backup.create", relation: "vpsBackupRecord", permission: "server:read",
+  from: JobStatus.FAILED, to: ["COMPLETED"],
+} as const;
+const jobDetails = [download, backup, vpsBackup];
+type JobDetail = typeof jobDetails[number];
+
+function readableJobDetails(session: TeamSession) {
+  return jobDetails.filter(rule => sessionHasPermission(session, rule.permission));
+}
 
 // Prisma implements isNot with SQL NOT. Guard nullable comparisons explicitly
 // so a missing creator, team or search field evaluates to false instead of NULL.
@@ -31,8 +52,8 @@ export function detailVisibility(session: TeamSession, owner: Prisma.JobWhereInp
     job: { isNot: { type, AND: conditions } },
   });
   return {
-    download: withoutExecutor("download.execute"),
-    backup: withoutExecutor("backup.create"),
+    download: withoutExecutor(download.type),
+    backup: withoutExecutor(backup.type),
   };
 }
 
@@ -46,43 +67,64 @@ const backupState = { status: true, updatedAt: true } satisfies Prisma.BackupRec
 /** Seeing a job grants no rights to the detail, including its status. */
 export function jobDetailSelection(session: TeamSession, owner: Record<string, unknown>) {
   const hidden = { id: { in: [] } };
+  const readable = readableJobDetails(session);
+  const scope = <T>(rule: JobDetail, where: T) => readable.includes(rule) ? where : hidden;
+  const server = serverTeamWhere(session);
   return {
-    downloadTask: {
-      where: sessionHasPermission(session, "storage:read") ? { ...owner, server: serverTeamWhere(session) } : hidden,
-      select: downloadState,
-    },
-    vpsBackupRecord: {
-      where: sessionHasPermission(session, "server:read") ? { server: serverTeamWhere(session) } : hidden,
-      select: backupState,
-    },
-    backupRecord: { where: sessionHasPermission(session, "backup:read") ? owner : hidden, select: backupState },
+    [download.relation]: { where: scope(download, { ...owner, server }), select: downloadState },
+    [vpsBackup.relation]: { where: scope(vpsBackup, { server }), select: backupState },
+    [backup.relation]: { where: scope(backup, owner), select: backupState },
   } satisfies Prisma.JobInclude;
 }
 
-type LinkedJob = {
-  id: string;
-  type: string;
-  status: string;
-  downloadTask?: Prisma.DownloadTaskGetPayload<{ select: typeof downloadState }> | null;
-  vpsBackupRecord?: Prisma.VpsBackupRecordGetPayload<{ select: typeof backupState }> | null;
-  backupRecord?: Prisma.BackupRecordGetPayload<{ select: typeof backupState }> | null;
-};
+type DetailSelection = ReturnType<typeof jobDetailSelection>;
+type LinkedJob = { id: string; type: string; status: string } & Partial<Prisma.JobGetPayload<{ select: DetailSelection }>>;
+
+/** Fetch possible overrides before pagination, or isolate differences from grouped job counts. */
+export function jobDetailStatusConditions(
+  session: TeamSession,
+  links: DetailSelection,
+  filter: "differences" | ((values: readonly string[] | null) => Record<string, unknown> | null),
+) {
+  const clauses: Prisma.JobWhereInput[] = [];
+  for (const { type, relation, from, to } of readableJobDetails(session)) {
+    const add = (status: JobStatus | null, predicate: Record<string, unknown>) => {
+      clauses.push({
+        type, ...(status && { status }),
+        [relation]: { is: { AND: [links[relation].where, predicate] } },
+      });
+    };
+    if (filter !== "differences") {
+      const requested = filter(to);
+      if (requested) add(from, requested);
+    } else if (from) {
+      add(from, { status: { in: to } });
+    } else {
+      for (const status of Object.values(JobStatus)) add(status, { status: { not: status } });
+    }
+  }
+  return clauses;
+}
 
 /** Preserve the job id and journal while reporting a readable detail's actual outcome. */
 export async function jobStatusOverrides(rows: LinkedJob[], session: TeamSession) {
   const overrides = new Map<string, { status: string; updatedAt: Date; progress: string | null; errorMessage: null }>();
   const transfers = [];
-  for (const { id, type, status, downloadTask, backupRecord, vpsBackupRecord } of rows) {
-    if (type === "vps-backup.create" && status === "FAILED" && vpsBackupRecord?.status === "COMPLETED") {
-      overrides.set(id, { status: "COMPLETED", updatedAt: vpsBackupRecord.updatedAt, progress: null, errorMessage: null });
-    }
-    if (type === "backup.create" && backupRecord && backupRecord.status !== status) {
-      overrides.set(id, { status: backupRecord.status, updatedAt: backupRecord.updatedAt, progress: null, errorMessage: null });
-    }
-    if (type === "download.execute" && downloadTask && downloadTask.status !== status) {
+  const readable = readableJobDetails(session);
+  for (const row of rows) {
+    const rule = readable.find(detail => detail.type === row.type);
+    if (!rule || (rule.from && rule.from !== row.status)) continue;
+    const detail = row[rule.relation];
+    if (!detail || detail.status === row.status) continue;
+    if (rule.to && !rule.to.some(status => status === detail.status)) continue;
+    if (rule === download) {
+      const { downloadTask } = row;
+      if (!downloadTask) continue;
       const { server, agentStorageNodeId, directStorageNodeId, targetPath } = downloadTask;
       const storageNode = selectedDownloadDrive(server, agentStorageNodeId, directStorageNodeId);
-      transfers.push({ id, downloadTask, targetPath, storageNode });
+      transfers.push({ id: row.id, downloadTask, targetPath, storageNode });
+    } else {
+      overrides.set(row.id, { status: detail.status, updatedAt: detail.updatedAt, progress: null, errorMessage: null });
     }
   }
   const allowed = await evaluateDownloadTargetsReadable(transfers, session);

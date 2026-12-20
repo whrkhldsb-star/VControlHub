@@ -1,11 +1,13 @@
-import { CommandRequestStatus, JobStatus, type Prisma } from "@prisma/client";
+import { CommandRequestStatus, type Prisma } from "@prisma/client";
 
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { filterLegacyJobTargets, jobVisibilityWhere, legacyServerTarget } from "@/lib/job/visibility";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
-import { detailVisibility, evaluateDownloadTargetsReadable, jobDetailSelection, jobStatusOverrides } from "./detail-visibility";
+import {
+  detailVisibility, evaluateDownloadTargetsReadable, jobDetailSelection, jobDetailStatusConditions, jobStatusOverrides,
+} from "./detail-visibility";
 import type { OperationTaskCounts, OperationTaskStatus } from "./dto";
 import type { OperationTaskSessionScope } from "./service";
 
@@ -120,15 +122,7 @@ export async function computeUnfilteredOperationTaskCounts(
     // need the same per-reader decision (including path grants) as the list.
     const links = jobDetailSelection(session, jobOwnerWhere);
     // compat(remove by 2027-03-31): jobs older writers enqueued with the target only in their payload (see legacyServerTarget).
-    const differences: Prisma.JobWhereInput[] = [legacyServerTarget];
-    for (const status of Object.values(JobStatus)) {
-      if (permissions.canReadStorage) differences.push({
-        type: "download.execute", status, downloadTask: { is: { status: { not: status } } },
-      });
-      if (permissions.canReadBackups) differences.push({
-        type: "backup.create", status, backupRecord: { is: { status: { not: status } } },
-      });
-    }
+    const differences = [legacyServerTarget, ...jobDetailStatusConditions(session, links, "differences")];
     const groups = await prisma.job.groupBy({
       by: ["status", "type"],
       where: { AND: [jobsWhere, { type: { not: "archive-extraction-intent" } }], NOT: { OR: differences } },
