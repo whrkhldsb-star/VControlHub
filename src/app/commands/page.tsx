@@ -9,7 +9,7 @@ import { STARTER_SNIPPETS } from "@/lib/snippet/starters";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { DirectCommandComposer, type CommandDraft, type CommandTargetOption } from "./direct-command-composer";
+import { DirectCommandComposer, type CommandDraft } from "./direct-command-composer";
 
 export const dynamic = "force-dynamic";
 
@@ -22,13 +22,7 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	const { serverId, snippetId, fromRequestId } = firstSearchParams(await searchParams);
 	const canRead = sessionHasPermission(session, "command:read");
 	const canReadSnippets = sessionHasPermission(session, "snippet:manage");
-	const rows = await listCommandTargetOptions(session);
-	const servers = rows.map<CommandTargetOption>(({ reason, ...row }) => ({
-		...row,
-		unavailableReason: reason === "disabled" ? tr("serverOverviewCard.disabled")
-			: reason === "setup-incomplete" ? tr("serversPage.command.nodeSetupIncomplete")
-			: reason === "recently-offline" ? tr("serversPage.command.nodeRecentlyOffline") : undefined,
-	}));
+	const servers = await listCommandTargetOptions(session);
 	let initial: CommandDraft = { serverIds: serverId ? [serverId] : [] };
 	let notice: string | undefined;
 	if (fromRequestId) {
@@ -36,6 +30,9 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 		if (!detail || detail.commandHidden) notice = tr(detail?.commandHidden ? "commandsPage.hidden" : "commandsPage.noRequest");
 		else initial = {
 			title: detail.title, command: detail.command, reason: detail.reason ?? "",
+			// Without a recorded reason, resubmitting a rejection should still start in review mode.
+			peerReview: detail.approvalReason === "requested" || (detail.status === "REJECTED" && detail.approvalReason === "unknown"),
+			reviewComment: detail.latestApproval?.comment ?? undefined,
 			// The service orders by dispatchOrder, id. A missing ordinal zero is not a replacement canary.
 			serverIds: detail.targets.flatMap(target => target.server ? [target.server.id] : []),
 			originalCanaryId: detail.canaryFirst ? detail.targets.find(target => target.dispatchOrder === 0)?.server?.id ?? null : undefined,
@@ -54,6 +51,7 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	}
 	return <PageShell>{header}{notice && <Notice tone="warning" className="mb-3">{notice}</Notice>}
 		<DirectCommandComposer key={JSON.stringify([session.userId, session.currentTeamId, serverId, snippetId, fromRequestId, notice])} servers={servers} initial={initial}
+			canAddServers={sessionHasPermission(session, "server:write")}
 			allowDirectExecution={sessionHasPermission(session, "command:execute")} canManagePolicy={isGlobalTeamManager(session)} canReadRequests={canRead} canReadSavedSnippets={canReadSnippets} canReadTasks={sessionHasPermission(session, "task:read")} />
 	</PageShell>;
 }

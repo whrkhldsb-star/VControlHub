@@ -22,6 +22,17 @@ beforeEach(() => {
 	});
 });
 
+it("keeps the search available when a populated inventory has no matches", () => {
+	mount({ initial: {} });
+	const search = screen.getByRole("searchbox");
+	fireEvent.change(search, { target: { value: "unlisted" } });
+	expect(screen.getByText("No matching nodes")).toBeVisible();
+	expect(screen.queryByText("No servers to select yet")).toBeNull();
+	fireEvent.change(search, { target: { value: "Alpha" } });
+	expect(screen.getByLabelText(/Alpha/)).toBeEnabled();
+	expect(screen.queryByText("No matching nodes")).toBeNull();
+});
+
 it("preselects only available targets, confirms multi-server dispatch and uses the server receipt", async () => {
 	mount({ canReadRequests: true, canReadTasks: true });
 	expect(screen.getByLabelText(/Alpha/)).toBeChecked();
@@ -52,6 +63,18 @@ it.each([false, true])("requires peer review when forced or explicitly selected 
 	fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
 	expect(command).toHaveBeenCalledWith(expect.objectContaining({ approvalRequired: true }));
 	await screen.findByText("Command receipt"); expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("previews a rerun for review until an executor explicitly opts out", async () => {
+	mount({ initial: { command: "whoami", serverIds: ["a"], peerReview: true, reviewComment: "Wait for the window." } });
+	expect(await screen.findByText("Will queue for approval")).toBeVisible();
+	expect(api.post).toHaveBeenCalledWith("/api/commands/preview", expect.objectContaining({ approvalRequired: true }), expect.anything());
+	fireEvent.click(screen.getByLabelText("Request peer review"));
+	expect(screen.getByRole("button", { name: "Confirm and run now" })).toBeDisabled();
+	await screen.findByText("Low");
+	expect(screen.getByRole("button", { name: "Confirm and run now" })).toBeEnabled();
+	expect(vi.mocked(api.post).mock.calls.at(-1)?.[1]).not.toHaveProperty("approvalRequired");
+	expect(command).not.toHaveBeenCalled();
 });
 
 it("saves a template independently and never redispatches when retrying", async () => {

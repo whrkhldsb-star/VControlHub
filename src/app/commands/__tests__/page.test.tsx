@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { t } from "@/lib/i18n/translations";
 import CommandsPage from "../page";
 
 const mocks = vi.hoisted(() => ({ perms: new Set<string>(), detail: vi.fn(), servers: vi.fn() }));
@@ -15,6 +16,46 @@ vi.mock("@/lib/command/service", async () => ({
 vi.mock("@/lib/snippet/service", () => ({ getSnippet: vi.fn(), snippetViewer: vi.fn() }));
 vi.mock("@/lib/i18n/translations", async importOriginal => ({ ...await importOriginal<object>(), getServerLocale: () => "en" }));
 beforeEach(() => { vi.clearAllMocks(); mocks.perms.clear(); mocks.servers.mockResolvedValue([]); });
+
+it.each([true, false])("shows the next step for an empty inventory according to server:write (%s)", async canAdd => {
+	mocks.perms.add("server:read");
+	if (canAdd) mocks.perms.add("server:write");
+	renderWithI18n(await CommandsPage({}), { locale: "en" });
+	expect(screen.getByText("No servers to select yet")).toBeVisible();
+	expect(screen.queryByRole("searchbox")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Select all enabled nodes" })).toBeNull();
+	expect(screen.queryByText("No matching nodes")).toBeNull();
+	expect(screen.queryByText("Select at least one target node.")).toBeNull();
+	const add = screen.queryByRole("link", { name: "Add VPS" });
+	if (canAdd) expect(add).toHaveAttribute("href", "/servers#servers-create");
+	else {
+		expect(add).toBeNull();
+		expect(screen.getByText(/Ask your customer administrator to assign/)).toBeVisible();
+	}
+});
+
+it("links an unavailable command target to its inventory row outside the selection label", async () => {
+	mocks.perms.add("server:read");
+	const server = { host: "server.local", enabled: true, operatingSystem: "LINUX", onboardingStatus: "READY" };
+	mocks.servers.mockResolvedValue([
+		{ ...server, id: "ready", name: "Available server" },
+		{ ...server, id: "fallback", name: "Fallback server", managementMode: "AGENT", connectionType: "PASSWORD", password: "configured", hostKeySha256: "pinned" },
+		{ ...server, id: "disabled", name: "Disabled server", enabled: false },
+		{ ...server, id: "draft/1", name: "Draft server", onboardingStatus: "DRAFT" },
+	]);
+	renderWithI18n(await CommandsPage({}), { locale: "en" });
+	expect(screen.getByRole("checkbox", { name: /Available server/ })).toBeEnabled();
+	expect(screen.getByRole("checkbox", { name: /Fallback server/ })).toBeEnabled();
+	expect(screen.getByText(t("serversPage.command.sshFallback", "en"))).toBeVisible();
+	expect(screen.getAllByText("Available")).toHaveLength(1);
+	expect(screen.getByRole("checkbox", { name: /Disabled server/ })).toBeDisabled();
+	expect(screen.getByText(t("serverOverviewCard.disabled", "en"))).toBeVisible();
+	expect(screen.getByRole("checkbox", { name: /Draft server/ })).toBeDisabled();
+	const inventoryLink = screen.getByRole("link", { name: t("serversPage.create.viewInventory", "en") });
+	expect(inventoryLink).toHaveAttribute("href", "/servers?serverId=draft%2F1");
+	expect(inventoryLink.closest("label")).toBeNull();
+});
+
 it.each(["hidden", "missing", "no command:read"])("refuses rerun prefill for %s", async condition => {
 	mocks.perms.add("server:read"); if (condition !== "no command:read") mocks.perms.add("command:read");
 	mocks.detail.mockResolvedValue(condition === "missing" ? null : { commandHidden: true, command: "hidden sentinel", title: "secret title" });
@@ -23,6 +64,20 @@ it.each(["hidden", "missing", "no command:read"])("refuses rerun prefill for %s"
 	expect(screen.getByLabelText("Command")).toHaveValue(""); expect(screen.queryByDisplayValue("secret title")).toBeNull();
 	expect(mocks.detail).toHaveBeenCalledTimes(condition === "no command:read" ? 0 : 1);
 });
+it.each(["requested", "unknown"])("keeps review selected and shows the previous comment for a rejected %s request", async approvalReason => {
+	mocks.perms.add("server:read");
+	mocks.perms.add("command:read");
+	mocks.perms.add("command:execute");
+	mocks.detail.mockResolvedValue({
+		command: "whoami", title: "Check", status: "REJECTED", approvalReason, targets: [],
+		latestApproval: { approved: false, comment: "Check the change window first." },
+	});
+	renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original" }) }), { locale: "en" });
+	expect(screen.getByLabelText("Request peer review")).toBeChecked();
+	expect(screen.getByText("Check the change window first.")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Request approval" })).toBeDisabled();
+});
+
 it("explains missing server:read before querying inventory or history", async () => {
 	renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original" }) }), { locale: "en" });
 	expect(screen.getByText(/requires the server:read permission/)).toBeVisible();

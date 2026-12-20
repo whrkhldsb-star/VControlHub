@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EmptyState } from "@/components/page-shell";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
@@ -16,13 +17,23 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import { randomId } from "@/lib/ui/random-id";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
+import { ServerTargetStatus, type ServerTargetReason } from "@/app/servers/server-target-status";
 
-export type CommandTargetOption = { id: string; name: string; host: string; operatingSystem?: "LINUX" | "WINDOWS"; available?: boolean; unavailableReason?: string };
+export type CommandTargetOption = {
+	id: string;
+	name: string;
+	host: string;
+	operatingSystem?: "LINUX" | "WINDOWS";
+	available?: boolean;
+	reason?: ServerTargetReason;
+	unavailableReason?: string;
+};
 export type CommandDraft = { command?: string; title?: string; reason?: string; serverIds?: string[]; fromSnippet?: boolean;
+	peerReview?: boolean; reviewComment?: string;
 	canaryFirst?: boolean; maxConcurrency?: number; stopOnFailure?: boolean; originalCanaryId?: string | null };
 export type ComposerProps = {
 	servers: CommandTargetOption[]; allowDirectExecution: boolean; remoteTargets?: boolean; canReadRequests?: boolean;
-	canReadTasks?: boolean; canReadSavedSnippets?: boolean; initial?: CommandDraft;
+	canReadTasks?: boolean; canReadSavedSnippets?: boolean; canAddServers?: boolean; initial?: CommandDraft;
 	/** Platform administrator: a preview that waits because of the approval policy names where that policy is set. */
 	canManagePolicy?: boolean;
 };
@@ -42,7 +53,57 @@ const RECEIPT_POLL_LIMIT = 150;
 type Receipt = { id: string; status: string; riskLevel: string; targets: unknown[]; requiresApproval: boolean; followingEnded?: boolean };
 type Template = { name: string; description?: string; command: string };
 
-export function DirectCommandComposer({ servers, allowDirectExecution, remoteTargets, canReadRequests, canReadTasks, canReadSavedSnippets, initial, canManagePolicy = false }: ComposerProps) {
+function LocalCommandTargets({ servers, selected, setSelected, canAddServers }: {
+	servers: CommandTargetOption[];
+	selected: string[];
+	setSelected: Dispatch<SetStateAction<string[]>>;
+	canAddServers?: boolean;
+}) {
+	const { t } = useI18n();
+	const [query, setQuery] = useState("");
+	if (!servers.length) return (
+		<EmptyState
+			title={t("commandsPage.noServers")}
+			text={t(canAddServers ? "commandsPage.addFirstServer" : "commandsPage.askForServer")}
+			action={canAddServers && <ButtonLink href="/servers#servers-create">{t("serversPage.tabs.addVps")}</ButtonLink>}
+		/>
+	);
+	const available = servers.filter(s => s.available !== false);
+	const needle = query.trim().toLowerCase();
+	const visible = servers.filter(s => `${s.name} ${s.host} ${s.operatingSystem ?? ""}`.toLowerCase().includes(needle));
+	return <>
+		<input type="search" className={UI_INPUT} aria-label={t("serversPage.inventory.search")} placeholder={t("serversPage.inventory.search")}
+			value={query} onChange={event => setQuery(event.target.value)} />
+		<div className="flex flex-wrap gap-2">
+			<ActionButton variant="secondary" disabled={!available.length}
+				onClick={() => setSelected(prev => [...new Set([...prev, ...available.map(s => s.id)])])}>
+				{t("serversPage.command.selectAllEnabled")}
+			</ActionButton>
+			<ActionButton variant="secondary" disabled={!selected.length} onClick={() => setSelected([])}>
+				{t("serversPage.command.deselectAll")}
+			</ActionButton>
+		</div>
+		<div className="grid max-h-72 gap-2 overflow-auto sm:grid-cols-2">
+			{visible.map(s => (
+				<div key={s.id} data-tile className="min-w-0 break-words p-2 text-sm">
+					<label className="flex items-start gap-3">
+						<input type="checkbox" disabled={s.available === false} checked={selected.includes(s.id)}
+							onChange={event => setSelected(event.target.checked ? [...selected, s.id] : selected.filter(id => id !== s.id))} />
+						<span className="min-w-0">
+							{s.name} {s.operatingSystem && <Badge>{s.operatingSystem}</Badge>}
+							<code className="block">{s.host}</code>
+							{!s.reason && <small>{s.available === false ? s.unavailableReason : t("commandsPage.available")}</small>}
+						</span>
+					</label>
+					{s.reason && <div className="pl-6"><ServerTargetStatus serverId={s.id} reason={s.reason} /></div>}
+				</div>
+			))}
+		</div>
+		{!visible.length && <p>{t("serversPage.inventory.noResults")}</p>}
+	</>;
+}
+
+export function DirectCommandComposer({ servers, allowDirectExecution, remoteTargets, canReadRequests, canReadTasks, canReadSavedSnippets, canAddServers, initial, canManagePolicy = false }: ComposerProps) {
 	const { t } = useI18n();
 	const riskLabel = (level: string) => t(`aiPage.risk.${level.toLowerCase()}`);
 	const riskReason = (reason: string) => {
@@ -61,8 +122,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	// A blank title gets a neutral label, never a piece of the command: titles reach approval lists, notifications
 	// and the audit trail, whose readers may not be allowed to see the command itself.
 	const defaultTitle = t("serversPage.command.title");
-	const [peer, setPeer] = useState(false);
-	const [query, setQuery] = useState("");
+	const [peer, setPeer] = useState(allowDirectExecution && Boolean(initial?.peerReview));
 	const [selection, setSelected] = useState(initial?.serverIds ?? []);
 	const [remote, setRemote] = useState<ServerTarget[]>([]);
 	const byId = useMemo(() => new Map([...servers, ...remote].map(s => [s.id, s])), [servers, remote]);
@@ -81,8 +141,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const staged = selected.length > 1 || canaryFirst;
 	const needsCanary = canaryFirst && confirmedCanary !== undefined && (!selected.length || selected[0] !== confirmedCanary);
 	const targets = selected.map(id => byId.get(id)!);
-	const available = servers.filter(s => s.available !== false);
-	const visible = servers.filter(s => `${s.name} ${s.host} ${s.operatingSystem ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
+	const emptyInventory = !remoteTargets && servers.length === 0;
 	const [save, setSave] = useState(false);
 	const [templateName, setTemplateName] = useState("");
 	const [description, setDescription] = useState("");
@@ -184,14 +243,12 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	return <><form aria-label={t("serversPage.command.title")} className="space-y-4" onSubmit={e => { e.preventDefault(); if (!ready) return; if (!requiresReview || elevated) { setError(""); setConfirm(true); } else void dispatch(); }}>
 		<fieldset disabled={submitting} className="space-y-4">
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.targets")}</h2>
-			{remoteTargets ? <ServerTargetPicker kind="command" selected={remote} onChange={rows => { setRemote(rows); const ids = new Set(rows.map(s => s.id)); setSelected(prev => [...prev.filter(id => ids.delete(id)), ...ids]); }} /> : <>
-				<input type="search" className={UI_INPUT} aria-label={t("serversPage.inventory.search")} placeholder={t("serversPage.inventory.search")} value={query} onChange={e => setQuery(e.target.value)} />
-				<div className="flex flex-wrap gap-2"><ActionButton variant="secondary" onClick={() => setSelected(prev => [...new Set([...prev, ...available.map(s => s.id)])])}>{t("serversPage.command.selectAllEnabled")}</ActionButton><ActionButton variant="secondary" disabled={!selected.length} onClick={() => setSelected([])}>{t("serversPage.command.deselectAll")}</ActionButton></div>
-				<div className="grid max-h-72 gap-2 overflow-auto sm:grid-cols-2">{visible.map(s => <label key={s.id} data-tile className="flex items-start gap-3 p-2 text-sm"><input type="checkbox" disabled={s.available === false} checked={selected.includes(s.id)} onChange={e => setSelected(e.target.checked ? [...selected, s.id] : selected.filter(id => id !== s.id))} />
-					<span>{s.name} {s.operatingSystem && <Badge>{s.operatingSystem}</Badge>}<code className="block">{s.host}</code><small>{s.unavailableReason || t("commandsPage.available")}</small></span></label>)}</div>
-				{!visible.length && <p>{t("serversPage.inventory.noResults")}</p>}
-			</>}
-			<p className="text-xs" role="status">{selected.length ? t("serversPage.command.selectedSummary", { count: selected.length, names: targets.map(s => s.name).join(t("common.listSeparator")) }) : t("serversPage.command.selectRequired")}</p>
+			{remoteTargets ? <ServerTargetPicker kind="command" selected={remote} onChange={rows => {
+				setRemote(rows);
+				const ids = new Set(rows.map(s => s.id));
+				setSelected(prev => [...prev.filter(id => ids.delete(id)), ...ids]);
+			}} /> : <LocalCommandTargets servers={servers} selected={selected} setSelected={setSelected} canAddServers={canAddServers} />}
+			{!emptyInventory && <p className="text-xs" role="status">{selected.length ? t("serversPage.command.selectedSummary", { count: selected.length, names: targets.map(s => s.name).join(t("common.listSeparator")) }) : t("serversPage.command.selectRequired")}</p>}
 			{!withinTargetLimit && <Notice tone="warning">{t("commandsPage.tooManyTargets")}</Notice>}
 		</section>
 		{staged && <section data-card className="space-y-3 p-4" data-rollout-controls><h2 className="ui-title-section">{t("commandsPage.rollout")}</h2>
@@ -212,6 +269,9 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			<label className="ui-label grid gap-1">{t("serversPage.command.reasonLabel")}<input className={UI_INPUT} maxLength={500} placeholder={t("common.optional")} value={reason} onChange={e => setReason(e.target.value)} /></label>
 		</section>
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.preview")}</h2>
+			{initial?.reviewComment && <Notice tone="info" title={t("commandsPage.previousReview")}>
+				<p className="whitespace-pre-wrap break-words">{initial.reviewComment}</p>
+			</Notice>}
 			{allowDirectExecution && <label className="flex items-center gap-2"><input type="checkbox" checked={peer} onChange={e => setPeer(e.target.checked)} />{t("commandsPage.peer")}</label>}
 			<div aria-live="polite">{preview ? <><Badge tone={elevated ? "danger" : "accent"}>{riskLabel(preview.riskLevel)}</Badge> <strong>{t(requiresReview ? "commandsPage.review" : "commandsPage.direct")}</strong>
 				{approvalReason && <p className="text-sm text-[var(--text-secondary)]" data-approval-reason={approvalReason}>{approvalReasonText(approvalReason)}
