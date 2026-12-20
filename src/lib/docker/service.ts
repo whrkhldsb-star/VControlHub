@@ -11,6 +11,15 @@ export function listDockerReadTargets(session: TeamSession) {
   return listLinuxTargets({ AND: [serverTeamWhere(session), serverTeamWhere(session, "connect")] });
 }
 
+/**
+ * Why an account without a Docker target has none, judged only by the servers it may see: none of them is an enabled
+ * Linux server (more access would not help), or some are but it may not connect to them.
+ */
+export async function dockerTargetGap(session: TeamSession): Promise<"noLinux" | "noAccess"> {
+  const visibleLinux = await prisma.server.count({ where: { enabled: true, operatingSystem: "LINUX", ...serverTeamWhere(session) } });
+  return visibleLinux > 0 ? "noAccess" : "noLinux";
+}
+
 function listLinuxTargets(scope: Record<string, unknown>) {
   return collectOptionPages(page => prisma.server.findMany({
     where: { enabled: true, operatingSystem: "LINUX", ...scope },

@@ -107,16 +107,19 @@ describe("DockerPage", () => {
 		);
 	});
 
-	it("stops waiting and asks for nothing when the account has no server to manage", async () => {
-		// The list said "加载中…" forever under the notice, and the resources panel asked for the hub host's networks
-		// and volumes, which this account is refused (shown as a second error).
-		render(wrap(<DockerPageClient initialServers={[]} canManageHubHost={false} />));
+	it.each([
+		["noLinux", "Docker 只能管理已启用的 Linux 服务器"],
+		["noAccess", "缺的是权限：当前账号不能连接本客户的 Linux 服务器"],
+	] as const)("[U5-12] says only what is missing when a customer account has no target (%s)", async (reason, sentence) => {
+		// The page described the hub host's socket, asked to pick a target from a picker that was not there, and showed
+		// "no server you may manage, ask for access" twice, even where access could never make a Windows host one.
+		render(wrap(<DockerPageClient initialServers={[]} canManageHubHost={false} noTargetReason={reason} />));
 
-		expect(await screen.findAllByText("当前账号没有可管理 Docker 的服务器；请先让管理员授予服务器权限。")).toHaveLength(1);
-		await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument());
-		expect(screen.getByText("容器列表没有加载出来")).toBeInTheDocument();
-		expect(screen.queryByText("这个目标上没有 Docker 容器")).not.toBeInTheDocument();
+		expect(await screen.findByText("当前客户暂无有权管理的 Linux 服务器")).toBeInTheDocument();
+		expect(screen.getByText(new RegExp(sentence))).toBeInTheDocument();
+		expect(screen.queryByText(/VControlHub 所在主机|docker\.sock|加载中…|容器列表没有加载出来/)).not.toBeInTheDocument();
 		expect(screen.queryByText("网络与数据卷")).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /刷新|重新加载/ })).not.toBeInTheDocument();
 		expect(api.get).not.toHaveBeenCalled();
 	});
 

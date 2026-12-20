@@ -11,7 +11,7 @@
  */
 
 import { RefreshCw } from "@/components/icons";
-import { PageShell, PageHeader, Toolbar } from "@/components/page-shell";
+import { EmptyState, PageShell, PageHeader, Toolbar } from "@/components/page-shell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
@@ -30,10 +30,13 @@ export default function DockerPage({
 	initialServers,
 	canReadDeployments = false,
 	canManageHubHost = true,
+	noTargetReason,
 }: {
 	initialServers: { id: string; name: string; host: string; canInstall?: boolean }[];
 	canReadDeployments?: boolean;
 	canManageHubHost?: boolean;
+	/** Why an account without the hub host has no target: no enabled Linux server to see, or no access to one. */
+	noTargetReason?: "noLinux" | "noAccess";
 }) {
 	const { t } = useI18n();
 	const {
@@ -96,10 +99,22 @@ export default function DockerPage({
 		: t("dockerPage.scope.remoteWarning", { name: serverList.find(s => s.id === selectedServerId)?.name ?? "" });
 	const scopeSocketText = t("dockerPage.scope.socket", { path: socketPath });
 	const canInstall = selectedServerId ? initialServers.some(s => s.id === selectedServerId && s.canInstall) : canManageHubHost;
+	const header = <PageHeader eyebrow={t("dockerPage.eyebrow")} title={t("dockerPage.title")} description={t(canManageHubHost ? "dockerPage.desc" : "dockerPage.descCustomer")}><ButtonLink href="/quick-services" variant="secondary">{t("qsPage.title")}</ButtonLink></PageHeader>;
+
+	// Nothing to pick and no hub host: one statement of what is missing, not the hub host's socket, a list that
+	// "could not load" and refresh buttons for it.
+	if (!canManageHubHost && serverList.length === 0) {
+		return (
+			<PageShell>
+				{header}
+				<EmptyState variant="boxed" title={t("dockerPage.error.noTargets")} text={noTargetReason ? t(`dockerPage.noTargets.${noTargetReason}`) : undefined} />
+			</PageShell>
+		);
+	}
 
 	return (
 		<PageShell>
-			<PageHeader eyebrow={t("dockerPage.eyebrow")} title={t("dockerPage.title")} description={t("dockerPage.desc")}><ButtonLink href="/quick-services" variant="secondary">{t("qsPage.title")}</ButtonLink></PageHeader>
+			{header}
 
 			{/* Target selector (remote Docker management) and list controls share one row. */}
 			<Toolbar className="items-end justify-between gap-3">
