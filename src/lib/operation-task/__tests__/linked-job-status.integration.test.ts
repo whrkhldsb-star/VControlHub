@@ -179,7 +179,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
         downloads: ["failed", "completed"], backups: ["failed", "running", "pending"],
       },
     ])("matches projected IDs and global counts with $name", async ({ session, vps, downloads, backups, privateProgress }) => {
-      const all = await listOperationTaskResult({}, session);
+      // Nine reads of the task centre, each over every source. They are independent, so they run together; on the
+      // coverage run, beside another file on a two-core runner, they still take seconds, hence the case's budget.
+      const [all, dashboard, ...filteredByStatus] = await Promise.all([
+        listOperationTaskResult({}, session),
+        failedTaskSummary(session, new Date(Date.now() + 1_000)),
+        ...statuses.map(status => listOperationTaskResult({ status }, session)),
+      ]);
       expect(Object.fromEntries(all.tasks.map(task => [task.id, task.status]))).toEqual({
         [`job:${current}`]: vps, [`job:${legacy}`]: vps, [`job:${cancelled}`]: "cancelled",
         [`job:${unfinished}`]: "running", [`job:${pruning}`]: "failed",
@@ -197,15 +203,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
       };
       expect(all.counts).toEqual(counts);
       // The dashboard's failure check reads the same outcomes: what it counts is what the failed filter lists.
-      const dashboard = await failedTaskSummary(session, new Date(Date.now() + 1_000));
       expect(dashboard.count).toBe(counts.failed);
       expect(projectedIds("failed")).toContain(`${dashboard.latest?.source}:${dashboard.latest?.id}`);
       expect(all.tasks.find(task => task.sourceId === privateDownload)?.progress).toBe(privateProgress);
-      for (const status of statuses) {
-        const filtered = await listOperationTaskResult({ status }, session);
+      statuses.forEach((status, index) => {
+        const filtered = filteredByStatus[index]!;
         expect(filtered.tasks.map(task => task.id).sort(), status).toEqual(projectedIds(status));
         expect(filtered.counts, status).toEqual(counts);
-      }
-    });
+      });
+    }, 60_000);
   });
 });
