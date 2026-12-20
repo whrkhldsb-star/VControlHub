@@ -11,8 +11,8 @@ vi.mock("@/lib/auth/api-guard", () => ({
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic image visibility toggles", () => {
-  const prefix = "image-toggle-" + randomUUID();
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic image visibility changes", () => {
+  const prefix = "image-visibility-" + randomUUID();
   const ids = ["private", "public", "other"].map(name => prefix + name);
   beforeAll(async () => {
     assertDisposableTestDatabase();
@@ -30,11 +30,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("atomic imag
     await prisma.team.deleteMany({ where: { id: prefix } });
     await prisma.$disconnect();
   });
-  it("flips a mixed selection twice concurrently while preserving the other owner's image", async () => {
-    const toggle = () => POST(new Request("https://test/api/images/batch", { method: "POST", body: JSON.stringify({ action: "togglePublic", ids }) }));
-    const responses = await Promise.all([toggle(), toggle()]);
-    for (const response of responses) expect(await response.json()).toMatchObject({ updated: 2 });
-    const rows = await prisma.imageUpload.findMany({ where: { id: { in: ids } } });
-    expect(ids.map(id => rows.find(row => row.id === id)!.isPublic)).toEqual([false, true, false]);
+  it("changes only owned images that need it, even when a mixed request is retried concurrently", async () => {
+    const apply = async (action: string) => {
+      const response = await POST(new Request("https://test/api/images/batch", { method: "POST", body: JSON.stringify({ action, ids }) }));
+      return (await response.json()).updated;
+    };
+    const visibility = async () => {
+      const rows = await prisma.imageUpload.findMany({ where: { id: { in: ids } } });
+      return ids.map(id => rows.find(row => row.id === id)!.isPublic);
+    };
+    expect((await Promise.all([apply("setPublic"), apply("setPublic")])).sort()).toEqual([0, 1]);
+    expect(await visibility()).toEqual([true, true, false]);
+    expect(await apply("setPrivate")).toBe(2);
+    expect(await apply("setPrivate")).toBe(0);
+    expect(await visibility()).toEqual([false, false, false]);
   });
 });

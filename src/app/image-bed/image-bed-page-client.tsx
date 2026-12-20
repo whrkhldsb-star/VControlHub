@@ -1,6 +1,7 @@
 "use client";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import { cn } from "@/lib/ui/cn";
@@ -74,6 +75,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 		runBatchAction,
 		handlePublishFromStorage,
 		batchBusy,
+		pendingPublic, setPendingPublic, selectedPrivate,
 		publishing,
 		toggleSelect,
 		selectAll,
@@ -87,6 +89,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 	const formatSize = formatImageSize;
 	const formatDate = (iso: string) => formatImageDate(iso, locale);
 	const formatSource = (img: ImageItem) => formatPublishSource(img, t);
+	const publishAndCopy = canWrite ? (image: ImageItem) => setPendingPublic({ images: [image], copy: true }) : undefined;
 
 	return (
 		<PageShell>
@@ -147,7 +150,8 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 						<input type="text" value={batchAlbum} aria-label={t("imageBedPage.batch.albumLabel")} onChange={(e) => setBatchAlbum(e.target.value)} placeholder={t("imageBedPage.batch.albumPlaceholder")} disabled={batchBusy} className={cn(UI_INPUT, "min-h-11 w-28 px-2 py-1 text-xs")} />
 						<ActionButton size="sm" type="button" variant="ghost" onClick={() => runBatchAction("moveAlbum")} disabled={batchBusy || selectedIds.size === 0 || !batchAlbum}><Folder size={16} aria-hidden />{t("imageBedPage.batch.move")}</ActionButton>
 					</div>
-					<ActionButton type="button" variant="success" onClick={() => runBatchAction("togglePublic")} disabled={batchBusy || selectedIds.size === 0}><Share2 size={16} aria-hidden />{t("imageBedPage.batch.togglePublic")}</ActionButton>
+					<ActionButton type="button" variant="secondary" onClick={() => runBatchAction("setPrivate")} disabled={batchBusy || !images.some(image => image.isPublic && selectedIds.has(image.id))}>{t("imageBedPage.batch.setPrivate")}</ActionButton>
+					<ActionButton type="button" variant="success" onClick={() => setPendingPublic({ images: selectedPrivate, copy: false })} disabled={batchBusy || !selectedPrivate.length}><Share2 size={16} aria-hidden />{t("imageBedPage.batch.setPublic")}</ActionButton>
 				</div>
 			)}
 
@@ -248,6 +252,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 					toggleSelect={toggleSelect}
 					setPreviewImage={setPreviewImage}
 					copyLink={copyLink}
+					publishAndCopy={publishAndCopy}
 					copyMarkdown={copyMarkdown}
 					copyHTML={copyHTML}
 					requestDelete={requestDelete}
@@ -265,10 +270,29 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
 					canDelete={canDelete}
 					onClose={() => setPreviewImage(null)}
 					onCopyLink={copyLink}
+					publishAndCopy={publishAndCopy}
 					onCopyMarkdown={copyMarkdown}
 					onCopyHTML={copyHTML}
 					onRequestDelete={requestDelete}
 					formatSize={formatSize}
+				/>
+			)}
+
+			{pendingPublic && (
+				<ConfirmDialog
+					open
+					title={t("imageBedPage.batch.publishTitle", { count: pendingPublic.images.length })}
+					description={<>
+						{t("imageBedPage.batch.publishWarning")}
+						<ul className="mt-2 max-h-48 list-disc overflow-auto pl-5 [overflow-wrap:anywhere]">
+							{pendingPublic.images.map(image => <li key={image.id}>{image.filename}</li>)}
+						</ul>
+					</>}
+					cancelLabel={t("common.cancel")}
+					confirmLabel={t(pendingPublic.copy ? "imageBedPage.copy.publish" : "imageBedPage.batch.confirmPublic")}
+					confirmVariant="primary"
+					onCancel={() => setPendingPublic(null)}
+					onConfirm={() => runBatchAction("setPublic")}
 				/>
 			)}
 

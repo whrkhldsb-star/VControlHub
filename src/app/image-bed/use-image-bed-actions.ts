@@ -64,6 +64,8 @@ export function useImageBedActions({
 	const [deleting, setDeleting] = useState(false);
 	const deletingRef = useRef(false);
 	const [batchBusy, setBatchBusy] = useState(false);
+	const [pendingPublic, setPendingPublic] = useState<{ images: ImageItem[]; copy: boolean } | null>(null);
+	const selectedPrivate = images.filter(image => selectedIds.has(image.id) && !image.isPublic);
 	const { run: runPublish, busyKey: publishingKey } = useAsyncAction();
 	const publishing = publishingKey !== null;
 	const [showLegacyUpload, setShowLegacyUpload] = useState(false);
@@ -104,9 +106,19 @@ export function useImageBedActions({
 		setPendingDelete({ type: "batch", count: selectedIds.size });
 	}, [selectedIds.size, showToast, t]);
 
+	const copyText = useCallback(async (text: string, successKey: string) => {
+		if (await copyToClipboard(text)) showToast(t(successKey));
+		else showToast(t("imageBed.toast.copyFailed"), "alert");
+	}, [showToast, t]);
+
+	const copyLink = useCallback((url: string) =>
+		copyText(`${window.location.origin}${url}`, "imageBed.toast.urlCopied"), [copyText]);
+
 	const runBatchAction = useCallback(
-		async (action: "delete" | "moveAlbum" | "togglePublic") => {
-			if (selectedIds.size === 0) {
+		async (action: "delete" | "moveAlbum" | "setPrivate" | "setPublic") => {
+			// Only publish the files named in the confirmation, even after a list refresh.
+			const ids = action === "setPublic" ? pendingPublic?.images.map(image => image.id) ?? [] : Array.from(selectedIds);
+			if (ids.length === 0) {
 				showToast(t("imageBed.toast.selectFirst"), "alert");
 				return false;
 			}
@@ -114,7 +126,7 @@ export function useImageBedActions({
 			batchBusyRef.current = true;
 			setBatchBusy(true);
 			try {
-				const body: Record<string, unknown> = { action, ids: Array.from(selectedIds) };
+				const body: Record<string, unknown> = { action, ids };
 				if (action === "moveAlbum") body.album = batchAlbum;
 				const data = await api.post<{ failedFileIds?: string[]; deleted?: number; updated?: number; cleanupPending?: boolean }>("/api/images/batch", body);
 				// A partly failed delete answers 207: the images whose files could
@@ -130,6 +142,15 @@ export function useImageBedActions({
 				// Deleted, but a copy in a storage folder could not be removed (207): the same notice as for one image.
 				if (action === "delete" && data.cleanupPending) {
 					showToast(t("imageBed.toast.deletedCleanupPending"), "alert");
+				} else if (action === "setPublic" || action === "setPrivate") {
+					setPendingPublic(null);
+					const image = pendingPublic?.copy && pendingPublic.images[0];
+					if (action === "setPublic" && image && data.updated === 1) {
+						setPreviewImage(current => current?.id === image.id ? { ...current, isPublic: true } : current);
+						await copyLink(image.publicUrl);
+					} else {
+						showToast(t(action === "setPublic" ? "imageBedPage.batch.madePublic" : "imageBedPage.batch.madePrivate", { count: data.updated ?? 0 }));
+					}
 				} else {
 					showToast(t("imageBedPage.batchSuccess", { count: data.deleted || data.updated || 0 }));
 				}
@@ -145,7 +166,7 @@ export function useImageBedActions({
 				setBatchBusy(false);
 			}
 		},
-		[batchAlbum, fetchImages, page, selectedIds, showToast, t],
+		[batchAlbum, copyLink, fetchImages, page, pendingPublic, selectedIds, showToast, t],
 	);
 
 	const confirmDelete = useCallback(async () => {
@@ -190,7 +211,7 @@ export function useImageBedActions({
 		const result = await api.post<{ image: { isPublic: boolean }; publicUrl: string; message?: string }>("/api/images/publish-from-storage", publishForm);
 		const visibility = result.image.isPublic ? "imageBed.toast.publicImage" : "imageBed.toast.privateImage";
 		const summary = result.message ? t("imageBed.toast.reused") : t("imageBed.toast.published");
-		showToast(`${summary} · ${t(visibility)} · ${result.publicUrl}`);
+		showToast([summary, t(visibility), result.image.isPublic && result.publicUrl].filter(Boolean).join(" · "));
 		setShowPublishModal(false);
 		setPublishForm(EMPTY_PUBLISH_FORM);
 		void fetchImages(1);
@@ -218,14 +239,6 @@ export function useImageBedActions({
 		setBatchMode((prev) => !prev);
 		setSelectedIds(new Set());
 	}, []);
-
-	const copyText = useCallback(async (text: string, successKey: string) => {
-		if (await copyToClipboard(text)) showToast(t(successKey));
-		else showToast(t("imageBed.toast.copyFailed"), "alert");
-	}, [showToast, t]);
-
-	const copyLink = useCallback((url: string) =>
-		copyText(`${window.location.origin}${url}`, "imageBed.toast.urlCopied"), [copyText]);
 
 	const copyMarkdown = useCallback(
 		(img: ImageItem) => {
@@ -268,6 +281,9 @@ export function useImageBedActions({
 		setShowPublishModal,
 		deleting,
 		batchBusy,
+		pendingPublic,
+		setPendingPublic,
+		selectedPrivate,
 		publishing,
 		showLegacyUpload,
 		setShowLegacyUpload,

@@ -58,7 +58,7 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
     });
     m.post.mockResolvedValueOnce({ image: { isPublic: false }, publicUrl: "/api/images/one/file", message: "existing" });
     await act(async () => { await result.current.handlePublishFromStorage(); });
-    expect(m.addToast).toHaveBeenCalledWith("success", "imageBed.toast.reused · imageBed.toast.privateImage · /api/images/one/file");
+    expect(m.addToast).toHaveBeenCalledWith("success", "imageBed.toast.reused · imageBed.toast.privateImage");
     expect(result.current.showPublishModal).toBe(false);
     await act(async () => { await result.current.handleUpload([new File(["img"], "new.png", { type: "image/png" })]); });
     expect(m.post.mock.calls.find(([url]) => url === "/api/images/publish-from-storage")![1]).toMatchObject({ storageNodeId: "read-only", relativePath: "existing/image.png" });

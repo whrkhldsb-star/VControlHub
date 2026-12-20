@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const imageBatchSchema = z.object({
-  action: z.enum(["delete", "moveAlbum", "togglePublic"]),
+  action: z.enum(["delete", "moveAlbum", "setPublic", "setPrivate"]),
   ids: z.array(z.string()).min(1).max(100),
   album: z.string().trim().max(128).optional(),
 });

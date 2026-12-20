@@ -12,6 +12,7 @@ import { ActionButton } from "@/components/action-button";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { Check, LinkIcon, Trash2 } from "@/components/icons";
 import { StorageImagePicker } from "./storage-image-picker";
+import { PrivateImageActions } from "./private-image-actions";
 
 type PublishForm = {
   storageNodeId: string;
@@ -31,6 +32,7 @@ export function ImageGrid({
   toggleSelect,
   setPreviewImage,
   copyLink,
+  publishAndCopy,
   copyMarkdown,
   copyHTML,
   requestDelete,
@@ -45,6 +47,7 @@ export function ImageGrid({
   toggleSelect: (id: string) => void;
   setPreviewImage: Dispatch<SetStateAction<ImageItem | null>>;
   copyLink: (url: string) => void;
+  publishAndCopy?: (image: ImageItem) => void;
   copyMarkdown: (img: ImageItem) => void;
   copyHTML: (img: ImageItem) => void;
   requestDelete: (img: ImageItem) => void;
@@ -85,6 +88,7 @@ export function ImageGrid({
                 }}
                 className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-[var(--surface)] p-2 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               >
+                {!img.isPublic ? <PrivateImageActions image={img} publishAndCopy={publishAndCopy} /> : <>
                 <ActionButton type="button" variant="ghost"
                   onClick={() => copyLink(img.publicUrl)} className="min-h-11 min-w-11 px-2 text-xs"
                   title={t("imageBedPage.copy.title.url")}
@@ -106,6 +110,7 @@ export function ImageGrid({
                 >
                   H
                 </ActionButton>
+                </>}
                 {canDelete && (
                   <ActionButton type="button" variant="danger"
                     onClick={() => requestDelete(img)} square

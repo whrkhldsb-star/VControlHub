@@ -77,6 +77,22 @@ function image(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 describe("GET /api/images/[id]/file", () => {
+  it("gives private and missing images the same readable browser page and retains the JSON API", async () => {
+    const open = () => GET(new Request("http://local/api/images/img_1/file", { headers: { accept: "text/html" } }), params);
+    imageFindUniqueMock.mockResolvedValueOnce(image({ isPublic: false })).mockResolvedValue(null);
+    const denied = await open();
+    const missing = await open();
+    expect(denied.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(denied.headers.get("content-type")).toContain("text/html");
+    const html = await denied.text();
+    expect(html).toContain("<h1>");
+    expect(html).not.toContain("photo.png");
+    expect(await missing.text()).toBe(html);
+    const api = await GET(new Request("http://local/api/images/img_1/file"), params);
+    expect(await api.json()).toHaveProperty("error");
+  });
+
   it("revokes owner reads after customer transfer or customer deletion", async () => {
     imageFindUniqueMock.mockResolvedValue(image({ isPublic: false }));
     getApiSessionMock.mockResolvedValue({ ...ownerSession, currentTeamId: "team_2" });

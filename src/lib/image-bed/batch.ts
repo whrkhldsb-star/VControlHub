@@ -141,34 +141,26 @@ export async function applyImageBatch(session: SessionPayload, body: z.infer<typ
       return storageResult({ updated: result.count });
     }
 
-    case "togglePublic": {
-      const scope = rawActiveCustomerScope(session, Prisma.sql`image_uploads."teamId"`);
-      const images = await prisma.$queryRaw<Array<{ isPublic: boolean }>>(Prisma.sql`
-        UPDATE image_uploads SET "isPublic" = NOT "isPublic"
-        WHERE id IN (${Prisma.join(ids)}) AND ${scope}
-          ${canManageImages ? Prisma.empty : Prisma.sql`AND "userId" = ${session.userId}`}
-        RETURNING "isPublic"
-      `);
-      const toPublic = images.filter(image => image.isPublic).length;
+    case "setPublic":
+    case "setPrivate": {
+      const isPublic = action === "setPublic";
+      const { count } = await prisma.imageUpload.updateMany({
+        where: { ...whereClause, isPublic: !isPublic },
+        data: { isPublic },
+      });
       await auditUserAction(
         session.userId,
         "image.batch.togglePublic",
         {
           requestedCount: ids.length,
-          updated: images.length,
-          toPublicCount: toPublic,
-          toPrivateCount: images.length - toPublic,
+          updated: count,
+          toPublicCount: isPublic ? count : 0,
+          toPrivateCount: isPublic ? 0 : count,
         },
         undefined,
         session.currentTeamId,
       );
-      return storageResult({ updated: images.length });
+      return storageResult({ updated: count });
     }
-
-    default:
-      return storageResult({
-        error:
-          apiCopy("apiCopy.unsupported.operation.options.delete.movealbum.togglepublic.dc637510"),
-      }, 400);
   }
 }

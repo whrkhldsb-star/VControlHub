@@ -248,7 +248,7 @@ describe("useImageBedActions", () => {
 
 			mocks.post.mockRejectedValueOnce(new Error("请求过于频繁"));
 			act(() => { result.current.toggleSelect("img_1"); });
-			await act(async () => { await result.current.runBatchAction("togglePublic"); });
+			await act(async () => { await result.current.runBatchAction("setPrivate"); });
 			expect(mocks.addToast).toHaveBeenLastCalledWith("error", "imageBed.toast.batchError: 请求过于频繁");
 
 			mocks.get.mockRejectedValueOnce(new Error("缺少权限: image:read"));
