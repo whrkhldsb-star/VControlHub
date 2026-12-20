@@ -19,6 +19,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
+import { atSyncEndpoint } from "./endpoint-failure";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -173,7 +174,8 @@ export async function assertSyncEndpointsWithinReach(
 				throw new ForbiddenError(t("backend.command.connectionChanged"));
 			}
 			if (node.server?.operatingSystem !== "LINUX") throw new ForbiddenError(t("backend.server.linuxOnly"));
-			paths.push(await resolveStorageRemotePath({ ...node, basePath: root }, relativePath, { allowRoot: true, credentials }));
+			const side = endpoint === endpoints[0] ? "source" : "target";
+			paths.push(await atSyncEndpoint(side, resolveStorageRemotePath({ ...node, basePath: root }, relativePath, { allowRoot: true, credentials })));
 		}
 	}
 	return confined && !options.authorizeOnly ? paths : undefined;

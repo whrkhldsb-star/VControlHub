@@ -3,8 +3,16 @@
  */
 export const zh: Record<string, string> = {
 	"storagePage.syncPrevious": "上一页同步任务",
+	"storagePage.syncIdle": "空闲",
+	"storagePage.syncBothServers": "源节点和目标节点",
+	"storagePage.syncSshTimeout": "连接{endpoint}时 SSH 握手超时。请检查服务器是否在线、SSH 端口和防火墙设置。",
+	"storagePage.syncUnknownTimeout": "SSH 握手超时。此次记录未注明失败端，请检查两台服务器的网络、SSH 端口和防火墙设置。",
+	"storagePage.syncCheckEndpoint": "同步失败。请检查{endpoint}的连接、目录和访问权限。",
+	"storagePage.syncTechnicalDetails": "技术详情",
+	"storagePage.syncReverseFailed": "反向同步失败。正向已传输的 {files} 个文件会保留。",
 	"storagePage.syncNext": "下一页同步任务",
 	"storagePage.agent.select": "选择 Agent 服务器",
+	"storagePage.agent.proxy": "通过文件 Agent 代理访问",
 	"storagePage.agent.hint": "创建后配对文件 Agent，再在服务器本机指定共享目录。",
 	"storagePage.agent.pair": "配对或更换文件 Agent",
 	"storagePage.agent.rotate": "配对会撤销此云盘原有的文件凭据。",
@@ -156,8 +164,16 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"storagePage.syncPrevious": "Previous sync jobs",
+	"storagePage.syncIdle": "Idle",
+	"storagePage.syncBothServers": "both servers",
+	"storagePage.syncSshTimeout": "SSH connection timed out. Check that {endpoint} can be reached and verify the SSH port and firewall settings.",
+	"storagePage.syncUnknownTimeout": "SSH connection timed out. This run did not record which end failed. Check the network, SSH ports and firewall settings on both servers.",
+	"storagePage.syncCheckEndpoint": "Sync failed. Check the connection, directory and access permissions on {endpoint}.",
+	"storagePage.syncTechnicalDetails": "Technical details",
+	"storagePage.syncReverseFailed": "The reverse sync failed. The {files} {files|file|files} copied forward will be kept.",
 	"storagePage.syncNext": "Next sync jobs",
 	"storagePage.agent.select": "Select an Agent server",
+	"storagePage.agent.proxy": "Proxied through the file Agent",
 	"storagePage.agent.hint": "Pair the file Agent after creating the drive, then choose the shared directory on the server.",
 	"storagePage.agent.pair": "Pair or replace file Agent",
 	"storagePage.agent.rotate": "Pairing revokes the previous file credential for this drive.",

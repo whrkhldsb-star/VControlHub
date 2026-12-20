@@ -80,6 +80,7 @@ export async function runOneWayRsync(input: {
 	let receiverLease: string | undefined;
 	try {
 		const directories = await assertSyncSourceUsable({
+			reverse: input.leg === "rev",
 			mirrorBinding: input.mirrorBinding,
 			mirrorConsent: input.mirrorConsent,
 			sourceSsh,

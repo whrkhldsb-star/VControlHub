@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import { buildSshParamsFromServer, execRemoteCommand, type SshConnectionParams } from "@/lib/ssh/client";
 import { effectiveDeleteOrphans, isProtectedDeleteTarget, syncEndpointAccess } from "./bidirectional";
+import { atSyncEndpoint, type SyncEndpoint } from "./endpoint-failure";
 import { mirrorDeletionPlan, mirrorDirectoryIdentities, parseMirrorDirectory, readMirrorRoster } from "./mirror-directories";
 import { assertSyncRemoteSucceeded } from "./remote-result";
 import {
@@ -36,6 +37,7 @@ export type MirrorConsent = { revision: string; highLoss: boolean };
  * exactly like an empty directory.
  */
 export async function assertSyncSourceUsable(input: {
+	reverse?: boolean;
 	mirrorBinding?: string[];
 	mirrorConsent?: MirrorConsent;
 	inspectOnly?: boolean;
@@ -51,20 +53,22 @@ export async function assertSyncSourceUsable(input: {
 	if (input.deleteOrphans && isProtectedDeleteTarget(input.targetPath)) {
 		throw new Error(`Refusing to delete everything in ${input.targetPath} that the source does not hold: it is a system directory.`);
 	}
-	const probe = await execRemoteCommand({
+	const sourceSide = input.reverse ? "target" : "source";
+	const targetSide = input.reverse ? "source" : "target";
+	const probe = await atSyncEndpoint(sourceSide, execRemoteCommand({
 		...input.sourceSsh,
 		command: buildSyncSourceProbeCommand(input.sourcePath, input.deleteOrphans),
 		timeout: 15000,
-	});
+	}));
 	assertSyncRemoteSucceeded(probe, "source check");
 	let state = parseSyncSourceProbe(probe.stdout);
 	if (!state) throw new Error(`source check returned no status for ${input.sourcePath}`);
 	if (state === "missing" && input.createMissingSource && !input.deleteOrphans) {
-		const created = await execRemoteCommand({
+		const created = await atSyncEndpoint(sourceSide, execRemoteCommand({
 			...input.sourceSsh,
 			command: input.confined ? preparePhysicalDirectory(input.sourcePath) : `mkdir -p -- ${shellQuote(input.sourcePath)}`,
 			timeout: 15000,
-		});
+		}));
 		assertSyncRemoteSucceeded(created, "source mkdir");
 		state = "empty";
 	}
@@ -74,11 +78,11 @@ export async function assertSyncSourceUsable(input: {
 	if (state === "unreadable") {
 		throw new Error(`Source directory ${input.sourcePath} is not readable by the sync user.`);
 	}
-	const targetProbe = (inspectOnly: boolean) => execRemoteCommand({
+	const targetProbe = (inspectOnly: boolean) => atSyncEndpoint(targetSide, execRemoteCommand({
 		...input.targetSsh,
 		command: buildSyncTargetPrepareCommand(input.targetPath, input.confined, input.deleteOrphans, inspectOnly),
 		timeout: 15000,
-	});
+	}));
 	const prepared = await targetProbe(input.deleteOrphans);
 	assertSyncRemoteSucceeded(prepared, "target check");
 	if (!input.deleteOrphans) return;
@@ -90,7 +94,8 @@ export async function assertSyncSourceUsable(input: {
 	const identities = missing ? { sourceIdentity, targetIdentity: undefined }
 		: mirrorDirectoryIdentities(input.sourcePath, probe.stdout, input.targetPath, prepared.stdout);
 	const roster = async (ssh: SshConnectionParams, path: string, identity: string) => {
-		const result = await execRemoteCommand({ ...ssh, command: buildMirrorRosterCommand(path, identity), timeout: 15_000 });
+		const side = ssh === input.sourceSsh ? sourceSide : targetSide;
+		const result = await atSyncEndpoint(side, execRemoteCommand({ ...ssh, command: buildMirrorRosterCommand(path, identity), timeout: 15_000 }));
 		assertSyncRemoteSucceeded(result, "mirror inventory");
 		return readMirrorRoster(result.stdout);
 	};
@@ -111,9 +116,9 @@ export async function assertSyncSourceUsable(input: {
 	return { ...identities, sourceRoster: source.digest, sourceManifest: source.manifest, targetRoster: target?.digest, displacedRoster: target?.displaced, plan };
 }
 
-async function resolveSyncDirectory(server: SyncEndpointServer, directory: string, signal: AbortSignal) {
+async function resolveSyncDirectory(side: SyncEndpoint, server: SyncEndpointServer, directory: string, signal: AbortSignal) {
 	const ssh = await buildSshParamsFromServer(server, server.sshKey, server.teamId);
-	const response = await execRemoteCommand({ ...ssh, signal, command: `realpath -m -- ${shellQuote(directory)}`, timeout: 15000 });
+	const response = await atSyncEndpoint(side, execRemoteCommand({ ...ssh, signal, command: `realpath -m -- ${shellQuote(directory)}`, timeout: 15000 }));
 	assertSyncRemoteSucceeded(response, "resolve sync directory");
 	const physical = response.stdout.replace(/\r?\n$/, "");
 	if (!physical.startsWith("/") || /[\x00-\x1f\x7f]/.test(physical)) throw new Error("Invalid physical sync directory");
@@ -150,7 +155,7 @@ export async function authorizeLeg(current: RunJob, session: SessionPayload | nu
 	], session);
 	if (deletes && isProtectedDeleteTarget(current.targetPath)) throw new Error("Refusing mirror into a system directory");
 	const [sourcePath, targetPath] = paths ? paths.map(path => path.remotePath) : deletes
-		? await Promise.all([resolveSyncDirectory(current.sourceServer, current.sourcePath, signal), resolveSyncDirectory(current.targetServer, current.targetPath, signal)])
+		? await Promise.all([resolveSyncDirectory("source", current.sourceServer, current.sourcePath, signal), resolveSyncDirectory("target", current.targetServer, current.targetPath, signal)])
 		: [current.sourcePath, current.targetPath];
 	if (!sourcePath || !targetPath) throw new Error("Missing sync endpoint");
 	const sameHost = current.sourceServer.host.toLowerCase() === current.targetServer.host.toLowerCase() && current.sourceServer.port === current.targetServer.port;

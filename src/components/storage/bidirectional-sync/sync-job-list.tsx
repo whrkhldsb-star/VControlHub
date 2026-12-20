@@ -4,7 +4,7 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { formatDateTime } from "@/lib/datetime/format";
 import { EmptyState } from "@/components/page-shell";
 import { RefreshCw } from "@/components/icons";
-import { syncResultLabel } from "../sync-result-label";
+import { SyncFailure, SyncJobResult } from "./sync-failure";
 import { directionKey, SCHEDULES, useSyncJobLabels, type ReportPayload, type SyncJobRow } from "./job-model";
 
 function syncTypeLabel(t: (key: string) => string, value: string): string {
@@ -14,6 +14,11 @@ function syncTypeLabel(t: (key: string) => string, value: string): string {
 function scheduleLabel(t: (key: string) => string, value: string): string {
   const option = SCHEDULES.find((item) => item.value === value);
   return option ? t(option.key) : value;
+}
+
+function jobStatusLabel(t: ReturnType<typeof useSyncJobLabels>["t"], status: string) {
+  if (status === "IDLE") return t("storagePage.syncIdle");
+  return getDomainStatusLabel(t, status === "ERROR" ? "FAILED" : status);
 }
 
 type SyncJobListProps = {
@@ -52,7 +57,7 @@ export function SyncJobList({
               <div>
                 <span className="font-medium text-[var(--text-primary)]">{job.name}</span>
                 <span className="ml-2 text-[var(--text-muted)]">
-                  {syncTypeLabel(t, job.syncType)} · {getDomainStatusLabel(t, job.status)} · {scheduleLabel(t, job.schedule || "manual")}
+                  {syncTypeLabel(t, job.syncType)} · {jobStatusLabel(t, job.status)} · {scheduleLabel(t, job.schedule || "manual")}
                   {job.deleteOrphans && job.syncType !== "BIDIRECTIONAL" ? ` · ${t("filesPage.syncJobs.deleteOrphansOn")}` : ""}
                   {job.compress ? ` · ${t("filesPage.syncJobs.compressOn")}` : ""}
                 </span>
@@ -113,24 +118,19 @@ export function SyncJobList({
             {job.cancelRequestedAt ? (
               <p className="mt-1 text-[var(--text-secondary)]">{t("filesPage.syncJobs.result.cancelRequested")}</p>
             ) : job.lastSyncResult ? (
-              <p className="mt-1 text-[var(--text-secondary)]">{syncResultLabel(job.lastSyncResult, t)}</p>
+              <SyncJobResult job={job} error={reportJobId === job.id ? report?.history[0]?.errorMessage : null} />
             ) : null}
             {reportJobId === job.id && report ? (
               <div data-inset className="mt-2 p-2">
                 <p className="font-medium text-[var(--text-primary)]">
                   {t("filesPage.syncJobs.reportTitle")}
                 </p>
-                {report.summary ? (
+                {report.summary && report.summary.durationSec !== null && !report.history.length ? (
                   <p className="mt-1 text-[var(--text-secondary)]">
-                    {t("filesPage.syncJobs.summaryLine", { mode: report.summary.mode, files: report.summary.transferredFiles, seconds: report.summary.durationSec })}
+                    {t("filesPage.syncJobs.summaryLine", { mode: syncTypeLabel(t, job.syncType), files: report.summary.transferredFiles, seconds: report.summary.durationSec })}
                   </p>
                 ) : null}
-                {report.summary && report.summary.notes.length > 0 ? (
-                  // `notes` carries the run's own explanation — "reverse leg
-                  // failed: …" for a partial two-way run, "error: …" for a failed
-                  // one. It was parsed, returned by the API and typed here, but
-                  // never rendered, so the report panel showed "mirror: 0 files /
-                  // 0s" with no hint of why.
+                {report.summary && report.summary.notes.length > 0 && !report.summary.raw?.startsWith("Partial:") ? (
                   <ul className="mt-1 list-disc pl-4 text-[var(--text-secondary)]">
                     {report.summary.notes.map((note) => (
                       <li key={note}>{note}</li>
@@ -147,11 +147,11 @@ export function SyncJobList({
                 {report.history.length > 0 ? (
                   <div className="mt-2 space-y-1">
                     <p className="text-[var(--text-muted)]">{t("filesPage.syncJobs.history")}</p>
-                    {report.history.slice(0, 5).map((h) => (
-                      <p key={h.id} className="text-[var(--text-secondary)]">
-                        {formatDateTime(h.startedAt, locale)} · {getDomainStatusLabel(t, h.status)} · {t("filesPage.syncJobs.historyLine", { files: h.filesTransferred, seconds: Math.round(h.durationMs / 1000) })}
-                        {h.errorMessage ? ` · ${h.errorMessage}` : ""}
-                      </p>
+                    {report.history.slice(0, 5).map((h, index) => (
+                      <div key={h.id} className="text-[var(--text-secondary)]">
+                        <p>{formatDateTime(h.startedAt, locale)} · {getDomainStatusLabel(t, h.status)} · {t("filesPage.syncJobs.historyLine", { files: h.filesTransferred, seconds: Math.round(h.durationMs / 1000) })}</p>
+                        {h.errorMessage && (index > 0 || !job.lastSyncResult) && <SyncFailure job={job} reason={h.errorMessage} />}
+                      </div>
                     ))}
                   </div>
                 ) : null}

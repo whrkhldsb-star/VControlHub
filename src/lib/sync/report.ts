@@ -14,7 +14,7 @@ export type SyncRunReport = {
   mode: "mirror" | "bidirectional";
   legs: SyncLegReport[];
   transferredFiles: number;
-  durationSec: number;
+  durationSec: number | null;
   notes: string[];
   raw: string;
 };
@@ -111,8 +111,8 @@ export function parseSyncResultMessage(raw: string | null | undefined): SyncRunR
       mode: "mirror",
       legs: [],
       transferredFiles: 0,
-      durationSec: 0,
-      notes: [`error: ${fail[1]!.slice(0, 300)}`],
+      durationSec: null,
+      notes: [],
       raw: text,
     };
   }
@@ -121,7 +121,7 @@ export function parseSyncResultMessage(raw: string | null | undefined): SyncRunR
     mode: "mirror",
     legs: [],
     transferredFiles: 0,
-    durationSec: 0,
+    durationSec: null,
     notes: [text.slice(0, 400)],
     raw: text,
   };
@@ -150,6 +150,10 @@ export function buildSyncReportView(input: {
     parsed.mode = "bidirectional";
   }
   const latest = input.logs[0] ?? null;
+  if (parsed && latest?.status === "FAILED") {
+    parsed.durationSec = Math.round(latest.durationMs / 1000);
+    parsed.transferredFiles = latest.filesTransferred;
+  }
   return {
     syncType: input.syncType,
     summary: parsed,
