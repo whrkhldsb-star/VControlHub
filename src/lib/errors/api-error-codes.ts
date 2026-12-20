@@ -37,6 +37,7 @@ const codes = [
   "INTERNAL_ERROR",
   "DATABASE_ERROR",
   "EXTERNAL_SERVICE_ERROR",
+  "SSH_GATEWAY_NOT_CONFIGURED",
   "TIMEOUT",
   // generic / fallback
   "GENERIC_ERROR",

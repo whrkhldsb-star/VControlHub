@@ -155,7 +155,11 @@ export async function connectSsh(config: ConnectConfig | SshConnectionParams, si
     // MaxListenersExceededWarning noise from ~4 concurrent commands.
     client.setMaxListeners(0);
     const timeout = connectConfig.readyTimeout && connectConfig.readyTimeout > 0 ? connectConfig.readyTimeout : 15_000;
-    const timer = setTimeout(() => fail(new Error("SSH handshake timed out")), timeout);
+    const timer = setTimeout(() => {
+      const error: NodeJS.ErrnoException = new Error("SSH handshake timed out");
+      error.code = "ETIMEDOUT";
+      fail(error);
+    }, timeout);
     let settled = false;
     const cleanup = () => {
       settled = true;

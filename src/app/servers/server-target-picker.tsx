@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import { loadServerOperationTargets, type ServerOperationTargets } from "./inventory-actions";
+import { ServerTargetStatus } from "./server-target-status";
 
 export type ServerTarget = ServerOperationTargets["rows"][number];
 
@@ -64,17 +65,19 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
       <p>{t("serversPage.inventory.loadFailed")}</p>
       <ActionButton variant="secondary" onClick={() => setRequest({ ...request, attempt: request.attempt + 1 })}>{t("common.retry")}</ActionButton>
     </div> : !rows.length ? <EmptyState text={t("serversPage.inventory.noResults")} /> : <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-      {rows.map((row) => <label key={row.id} data-card className="flex min-w-0 items-start gap-3 p-3 text-sm">
+      {rows.map((row) => <div key={row.id} data-card className="min-w-0 p-3 text-sm">
+        <label className="flex items-start gap-3">
         <input type="checkbox" checked={ids.has(row.id)} disabled={kind !== "batch" && !row.available}
           className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]" onChange={(event) => onChange(event.target.checked
             ? [...selected.filter((item) => item.id !== row.id), row] : selected.filter((item) => item.id !== row.id))} />
         <span className="min-w-0">
           <span className="block truncate font-medium">{row.name}</span>
           <span className="block truncate font-mono text-xs text-[var(--text-muted)]">{row.host}</span>
-          {kind === "batch" ? <span className="text-xs text-[var(--text-muted)]">{t(row.enabled ? "serversPage.batchPanel.enabled" : "serversPage.batchPanel.disabled")}</span>
-            : row.reason ? <span className="text-xs text-[var(--danger)]">{t(row.reason === "setup-incomplete" ? "serversPage.command.nodeSetupIncomplete" : "serversPage.command.nodeRecentlyOffline")}</span> : null}
+          {kind === "batch" && <span className="text-xs text-[var(--text-muted)]">{t(row.enabled ? "serversPage.batchPanel.enabled" : "serversPage.batchPanel.disabled")}</span>}
         </span>
-      </label>)}
+        </label>
+        {kind !== "batch" && <ServerTargetStatus serverId={row.id} reason={row.reason} />}
+      </div>)}
     </div>}
     {data && !state.error && <nav aria-label={t("common.pagination.label")} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-sm">
       <ActionButton variant="secondary" disabled={pending || data.page <= 1} onClick={() => setRequest({ ...request, page: data.page - 1 })}>{t("common.pagination.previous")}</ActionButton>

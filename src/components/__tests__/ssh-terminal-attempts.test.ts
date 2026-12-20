@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/http/api-client-error";
 import { createSshTerminalConnection, type SshTerminalConnectionOptions } from "../ssh-terminal-connection";
 
 function setup(fetchHandshakeToken: () => Promise<string>) {
@@ -30,6 +31,28 @@ function setup(fetchHandshakeToken: () => Promise<string>) {
 
 describe("SSH terminal attempt ownership", () => {
 	afterEach(() => vi.useRealTimers());
+
+	it("waits for manual reconnect only for the specific unconfigured gateway response", async () => {
+		vi.useFakeTimers();
+		const token = vi.fn().mockRejectedValue(new ApiError(503, { code: "SSH_GATEWAY_NOT_CONFIGURED" }));
+		const { connection, onState } = setup(token);
+		connection.start();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({
+			message: "sshTerminalModal.gatewayMissing", waitingForUser: true, retryAt: null,
+		}));
+		connection.wake();
+		await vi.advanceTimersByTimeAsync(180_000);
+		expect(token).toHaveBeenCalledTimes(1);
+		token.mockRejectedValueOnce(new ApiError(503, { code: "EXTERNAL_SERVICE_ERROR" }));
+		connection.reconnect();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(token).toHaveBeenCalledTimes(2);
+		expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({
+			message: "sshTerminalModal.errTokenFetchFailed", waitingForUser: false, retryAt: expect.any(Number),
+		}));
+		connection.dispose();
+	});
 
 	it("ignores an obsolete handshake even when it resolves after the next attempt opens", async () => {
 		let finish!: (token: string) => void;

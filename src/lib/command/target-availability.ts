@@ -11,46 +11,42 @@ export type ServerAvailabilityInput = {
 };
 
 export function getServerTargetAvailability(input: ServerAvailabilityInput, now = Date.now()) {
+  const agentMode = input.managementMode === "AGENT";
+  const lastSeenAt = input.agentLastSeenAt ? new Date(input.agentLastSeenAt).getTime() : Number.NaN;
+  const agentOnline = agentMode && Number.isFinite(lastSeenAt) && now - lastSeenAt <= AGENT_FRESH_WINDOW_MS;
+  if (input.operatingSystem === "WINDOWS" && !agentOnline) {
+    return { available: false, reason: agentMode ? "windows-agent-offline" as const : "windows-agent-required" as const };
+  }
   if (input.onboardingStatus && input.onboardingStatus !== "READY") {
     return { available: false, reason: "setup-incomplete" as const };
   }
-  if (input.operatingSystem === "WINDOWS" && input.managementMode !== "AGENT") {
-    return { available: false, reason: "setup-incomplete" as const };
-  }
-  if (input.managementMode === "AGENT") {
-    const lastSeenAt = input.agentLastSeenAt
-      ? new Date(input.agentLastSeenAt).getTime()
-      : Number.NaN;
-    if (Number.isFinite(lastSeenAt) && now - lastSeenAt <= AGENT_FRESH_WINDOW_MS) {
-      return { available: true, reason: null };
-    }
-    if (input.operatingSystem === "WINDOWS" || input.hasSshCredential === false) {
-      return { available: false, reason: "recently-offline" as const };
-    }
+  if (agentOnline) return { available: true, reason: null };
+  if (agentMode && input.hasSshCredential === false) {
+    return { available: false, reason: "recently-offline" as const };
   }
   const metric = input.latestMetric;
   const checkedAt = metric ? new Date(metric.createdAt).getTime() : Number.NaN;
   if (metric && !metric.isOnline && Number.isFinite(checkedAt) && now - checkedAt <= RECENT_OFFLINE_WINDOW_MS) {
     return { available: false, reason: "recently-offline" as const };
   }
-  return { available: true, reason: null };
+  return { available: true, reason: agentMode ? "ssh-fallback" as const : null };
 }
 
 export const OPERATION_TARGET_SELECT = {
   operatingSystem: true, onboardingStatus: true, managementMode: true, agentLastSeenAt: true,
-  connectionType: true, sshKeyId: true, password: true,
+  connectionType: true, sshKeyId: true, password: true, hostKeySha256: true,
   metricSnapshots: { select: { isOnline: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
 } as const;
 
 export function operationTargetAvailability(server: {
   operatingSystem: string; onboardingStatus: string; managementMode: string; agentLastSeenAt: Date | null;
-  connectionType: string; sshKeyId: string | null; password: string | null;
+  connectionType: string; sshKeyId: string | null; password: string | null; hostKeySha256: string | null;
   metricSnapshots: { isOnline: boolean; createdAt: Date }[];
 }) {
   return getServerTargetAvailability({
     operatingSystem: server.operatingSystem, onboardingStatus: server.onboardingStatus,
     managementMode: server.managementMode, agentLastSeenAt: server.agentLastSeenAt,
-    hasSshCredential: Boolean(server.connectionType === "SSH_KEY" ? server.sshKeyId : server.password),
+    hasSshCredential: Boolean(server.hostKeySha256?.trim() && (server.connectionType === "SSH_KEY" ? server.sshKeyId : server.password)),
     latestMetric: server.metricSnapshots?.[0] ?? null,
   });
 }

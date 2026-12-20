@@ -434,7 +434,7 @@ export function ServerCardEditForm({
         </Notice>
       ) : null}
       {editState.success ? (
-        <Notice tone="success" compact>
+        <Notice tone={editState.warning ? "warning" : "success"} compact>
           {editState.success}
         </Notice>
       ) : null}

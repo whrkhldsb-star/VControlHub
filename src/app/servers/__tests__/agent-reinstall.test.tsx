@@ -8,6 +8,17 @@ const state = vi.hoisted(() => ({ response: {} }));
 vi.mock("../use-server-form", () => ({ useServerForm: () => [state.response, vi.fn()] }));
 
 describe("script Agent installation controls", () => {
+  it("shows the actual loopback destination, credential risk and first connection before issuing a command", () => {
+    const { container } = renderWithI18n(<WindowsAgentInstallPanel serverId="windows" agentVersion={null} agentOnline={false}
+      agentLastSeenAt={null} agentLastError={null} canManageServers hub={{ origin: "http://127.0.0.1:3300", local: true }} />);
+    expect(container).toHaveTextContent("http://127.0.0.1:3300");
+    expect(container).toHaveTextContent("回环地址只适合同机安装");
+    expect(container).toHaveTextContent("APP_BASE_URL");
+    expect(container).toHaveTextContent("请勿转发");
+    expect(container).toHaveTextContent("版本和最近连接时间");
+    expect(container.querySelector("[data-agent-install-command]")).toBeNull();
+  });
+
   it("removes an expired Windows command and lets the operator issue a new one", () => {
     vi.useFakeTimers();
     try {

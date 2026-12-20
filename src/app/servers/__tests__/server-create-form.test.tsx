@@ -4,14 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServerCreateForm } from "../server-create-form";
+import type { ServerActionState } from "../use-server-form";
 
 const { actionStateMock } = vi.hoisted(() => ({
   actionStateMock: {
-    current: {} as {
-      error?: string;
-      success?: string;
-      hostKeySha256?: string;
-    },
+    current: {} as ServerActionState,
   },
 }));
 
@@ -20,7 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("../use-server-form", () => ({
-  useServerForm: () => [actionStateMock.current, vi.fn()],
+  useServerForm: (operation: string) => [operation === "create" ? actionStateMock.current : {}, vi.fn(), vi.fn()],
 }));
 
 describe("ServerCreateForm", () => {
@@ -57,6 +54,36 @@ describe("ServerCreateForm", () => {
     expect(passwordInput).not.toHaveAttribute("value", expect.stringMatching(/.+/));
   });
 
+  it("requires a password in password mode and clears its error when switching to a key", () => {
+    render(<ServerCreateForm sshKeys={[]} />);
+    fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "deploy" } });
+    const password = screen.getByPlaceholderText("输入 SSH 登录密码");
+    expect(password).toBeRequired();
+    fireEvent.invalid(password);
+    expect(screen.getByRole("alert")).toHaveTextContent("请切换到“SSH 密钥”");
+    fireEvent.click(screen.getByRole("button", { name: "SSH 密钥" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("用户名")).toHaveValue("deploy");
+    expect(screen.getByLabelText("SSH 密钥")).toBeRequired();
+  });
+
+  it("focuses the host field and associates a resolution failure with it", () => {
+    const error = "控制台无法解析主机名 test.invalid";
+    actionStateMock.current = { error, errorField: "host" };
+    render(<ServerCreateForm sshKeys={[]} />);
+    const host = screen.getByLabelText("IP / 主机名");
+    expect(host).toHaveFocus();
+    expect(host).toHaveAccessibleDescription(error);
+    expect(host).toBeInvalid();
+    expect(screen.getAllByText(error)).toHaveLength(1);
+  });
+
+  it("names Linux Agent installation requirements before the first connection", () => {
+    render(<ServerCreateForm sshKeys={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: /节点 Agent/ }));
+    expect(screen.getByText(/Python 3\.5.*systemd.*root.*免密.*sudo/)).toBeVisible();
+  });
+
   it("does not save an unreachable node as a draft unless the operator opts in", () => {
     render(<ServerCreateForm sshKeys={[]} />);
 
@@ -89,6 +116,22 @@ describe("ServerCreateForm", () => {
     render(<ServerCreateForm sshKeys={[]} />);
     const done = screen.getByText("节点已纳管");
     expect(screen.getByLabelText("标签").compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("links a ready Linux server to the command composer only with command permission", () => {
+    actionStateMock.current = { success: "已保存", commandReady: true, serverId: "node/1" };
+    const view = render(<ServerCreateForm sshKeys={[]} />);
+    expect(screen.queryByRole("link", { name: "运行命令" })).toBeNull();
+    view.rerender(<ServerCreateForm sshKeys={[]} canLaunchCommands />);
+    expect(screen.getByRole("link", { name: "运行命令" })).toHaveAttribute("href", "/commands?serverId=node%2F1");
+  });
+
+  it("offers a port probe and Agent setup for direct Windows, without a command link", () => {
+    actionStateMock.current = { success: "已保存", directRdp: true, serverId: "win" };
+    render(<ServerCreateForm sshKeys={[]} canLaunchCommands />);
+    expect(screen.getByRole("button", { name: "探测 RDP 端口" })).toHaveAttribute("type", "button");
+    expect(screen.getByRole("button", { name: "切换到 Agent 以运行命令" })).toHaveAttribute("type", "button");
+    expect(screen.queryByRole("link", { name: "运行命令" })).toBeNull();
   });
 
   it("shows the first observed host fingerprint without a copy-paste field", () => {

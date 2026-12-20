@@ -83,6 +83,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 
 			<AutoProbeProvider>
 			<ServerTabLayout
+				selectedServerId={inventory.serverId}
 				initialPanel={stats.total === 0 && canManageServers ? "create" : "nodes"}
 				nodesPanel={
 					<SshKeyOptionsProvider sshKeys={formOptions.sshKeys}>
@@ -91,7 +92,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 				}
 				commandPanel={canLaunchCommands ? <ServerOperationPanel key={inventory.loadedAt} kind="command" allowDirectExecution={canExecuteCommands} /> : undefined}
 				createPanel={
-					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} targetCustomer={createTarget} /> : undefined
+					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} targetCustomer={createTarget} canLaunchCommands={canLaunchCommands} /> : undefined
 				}
 				sshKeysPanel={
 					canManageServers ? <SshKeyCreateForm targetCustomer={createTarget} /> : undefined

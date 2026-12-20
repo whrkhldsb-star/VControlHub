@@ -32,8 +32,10 @@ describe("getServerTargetAvailability", () => {
 
   it("requires a fresh Agent for Windows operations even when OpenSSH storage is configured", () => {
     const server = { onboardingStatus: "READY", operatingSystem: "WINDOWS", hasSshCredential: true };
-    expect(getServerTargetAvailability({ ...server, managementMode: "DIRECT" }, now).available).toBe(false);
-    expect(getServerTargetAvailability({ ...server, managementMode: "AGENT" }, now).available).toBe(false);
+    expect(getServerTargetAvailability({ ...server, onboardingStatus: "NEEDS_ATTENTION", managementMode: "DIRECT" }, now))
+      .toEqual({ available: false, reason: "windows-agent-required" });
+    expect(getServerTargetAvailability({ ...server, managementMode: "AGENT" }, now))
+      .toEqual({ available: false, reason: "windows-agent-offline" });
     expect(getServerTargetAvailability({ ...server, managementMode: "AGENT", agentLastSeenAt: new Date(now) }, now).available).toBe(true);
   });
 

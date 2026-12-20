@@ -6,7 +6,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { canonicalHostKeyFingerprint } from "@/lib/ssh/fingerprint";
-import { requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
+import { SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { normalizeServerInput } from "../config";
 import { defaultStoragePath } from "../default-storage-path";
@@ -23,8 +23,8 @@ import {
 } from "../service-internals";
 import { probeEndpointWhere, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "../service-profile-includes";
 import type { ProfileCreate } from "../service-profile-input";
-import { provisionNewServer } from "./provisioning";
-import { buildPendingServer, findSshKeyForServer, type PreflightSshKey } from "./ssh-preflight";
+import { onboardingState, provisionNewServer, tryInstallLinuxAgent } from "./provisioning";
+import { buildPendingServer, findSshKeyForServer, requireProfileHostKey, type PreflightSshKey } from "./ssh-preflight";
 
 function toStoredDirectGatewayProtocol(value: "http" | "https") {
   return value === "https" ? "HTTPS" as const : "HTTP" as const;
@@ -36,7 +36,7 @@ export async function createLinuxServerProfile(
   t: TFn,
 ) {
   const normalized = normalizeServerInput(payload);
-  await assertServerHostAllowedForSession(normalized.host, session, t);
+  await assertServerHostAllowedForSession(normalized.host, session, t, normalized.port);
   const onboardingWarnings: string[] = [];
   let draftReason: string | null = null;
   const teamData = session ? teamCreateData(session) : {};
@@ -66,10 +66,10 @@ export async function createLinuxServerProfile(
     );
     let hostKeySha256: string | null = null;
     try {
-      hostKeySha256 = await requireApprovedSshHostKey({
+      hostKeySha256 = await requireProfileHostKey({
         ssh: pendingSsh,
         approvedHostKeySha256: payload.approvedHostKeySha256 || payload.hostKeySha256,
-      });
+      }, t);
       pendingServerForPreflight.hostKeySha256 = hostKeySha256;
       await verifyServerSshConnectivity(normalized, pendingServerForPreflight);
       connectivityVerified = true;
@@ -158,7 +158,6 @@ export async function createLinuxServerProfile(
   onboardingWarnings.push(...await provisionNewServer({
     server,
     payload,
-    managementMode: normalized.managementMode,
     isLocalHost,
     connectivityVerified,
     configuredPath,
@@ -168,14 +167,13 @@ export async function createLinuxServerProfile(
   }));
 
   if (connectivityVerified) {
+    const setup = onboardingState(onboardingWarnings);
+    if (normalized.managementMode === "AGENT" && !isLocalHost) {
+      onboardingWarnings.push(...await tryInstallLinuxAgent(server, t));
+    }
     await prisma.server.update({
       where: probeEndpointWhere(server, true),
-      data: {
-        onboardingStatus: onboardingWarnings.length > 0 ? "NEEDS_ATTENTION" : "READY",
-        onboardingLastError: onboardingWarnings.length > 0
-          ? onboardingWarnings.join(" ").slice(0, 2000)
-          : null,
-      },
+      data: setup,
     });
   }
 

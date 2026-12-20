@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
-import { isHostKeyReplacement, requireApprovedSshHostKey } from "@/lib/ssh/host-key";
+import { isHostKeyReplacement } from "@/lib/ssh/host-key";
 import { assertSshKeyTeam, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
@@ -28,10 +28,10 @@ import {
   verifyServerSshConnectivity,
   type ServerWithRelations,
 } from "../service-internals";
-import { findServerProfileForSession, savedProfileBinding } from "../service-profile-includes";
+import { findServerProfileForSession, probeEndpointWhere, savedProfileBinding } from "../service-profile-includes";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileUpdate } from "../service-profile-input";
-import { applyStoragePathChange, usesRemoteStorage } from "./provisioning";
-import { findSshKeyForServer, type PreflightSshKey } from "./ssh-preflight";
+import { applyStoragePathChange, onboardingState, recheckLinuxSetup, usesRemoteStorage } from "./provisioning";
+import { findSshKeyForServer, requireProfileHostKey, type PreflightSshKey } from "./ssh-preflight";
 
 export async function updateLinuxServerProfile({ current, input, session, billing, reconfigureAgent }: ProfileUpdate, t: TFn) {
   const serverId = current.id;
@@ -43,6 +43,7 @@ export async function updateLinuxServerProfile({ current, input, session, billin
   // The storage directory is touched only when the path changes or a repair is asked for: the edit form always
   // sends the path, and every save of any field (a tag, a description) used to log in over SSH to create it again.
   const touchStorage = moveRoot || input.repairStoragePath === true;
+  const recheckSetup = touchStorage && current.enabled && current.onboardingStatus === "NEEDS_ATTENTION";
   const remoteNode = priorNode && usesRemoteStorage(priorNode.driver, current.host);
   if (priorNode && touchStorage && !remoteNode && session && !isGlobalTeamManager(session)
     && (!session.currentTeamId || !localBasePathBelongsToTenant(storagePath || priorNode.basePath, session.currentTeamId))) {
@@ -83,7 +84,7 @@ export async function updateLinuxServerProfile({ current, input, session, billin
     costCurrency: input.costCurrency ?? (current.costCurrency as "CNY" | "USD" | "EUR" | "JPY" | "HKD"),
     costProvider: input.costProvider ?? current.costProvider,
   });
-  await assertServerHostAllowedForSession(normalized.host, session, t);
+  await assertServerHostAllowedForSession(normalized.host, session, t, normalized.port);
 
   let updateSshKey: PreflightSshKey | null = current.sshKey ?? null;
   if (
@@ -158,17 +159,17 @@ export async function updateLinuxServerProfile({ current, input, session, billin
       sshKey: normalized.connectionType === "SSH_KEY" ? updateSshKey : null,
     };
     let hostKeySha256 = current.hostKeySha256 ?? null;
-    if (connectionChanged) {
+    if (connectionChanged || (recheckSetup && !removeSshCredential && (nextServerForPreflight.password || nextServerForPreflight.sshKey))) {
       const nextSsh = await buildSshParamsFromServer(
         { ...nextServerForPreflight, operatingSystem: "LINUX", managementMode: nextServerForPreflight.managementMode ?? "DIRECT", hostKeySha256: nextServerForPreflight.hostKeySha256 ?? null },
         nextServerForPreflight.sshKey,
       );
-      hostKeySha256 = await requireApprovedSshHostKey({
+      hostKeySha256 = await requireProfileHostKey({
         ssh: nextSsh,
         pinnedHostKeySha256:
           normalized.host === current.host && normalized.port === current.port ? current.hostKeySha256 : null,
         approvedHostKeySha256: input.approvedHostKeySha256 || input.hostKeySha256,
-      });
+      }, t);
       nextServerForPreflight.hostKeySha256 = hostKeySha256;
       await verifyServerSshConnectivity(normalized, nextServerForPreflight);
       if (reconfigureAgent && current.managementMode === "AGENT") {
@@ -265,11 +266,27 @@ export async function updateLinuxServerProfile({ current, input, session, billin
       (storagePath || prior.basePath) !== node.basePath || prior.host !== node.host || prior.port !== node.port || prior.username !== node.username) {
       throw new NotFoundError(t("backend.server.nodeNotFound"));
     }
-    onboardingWarnings.push(...await applyStoragePathChange(reconfigureAgent, profile, moveRoot, session, t));
+    const setupWarnings = await applyStoragePathChange(reconfigureAgent, profile, moveRoot, session, t);
+    if (recheckSetup) setupWarnings.push(...await recheckLinuxSetup(profile, moveRoot, t));
+    onboardingWarnings.push(...setupWarnings);
+    // Only an explicit recheck moves the setup state. An edit reports its warnings but never takes a ready server off command targets.
+    if (updated.enabled && recheckSetup) {
+      await prisma.server.update({
+        where: {
+          ...probeEndpointWhere(updated, true),
+          storageNode: { is: { id: node.id, teamId: node.teamId, driver: node.driver, basePath: node.basePath,
+            host: node.host, port: node.port, username: node.username, hostKeySha256: node.hostKeySha256 } },
+        },
+        data: onboardingState(setupWarnings),
+      });
+    }
   }
 
   const refreshed = await findServerProfileForSession(serverId, session, binding);
   if (!refreshed) throw new NotFoundError(t("backend.server.nodeNotFound"));
+  if (!onboardingWarnings.length && refreshed.onboardingStatus === "NEEDS_ATTENTION" && refreshed.onboardingLastError) {
+    onboardingWarnings.push(refreshed.onboardingLastError);
+  }
 
   return {
     ...await enrichServerForSession(refreshed, session),

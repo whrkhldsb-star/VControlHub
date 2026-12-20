@@ -8,7 +8,8 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { listRemoteDirectory } from "@/lib/ssh/client";
-import { isHostKeyReplacement, requireApprovedSshHostKey } from "@/lib/ssh/host-key";
+import { isHostKeyReplacement } from "@/lib/ssh/host-key";
+import { requireProfileHostKey } from "./profiles/ssh-preflight";
 import { auditHostKeyRetrust } from "./host-key-reverify";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { discardInstallSlots, removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
@@ -51,10 +52,10 @@ export async function createWindowsServerProfile(
       username: payload.windowsSftpUsername!,
       password: payload.windowsSftpPassword!,
     };
-    sftpHostKey = await requireApprovedSshHostKey({
+    sftpHostKey = await requireProfileHostKey({
       ssh,
       approvedHostKeySha256: payload.approvedHostKeySha256 || payload.hostKeySha256,
-    });
+    }, t);
     await listRemoteDirectory({ ...ssh, hostKeySha256: sftpHostKey, remotePath: payload.windowsSftpPath! });
   }
   // A pin this gateway cannot enforce would make the node unreachable:
@@ -194,11 +195,11 @@ export async function updateWindowsServerProfile(
       host: payload.host, port: nextSftp.port, username: nextSftp.username, password: nextSftp.password,
       ...(current.origin === "CUSTOMER" ? { pinCustomerHost: true } : {}),
     };
-    nextSftpHostKey = await requireApprovedSshHostKey({
+    nextSftpHostKey = await requireProfileHostKey({
       ssh,
       pinnedHostKeySha256: sameEndpoint ? current.hostKeySha256 : null,
       approvedHostKeySha256: input.approvedHostKeySha256,
-    });
+    }, t);
     await listRemoteDirectory({ ...ssh, hostKeySha256: nextSftpHostKey, remotePath: nextSftp.basePath });
   }
   // Before the lock, not between taking it and the block that releases it: thrown there, each refusal kept the

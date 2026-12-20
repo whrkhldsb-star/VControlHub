@@ -56,6 +56,7 @@ const CODE_CATEGORY: Readonly<Record<ApiErrorCode, ApiErrorCategory>> = Object.f
   INTERNAL_ERROR: "server",
   DATABASE_ERROR: "server",
   EXTERNAL_SERVICE_ERROR: "server",
+  SSH_GATEWAY_NOT_CONFIGURED: "server",
   TIMEOUT: "server",
   GENERIC_ERROR: "unknown",
   METHOD_NOT_ALLOWED: "validation",

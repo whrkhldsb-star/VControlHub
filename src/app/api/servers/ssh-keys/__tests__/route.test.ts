@@ -13,6 +13,8 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 beforeEach(() => { vi.clearAllMocks(); });
 
 it("keeps the binary upload intact and leaves key material out of the response and audit", async () => {
+  const option = { id: "key-1", name: "deploy", fingerprint: "SHA256:abc", description: null, teamId: "tenant" };
+  mocks.save.mockResolvedValueOnce({ ...option, encryptedPrivateKey: "secret", encryptedPassphrase: "key-passphrase" });
   const bytes = Uint8Array.of(48, 130, 0, 255, 192, 128);
   const form = new FormData();
   form.append("name", "deploy");
@@ -26,7 +28,7 @@ it("keeps the binary upload intact and leaves key material out of the response a
     session, createdById: "admin", keyFile: Buffer.from(bytes), privateKey: null, passphrase: "key-passphrase",
   }));
   expect(mocks.audit).toHaveBeenCalledWith("admin", "ssh_key.create", { name: "deploy" }, undefined, "tenant");
-  expect(await response.text()).not.toContain("key-passphrase");
+  expect(await response.json()).toEqual({ success: expect.any(String), sshKey: option });
 });
 
 it.each([[undefined, 411], [MAX_NON_FILE_FORM_BYTES + 1, 413]])("rejects unsafe declared size %s before parsing", async (size, status) => {

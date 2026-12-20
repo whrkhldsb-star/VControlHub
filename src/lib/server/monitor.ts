@@ -232,7 +232,7 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
 		if (server.operatingSystem === "WINDOWS") {
 			return {
 				error: server.managementMode === "AGENT"
-					? tr("backend.server.agentOfflineNoFallback")
+					? tr("backend.server.windowsMetricsUnavailable")
 					: tr("backend.server.linuxOnly"),
 				serverId,
 			};

@@ -2,14 +2,13 @@ import { Prisma } from "@prisma/client";
 import { mkdir } from "node:fs/promises";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, isAppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { buildSshParamsFromServer, createRemoteDirectory } from "@/lib/ssh/client";
-import { isHostKeyReplacement, requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
+import { isHostKeyReplacement } from "@/lib/ssh/host-key";
 import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
 import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
-import { installServerAgent } from "../agent-service";
 import { isNativeAgentVersion } from "../agent-version";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { normalizeServerInput } from "../config";
@@ -17,7 +16,8 @@ import { auditHostKeyRetrust } from "../host-key-reverify";
 import { applyServerDirectGatewayState } from "../service-direct-gateway";
 import { enrichServerForSession, getErrorMessage, isLocalHostLiteral, verifyServerSshConnectivity } from "../service-internals";
 import { findServerProfileForSession, probeEndpointWhere, SERVER_PROFILE_INCLUDE } from "../service-profile-includes";
-import { usesRemoteStorage } from "./provisioning";
+import { onboardingState, tryInstallLinuxAgent, usesRemoteStorage } from "./provisioning";
+import { requireProfileHostKey } from "./ssh-preflight";
 
 function fromStoredDirectGatewayProtocol(value: string | null | undefined): "http" | "https" {
   return value === "HTTPS" || value === "https" ? "https" : "http";
@@ -86,13 +86,13 @@ async function toggleServerEnabledUnderLock(
     const ssh = await buildSshParamsFromServer(current, current.sshKey ?? null, current.teamId);
     let hostKeySha256: string | null;
     try {
-      hostKeySha256 = await requireApprovedSshHostKey({
+      hostKeySha256 = await requireProfileHostKey({
         ssh,
         pinnedHostKeySha256: current.hostKeySha256,
         approvedHostKeySha256,
-      });
+      }, t);
     } catch (error) {
-      if (error instanceof SshHostKeyApprovalRequiredError) throw error;
+      if (isAppError(error)) throw error;
       throw new BusinessError(t("backend.server.enable.connectionFailedDetails", {
         target: `${current.username}@${current.host}:${current.port}`,
         error: getErrorMessage(error),
@@ -166,13 +166,8 @@ async function toggleServerEnabledUnderLock(
     // A native vch-agent is installed and replaced through its own handover. The script installer would
     // put the older generation in its place, so a re-enabled host keeps the Agent it runs.
     const nativeAgent = isNativeAgentVersion(current.agentVersion);
-    if (current.managementMode === "AGENT" && !nativeAgent && !isLocalHostLiteral(current.host)) {
-      try {
-        await installServerAgent(serverId, current.teamId, probeEndpointWhere(updated, true));
-      } catch (error) {
-        onboardingWarnings.push(t("backend.server.agentInstallFailed", { error: getErrorMessage(error) }));
-      }
-    }
+    const installWarnings = current.managementMode === "AGENT" && !nativeAgent && !isLocalHostLiteral(current.host)
+      ? await tryInstallLinuxAgent(updated, t) : [];
     if (current.storageNode) {
       try {
         const health = await checkStorageNodeHealth(current.storageNode.id, session);
@@ -224,17 +219,12 @@ async function toggleServerEnabledUnderLock(
 
     const refreshed = await prisma.server.update({
       where: probeEndpointWhere(updated, true),
-      data: {
-        onboardingStatus: onboardingWarnings.length > 0 ? "NEEDS_ATTENTION" : "READY",
-        onboardingLastError: onboardingWarnings.length > 0
-          ? onboardingWarnings.join(" ").slice(0, 2000)
-          : null,
-      },
+      data: onboardingState(onboardingWarnings),
       include: SERVER_PROFILE_INCLUDE,
     }).catch(changedEndpoint);
 
     const finalServer = { ...updated, ...(refreshed ?? {}) };
-    return { ...await enrichServerForSession(finalServer, session), onboardingWarnings };
+    return { ...await enrichServerForSession(finalServer, session), onboardingWarnings: [...onboardingWarnings, ...installWarnings] };
   }
   const updated = await prisma.server.update({
     where: { id: serverId, teamId: current.teamId ?? null },

@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
-import { useServerForm } from "./use-server-form";
+import { useServerForm, type SshKeyOption } from "./use-server-form";
+import { SshKeyCreateForm } from "./ssh-key-create-form";
 import { ConnectionTypeFields } from "./server-connection-type-fields";
 import { ServerManagementModeFields } from "./server-management-mode-fields";
 import { ServerCostFields } from "./server-cost-fields";
@@ -11,7 +12,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { RdpCredentialFields } from "./rdp-credential-fields";
 import { WindowsSftpFields } from "./windows-sftp-fields";
 import { Disclosure } from "@/components/ui/disclosure";
-import { ActionButton } from "@/components/action-button";
+import { ServerCreatedNotice } from "./server-created-notice";
 import { Notice } from "@/components/ui-primitives";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -20,17 +21,12 @@ import { CreateTargetCustomerField, type CreateTargetCustomer } from "./create-t
 export function ServerCreateForm({
   sshKeys,
   targetCustomer,
+  canLaunchCommands = false,
 }: {
+  canLaunchCommands?: boolean;
   /** The customer this tab was rendered for; the new server is created under it. */
   targetCustomer?: CreateTargetCustomer;
-  sshKeys: Array<{
-    id: string;
-    name: string;
-    fingerprint: string;
-    description: string | null;
-    /** The customer the key belongs to: in the all-customers view only the chosen customer's keys are offered. */
-    teamId?: string | null;
-  }>;
+  sshKeys: SshKeyOption[];
 }) {
   const { t } = useI18n();
 
@@ -39,9 +35,15 @@ export function ServerCreateForm({
   // All-customers view of a platform administrator: the customer is picked in this form.
   const choosesCustomer = Boolean(targetCustomer && !targetCustomer.teamId && targetCustomer.options?.length);
   const [targetTeamId, setTargetTeamId] = useState("");
+  const [importingKey, setImportingKey] = useState(false);
+  const [importedKey, setImportedKey] = useState<SshKeyOption>();
   // A server can only use a key of its own customer (the action refuses any other).
-  const offeredSshKeys = choosesCustomer ? sshKeys.filter((key) => key.teamId === targetTeamId) : sshKeys;
-  const [state, formAction] = useServerForm("create");
+  const activeTeamId = choosesCustomer ? targetTeamId : targetCustomer?.teamId;
+  const newKey = importedKey && importedKey.teamId === activeTeamId ? importedKey : undefined;
+  const customerKeys = choosesCustomer ? sshKeys.filter((key) => key.teamId === targetTeamId) : sshKeys;
+  const offeredSshKeys = newKey && !customerKeys.some(key => key.id === newKey.id) ? [newKey, ...customerKeys] : customerKeys;
+  const [state, formAction, clearFeedback] = useServerForm("create");
+  const hostError = state.errorField === "host" ? state.error : undefined;
   const [observedHostKeySha256, setObservedHostKeySha256] = useState(
     () => state.hostKeySha256 ?? "",
   );
@@ -53,6 +55,9 @@ export function ServerCreateForm({
     state,
     Boolean(state.error),
   );
+  useEffect(() => {
+    if (hostError) formRef.current?.querySelector<HTMLInputElement>("#serverHost")?.focus();
+  }, [formRef, hostError, state]);
   useEffect(() => {
     if (state.hostKeySha256) {
       setObservedHostKeySha256(state.hostKeySha256);
@@ -68,17 +73,34 @@ export function ServerCreateForm({
       setEnableDirectGateway(false);
     }
   }, [state]);
+  function returnToServer(key?: SshKeyOption) {
+    if (key) {
+      setImportedKey(key);
+      setDirty(true);
+      clearFeedback();
+      setObservedHostKeySha256("");
+      setHostKeyConfirmed(false);
+    }
+    setImportingKey(false);
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLSelectElement>("#sshKeyId")?.focus());
+  }
   return (
+    <>
+    {importingKey && <SshKeyCreateForm targetCustomer={targetCustomer} selectedTeamId={targetTeamId}
+      onCreated={returnToServer} onBack={() => returnToServer()} />}
     <form
       ref={formRef}
+      hidden={importingKey}
       action={formAction}
       onSubmit={captureBeforeSubmit}
       data-card
       className="grid gap-4"
       onChange={(event) => {
         setDirty(true);
+        if (state.success) clearFeedback();
         const field = event.target;
         if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
+        if (hostError && ["host", "port", "operatingSystem"].includes(field.name)) clearFeedback();
         if (["host", "port", "username", "connectionType", "sshKeyId", "password", "windowsSftpPort", "windowsSftpUsername", "windowsSftpPassword"].includes(field.name)) {
           setObservedHostKeySha256("");
           setHostKeyConfirmed(false);
@@ -144,11 +166,14 @@ export function ServerCreateForm({
           <input
             id="serverHost"
             name="host"
+            aria-invalid={hostError ? true : undefined}
+            aria-describedby={hostError ? "serverHostError" : undefined}
             type="text"
             required
             placeholder="1.2.3.4"
             className={UI_INPUT}
           />
+          {hostError && <p id="serverHostError" role="alert" className="break-words text-sm text-[var(--danger)]">{hostError}</p>}
         </div>
         <div className="space-y-1.5">
           <label
@@ -182,7 +207,20 @@ export function ServerCreateForm({
       </Notice> : null}
       </> : <>
       <ServerManagementModeFields />
-      <ConnectionTypeFields key={choosesCustomer ? targetTeamId : "keys"} sshKeys={offeredSshKeys} />
+      <ConnectionTypeFields key={choosesCustomer ? targetTeamId : "keys"} sshKeys={offeredSshKeys}
+        importedKeyId={newKey?.id}
+        onImportKey={() => {
+          if (choosesCustomer && !targetTeamId) {
+            formRef.current?.querySelector<HTMLSelectElement>("[name=targetTeamId]")?.reportValidity();
+            return;
+          }
+          setImportingKey(true);
+        }}
+        onAuthChange={() => {
+          setObservedHostKeySha256("");
+          setHostKeyConfirmed(false);
+          clearFeedback();
+        }} />
       {observedHostKeySha256 ? <Notice tone="warning" role="group">
         <div className="space-y-2">
           <span className="block font-medium text-[var(--text-primary)]">
@@ -338,18 +376,17 @@ export function ServerCreateForm({
         />
       </div>
       {/* Next to the button that sent it: under the heading it was a screen of fields away. */}
-      {state.error && !observedHostKeySha256 && (
+      {state.error && !hostError && !observedHostKeySha256 && (
         <Notice tone="danger">{state.error}</Notice>
       )}
-      {state.success && (
-        <Notice tone="success">{state.success} <ActionButton type="button" onClick={() => { window.location.hash = "servers-nodes"; }} size="sm" variant="secondary">{t("serversPage.create.viewInventory")}</ActionButton></Notice>
-      )}
+      {state.success && <ServerCreatedNotice key={state.serverId} state={state} canLaunchCommands={canLaunchCommands} />}
       <SubmitButton
-        pendingLabel={t(windows ? "serversPage.create.submitting" : observedHostKeySha256 ? "serversPage.create.submitting" : "serversPage.create.detecting")}
+        pendingLabel={t(windows ? "serversPage.windows.saving" : observedHostKeySha256 ? "serversPage.create.submitting" : "serversPage.create.detecting")}
       >
         {t(windows ? "serversPage.windows.save" : observedHostKeySha256 ? "serversPage.create.submitConfirmed" : "serversPage.create.submit")}
       </SubmitButton>
-      {discardDialog}
     </form>
+    {discardDialog}
+    </>
   );
 }

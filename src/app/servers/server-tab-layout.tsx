@@ -18,7 +18,7 @@ const actions = [
 ] satisfies { key: PanelKey; labelKey: string; icon: ReactNode }[];
 
 export function ServerTabLayout({
-  nodesPanel, commandPanel, createPanel, sshKeysPanel, batchPanel, initialPanel = "nodes",
+  nodesPanel, commandPanel, createPanel, sshKeysPanel, batchPanel, initialPanel = "nodes", selectedServerId,
 }: {
   nodesPanel: ReactNode;
   commandPanel?: ReactNode;
@@ -26,6 +26,7 @@ export function ServerTabLayout({
   sshKeysPanel?: ReactNode;
   batchPanel?: ReactNode;
   initialPanel?: PanelKey;
+  selectedServerId?: string;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -39,14 +40,16 @@ export function ServerTabLayout({
   if (active && !visited.includes(active.key)) setVisited([...visited, active.key]);
 
   useEffect(() => {
+    // A client-side link to a server changes the query without firing hashchange.
     const applyHash = () => {
       const key = window.location.hash.replace(/^#servers-/, "") as PanelKey;
       if (availableKeys.split(",").includes(key)) setSelected(key);
+      else if (selectedServerId) setSelected("nodes");
     };
     applyHash();
     window.addEventListener("hashchange", applyHash);
     return () => window.removeEventListener("hashchange", applyHash);
-  }, [availableKeys]);
+  }, [availableKeys, selectedServerId]);
 
   if (!active) return null;
   return (

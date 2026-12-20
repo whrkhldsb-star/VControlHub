@@ -247,9 +247,8 @@ describe("SSH terminal connection", () => {
 		const expired = setup({ token: () => Promise.reject(new ApiError(401, { error: "unauthorized" })) });
 		expired.connection.start();
 		await flush();
-		expect(expired.last()).toMatchObject({ status: "error", message: "sshTerminalModal.errTokenFetchFailed", waitingForUser: true, retryAt: null });
+		expect(expired.last()).toMatchObject({ status: "error", message: "sshTerminalModal.sessionExpired", waitingForUser: true, retryAt: null });
 		expired.connection.dispose();
-
 		const offline = setup({ token: () => Promise.reject(new TypeError("Failed to fetch")) });
 		offline.connection.start();
 		await flush();

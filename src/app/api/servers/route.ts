@@ -24,14 +24,24 @@ export async function POST(request: Request) {
         serverId: created.id, name: body.name, host: body.host,
       }, undefined, session.currentTeamId);
       refreshProfiles();
-      const success = created.enabled === false
-        ? tr("serversPage.action.createDraftSaved", {
-            details: created.draftReason || tr("serversPage.action.connectionNotReady"),
+      const windows = created.operatingSystem === "WINDOWS";
+      const warnings = created.onboardingWarnings.join(" ");
+      const success = windows
+        ? [tr("serversPage.windows.rdpSaved"), warnings].filter(Boolean).join(" ")
+        : created.enabled === false
+        ? tr("backend.server.onboarding.sshDraft", {
+            reason: created.draftReason || tr("serversPage.action.connectionNotReady"),
           })
         : created.onboardingWarnings.length > 0
-          ? tr("serversPage.action.createWithWarnings", { warnings: created.onboardingWarnings.join(" ") })
+          ? tr("serversPage.action.createWithWarnings", { warnings })
           : tr("serversPage.action.createSuccess");
-      return jsonResponse({ success }, { status: 201 });
+      return jsonResponse({
+        success,
+        serverId: created.id,
+        warning: Boolean(warnings || !created.enabled),
+        directRdp: windows && created.managementMode === "DIRECT",
+        commandReady: !windows && created.enabled && created.onboardingStatus === "READY",
+      }, { status: 201 });
     } catch (error) {
       return profileFailure(error, tr("serversPage.action.createFailed"));
     }

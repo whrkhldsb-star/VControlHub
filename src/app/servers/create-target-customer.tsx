@@ -41,15 +41,18 @@ export function CreateTargetCustomerField({
 	const { t } = useI18n();
 	if (!target) return null;
 	const chooses = !target.teamId && (target.options?.length ?? 0) > 0;
+	const fixedChoice = chooses && selectedTeamId && !onSelectTeam
+		? target.options?.find(customer => customer.id === selectedTeamId) : undefined;
 	const selectId = `${idPrefix}-target-team`;
 	return (
 		<>
 			<input type="hidden" name="expectedTeamId" value={target.teamId ?? ""} />
-			{target.teamId ? (
+			{fixedChoice && <input type="hidden" name="targetTeamId" value={fixedChoice.id} />}
+			{target.teamId || fixedChoice ? (
 				<p className="text-xs text-[var(--text-secondary)]" data-testid="create-target-customer">
 					{t("serversPage.create.targetCustomer")}
 					{t("common.colon")}
-					<strong className="font-semibold text-[var(--text-primary)]">{target.name ?? target.teamId}</strong>
+					<strong className="font-semibold text-[var(--text-primary)]">{fixedChoice?.name ?? target.name ?? target.teamId}</strong>
 				</p>
 			) : chooses ? (
 				<div className="space-y-1.5" data-testid="create-target-customer">

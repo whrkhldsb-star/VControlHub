@@ -9,9 +9,23 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { isRecord } from "@/lib/type-guards";
 
+export type SshKeyOption = {
+  id: string;
+  name: string;
+  fingerprint: string;
+  description: string | null;
+  teamId?: string | null;
+};
+
 export type ServerActionState = {
+  sshKey?: SshKeyOption;
   error?: string;
+  errorField?: "host";
   success?: string;
+  warning?: boolean;
+  serverId?: string;
+  directRdp?: boolean;
+  commandReady?: boolean;
   relatedStorageCount?: number;
   hostKeySha256?: string;
   /** The saved pin the presented key replaces; absent on first contact. */
@@ -21,12 +35,14 @@ export type ServerActionState = {
   expiresAt?: string;
 };
 
-type Operation = "create" | "update" | "ssh-key" | "toggle" | "batch-disable" | "delete"
+type Operation = "create" | "update" | "recheck" | "switch-to-agent" | "ssh-key" | "toggle" | "batch-disable" | "delete"
   | "host-key" | "direct-gateway" | "reinstall" | "install-command";
 
 const failureCopy: Record<Operation, string> = {
   create: "serversPage.action.createFailed",
   update: "serversPage.action.updateFailed",
+  recheck: "serversPage.action.updateFailed",
+  "switch-to-agent": "serversPage.action.updateFailed",
   "ssh-key": "serversPage.action.sshKeyCreateFailed",
   toggle: "serversPage.action.toggleFailed",
   "batch-disable": "serversPage.action.batchFailed",
@@ -48,6 +64,9 @@ function send(operation: Operation, data: FormData, currentTeamId?: string | nul
       return api.post<ServerActionState>("/api/servers", Object.fromEntries(data), options);
     case "update":
       return api.patch<ServerActionState>(url, Object.fromEntries(data), options);
+    case "recheck":
+    case "switch-to-agent":
+      return api.patch<ServerActionState>(url, { operation }, options);
     case "ssh-key":
       return api.post<ServerActionState>("/api/servers/ssh-keys", data, options);
     case "toggle":
@@ -103,6 +122,7 @@ export function useServerForm(operation: Operation) {
       const message = error instanceof ApiError && error.code === "INTERNAL_ERROR" ? fallback : getErrorMessage(error, fallback);
       const failure: ServerActionState = {
         error: changed ? t("serversPage.action.customerScopeChanged") : message,
+        ...(details.field === "host" ? { errorField: "host" } : {}),
         ...(typeof details.relatedStorageCount === "number" ? { relatedStorageCount: details.relatedStorageCount } : {}),
         ...(typeof details.hostKeySha256 === "string" ? { hostKeySha256: details.hostKeySha256 } : {}),
         ...(typeof details.previousHostKeySha256 === "string" ? { previousHostKeySha256: details.previousHostKeySha256 } : {}),
@@ -111,5 +131,5 @@ export function useServerForm(operation: Operation) {
     }
   }
 
-  return [state, submit] as const;
+  return [state, submit, () => setState({})] as const;
 }

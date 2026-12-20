@@ -8,6 +8,7 @@ import { WS_ORIGIN_REFUSAL, wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { apiError } from "@/lib/http/api-error";
 import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { assertServerTeamAccess } from "@/lib/server/team-access";
@@ -46,10 +47,11 @@ export async function POST(request: NextRequest) {
       // space or newline in the env file no longer makes every handshake fail, and a blank one counts as unset.
       const secret = config.ssh.wsSecret;
       if (!secret) {
-        return jsonResponse(
-          { error: apiCopy("apiCopy.ssh.ws.secret.not.configured.588c1536") },
-          { status: 503 },
-        );
+        return apiError({
+          status: 503,
+          code: "SSH_GATEWAY_NOT_CONFIGURED",
+          message: apiCopy("apiCopy.ssh.ws.secret.not.configured.588c1536"),
+        });
       }
 
       // Bind the handshake to the HttpOnly session cookie value so the WS proxy

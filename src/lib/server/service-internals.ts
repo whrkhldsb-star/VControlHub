@@ -278,28 +278,25 @@ export async function assertServerHostAllowedForSession(
   host: string,
   session: Pick<ProfileSession, "roles"> | null | undefined,
   translate: TFn,
+  sshPort?: number,
 ): Promise<void> {
-  if (!session || isGlobalTeamManager({ roles: session.roles ?? [] })) {
-    return;
-  }
+  if (!session || isGlobalTeamManager({ roles: session.roles ?? [] })) return;
   const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (!trimmed || isLocalHostLiteral(trimmed) || trimmed.endsWith(".local") || trimmed.endsWith(".internal")) {
     throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
   }
   if (isIP(trimmed) !== 0) {
-    if (isBlockedIpAddress(trimmed, false)) {
-      throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
-    }
+    if (isBlockedIpAddress(trimmed, false)) throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
     return;
   }
   let addresses: Array<{ address: string }> = [];
   try {
     addresses = await resolveOutboundAddresses(trimmed, AbortSignal.timeout(5_000));
   } catch {
-    // Fail closed for customer-supplied hostnames: an unresolvable draft domain
-    // could later be pointed at 127.0.0.1 / 10.x / 169.254.169.254.
-    throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
+    // A customer hostname without a vetted public answer cannot be saved, even as a draft.
+    addresses = [];
   }
+  if (!addresses.length && sshPort) throw new ForbiddenError(translate("backend.server.probe.dns", { host, port: sshPort }), { field: "host" });
   if (!addresses.length || addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, false))) {
     throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
   }

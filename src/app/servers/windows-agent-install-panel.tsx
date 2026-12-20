@@ -10,6 +10,7 @@ import { WINDOWS_AGENT_VERSION, isAgentOutdated, isScriptAgentVersion } from "@/
 import { useServerForm } from "./use-server-form";
 
 import { ActionButton } from "@/components/action-button";
+import { Notice } from "@/components/ui-primitives";
 import { Copy } from "@/components/icons";
 import { copyText } from "@/lib/ui/clipboard";
 
@@ -20,6 +21,7 @@ import { copyText } from "@/lib/ui/clipboard";
  */
 export function WindowsAgentInstallPanel({
   serverId,
+  hub,
   agentOnline,
   agentVersion,
   agentLastSeenAt,
@@ -27,6 +29,7 @@ export function WindowsAgentInstallPanel({
   canManageServers,
 }: {
   serverId: string;
+  hub?: { origin: string; local: boolean } | null;
   agentOnline: boolean;
   agentVersion: string | null;
   agentLastSeenAt: string | null;
@@ -48,6 +51,7 @@ export function WindowsAgentInstallPanel({
   const formRef = useRef<HTMLFormElement>(null);
   const confirmedRef = useRef(false);
   const outdated = isAgentOutdated(agentVersion, "windows");
+  const canInstall = canManageServers && (!agentVersion || isScriptAgentVersion(agentVersion));
 
   return (
     <div data-inset className="mt-4 space-y-2 p-3">
@@ -91,6 +95,15 @@ export function WindowsAgentInstallPanel({
         <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
       ) : null}
 
+      {canInstall && <div className="space-y-2 text-xs leading-5">
+        {hub && <p className="break-all">{t("serversPage.windows.hubDestination", { origin: hub.origin })}</p>}
+        {(!hub || hub.local || !hub.origin.startsWith("https://")) && <Notice tone="warning" compact>
+          {hub?.local && <p>{t("serversPage.windows.hubLocal")}</p>}
+          <p>{t("serversPage.windows.hubConfiguration")}</p>
+        </Notice>}
+        <p>{t("serversPage.windows.commandSecret")}</p>
+        <p className="text-[var(--text-muted)]">{t("serversPage.windows.firstConnection")}</p>
+      </div>}
       {expired && <p role="status" className="text-xs text-[var(--warning)]">{t("serversPage.windows.commandExpired")}</p>}
       {state?.installCommand && !expired && canManageServers ? (
         <div className="space-y-2">
@@ -119,7 +132,7 @@ export function WindowsAgentInstallPanel({
           </ActionButton>
           {copyState === "failed" ? <p role="alert" className="text-xs text-[var(--danger)]">{t("serversPage.windows.copyFailed")}</p> : null}
         </div>
-      ) : canManageServers && (!agentVersion || isScriptAgentVersion(agentVersion)) ? (
+      ) : canInstall ? (
         <form
           ref={formRef}
           action={formAction}
@@ -136,7 +149,7 @@ export function WindowsAgentInstallPanel({
         >
           {agentOnline ? <p className="w-full text-xs text-[var(--warning)]">{t("serversPage.windows.reissueWarning")}</p> : null}
           <input type="hidden" name="serverId" value={serverId} />
-          <SubmitButton variant="secondary" pendingLabel={t("serversPage.create.submitting")} className="!px-3 !py-1.5 !text-sm">
+          <SubmitButton variant="secondary" pendingLabel={t("common.loading")} className="!px-3 !py-1.5 !text-sm">
             {t("serversPage.windows.getInstallCommand")}
           </SubmitButton>
         </form>

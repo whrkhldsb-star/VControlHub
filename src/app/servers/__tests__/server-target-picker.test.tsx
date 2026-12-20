@@ -43,10 +43,24 @@ it("searches with Enter without submitting the surrounding command form", async 
   expect(load).toHaveBeenLastCalledWith("command", { query: "host-24", page: 1 });
   expect(submit).not.toHaveBeenCalled();
 });
+it("names SSH as the channel and allows selection when the Agent is offline", async () => {
+  load.mockResolvedValueOnce({ rows: [{ ...rows[0], reason: "ssh-fallback" }], total: 1, page: 1, pageSize: 24 });
+  renderWithI18n(<Harness />);
+  fireEvent.click(await screen.findByRole("checkbox"));
+  expect(screen.getByText(/命令将通过 SSH 执行/)).toBeVisible();
+  expect(screen.getByTestId("selection")).toHaveTextContent("node-0");
+});
 it("offers a retry after loading fails", async () => {
   load.mockRejectedValueOnce(new Error("temporary"));
   renderWithI18n(<Harness />);
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: /重试/ }));
   await waitFor(() => expect(screen.getAllByRole("checkbox")).toHaveLength(24));
+});
+
+it("links an incomplete target to the exact server without selecting it", async () => {
+  load.mockResolvedValueOnce({ rows: [{ ...rows[0], available: false, reason: "setup-incomplete" }], total: 1, page: 1, pageSize: 24 });
+  renderWithI18n(<Harness />);
+  expect(await screen.findByRole("checkbox")).toBeDisabled();
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/servers?serverId=node-0");
 });

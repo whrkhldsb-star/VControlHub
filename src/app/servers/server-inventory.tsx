@@ -23,13 +23,14 @@ export function ServerInventory({ inventory, canManageServers, canUseSshTerminal
   const navigate = (change: Partial<InventoryQuery> & { operatingSystem?: string }) => {
     const next = { ...query, ...change };
     const url = new URL(window.location.href);
+    url.searchParams.delete("serverId");
     for (const [name, value] of Object.entries(next)) {
       if (value === "" || value === "all" || (name === "page" && value === 1)) url.searchParams.delete(name);
       else url.searchParams.set(name, String(value));
     }
     startTransition(() => router.push(`${url.pathname}${url.search}${url.hash}`, { scroll: false }));
   };
-  const filtered = Boolean(query.query || query.status !== "all" || query.mode !== "all" || operatingSystem !== "all");
+  const filtered = Boolean(inventory.serverId || query.query || query.status !== "all" || query.mode !== "all" || operatingSystem !== "all");
   const clear = () => navigate({ query: "", status: "all", mode: "all", operatingSystem: "all", page: 1 });
   return <div className="space-y-4" aria-busy={pending}>
     {stats.total > 0 && <SegmentedTabs
@@ -63,7 +64,8 @@ export function ServerInventory({ inventory, canManageServers, canUseSshTerminal
       {filtered && servers.length > 0 && <IconButton disabled={pending} label={t("serversPage.inventory.clear")} onClick={clear}><X size={18} aria-hidden /></IconButton>}
     </Toolbar>}
     <section aria-label={t("serversPage.overview.aria")} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {servers.map((server) => <ServerOverviewCard key={server.id} server={server} canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} />)}
+      {servers.map((server) => <ServerOverviewCard key={inventory.serverId === server.id ? `details-${server.id}` : server.id} server={server} openDetails={inventory.serverId === server.id}
+        canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} />)}
       {servers.length === 0 && <div className="col-span-full"><EmptyState title={filtered ? t("serversPage.inventory.noResults") : undefined} action={filtered && <ActionButton variant="secondary" onClick={clear}>{t("serversPage.inventory.clear")}</ActionButton>} text={filtered ? undefined : t(stats.total ? "serversPage.inventory.noResults" : canManageServers ? "serversPage.overview.empty" : "serversPage.readEmpty")} /></div>}
     </section>
     {stats.total > 0 && <Pagination page={query.page} pageSize={pageSize} totalItems={stats.matching} loading={pending} onPageChange={(page) => navigate({ page })} />}

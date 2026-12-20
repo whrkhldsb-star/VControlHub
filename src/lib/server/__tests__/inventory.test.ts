@@ -6,7 +6,17 @@ import { serverTeamWhere } from "@/lib/auth/team-scope";
 const mocks = vi.hoisted(() => ({ raw: vi.fn(), projection: vi.fn(), targets: vi.fn(), findMany: vi.fn(), commandGroups: vi.fn().mockResolvedValue([]), transaction: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, $queryRaw: mocks.projection, server: { findMany: mocks.findMany }, commandTarget: { groupBy: mocks.commandGroups, findMany: mocks.targets } } }));
 vi.mock("@/lib/storage/readable-scope", () => ({ getReadableStorageScope: vi.fn(async () => ({ nodesWithoutGrants: ["visible"], grantRules: [] })) }));
-import { getServerInventory, normalizeInventoryQuery } from "../inventory";
+import { getServerInventory, normalizeInventoryQuery, windowsAgentHub } from "../inventory";
+
+it("previews only the Windows installer origin and recognizes loopback hosts", () => {
+  expect(windowsAgentHub("https://user:password@hub.example.org:8443/setup?token=secret"))
+    .toEqual({ origin: "https://hub.example.org:8443", local: false });
+  for (const host of ["localhost", "127.0.0.2", "[::1]"]) {
+    expect(windowsAgentHub(`https://${host}`)?.local).toBe(true);
+  }
+  expect(windowsAgentHub(undefined)).toBeNull();
+  expect(windowsAgentHub("invalid")).toBeNull();
+});
 
 const session = { userId: "user-a", roles: ["viewer"] as ["viewer"], currentTeamId: "team-a" };
 describe("inventory operating-system filtering before pagination", () => {

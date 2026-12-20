@@ -21,6 +21,7 @@ export function ServerAgentReinstall({ serverId, version }: { serverId: string; 
 			{outdated ? (
 				<p className="text-xs text-[var(--warning)]">{t("serversPage.agent.outdated", { version: version ?? "", latest: AGENT_VERSION })}</p>
 			) : null}
+			<p className="text-xs leading-5 text-[var(--text-secondary)]">{t("serversPage.agent.requirements")}</p>
 			<SubmitButton variant={outdated ? "primary" : "secondary"} pendingLabel={t("serversPage.agent.reinstalling")}>
 				{outdated ? t("serversPage.agent.upgrade", { latest: AGENT_VERSION }) : t("serversPage.agent.reinstall")}
 			</SubmitButton>

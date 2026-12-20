@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     const { name, publicKey, privateKey, keyFile, passphrase, targetTeamId } = parsed.data;
     const target = await createTarget(session, targetTeamId, tr);
     try {
-      await createSshKey({
+      const saved = await createSshKey({
         name, publicKey, privateKey: privateKey || null,
         keyFile: keyFile?.size ? Buffer.from(await keyFile.arrayBuffer()) : null,
         passphrase: passphrase || null,
@@ -52,7 +52,11 @@ export async function POST(request: Request) {
       });
       await auditUserAction(target.userId, "ssh_key.create", { name }, undefined, target.currentTeamId);
       refreshProfiles(false);
-      return jsonResponse({ success: tr("serversPage.action.sshKeyCreated") }, { status: 201 });
+      const { id, fingerprint, description, teamId } = saved;
+      return jsonResponse({
+        success: tr("serversPage.action.sshKeyCreated"),
+        sshKey: { id, name: saved.name, fingerprint, description, teamId },
+      }, { status: 201 });
     } catch (error) {
       return profileFailure(error, tr("serversPage.action.sshKeyCreateFailed"));
     }

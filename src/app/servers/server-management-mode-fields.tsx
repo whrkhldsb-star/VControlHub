@@ -56,6 +56,9 @@ export function ServerManagementModeFields({
           );
         })}
       </div>
+      {platform === "LINUX" && value === "AGENT" && (
+        <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("serversPage.agent.requirements")}</p>
+      )}
     </fieldset>
   );
 }

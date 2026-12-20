@@ -19,7 +19,7 @@ type DiagnosticRun = ServerOverviewDetailsProps["diagnosticRun"];
 
 /** Probe transport: "monitor" fetches SSH/agent metrics; "rdp" TCP-checks the
  *  Windows RDP endpoint (direct-mode Windows nodes have no SSH metrics). */
-export function useServerDiagnostics(serverId: string, enabled: boolean, mode: "monitor" | "rdp" = "monitor") {
+export function useServerDiagnostics(serverId: string, enabled: boolean, mode: "monitor" | "rdp" = "monitor", manualOnly = false) {
   const { locale, t } = useI18n();
   const [diagnosticRun, setDiagnosticRun] = useState<DiagnosticRun>({ status: "idle" });
   const identity = `${serverId}:${enabled}:${mode}`;
@@ -31,7 +31,7 @@ export function useServerDiagnostics(serverId: string, enabled: boolean, mode: "
   const requestRef = useRef<AbortController | null>(null);
   const { enabled: autoProbeEnabled, intervalSec, rdpEnabled, hydrated } = useAutoProbeSettings();
   // RDP reachability has its own preference gate; the manual button always runs.
-  const autoProbeApplies = mode === "rdp" ? autoProbeEnabled && rdpEnabled : autoProbeEnabled;
+  const autoProbeApplies = !manualOnly && autoProbeEnabled && (mode !== "rdp" || rdpEnabled);
 
   useEffect(() => {
     return () => {

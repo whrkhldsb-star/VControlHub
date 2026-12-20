@@ -101,9 +101,14 @@ export function createTerminalLifecycle(
 			token = await options.fetchHandshakeToken();
 		} catch (error) {
 			if (state !== request) return;
-			const waitingForUser = error instanceof ApiError && (error.status === 401 || error.status === 403);
-			const guidance = error instanceof ApiError ? wsOriginGuidance(error.status, error.body) : null;
-			settle({ status: "error", message: guidance ?? t("sshTerminalModal.errTokenFetchFailed"), waitingForUser });
+			const failure = error instanceof ApiError ? error : null;
+			const gatewayMissing = failure?.code === "SSH_GATEWAY_NOT_CONFIGURED";
+			const expired = failure?.status === 401;
+			const guidance = failure && wsOriginGuidance(failure.status, failure.body);
+			const message = gatewayMissing ? t("sshTerminalModal.gatewayMissing")
+				: expired ? t("sshTerminalModal.sessionExpired")
+				: guidance ?? t("sshTerminalModal.errTokenFetchFailed");
+			settle({ status: "error", message, waitingForUser: gatewayMissing || expired || failure?.status === 403 });
 			return;
 		}
 		if (state !== request) return;

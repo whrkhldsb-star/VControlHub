@@ -28,3 +28,12 @@ it("opens authorized bookmarks", () => {
   renderWithI18n(<ServerTabLayout nodesPanel={<p>Inventory</p>} createPanel={<p>Create</p>} />);
   expect(screen.getByRole("tabpanel")).toHaveTextContent("Create");
 });
+
+it("opens the inventory for the first saved server after client-side navigation", () => {
+  const panels = { nodesPanel: <p>Inventory</p>, createPanel: <p>Create</p> };
+  const view = renderWithI18n(<ServerTabLayout {...panels} initialPanel="create" />);
+  expect(screen.getByRole("tabpanel")).toHaveTextContent("Create");
+  window.history.pushState(null, "", "/servers?serverId=first#servers-nodes");
+  view.rerender(<ServerTabLayout {...panels} selectedServerId="first" />);
+  expect(screen.getByRole("tabpanel")).toHaveTextContent("Inventory");
+});

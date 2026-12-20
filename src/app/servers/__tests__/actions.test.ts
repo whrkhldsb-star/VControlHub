@@ -139,6 +139,23 @@ describe("server routes", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/servers");
   });
 
+  it("reports an unverified Windows login and switches only the Windows management mode", async () => {
+    const profile = { id: "srv_1", operatingSystem: "WINDOWS", enabled: true, managementMode: "DIRECT", onboardingWarnings: [] };
+    createServerProfileMock.mockResolvedValueOnce(profile);
+    const fields = new FormData();
+    fields.set("name", "windows");
+    fields.set("host", "203.0.113.21");
+    fields.set("operatingSystem", "WINDOWS");
+    const result = await serverRequest("create", fields);
+    expect(result).toMatchObject({ serverId: "srv_1", directRdp: true, commandReady: false });
+    expect(result.success).toContain("未验证 RDP 端口或登录");
+    updateServerProfileMock.mockResolvedValueOnce({ ...profile, managementMode: "AGENT" });
+    const switchMode = new FormData();
+    switchMode.set("operation", "switch-to-agent");
+    expect((await serverRequest("update", switchMode)).status).toBe(200);
+    expect(updateServerProfileMock).toHaveBeenCalledWith("srv_1", { operatingSystem: "WINDOWS", managementMode: "AGENT" }, expect.anything());
+  });
+
   it("leaves a blank storage path to the server, which picks the login user's folder", async () => {
     createServerProfileMock.mockResolvedValueOnce({ onboardingWarnings: [] });
     const formData = new FormData();

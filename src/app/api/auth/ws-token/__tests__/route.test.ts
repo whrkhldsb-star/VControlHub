@@ -213,7 +213,9 @@ describe("POST /api/auth/ws-token", () => {
 
     it("treats a blank secret as not configured", async () => {
       process.env.SSH_WS_SECRET = "  \t ";
-      expect((await mint()).status).toBe(503);
+      const response = await mint();
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ code: "SSH_GATEWAY_NOT_CONFIGURED" });
       expect(createSshWsHandshakeToken).not.toHaveBeenCalled();
     });
   });

@@ -32,6 +32,7 @@ import type { ServerBillingDto } from "@/lib/server/billing-form";
 import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { ServerBillingRows } from "./server-billing-rows";
 import { ServerAgentReinstall } from "./server-agent-reinstall";
+import { ServerSetupStatus } from "./server-setup-status";
 import { ExecutionEvidence } from "@/components/execution-evidence";
 import { formatDateTime } from "@/lib/datetime/format";
 
@@ -50,10 +51,13 @@ export type ServerOverviewDetailsServer = {
 	/** Admin-only approval-policy selector tags (empty for customer accounts). */
 	policyTags?: string[] | null;
 	enabled: boolean;
+	onboardingStatus?: string;
+	onboardingLastError?: string | null;
 	connectionType: "SSH_KEY" | "PASSWORD";
 	managementMode: "DIRECT" | "AGENT";
 	hasSshCredential?: boolean;
 	windowsSshAvailable?: boolean;
+	windowsAgentHub?: { origin: string; local: boolean } | null;
 	fileDrives?: Array<{ id: string; name: string }>;
 	capabilities?: Partial<Record<"metrics" | "command" | "storage" | "fileRead" | "fileWrite", { at: string; channel: string } | null>>;
 	agent?: { online: boolean; lastSeenAt: string | null; metricsAt: string | null; version: string | null; capabilities: string[]; lastError: string | null };
@@ -211,6 +215,9 @@ export function ServerOverviewDetails({
 			aria-label={t("serverOverviewDetails.detailsOf", { name: server.name })}
 			className="space-y-3"
 		>
+			{server.enabled && server.onboardingStatus === "NEEDS_ATTENTION" && (
+				<ServerSetupStatus server={server} canRepair={canManageServers && !server.profileLocked} />
+			)}
 			<section data-inset className="p-3">
 				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.section.connectionStatus")}</h3>
 				<div className="grid gap-2 text-sm">
@@ -302,6 +309,7 @@ export function ServerOverviewDetails({
 						</div>
 						<VpsBackupSection
 							serverId={server.id}
+							serverName={server.name}
 							canManage={canManageServers}
 						/>
 					</div>
@@ -309,7 +317,6 @@ export function ServerOverviewDetails({
 				{canManageServers || canUseSshTerminal ? (
 					<div className="mt-3">
 						<ServerCardActions
-							serverName={server.name}
 							closeGuard={closeGuard}
 							onSshConnect={onConnect}
 							serverId={server.id}

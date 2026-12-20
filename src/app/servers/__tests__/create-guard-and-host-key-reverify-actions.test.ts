@@ -82,8 +82,10 @@ describe("S2-P1-3 · create actions refuse a tab rendered for another customer",
     expect(created.error).toBeUndefined();
     expect(mocks.createServerProfile).toHaveBeenCalledOnce();
 
+    const option = { id: "key_1", name: "deploy", fingerprint: NEW, description: null, teamId: "team_b" };
+    mocks.createSshKey.mockResolvedValueOnce({ ...option, privateKey: "PRIVATE", passphrase: "secret" });
     const key = await serverRequest("ssh-key", form({ name: "deploy", privateKey: "PRIVATE", expectedTeamId: "team_b" }));
-    expect(key.error).toBeUndefined();
+    expect(key.sshKey).toEqual(option);
     expect(mocks.createSshKey).toHaveBeenCalledOnce();
   });
 

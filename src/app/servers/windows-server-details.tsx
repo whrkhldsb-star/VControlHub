@@ -74,6 +74,7 @@ export function WindowsServerDetails({
 				{agentMode ? (
 					<WindowsAgentInstallPanel
 						serverId={server.id}
+						hub={server.windowsAgentHub}
 						agentOnline={Boolean(server.agent?.online)}
 						agentVersion={server.agent?.version ?? null}
 						agentLastSeenAt={server.agent?.lastSeenAt ?? null}

@@ -68,7 +68,12 @@ export async function installServerAgentUnderLock(serverId: string, teamId?: str
       command: asRoot(withLinuxAgentInstallLock(script)),
       ...(stdin !== undefined ? { stdin } : {}),
       timeout: 60_000 });
-    if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || "Agent installation failed");
+    if (result.exitCode !== 0) {
+      const reason = (result.stderr || result.stdout || "Agent installation failed").trim();
+      if (reason === "The Agent needs python3") throw new BusinessError(t("backend.server.agentPythonRequired"));
+      if (reason === "The Agent needs systemd") throw new BusinessError(t("backend.server.agentSystemdRequired"));
+      throw new Error(reason);
+    }
   };
   const paths = `dir=/opt/vcontrolhub-agent
 unit=/etc/systemd/system/vcontrolhub-agent.service

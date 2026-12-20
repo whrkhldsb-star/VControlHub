@@ -19,14 +19,16 @@ export async function PATCH(request: Request, context: ServerContext) {
     permission: "server:write",
     enforceExpectedTeam: true,
     rateLimit: GENERAL_WRITE_LIMIT,
-    bodySchema: profileSchema,
+    bodySchema: profileSchema.or(z.strictObject({ operation: z.enum(["recheck", "switch-to-agent"]) })),
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
   }, async ({ session, body }) => {
     const tr = await serverT();
     const serverId = await serverIdFrom(context);
     try {
-      const billing = profileBilling(body);
-      const changes = profileChanges(body, session);
+      const billing = "operation" in body ? undefined : profileBilling(body);
+      const changes = !("operation" in body) ? profileChanges(body, session)
+        : body.operation === "recheck" ? { repairStoragePath: true }
+        : { operatingSystem: "WINDOWS" as const, managementMode: "AGENT" as const };
       const updated = await updateServerProfile(serverId, billing ? { ...changes, billing } : changes, session);
       await auditUserAction(session.userId, "server.update", {
         serverId, fields: [...Object.keys(changes), ...billingAuditFields(billing ?? null)],
@@ -34,7 +36,10 @@ export async function PATCH(request: Request, context: ServerContext) {
       refreshProfiles();
       const warnings = updated && "onboardingWarnings" in updated ? updated.onboardingWarnings ?? [] : [];
       return jsonResponse({
-        success: warnings.length > 0
+        ...(warnings.length ? { warning: true } : {}),
+        success: updated?.operatingSystem === "WINDOWS"
+          ? [tr("serversPage.windows.rdpSaved"), ...warnings].join(" ")
+          : warnings.length > 0
           ? tr("serversPage.action.updateWithWarnings", { warnings: warnings.join(" ") })
           : tr("serversPage.action.updateSuccess"),
       });

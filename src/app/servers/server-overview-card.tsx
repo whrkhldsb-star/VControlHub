@@ -34,17 +34,19 @@ const WindowsServerDetails = dynamic(
 
 type ServerOverviewCardProps = {
   server: ServerOverviewDetailsServer;
+  openDetails?: boolean;
   canManageServers: boolean;
   canUseSshTerminal: boolean;
 };
 
 export function ServerOverviewCard({
   server,
+  openDetails = false,
   canManageServers,
   canUseSshTerminal,
 }: ServerOverviewCardProps) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(openDetails);
   const [portalReady, setPortalReady] = useState(false);
   const closeGuard = useRef<((close: () => void) => void) | null>(null);
   const closeDialog = useCallback(() => {

@@ -1,11 +1,31 @@
 import { Prisma } from "@prisma/client";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { NotFoundError } from "@/lib/errors";
+import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
+import { requireApprovedSshHostKey } from "@/lib/ssh/host-key";
+import { isRecord } from "@/lib/type-guards";
 import type { TFn } from "@/lib/i18n/core";
 import { encryptServerPassword, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import type { normalizeServerInput } from "../config";
 import { sessionForTeamWhere, type ProfileSession, type ServerWithRelations } from "../service-internals";
+
+/** Only fingerprint discovery precedes authentication. A login failure has its own diagnosis. */
+export async function requireProfileHostKey(input: Parameters<typeof requireApprovedSshHostKey>[0], t: TFn) {
+  try {
+    return await requireApprovedSshHostKey(input);
+  } catch (error) {
+    if (!isRecord(error)) throw error;
+    const target = { host: input.ssh.host, port: input.ssh.port ?? 22 };
+    if (error.code === "ENOTFOUND" || error.code === "EAI_AGAIN") {
+      throw new ValidationError(t("backend.server.probe.dns", target), { field: "host" });
+    }
+    if (error.code === "ECONNREFUSED") throw new BusinessError(t("backend.server.probe.refused", target));
+    if (error.code === "ETIMEDOUT" || error.level === "client-timeout") {
+      throw new BusinessError(t("backend.server.probe.timeout", target));
+    }
+    throw error;
+  }
+}
 
 const SSH_KEY_PREFLIGHT_SELECT = {
   id: true,

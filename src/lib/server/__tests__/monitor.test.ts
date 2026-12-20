@@ -263,7 +263,7 @@ describe("collectServerMetrics", () => {
 		// surfacing buildSshParamsFromServer's "Linux only" rejection.
 		expect(result).toEqual({
 			serverId: "server_win_stale",
-			error: "Agent is offline and no SSH fallback credential is configured",
+			error: "No recent Windows Agent metrics. Check the Agent installation and connection.",
 		});
 		expect(buildSshParamsFromServerMock).not.toHaveBeenCalled();
 		expect(execRemoteCommandMock).not.toHaveBeenCalled();

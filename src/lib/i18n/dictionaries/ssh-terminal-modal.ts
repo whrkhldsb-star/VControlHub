@@ -26,7 +26,9 @@ export const zh: Record<string, string> = {
 	"sshTerminalModal.fullscreenExit": "退出全屏",
 
 	// WebSocket connection errors (setErrorMsg fallbacks)
-	"sshTerminalModal.errTokenFetchFailed": "无法获取 SSH WebSocket 临时令牌，请重新登录后再试",
+	"sshTerminalModal.errTokenFetchFailed": "无法获取 SSH 终端连接凭据，请检查网络或访问权限。",
+	"sshTerminalModal.gatewayMissing": "SSH 网关尚未配置。请联系平台管理员配置 SSH_WS_SECRET，配置完成后点击“重连”。",
+	"sshTerminalModal.sessionExpired": "登录已失效，请重新登录后再连接 SSH 终端。",
 	"sshTerminalModal.errTokenEmpty": "SSH WebSocket 临时令牌为空，请检查服务配置",
 	"sshTerminalModal.errUnknown": "未知错误",
 	"sshTerminalModal.errClosed": "连接已关闭",
@@ -149,7 +151,9 @@ export const en: Record<string, string> = {
 	"sshTerminalModal.fullscreenExit": "Exit fullscreen",
 
 	// WebSocket connection errors (setErrorMsg fallbacks)
-	"sshTerminalModal.errTokenFetchFailed": "Failed to fetch SSH WebSocket token. Please sign in again.",
+	"sshTerminalModal.errTokenFetchFailed": "Could not get a terminal connection token. Check your network or access permissions.",
+	"sshTerminalModal.gatewayMissing": "The SSH gateway is not configured. Ask the platform administrator to set SSH_WS_SECRET, then select Reconnect.",
+	"sshTerminalModal.sessionExpired": "Your session expired. Sign in again to connect to the SSH terminal.",
 	"sshTerminalModal.errTokenEmpty": "SSH WebSocket token is empty. Please check the service configuration.",
 	"sshTerminalModal.errUnknown": "Unknown error",
 	"sshTerminalModal.errClosed": "Connection closed",
