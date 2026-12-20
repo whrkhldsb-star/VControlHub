@@ -528,8 +528,8 @@ export type CommandApprovalDecision = {
  * 1. PLAYBOOK origin -> exempt (gated by playbook:run at launch).
  * 2. Submitter lacks `command:execute` -> ALWAYS requires approval.
  * 3. Caller explicitly requested review (`requestedReview === true`) -> requires approval.
- * 4. Denylisted critical command under `high_risk` or `always` -> requires approval.
- * 5. Effective policy is `always` -> requires approval.
+ * 4. Effective policy is `always` -> requires approval, recorded as `policy_always` even for a denylisted command.
+ * 5. Denylisted critical command under `high_risk` -> requires approval.
  * 6. Effective policy is `high_risk` and risk is high/critical -> requires approval.
  * 7. Otherwise -> direct execution permitted.
  */

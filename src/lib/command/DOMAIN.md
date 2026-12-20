@@ -87,4 +87,3 @@ Running shell commands on managed servers under change control. A `CommandReques
 - **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
 - **Duplicates.** The mapping from key prefix to origin is written twice (`request-submission.ts`, `approval-policy.ts`).
 - **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.
-- **Stale comment.** The precedence list above `decideCommandApproval` puts the denylist rule before `always`, while the code checks `always` first and records `policy_always`.
