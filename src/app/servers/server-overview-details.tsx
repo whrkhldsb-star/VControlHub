@@ -309,6 +309,7 @@ export function ServerOverviewDetails({
 				{canManageServers || canUseSshTerminal ? (
 					<div className="mt-3">
 						<ServerCardActions
+							serverName={server.name}
 							closeGuard={closeGuard}
 							onSshConnect={onConnect}
 							serverId={server.id}
