@@ -47,6 +47,16 @@ describe("NotificationListClient", () => {
     expect(header.getByText("所有通知已读")).toBeInTheDocument();
   });
 
+  it("names the selected notification and sends no delete request on cancel", async () => {
+    const user = userEvent.setup();
+    render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("永久删除通知“需要处理的通知”");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(api.delete).not.toHaveBeenCalled();
+    expect(screen.getByText("需要处理的通知")).toBeVisible();
+  });
+
   it("shows an error and keeps the notification visible when deletion fails", async () => {
     const user = userEvent.setup();
     vi.mocked(api.delete).mockRejectedValue(new Error("删除通知失败"));
@@ -54,6 +64,7 @@ describe("NotificationListClient", () => {
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
 
     await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("删除通知失败");
     expect(screen.getByText("需要处理的通知")).toBeInTheDocument();
@@ -99,6 +110,14 @@ describe("NotificationListClient", () => {
     expect(screen.getByRole("link", { name: "查看详情" })).toHaveAttribute("href", "/notifications");
   });
 
+  it("wraps the full inbox title including an unbroken server name", () => {
+    const title = "project-" + "x".repeat(90) + " 等待异地同步";
+    render(<NotificationListClient initialNotifications={[{ ...unreadNotification, title }]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
+    const heading = screen.getByRole("heading", { name: title });
+    expect(heading).toHaveClass("wrap-anywhere");
+    expect(heading).not.toHaveClass("truncate");
+  });
+
   it("keeps destructive actions reachable by keyboard focus and small screens", () => {
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
 
@@ -123,6 +142,7 @@ describe("NotificationListClient", () => {
     const first = screen.getByText("需要处理的通知").closest("li") ?? screen.getByText("需要处理的通知").parentElement!.parentElement!;
     await user.click(within(first as HTMLElement).getByRole("button", { name: "标为已读" }));
     await user.click(within(first as HTMLElement).getByRole("button", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
     expect(answers).toHaveLength(2);
     await act(async () => { answers[0]!(); answers[1]!(); });
 
@@ -136,23 +156,15 @@ describe("NotificationListClient", () => {
 
   it("fetches the next batch after the last notification on screen is deleted", async () => {
     // The page showed "no notifications" while the 51st still existed.
-    const first = Array.from({ length: 50 }, (_, i) => ({ ...unreadNotification, id: `n_${i}`, title: `通知 ${i}`, isRead: true }));
+    const last = { ...unreadNotification, id: "n_49", title: "第 50 条通知", isRead: true };
     const next = { ...unreadNotification, id: "n_50", title: "第 51 条通知", isRead: true };
     vi.mocked(api.delete).mockResolvedValue(undefined);
     vi.mocked(api.get).mockResolvedValue({ notifications: [next], hasMore: false });
-    const { fireEvent } = await import("@testing-library/react");
-    render(<NotificationListClient initialNotifications={first} initialUnreadCount={0} initialNow={INITIAL_NOW} />);
-
-    // Rows are keyed by notification id. Resolve each button once instead of
-    // recomputing the accessible name of every remaining button on every click.
-    const buttons = screen.getAllByRole("button", { name: "删除" });
-    expect(buttons).toHaveLength(first.length);
-    for (const button of buttons) {
-      await act(async () => {
-        fireEvent.click(button);
-      });
-      expect(button).not.toBeInTheDocument();
-    }
+    const user = userEvent.setup();
+    render(<NotificationListClient initialNotifications={[last]} initialHasMore initialUnreadCount={0} initialNow={INITIAL_NOW} />);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(api.delete).toHaveBeenCalledWith("/api/notifications?id=n_49");
 
     expect(await screen.findByText("第 51 条通知")).toBeInTheDocument();
     expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/notifications?limit=50&cursorCreatedAt=2026-05-25T00%3A00%3A00.000Z&cursorId=n_49");
@@ -161,7 +173,8 @@ describe("NotificationListClient", () => {
   it("says where notifications come from when there are none", () => {
     render(<NotificationListClient initialNotifications={[]} initialUnreadCount={0} initialNow={INITIAL_NOW} />);
     expect(screen.getByText("暂无通知")).toBeInTheDocument();
-    expect(screen.getByText(/告警触发/)).toBeInTheDocument();
+    expect(screen.getByText(/告警、待审批命令和任务结果/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看站内公告" })).toHaveAttribute("href", "/announcements");
     // No session gate here: no setup link is offered to an account that could not open it.
     expect(screen.queryByRole("link", { name: "设置告警规则" })).not.toBeInTheDocument();
   });

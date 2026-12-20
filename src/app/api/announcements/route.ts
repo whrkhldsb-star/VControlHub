@@ -8,6 +8,7 @@ import {
   deleteAnnouncement,
   listActiveAnnouncements,
   listAnnouncements,
+  listUrgentAnnouncements,
   updateAnnouncement,
 } from "@/lib/announcement/service";
 import {
@@ -22,7 +23,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return withApiRoute(request, { requireAuth: true }, async ({ session }) => {
-    if (new URL(request.url).searchParams.get("view") === "health") return jsonResponse({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });
+    const view = new URL(request.url).searchParams.get("view");
+    if (view === "urgent") return jsonResponse({ announcements: await listUrgentAnnouncements(), now: Date.now() });
+    if (view === "health") return jsonResponse({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });
     const manage = sessionHasPermission(session, "announcement:manage");
     const { offset } = parseSearchParams(request, z.object({
       offset: z.coerce.number().int().min(0).max(2_147_483_647).optional(),

@@ -118,7 +118,7 @@ describe("AnnouncementList", () => {
     );
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
     expect(screen.getByText("暂无公告")).toBeInTheDocument();
-    expect(screen.getByText("发布后，所有登录的账号都会在这里和通知区域看到。")).toBeInTheDocument();
+    expect(screen.getByText("公告生效后，所有登录账号都能在这里查看。仪表盘显示最近的公告，紧急公告还会显示在页面顶部。")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "发布公告" }));
     expect(onCreate).toHaveBeenCalledOnce();
   });

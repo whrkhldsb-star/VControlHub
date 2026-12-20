@@ -7,6 +7,9 @@
 
 export const zh: Record<string, string> = {
 	"notificationsPage.action.delete": "删除",
+	"notificationsPage.deleteOne.title": "删除这条通知？",
+	"notificationsPage.deleteOne.desc": "将永久删除通知“{title}”，删除后无法恢复。",
+	"notificationsPage.deleteOne.confirm": "确认删除",
 	"notificationsPage.action.markAll": "全部标记已读",
 	"notificationsPage.action.clearRead": "清除已读",
 	"notificationsPage.clearRead.title": "删除所有已读通知？",
@@ -22,7 +25,8 @@ export const zh: Record<string, string> = {
 	"notificationsPage.customer": "客户：{name}",
 	"notificationsPage.allRead": "所有通知已读",
 	"notificationsPage.empty": "暂无通知",
-	"notificationsPage.emptySources": "告警触发、命令等待你审批、任务完成或失败，以及管理员发布公告时，你都会在这里收到通知。",
+	"notificationsPage.emptySources": "这里显示告警、待审批命令和任务结果。平台公告请到站内公告或仪表盘查看。",
+	"notificationsPage.emptyAction.announcements": "查看站内公告",
 	"notificationsPage.emptyAction.alertRules": "设置告警规则",
 	"notificationsPage.emptyAction.smtp": "配置邮件通知",
 	"notificationsPage.loadMore": "加载更多",
@@ -54,6 +58,9 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"notificationsPage.action.delete": "Delete",
+	"notificationsPage.deleteOne.title": "Delete this notification?",
+	"notificationsPage.deleteOne.desc": "“{title}” will be permanently deleted. This cannot be undone.",
+	"notificationsPage.deleteOne.confirm": "Delete permanently",
 	"notificationsPage.action.markAll": "Mark all as read",
 	"notificationsPage.action.clearRead": "Clear read",
 	"notificationsPage.clearRead.title": "Delete all read notifications?",
@@ -69,7 +76,8 @@ export const en: Record<string, string> = {
 	"notificationsPage.customer": "Customer: {name}",
 	"notificationsPage.allRead": "All caught up",
 	"notificationsPage.empty": "No notifications",
-	"notificationsPage.emptySources": "You are notified here when an alert fires, a command waits for your approval, a task finishes or fails, or an administrator posts an announcement.",
+	"notificationsPage.emptySources": "Alerts, pending command approvals and task results appear here. Find platform announcements in Announcements or on the dashboard.",
+	"notificationsPage.emptyAction.announcements": "View announcements",
 	"notificationsPage.emptyAction.alertRules": "Set up alert rules",
 	"notificationsPage.emptyAction.smtp": "Set up email notifications",
 	"notificationsPage.loadMore": "Load more",

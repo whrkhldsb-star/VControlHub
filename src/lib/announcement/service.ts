@@ -24,9 +24,29 @@ export async function createAnnouncement(input: { title: string; body: string; l
 	return prisma.announcement.create({ data: { title: input.title.trim(), body: input.body.trim(), level: input.level ?? "info", pinned: input.pinned ?? false, published: input.published ?? false, startsAt, expiresAt, createdBy: input.createdBy ?? null } });
 }
 
+// Platform announcements share the same audience and time window on every signed-in surface.
+function activeWindow(now: Date) {
+	return { published: true, startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+}
+
+export async function listUrgentAnnouncements(now = new Date()) {
+	return prisma.announcement.findMany({
+		where: { ...activeWindow(now), level: "urgent" },
+		orderBy: [{ pinned: "desc" }, { startsAt: "desc" }, { id: "desc" }],
+		select: { id: true, title: true, expiresAt: true },
+	});
+}
+
+export function getActiveAnnouncement(id: string, now = new Date()) {
+	return prisma.announcement.findFirst({
+		where: { id, ...activeWindow(now) },
+		select: { title: true, body: true },
+	});
+}
+
 export async function listActiveAnnouncements(now = new Date(), levels?: string[], offset?: number) {
 	return prisma.announcement.findMany({
-		where: { published: true, ...(levels && { level: { in: levels } }), startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+		where: { ...activeWindow(now), ...(levels && { level: { in: levels } }) },
 		orderBy: [{ pinned: "desc" }, { startsAt: "desc" }, { id: "desc" }],
 		skip: offset,
 		take: offset === undefined ? 50 : 51,

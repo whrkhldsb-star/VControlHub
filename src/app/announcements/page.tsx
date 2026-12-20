@@ -1,6 +1,8 @@
 import { requireSession } from "@/lib/auth/require-session";
-import { canManageAnnouncements, listActiveAnnouncements, listAnnouncements } from "@/lib/announcement/service";
-import { PageShell } from "@/components/page-shell";
+import { canManageAnnouncements, getActiveAnnouncement, listActiveAnnouncements, listAnnouncements } from "@/lib/announcement/service";
+import { PageHeader, PageShell } from "@/components/page-shell";
+import { ButtonLink } from "@/components/action-button";
+import { MarkdownText } from "@/components/markdown-text";
 import { AnnouncementsPageClient } from "./announcements-page-client";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
@@ -15,10 +17,23 @@ async function loadAnnouncements(canManage: boolean) {
 }
 
 /** Every signed-in account reads active announcements; platform administrators publish them. */
-export default async function AnnouncementsPage() {
+export default async function AnnouncementsPage({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
 	const session = await requireSession("/announcements");
 	const canManage = canManageAnnouncements(session);
 	const locale = await getServerLocale();
+	const { id } = await searchParams;
+	// A banner can link to an older item beyond the first page of the list.
+	if (typeof id === "string" && id) {
+		const item = await getActiveAnnouncement(id);
+		return (
+			<PageShell>
+				<PageHeader eyebrow={t("announcementsPage.title", locale)} title={item?.title ?? t("announcementsPage.unavailable", locale)}>
+					<ButtonLink href="/announcements" variant="secondary">{t("announcementsPage.viewAll", locale)}</ButtonLink>
+				</PageHeader>
+				{item && <MarkdownText source={item.body} className="mt-4" />}
+			</PageShell>
+		);
+	}
 	const { items, now } = await loadAnnouncements(canManage);
 
 	const serialized = items.map((a) => ({

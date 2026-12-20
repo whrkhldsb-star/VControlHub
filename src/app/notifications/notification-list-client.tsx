@@ -78,7 +78,7 @@ const NotificationRow = memo(function NotificationRow({
 	/** "View" was followed: the notification has been read. */
 	onOpened: (id: string) => void;
 	onMarkRead: (id: string) => void;
-	onDelete: (id: string) => void;
+	onDelete: (notification: NotificationItem) => void;
 }) {
 	const text = localizeNotification(n, t);
 	return (
@@ -93,7 +93,7 @@ const NotificationRow = memo(function NotificationRow({
 				<span className="text-lg mt-0.5 shrink-0" aria-hidden="true">{typeIcon[n.type] ?? <Bell size={18} aria-hidden="true" />}</span>
 				<div className="flex-1 min-w-0">
 					<div className="flex items-center gap-2 min-w-0">
-						<h3 className={cn("ui-title-group truncate", n.isRead && "font-medium text-[var(--text-muted)]")} title={text.title}>{text.title}</h3>
+						<h3 className={cn("ui-title-group min-w-0 wrap-anywhere", n.isRead && "font-medium text-[var(--text-muted)]")}>{text.title}</h3>
 						{!n.isRead && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />}
 					</div>
 					<p className="mt-1 text-xs text-[var(--text-muted)] leading-relaxed">{text.message}</p>
@@ -121,7 +121,7 @@ const NotificationRow = memo(function NotificationRow({
 								{t("notificationsPage.action.markOne")}
 							</ActionButton>
 						)}
-						<ActionButton size="xs" variant="ghost" onClick={() => onDelete(n.id)} className="hover:text-[var(--danger)]">
+						<ActionButton variant="ghost" onClick={() => onDelete(n)} className="hover:text-[var(--danger)]">
 							{t("notificationsPage.action.delete")}
 						</ActionButton>
 					</div>
@@ -177,6 +177,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	/** What the last bulk deletion did, said once. */
 	const [info, setInfo] = useState<string | null>(null);
 	const [confirmClearRead, setConfirmClearRead] = useState(false);
+	const [pendingDelete, setPendingDelete] = useState<NotificationItem | null>(null);
 	const { run: runClearRead, busyKey: clearingKey } = useAsyncAction();
 	const clearingRead = clearingKey !== null;
 	// The boundary belongs to the server page even when the last displayed row is deleted.
@@ -238,21 +239,20 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 		void api.patch("/api/notifications", { action: "markAsRead", notificationId: id }, { keepalive: true }).catch(() => undefined);
 	}, []);
 
-	const deleteOne = useCallback(async (id: string) => {
+	async function deleteOne() {
+		if (!pendingDelete) return;
+		const { id } = pendingDelete;
 		setError(null);
-		try {
-			await api.delete(`/api/notifications?id=${encodeURIComponent(id)}`);
-			setView((view) => {
-				const deleted = view.notifications.find((n) => n.id === id);
-				return {
-					notifications: view.notifications.filter((n) => n.id !== id),
-					unreadCount: deleted && !deleted.isRead ? Math.max(0, view.unreadCount - 1) : view.unreadCount,
-				};
-			});
-		} catch (err) {
-			setError(messageFromError(err, t("notificationsPage.error.deleteFailed")));
-		}
-	}, [t]);
+		await api.delete(`/api/notifications?id=${encodeURIComponent(id)}`);
+		setView((view) => {
+			const deleted = view.notifications.find((n) => n.id === id);
+			return {
+				notifications: view.notifications.filter((n) => n.id !== id),
+				unreadCount: deleted && !deleted.isRead ? Math.max(0, view.unreadCount - 1) : view.unreadCount,
+			};
+		});
+		setPendingDelete(null);
+	}
 
 	/** Delete every read notification at once: they could only go one by one. Unread ones stay. */
 	const clearRead = useCallback(async () => {
@@ -307,17 +307,17 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	);
 	if (notifications.length === 0 && !hasMore) {
 		// Say where notifications come from, and offer the setup that makes them arrive to those who can do it.
-		const setupLinks = [
-			canManageAlerts ? <ButtonLink key="alerts" href="/alert-rules" size="sm" variant="secondary">{t("notificationsPage.emptyAction.alertRules")}</ButtonLink> : null,
-			canManageSettings ? <ButtonLink key="smtp" href="/settings#smtp" size="sm" variant="secondary">{t("notificationsPage.emptyAction.smtp")}</ButtonLink> : null,
-		].filter(Boolean);
 		return (
 			<>{header}<EmptyState
 				icon={<Bell size={36} className="text-[var(--text-muted)]" aria-hidden="true" />}
 				variant="boxed"
 				title={t("notificationsPage.empty")}
 				text={t("notificationsPage.emptySources")}
-				action={setupLinks.length > 0 ? <div className="flex flex-wrap justify-center gap-2">{setupLinks}</div> : undefined}
+				action={<div className="flex flex-wrap justify-center gap-2">
+					<ButtonLink href="/announcements" size="sm" variant="secondary">{t("notificationsPage.emptyAction.announcements")}</ButtonLink>
+					{canManageAlerts && <ButtonLink href="/alert-rules" size="sm" variant="secondary">{t("notificationsPage.emptyAction.alertRules")}</ButtonLink>}
+					{canManageSettings && <ButtonLink href="/settings#smtp" size="sm" variant="secondary">{t("notificationsPage.emptyAction.smtp")}</ButtonLink>}
+				</div>}
 			/></>
 		);
 	}
@@ -347,6 +347,16 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 					) : null}
 				</div>
 			</div>
+			<ConfirmDialog
+				open={pendingDelete !== null}
+				title={t("notificationsPage.deleteOne.title")}
+				description={pendingDelete && <p className="wrap-anywhere">{t("notificationsPage.deleteOne.desc", { title: localizeNotification(pendingDelete, t).title })}</p>}
+				cancelLabel={t("common.cancel")}
+				confirmLabel={t("notificationsPage.deleteOne.confirm")}
+				errorFallback={t("notificationsPage.error.deleteFailed")}
+				onCancel={() => setPendingDelete(null)}
+				onConfirm={deleteOne}
+			/>
 			<ConfirmDialog
 				open={confirmClearRead}
 				title={t("notificationsPage.clearRead.title")}
@@ -382,7 +392,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 					onOpen={onOpen}
 					onOpened={markOpenedRead}
 					onMarkRead={markOneRead}
-					onDelete={deleteOne}
+					onDelete={setPendingDelete}
 				/>
 			))}
 			{hasMore ? (
