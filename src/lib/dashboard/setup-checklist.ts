@@ -11,7 +11,11 @@ export type SetupChecklistItemId =
 	| "alertRules"
 	| "notificationOutbound"
 	| "backupSchedule"
-	| "costMonthly";
+	| "costMonthly"
+	/** Servers exist but none is this account's to edit: the platform keeps their monthly cost. */
+	| "costByPlatform"
+	/** As costByPlatform, for an account that may record other costs on the cost page. */
+	| "costEntries";
 
 export type SetupChecklistItem = {
 	id: SetupChecklistItemId;
@@ -33,6 +37,10 @@ export type SetupChecklistInput = {
 	backupScheduleCount: number;
 	/** Servers with a positive monthly cost filled in. */
 	serversWithMonthlyCost: number;
+	/** Servers whose profile, where the monthly cost is filled in, this account may edit. Left out: every server. */
+	editableServerCount?: number;
+	/** The account may read and record costs on the cost page. */
+	canRecordCosts?: boolean;
 };
 
 /**
@@ -41,6 +49,9 @@ export type SetupChecklistInput = {
  */
 export function buildSetupChecklist(input: SetupChecklistInput): SetupChecklistItem[] {
 	const draft = input.enabledServerCount === 0 ? input.draftId : undefined;
+	// A customer given only platform-assigned servers cannot fill in their monthly cost: the row says who keeps it
+	// (pointing a cost manager at manual entries) and is nothing left for this account to do.
+	const platformKeepsCost = input.enabledServerCount > 0 && input.editableServerCount === 0;
 	return [
 		{
 			id: draft ? "verifyServer" : "servers",
@@ -66,7 +77,12 @@ export function buildSetupChecklist(input: SetupChecklistInput): SetupChecklistI
 			href: "/backups",
 			permission: "backup:read",
 		},
-		{
+		platformKeepsCost ? {
+			id: input.canRecordCosts ? "costEntries" : "costByPlatform",
+			done: true,
+			href: input.canRecordCosts ? "/cost-summary" : "/servers",
+			permission: "server:write",
+		} : {
 			id: "costMonthly",
 			// Only meaningful once at least one server exists.
 			done: input.enabledServerCount > 0 && input.serversWithMonthlyCost > 0,

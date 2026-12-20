@@ -63,6 +63,20 @@ describe("buildSetupChecklist", () => {
 		expect(countPendingSetupItems(items)).toBe(1);
 	});
 
+	it("[U5-17] asks for a monthly cost only where the account has a server it may edit", () => {
+		const base = { enabledServerCount: 2, enabledAlertRuleCount: 1, smtpEnabled: true, backupScheduleCount: 1, serversWithMonthlyCost: 0 };
+		const cost = (input: Partial<Parameters<typeof buildSetupChecklist>[0]>) => {
+			const items = buildSetupChecklist({ ...base, ...input });
+			return { row: items.at(-1), pending: countPendingSetupItems(items) };
+		};
+		expect(cost({ editableServerCount: 1 })).toEqual({ row: expect.objectContaining({ id: "costMonthly", done: false, href: "/servers" }), pending: 1 });
+		// Only platform-assigned servers: the platform keeps their fee, nothing is left for this account to do.
+		expect(cost({ editableServerCount: 0 })).toEqual({ row: expect.objectContaining({ id: "costByPlatform", done: true, href: "/servers" }), pending: 0 });
+		expect(cost({ editableServerCount: 0, canRecordCosts: true })).toEqual({ row: expect.objectContaining({ id: "costEntries", done: true, href: "/cost-summary" }), pending: 0 });
+		// Before any server exists, adding one makes it the account's own to price.
+		expect(cost({ enabledServerCount: 0, editableServerCount: 0 }).row).toMatchObject({ id: "costMonthly", done: false });
+	});
+
 	it("counts Telegram as an outbound notification channel as well as SMTP", () => {
 		const base = { enabledServerCount: 1, enabledAlertRuleCount: 1, smtpEnabled: false, backupScheduleCount: 1, serversWithMonthlyCost: 1 };
 		const outbound = (input: Parameters<typeof buildSetupChecklist>[0]) => buildSetupChecklist(input).find((item) => item.id === "notificationOutbound");

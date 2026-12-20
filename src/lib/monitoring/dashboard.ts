@@ -2,7 +2,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import {
   activeCustomerTeamWhere, imageTeamWhere, isGlobalTeamManager, liveCustomerRowsWhere,
-  serverTeamWhere,
+  serverProfileTeamWhere, serverTeamWhere,
 } from "@/lib/auth/team-scope";
 import { listRecentAuditLogs } from "@/lib/audit/service";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
@@ -12,7 +12,7 @@ export async function dashboardStats(session: SessionPayload) {
   const activeTeamScope = activeCustomerTeamWhere(session);
   const serverScope = serverTeamWhere(session);
   const canReadBackups = sessionHasPermission(session, "backup:read");
-  const [recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, projectBackups, vpsBackups, serversWithMonthlyCost] =
+  const [recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, projectBackups, vpsBackups, serversWithMonthlyCost, editableServerCount] =
     await Promise.all([
       sessionHasPermission(session, "audit:read") ? listRecentAuditLogs(session, 5) : [],
       sessionHasPermission(session, "command:read")
@@ -25,9 +25,12 @@ export async function dashboardStats(session: SessionPayload) {
         ? prisma.vpsBackupSchedule.count({ where: { server: serverScope } }).catch(() => 0) : 0,
       sessionHasPermission(session, "cost:read")
         ? prisma.server.count({ where: { ...serverScope, costMonthlyAmount: { gt: 0 } } }).catch(() => 0) : 0,
+      // Where a monthly cost can be filled in: the servers whose profile this account may edit.
+      sessionHasPermission(session, "server:write")
+        ? prisma.server.count({ where: serverProfileTeamWhere(session) }).catch(() => null) : null,
     ]);
   return {
-    recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, serversWithMonthlyCost,
+    recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, serversWithMonthlyCost, editableServerCount,
     backupScheduleCount: projectBackups + vpsBackups,
   };
 }

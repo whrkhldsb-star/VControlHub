@@ -57,7 +57,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		servers,
 		storage,
 		commands,
-		{ recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, backupScheduleCount, serversWithMonthlyCost },
+		{ recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, backupScheduleCount, serversWithMonthlyCost, editableServerCount },
 		downloads,
 		unreadNotifications,
 		dragReorderEnabledRaw,
@@ -140,6 +140,8 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			telegramEnabled: telegramEnabledRaw === "true",
 			backupScheduleCount,
 			serversWithMonthlyCost,
+			editableServerCount: editableServerCount ?? undefined,
+			canRecordCosts: sessionHasPermission(session, "cost:read") && sessionHasPermission(session, "cost:manage"),
 		}),
 		(permission) => sessionHasPermission(session, permission),
 	);

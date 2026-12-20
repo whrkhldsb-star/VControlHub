@@ -53,6 +53,8 @@ const ITEM_LABEL_KEY: Record<SetupChecklistItem["id"], string> = {
 	notificationOutbound: "dashboard.setup.item.notificationOutbound",
 	backupSchedule: "dashboard.setup.item.backupSchedule",
 	costMonthly: "dashboard.setup.item.costMonthly",
+	costByPlatform: "dashboard.setup.item.costByPlatform",
+	costEntries: "dashboard.setup.item.costByPlatform",
 };
 
 const ITEM_HINT_KEY: Record<SetupChecklistItem["id"], string> = {
@@ -62,6 +64,8 @@ const ITEM_HINT_KEY: Record<SetupChecklistItem["id"], string> = {
 	notificationOutbound: "dashboard.setup.hint.notificationOutbound",
 	backupSchedule: "dashboard.setup.hint.backupSchedule",
 	costMonthly: "dashboard.setup.hint.costMonthly",
+	costByPlatform: "dashboard.setup.hint.costByPlatform",
+	costEntries: "dashboard.setup.hint.costEntries",
 };
 
 type Props = {

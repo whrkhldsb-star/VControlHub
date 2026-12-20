@@ -30,6 +30,19 @@ describe("DashboardSetupChecklist", () => {
 		expect(screen.getByRole("link", { name: /通知外发/ })).toHaveAttribute("href", "/settings#smtp");
 	});
 
+	it("[U5-17] tells an account with only platform-assigned servers who keeps their monthly cost, as a step it need not take", async () => {
+		render(
+			<I18nProvider initialLocale="zh">
+				<DashboardSetupChecklist items={[...items.slice(0, 4), { id: "costEntries", done: true, href: "/cost-summary", permission: "server:write" }]} />
+			</I18nProvider>,
+		);
+		expect(await screen.findByText("还有 3 项建议完成，配置后告警/备份/成本才能真正工作。")).toBeInTheDocument();
+		expect(screen.queryByText("填写节点月费")).not.toBeInTheDocument();
+		const row = screen.getByRole("link", { name: /节点月费由平台维护.*其他费用可以在成本页手工录入/, hidden: true });
+		expect(row).toHaveAttribute("href", "/cost-summary");
+		expect(row.closest("details")).not.toBeNull();
+	});
+
 	it("hides after dismiss and persists in localStorage", async () => {
 		const user = userEvent.setup();
 		render(
