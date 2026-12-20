@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Lazy storage health probe — unit tests.
@@ -32,43 +32,22 @@ import { probeAllStaleStorageNodes, scheduleStorageNodeHealthProbe } from "../he
 describe("TR-049 scheduleStorageNodeHealthProbe", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		// Silence the "unhandled rejection" noise that would otherwise hit
-		// the test runner if a probe helper ever synchronously throws
-		// before the schedule() caller had a chance to attach a handler.
-		process.on("unhandledRejection", () => undefined);
-	});
-
-	afterEach(() => {
-		vi.useRealTimers();
 	});
 
 	it("returns synchronously without waiting for the probe to finish", async () => {
-		// Resolve the findMany call with a never-resolving promise so the
-		// probe can only complete if schedule() awaited it. If it did,
-		// this test would hang and the runner would time out.
-		let resolveFindMany: (value: unknown) => void = () => undefined;
-		prismaMock.storageNode.findMany.mockImplementationOnce(
-			() => new Promise((resolve) => { resolveFindMany = resolve; }),
-		);
-		checkStorageNodeHealthMock.mockResolvedValue({
-			healthStatus: "HEALTHY",
-			lastHealthError: null,
-		} as never);
+		vi.useFakeTimers();
+		const candidates = Promise.withResolvers<{ id: string }[]>();
+		prismaMock.storageNode.findMany.mockReturnValueOnce(candidates.promise);
+		checkStorageNodeHealthMock.mockResolvedValueOnce({ healthStatus: "HEALTHY" });
 
-		scheduleStorageNodeHealthProbe();
+		expect(scheduleStorageNodeHealthProbe()).toBeUndefined();
+		await vi.runAllTimersAsync();
+		expect(prismaMock.storageNode.findMany).toHaveBeenCalledOnce();
+		expect(checkStorageNodeHealthMock).not.toHaveBeenCalled();
 
-		// Drain the setImmediate queue — the schedule call only enqueues
-		// the work for the next tick, so we need to flush it before we
-		// can observe anything.
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		// Then unblock the findMany so the scheduler can wrap up.
-		resolveFindMany([]);
-
-		// schedule() should have returned by now without ever waiting on
-		// the inner promise. If the assertion fails because
-		// checkStorageNodeHealth was never called, the most likely cause
-		// is that the inner promise hasn't resolved yet — wait a beat.
-		await new Promise<void>((resolve) => setTimeout(resolve, 10));
+		candidates.resolve([{ id: "node-1" }]);
+		await vi.runAllTimersAsync();
+		expect(checkStorageNodeHealthMock).toHaveBeenCalledExactlyOnceWith("node-1");
 	});
 
 	it("short-circuits to a no-op when no storage nodes are stale", async () => {
