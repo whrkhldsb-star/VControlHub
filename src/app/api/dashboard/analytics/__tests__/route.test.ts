@@ -35,7 +35,7 @@ vi.mock("@/lib/dashboard/analytics-queries", () => ({
 
 const route = await import("../route");
 
-const session = { userId: "u1", username: "viewer", roles: ["viewer"], currentTeamId: "team_a" };
+const session = { userId: "u1", username: "viewer", roles: ["viewer"], currentTeamId: "team_a", mustChangePassword: false };
 const readable = { canRead: true, canWrite: false, canDelete: false };
 const denied = { ...readable, canRead: false };
 
