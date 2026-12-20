@@ -256,7 +256,8 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
       session = apiSession;
     }
 
-    const expectedUser = methodMayHaveBody(method) ? request.headers.get(EXPECTED_USER_HEADER) : null;
+    const expectedUserHeader = request.headers.get(EXPECTED_USER_HEADER);
+    const expectedUser = expectedUserHeader !== null && methodMayHaveBody(method) ? expectedUserHeader : null;
     if (session && expectedUser !== null && expectedUser !== encodeURIComponent(session.userId)) {
       return attachRequestId(apiError(401, apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"), "AUTH_REQUIRED"), requestId, performance.now() - startTime);
     }
