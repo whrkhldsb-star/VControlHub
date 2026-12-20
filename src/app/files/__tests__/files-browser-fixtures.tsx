@@ -4,7 +4,7 @@ import { vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({ push: vi.fn(), createFolder: vi.fn(), enqueue: vi.fn() }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }), usePathname: () => window.location.pathname }));
 vi.mock("@/lib/http/api-client", async (original) => {
 	const client = await original<typeof import("@/lib/http/api-client")>();
 	return { ...client, api: { ...client.api, post: mocks.createFolder } };
@@ -19,10 +19,6 @@ vi.mock("@/components/storage/file-upload-dropzone", () => ({
 			"data-initial-node-id": props.initialNodeId ?? "",
 			"data-pending-files": (props.pendingFiles ?? []).map((file) => file.name).join(","),
 		}, "模拟上传完成"),
-}));
-
-vi.mock("../recent-downloads-panel", () => ({
-	RecentDownloadsPanel: () => React.createElement("button", { type: "button" }, "打开最近下载"),
 }));
 
 // The task list asks on mount which file operations are running: its own suite covers that, and here

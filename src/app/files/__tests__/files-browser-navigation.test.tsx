@@ -147,6 +147,6 @@ describe("FilesBrowserSpa", () => {
 		const quick = screen.getByRole("navigation", { name: "快速访问" });
 		expect(within(quick).queryByRole("link", { name: /回收站/ })).not.toBeInTheDocument();
 		expect(within(quick).getByRole("button", { name: /全部文件/ })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "打开最近下载" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "最近下载" })).not.toBeInTheDocument();
 	});
 });
