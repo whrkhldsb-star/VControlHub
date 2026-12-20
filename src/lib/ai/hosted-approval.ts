@@ -24,6 +24,7 @@ import { linkHostedCommand, prepareHostedCommand } from "./hosted-command-review
 import {
   isHostedActionType,
   missingHostedPermission,
+  releasedAssistantTitle,
   SERVERLESS_ACTION_TYPES,
   sessionForTeamScope,
   type HostedActionSession,
@@ -45,13 +46,13 @@ export type HostedCommandDecisionResult = {
   status: string;
 };
 
-export async function approveHostedAction(
 function assertProposalFresh(createdAt: Date) {
   if (createdAt < oldestConfirmableProposal()) {
     throw new ConflictError(apiCopy("apiCopy.ai.proposal.expired", { hours: HOSTED_APPROVAL_MAX_HOURS }));
   }
 }
 
+export async function approveHostedAction(
   actionId: string,
   approver: HostedActionSession,
   options?: { acknowledgeCritical?: boolean },
@@ -69,8 +70,8 @@ function assertProposalFresh(createdAt: Date) {
   });
   if (!action) throw new NotFoundError(t("backend.ai.actionNotFoundOrNotAuthorizedToApprove"));
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingApproval"));
-  if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
   assertProposalFresh(action.createdAt);
+  if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
   if (SERVERLESS_ACTION_TYPES.has(action.actionType) && action.actionType !== "create_automation_task" && action.actionType !== "manage_cron" && action.actionType !== "run_playbook") {
     throw new BusinessError(t("backend.ai.listQueryToolsDoNotRequireCreatingA"));
   }
@@ -158,7 +159,7 @@ function assertProposalFresh(createdAt: Date) {
   let request: Awaited<ReturnType<typeof createCommandRequest>>;
   try {
     request = await createCommandRequest(
-      { ...commandRequestPayload, idempotencyKey: `ai-hosted-action:${actionId}` },
+      { ...commandRequestPayload, title: releasedAssistantTitle(commandRequestPayload.title, reviewDecisionSource), idempotencyKey: `ai-hosted-action:${actionId}` },
       {
         ...approver,
         currentTeamId: approver.currentTeamId ?? null,
@@ -212,8 +213,8 @@ export async function confirmHostedAction(
     throw new ValidationError(t("apiAiChat.editedCommandOnly"));
   }
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmation"));
-  if (action.autoApproved) throw new BusinessError(t("backend.ai.autoApprovedActionsDoNotRequireManualConfirmation"));
   assertProposalFresh(action.createdAt);
+  if (action.autoApproved) throw new BusinessError(t("backend.ai.autoApprovedActionsDoNotRequireManualConfirmation"));
   if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
   if (
     SERVERLESS_ACTION_TYPES.has(action.actionType) &&
@@ -324,6 +325,7 @@ export async function confirmHostedAction(
     request = await createCommandRequest(
       {
         ...commandRequestPayload,
+        title: releasedAssistantTitle(commandRequestPayload.title, decisionSource),
         approvalRequired: !willExecuteInline,
         idempotencyKey: `ai-hosted-action:${actionId}`,
       },

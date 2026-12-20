@@ -15,7 +15,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { deserializeDialect } from "@/lib/ssh/os-dialect";
-import { clampRolloutConcurrency, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
+import { clampRolloutConcurrency, commandRequestTitle, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
 import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
 import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "@/lib/command";
@@ -341,6 +341,22 @@ export async function resolveHostedCommandTargets(
   return targets;
 }
 
+type HostedRelease = "AI_MODE_AUTO" | "AI_MODE_FULL_AUTO" | "SELF_REVIEW" | "REVIEWER" | "REQUESTER_CONFIRMED";
+
+// The trusted release decision is available only when submitting a reviewed proposal.
+export function releasedAssistantTitle(title: string, source?: HostedRelease) {
+  const release = t(`backend.ai.commandRelease.${source ?? "submitted"}`);
+  return commandRequestTitle(`${release} · `, title);
+}
+
+const commandActionLabels: Partial<Record<HostedActionType, string>> = {
+  execute_command: "backend.ai.commandAction.execute",
+  restart_service: "backend.ai.commandAction.restart",
+  modify_config: "backend.ai.commandAction.modify",
+  rollback_config: "backend.ai.commandAction.rollback",
+  deploy_docker: "backend.ai.commandAction.deploy",
+};
+
 export async function buildAssistantCommandRequestPayload(input: {
   tool: HostedTool;
   args: Record<string, unknown>;
@@ -384,10 +400,11 @@ export async function buildAssistantCommandRequestPayload(input: {
     ? input.args.reason.trim()
     : t("backend.ai.assistantRequestReason")).slice(0, COMMAND_REASON_MAX_LENGTH);
   const teamId = input.teamId ?? server.teamId;
+  const action = t(commandActionLabels[input.tool.actionType] ?? "backend.ai.commandAction.execute");
   return {
-    title: t("backend.ai.assistantRequestTitle", {
-      action: input.tool.actionName,
-    }),
+    // No target: request lists, notifications and audit details show the title to readers who may not see every
+    // target, and each page names the targets its reader may see.
+    title: t("backend.ai.assistantRequestTitle", { action }),
     command,
     reason,
     requesterId: input.userId,

@@ -13,7 +13,7 @@ import { claimPendingHostedAction } from "./hosted-action-mode";
 import { commandArtifact, persistHostedArtifact, recordArtifactCreationError, storedRecord } from "./hosted-artifacts";
 import { commandDigest } from "./hosted-command-evidence";
 import { linkHostedCommand, prepareHostedCommand } from "./hosted-command-review";
-import { normalizeHostedRollout, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
+import { normalizeHostedRollout, releasedAssistantTitle, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
 import { HOSTED_TOOLS } from "./hosted-tools";
 import { countTurnAutomaticMutations } from "./turn-budget";
@@ -75,7 +75,7 @@ export async function executeAutoHostedCommandAction(input: {
   let request: Awaited<ReturnType<typeof createCommandRequest>>;
   try {
     request = await createCommandRequest(
-      { ...commandRequestPayload, approvalRequired: false, idempotencyKey: `ai-hosted-action:${action.id}` },
+      { ...commandRequestPayload, title: releasedAssistantTitle(commandRequestPayload.title, input.decisionSource), approvalRequired: false, idempotencyKey: `ai-hosted-action:${action.id}` },
       { ...session, currentTeamId: session.currentTeamId ?? null },
       undefined,
       async (tx, commandRequestId) => {

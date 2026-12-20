@@ -612,7 +612,7 @@ describe("AI hosted action approvals", () => {
 		});
 		expect(commandServiceMock.createCommandRequest).toHaveBeenCalledWith(
 			expect.objectContaining({
-				title: "AI 助手：Execute command",
+				title: "本人审批 · AI 助手：执行命令",
 				command: "systemctl restart nginx",
 				reason: "AI requested restart",
 				requesterId: "user_1",
