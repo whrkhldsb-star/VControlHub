@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `sshTerminalModal.*` (48 keys) + `sshTerminalManager.*` (9 keys) + `sshFileManager.*` (21 keys).
+ * i18n dictionary: `sshTerminalModal.*` + `sshTerminalManager.*` + `sshFileManager.*`.
  *
  * Used by:
  *   - src/components/ssh-terminal-modal.tsx (client component)

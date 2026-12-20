@@ -1,4 +1,4 @@
-/** Audit messages. Re-run scripts/i18n-split-dictionaries.py for new prefixes. */
+/** Audit messages. Edit keys here, then run `npm run i18n:compile` to rebuild the browser catalogs. */
 
 import * as details from "./audit-details";
 

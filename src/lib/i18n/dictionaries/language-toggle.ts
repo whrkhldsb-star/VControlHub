@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `languageToggle.*` (3 keys).
+ * i18n dictionary: `languageToggle.*`.
  *
  * Used by `src/components/language-toggle.tsx` for the locale switcher
  * button label, title, and short target-language indicator.

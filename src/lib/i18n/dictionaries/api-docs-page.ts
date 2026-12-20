@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiDocsPage.*` (14 keys).
+ * i18n dictionary: `apiDocsPage.*`.
  */
 export const zh: Record<string, string> = {
 	"apiDocsPage.title": "API 文档",

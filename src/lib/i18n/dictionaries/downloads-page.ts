@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `downloadsPage.*` (91 keys).
+ * i18n dictionary: `downloadsPage.*`.
  */
 
 export const zh: Record<string, string> = {

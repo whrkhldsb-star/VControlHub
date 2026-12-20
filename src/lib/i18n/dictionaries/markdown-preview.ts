@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `markdownPreview.*` (4 keys).
+ * i18n dictionary: `markdownPreview.*`.
  */
 export const zh: Record<string, string> = {
 	"markdownPreview.title": "Markdown 预览",

@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `fileDetailPanel.*` (10 keys).
+ * i18n dictionary: `fileDetailPanel.*`.
  */
 
 export const zh: Record<string, string> = {

@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `accountPasswordPage.*` (9 keys).
+ * i18n dictionary: `accountPasswordPage.*`.
  *
  * Used by:
  *   - src/app/account/password/page.tsx (server component)

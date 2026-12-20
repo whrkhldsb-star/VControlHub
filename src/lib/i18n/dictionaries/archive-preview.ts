@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `archivePreview.*` (12 keys).
+ * i18n dictionary: `archivePreview.*`.
  */
 export const zh: Record<string, string> = {
 	"archivePreview.refreshList": "刷新列表",

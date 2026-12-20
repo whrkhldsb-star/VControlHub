@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `mediaPreview.*` (3 keys).
+ * i18n dictionary: `mediaPreview.*`.
  */
 export const zh: Record<string, string> = {
 	"mediaPreview.videoUnsupported": "您的浏览器不支持视频播放。",

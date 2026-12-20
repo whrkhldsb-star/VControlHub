@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `fileUploadDropzone.*` (31 keys).
+ * i18n dictionary: `fileUploadDropzone.*`.
  *
  * Used by `src/components/storage/file-upload-dropzone.tsx` — the shared
  * LOCAL/SFTP upload dropzone reused on `/files` and `/image-bed`. Keeps the

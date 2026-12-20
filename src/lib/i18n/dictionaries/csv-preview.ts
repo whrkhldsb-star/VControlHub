@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `csvPreview.*` (8 keys).
+ * i18n dictionary: `csvPreview.*`.
  */
 export const zh: Record<string, string> = {
 	"csvPreview.boundedWarning": "仅预览前 500 行及最多 2 MiB 内的完整记录，内容已截断。请下载原文件查看全部数据。",
