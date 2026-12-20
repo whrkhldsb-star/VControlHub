@@ -122,6 +122,20 @@ describe("MediaPage", () => {
     });
   });
 
+  it.each([
+    ["an uploader who may publish links", ["storage:read", "storage:write", "media:manage", "image:write"], "上传 / 发布外链", "上传、扫描、整理图片，并把已入库图片发布成可复制的外链。"],
+    ["a media organiser without image rights", ["storage:read", "storage:write", "media:manage"], "扫描和整理图片", "扫描存储中的图片入库，并为它们收藏、打标签。"],
+    ["a reader", ["storage:read"], "查看图片", "查看、预览和下载已入库的图片。"],
+  ])("[U5-24] describes images to %s by what the account may do", async (_who, granted, card, workspace) => {
+    const { sessionHasPermission } = await import("@/lib/auth/authorization");
+    await vi.mocked(sessionHasPermission).withImplementation((_, permission) => granted.includes(permission), async () => {
+      render(await MediaPage({ searchParams: Promise.resolve({ type: "image" }) }));
+      expect(screen.getByRole("link", { name: new RegExp(`图片\\s*12\\s*${card.replace("/", "\\/")}`) })).toBeInTheDocument();
+      expect(screen.getByText(workspace)).toBeInTheDocument();
+      if (!granted.includes("image:write")) expect(screen.queryByText(/外链/)).toBeNull();
+    });
+  });
+
   it("shows the image publishing workflow only in image mode", async () => {
     render(await MediaPage({ searchParams: Promise.resolve({ type: "image" }) }));
 

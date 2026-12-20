@@ -48,11 +48,19 @@ function modeTitle(
   if (type ==="audio") return t("mediaPage.workspace.audio", locale);
   return t("mediaPage.workspace.all", locale);
 }
+/**
+ * What this account can do with images, strongest first: upload them and publish links (image and storage writes),
+ * scan and organise what is indexed (media management), or only look. The page describes images by it, so a card
+ * never promises an upload or a public link the account cannot make.
+ */
+type ImageAbility = "upload" | "organize" | "view";
+
 function modeDescription(
   locale: Locale,
   type:"image" |"video" |"audio" | undefined,
+  imageAbility: ImageAbility,
 ): string {
-  if (type ==="image") return t("mediaPage.workspace.imageDesc", locale);
+  if (type ==="image") return t(`mediaPage.workspace.imageDesc.${imageAbility}`, locale);
   if (type ==="video") return t("mediaPage.workspace.videoDesc", locale);
   if (type ==="audio") return t("mediaPage.workspace.audioDesc", locale);
   return t("mediaPage.workspace.allDesc", locale);
@@ -70,6 +78,8 @@ export default async function Page({
   const session = await requirePagePermission("storage:read", { redirectTo: "/media" });
   const canManageMedia = sessionHasPermission(session,"media:manage");
   const canReadImages = sessionHasPermission(session, "image:read");
+  const canUploadImages = sessionHasPermission(session, "image:write") && sessionHasPermission(session, "storage:write");
+  const imageAbility: ImageAbility = canUploadImages ? "upload" : canManageMedia ? "organize" : "view";
   const locale = await getServerLocale();
   const params = firstSearchParams(await searchParams);
   const mediaType =
@@ -107,7 +117,7 @@ export default async function Page({
   const audioCount = typeCounts.audio;
   const totalCount = imageCount + videoCount + audioCount;
   const modeTitleText = modeTitle(locale, mediaType);
-  const modeDescriptionText = modeDescription(locale, mediaType);
+  const modeDescriptionText = modeDescription(locale, mediaType, imageAbility);
   const pagination = <LinkPagination page={page} pageSize={MEDIA_PAGE_SIZE} total={matchingCount}
     hrefFor={target => mediaHref({ ...filters, page: target })} labels={{
       label: t("common.pagination.label", locale), previous: t("common.pagination.previous", locale), next: t("common.pagination.next", locale),
@@ -116,7 +126,7 @@ export default async function Page({
     }} />;
   return (
     <PageShell>
-      <PageHeader eyebrow={t("mediaPage.eyebrow", locale)} title={t("mediaPage.title", locale)} description={t("mediaPage.description", locale)}>
+      <PageHeader eyebrow={t("mediaPage.eyebrow", locale)} title={t("mediaPage.title", locale)} description={t(`mediaPage.description.${imageAbility}`, locale)}>
         {canManageMedia ? <MediaScanButton /> : null}
       </PageHeader>
       {/* One card for "what am I looking at": the mode, its count and the type filters (which carry the totals). */}
@@ -170,7 +180,7 @@ export default async function Page({
               <span className="tabular-nums text-[var(--text-muted)]">{imageCount}</span>
             </span>
             <span className="mt-1 block text-xs text-[var(--text-muted)]">
-              {t("mediaPage.filter.imageDesc", locale)}
+              {t(`mediaPage.filter.imageDesc.${imageAbility}`, locale)}
               {mediaType ==="image"
                 ? t("mediaPage.filter.toggleOff", locale)
                 :""}
@@ -300,7 +310,7 @@ export default async function Page({
           ))}
         </div>
       )}
-      {sessionHasPermission(session, "image:write") && sessionHasPermission(session, "storage:write") && mediaType ==="image" && (
+      {canUploadImages && mediaType ==="image" && (
         <section data-card className="mb-5 p-5">
           <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
             <div>
