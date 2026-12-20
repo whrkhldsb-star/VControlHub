@@ -48,7 +48,7 @@ function groupEntries(spec: OpenApiSpec | null, untaggedLabel: string) {
 		for (const [method, operation] of Object.entries(methods)) {
 			if (!operation || typeof operation !== "object") continue;
 			entries.push({
-				path: apiPath,
+				path: `/api${apiPath}`,
 				method,
 				tag: operation.tags?.[0] ?? untaggedLabel,
 				operation,
@@ -117,7 +117,11 @@ export default function ApiDocsPage() {
 					defaultOpen
 					title={t("apiDocsPage.guide.title")}
 					summary={t("apiDocsPage.guide.summary")}
-					steps={[t("apiDocsPage.guide.step1"), t("apiDocsPage.guide.step2"), t("apiDocsPage.guide.step3")]}
+					steps={[
+						t(canCreateTokens ? "apiDocsPage.guide.step1" : "apiDocsPage.guide.requestAccess"),
+						t("apiDocsPage.guide.step2"),
+						t("apiDocsPage.guide.step3"),
+					]}
 					links={canCreateTokens ? [{ href: "/api-tokens", label: t("apiDocsPage.guide.createToken") }] : undefined}
 				/>
 
@@ -191,7 +195,7 @@ export default function ApiDocsPage() {
 														{entry.method.toUpperCase()}
 													</span>
 													<code className="break-all rounded-lg bg-[var(--surface-subtle)] px-2 py-1 font-mono text-sm text-[var(--color-action-text)]">
-														/api{entry.path}
+														{entry.path}
 													</code>
 												</div>
 												<h3 className="ui-title-group mt-3">

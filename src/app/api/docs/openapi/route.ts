@@ -55,45 +55,60 @@ function generatedTag(path: string): string {
     .join(" ");
 }
 
-const tokenScopes = [...ALLOWED_API_TOKEN_SCOPES];
+function permissionExpression(groups: string[][]) {
+  return groups.map(group => group.length > 1 ? "(" + group.join(" ∨ ") + ")" : group[0]).join(" ∧ ");
+}
 
-function operationSecurity(route: CatalogRoute, method: string, path: string) {
-  if (path.startsWith("/agent/v1/")) return [{ agentTokenAuth: [] }];
-  if (path.startsWith("/webdav/")) return method === "OPTIONS" ? [] : [{ basicAuth: [] }, { apiTokenAuth: [] }];
-  if (path.startsWith("/itsm/inbound/")) return [{ webhookSignature: [] }];
-  if (path === "/status" || route.guardMode === "public" || route.guardMode === "login") return [];
+// Describe exactly the alternatives advertised in security, including the broad read scope
+// when the required permission (for example, audit:read) has no individual token checkbox.
+function operationAuth(route: CatalogRoute, method: string, path: string, groups: string[][], tr: TFunction) {
+  const cookie = { cookieAuth: [] };
+  const bearer = { apiTokenAuth: [] };
+  if (path.startsWith("/agent/v1/")) {
+    return { security: [{ agentTokenAuth: [] }], label: tr("openapiSpec.generated.agentAuth") };
+  }
+  if (path.startsWith("/itsm/inbound/")) {
+    return { security: [{ webhookSignature: [] }], label: tr("openapiSpec.generated.webhookSignature") };
+  }
+  if (path.startsWith("/webdav/")) {
+    if (method === "OPTIONS") return { security: [], label: tr("openapiSpec.generated.public") };
+    return {
+      security: [{ basicAuth: [] }, bearer],
+      label: tr("openapiSpec.generated.dav", {
+        scopes: permissionExpression(groups) || tr("openapiSpec.generated.davOverride"),
+      }),
+    };
+  }
+  if (path === "/status" || path.startsWith("/status/")) {
+    return { security: [], label: tr("openapiSpec.generated.public") };
+  }
+  if (route.guardMode === "public" || route.guardMode === "login") {
+    return { security: [], label: tr("openapiSpec.generated.routeCredential") };
+  }
+  if (path === "/images/{id}/file") {
+    return { security: [{}, cookie, bearer], label: tr("openapiSpec.generated.image") };
+  }
 
   // These readers additionally require the admin role or team:manage. Token sessions have neither.
   const platformReader = path.startsWith("/admin/") || path.startsWith("/ai/ops/")
     || path.startsWith("/monitoring/") || path === "/system-health";
-  const cookie = { cookieAuth: [] };
-  if (platformReader || !canRouteValidateBearerToken(route.path, method)) return [cookie];
-  // Public images need no session. Private images explicitly verify image:read.
-  if (path === "/images/{id}/file") return [{}, cookie, { apiTokenAuth: [] }];
-
-  const groups = route.methodPermissionGroups[method] ?? [];
+  const sessionOnly = { security: [cookie], label: tr("openapiSpec.generated.authenticated") };
+  if (platformReader || !canRouteValidateBearerToken(route.path, method)) return sessionOnly;
   const safe = ["GET", "HEAD", "OPTIONS"].includes(method);
-  const allowed = groups.length > 0 && groups.every(group => CUSTOMER_PERMISSIONS.some(permission =>
-    group.includes(permission) && (safe || !permission.endsWith(":read")) && tokenAllowsPermission(tokenScopes, permission)
+  const scopeGroups = groups.map(group => ALLOWED_API_TOKEN_SCOPES.filter(scope =>
+    CUSTOMER_PERMISSIONS.some(permission => group.includes(permission)
+      && (safe || !permission.endsWith(":read")) && tokenAllowsPermission([scope], permission))
   ));
-  return allowed ? [cookie, { apiTokenAuth: [] }] : [cookie];
+  if (!scopeGroups.length || scopeGroups.some(group => !group.length)) return sessionOnly;
+  return {
+    security: [cookie, bearer],
+    label: path === "/storage/nodes" && method === "GET"
+      ? tr("openapiSpec.generated.storageNodes")
+      : tr("openapiSpec.generated.sessionOrToken", { scopes: permissionExpression(scopeGroups) }),
+  };
 }
 
-function generatedOperation(
-  route: CatalogRoute,
-  method: string,
-  path: string,
-  tr: TFunction,
-): OpenApiOperation {
-  const authDescription = path.startsWith("/agent/v1/")
-    ? tr("openapiSpec.generated.agentAuth")
-    : path.startsWith("/webdav/")
-    ? ""
-    : path.startsWith("/itsm/inbound/")
-      ? tr("openapiSpec.generated.webhookSignature")
-      : route.guardMode === "public" || route.guardMode === "login"
-        ? tr("openapiSpec.generated.routeCredential")
-        : tr("openapiSpec.generated.authenticated");
+function generatedOperation(method: string, path: string, tr: TFunction): OpenApiOperation {
   const parameters = Array.from(path.matchAll(/\{([^}]+)\}/g), ([, name]) => ({
     name,
     in: "path",
@@ -106,7 +121,6 @@ function generatedOperation(
   return {
     tags: [generatedTag(path)],
     summary: `${method} ${path}`,
-    description: authDescription,
     ...(path.startsWith("/webdav/") && method === "POST" ? {
       "x-http-method-override": Object.fromEntries(Object.entries(davPermissions).map(([verb, permissions]) => [verb, {
         security: verb === "OPTIONS" ? [] : [{ basicAuth: [] }, { apiTokenAuth: [] }], permissions,
@@ -133,19 +147,20 @@ function buildCatalogPaths(
     const item: OpenApiPathItem = {};
     for (const method of route.methods) {
       const key = method.toLowerCase();
-      const base = detailedPaths[path]?.[key] ?? generatedOperation(route, method, path, tr);
+      const base = detailedPaths[path]?.[key] ?? generatedOperation(method, path, tr);
       const contract = contracts[path]?.[key];
       const groups = (path.startsWith("/webdav/") ? davPermissions[method] : route.methodPermissionGroups[method]) ?? [];
-      const expression = groups.map((group) => group.length > 1 ? "(" + group.join(" ∨ ") + ")" : group[0]).join(" ∧ ");
+      const expression = permissionExpression(groups);
+      const auth = operationAuth(route, method, path, groups, tr);
       // Here the catalog's permission applies only to the list; the operation describes each branch itself.
       const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });
       item[key] = {
-        ...base, ...contract, security: operationSecurity(route, method, path),
+        ...base, ...contract, security: auth.security,
         ...(path === "/servers/{id}/vps-backup/records/{recordId}/download" ? { "x-vcontrolhub-server-access": "fileRead" } : {}),
         "x-vcontrolhub-contract": contract ? "documented" : "catalog",
         "x-vcontrolhub-permissions": groups.flat(),
         "x-vcontrolhub-permission-groups": groups,
-        description: [base.description, permissionLabel, tr(contract ? "openapiSpec.generated.documented" : "openapiSpec.generated.catalog")].filter(Boolean).join(" "),
+        description: [auth.label, base.description, permissionLabel, tr(contract ? "openapiSpec.generated.documented" : "openapiSpec.generated.catalog")].filter(Boolean).join(" "),
       };
     }
     paths[path] = item;

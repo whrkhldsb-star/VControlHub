@@ -48,6 +48,13 @@ describe("GET /api/docs/openapi", () => {
   it("advertises qualifying read tokens and excludes browser-only and platform-only operations", async () => {
     const { paths } = await (await GET(new Request("http://local/api/docs/openapi"))).json();
     const both = [{ cookieAuth: [] }, { apiTokenAuth: [] }];
+    expect(paths["/system/uptime/all"].get.description).toMatch(/Bearer.*read ∨ server:read/);
+    expect(paths["/storage/nodes"].get.description).toMatch(/Bearer.*storage:read.*storage:write/);
+    expect(paths["/storage/nodes"].get.description).toContain("?operation=write");
+    expect(paths["/audit"].get.description).toMatch(/Bearer.*read.*audit:read/);
+    expect(paths["/images/upload"].post.description).toMatch(/Bearer.*image:write/);
+    expect(paths["/storage/nodes"].post.description).not.toContain("Bearer");
+    expect(paths["/status"].get.description).not.toContain("需要已登录会话");
     for (const path of ["/tickets", "/commands/{id}/tickets", "/storage/nodes", "/downloads", "/servers/{id}/vps-backup/records"]) {
       expect(paths[path].get.security, path).toEqual(both);
     }

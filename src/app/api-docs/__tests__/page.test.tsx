@@ -58,8 +58,16 @@ describe("ApiDocsPage", () => {
 		render(<ApiDocsPageClient />);
 
 		expect(await screen.findByText("快速上手")).toBeInTheDocument();
+		expect(screen.getByText(/当前账号可查阅接口文档.*平台管理员调整身份模板/)).toBeVisible();
+		expect(screen.queryByText(/在 API Token 页面创建/)).toBeNull();
+		expect(screen.queryByRole("link", { name: "创建 API Token" })).toBeNull();
 		expect(screen.getByText(/Authorization: Bearer/)).toBeVisible();
 		await screen.findByText("健康检查");
+		for (const value of ["/api/health", "/health"]) {
+			fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+			expect(screen.getByText("1/2 个接口")).toBeVisible();
+			expect(screen.getByText("/api/health")).toBeVisible();
+		}
 		fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz-nothing" } });
 		expect(await screen.findByText("没有匹配的接口")).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "清除搜索" }));
