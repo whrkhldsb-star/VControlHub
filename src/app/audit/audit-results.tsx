@@ -196,14 +196,17 @@ export function AuditResults({
                 <div role="columnheader">{t("audit.details")}</div>
                 <div role="columnheader">{t("audit.source")}</div>
               </div>
-              <div className="divide-y divide-[var(--border-subtle)]" role={data && data.logs.length > 0 && !loading ? "rowgroup" : undefined}>
+              {/* A table owns only rows: the loading and empty states sit in a row of their own. */}
+              <div className="divide-y divide-[var(--border-subtle)]" role={error && !data && !loading ? undefined : "rowgroup"}>
                 {loading ? (
-                  <div className="p-4" aria-busy="true" aria-live="polite">
-                    <span className="sr-only">{t("audit.loading")}</span>
-                    <SkeletonList count={6} />
+                  <div role="row">
+                    <div role="cell" className="p-4" aria-busy="true" aria-live="polite">
+                      <span className="sr-only">{t("audit.loading")}</span>
+                      <SkeletonList count={6} />
+                    </div>
                   </div>
                 ) : error && !data ? null : !data || data.logs.length === 0 ? (
-                  emptyState
+                  <div role="row"><div role="cell">{emptyState}</div></div>
                 ) : (
                   data.logs.map((log) => (
                     <div key={log.id} role="row" className="grid grid-cols-[140px_100px_120px_minmax(0,1.5fr)_minmax(0,2fr)_160px] items-center gap-4 px-4 py-3 text-sm">
