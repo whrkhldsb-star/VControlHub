@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { isAcceptableTwoFactorCodeShape } from "@/lib/auth/two-factor-challenge-shape";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -59,9 +59,16 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		return () => clearTimeout(timeout);
 	}, [recoveryGraceUntil]);
 	const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-	// One request at a time; its refusal, or what was wrong before it was sent, is said above the form.
 	const { run, busyKey, error, setError } = useAsyncAction();
 	const loading = busyKey !== null;
+	const setupCode = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		const input = setupCode.current;
+		if (!error || loading || !input) return;
+		input.focus({ preventScroll: true });
+		input.select();
+		input.scrollIntoView?.({ block: "center" });
+	}, [error, loading]);
 	// The codes are shown once: whether the copy worked has to be said, or they are dismissed uncopied.
 	const [copyOutcome, setCopyOutcome] = useState<"copied" | "failed" | null>(null);
 	// Shown once and gone for good: they are put away only once the person says they kept them, and leaving the
@@ -174,7 +181,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 				</StatusBadge>
 			</div>
 
-			{error && (
+			{error && step !== "setup" && (
 				<Notice tone="danger" compact>{error}</Notice>
 			)}
 			{isEnabled && recoveryGrace && <Notice tone="warning" compact>{t("auth.2fa-recovery-grace")}</Notice>}
@@ -245,11 +252,18 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 						    The digits are kept, six at most. */}
 						<input
 							id="two-factor-setup-code"
+							ref={setupCode}
+							aria-invalid={Boolean(error)}
+							aria-describedby={error ? "two-factor-setup-error" : undefined}
 							type="text"
 							inputMode="numeric"
 							autoComplete="one-time-code"
 							value={code}
-							onChange={(e) => setCode(normalizeSetupCode(e.target.value))}
+							readOnly={loading}
+							onChange={(e) => {
+								setError(null);
+								setCode(normalizeSetupCode(e.target.value));
+							}}
 							placeholder="000000"
 							className={cn(UI_INPUT, "flex-1")}
 						/>
@@ -257,6 +271,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 							{loading ? t("auth.2fa-verifying") : t("auth.2fa-confirm-enable")}
 						</ActionButton>
 					</div>
+					{error && <Notice id="two-factor-setup-error" tone="danger" compact>{error}</Notice>}
 					<button
 						type="button"
 						onClick={() => { setStep("idle"); setCode(""); setError(null); setQrDataUrl(""); setSecret(""); setEnrollmentToken(""); }}

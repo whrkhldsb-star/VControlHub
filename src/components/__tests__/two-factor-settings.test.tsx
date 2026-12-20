@@ -72,8 +72,15 @@ describe("TwoFactorSettings", () => {
 		await user.click(screen.getByRole("button", { name: "确认启用" }));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("启用失败");
+		const input = screen.getByLabelText<HTMLInputElement>("6位验证码");
+		expect(input).toHaveAccessibleDescription("启用失败");
+		expect(input).toHaveFocus();
+		expect([input.selectionStart, input.selectionEnd]).toEqual([0, 6]);
 		expect(screen.getByText("密钥（手动输入）：")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "确认启用" })).toBeEnabled();
+		await user.keyboard("7");
+		expect(input).toHaveValue("7");
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 		expect(window.location.reload).not.toHaveBeenCalled();
 		expect(refreshMock).not.toHaveBeenCalled();
 	});
