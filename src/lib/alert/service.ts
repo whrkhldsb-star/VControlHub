@@ -1,15 +1,7 @@
 import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { intentPrefix } from "./delivery-intent";
 import { createHash } from "node:crypto";
-import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
-
-function hashPlaybookLockKey(resourceId: string): number {
-	let h = 0;
-	for (let i = 0; i < resourceId.length; i++) {
-		h = (Math.imul(31, h) + resourceId.charCodeAt(i)) | 0;
-	}
-	return h;
-}
+import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { PLATFORM_ONLY_CHANNELS, recordChannelGrant } from "./channel-grants";
 import type { AlertRule, Prisma } from "@prisma/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -222,18 +214,21 @@ function ruleData(input: CreateAlertRuleInput, teamId: string | null): Prisma.Al
 	};
 }
 
-export async function lockAlertPlaybookBindings(tx: Prisma.TransactionClient, ids: string[]) {
-	const sorted = [...new Set(ids)].sort((a, b) => {
-		const diff = hashPlaybookLockKey(a) - hashPlaybookLockKey(b);
-		return diff !== 0 ? diff : a.localeCompare(b);
-	});
-	const seenLockKeys = new Set<number>();
-	for (const id of sorted) {
-		const k2 = hashPlaybookLockKey(id);
-		if (seenLockKeys.has(k2)) continue;
-		seenLockKeys.add(k2);
+/**
+ * Takes the lifecycle locks of the playbooks an alert binds, for rule writes, imports and incident remediation alike,
+ * in one global order (lock key, then id) so two transactions with overlapping bindings cannot deadlock. Ids whose
+ * keys collide share one lock. Returns every distinct id, in that order.
+ */
+export async function lockAlertPlaybookBindings(tx: Prisma.TransactionClient, ids: readonly string[]): Promise<string[]> {
+	const lockKey = (id: string) => getLockKeys("playbook-lifecycle", id).k2;
+	const ordered = [...new Set(ids)].sort((a, b) => lockKey(a) - lockKey(b) || a.localeCompare(b));
+	const taken = new Set<number>();
+	for (const id of ordered) {
+		if (taken.has(lockKey(id))) continue;
+		taken.add(lockKey(id));
 		await lockForTransaction(tx, "playbook-lifecycle", id);
 	}
+	return ordered;
 }
 
 type RuleTargets = Pick<AlertRule, "teamId" | "updatedAt" | "enabled" | "playbookIds" | "serverIds" | "notifyChannels">;
