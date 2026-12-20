@@ -91,7 +91,7 @@ describe("searchFileContents", () => {
 			// Real files on a real LOCAL node — the walk must actually run so
 			// the tombstone filter is exercised non-vacuously.
 			await writeFile(path.join(dir, "recycled.txt"), "match here\nnothing\n");
-			await writeFile(path.join(dir, "live.txt"), "match again\n");
+			await writeFile(path.join(dir, "live.txt"), "start\r\nmatch again\r\n\r\n4:match here\n");
 			findManyMock.mockResolvedValue([
 				{ id: "node-a", name: "local", driver: "LOCAL", basePath: dir },
 			]);
@@ -108,9 +108,9 @@ describe("searchFileContents", () => {
 			expect(
 				result.results.some((r) => r.relativePath === "recycled.txt"),
 			).toBe(false);
-			expect(
-				result.results.some((r) => r.relativePath === "live.txt"),
-			).toBe(true);
+			expect(result.results).toMatchObject([{
+				relativePath: "live.txt", snippets: ["match again", "4:match here"], lineNumbers: [2, 4],
+			}]);
 
 			// Regression: the tombstone lookup must be scoped to this search's
 			// (node, path) pairs — the old global scan pulled every tenant's
@@ -270,9 +270,8 @@ describe("searchFileContents", () => {
 		expect(accessMock).toHaveBeenCalledWith(expect.objectContaining({ relativePath: "docs" }));
 		expect(vi.mocked(execRemoteCommand).mock.calls[0]![0].command).toContain("cd -P -- '/srv/data/docs'");
 		expect(result.results.map((row) => row.relativePath)).toEqual(["docs/a.txt", "docs/a.txt:b.txt"]);
-		expect(result.results[0]!.snippets).toHaveLength(1);
-		expect(result.results[0]!.snippets[0]).toContain("match alpha");
-		expect(result.results[1]!.snippets[0]).toContain("match beta");
+		expect(result.results[0]).toMatchObject({ snippets: ["match alpha"], lineNumbers: [3] });
+		expect(result.results[1]).toMatchObject({ snippets: ["match beta"], lineNumbers: [7] });
 		// One exec for the grep -l sweep plus ONE for the whole snippet batch —
 		// the old path ran one sequential exec per matched file.
 		expect(execRemoteCommand).toHaveBeenCalledTimes(2);

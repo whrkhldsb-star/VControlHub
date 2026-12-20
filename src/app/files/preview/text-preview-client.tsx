@@ -14,6 +14,7 @@ import { TEXT_PREVIEW_MAX_BYTES } from "@/lib/http/read-text-prefix";
 export function TextPreviewClient({
 	href,
 	name,
+	initialLine,
 	fileEntryId,
 	editable = false,
 	driver,
@@ -25,6 +26,7 @@ export function TextPreviewClient({
 }: {
 	href: string;
 	name?: string;
+	initialLine?: number;
 	fileEntryId?: string;
 	editable?: boolean;
 	driver?: string;
@@ -38,6 +40,7 @@ export function TextPreviewClient({
 	const ctrl = useTextPreviewController({
 		href,
 		name,
+		initialLine,
 		fileEntryId,
 		editable,
 		driver,
@@ -78,6 +81,7 @@ export function TextPreviewClient({
 	return (
 		<div className="space-y-3">
 			{ctrl.editRefused ? <Notice tone="warning">{t("textPreview.editRefusedReadOnly")}</Notice> : null}
+			{initialLine && initialLine > totalLines ? <Notice tone="warning">{t("textPreview.lineUnavailable", { line: initialLine })}</Notice> : null}
 			{ctrl.state.truncated ? (
 				<Notice tone="warning">{t("textPreview.prefixOnly", { size: TEXT_PREVIEW_MAX_BYTES / 1024 / 1024 })}</Notice>
 			) : null}
@@ -88,7 +92,7 @@ export function TextPreviewClient({
 				canEdit={ctrl.canEdit}
 				editMode={ctrl.editMode}
 				saveStatus={ctrl.saveStatus}
-				saveMessage={ctrl.saveMessage}
+				saveMessage={ctrl.showDiffReview ? "" : ctrl.saveMessage}
 				reloadMessage={ctrl.reloadMessage}
 				hasUnsavedChanges={hasUnsavedChanges}
 				canReloadAfterSave={ctrl.canReloadAfterSave}
@@ -111,6 +115,7 @@ export function TextPreviewClient({
 					diffRows={ctrl.diffRows}
 					diffSummary={ctrl.diffSummary}
 					saveStatus={ctrl.saveStatus}
+					saveMessage={ctrl.saveMessage}
 					canReloadAfterSave={ctrl.canReloadAfterSave}
 					reloadKind={reloadKind}
 					reloadUnit={reloadUnit}

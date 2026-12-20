@@ -13,6 +13,35 @@
 /** A single tab character, used by the editor's Tab indent/unindent logic. */
 export const TAB_INDENT = "\t";
 
+/** A textarea exposes LF even when the file has CRLF or bare CR. */
+export function editorText(content: string): string {
+	return content.replace(/\r\n?/g, "\n");
+}
+
+export function withFileLineEndings(draft: string, original: string): string {
+	if (!original.includes("\r")) return draft;
+	const breaks = original.match(/\r\n?|\n/g) ?? [];
+	const first = breaks[0] ?? "\n";
+	if (breaks.every(value => value === first)) return draft.replaceAll("\n", first);
+
+	// Mixed endings: keep a moved suffix's own breaks after an insertion
+	// or deletion. New lines inherit the first separator in the file.
+	const previous = editorText(original).split("\n");
+	const next = draft.split("\n");
+	let oldEnd = previous.length;
+	let newEnd = next.length;
+	while (oldEnd > 0 && newEnd > 0 && previous[oldEnd - 1] === next[newEnd - 1]) {
+		oldEnd--;
+		newEnd--;
+	}
+	let line = 0;
+	return draft.replaceAll("\n", () => {
+		const index = line++;
+		if (index >= newEnd) return breaks[index - newEnd + oldEnd] ?? first;
+		return index < oldEnd ? breaks[index] ?? first : first;
+	});
+}
+
 /** Count non-overlapping occurrences of `query` in `text` (case-sensitive). */
 export function countMatches(text: string, query: string): number {
 	if (!query) return 0;

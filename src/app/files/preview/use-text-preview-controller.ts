@@ -17,7 +17,7 @@ import {
 } from "./syntax-highlighter";
 import type { EditorFindState, PreviewMetaState, PreviewState } from "./text-preview-types";
 import { INITIAL_EDITOR_FIND, INITIAL_PREVIEW_META } from "./text-preview-types";
-import { countMatches } from "./text-preview-helpers";
+import { countMatches, editorText } from "./text-preview-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { loadTextPreview } from "./text-preview-load";
 import { useTextEditorInput } from "./use-text-editor-input";
@@ -28,6 +28,7 @@ type TFn = (key: string, vars?: Record<string, string | number>) => string;
 export function useTextPreviewController(options: {
   href: string;
   name?: string;
+  initialLine?: number;
   fileEntryId?: string;
   editable?: boolean;
   driver?: string;
@@ -56,7 +57,7 @@ export function useTextPreviewController(options: {
   const [rendererFailed, setRendererFailed] = useState(false);
   const [loadVersion, resetForLoad] = useReducer((value: number) => value + 1, 0);
   const [searchQuery, setSearchQuery] = useState("");
-  const [jumpLine, setJumpLine] = useState("");
+  const [jumpLine, setJumpLine] = useState(options.initialLine?.toString() ?? "");
   const [previewMeta, setPreviewMeta] = useState<PreviewMetaState>(INITIAL_PREVIEW_META);
   const [draft, setDraftState] = useState("");
   const [draftVersion, setDraftVersion] = useState<{ updatedAt?: string | null; contentVersion?: string; lastModifiedMs?: number | null }>({});
@@ -106,7 +107,8 @@ export function useTextPreviewController(options: {
   const lang = useMemo(() => getLangFromName(name), [name]);
   const editRequested = editable && Boolean(fileEntryId);
   const canEdit = editRequested && !editRefused;
-  const currentContent = state.loading ? "" : state.content ?? "";
+  const originalContent = state.loading ? "" : state.content ?? "";
+  const currentContent = useMemo(() => editorText(originalContent), [originalContent]);
   // The line diff is only looked at in the review dialog; computing it on every
   // keystroke of a 20 000-line file froze the editor.
   const diffRows = useMemo(() => (showDiffReview ? buildLineDiff(currentContent, draft) : []), [currentContent, draft, showDiffReview]);
@@ -168,7 +170,7 @@ export function useTextPreviewController(options: {
         if (cancelled) return;
         setEditRefused(refused);
         setState({ loading: false, content, error: null, truncated });
-        setDraft(content);
+        setDraft(editorText(content));
         setDraftVersion(nextDraftVersion);
       },
       (err: unknown) => {
@@ -190,11 +192,14 @@ export function useTextPreviewController(options: {
   const {
     lineRef, editorRef, gutterRef, editorFindInputRef,
     handleJumpToLine, handleEditorScroll, handleEditorKeyDown, updateEditorFindQuery, moveEditorFind, closeEditorFind,
-  } = useTextEditorInput({ draft, setDraft, jumpLine, editorFind, setEditorFind });
+  } = useTextEditorInput({
+    draft, setDraft, jumpLine, editorFind, setEditorFind,
+    initialLine: !state.loading && sanitizeHighlight ? options.initialLine : undefined,
+  });
 
   const { handleSave, handleSaveAndReload, canReloadAfterSave } = useTextPreviewSave({
     fileEntryId, sshBound, nodeId, relativePath, serverId, reloadUnit, reloadKind, editMode,
-    draft, draftVersion, setDraftVersion, setState, loadVersionRef, draftRevision,
+    draft, originalContent, draftVersion, setDraftVersion, setState, loadVersionRef, draftRevision,
     setEditMode, setShowDiffReview, setSaveStatus, setSaveMessage, setReloadMessage, t,
   });
 

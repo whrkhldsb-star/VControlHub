@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 
 import type { EditorFindState } from "./text-preview-types";
 import { INITIAL_EDITOR_FIND } from "./text-preview-types";
@@ -8,10 +8,11 @@ import { countMatches, TAB_INDENT } from "./text-preview-helpers";
 import { isImeComposition } from "@/lib/ui/keyboard";
 
 /** The editor's keys and scrolling: jump to a line, Tab indents, the find bar (Ctrl+F) and the gutter that follows. */
-export function useTextEditorInput({ draft, setDraft, jumpLine, editorFind, setEditorFind }: {
+export function useTextEditorInput({ draft, setDraft, jumpLine, initialLine, editorFind, setEditorFind }: {
   draft: string;
   setDraft: (next: string) => void;
   jumpLine: string;
+  initialLine?: number;
   editorFind: EditorFindState;
   setEditorFind: Dispatch<SetStateAction<EditorFindState>>;
 }) {
@@ -20,16 +21,23 @@ export function useTextEditorInput({ draft, setDraft, jumpLine, editorFind, setE
   const gutterRef = useRef<HTMLPreElement>(null);
   const editorFindInputRef = useRef<HTMLInputElement>(null);
 
-  const handleJumpToLine = useCallback(() => {
-    const num = parseInt(jumpLine, 10);
-    if (isNaN(num) || num < 1) return;
-    const el = lineRef.current.get(num - 1);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("bg-[var(--warning-bg)]");
-      setTimeout(() => el.classList.remove("bg-[var(--warning-bg)]"), 2000);
-    }
-  }, [jumpLine]);
+  const selectedLine = useRef<HTMLDivElement | null>(null);
+  const showLine = useCallback((line: number, behavior: ScrollBehavior) => {
+    const el = lineRef.current.get(line - 1);
+    if (!el) return;
+    selectedLine.current?.removeAttribute("aria-current");
+    selectedLine.current?.classList.remove("bg-[var(--warning-bg)]");
+    selectedLine.current = el;
+    el.setAttribute("aria-current", "location");
+    el.classList.add("bg-[var(--warning-bg)]");
+    el.scrollIntoView({ behavior, block: "center" });
+  }, []);
+
+  useEffect(() => {
+    if (initialLine) showLine(initialLine, "instant");
+  }, [initialLine, showLine]);
+
+  const handleJumpToLine = useCallback(() => showLine(Number(jumpLine), "smooth"), [jumpLine, showLine]);
 
   const handleEditorScroll = useCallback(() => {
     if (gutterRef.current && editorRef.current) {

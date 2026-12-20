@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import type { ContentSearchResponse } from "@/lib/files/content-search";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { buildSearchHref } from "./file-entry-utils";
+import { buildNodeDownloadHref, buildSearchHref } from "./file-entry-utils";
 import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { describeFailure } from "@/lib/http/error-message";
@@ -14,21 +16,21 @@ import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { IndexCoverageNotice } from "./index-coverage-notice";
 
-export type ContentSearchHit = {
-	filePath: string;
-	relativePath: string;
-	nodeId: string;
-	nodeName: string;
-	nodeDriver: string;
-	snippets: string[];
-};
+export type ContentSearchHit = ContentSearchResponse["results"][number];
 
-type ContentSearchResponse = {
-	incomplete?: boolean;
-	results: ContentSearchHit[];
-	totalMatches: number;
-	truncated: boolean;
-};
+// Content search also reads unindexed files, which have no file-entry id.
+function matchPreviewHref({ nodeId, nodeDriver, relativePath }: ContentSearchHit, line: number) {
+	const params = new URLSearchParams({
+		href: buildNodeDownloadHref(nodeDriver, nodeId, relativePath),
+		name: relativePath.split("/").at(-1) ?? relativePath,
+		type: "text/plain",
+		driver: nodeDriver,
+		nodeId,
+		relativePath,
+		line: String(line),
+	});
+	return `/files/preview?${params}`;
+}
 
 export type ContentSearchState = {
 	results: ContentSearchHit[];
@@ -96,7 +98,7 @@ export function useContentSearch({ nodeId, searchPath }: { nodeId?: string; sear
 /** Matches of a content search, with their snippets. */
 export function ContentSearchResults({ state, onOpen }: {
 	state: ContentSearchState;
-	/** Open the folder of a hit; without it the hits are plain text. */
+	/** The file name opens the folder. Each snippet opens its source line. */
 	onOpen?: (hit: ContentSearchHit) => void;
 }) {
 	const { t } = useI18n();
@@ -124,11 +126,17 @@ export function ContentSearchResults({ state, onOpen }: {
 						)}
 					</div>
 					<div className="space-y-1">
-						{hit.snippets.map((snippet, i) => (
-							<pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-[color-mix(in_srgb,var(--surface-subtle)_85%,#000)] p-2 font-mono text-xs text-[var(--text-secondary)]">
-								{snippet}
-							</pre>
-						))}
+						{hit.snippets.map((snippet, i) => {
+							const line = hit.lineNumbers?.[i];
+							if (!line) return <pre key={i} className="whitespace-pre-wrap break-all text-xs">{snippet}</pre>;
+							return (
+								<Link key={line} prefetch={false} href={matchPreviewHref(hit, line)}
+									className="flex items-start gap-3 rounded-lg bg-[var(--surface-subtle)] p-2 text-xs hover:underline">
+									<span className="shrink-0 font-medium text-[var(--accent)]">{t("textPreview.lineNumber", { line })}</span>
+									<code className="min-w-0 whitespace-pre-wrap break-all text-[var(--text-secondary)]">{snippet}</code>
+								</Link>
+							);
+						})}
 					</div>
 				</div>
 			))}
@@ -148,7 +156,7 @@ export function UnifiedFileSearch({
 	onFilenameSearch,
 	nodeId,
 	searchPath,
-	initialScope = "current",
+	initialScope = "all",
 	inputRef,
 }: {
 	searchInput: string;
@@ -164,6 +172,9 @@ export function UnifiedFileSearch({
 	const { t } = useI18n();
 	const [mode, setMode] = useState<"filename" | "content">("filename");
 	const [scope, setScope] = useState<"current" | "all">(initialScope);
+	// The all-nodes root contains node names, not files. A folder scope
+	// only makes sense once there is a concrete node to browse.
+	const hasDirectory = Boolean(nodeId || searchPath);
 	const content = useContentSearch({ nodeId, searchPath });
 
 	const changeMode = (nextMode: "filename" | "content") => {
@@ -185,14 +196,14 @@ export function UnifiedFileSearch({
 						{ value: "content", label: t("filesPage.textMode") },
 					]}
 				/>
-				{mode === "filename" && (
+				{mode === "filename" && hasDirectory && (
 					<SegmentedControl
 						size="sm"
 						ariaLabel={t("filesBrowserSpa.searchScopeLabel")}
 						value={scope}
 						onChange={setScope}
 						options={[
-							{ value: "current", label: t("filesPage.searchScope.current") },
+							{ value: "current", label: `${t("filesPage.searchScope.current")} /${searchPath ?? ""}` },
 							{ value: "all", label: t("filesPage.searchScope.all") },
 						]}
 					/>
@@ -211,7 +222,7 @@ export function UnifiedFileSearch({
 						content.reset();
 						return;
 					}
-					if (mode === "filename") onFilenameSearch(scope);
+					if (mode === "filename") onFilenameSearch(hasDirectory ? scope : "all");
 					else content.run(query);
 				}}
 				className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3"

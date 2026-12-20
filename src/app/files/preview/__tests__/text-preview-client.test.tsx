@@ -1,10 +1,11 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, apiRequest } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
+import { dialogOverlayClass } from "@/components/modal-shell";
 import { TextPreviewClient } from "../text-preview-client";
 
 // The editor asks before losing an unsaved draft, which needs the router (it navigates once the user agrees).
@@ -21,15 +22,12 @@ describe("TextPreviewClient editable mode", () => {
 
   it("requires diff review confirmation before saving edited file content", async () => {
     const actor = userEvent.setup();
-    vi.mocked(api.get)
-      .mockResolvedValueOnce({
-        draft: {
-          content: "alpha\nbeta\n",
-          byteSize: 11,
-          updatedAt: "2026-06-08T01:02:03.000Z",
-          lastModifiedMs: 1780880523000,
-        },
-      });
+    vi.mocked(api.get).mockResolvedValueOnce({
+      draft: {
+        content: "alpha\nbeta\n", byteSize: 11,
+        updatedAt: "2026-06-08T01:02:03.000Z", lastModifiedMs: 1780880523000,
+      },
+    });
     vi.mocked(api.put).mockResolvedValueOnce({
       success: true,
       file: {
@@ -50,6 +48,7 @@ describe("TextPreviewClient editable mode", () => {
     await actor.click(screen.getByRole("button", { name: "预览并保存" }));
 
     const dialog = screen.getByRole("dialog", { name: "保存前差异预览" });
+    expect(dialog.closest("[data-modal-overlay]")).toHaveClass(dialogOverlayClass());
     expect(dialog).toHaveTextContent("新增 1 行，删除 0 行，修改 2 行");
     expect(dialog).toHaveTextContent("L2 · 修改");
     expect(dialog).toHaveTextContent("- beta");
@@ -112,7 +111,7 @@ describe("TextPreviewClient editable mode", () => {
 
     await actor.click(screen.getByRole("button", { name: "确认保存" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("文件内容已在磁盘上发生变化，请重新加载后再保存");
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("文件内容已在磁盘上发生变化，请重新加载后再保存");
     expect(screen.getByRole("textbox", { name: "在线编辑文件内容" })).toHaveValue("alpha\nchanged\n");
   });
 
@@ -206,25 +205,23 @@ describe("TextPreviewClient editable mode", () => {
     expect(screen.getByRole("textbox", { name: "在线编辑文件内容" })).toHaveValue("alpha\nchanged\n");
   });
 
-  it("shows visible labels for search and line jump controls", async () => {
+  it("opens the requested line after the text loads and jumps from there using the labelled controls", async () => {
     const actor = userEvent.setup();
-    vi.mocked(apiRequest).mockResolvedValue({
-      ok: true,
-      text: async () => "alpha\nbeta\ngamma\n",
-    });
+    vi.mocked(apiRequest).mockResolvedValue(new Response("alpha\nbeta\ngamma\n"));
 
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 
-    render(<TextPreviewClient href="/download/readme.txt" name="readme.txt" />);
-
-    const searchLabel = await screen.findByText("搜索文本");
-    const jumpLabel = screen.getByText("跳转行号");
-    expect(searchLabel).toBeVisible();
-    expect(jumpLabel).toBeVisible();
+    render(<TextPreviewClient href="/download/readme.txt" name="readme.txt" initialLine={3} />);
+    expect(await screen.findByText("搜索文本")).toBeVisible();
+    expect(screen.getByText("跳转行号")).toBeVisible();
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByText("gamma").parentElement);
+    expect(document.querySelector('pre [aria-current="location"]')).toHaveTextContent("gamma");
 
     const searchInput = screen.getByRole("textbox", { name: "搜索文本" });
     const jumpInput = screen.getByRole("textbox", { name: "跳转行号" });
+    expect(jumpInput).toHaveValue("3");
+    await actor.clear(jumpInput);
     await actor.type(searchInput, "beta");
     await actor.type(jumpInput, "2");
     await actor.click(screen.getByRole("button", { name: "跳转" }));
@@ -233,7 +230,7 @@ describe("TextPreviewClient editable mode", () => {
     // The match is marked: the sanitizer used to strip every <mark>.
     await waitFor(() => expect(document.querySelector("pre mark")).toHaveTextContent("beta"));
     expect(document.querySelectorAll("pre mark")).toHaveLength(1);
-    expect(jumpInput).toHaveValue("2");
+    expect(document.querySelector('pre [aria-current="location"]')).toHaveTextContent("beta");
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
   });
 

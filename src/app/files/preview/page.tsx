@@ -32,6 +32,7 @@ type PreviewPageProps = {
 		size?: string;
 		nodeId?: string;
 		relativePath?: string;
+		line?: string;
 		fileEntryId?: string;
 		editable?: string;
 		serverId?: string;
@@ -93,6 +94,8 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 	const size = params?.size ? Number(params.size) : 0;
 	const nodeId = params?.nodeId ?? "";
 	const relativePath = params?.relativePath ?? "";
+	const line = Number(params?.line);
+	const initialLine = Number.isSafeInteger(line) && line > 0 ? line : undefined;
 	const fileEntryId = params?.fileEntryId ?? "";
 	const editable = params?.editable === "1" && Boolean(fileEntryId) && await mayEditPreviewedFile(session, nodeId, relativePath);
 	const reloadUnit = params?.reloadUnit ?? "";
@@ -185,12 +188,14 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 							title={name}
 							className="h-[85vh] w-full rounded-2xl border-0"
 						/>
-					) : resolvedIsMarkdown && href ? (
+					) : resolvedIsMarkdown && !initialLine && href ? (
 						<MarkdownPreviewClient href={href} />
-					) : resolvedIsCsv && href ? (
+					) : resolvedIsCsv && !initialLine && href ? (
 						<CsvPreviewClient href={href} name={name} mimeType={mimeType} />
-					) : resolvedIsText && href ? (
-							<TextPreviewClient href={href} name={name} fileEntryId={fileEntryId} editable={editable} driver={driver} nodeId={nodeId} relativePath={relativePath} serverId={serverId} reloadUnit={reloadUnit || undefined} reloadKind={reloadKind} />
+					) : (resolvedIsText || resolvedIsMarkdown || resolvedIsCsv) && href ? (
+						<TextPreviewClient key={`${href}:${initialLine ?? ""}`} href={href} name={name} initialLine={initialLine}
+							fileEntryId={fileEntryId} editable={editable} driver={driver} nodeId={nodeId} relativePath={relativePath}
+							serverId={serverId} reloadUnit={reloadUnit || undefined} reloadKind={reloadKind} />
 					) : isOffice && href ? (
 						<OfficePreviewClient href={href} name={name} />
 					) : isArchive ? (

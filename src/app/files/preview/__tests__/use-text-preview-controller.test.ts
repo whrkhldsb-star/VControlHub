@@ -57,6 +57,40 @@ describe("useTextPreviewController", () => {
 		mocks.post.mockResolvedValue({ content: "server {}", encoding: "text", lastModifiedMs: 5_000 });
 	});
 
+	describe("editor line endings", () => {
+		it.each(["\r\n", "\n", "\r"])("reviews only the edited line and keeps %j across local saves", async (separator) => {
+			const content = ["one", "two", "three", ""].join(separator);
+			mocks.get.mockResolvedValue({ draft: { content } });
+			mocks.put.mockResolvedValue({ file: { byteSize: 24 } });
+			const { result } = setup({ driver: "LOCAL" });
+			await loaded(result);
+			act(() => {
+				result.current.setEditMode(true);
+				result.current.setDraft("one\ntwo\nthree\nfour");
+				result.current.setShowDiffReview(true);
+			});
+			expect(result.current.diffRows).toEqual([{ line: 4, kind: "changed", before: "", after: "four" }]);
+			await act(async () => { await result.current.handleSave(); });
+			expect(mocks.put.mock.calls[0]![1].content).toBe(content + "four");
+			expect(result.current.currentContent).toBe(result.current.draft);
+
+			act(() => { result.current.setDraft("one\ntwo\nthree\nfour\nfive\n"); });
+			await act(async () => { await result.current.handleSave(); });
+			expect(mocks.put.mock.calls[1]![1].content).toBe(content + ["four", "five", ""].join(separator));
+		});
+
+		it("keeps the original mixed separators around an insertion on SFTP", async () => {
+			mocks.post.mockResolvedValueOnce({ content: "甲\r\n乙\n丙\r丁", encoding: "text" });
+			const { result } = setup();
+			await loaded(result);
+			expect(result.current.draft).toBe("甲\n乙\n丙\n丁");
+			act(() => { result.current.setDraft("甲\n新\n乙\n丙\n丁"); });
+			mocks.post.mockResolvedValue({ byteSize: 21 });
+			await act(async () => { await result.current.handleSave(); });
+			expect(mocks.post.mock.calls.at(-1)![1]).toMatchObject({ action: "write", content: "甲\r\n新\r\n乙\n丙\r丁" });
+		});
+	});
+
 	describe("SFTP optimistic lock", () => {
 		it("sends the mtime the read returned as the save token", async () => {
 			const { result } = setup();

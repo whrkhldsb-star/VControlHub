@@ -1,18 +1,5 @@
-/**
- * File content search service.
- *
- * Searches file *contents* (not just filenames) across storage nodes:
- * - LOCAL nodes: uses Node.js `fs` to recursively read files and search
- * - SFTP nodes: executes `grep -rl` on the remote server via SSH
- *
- * Security:
- * - Search paths are constrained to the storage node's basePath
- * - Search query is sanitized to prevent shell injection (SFTP path)
- * - Results are capped to prevent DoS (max 100 files, max 5 lines each)
- * - Only text files are searched (binary files skipped via grep -I)
- */
-import fs from "node:fs/promises";
-import { constants } from "node:fs";
+/** Bounded text search on local files and SSH-backed nodes. */
+import fs, { type FileHandle } from "node:fs/promises";
 import {
 	assertStorageAccess, expandStorageBasePath, hasCaseInsensitiveLocalPaths, indexedAncestors,
 	isStorageStagingPath, normalizeRemotePath, normalizeRemoteRelativePath, openManagedLocalFile,
@@ -51,6 +38,8 @@ export type ContentSearchResult = {
 	nodeName: string;
 	nodeDriver: string;
 	snippets: string[];
+	/** One-based source location of each snippet, in the same order. */
+	lineNumbers: number[];
 };
 
 export type ContentSearchResponse = {
@@ -196,13 +185,13 @@ async function searchLocalNode(
 
 		// Windows has no O_NOFOLLOW. Pin this directory chain once, then identify each
 		// opened leaf against a non-following lookup in the pinned parent.
-		if (process.platform !== "win32") return scanDirectory(dir, depth, false);
+		if (process.platform !== "win32") return scanDirectory(dir, depth);
 		const pinned = await pinLocalArchiveDirectory(basePath, path.relative(nodeRoot, dir).split(path.sep).join("/"))
 			.catch(() => null);
 		if (!pinned?.cwd) { truncated = true; return; }
-		try { await scanDirectory(pinned.cwd, depth, true); } finally { await pinned.close(); }
+		try { await scanDirectory(pinned.cwd, depth, pinned.openChild); } finally { await pinned.close(); }
 	}
-	async function scanDirectory(dir: string, depth: number, pinned: boolean) {
+	async function scanDirectory(dir: string, depth: number, openChild?: (name: string) => Promise<FileHandle>) {
 		let entries: import("node:fs").Dirent[];
 		try {
 			entries = await fs.readdir(dir, { withFileTypes: true });
@@ -226,15 +215,11 @@ async function searchLocalNode(
 			} else if (entry.isFile() && isSearchableFile(entry.name)) {
 				try {
 					filesRead += 1;
-					const handle = pinned ? await fs.open(fullPath, constants.O_RDONLY) : await openManagedLocalFile(basePath, relativePath);
+					const handle = openChild ? await openChild(entry.name) : await openManagedLocalFile(basePath, relativePath);
 					let content: string;
 					try {
 						const stat = await handle.stat({ bigint: true });
 						if (!stat.isFile() || stat.size > maxFileSizeBytes()) continue;
-						if (pinned) {
-							const leaf = await fs.lstat(fullPath, { bigint: true });
-							if (!leaf.isFile() || leaf.ino !== stat.ino || leaf.dev !== stat.dev) continue;
-						}
 						const bytes = Buffer.alloc(Number(stat.size));
 						let used = 0;
 						while (used < bytes.length) {
@@ -244,13 +229,15 @@ async function searchLocalNode(
 						}
 						content = bytes.toString("utf8", 0, used);
 					} finally { await handle.close(); }
-					const lines: string[] = content.split("\n");
+					const lines = content.split(/\r\n?|\n/);
 					const snippets: string[] = [];
+					const lineNumbers: number[] = [];
 
 					for (let i = 0; i < lines.length && snippets.length < MAX_SNIPPETS_PER_FILE; i++) {
 						const line = lines[i];
 						if (line && line.toLowerCase().includes(lowerQuery)) {
 							snippets.push(truncateSnippet(line));
+							lineNumbers.push(i + 1);
 						}
 					}
 
@@ -258,10 +245,8 @@ async function searchLocalNode(
 						results.push({
 							filePath: fullPath,
 							relativePath,
-							nodeId,
-							nodeName,
-							nodeDriver: target.driver,
-							snippets,
+							nodeId, nodeName, nodeDriver: target.driver,
+							snippets, lineNumbers,
 						});
 					}
 				} catch {
@@ -393,11 +378,7 @@ async function searchSftpNode(
 			: matchedFiles;
 		if (liveMatchedFiles.length === 0) return { results: [], truncated };
 
-		// For each matched file, fetch matching lines with context in ONE
-		// remote command — one grep per file meant one sequential SSH exec per
-		// result (up to 20 round-trips per search on the node).
-		// Every listed file gets its snippets: only the first 20 used to, and
-		// the other matches were dropped without a word.
+		// Fetch all matching lines in one SSH round trip.
 		const results: ContentSearchResult[] = [];
 		const batch = liveMatchedFiles;
 
@@ -428,19 +409,24 @@ async function searchSftpNode(
 
 			for (const filePath of batch) {
 				const linePrefix = `${filePath}\0`;
-				const snippets = snippetLines
-					.filter((line) => line.startsWith(linePrefix))
-					.map((line) => truncateSnippet(line.slice(linePrefix.length)))
-					.slice(0, MAX_SNIPPETS_PER_FILE);
+				const snippets: string[] = [];
+				const lineNumbers: number[] = [];
+				for (const line of snippetLines) {
+					if (!line.startsWith(linePrefix)) continue;
+					const numbered = line.slice(linePrefix.length);
+					const prefix = /^[1-9]\d*:/.exec(numbered)?.[0];
+					if (!prefix) continue;
+					lineNumbers.push(Number.parseInt(prefix, 10));
+					snippets.push(truncateSnippet(numbered.slice(prefix.length)));
+					if (snippets.length === MAX_SNIPPETS_PER_FILE) break;
+				}
 
 				if (snippets.length > 0) {
 					results.push({
 						filePath,
 						relativePath: filePath.slice(rootPrefix.length),
-						nodeId,
-						nodeName,
-						nodeDriver: target.driver,
-						snippets,
+						nodeId, nodeName, nodeDriver: target.driver,
+						snippets, lineNumbers,
 					});
 				}
 			}
