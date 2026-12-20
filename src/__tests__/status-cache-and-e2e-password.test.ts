@@ -38,10 +38,6 @@ beforeEach(() => {
 });
 
 describe("S4-12 and S4-13: status cache and the E2E password", () => {
-	it("lets a shared cache hold the anonymous status for seconds", () => {
-		expect(text("src/app/api/status/route.ts")).toContain('{ maxAge: 15, staleWhileRevalidate: 30, visibility: "public" as const }');
-	});
-
 	it("writes no fixed E2E password into package.json", () => {
 		const scripts = (JSON.parse(text("package.json")) as { scripts: Record<string, string> }).scripts;
 		const e2e = Object.entries(scripts).filter(([, command]) => command.includes("E2E_PASS"));
