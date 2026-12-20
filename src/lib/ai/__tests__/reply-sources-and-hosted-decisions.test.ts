@@ -1,6 +1,6 @@
 /** Exercise reviewed command transactions, disclosure boundaries and recovery paths. */
 import { spawnSync } from "node:child_process";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { createAiChatResponse, createAiContinueResponse } from "@/lib/ai/chat-orchestrator";
 import { buildCommand } from "@/lib/ai/hosted-command-builder";
@@ -279,16 +279,13 @@ describe("hosted decisions and recovery", () => {
 });
 
 // Use Python's POSIX shell parser and descriptor test doubles: the actual emitted Linux programs run on Windows too.
+// One interpreter runs every case: starting Python on a cold Windows runner alone took most of a test's time budget.
 const python = process.platform === "win32" ? "python" : "python3";
-function pythonCheck(command: string | null, test: string) {
-  expect(command).not.toBeNull();
-  const result = spawnSync(python, ["-I", "-c", `import json,os,sys,stat,shlex,types\nfrom unittest.mock import patch,Mock\nargs=shlex.split(json.load(sys.stdin))\n${test}`], { input: JSON.stringify(command), encoding: "utf8" });
-  expect(result.status, result.error?.message ?? result.stderr).toBe(0);
-}
-describe("hosted file descriptor guards", () => {
-  it.each(["read_file", "read_logs", "search_files"] as const)("S2-P2-2: %s refuses a multiply-linked descriptor before exposing any bytes", type => {
-    const file = "/var/log/fixture.log";
-    pythonCheck(buildCommand(type, { filePath: file, logPath: file, path: "/var/log", query: "fixture", tail: 5 }), `
+const descriptorTypes = ["read_file", "read_logs", "search_files"] as const;
+const configStates = ["kept", "digest", "inode", "absent", "restore-delete"] as const;
+const descriptorCases = descriptorTypes.map(type => {
+  const file = "/var/log/fixture.log";
+  return { name: type, command: buildCommand(type, { filePath: file, logPath: file, path: "/var/log", query: "fixture", tail: 5 }), test: `
 tree="tree" in args
 program=args[args.index("tree")+4] if tree else args[3]
 info=types.SimpleNamespace(st_mode=stat.S_IFREG,st_nlink=2)
@@ -297,14 +294,13 @@ with patch.object(os,"O_NONBLOCK",0,create=True),patch.object(os,"O_NOFOLLOW",0,
     try: exec(program,{})
     except SystemExit as e: assert not tree and str(e)=="Unexpected file type"
     else: assert tree
-    dup.assert_not_called();dup2.assert_not_called();run.assert_not_called()`);
-  });
-
-  it.each(["kept", "digest", "inode", "absent", "restore-delete"])("S2-P2-3: config mutation rechecks the final target (%s), including removal and absent-path creation", state => {
-    const id = "cfg_0123456789abcdef0123456789abcdef";
-    const command = state === "restore-delete" ? buildCommand("rollback_config", { configPath: "/srv/app.conf", backupId: id, force: true })
-      : buildCommand("modify_config", { configPath: "/srv/app.conf", content: "new", changeId: id });
-    pythonCheck(command, `
+    dup.assert_not_called();dup2.assert_not_called();run.assert_not_called()` };
+});
+const configCases = configStates.map(state => {
+  const id = "cfg_0123456789abcdef0123456789abcdef";
+  const command = state === "restore-delete" ? buildCommand("rollback_config", { configPath: "/srv/app.conf", backupId: id, force: true })
+    : buildCommand("modify_config", { configPath: "/srv/app.conf", content: "new", changeId: id });
+  return { name: state, command, test: `
 state=${JSON.stringify(state)}
 import posixpath
 sys.modules.setdefault("fcntl",types.ModuleType("fcntl"))
@@ -322,6 +318,34 @@ with patch.object(os,"path",posixpath),patch.object(os,"sep","/"),patch.object(o
         else: assert state=="kept"
         assert reads.call_count==2
         assert replace.call_count==int(state=="kept") and link.call_count==int(state=="absent")
-        assert not any(c.args[0]=="app.conf" for c in unlink.call_args_list)`);
+        assert not any(c.args[0]=="app.conf" for c in unlink.call_args_list)` };
+});
+/** Each case runs in its own namespace; the result is null or the case's traceback. */
+const driver = `import json,os,sys,stat,shlex,types,traceback
+from unittest.mock import patch,Mock
+results={}
+for case in json.load(sys.stdin):
+    try:
+        exec(case["test"],dict(json=json,os=os,sys=sys,stat=stat,shlex=shlex,types=types,patch=patch,Mock=Mock,args=shlex.split(case["command"])))
+        results[case["name"]]=None
+    except BaseException:
+        results[case["name"]]=traceback.format_exc()
+sys.stdout.write("\\n@@results@@"+json.dumps(results))`;
+describe("hosted file descriptor guards", () => {
+  let outcomes: Record<string, string | null> = {};
+  beforeAll(() => {
+    const cases = [...descriptorCases, ...configCases];
+    for (const { command } of cases) expect(command).not.toBeNull();
+    const result = spawnSync(python, ["-I", "-c", driver], { input: JSON.stringify(cases), encoding: "utf8" });
+    expect(result.status, result.error?.message ?? result.stderr).toBe(0);
+    outcomes = JSON.parse(result.stdout.slice(result.stdout.lastIndexOf("@@results@@") + "@@results@@".length));
+  }, 60_000);
+
+  it.each(descriptorTypes)("S2-P2-2: %s refuses a multiply-linked descriptor before exposing any bytes", type => {
+    expect(outcomes[type], outcomes[type] ?? "").toBeNull();
+  });
+
+  it.each(configStates)("S2-P2-3: config mutation rechecks the final target (%s), including removal and absent-path creation", state => {
+    expect(outcomes[state], outcomes[state] ?? "").toBeNull();
   });
 });
