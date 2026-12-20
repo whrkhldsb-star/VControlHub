@@ -100,8 +100,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ toasts, addToast, removeToast }}>
       {children}
-      {/* Toast container */}
-      <div className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[var(--z-toast,60)] flex max-h-[calc(100dvh-6rem)] w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto lg:bottom-5 lg:right-5">
+      {/* A phone sheet uses the bottom edge for its actions. Its portal is a body sibling. */}
+      <div className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[var(--z-toast,60)] flex max-h-[calc(100dvh-6rem)] w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto lg:bottom-5 lg:right-5
+        max-sm:[body:has([data-motion=sheet])_&]:bottom-auto max-sm:[body:has([data-motion=sheet])_&]:top-[calc(0.75rem+env(safe-area-inset-top))]
+        max-sm:[body:has([data-motion=sheet])_&]:max-h-[30dvh]">
         {toasts.map((toast) => {
           const style = TOAST_STYLES[toast.type];
           const Icon = TOAST_ICONS[toast.type];

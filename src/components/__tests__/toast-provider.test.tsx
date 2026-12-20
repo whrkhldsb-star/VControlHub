@@ -41,6 +41,10 @@ describe("ToastProvider", () => {
 		fireEvent.click(screen.getByText("Show Success"));
 		expect(screen.getByText("Saved successfully")).toBeInTheDocument();
 		expect(screen.getByRole("status")).toHaveTextContent("Saved successfully");
+		expect(screen.getByRole("status").parentElement).toHaveClass(
+			"max-sm:[body:has([data-motion=sheet])_&]:bottom-auto",
+			"max-sm:[body:has([data-motion=sheet])_&]:top-[calc(0.75rem+env(safe-area-inset-top))]",
+		);
 	});
 
 	it("shows error and warning toasts with correct icons", () => {
