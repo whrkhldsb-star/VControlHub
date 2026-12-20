@@ -129,6 +129,8 @@ describe("/api/app-sources", () => {
       const body = await response.json();
 
       expect(response.status).toBe(200);
+      // includeApps was omitted: remote apps are read, once.
+      expect(syncMock.getRemoteApps).toHaveBeenCalledOnce();
       expect(body.sources).toHaveLength(1);
       // Installed nginx: status reflects the running service
       const nginxLocal = body.localCatalog.find((c: { slug: string }) => c.slug === "nginx");
@@ -156,11 +158,6 @@ describe("/api/app-sources", () => {
       );
       expect(response.status).toBe(200);
       expect(syncMock.getRemoteApps).not.toHaveBeenCalled();
-    });
-
-    it("includes remote apps by default when includeApps is omitted", async () => {
-      await GET(new Request("http://local/api/app-sources"));
-      expect(syncMock.getRemoteApps).toHaveBeenCalledOnce();
     });
   });
 

@@ -278,6 +278,7 @@ describe("useQuickServiceActions", () => {
     await act(async () => {
       await result.current.doToggleSource("src_1", false);
     });
+    expect(api.patch).toHaveBeenLastCalledWith("/api/app-sources", { action: "toggle", sourceId: "src_1", enabled: false });
     expect(fetchSources).toHaveBeenCalledTimes(1);
     expect(fetchCatalog).toHaveBeenCalledTimes(1);
 
@@ -287,6 +288,7 @@ describe("useQuickServiceActions", () => {
     await act(async () => {
       await result.current.doToggleSource("src_1", true);
     });
+    expect(api.patch).toHaveBeenLastCalledWith("/api/app-sources", { action: "toggle", sourceId: "src_1", enabled: true });
     expect(fetchSources).toHaveBeenCalledTimes(1);
     // A re-enabled source's apps come back into the catalog.
     expect(fetchCatalog).toHaveBeenCalledTimes(1);
@@ -379,15 +381,5 @@ describe("useQuickServiceActions", () => {
       type: "linuxserver",
     });
     expect(lastMessage()?.text).toBe("应用源已添加");
-  });
-
-  it("refreshes the catalog when a source is re-enabled, not only when disabled", async () => {
-    // Re-enabling a synced source left its apps out of the catalog until reload.
-    vi.mocked(api.patch).mockResolvedValue({});
-    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources }));
-    await act(async () => {
-      await result.current.doToggleSource("src-1", true);
-    });
-    expect(fetchCatalog).toHaveBeenCalledTimes(1);
   });
 });
