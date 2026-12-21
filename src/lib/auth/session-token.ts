@@ -9,7 +9,7 @@ import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac
 import type { Permission, RoleKey } from "./rbac";
 import { getConfiguredSessionTtlSeconds, getSessionIdentity } from "./session-config";
 import { credentialBindingMatches, credentialFingerprint, type SessionCredentialBinding } from "./session-credentials";
-import { pending2faRevocationKey, SESSION_ID_RE } from "./session-revocation-key";
+import { hasSessionId, pending2faRevocationKey } from "./session-revocation-key";
 import { getSessionSecret } from "./session-secret";
 
 const FINAL_CODE_RECOVERY_TTL_MS = 10 * 60_000;
@@ -57,10 +57,9 @@ export type SessionTokenEnvelope = SessionPayload & {
    * records it in `revoked_session_ids`, so that cookie stops verifying on
    * every instance and across restarts while the account's other devices stay
    * signed in. Kept across a customer switch (same sign-in), freshly minted by
-   * every login and credential refresh. Missing on pre-upgrade tokens, which
-   * are revoked by digest instead — see {@link sessionRevocationKey}.
+   * every login and credential refresh. A cookie without one is refused.
    */
-  sid?: string;
+  sid: string;
   /** Only a sign-in that spent the final recovery code receives this signed grant. */
   recoveryGraceUntil?: number;
 };
@@ -187,7 +186,7 @@ export function readSessionEnvelope(token: string): SessionTokenEnvelope {
     throw new AuthError(apiCopy("apiCopy.session.token.expired.f1044201"));
   }
 
-  if (payload.sid !== undefined && (typeof payload.sid !== "string" || !SESSION_ID_RE.test(payload.sid))) {
+  if (!hasSessionId(payload)) {
     throw new AuthError(apiCopy("apiCopy.invalid.session.token.format.ab35c21d"));
   }
   return payload;

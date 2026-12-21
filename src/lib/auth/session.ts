@@ -8,7 +8,7 @@ import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac
 import { resolveSessionPermissions } from "./identity-templates";
 import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type RoleKey } from "./rbac";
 import { captureSessionCredentialBinding, credentialFingerprint, type SessionCredentialBinding } from "./session-credentials";
-import { SESSION_ID_RE, sessionRevocationKey } from "./session-revocation-key";
+import { hasSessionId } from "./session-revocation-key";
 import { getSessionSecret } from "./session-secret";
 import { readSessionEnvelope, type SessionPayload, type SessionTokenEnvelope } from "./session-token";
 
@@ -38,7 +38,7 @@ export { createSessionToken, getSessionSigningSecret, sessionTokenExpiresAt, typ
 /** What `verifySessionToken` proved about one cookie, kept for later re-checks. */
 type VerifiedSessionBinding = SessionCredentialBinding & {
   expiresAt: number;
-  /** The sign-in's `revoked_session_ids` key (see {@link sessionRevocationKey}). */
+  /** The sign-in's `revoked_session_ids` key: the cookie's `sid`. */
   revocationKey: string;
   userId: string;
   recoveryGraceUntil?: number;
@@ -115,7 +115,7 @@ export async function reissueSessionForTeam(token: string, teamId: string | null
   const envelope = JSON.parse(decodeBase64Url(encodedPayload)) as SessionTokenEnvelope;
   const maxAge = Math.max(1, Math.ceil((envelope.exp - Date.now()) / 1000));
   return {
-    token: signHmacToken({ ...envelope, currentTeamId: teamId, sid: sessionRevocationKey(envelope, token) }, getSessionSecret()),
+    token: signHmacToken({ ...envelope, currentTeamId: teamId }, getSessionSecret()),
     maxAge,
   };
 }
@@ -180,7 +180,7 @@ function readLiveSession(userId: string, selectedTeamId: string | null, sid: str
 
 export async function verifySessionToken(token: string) {
   const payload = readSessionEnvelope(token);
-  const revocationKey = sessionRevocationKey(payload, token);
+  const revocationKey = payload.sid;
   const user = await readLiveSession(payload.userId, payload.currentTeamId ?? null, revocationKey);
 
   if (!user || user.status === "DISABLED") {
@@ -236,7 +236,7 @@ export async function verifySessionToken(token: string) {
     userId: user.id,
     expiresAt: payload.exp,
     revocationKey,
-    ...(payload.sid && typeof payload.recoveryGraceUntil === "number" && Number.isFinite(payload.recoveryGraceUntil)
+    ...(typeof payload.recoveryGraceUntil === "number" && Number.isFinite(payload.recoveryGraceUntil)
       ? { recoveryGraceUntil: Math.min(payload.recoveryGraceUntil, payload.exp) }
       : {}),
   });
@@ -272,9 +272,9 @@ export async function revokeSessionToken(token: string, userId: string): Promise
   }
   if (!payload || payload.userId !== userId) return false;
   if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= Date.now()) return false;
-  if (payload.sid !== undefined && (typeof payload.sid !== "string" || !SESSION_ID_RE.test(payload.sid))) return false;
+  if (!hasSessionId(payload)) return false;
   const revocation = {
-    sid: sessionRevocationKey({ sid: payload.sid as string | undefined }, token),
+    sid: payload.sid,
     userId,
     expiresAt: new Date(payload.exp),
   };

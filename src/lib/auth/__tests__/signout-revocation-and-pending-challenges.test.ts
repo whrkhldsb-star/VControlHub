@@ -231,7 +231,7 @@ describe("F11 — signing out closes sockets opened before a customer switch", (
 		}
 	});
 
-	it("keeps pre-upgrade cookies (no sid) bound across a switch, and unsigned values apart", async () => {
+	it("refuses to switch a cookie without a session id, and binds no socket of a sign-in to it", async () => {
 		const row = adminRow();
 		const { cookie } = await signIn(row, { currentTeamId: null });
 		const [encoded] = cookie.split(".");
@@ -240,8 +240,8 @@ describe("F11 — signing out closes sockets opened before a customer switch", (
 		const { createHmac } = await import("node:crypto");
 		const legacyPayload = Buffer.from(JSON.stringify(envelope)).toString("base64url");
 		const legacy = `${legacyPayload}.${createHmac("sha256", "dev-only-session-secret-change-me").update(legacyPayload).digest("base64url")}`;
-		const { token: switched } = await reissueSessionForTeam(legacy, null);
-		expect(sessionTokenHash(switched)).toBe(sessionTokenHash(legacy));
+		await expect(reissueSessionForTeam(legacy, null)).rejects.toThrow(/format/i);
+		expect(sessionTokenHash(legacy)).not.toBe(sessionTokenHash(cookie));
 		expect(sessionTokenHash("forged.value")).not.toBe(sessionTokenHash(legacy));
 	});
 });

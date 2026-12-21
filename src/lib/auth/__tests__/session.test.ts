@@ -78,6 +78,7 @@ async function createLegacySessionTokenWithoutFingerprint(): Promise<string> {
     aud: "vcontrolhub-console",
     iat: now,
     exp: now + 7 * 24 * 60 * 60 * 1000,
+    sid: "a".repeat(22),
   };
   const encoded = Buffer.from(JSON.stringify(envelope)).toString("base64url");
   const signature = createHmac("sha256", "dev-only-session-secret-change-me")
@@ -527,27 +528,20 @@ describe("single-device session revocation", () => {
     await expect(verifySessionToken(switched)).rejects.toThrow();
   });
 
-  it.each([false, true])("preserves the pre-upgrade revocation key when signing out (switched=%s)", async (fromSwitched) => {
+  it("refuses a cookie without a session id, and one keyed by a digest of an earlier sign-in: its holder signs in again", async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue(row as any);
-    const legacy = await resignSessionToken(await createSessionToken(payload), (envelope) => {
+    const withoutSid = await resignSessionToken(await createSessionToken(payload), (envelope) => {
       delete envelope.sid;
     });
-    // Another pre-upgrade sign-in; a distinct iat so the two are not byte-identical
-    // when both are minted within the same millisecond.
-    const otherLegacy = await resignSessionToken(await createSessionToken(payload), (envelope) => {
-      delete envelope.sid;
-      envelope.iat = (envelope.iat as number) - 1;
+    const digestKeyed = await resignSessionToken(await createSessionToken(payload), (envelope) => {
+      envelope.sid = `legacy:${"a".repeat(64)}`;
     });
-    await expect(verifySessionToken(legacy)).resolves.toMatchObject({ userId: "u_1" });
-    const { token: switched } = await reissueSessionForTeam(legacy, null);
-    expect(sessionEnvelope(switched).sid).toMatch(/^legacy:[a-f0-9]{64}$/);
-
-    await expect(revokeSessionToken(fromSwitched ? switched : legacy, "u_1")).resolves.toBe(true);
-    const [key] = [...revokedStore.keys()];
-    expect(key).toMatch(/^legacy:[a-f0-9]{64}$/);
-    await expect(verifySessionToken(legacy)).rejects.toThrow();
-    await expect(verifySessionToken(switched)).rejects.toThrow();
-    await expect(verifySessionToken(otherLegacy)).resolves.toMatchObject({ userId: "u_1" });
+    for (const token of [withoutSid, digestKeyed]) {
+      await expect(verifySessionToken(token)).rejects.toThrow(/format/i);
+      await expect(reissueSessionForTeam(token, null)).rejects.toThrow(/format/i);
+      await expect(revokeSessionToken(token, "u_1")).resolves.toBe(false);
+    }
+    expect(prisma.revokedSession.createMany).not.toHaveBeenCalled();
   });
 
   it("requires exactly the two signed fields before a session cookie can be used or revoked", async () => {
