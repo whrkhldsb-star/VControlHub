@@ -311,8 +311,6 @@ export async function pruneOffsiteObjects(options?: {
     if (pending.length < 100) break;
     after = pending[pending.length - 1]!.intentKey;
   }
-  // compat(remove by 2027-03-31): intents an older release kept in settings. Their objects are listed again.
-  await prisma.setting.deleteMany({ where: { key: { startsWith: `backup-prune.pending.${target}.` } } });
 
   const remove = async (object: S3Object): Promise<boolean> => {
     const { key, size } = object;

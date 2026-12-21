@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 const s = vi.hoisted(() => ({ cursor: 0, writes: [] as Array<{ where: Record<string, unknown>; data: Record<string, unknown> }>, now: Date.now(), sql: [] as string[], values: [] as unknown[][] }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
-  setting: { findUnique: async () => null },
   agentInstallSlot: { findFirst: async () => null },
   $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => { if (strings.join("?").includes("FOR SHARE")) return [{ id: "s" }]; s.sql.push(strings.join("?")); s.values.push(values); return []; }, serverAgentJob: {
   findFirst: async () => s.cursor < 21 ? { id: `stale-${s.cursor}`, serverId: "s", status: "PENDING", command: "audit-fixture-only", timeoutMs: 1000, createdAt: new Date(s.now - 600000) } : null,
@@ -11,8 +10,7 @@ vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemo
 const { claimNextServerAgentJob } = await import("../agent-service");
 const { DB_UTC_NOW } = await import("@/lib/db/utc-now");
 it("never dispatches the expired entry after the bounded sweep", async () => {
-  const job = await claimNextServerAgentJob("s", "digest");
-  expect(job).toBeNull();
+  expect(await claimNextServerAgentJob("s", "digest")).toEqual({ status: "idle" });
   expect(s.writes.filter((w) => w.data.status === "CANCELLED" && w.where.id)).toHaveLength(20);
   expect(s.writes.some((write) => write.data.status === "CLAIMED")).toBe(false);
 });

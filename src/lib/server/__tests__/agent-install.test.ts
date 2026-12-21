@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   serverFindUnique: vi.fn(),
   serverUpdate: vi.fn(),
   slot: { upsert: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
-  legacy: { findUnique: vi.fn(async () => null), deleteMany: vi.fn(async () => ({ count: 0 })) },
   jobFindFirst: vi.fn(async () => null),
   buildSshParamsFromServer: vi.fn(),
   execRemoteCommand: vi.fn(),
@@ -20,7 +19,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async (
 vi.mock("@/lib/db", () => {
   const client = {
     server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate, updateMany: mocks.serverUpdate },
-    agentInstallSlot: mocks.slot, setting: mocks.legacy, serverAgentJob: { findFirst: mocks.jobFindFirst },
+    agentInstallSlot: mocks.slot, serverAgentJob: { findFirst: mocks.jobFindFirst },
     $queryRaw: async () => [{ id: "team1" }],
   };
   return { prisma: { ...client, $transaction: (work: (tx: typeof client) => unknown) => work(client) } };

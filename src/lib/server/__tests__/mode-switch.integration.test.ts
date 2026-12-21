@@ -82,14 +82,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     expect(await authenticateServerAgent(old)).toBeTruthy();
     expect((await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: queued.id } })).status).toBe("PENDING");
 
-    const key = "agent.install." + id;
-    await prisma.setting.create({ data: { key, value: "staged" } });
     await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.now() + 60_000) } });
     // A polling Agent would first report the job it claimed. This one went silent: the switch retires the job
     // with an unknown outcome instead of waiting for a receipt that cannot come.
     await prisma.server.update({ where: { id }, data: { agentLastSeenAt: new Date(Date.now() - 10 * 60_000) } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", password: "new credential" });
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
     expect(await prisma.agentInstallSlot.count({ where: { serverId: id } })).toBe(0);
     expect(direct.agent).toMatchObject({ online: false, version: null, capabilities: [] });
     expect(await authenticateServerAgent(old)).toBeNull();
@@ -104,11 +101,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     expect(await authenticateServerAgent(fresh)).toBeTruthy();
     expect(await updateServerAgentHeartbeat({ serverId: id, agentTokenHash: identity.agentTokenHash, version: "old" })).toBe(false);
     const next = await prisma.serverAgentJob.create({ data: { serverId: id, command: "fixture" } });
-    expect(await claimNextServerAgentJob(id, identity.agentTokenHash)).toBeNull();
+    expect(await claimNextServerAgentJob(id, identity.agentTokenHash)).toEqual({ status: "invalid_credential" });
     const freshHash = (await authenticateServerAgent(fresh))!.agentTokenHash;
-    expect(await claimNextServerAgentJob(id, freshHash)).toBeNull();
+    expect(await claimNextServerAgentJob(id, freshHash)).toEqual({ status: "suspended" });
     await prisma.server.update({ where: { id }, data: { enabled: true } });
-    expect((await claimNextServerAgentJob(id, freshHash))?.id).toBe(next.id);
+    expect(await claimNextServerAgentJob(id, freshHash)).toMatchObject({ status: "claimed", job: { id: next.id } });
   });
 
   it("retires the previous identity when the Agent address changes in the same mode", async () => {
@@ -137,11 +134,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     const old = await issueServerAgentToken(id);
     await expect(updateServerProfile(id, { managementMode: "DIRECT" })).rejects.toThrow();
     expect(await authenticateServerAgent(old)).toBeTruthy();
-    const key = "agent.install." + id;
-    await prisma.setting.create({ data: { key, value: "staged" } });
     await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "windows", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.now() + 60_000) } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", rdpPassword: "new RDP fixture" });
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
     expect(await prisma.agentInstallSlot.count({ where: { serverId: id } })).toBe(0);
     expect(direct.onboardingWarnings.join(" ")).toMatch(/Agent/i);
     expect(await authenticateServerAgent(old)).toBeNull();

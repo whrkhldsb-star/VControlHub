@@ -14,9 +14,6 @@ const { db, delay } = vi.hoisted(() => ({
       findFirst: vi.fn(),
       findUnique: vi.fn(),
     },
-    setting: {
-      deleteMany: vi.fn(),
-    },
     agentFileCall: {
       count: vi.fn(), create: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn(),
       findFirst: vi.fn(), updateMany: vi.fn(),
@@ -172,7 +169,6 @@ describe("file Agent claim renewal", () => {
 
     await pollFileAgent(channel.tokenHash, "root", true, { id: "job-unknown", result: { error: "unknown" } }, 2);
     expect(db.agentFileWriteFence.deleteMany).not.toHaveBeenCalled();
-    expect(db.setting.deleteMany).not.toHaveBeenCalled();
 
     db.$queryRaw.mockResolvedValueOnce([{ ...channel, serverId: "srv-1", seenAt: new Date(), rootIdentity: "root" }]);
     db.$queryRaw.mockResolvedValueOnce([]);
@@ -184,7 +180,6 @@ describe("file Agent claim renewal", () => {
     expect(db.agentFileWriteFence.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: {
       serverId: "srv-1", callId: "job-ok", tokenHash: channel.tokenHash, OR: [{ shareId: channel.id }, { shareId: null }],
     } });
-    expect(db.setting.deleteMany).toHaveBeenCalledOnce();
   });
 
   it("accepts error: 'unknown' receipts through POST /api/agent/v1/files without returning 400", async () => {
@@ -215,6 +210,6 @@ describe("file Agent claim renewal", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ job: null });
-    expect(db.setting.deleteMany).not.toHaveBeenCalled();
+    expect(db.agentFileWriteFence.deleteMany).not.toHaveBeenCalled();
   });
 });

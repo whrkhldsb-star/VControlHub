@@ -20,26 +20,14 @@ export function fileWriteFence(serverId: string, jobId = "") {
   return `file-agent-write:${serverId}:${jobId}`;
 }
 
-// compat(remove by 2027-03-31): hub processes from before the typed fence table kept fences in settings rows
-// named by fileWriteFence, owned by "share:<share>:<token hash>" or, earlier, the bare token hash. A process of
-// the previous release can still write one while this release rolls out, and one rolled back to reads only
-// those rows: every new fence is written to both stores, and a resolved write leaves neither.
-function legacyOwner(shareId: string, tokenHash: string) {
-  return `share:${shareId}:${tokenHash}`;
-}
-
 /** Fences a claimed write in a logged table: call rows are unlogged and cascade away with their share. */
 export function recordFileWriteFence(tx: Tx, serverId: string, callId: string, owner: FenceOwner) {
   // Touching the server row serializes the fence with transfer and deletion, which lock it first.
   return tx.$executeRaw`
-    WITH touched AS (UPDATE servers SET "updatedAt" = ${DB_UTC_NOW} WHERE id = ${serverId} RETURNING id), fenced AS (
-      INSERT INTO agent_file_write_fences (id, "serverId", "shareId", "callId", "tokenHash", "createdAt")
-      SELECT ${randomUUID()}, id, ${owner.shareId}, ${callId}, ${owner.tokenHash}, ${DB_UTC_NOW} FROM touched
-      ON CONFLICT ("serverId", "callId") DO NOTHING
-    )
-    INSERT INTO settings (key, value, "updatedAt")
-    SELECT ${fileWriteFence(serverId, callId)}, ${legacyOwner(owner.shareId, owner.tokenHash)}, ${DB_UTC_NOW} FROM touched
-    ON CONFLICT (key) DO NOTHING`;
+    WITH touched AS (UPDATE servers SET "updatedAt" = ${DB_UTC_NOW} WHERE id = ${serverId} RETURNING id)
+    INSERT INTO agent_file_write_fences (id, "serverId", "shareId", "callId", "tokenHash", "createdAt")
+    SELECT ${randomUUID()}, id, ${owner.shareId}, ${callId}, ${owner.tokenHash}, ${DB_UTC_NOW} FROM touched
+    ON CONFLICT ("serverId", "callId") DO NOTHING`;
 }
 
 /** A final receipt from the pairing that claimed the write releases its fence. */
@@ -47,15 +35,11 @@ export async function releaseFileWriteFence(tx: Tx, serverId: string, callId: st
   await tx.agentFileWriteFence.deleteMany({
     where: { serverId, callId, tokenHash: owner.tokenHash, OR: [{ shareId: owner.shareId }, { shareId: null }] },
   });
-  await tx.setting.deleteMany({ where: {
-    key: fileWriteFence(serverId, callId), value: { in: [owner.tokenHash, legacyOwner(owner.shareId, owner.tokenHash)] },
-  } });
 }
 
 /** Drops the fence of a delivery that was withheld before any executor received it. */
 export async function dropFileWriteFence(tx: Tx, serverId: string, callId: string) {
   await tx.agentFileWriteFence.deleteMany({ where: { serverId, callId } });
-  await tx.setting.deleteMany({ where: { key: fileWriteFence(serverId, callId) } });
 }
 
 /**
@@ -94,15 +78,6 @@ function fenceScope(serverId: string, { share, orphaned }: Scope) {
     AND (sh.id = f."shareId" OR (f."shareId" IS NULL AND sh."tokenHash" = f."tokenHash")))`;
 }
 
-// compat(remove by 2027-03-31): fences hub processes from before the typed fence table kept in settings rows.
-function legacyFenceScope(serverId: string, { share, orphaned }: Scope) {
-  const server = Prisma.sql`starts_with(key, ${fileWriteFence(serverId)})`;
-  if (share) return Prisma.sql`${server} AND (value = ${share.tokenHash} OR starts_with(value, ${legacyOwner(share.id, "")}))`;
-  if (!orphaned) return server;
-  return Prisma.sql`${server} AND NOT EXISTS (SELECT 1 FROM agent_file_shares sh WHERE sh."serverId" = ${serverId}
-    AND (value = sh."tokenHash" OR starts_with(value, 'share:' || sh.id || ':')))`;
-}
-
 function unresolvedKeys(serverId: string, scope: Scope = {}) {
   // A claimed call still belongs to a live share: it cascades away with it, so it is never orphaned.
   const calls = scope.orphaned ? Prisma.empty : Prisma.sql`
@@ -111,9 +86,7 @@ function unresolvedKeys(serverId: string, scope: Scope = {}) {
     WHERE ${unresolvedWrite(serverId, scope.share)}
     UNION`;
   return Prisma.sql`${calls}
-    SELECT ${fileWriteFence(serverId)} || f."callId" AS key FROM agent_file_write_fences f WHERE ${fenceScope(serverId, scope)}
-    UNION
-    SELECT key FROM settings WHERE ${legacyFenceScope(serverId, scope)}`;
+    SELECT ${fileWriteFence(serverId)} || f."callId" AS key FROM agent_file_write_fences f WHERE ${fenceScope(serverId, scope)}`;
 }
 
 export async function countLostFileWrites(tx: Tx, serverId: string) {
@@ -158,13 +131,8 @@ async function clearLostWrites(
   const clearedCalls = scope.orphaned ? 0 : await db.$executeRaw`
     DELETE FROM agent_file_calls c USING agent_file_shares sh
     WHERE sh.id = c."shareId" AND ${unresolvedWrite(serverId, scope.share)} ${named(Prisma.sql`${prefix} || c.id`)}`;
-  const fences = await db.$queryRaw<Array<{ key: string }>>`
-    DELETE FROM agent_file_write_fences f WHERE ${fenceScope(serverId, scope)} ${named(Prisma.sql`${prefix} || f."callId"`)}
-    RETURNING ${prefix} || f."callId" AS key`;
-  const legacy = await db.$queryRaw<Array<{ key: string }>>`
-    DELETE FROM settings WHERE ${legacyFenceScope(serverId, scope)} ${named(Prisma.sql`key`)} RETURNING key`;
-  // A fence kept in both stores is one write.
-  const clearedFences = new Set([...fences, ...legacy].map(row => row.key)).size;
+  const clearedFences = await db.$executeRaw`
+    DELETE FROM agent_file_write_fences f WHERE ${fenceScope(serverId, scope)} ${named(Prisma.sql`${prefix} || f."callId"`)}`;
   const detail = {
     serverId, ...(scope.share && { shareId: scope.share.id }), ...(scope.orphaned && { orphaned: true }),
     clearedCalls, clearedFences, actorUserId: session.userId,

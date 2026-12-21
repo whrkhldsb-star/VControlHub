@@ -7,7 +7,7 @@ import { requireApiPermission } from "@/lib/auth/require-api-permission";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { deleteServerProfile } from "@/lib/server/service-profile-deletion";
-import { countLostFileWrites, fileWriteFence, parseFileCredential, resolveLostFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
+import { countLostFileWrites, parseFileCredential, resolveLostFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
@@ -34,7 +34,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
     } });
   });
   afterAll(async () => {
-    await prisma.setting.deleteMany({ where: { key: { startsWith: fileWriteFence(id) } } });
     await prisma.storageNode.deleteMany({ where: { id } });
     await prisma.server.deleteMany({ where: { id: { in: [id, id + "-delete"] } } });
     await prisma.auditLog.deleteMany({ where: { actorId: id } });
@@ -50,7 +49,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       { ...call, id, payload: { op: "publish" } }, { ...call, payload: { op: "rename" } },
       { ...call, payload: { op: "stat" } }, { ...call, payload: { op: "copy" }, result: { offset: 2 } },
     ] });
-    await prisma.setting.createMany({ data: [id, "orphan"].map(job => ({ key: fileWriteFence(id, job), value: id })) });
+    await prisma.agentFileWriteFence.createMany({ data: [id, "orphan"].map(callId => ({ serverId: id, callId, tokenHash: id })) });
     const blocked = await pair();
     expect(blocked.status).toBe(409);
     const review = await blocked.json();
@@ -79,21 +78,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
     } });
     const call = { claimed: true, expiresAt: new Date("2024-01-01"), payload: { op: "publish" } };
     const sibling = await prisma.agentFileCall.create({ data: { ...call, shareId: other, tokenHash: other, expiresAt: new Date() } });
-    const siblingFence = fileWriteFence(id, other);
-    await prisma.setting.create({ data: { key: siblingFence, value: other } });
+    const siblingFence = { serverId_callId: { serverId: id, callId: other } };
+    await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: other, tokenHash: other } });
     try {
       await prisma.agentFileCall.create({ data: { ...call, shareId: id, tokenHash } });
       const first = (await (await pair()).json()).details;
       expect(first.count).toBe(1);
       await sweepExpiredFileAgentCalls(new Date("2024-01-02"));
       expect((await (await pair()).json()).details).toEqual(first);
-      const key = fileWriteFence(id, "later");
-      await prisma.setting.create({ data: { key, value: tokenHash } });
+      await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: "later", tokenHash } });
       const changed = await pair({ fileAgentStopped: true, confirmDigest: first.confirmDigest });
       expect(changed.status).toBe(409);
       const second = (await changed.json()).details;
       expect(second.count).toBe(2);
-      await prisma.setting.update({ where: { key }, data: { key: key + "-new" } });
+      await prisma.agentFileWriteFence.update({ where: { serverId_callId: { serverId: id, callId: "later" } }, data: { callId: "later-new" } });
       const stale = await pair({ fileAgentStopped: true, confirmDigest: second.confirmDigest });
       expect(stale.status).toBe(409);
       const third = (await stale.json()).details;
@@ -101,12 +99,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       expect(third.confirmDigest).not.toBe(second.confirmDigest);
       expect((await pair({ fileAgentStopped: true, confirmDigest: third.confirmDigest })).status).toBe(200);
       expect(await countLostFileWrites(prisma, id)).toBe(2);
-      expect(await prisma.setting.findUnique({ where: { key: siblingFence } })).toMatchObject({ value: other });
+      expect(await prisma.agentFileWriteFence.findUnique({ where: siblingFence })).toMatchObject({ tokenHash: other });
       expect(await prisma.agentFileCall.findUnique({ where: { id: sibling.id } })).toMatchObject({ claimed: true });
       expect((await pair()).status).toBe(200);
     } finally {
       await prisma.storageNode.delete({ where: { id: other } });
-      await prisma.setting.deleteMany({ where: { key: { startsWith: fileWriteFence(id) } } });
+      await prisma.agentFileWriteFence.deleteMany({ where: { serverId: id } });
     }
   });
 
@@ -130,29 +128,29 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
   });
 
   it("rolls recovery back if the actor disappears before the audit is recorded", async () => {
-    const key = fileWriteFence(id, "rollback");
-    await prisma.setting.create({ data: { key, value: id } });
+    const fence = { serverId_callId: { serverId: id, callId: "rollback" } };
+    await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: "rollback", tokenHash: id } });
     await expect(resolveLostFileWrites(id, { ...session, userId: randomUUID() }, { fileAgentStopped: true }))
       .rejects.toMatchObject({ code: "P2003" });
-    expect(await prisma.setting.findUnique({ where: { key } })).toMatchObject({ value: id });
-    await prisma.setting.delete({ where: { key } });
+    expect(await prisma.agentFileWriteFence.findUnique({ where: fence })).toMatchObject({ tokenHash: id });
+    await prisma.agentFileWriteFence.delete({ where: fence });
   });
 
   it("blocks deletion until the server's durable fences are explicitly recovered", async () => {
     const serverId = id + "-delete";
     await prisma.server.create({ data: { id: serverId, teamId: id, name: id, host: "deleted.invalid", username: "test" } });
-    const key = fileWriteFence(serverId, "old");
-    const other = fileWriteFence(id, "other");
-    const pending = "agent.install." + serverId;
-    await prisma.setting.createMany({ data: [key, other, pending].map(key => ({ key, value: id })) });
+    const fence = { serverId_callId: { serverId, callId: "old" } };
+    const other = { serverId_callId: { serverId: id, callId: "other" } };
+    await prisma.agentFileWriteFence.createMany({ data: [fence, other].map(({ serverId_callId }) => ({ ...serverId_callId, tokenHash: id })) });
+    await prisma.agentInstallSlot.create({ data: { serverId, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(Date.now() + 60_000) } });
     const admin: SessionPayload = { ...session, roles: ["admin"] };
     await expect(deleteServerProfile(serverId, admin)).rejects.toMatchObject({ name: "BusinessError" });
-    expect(await prisma.setting.findUnique({ where: { key } })).toMatchObject({ value: id });
-    expect(await prisma.setting.findUnique({ where: { key: pending } })).toMatchObject({ value: id });
+    expect(await prisma.agentFileWriteFence.findUnique({ where: fence })).toMatchObject({ tokenHash: id });
+    expect(await prisma.agentInstallSlot.count({ where: { serverId } })).toBe(1);
     await resolveLostFileWrites(serverId, admin, { fileAgentStopped: true });
     await deleteServerProfile(serverId, admin);
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
-    expect(await prisma.setting.findUnique({ where: { key: pending } })).toBeNull();
-    expect(await prisma.setting.findUnique({ where: { key: other } })).toMatchObject({ value: id });
+    expect(await prisma.agentFileWriteFence.findUnique({ where: fence })).toBeNull();
+    expect(await prisma.agentInstallSlot.count({ where: { serverId } })).toBe(0);
+    expect(await prisma.agentFileWriteFence.findUnique({ where: other })).toMatchObject({ tokenHash: id });
   });
 });

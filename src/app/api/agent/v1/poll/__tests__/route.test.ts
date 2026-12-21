@@ -156,7 +156,7 @@ describe("POST /api/agent/v1/poll", () => {
 
     const response = await POST(poll({ version: "1.5.0", capabilities: ["self-update"] }));
 
-    expect(mocks.claimNextServerAgentJob).toHaveBeenCalledWith("srv1", "digest", { includeStatus: true });
+    expect(mocks.claimNextServerAgentJob).toHaveBeenCalledWith("srv1", "digest");
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Unauthorized agent" });
     expect(mocks.agentSelfUpdateFor).not.toHaveBeenCalled();

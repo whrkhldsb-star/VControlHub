@@ -16,7 +16,6 @@ vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.f
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Agent control handover", () => {
   const id = randomUUID();
-  const key = "agent.install." + id;
   const slot = () => prisma.agentInstallSlot.findFirst({ where: { serverId: id } });
   const hub = "https://hub.example";
   const session: SessionPayload = {
@@ -52,12 +51,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
   // cancellation from an earlier case would keep a fresh previous Agent draining.
   beforeEach(async () => {
     await prisma.agentInstallSlot.deleteMany({ where: { serverId: id } });
-    await prisma.setting.deleteMany({ where: { key } });
     await prisma.serverAgentJob.deleteMany({ where: { serverId: id } });
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await prisma.setting.deleteMany({ where: { key } });
     await prisma.server.deleteMany({ where: { id } });
     await prisma.auditLog.deleteMany({ where: { actorId: id } });
     await prisma.user.deleteMany({ where: { id } });
@@ -236,18 +233,5 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     expect((await request(candidate, "1.5.6")).status).toBe(200);
     expect(await slot()).toBeNull();
     expect((await request(old, "1.5.6")).status).toBe(401);
-  });
-
-  it("honours a handover that an older hub process staged in settings", async () => {
-    await prisma.server.update({ where: { id }, data: { operatingSystem: "LINUX" } });
-    const old = await issueServerAgentToken(id);
-    const candidate = await stage();
-    const staged = (await slot())!;
-    await prisma.agentInstallSlot.deleteMany({ where: { serverId: id } });
-    await prisma.setting.create({ data: { key, value: `${staged.expiresAt.getTime()}.${(staged.payload as { proof: string }).proof}.unified` } });
-    expect(await (await request(old, "1.5.6")).json()).toEqual({ job: null, pollAfterMs: 5_000 });
-    expect((await request(candidate, "vch-agent/2.0")).status).toBe(200);
-    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
-    expect((await prisma.server.findUniqueOrThrow({ where: { id } })).agentTokenHash).toBe(tokenHash(candidate));
   });
 });

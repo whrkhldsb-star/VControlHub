@@ -62,7 +62,7 @@ describe("portable settings allowlist", () => {
   });
 
   it("keeps the private registry disjoint from the public one", () => {
-    expect(INTERNAL_SETTING_PREFIXES).toEqual(expect.arrayContaining(["backup-prune.pending.", "cost.snapshot.dirty."]));
+    expect(INTERNAL_SETTING_PREFIXES).toEqual(expect.arrayContaining(["cost.snapshot.dirty."]));
     expect(VALID_SETTING_KEYS.filter(isInternalSettingKey)).toEqual([]);
     for (const key of INTERNAL_SETTING_KEYS) expect(isPortableSettingKey(key)).toBe(false);
     expect(PORTABLE_SETTING_KEYS).toEqual(VALID_SETTING_KEYS);

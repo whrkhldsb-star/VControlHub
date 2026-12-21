@@ -42,11 +42,8 @@ type AgentJobClaim =
   | { status: "idle" }
   | { status: "claimed"; job: ServerAgentJob };
 
-// compat(remove by 2027-03-31): existing two-argument callers consume a nullable job.
-export function claimNextServerAgentJob(serverId: string, authenticatedHash: string): Promise<ServerAgentJob | null>;
-export function claimNextServerAgentJob(serverId: string, authenticatedHash: string, options: { includeStatus: true }): Promise<AgentJobClaim>;
-export async function claimNextServerAgentJob(serverId: string, authenticatedHash: string, options?: { includeStatus: true }) {
-  const result = await prisma.$transaction(async (tx): Promise<AgentJobClaim> => {
+export function claimNextServerAgentJob(serverId: string, authenticatedHash: string) {
+  return prisma.$transaction(async (tx): Promise<AgentJobClaim> => {
     const [identity] = await tx.$queryRaw<{ suspended: boolean }[]>`
       SELECT NOT enabled OR EXISTS (
         SELECT 1 FROM teams WHERE id = servers."teamId" AND "deletedAt" IS NOT NULL
@@ -160,6 +157,4 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
     }
     return { status: "claimed", job: next };
   });
-  if (options?.includeStatus) return result;
-  return result.status === "claimed" ? result.job : null;
 }

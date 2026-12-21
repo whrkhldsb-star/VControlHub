@@ -22,7 +22,6 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: (fn: (tx: unknown) => unknown) => fn({
       $queryRaw: mocks.liveAgentRows,
-      setting: { findUnique: async () => null },
       agentInstallSlot: { findFirst: async () => null },
       commandTarget: { findFirst: mocks.findTarget },
       serverAgentJob: { create: mocks.agentJobCreate, ...mocks.txJob },
@@ -180,10 +179,10 @@ describe("server Agent authentication and routing", () => {
   it("distinguishes a revoked credential from a verified Agent with an empty queue", async () => {
     mocks.liveAgentRows.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "srv1" }]);
     mocks.txJob.findFirst.mockResolvedValueOnce(null);
-    await expect(claimNextServerAgentJob("srv1", "old", { includeStatus: true })).resolves.toEqual({ status: "invalid_credential" });
+    await expect(claimNextServerAgentJob("srv1", "old")).resolves.toEqual({ status: "invalid_credential" });
     expect(mocks.txJob.updateMany).not.toHaveBeenCalled();
     expect(mocks.txJob.findFirst).not.toHaveBeenCalled();
-    await expect(claimNextServerAgentJob("srv1", "current", { includeStatus: true })).resolves.toEqual({ status: "idle" });
+    await expect(claimNextServerAgentJob("srv1", "current")).resolves.toEqual({ status: "idle" });
     expect(mocks.txJob.findFirst).toHaveBeenCalledOnce();
   });
 

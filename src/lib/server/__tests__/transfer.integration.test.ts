@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { PassThrough } from "node:stream";
 import { getLockKeys } from "@/lib/concurrency/advisory-lock";
-import { fileWriteFence, pollFileAgent } from "@/lib/storage/agent-file-queue";
+import { pollFileAgent } from "@/lib/storage/agent-file-queue";
 import { holdServerLockForDownload, withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { closeTerminalRegistry, registerTerminalSession } from "../terminal-handover";
 import { randomUUID } from "node:crypto";
@@ -37,7 +37,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     await prisma.costEntry.deleteMany({ where: { id: { startsWith: id } } });
     await prisma.server.deleteMany({ where: { id: id + "-ledger" } });
     await prisma.storageNode.deleteMany({ where: { id } });
-    await prisma.setting.deleteMany({ where: { key: { startsWith: fileWriteFence(id) } } });
     await prisma.server.deleteMany({ where: { id } });
     await prisma.auditLog.deleteMany({ where: { actorId: id } });
     await prisma.user.deleteMany({ where: { id } });
@@ -75,19 +74,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     await expect(transfer()).rejects.toThrow();
     await pollFileAgent(hash, "fixture-root", true, { id: call.id, result: { offset: 0 } });
     expect(await prisma.agentFileWriteFence.count({ where: { serverId: id, callId: call.id } })).toBe(0);
-    expect(await prisma.setting.count({ where: { key: fileWriteFence(id, call.id) } })).toBe(0);
   });
 
   it("requires the Agent's acknowledgement and a confirmed proxy stop before changing customers", async () => {
     const jobInput = { serverId: id, command: "fixture", timeoutMs: 2000, expectedIdentity: { tokenHash, teamId: oldTeam } };
     const pending = executeCommandWithAgent(jobInput);
     await expect.poll(() => prisma.serverAgentJob.count({ where: { serverId: id, status: "PENDING" } })).toBe(1);
-    const job = await claimNextServerAgentJob(id, tokenHash);
-    expect(job).toBeTruthy();
+    const claim = await claimNextServerAgentJob(id, tokenHash);
+    if (claim.status !== "claimed") throw new Error("the queued job was not claimed: " + claim.status);
+    const { job } = claim;
     await expect(transfer()).rejects.toThrow();
-    await prisma.serverAgentJob.update({ where: { id: job!.id }, data: { status: "CANCELLED" } });
+    await prisma.serverAgentJob.update({ where: { id: job.id }, data: { status: "CANCELLED" } });
     await expect(transfer()).rejects.toThrow();
-    await completeServerAgentJob({ serverId: id, agentTokenHash: tokenHash, jobId: job!.id, exitCode: 130 });
+    await completeServerAgentJob({ serverId: id, agentTokenHash: tokenHash, jobId: job.id, exitCode: 130 });
     await expect(pending).resolves.toMatchObject({ cancelled: true });
 
     const proxy = await prisma.serverFileProxy.create({ data: {
@@ -95,10 +94,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     } });
     await expect(transfer()).rejects.toThrow();
     await prisma.serverFileProxy.update({ where: { id: proxy.id }, data: { pid: null, accessToken: null, expiresAt: null } });
-    const orphan = fileWriteFence(id, "orphan");
-    const installKey = "agent.install." + id;
-    await prisma.setting.create({ data: { key: installKey, value: "staged" } });
-    await prisma.setting.create({ data: { key: orphan, value: "unreachable-agent" } });
+    await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(0) } });
+    await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: "orphan", tokenHash: "unreachable-agent" } });
     await expect(transfer()).rejects.toThrow();
     const closures = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const release = await Promise.all(closures.map(done => registerTerminalSession(id, done.resolve)));
@@ -125,6 +122,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
       teamId: newTeam, agentTokenHash: null, directGatewayKeyVersion: 4,
     });
     await expect(executeCommandWithAgent(jobInput)).resolves.toBeNull();
-    expect(await prisma.setting.findUnique({ where: { key: installKey } })).toBeNull();
+    expect(await prisma.agentInstallSlot.count({ where: { serverId: id } })).toBe(0);
   });
 });

@@ -33,7 +33,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   afterEach(async () => {
     vi.useRealTimers();
     await calls.deleteMany({ where: { shareId: id } });
-    await prisma.setting.deleteMany({ where: { key: { startsWith: `file-agent-write:${id}:` } } });
   });
   afterAll(async () => {
     await prisma.storageNode.deleteMany({ where: { id } });

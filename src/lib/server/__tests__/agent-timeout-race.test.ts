@@ -54,7 +54,7 @@ vi.mock("@/lib/db", () => {
     server: { findUnique: vi.fn(async () => ({ operatingSystem: "LINUX", managementMode: "AGENT", agentLastSeenAt: new Date() })) },
     serverAgentJob,
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({
-      serverAgentJob, commandTarget, setting: { findUnique: async () => null }, agentInstallSlot: { findFirst: async () => null }, $queryRaw: async () => [{ id: "srv1" }],
+      serverAgentJob, commandTarget, agentInstallSlot: { findFirst: async () => null }, $queryRaw: async () => [{ id: "srv1" }],
     })),
   };
   return { prisma };
@@ -121,7 +121,7 @@ describe("Agent job lease expiry", () => {
   it("keeps the claiming credential on the cancellation request, so only that credential's report settles it", async () => {
     jobs.set("job7", { id: "job7", serverId: "srv1", status: "PENDING", createdAt: new Date(), timeoutMs: 60_000, claimedAt: null, completedAt: null,
       exitCode: null, stdout: null, stderr: null, leaseExpiresAt: null, command: "long-task" });
-    expect((await claimNextServerAgentJob("srv1", "digest"))?.id).toBe("job7");
+    expect(await claimNextServerAgentJob("srv1", "digest")).toMatchObject({ status: "claimed", job: { id: "job7" } });
     expect(jobs.get("job7")).toMatchObject({ status: "CLAIMED", claimTokenHash: "digest" });
     vi.setSystemTime(Date.now() + 31_000);
     await claimNextServerAgentJob("srv1", "digest");
@@ -150,10 +150,10 @@ describe("PENDING jobs nobody claimed", () => {
     const claimed = await claimNextServerAgentJob("srv1", "digest");
     expect(authorize).toHaveBeenCalledWith("creator", "team", "srv1", { requireExecutePermission: true, db: expect.objectContaining({ commandTarget }) });
     if (allowed) {
-      expect(claimed?.id).toBe("cmd");
+      expect(claimed).toMatchObject({ status: "claimed", job: { id: "cmd" } });
       expect(commandTarget.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { executionChannel: "AGENT", outcomeUnknown: true } }));
     } else {
-      expect(claimed).toBeNull();
+      expect(claimed).toEqual({ status: "idle" });
       expect(jobs.get("cmd")).toMatchObject({ status: "FAILED", completedAt: now, stderr: expect.stringContaining("revoked") });
       // CommandTarget stays non-terminal here so executeTarget observes authzRevoked, fails the target cleanly,
       // and latches AUTHORIZATION_REVOKED to skip remaining queued rollout targets.
@@ -169,7 +169,7 @@ describe("PENDING jobs nobody claimed", () => {
     jobs.set("fresh", { ...base, id: "fresh", command: "new", createdAt: new Date(), timeoutMs: 60_000 } as Job);
 
     const claimed = await claimNextServerAgentJob("srv1", "digest");
-    expect(claimed?.id).toBe("fresh");
+    expect(claimed).toMatchObject({ status: "claimed", job: { id: "fresh" } });
     expect(jobs.get("stale")).toMatchObject({ status: "CANCELLED", exitCode: 124 });
     expect(jobs.get("stale")?.completedAt).toBeInstanceOf(Date);
     expect(jobs.get("fresh")?.status).toBe("CLAIMED");

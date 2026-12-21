@@ -60,7 +60,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent jobs 
 
 	it("records the claiming credential, and the handover waits until that credential reports the job", async () => {
 		await job("run", {});
-		const claim = await claimNextServerAgentJob(id, current, { includeStatus: true });
+		const claim = await claimNextServerAgentJob(id, current);
 		expect(claim).toMatchObject({ status: "claimed", job: { id: `${id}-run` } });
 		expect(await prisma.serverAgentJob.findUnique({ where: { id: `${id}-run` } })).toMatchObject({ status: "CLAIMED", claimTokenHash: current });
 		expect(await previousAgentBusy(prisma, id)).toBe(true);
@@ -75,7 +75,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("Agent jobs 
 	it("keeps an expired lease of the current credential as a cancellation request it still owes", async () => {
 		const old = new Date(Date.now() - 60 * DAY_MS);
 		await job("lease", { status: "CLAIMED", claimTokenHash: current, claimedAt: old, leaseExpiresAt: new Date(Date.now() - 1_000), createdAt: old });
-		await expect(claimNextServerAgentJob(id, current, { includeStatus: true })).resolves.toEqual({ status: "idle" });
+		await expect(claimNextServerAgentJob(id, current)).resolves.toEqual({ status: "idle" });
 		expect(await prisma.serverAgentJob.findUnique({ where: { id: `${id}-lease` } }))
 			.toMatchObject({ status: "CANCELLED", completedAt: null, claimTokenHash: current });
 		// The Agent may still stop the process and acknowledge: the handover, deletion and retention wait for it.

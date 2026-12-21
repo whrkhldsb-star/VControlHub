@@ -216,8 +216,7 @@ function fileAgentReply(payload: Payload, result: Prisma.JsonValue) {
 
 export async function sweepExpiredFileAgentCalls(now = new Date()) {
   const grace = new Date(now.getTime() - FILE_AGENT_RECEIPT_GRACE_MS);
-  // A claimed write that outlived its receipt grace keeps a fence. compat(remove by 2027-03-31): it is also kept
-  // as the settings row ("file-agent-write:<server>:<call>") that a hub rolled back past the typed table reads.
+  // A claimed write that outlived its receipt grace keeps a fence.
   const rows = await prisma.$queryRaw<Array<{ count: number }>>`
     WITH swept AS (
       DELETE FROM agent_file_calls c USING agent_file_shares s
@@ -231,10 +230,6 @@ export async function sweepExpiredFileAgentCalls(now = new Date()) {
       INSERT INTO agent_file_write_fences (id, "serverId", "shareId", "callId", "tokenHash", "createdAt")
       SELECT gen_random_uuid()::text, "serverId", "shareId", id, "tokenHash", ${DB_UTC_NOW} FROM lost
       ON CONFLICT ("serverId", "callId") DO NOTHING
-    ), legacy AS (
-      INSERT INTO settings (key, value, "updatedAt")
-      SELECT 'file-agent-write:' || "serverId" || ':' || id, 'share:' || "shareId" || ':' || "tokenHash", ${DB_UTC_NOW} FROM lost
-      ON CONFLICT (key) DO NOTHING
     )
     SELECT count(*)::int AS count FROM swept`;
   return rows[0]!;

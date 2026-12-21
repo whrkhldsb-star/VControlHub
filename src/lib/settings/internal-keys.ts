@@ -14,10 +14,6 @@ export const INTERNAL_SETTING_PREFIXES = [
   "alerts.scan.",
   "quick-service.reveal.",
   "cost.snapshot.dirty.",
-  // compat(remove by 2027-03-31): rows written before their typed tables existed, removed as they are touched.
-  "agent.install.",
-  "file-agent-write:",
-  "backup-prune.pending.",
 ] as const;
 
 export function isInternalSettingKey(key: string): boolean {

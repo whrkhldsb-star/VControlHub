@@ -12,7 +12,6 @@ vi.mock("@/lib/db", () => {
   const client = {
     server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate },
     agentInstallSlot: { deleteMany: async () => ({ count: 0 }), upsert: mocks.slotUpsert },
-    setting: { deleteMany: async () => ({ count: 0 }) },
     $queryRaw: async () => [],
   };
   return { prisma: { ...client, $transaction: (work: (tx: typeof client) => unknown) => work(client) } };

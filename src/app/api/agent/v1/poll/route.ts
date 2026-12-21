@@ -98,7 +98,7 @@ export async function POST(request: Request) {
     return jsonResponse({ pollAfterMs: 5_000, job: null, drained });
   }
   if (parsed.data.stopping) return jsonResponse({ pollAfterMs: 5_000, job: null });
-  const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash, { includeStatus: true });
+  const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash);
   if (claim.status === "invalid_credential") return unauthorizedAgent();
   if (claim.status === "draining") return jsonResponse({ pollAfterMs: 5_000, job: null });
   if (claim.status === "suspended") return jsonResponse({ pollAfterMs: 30_000, job: null });

@@ -5,7 +5,7 @@ import { pruneOffsiteObjects } from "@/lib/backup/offsite-retention";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), head: vi.fn(), del: vi.fn(), receipts: vi.fn(), pending: vi.fn(), retire: vi.fn(), upsert: vi.fn(),
-  legacy: vi.fn(), vpsRecords: vi.fn(), vpsExpire: vi.fn(), events: [] as string[], inTransaction: false,
+  vpsRecords: vi.fn(), vpsExpire: vi.fn(), events: [] as string[], inTransaction: false,
 }));
 vi.mock("@/lib/db", () => {
   const tx = {
@@ -15,7 +15,7 @@ vi.mock("@/lib/db", () => {
     backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })) },
   };
   return { prisma: {
-    setting: { findMany: mocks.receipts, deleteMany: mocks.legacy },
+    setting: { findMany: mocks.receipts },
     backupRecord: { findMany: async () => [] },
     vpsBackupRecord: { findMany: mocks.vpsRecords },
     offsiteBackupPendingDeletion: { findMany: mocks.pending, deleteMany: mocks.retire },
@@ -46,7 +46,6 @@ beforeEach(() => {
   mocks.pending.mockResolvedValue([]);
   mocks.vpsRecords.mockResolvedValue([]);
   mocks.retire.mockResolvedValue({ count: 1 });
-  mocks.legacy.mockResolvedValue({ count: 0 });
   mocks.list.mockResolvedValue({ objects: [] });
 });
 
@@ -88,8 +87,6 @@ describe("pending unversioned offsite deletions", () => {
     expect(mocks.events).toEqual(["commit", "delete"]);
     expect(mocks.del).toHaveBeenCalledWith(old.key, null, "old");
     expect(mocks.retire).toHaveBeenCalledWith({ where: { id: "fresh" } });
-    // Intents an older release kept in settings are dropped: their objects are listed again.
-    expect(mocks.legacy).toHaveBeenCalledWith({ where: { key: { startsWith: `backup-prune.pending.${target}.` } } });
   });
 });
 

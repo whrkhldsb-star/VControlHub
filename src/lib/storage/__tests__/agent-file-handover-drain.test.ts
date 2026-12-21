@@ -10,7 +10,6 @@ const { db, delay } = vi.hoisted(() => ({
     agentFileWriteFence: { deleteMany: vi.fn() },
     agentInstallSlot: { findFirst: vi.fn() },
     agentFileShare: { findUnique: vi.fn(), update: vi.fn() },
-    setting: { deleteMany: vi.fn() },
     agentFileCall: { count: vi.fn(), create: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
   },
   delay: vi.fn(),
