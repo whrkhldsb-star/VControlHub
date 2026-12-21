@@ -102,48 +102,13 @@ function parseActions(
 	const out: AiOpsRecommendedAction[] = [];
 	for (const raw of value) {
 		const parsed = aiOpsRecommendedActionSchema.safeParse(raw);
-		if (parsed.success) {
-			const lostApproval = raw && typeof raw === "object" && !Array.isArray(raw) &&
-				parsed.data.result === "in_progress" && !("requiresApproval" in raw);
-			out.push(lostApproval ? { ...parsed.data, approvalNeedsReview: true } : parsed.data);
-		}
+		if (parsed.success) out.push(parsed.data);
 	}
 	return out;
 }
 
-/** Only successful server-written approval events can restore metadata discarded by old workers. */
-async function restoreLegacyApprovals(records: Pick<AiOpsLogRecord, "id" | "actions">[]) {
-	const missing = records.flatMap((record) => record.actions.flatMap((action) =>
-		"requiresApproval" in action && action.approvalNeedsReview ? [{ logId: record.id, action }] : [],
-	));
-	if (!missing.length) return;
-	const events = await prisma.auditLog.findMany({
-		where: {
-			actorType: "USER", actorId: { not: null }, action: "ai.ops.recommendation.approve",
-			detail: { path: ["ok"], equals: true },
-			OR: missing.map(({ logId, action }) => ({ AND: [
-				{ detail: { path: ["logId"], equals: logId } }, { detail: { path: ["actionId"], equals: action.id } },
-			] })),
-		},
-		orderBy: { createdAt: "desc" }, select: { detail: true, actorId: true, createdAt: true },
-	});
-	for (const { logId, action } of missing) {
-		const approval = events.find(({ detail }) => detail && typeof detail === "object" && !Array.isArray(detail)
-			&& detail.logId === logId && detail.actionId === action.id);
-		if (approval) {
-			action.approved = true;
-			action.approvedBy = approval.actorId;
-			action.approvedAt = approval.createdAt.toISOString();
-			action.approvalNeedsReview = false;
-		}
-		if (action.executedAt && Date.now() - Date.parse(action.executedAt) >= AI_OPS_ACTION_LEASE_MS) {
-			action.reason ??= t("backend.ai.actionInterrupted");
-		}
-	}
-}
-
 async function hydrateScanRecords(records: AiOpsLogRecord[], session?: SessionPayload) {
-	await Promise.all([restoreLegacyApprovals(records), restoreScanProviders(records), restrictScanSamples(records, session)]);
+	await Promise.all([restoreScanProviders(records), restrictScanSamples(records, session)]);
 	await resolveActionReceipts(records);
 }
 
@@ -410,18 +375,6 @@ export async function executeRecommendation(
 				errorMessage: t(inProgress ? "backend.ai.recommendationInProgress" : "backend.ai.recommendationAlreadyExecuted"),
 			};
 		}
-	}
-
-	// Old workers could have completed an external effect before losing their lease.
-	// Recover approval evidence, but never dispatch an unverified operation a second time.
-	if (match.executedAt && !match.leaseId) {
-		await restoreLegacyApprovals([{ id: log.id, actions }]);
-		const errorMessage = t("backend.ai.actionInterrupted");
-		const reviewed = { ...match, result: "needs_manual_review", errorMessage };
-		await prisma.aiOpsLog.updateMany({ where: { id: log.id, updatedAt: log.updatedAt }, data: {
-			updatedAt: nextVersion(log.updatedAt), actions: toJsonValue(actions.map((a) => a.id === match.id ? reviewed : a)),
-		} });
-		return { ok: false, executed: false, errorMessage };
 	}
 
 	const safeSet = new Set<string>(AI_OPS_SAFE_AUTONOMOUS_ACTIONS);

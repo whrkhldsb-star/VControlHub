@@ -414,32 +414,6 @@ describe("executeRecommendation — mode-aware action gating", () => {
 		expect(saved?.actions.every((action) => action.executed)).toBe(true);
 	});
 
-	it("marks an expired legacy dispatch with no receipt for review", async () => {
-		const log = await createAiOpsLog({ triggerType: "manual", mode: "autonomous" });
-		await completeScan({
-			logId: log.id,
-			status: "warning",
-			findings: [],
-			actions: [{
-				id: "a1",
-				action: "alert.evaluate",
-				risk: "low",
-				executed: false,
-				executedAt: "2020-01-01T00:00:00.000Z",
-				result: "in_progress",
-			}],
-		});
-
-		const result = await executeRecommendation({
-			logId: log.id,
-			actionId: "a1",
-			forceAutonomous: true,
-		});
-
-		expect(result.executed).toBe(false);
-		expect((await getAiOpsLog(log.id))?.actions[0]?.result).toBe("needs_manual_review");
-	});
-
 	it.each([
 		{ requiresApproval: true, approved: true, approvedBy: "admin-1", approvedAt: "2026-06-17T11:00:00Z" },
 		{ requiresApproval: false },

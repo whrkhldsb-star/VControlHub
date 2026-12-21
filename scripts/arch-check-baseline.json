@@ -414,7 +414,7 @@
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 562,
         "src/lib/ai/hosted-tools.ts": 519,
-        "src/lib/ai/ops/service.ts": 574,
+        "src/lib/ai/ops/service.ts": 527,
         "src/lib/ai/service-runtime.ts": 529,
         "src/lib/alert/service.ts": 673,
         "src/lib/backup/service-runtime.ts": 557,

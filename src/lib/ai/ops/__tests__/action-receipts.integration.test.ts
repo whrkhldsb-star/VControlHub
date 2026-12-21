@@ -225,31 +225,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     expect(await prisma.job.count({ where: { type } })).toBe(201);
   });
 
-  it("stores the approving actor and time and restores only successful, matching legacy audit evidence", async () => {
+  it("stores the approving actor and time", async () => {
     const logId = prefix + "-approval";
-    const when = new Date("2026-01-01T01:00:00Z");
-    const old = { executed: false, executedAt: when.toISOString(), result: "in_progress" };
-    const actions = [
-      { ...alert("-new"), requiresApproval: true },
-      { ...alert("-approved"), ...old },
-      { ...alert("-unknown"), ...old },
-    ];
+    const actions = [{ ...alert("-new"), requiresApproval: true }];
     await prisma.aiOpsLog.create({ data: { id: logId, triggerType: "manual", mode: "recommendation", status: "warning", actions } });
-    const approve = await approveRecommendation({ logId, actionId: actions[0]!.id, approvedBy: prefix });
-    expect(approve.ok).toBe(true);
-    await prisma.auditLog.createMany({ data: [
-      { logId, actionId: actions[1]!.id, ok: true }, { logId, actionId: actions[2]!.id, ok: false },
-      { logId: "other", actionId: actions[2]!.id, ok: true },
-    ].map((detail) => ({ action: "ai.ops.recommendation.approve", actorId: prefix, actorType: "USER" as const, detail, createdAt: when })) });
+    expect((await approveRecommendation({ logId, actionId: actions[0]!.id, approvedBy: prefix })).ok).toBe(true);
     const saved = (await getAiOpsLog(logId))!;
-    expect(saved.actions[0]).toMatchObject({ approved: true, approvedBy: prefix, approvedAt: expect.any(String) });
-    expect(saved.actions[1]).toMatchObject({ approved: true, approvedBy: prefix, approvedAt: when.toISOString(), approvalNeedsReview: false });
-    expect(saved.actions[2]).toMatchObject({ approvalNeedsReview: true, reason: expect.any(String) });
+    expect(saved.actions[0]).toMatchObject({ approved: true, approvedBy: prefix, approvedAt: expect.any(String), approvalNeedsReview: false });
     expect((await listAiOpsLogs()).find((log) => log.id === logId)?.actions).toEqual(saved.actions);
-    for (const action of actions.slice(1)) {
-      expect((await executeRecommendation({ logId, actionId: action.id, forceAutonomous: true })).executed).toBe(false);
-      expect(await alertJobs(action.id)).toBe(0);
-    }
-    expect((await getAiOpsLog(logId))!.actions.slice(1).map((a) => a.result)).toEqual(["needs_manual_review", "needs_manual_review"]);
   });
 });
