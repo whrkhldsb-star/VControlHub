@@ -66,6 +66,8 @@ export async function installDirectSession(context: BrowserContext, options: { u
 			aud: process.env.AUTH_SESSION_AUDIENCE?.trim() || `${appSlug}-console`,
 			iat: now,
 			exp: now + 60 * 60 * 1000,
+			// Every sign-in has an id of its own (22 base64url characters); a cookie without one is refused.
+			sid: randomBytes(16).toString("base64url"),
 			// Match the credential binding required by verifySessionToken.
 			cfp: createHmac("sha256", secret).update(`session-credential:${user.passwordHash}`).digest("base64url").slice(0, 22),
 			// Match the session-revocation epoch binding. verifySessionToken
