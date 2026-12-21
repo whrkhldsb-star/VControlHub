@@ -215,6 +215,7 @@ const reviewedMigrations = new Map([
   ["20261213030000_server_agent_job_claim_credential", "b569ad2dfefd132db681220c7a14715eb0ab3bd26c813c900f586b010cfbca76"],
   ["20261214010000_vps_backup_job_link_and_retention_intent", "69344168c6e0895f2ac6bbf3863dece6e2270f4563ad2f8cca8fa5caabb632bc"],
   ["20261220020000_snippet_scope_and_customer", "242b1256b93d1f7ba6d89622084dfebeff184285bffc7d8a6d4ee7df2ce20a47"],
+  ["20261220120000_command_cancellation_source", "67075ec8c684221f1367555da4880bf0ace8173e0fc5d7e7d7ea2d137b47e050"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {

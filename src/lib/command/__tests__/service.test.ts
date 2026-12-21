@@ -1025,7 +1025,7 @@ describe("command service execution flow", () => {
         id: "req_cancel_1",
         status: "RUNNING",
       },
-      data: { status: "CANCELLING" },
+      data: { status: "CANCELLING", cancellationSource: "OPERATOR" },
     });
     expect(mockPrisma.commandTarget.updateMany).toHaveBeenCalledWith({
       where: {

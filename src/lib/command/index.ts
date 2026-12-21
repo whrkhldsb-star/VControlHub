@@ -24,3 +24,4 @@ export {
 } from "./scheduled-approval";
 export { registerCommandOutcomeHooks } from "./outcome-hooks";
 export { localizeCommandLog } from "./execution-log-messages";
+export { readCommandReissue, type CommandReissue, type CommandReissueRefusal } from "./reissue";

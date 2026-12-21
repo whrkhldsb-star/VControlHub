@@ -8,13 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * until the first one is terminal, and must stop retrying if that never
  * happens.
  */
-const { mocks, statuses, keys, targets, timeoutCancellations, faults } = vi.hoisted(() => ({
+const { mocks, statuses, keys, targets, sources, faults } = vi.hoisted(() => ({
 	statuses: new Map<string, string>(),
 	keys: new Map<string, string>(),
 	targets: new Map<string, string[]>(),
-	timeoutCancellations: new Set<string>(),
+	/** Who won each request's cancellation, as the winning cancelCommandRequest call commits it. */
+	sources: new Map<string, string | undefined>(),
 	/** Transient database failures, consumed one per call. */
-	faults: { targetReads: 0, findUnique: [] as number[], findUniqueCalls: 0, updateMany: 0 },
+	faults: { reissueReads: 0, findUnique: [] as number[], findUniqueCalls: 0, updateMany: 0 },
 	mocks: {
 		createCommandRequest: vi.fn(),
 		cancelCommandRequest: vi.fn(),
@@ -40,31 +41,24 @@ vi.mock("@/lib/db", () => ({
 				return mocks.playbookRunUpdateMany(...(args as []));
 			}),
 		},
-		commandTarget: {
-			findMany: vi.fn(async ({ where }: { where: { commandRequestId: string } }) => {
-				if (faults.targetReads > 0) {
-					faults.targetReads -= 1;
-					throw new Error("target read failed (injected)");
-				}
-				const id = where.commandRequestId;
-				return (targets.get(id) ?? [statuses.get(id)]).map((status) => ({
-					status, outcomeUnknown: statuses.has(`unknown:${id}`),
-				}));
-			}),
-		},
-		executionLog: {
-			findFirst: vi.fn(async ({ where }: { where: { commandRequestId: string; serverId: string | null; summary: { startsWith: string } } }) => {
-				const matches = where.serverId === null && where.summary.startsWith === "Command cancellation requested by system:playbook-timeout;";
-				return matches && timeoutCancellations.has(where.commandRequestId) ? { id: "timeout-log" } : null;
-			}),
-		},
 		commandRequest: {
-			findUnique: vi.fn(async ({ where }: { where: { id?: string; idempotencyKey?: string } }) => {
+			findUnique: vi.fn(async ({ where, select }: { where: { id?: string; idempotencyKey?: string }; select?: { targets?: unknown } }) => {
 				faults.findUniqueCalls += 1;
 				if (faults.findUnique.includes(faults.findUniqueCalls)) throw new Error("read failed (injected)");
 				const id = where.idempotencyKey ? keys.get(where.idempotencyKey) : where.id;
 				const status = id ? statuses.get(id) : undefined;
-				return status ? { id, status } : null;
+				if (!status) return null;
+				if (!select?.targets) return { id, status };
+				// The command domain's reissue check: status, cancellation winner and targets in one read.
+				if (faults.reissueReads > 0) {
+					faults.reissueReads -= 1;
+					throw new Error("reissue read failed (injected)");
+				}
+				return {
+					status,
+					cancellationSource: sources.get(id!) ?? null,
+					targets: (targets.get(id!) ?? [status]).map((target) => ({ status: target, outcomeUnknown: statuses.has(`unknown:${id}`) })),
+				};
 			}),
 		},
 	},
@@ -96,8 +90,8 @@ beforeEach(() => {
 	statuses.clear();
 	keys.clear();
 	targets.clear();
-	timeoutCancellations.clear();
-	Object.assign(faults, { targetReads: 0, findUnique: [], findUniqueCalls: 0, updateMany: 0 });
+	sources.clear();
+	Object.assign(faults, { reissueReads: 0, findUnique: [], findUniqueCalls: 0, updateMany: 0 });
 	created = 0;
 	mocks.createCommandRequest.mockReset().mockImplementation(async () => {
 		created += 1;
@@ -123,7 +117,7 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 		mocks.createCommandRequest.mockImplementation(async () => {
 			statuses.set("batch", status);
 			targets.set("batch", ["COMPLETED", status]);
-			timeoutCancellations.add("batch");
+			sources.set("batch", "TIMEOUT");
 			return { id: "batch" };
 		});
 		const { results } = await run(["srv1", "srv2"]);
@@ -144,8 +138,9 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 
 	it("honours an operator's cancellation that wins the race with the timeout", async () => {
 		mocks.cancelCommandRequest.mockImplementation(async ({ commandRequestId }: { commandRequestId: string }) => {
-			// Already CANCELLING on entry: cancelCommandRequest returns normally
-			// without claiming the cancellation or writing a timeout log.
+			// The operator's call won and committed its source; the timeout's call
+			// found the request already CANCELLING and returned without writing.
+			sources.set(commandRequestId, "OPERATOR");
 			statuses.set(commandRequestId, "CANCELLED");
 		});
 		const { results } = await run();
@@ -193,10 +188,11 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 	});
 
 	it("retries once the cancellation is confirmed terminal", async () => {
-		mocks.cancelCommandRequest.mockImplementation(async ({ commandRequestId }: { commandRequestId: string }) => {
+		mocks.cancelCommandRequest.mockImplementation(async ({ commandRequestId, source }: { commandRequestId: string; source?: string }) => {
+			// This call wins: what the step passes as its source is what the reissue check reads back.
 			statuses.set(commandRequestId, "CANCELLING");
+			sources.set(commandRequestId, source);
 			// The executor acknowledges a little later.
-			timeoutCancellations.add(commandRequestId);
 			setTimeout(() => statuses.set(commandRequestId, "CANCELLED"), 3_000);
 		});
 		mocks.createCommandRequest.mockImplementationOnce(async () => {
@@ -209,8 +205,42 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 			return { id: "request-2" };
 		});
 		const { results } = await run();
+		expect(mocks.cancelCommandRequest).toHaveBeenCalledWith(expect.objectContaining({ commandRequestId: "request-1", source: "TIMEOUT" }));
 		expect(mocks.createCommandRequest).toHaveBeenCalledTimes(2);
 		expect(statuses.get("request-1")).toBe("CANCELLED");
+		expect(results[0]).toMatchObject({ status: "ok", commandRequestId: "request-2" });
+	});
+
+	it("stops after an operator's cancellation even when its target then failed on its own", async () => {
+		mocks.createCommandRequest.mockImplementation(async () => {
+			// The target exited with a failure before the stop reached it, so the request settled FAILED.
+			statuses.set("stopped", "FAILED");
+			targets.set("stopped", ["FAILED"]);
+			sources.set("stopped", "OPERATOR");
+			return { id: "stopped" };
+		});
+		const { results } = await run();
+		expect(mocks.createCommandRequest).toHaveBeenCalledTimes(1);
+		expect(results[0]).toMatchObject({ status: "failed", summaryCode: "command_cancelled", error: expect.stringMatching(/was cancelled; not retrying/) });
+	});
+
+	it("retries after a timeout whose cancellation ended FAILED on a target that failed cleanly", async () => {
+		mocks.cancelCommandRequest.mockImplementation(async ({ commandRequestId, source }: { commandRequestId: string; source?: string }) => {
+			sources.set(commandRequestId, source);
+			statuses.set(commandRequestId, "FAILED");
+			targets.set(commandRequestId, ["FAILED", "CANCELLED"]);
+		});
+		mocks.createCommandRequest.mockImplementationOnce(async () => {
+			created += 1;
+			statuses.set("request-1", "RUNNING");
+			return { id: "request-1" };
+		}).mockImplementationOnce(async () => {
+			created += 1;
+			statuses.set("request-2", "COMPLETED");
+			return { id: "request-2" };
+		});
+		const { results } = await run(["srv1", "srv2"]);
+		expect(mocks.createCommandRequest).toHaveBeenCalledTimes(2);
 		expect(results[0]).toMatchObject({ status: "ok", commandRequestId: "request-2" });
 	});
 
@@ -281,7 +311,7 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 	});
 
 	describe("a transient database failure never lets a possibly running command be started twice", () => {
-		it("a target read fails once: the next check still finds the unconfirmed target", async () => {
+		it("a reissue check fails once: the next check still finds the unconfirmed target", async () => {
 			mocks.createCommandRequest.mockImplementation(async () => {
 				created += 1;
 				const id = `request-${created}`;
@@ -289,7 +319,7 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 				statuses.set(`unknown:${id}`, "1");
 				return { id };
 			});
-			faults.targetReads = 1;
+			faults.reissueReads = 1;
 			const { results } = await run();
 			expect(mocks.createCommandRequest).toHaveBeenCalledTimes(1);
 			expect(results[0]).toMatchObject({ status: "failed", commandRequestId: "request-1" });
@@ -330,8 +360,8 @@ describe("playbook command timeout → cancel → retry barrier", () => {
 				statuses.set(id, "FAILED");
 				return { id };
 			});
-			// 1: wait sees FAILED; 2: key lookup; 3: gate status read fails.
-			faults.findUnique = [3];
+			// 1: wait sees FAILED; 2: its reissue check; 3: key lookup; 4: the gate's read fails.
+			faults.findUnique = [4];
 			const { results } = await run();
 			expect(mocks.createCommandRequest).toHaveBeenCalledTimes(1);
 			expect(results[0]?.error).toMatch(/could not be read/);

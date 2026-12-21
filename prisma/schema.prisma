@@ -75,6 +75,14 @@ enum CommandHaltReason {
   AUTHORIZATION_REVOKED
 }
 
+/// Who won a command request's cancellation. OPERATOR is a person: the request's own cancellation, or the
+/// cancellation of the playbook run that created it. TIMEOUT is a trusted caller's own deadline (a playbook step
+/// that timed out); it is never taken from a request body.
+enum CommandCancellationSource {
+  OPERATOR
+  TIMEOUT
+}
+
 enum ActorType {
   USER
   ASSISTANT
@@ -565,30 +573,35 @@ model ServerAgentJob {
 }
 
 model CommandRequest {
-  id                     String                  @id @default(cuid())
+  id                     String                     @id @default(cuid())
   title                  String
   command                String
   reason                 String?
-  status                 CommandRequestStatus    @default(PENDING_APPROVAL)
+  status                 CommandRequestStatus       @default(PENDING_APPROVAL)
   initiatedByType        ActorType
   origin                 CommandOrigin?
   riskLevel              String?
   riskReasons            Json?
   decisionSource         String?
   policyEvidence         Json?
-  canaryFirst            Boolean                 @default(false)
-  maxConcurrency         Int                     @default(5)
-  stopOnFailure          Boolean                 @default(false)
-  executionEpoch         Int                     @default(0)
+  canaryFirst            Boolean                    @default(false)
+  maxConcurrency         Int                        @default(5)
+  stopOnFailure          Boolean                    @default(false)
+  executionEpoch         Int                        @default(0)
   haltReason             CommandHaltReason?
   haltedAt               DateTime?
+  /// Who won the cancellation, written in the same transaction as the status by the call that wins its
+  /// compare-and-swap. Null when nothing cancelled the request that way (a superseded scheduled occurrence), or when
+  /// it was cancelled before the column existed and has no timeout journal line: an automatic reissue reads null as
+  /// unknown and refuses.
+  cancellationSource     CommandCancellationSource?
   requesterId            String
   workerId               String?
   workerHeartbeatAt      DateTime?
-  idempotencyKey         String?                 @unique
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
-  requester              User                    @relation("requester", fields: [requesterId], references: [id], onDelete: Cascade)
+  idempotencyKey         String?                    @unique
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
+  requester              User                       @relation("requester", fields: [requesterId], references: [id], onDelete: Cascade)
   approvals              CommandApproval[]
   targets                CommandTarget[]
   executionLogs          ExecutionLog[]

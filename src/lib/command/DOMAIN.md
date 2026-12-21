@@ -20,6 +20,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `risk-classifier.ts`, `sensitive-paths.ts` | Pure risk classifier and sensitive-path matcher |
 | `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
 | `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
+| `reissue.ts` | Whether a producer that retries on its own may issue a request's operation again (`readCommandReissue`, exported from `@/lib/command`) |
 | `service.ts` | Barrel of the request and recovery functions |
 
 ## Lifecycle
@@ -28,7 +29,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 - **Create** sets `PENDING_APPROVAL` or `APPROVED`. A pending request stores its submission-time reason in `policyEvidence.approvalReason`, after any locked schedule check. Review changes the decision source, never that reason.
 - **Review** (`reviewCommandRequest`) sets `APPROVED` or `REJECTED`.
-- **Cancel** moves `PENDING_APPROVAL` / `APPROVED` to `CANCELLED`, and `RUNNING` to `CANCELLING`.
+- **Cancel** moves `PENDING_APPROVAL` / `APPROVED` to `CANCELLED`, and `RUNNING` to `CANCELLING`. The call that wins that compare-and-swap writes `cancellationSource` in the same transaction; a losing call writes nothing. A call with a session is a person's and records `OPERATOR`; a trusted caller without one records `OPERATOR` for the person it acts for (a cancelled playbook run) or `TIMEOUT` for its own deadline (a playbook step), never a value from a request body. The journal line written after the commit is for people: nothing decides from it.
 - **`APPROVED → RUNNING`** inserts the `command.execution` job in the same transaction. Jobs have `maxAttempts: 1`, so an expired job is never re-claimed; recovery decides what happens instead.
 - **Settlement** happens once: by the caller that wins the settle compare-and-swap (`settleCommandRequest`), or by recovery. The request heartbeat covers target execution only and stops before settlement writes the terminal status: a renewal of a settled request matches no row and would report a finished command as lease-lost.
 
@@ -72,13 +73,18 @@ Running shell commands on managed servers under change control. A `CommandReques
     - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/api/commands/review/route.ts`.
     - Audit writes swallow errors. `AuditLog` is a plain table with no hash chain; `audit/chain-service.ts` correlates evidence at read time.
 15. **One target eligibility, as dispatch sees it.** `target-availability.ts` decides which servers the command picker, request creation, the server inventory and deployments accept. Without a live Agent a target runs over SSH, which dispatch refuses without a stored login and a pinned host key, so such a target is not offered (`ssh-not-ready`, or `agent-offline` for an Agent-managed node whose Agent is not live; `recently-offline` is kept for a fresh offline probe). Whether a stored key holds its private half is still found only at dispatch.
+16. **Automatic reissue reads one committed fact.** A producer that retries on its own (a playbook step) asks `readCommandReissue` before it issues the same operation as a new request. One read of the status, the cancellation's winner and the targets answers it:
+    - it refuses while the request is missing or not terminal, after it completed, when a target is unsettled or has an unknown outcome, when a target completed (partial success), and when the request or a target was rejected;
+    - it refuses after an `OPERATOR` cancellation however the request ended, and after any cancellation whose source is null (unknown);
+    - only a `TIMEOUT` winner whose targets all ended confirmed and uncompleted, or a clean failure, may be followed by a new request;
+    - the migration that added the column set `TIMEOUT` for older cancellations carrying the exact journal line the timeout used to write, so there is no fallback reader. Producers keep their own waiting, step policy and error wording.
 
 ## Tests
 
 - `src/lib/command/__tests__/`:
-  - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`;
+  - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`, `cancellation-winner` (two connections racing to cancel, a failure between the commit and the journal line, the migration's conversion);
   - unit: `reviewed-content`, `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
-- `src/lib/command/execution-worker.test.ts`, `src/app/api/commands/review/__tests__/route.test.ts` (single and batch review), `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`.
+- `src/lib/command/execution-worker.test.ts`, `src/app/api/commands/review/__tests__/route.test.ts` (single and batch review), `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`, `src/lib/playbook/__tests__/command-step-timeout-retry.integration.test.ts` (which cancellations let a playbook step issue its command again).
 - The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt versions: `legacy-password-receipt.test.ts`.
 
 ## Known debt (do not copy)

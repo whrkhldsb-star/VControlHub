@@ -1,6 +1,7 @@
 /** How a command step waits for its request, and whether a failed attempt may be followed by a new one. */
 
 import { prisma } from "@/lib/db";
+import { readCommandReissue, type CommandReissue } from "@/lib/command";
 import { cancelCommandRequest } from "@/lib/command/service";
 import { CommandOutcomeUnknownError, NonRetryableStepError, coded } from "./step-errors";
 
@@ -53,38 +54,40 @@ async function pollUntilTerminal(
   return null;
 }
 
+/** The step's error for a command whose operation the command domain refuses to have issued again. */
+function refuseReissue(commandRequestId: string, { status, refusal }: CommandReissue): void {
+  switch (refusal) {
+    case null:
+      return;
+    case "active":
+      throw new CommandOutcomeUnknownError(`command request ${commandRequestId} is ${status ?? "missing"}; not retrying while it may still be running`);
+    case "completed":
+      throw new CommandOutcomeUnknownError(`command request ${commandRequestId} completed; not running the command again`);
+    case "outcome_unknown":
+      throw new CommandOutcomeUnknownError(
+        `command request ${commandRequestId} ended with ${status}, but a target could not confirm the remote process stopped; not retrying`,
+      );
+    case "completed_on_target":
+      throw coded(new NonRetryableStepError(`command request ${commandRequestId} already completed on a target; not retrying the batch`), "command_failed");
+    case "rejected":
+      throw coded(new NonRetryableStepError(`command request ${commandRequestId} was rejected; not retrying`), "command_rejected");
+    case "cancelled":
+      throw coded(new NonRetryableStepError(`command request ${commandRequestId} was cancelled; not retrying`), "command_cancelled");
+  }
+}
+
 /**
  * FAILED/CANCELLED is also how a lost executor or an Agent that never
  * confirmed a stop is recorded; such a target may still be running remotely.
  * Every non-COMPLETED terminal state goes through this before any further
  * attempt may be created — after a plain wait, after a timeout's cancellation
  * wait, and when a reclaimed run finds its previous request already terminal.
+ * A timeout can race an operator's cancel, and a reclaimed worker has no
+ * in-memory record of which one won: the command domain answers from what the
+ * winner committed.
  */
-async function assertFailedCommandCanRetry(commandRequestId: string, status: string): Promise<void> {
-  const targets = await prisma.commandTarget.findMany({
-    where: { commandRequestId }, select: { status: true, outcomeUnknown: true },
-  });
-  if (targets.some((target) => target.outcomeUnknown || !COMMAND_TERMINAL.has(target.status))) {
-    throw new CommandOutcomeUnknownError(
-      `command request ${commandRequestId} ended with ${status}, but a target could not confirm the remote process stopped; not retrying`,
-    );
-  }
-  if (targets.some((target) => target.status === "COMPLETED")) {
-    throw coded(new NonRetryableStepError(`command request ${commandRequestId} already completed on a target; not retrying the batch`), "command_failed");
-  }
-  if (status === "REJECTED" || targets.some((target) => target.status === "REJECTED")) {
-    throw coded(new NonRetryableStepError(`command request ${commandRequestId} was rejected; not retrying`), "command_rejected");
-  }
-  if (status === "CANCELLED" || targets.some((target) => target.status === "CANCELLED")) {
-    // Only the caller that wins cancelCommandRequest's CAS records this log.
-    // A timeout can race an operator's cancel, and a reclaimed worker has no
-    // in-memory record of which one actually initiated the cancellation.
-    const timeout = await prisma.executionLog.findFirst({
-      where: { commandRequestId, serverId: null, summary: { startsWith: `Command cancellation requested by ${TIMEOUT_ACTOR_ID};` } },
-      select: { id: true },
-    });
-    if (!timeout) throw coded(new NonRetryableStepError(`command request ${commandRequestId} was cancelled; not retrying`), "command_cancelled");
-  }
+async function assertFailedCommandCanRetry(commandRequestId: string): Promise<void> {
+  refuseReissue(commandRequestId, await readCommandReissue(commandRequestId));
 }
 
 /**
@@ -99,34 +102,31 @@ async function assertFailedCommandCanRetry(commandRequestId: string, status: str
 export async function assertCommandRetryable(commandRequestIds: string[], cause: unknown): Promise<void> {
   const reason = cause instanceof Error ? cause.message : String(cause);
   for (const commandRequestId of commandRequestIds) {
-    let status: string | undefined;
+    let reissue: CommandReissue;
     try {
-      status = (await prisma.commandRequest.findUnique({ where: { id: commandRequestId }, select: { status: true } }))?.status;
-      if (status && COMMAND_TERMINAL.has(status) && status !== "COMPLETED") {
-        await assertFailedCommandCanRetry(commandRequestId, status);
-      }
+      reissue = await readCommandReissue(commandRequestId);
     } catch (lookupError) {
-      if (lookupError instanceof NonRetryableStepError) throw lookupError;
       throw new CommandOutcomeUnknownError(
         `step failed (${reason}) and the state of command request ${commandRequestId} could not be read (${lookupError instanceof Error ? lookupError.message : String(lookupError)}); not retrying while it may still be running`,
       );
     }
-    if (!status || !COMMAND_TERMINAL.has(status)) {
+    if (reissue.refusal === "active") {
       throw new CommandOutcomeUnknownError(
-        `step failed (${reason}) while command request ${commandRequestId} is ${status ?? "missing"}; not retrying while it may still be running`,
+        `step failed (${reason}) while command request ${commandRequestId} is ${reissue.status ?? "missing"}; not retrying while it may still be running`,
       );
     }
-    if (status === "COMPLETED") {
+    if (reissue.refusal === "completed") {
       throw new CommandOutcomeUnknownError(
         `step failed (${reason}) after command request ${commandRequestId} completed; not running the command again`,
       );
     }
+    refuseReissue(commandRequestId, reissue);
   }
 }
 
 export async function terminalOutcome(commandRequestId: string, status: string): Promise<string> {
   if (status === "COMPLETED") return `command request ${commandRequestId} completed`;
-  await assertFailedCommandCanRetry(commandRequestId, status);
+  await assertFailedCommandCanRetry(commandRequestId);
   throw coded(new Error(`command request ${commandRequestId} ended with ${status}`), status === "CANCELLED" ? "command_cancelled" : "command_failed");
 }
 
@@ -150,6 +150,7 @@ export async function waitForCommand(
       commandRequestId,
       actorId: TIMEOUT_ACTOR_ID,
       reason: `Playbook step timed out after ${timeoutSec}s`,
+      source: "TIMEOUT",
     });
   } catch {
     // Best-effort: the request may already be terminal. Whatever happened, the
@@ -169,6 +170,6 @@ export async function waitForCommand(
   // The cancellation may have ended as FAILED/CANCELLED with a target whose
   // stop was never confirmed (e.g. an Agent that did not acknowledge): that
   // is not a clean timeout a retry may follow.
-  await assertFailedCommandCanRetry(commandRequestId, settled);
+  await assertFailedCommandCanRetry(commandRequestId);
   throw coded(new Error(`command request ${commandRequestId} timed out after ${timeoutSec}s (${settled})`), "command_timed_out");
 }

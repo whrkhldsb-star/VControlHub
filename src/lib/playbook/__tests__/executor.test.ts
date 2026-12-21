@@ -22,7 +22,6 @@ vi.mock("@/lib/db", () => ({
 		notification: { findUnique: vi.fn(async () => null) },
 		playbookRun: { updateMany: mocks.playbookRunUpdateMany },
 		commandRequest: { findUnique: mocks.commandRequestFindUnique },
-		commandTarget: { findMany: vi.fn(async () => [{ status: "FAILED", outcomeUnknown: false }]) },
 		teamMember: { findUnique: mocks.teamMemberFindUnique },
 	},
 }));
@@ -491,12 +490,14 @@ describe("executePlaybookChain", () => {
 		mocks.createCommandRequest
 			.mockResolvedValueOnce({ id: "request-1" })
 			.mockResolvedValueOnce({ id: "request-2" });
+		const cleanFailure = { status: "FAILED", cancellationSource: null, targets: [{ status: "FAILED", outcomeUnknown: false }] };
 		mocks.commandRequestFindUnique
-			// waitForCommand poll for request-1 → FAILED
+			// waitForCommand poll for request-1 → FAILED, then the command domain's reissue check
 			.mockResolvedValueOnce({ status: "FAILED" })
-			// retry gate: the failed attempt's idempotency key, then request-1's state
+			.mockResolvedValueOnce(cleanFailure)
+			// retry gate: the failed attempt's idempotency key, then request-1's reissue check
 			.mockResolvedValueOnce(null)
-			.mockResolvedValueOnce({ status: "FAILED" })
+			.mockResolvedValueOnce(cleanFailure)
 			// resolveResumableCommandRequestId on attempt 1 should not see live running id
 			// (cleared by onRetry); create request-2 then wait COMPLETED
 			.mockResolvedValueOnce({ status: "COMPLETED" });
@@ -534,7 +535,8 @@ describe("executePlaybookChain", () => {
 		mocks.createCommandRequest.mockResolvedValueOnce({ id: "request-fresh" });
 		// The resumed attempt already consumed its only dispatch.
 		mocks.commandRequestFindUnique
-			.mockResolvedValueOnce({ id: "request-old", status: "FAILED" });
+			.mockResolvedValueOnce({ id: "request-old", status: "FAILED" })
+			.mockResolvedValueOnce({ status: "FAILED", cancellationSource: null, targets: [{ status: "FAILED", outcomeUnknown: false }] });
 
 		const playbook = buildPlaybook([
 			{

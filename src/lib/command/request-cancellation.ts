@@ -1,3 +1,4 @@
+import type { CommandCancellationSource } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { commandRequestTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -9,12 +10,18 @@ import { maskOutputAtRestFor } from "./output-masker-settings";
 import type { CommandSessionScope } from "./request-submission";
 import { cancelActiveCommandChild } from "./service-execution";
 
-export async function cancelCommandRequest(input: {
+type CancelCommandInput = {
   commandRequestId: string;
   actorId: string;
   reason?: string;
-  session?: CommandSessionScope | null;
-}) {
+} & (
+  /** A person through a route: always the operator's cancellation. */
+  | { session: CommandSessionScope; source?: never }
+  /** A trusted caller without a session: the person it acts for (the default), or its own deadline. */
+  | { session?: null; source?: CommandCancellationSource }
+);
+
+export async function cancelCommandRequest(input: CancelCommandInput) {
   const commandRequestId = input.commandRequestId.trim();
   if (!commandRequestId) {
     throw new ValidationError(t("backend.command.requestNotFound"));
@@ -59,12 +66,15 @@ export async function cancelCommandRequest(input: {
     .map((target) => target.id);
   const now = new Date();
   const reason = input.reason?.trim();
+  // Checked at run time too: a call that carries a session is a person's, whatever else it says.
+  const source: CommandCancellationSource = input.session ? "OPERATOR" : input.source ?? "OPERATOR";
 
   const { stderr } = await maskOutputAtRestFor({ stdout: null, stderr: `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}` });
   await prisma.$transaction(async tx => {
     // CAS claim FIRST so a concurrent finalize/recovery that already moved the
     // request to COMPLETED/FAILED/CANCELLED does not get SIGTERM while history
-    // stays terminal (kill only after we own the cancel transition).
+    // stays terminal (kill only after we own the cancel transition). Only the
+    // winner records who cancelled, in the same commit as the status.
     const claimed = await tx.commandRequest.updateMany({
       where: {
         id: commandRequestId,
@@ -72,8 +82,8 @@ export async function cancelCommandRequest(input: {
         ...(input.session ? commandRequestTeamWhere(input.session) : {}),
       },
       data: request.status === "RUNNING"
-        ? { status: "CANCELLING" }
-        : { status: "CANCELLED", workerId: null, workerHeartbeatAt: null },
+        ? { status: "CANCELLING", cancellationSource: source }
+        : { status: "CANCELLED", cancellationSource: source, workerId: null, workerHeartbeatAt: null },
     });
     if (claimed.count === 0) {
       throw new BusinessError(t("backend.command.cannotCancelEnded"));
@@ -109,6 +119,7 @@ export async function cancelCommandRequest(input: {
     (count, targetId) => count + (cancelActiveCommandChild(targetId) ? 1 : 0),
     0,
   );
+  // The journal, for people. Nothing decides from it: who cancelled is the source committed with the status.
   await prisma.executionLog.create({
     data: {
       commandRequestId,
