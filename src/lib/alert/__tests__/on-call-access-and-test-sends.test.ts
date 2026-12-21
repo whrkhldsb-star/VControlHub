@@ -133,7 +133,7 @@ describe("S4-P1-2: an account that is paged can open and acknowledge the inciden
 		expect(incidents).toEqual([expect.objectContaining({ id: "inc_1", canAcknowledge: true, ownedByPlatform: false })]);
 
 		const listed = sqlText(db.$queryRaw.mock.calls.at(-1)!);
-		expect(listed).toContain(`r."teamId" = <team_a> AND <u_call> = ANY(COALESCE(r."onCallUserIds", '{}'))`);
+		expect(listed).toContain(`r."teamId" = <team_a> AND <u_call> = ANY(r."onCallUserIds")`);
 	});
 
 	it("leaves an alert manager's list unnarrowed", async () => {
@@ -160,7 +160,7 @@ describe("S4-P1-2: an account that is paged can open and acknowledge the inciden
 		expect(res.status).toBe(200);
 		// Both the read and the write carry the duty: an id outside it is simply not there.
 		for (const call of db.$queryRaw.mock.calls) {
-			expect(sqlText(call)).toContain(`<u_call> = ANY(COALESCE(r."onCallUserIds", '{}'))`);
+			expect(sqlText(call)).toContain(`<u_call> = ANY(r."onCallUserIds")`);
 		}
 		expect(audit).toHaveBeenCalledWith("u_call", "alert_incident.acknowledge", { incidentId: "inc_1", status: "ACKNOWLEDGED" }, undefined, "team_a");
 

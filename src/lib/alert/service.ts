@@ -275,12 +275,11 @@ async function updateScopedAlertRule(
 		.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel));
 	const [row] = await prisma.$transaction(async (tx) => {
 		await lockAlertPlaybookBindings(tx, [...current.playbookIds, ...(input.playbookIds ?? [])]);
-		// Prisma exposes historical NULL arrays as []. Check their effective
-		// contents under the rule row lock before validating the bound definitions.
+		// Check the bindings under the rule row lock before validating the bound definitions.
 		const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM alert_rules WHERE id = ${id}
 			AND "teamId" IS NOT DISTINCT FROM ${current.teamId} AND "updatedAt" = ${current.updatedAt} AND enabled = ${current.enabled}
-			AND COALESCE("serverIds", '{}') = ${current.serverIds}::text[] AND COALESCE("playbookIds", '{}') = ${current.playbookIds}::text[]
-			AND COALESCE("notifyChannels", '{}') = ${current.notifyChannels}::text[] FOR UPDATE`;
+			AND "serverIds" = ${current.serverIds}::text[] AND "playbookIds" = ${current.playbookIds}::text[]
+			AND "notifyChannels" = ${current.notifyChannels}::text[] FOR UPDATE`;
 		if (!locked.length) return [];
 		await assertRuleChangeInScope(tx, current, input, session);
 		const rows = await tx.alertRule.updateManyAndReturn({ where: { ...where, teamId: current.teamId, updatedAt: current.updatedAt }, data });

@@ -168,7 +168,7 @@ export async function resolveOrphanedAlertIncidents(options?: {
         FROM alert_rules r, (VALUES ${Prisma.join(reviewed)}) v(id, opened, owner)
         WHERE i.id = v.id AND i."createdAt" = v.opened AND i.status IN ('OPEN', 'ACKNOWLEDGED')
           AND r.id = i."ruleId" AND r."teamId" IS NOT DISTINCT FROM v.owner AND i."serverId" IS NOT NULL${hostScopeGuard}
-          AND NOT (r.enabled AND r.metric = i.metric AND (COALESCE(cardinality(r."serverIds"), 0) = 0 OR i."serverId" = ANY(r."serverIds"))
+          AND NOT (r.enabled AND r.metric = i.metric AND (cardinality(r."serverIds") = 0 OR i."serverId" = ANY(r."serverIds"))
             AND EXISTS (SELECT 1 FROM servers s LEFT JOIN teams t ON t.id = s."teamId"
               WHERE s.id = i."serverId" AND s.enabled AND t."deletedAt" IS NULL AND (r."teamId" IS NULL OR r."teamId" = s."teamId")))`);
     }

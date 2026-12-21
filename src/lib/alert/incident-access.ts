@@ -31,7 +31,7 @@ function incidentActionScope(session: Pick<SessionPayload, "userId" | "roles" | 
       OR ((r."teamId" = ${session.currentTeamId}${platformRule}) AND EXISTS
         (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${rawServerScope(session, "canRead")})))`;
   return session && onCallOnly
-    ? Prisma.sql`(${teamScope} AND r."teamId" = ${session.currentTeamId} AND ${session.userId} = ANY(COALESCE(r."onCallUserIds", '{}')))`
+    ? Prisma.sql`(${teamScope} AND r."teamId" = ${session.currentTeamId} AND ${session.userId} = ANY(r."onCallUserIds"))`
     : teamScope;
 }
 
@@ -193,7 +193,7 @@ export async function listAlertIncidents(options?: {
   if (!teamId) return [];
   // On call covers the customer's own rules only: a platform rule pages the platform's administrators.
   const duty = onCallOnly
-    ? Prisma.sql`AND r."teamId" = ${teamId} AND ${session.userId} = ANY(COALESCE(r."onCallUserIds", '{}'))`
+    ? Prisma.sql`AND r."teamId" = ${teamId} AND ${session.userId} = ANY(r."onCallUserIds")`
     : Prisma.empty;
 
   // AlertIncident has no server relation. Read both sides on one snapshot so

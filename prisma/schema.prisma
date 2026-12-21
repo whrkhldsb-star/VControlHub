@@ -1195,8 +1195,8 @@ model AlertRule {
   operator          String // gt | gte | lt | lte | eq
   threshold         Float
   durationSeconds   Int             @default(0) // 0 = instant alert
-  serverIds         String[] // empty = all servers
-  notifyChannels    String[] // ["in_app", "email", "webhook"]
+  serverIds         String[]        @default([]) // empty = all servers
+  notifyChannels    String[]        @default([]) // ["in_app", "email", "webhook"]
   webhookUrl        String?
   playbookIds       String[]        @default([]) // playbooks to run when this alert triggers
   cooldownMinutes   Int             @default(30)
