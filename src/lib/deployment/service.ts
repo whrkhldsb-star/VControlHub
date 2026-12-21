@@ -170,7 +170,7 @@ export async function createDeploymentRunFromTemplate(
   if (!idempotencyKey) return createDeploymentRunFromTemplateUnlocked(input, session);
   const release = await acquireAdvisoryLock("deployment", `create:${idempotencyKey}`);
   try {
-    return await createDeploymentRunFromTemplateUnlocked({ ...input, idempotencyKey }, session, `${idempotencyScope}:${rawIdempotencyKey}`);
+    return await createDeploymentRunFromTemplateUnlocked({ ...input, idempotencyKey }, session);
   } finally {
     await release();
   }
@@ -188,14 +188,12 @@ async function createDeploymentRunFromTemplateUnlocked(
     approval?: DeploymentApprovalOptions;
   },
   session: SessionScope,
-  // compat(remove by 2027-03-31): deployment runs requested before idempotency keys were namespaced replay under their old key.
-  legacyKey?: string,
 ) {
   const normalized = normalizeDeploymentInput(input);
   const teamId = teamCreateData(session).teamId ?? null;
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   const existing = idempotencyKey ? await prisma.deploymentRun.findFirst({
-    where: { idempotencyKey: { in: legacyKey ? [idempotencyKey, legacyKey] : [idempotencyKey] }, teamId, ...deploymentRunTeamWhere(session) },
+    where: { idempotencyKey, teamId, ...deploymentRunTeamWhere(session) },
     include: { commandRequest: { select: { status: true } } },
   }) : null;
   if (existing) {

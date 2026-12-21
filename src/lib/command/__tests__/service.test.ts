@@ -1545,16 +1545,15 @@ describe("command service execution flow", () => {
     await expect(createCommandRequest(input)).rejects.toMatchObject({ status: 409 });
   });
 
-  it("replays a matching legacy public key but refuses a reserved key even for its original author", async () => {
-    const input = { title: "Check", command: "uptime", requesterId: "user", submissionMode: "assistant" as const, serverIds: ["srv"] };
-    const session = { userId: "user", roles: ["operator" as const], currentTeamId: "team" };
-    const existing = { id: "prior", command: "uptime", status: "PENDING_APPROVAL", targets: [{ serverId: "srv" }] };
-    mockPrisma.commandRequest.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
-    mockPrisma.commandTarget.findMany.mockResolvedValueOnce([]);
-    expect(await createCommandRequest({ ...input, idempotencyKey: "client:check" }, session, "api")).toMatchObject({ id: "prior", targets: [] });
-    mockPrisma.commandRequest.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
-    await expect(createCommandRequest({ ...input, idempotencyKey: "ai-hosted-action:check" }, session, "api")).rejects.toMatchObject({ status: 409 });
-    expect(mockPrisma.commandRequest.create).not.toHaveBeenCalled();
+  it("looks a public key up only in its namespaced form, never as the client sent it", async () => {
+    mockPrisma.commandRequest.findFirst.mockResolvedValue(null);
+    mockPrisma.commandRequest.create.mockResolvedValue({ id: "new", status: "PENDING_APPROVAL", targets: [] });
+    await createCommandRequest({
+      title: "Check", command: "uptime", requesterId: "user", submissionMode: "assistant", serverIds: ["srv"], idempotencyKey: "ai-hosted-action:check",
+    }, { userId: "user", roles: ["operator"], currentTeamId: "team" }, "api");
+    const lookups = mockPrisma.commandRequest.findFirst.mock.calls.map(([args]) => args.where.idempotencyKey);
+    expect(lookups.length).toBeGreaterThan(0);
+    expect(lookups.every(key => /^api:[a-f0-9]{64}$/.test(key))).toBe(true);
   });
 
   it("gives public submissions separate keys per team and requester, including automation-shaped inputs", async () => {

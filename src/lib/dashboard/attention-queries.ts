@@ -1,4 +1,4 @@
-import { manualRunKeyPrefix, manualRunPrefix } from "@/lib/command/approval-identity";
+import { manualRunPrefix } from "@/lib/command/approval-identity";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -64,8 +64,6 @@ export async function dashboardCommands(session: TeamSession) {
 			pending,
 			{ requesterId: { not: session.userId } },
 			{ OR: [{ idempotencyKey: null }, { NOT: { idempotencyKey: { startsWith: escapeLikeLiteral(manualRunPrefix(session.userId)) } } }] },
-			// Older manual requests have no recorded initiator. Only team managers can review them.
-			{ OR: [{ scheduledTaskRuns: { none: { manual: true } } }, { idempotencyKey: { startsWith: manualRunKeyPrefix } }] },
 		],
 	};
 	const canReadServers = sessionHasPermission(session, "server:read");

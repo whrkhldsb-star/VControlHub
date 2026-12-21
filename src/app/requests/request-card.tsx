@@ -218,7 +218,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 										requiresCriticalAck={Boolean(request.requiresCriticalAck)}
 										riskAckKind={request.riskAckKind ?? null}
 									/>
-								) : canApprove && !request.unattributedManualRun && request.status === "PENDING_APPROVAL" ? (
+								) : canApprove && request.status === "PENDING_APPROVAL" ? (
 									<p className="mt-4 text-xs text-[var(--text-muted)]">{t("requestsPage.review.ownRequest", locale)}</p>
 								) : null}
 								{mayCancel(request) && (

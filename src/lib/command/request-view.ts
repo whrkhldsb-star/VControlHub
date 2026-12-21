@@ -39,7 +39,6 @@ export function mapCommandRequest(
   >[number] & {
     _count: { targets: number };
     requester: { id: string; username: string; displayName: string | null };
-    scheduledTaskRuns: { manual: boolean }[];
     approvals: Array<Record<string, unknown>>;
     targets: Array<Record<string, unknown>>;
     executionLogs: Array<Record<string, unknown>>;
@@ -121,7 +120,6 @@ export function mapCommandRequest(
     haltedAt: request.haltedAt instanceof Date ? request.haltedAt.toISOString() : (request.haltedAt as string | null) ?? null,
     requesterId: request.requesterId,
     runInitiatorId,
-    unattributedManualRun: !runInitiatorId && Boolean(request.scheduledTaskRuns?.length),
     createdAt: request.createdAt?.toISOString?.() ?? request.createdAt,
     updatedAt: request.updatedAt?.toISOString?.() ?? request.updatedAt,
     requester: request.requester,

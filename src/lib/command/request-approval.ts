@@ -36,7 +36,6 @@ export async function reviewCommandRequest(
       // another team's (or unassigned legacy) request.
       ...(session ? commandRequestTeamWhere(session) : {}),
     },
-    include: { scheduledTaskRuns: { where: { manual: true }, select: { manual: true }, take: 1 } },
   });
 
   if (!request) {
@@ -69,23 +68,20 @@ export async function reviewCommandRequest(
   // approvers when platform `command.selfReview = "approvers"`) may still
   // self-review in single-operator deployments.
   const policies = await getApprovalPolicySettings({ fresh: true });
-  const initiator = manualRunInitiator(request.idempotencyKey);
-  // compat(remove by 2027-03-31): scheduled-task runs requested before the manual-run initiator was recorded in the idempotency key.
-  const legacyManual = request.scheduledTaskRuns?.length && !initiator;
-  const isSelfReview = request.requesterId === payload.approverId || initiator === payload.approverId || Boolean(legacyManual);
+  const isSelfReview = request.requesterId === payload.approverId || manualRunInitiator(request.idempotencyKey) === payload.approverId;
   if (isSelfReview && !maySelfReviewCommands(session, policies.commandSelfReview)) {
     throw new BusinessError(t("backend.command.cannotSelfReview"));
   }
 
   // Protected AI config writes / rollbacks require explicit critical acknowledgement on approval.
   if (payload.approved && typeof prisma.aiHostedAction?.findFirst === "function") {
-    const actionIdFromKey = hostedActionIdFromKey(request.idempotencyKey);
-    if (actionIdFromKey) {
+    // Only a request an AI card handed over can carry a protected config write.
+    if (hostedActionIdFromKey(request.idempotencyKey)) {
       const linkedAction = await prisma.aiHostedAction.findFirst({
         where: {
           teamId: request.teamId,
           actionType: { in: ["modify_config", "rollback_config"] },
-          OR: [{ commandRequestId: request.id }, { id: actionIdFromKey }],
+          commandRequestId: request.id,
         },
         select: { actionType: true, params: true },
       });

@@ -73,30 +73,17 @@ export async function loadConfigReviewActionsByRequestId(
   if (requests.length === 0 || typeof prisma.aiHostedAction?.findMany !== "function") return result;
   const candidateRequests = requests.filter((req) => Boolean(hostedActionIdFromKey(req.idempotencyKey)));
   if (candidateRequests.length === 0) return result;
-  const requestIds = candidateRequests.map((req) => req.id);
-  const actionIds = candidateRequests
-    .map((req) => hostedActionIdFromKey(req.idempotencyKey))
-    .filter((id): id is string => Boolean(id));
   const actions = await prisma.aiHostedAction.findMany({
     where: {
       actionType: { in: ["modify_config", "rollback_config"] },
-      OR: [
-        { commandRequestId: { in: requestIds } },
-        ...(actionIds.length > 0 ? [{ id: { in: actionIds } }] : []),
-      ],
+      commandRequestId: { in: candidateRequests.map((req) => req.id) },
     },
     select: { id: true, commandRequestId: true, actionType: true, params: true, serverId: true, teamId: true },
   });
   if (!Array.isArray(actions)) return result;
-  const byCommandId = new Map<string, (typeof actions)[number]>();
-  const byActionId = new Map<string, (typeof actions)[number]>();
-  for (const action of actions) {
-    if (action.commandRequestId) byCommandId.set(action.commandRequestId, action);
-    byActionId.set(action.id, action);
-  }
+  const byCommandId = new Map(actions.map((action) => [action.commandRequestId, action]));
   for (const req of candidateRequests) {
-    const keyId = hostedActionIdFromKey(req.idempotencyKey);
-    const matched = byCommandId.get(req.id) ?? (keyId ? byActionId.get(keyId) : undefined);
+    const matched = byCommandId.get(req.id);
     if (matched && matched.teamId === req.teamId) {
       result.set(req.id, matched);
     }

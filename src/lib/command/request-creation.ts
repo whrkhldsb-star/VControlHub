@@ -25,9 +25,6 @@ import { classifyCommandRiskForTargets, isHighOrCriticalRisk } from "./risk-clas
 import { clampRolloutConcurrency, createCommandSchema, type CreateCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
 
-// Older public submissions had no provenance column. A collision with any
-// internal producer's prefix cannot safely identify a public receipt.
-const RESERVED_COMMAND_KEY = /^(?:api|playbook|scheduled-task|deployment(?:-rollback)?|ai-hosted-action|ai-automation):/;
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
 // Only a reviewer's decision is an approval. An automatic mode or the requester's confirmation is named as such; a
@@ -63,8 +60,7 @@ export async function createCommandRequest(
     ...(session ? { where: { server: { AND: [{ teamId }, serverTeamWhere(session)] } } } : {}),
   };
 
-  // compat(remove by 2027-03-31): public idempotency keys accepted before reserved command keys existed may replay but never claim a reserved key.
-  async function replay(idempotencyKey: string, legacyPublic = false) {
+  async function replay(idempotencyKey: string) {
     const existing = await prisma.commandRequest.findFirst({
       where: { idempotencyKey, teamId, requesterId: payload.requesterId, ...(session ? { AND: commandRequestTeamWhere(session) } : {}) },
       include: {
@@ -75,9 +71,6 @@ export async function createCommandRequest(
       },
     });
     if (!existing) return null;
-    if (legacyPublic && RESERVED_COMMAND_KEY.test(idempotencyKey)) {
-      throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
-    }
     const existingOrderedIds = existing.targets.map((target) => target.serverId);
     const serverIds = new Set(existingOrderedIds);
     const sameSet =
@@ -125,12 +118,6 @@ export async function createCommandRequest(
   if (storedKey) {
     const existing = await replay(storedKey);
     if (existing) return existing;
-    // Read old public keys for clients retrying a submission across an upgrade.
-    // The legacy lookup enforces the same author, team, payload and read scope.
-    if (rawKey && storedKey !== rawKey) {
-      const legacy = await replay(rawKey, true);
-      if (legacy) return legacy;
-    }
   }
 
   // Scope servers by session teamWhere, or by stamped teamId on system paths
@@ -181,7 +168,7 @@ export async function createCommandRequest(
       if (!sessionHasPermission(session, "command:approve")) {
         throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: "command:approve" }));
       }
-      if (!mayReviewCommandRequest(session, payload.requesterId, null, false, policies.commandSelfReview)) {
+      if (!mayReviewCommandRequest(session, payload.requesterId, null, policies.commandSelfReview)) {
         throw new BusinessError(t("backend.command.cannotSelfReview"));
       }
     }

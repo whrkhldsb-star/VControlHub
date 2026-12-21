@@ -327,9 +327,11 @@ export async function executeAutomationProposal(
       },
       session,
       undefined,
-      async (tx) => {
+      async (tx, commandRequestId) => {
         // Refuse a target repointed since the card was proposed (rows locked FOR SHARE until commit).
         await assertFrozenHostedEndpoints(tx, null, raw);
+        // Linked with the request: its outcome can come back before the card records the hand-off.
+        await tx.aiHostedAction.updateMany({ where: { id: hostedActionId, commandRequestId: null }, data: { commandRequestId } });
       },
       {
         origin: "AI_AUTOMATION",

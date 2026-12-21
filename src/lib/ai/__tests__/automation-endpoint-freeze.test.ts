@@ -77,9 +77,12 @@ describe("R10 behavioral integration checks", () => {
 		);
 		// Inside the request transaction the frozen endpoints are read again, locked: a host repointed after
 		// confirmation began still refuses the command.
-		const recheck = createCommandRequest.mock.calls[0]![3] as (tx: unknown) => Promise<void>;
-		const locked = (row: typeof baseServer) => ({ $queryRaw: vi.fn(async () => [row]) });
-		await expect(recheck(locked(baseServer))).resolves.toBeUndefined();
-		await expect(recheck(locked({ ...baseServer, host: "10.0.0.99" }))).rejects.toThrow();
+		const recheck = createCommandRequest.mock.calls[0]![3] as (tx: unknown, commandRequestId: string) => Promise<void>;
+		const link = vi.fn(async () => ({ count: 1 }));
+		const locked = (row: typeof baseServer) => ({ $queryRaw: vi.fn(async () => [row]), aiHostedAction: { updateMany: link } });
+		await expect(recheck(locked(baseServer), "cmd_1")).resolves.toBeUndefined();
+		// The card is linked in the same transaction: the command's outcome can come back before the card records it.
+		expect(link).toHaveBeenCalledWith({ where: { id: "h_ok", commandRequestId: null }, data: { commandRequestId: "cmd_1" } });
+		await expect(recheck(locked({ ...baseServer, host: "10.0.0.99" }), "cmd_2")).rejects.toThrow();
 	});
 });

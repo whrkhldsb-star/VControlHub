@@ -12,7 +12,7 @@ describe("command review scope", () => {
 
 	it("sends a reviewer's own request to someone else, unless they manage the team or policy allows approver self-review", () => {
 		expect(mayReviewCommandRequest(session("u_1", ["command:approve"]), "u_1")).toBe(false);
-		expect(mayReviewCommandRequest(session("u_1", ["command:approve"]), "u_1", null, false, "approvers")).toBe(true);
+		expect(mayReviewCommandRequest(session("u_1", ["command:approve"]), "u_1", null, "approvers")).toBe(true);
 		expect(mayReviewCommandRequest(session("u_1", ["command:approve"]), "author", "u_1")).toBe(false);
 		expect(mayReviewCommandRequest(session("u_1", ["command:approve"]), "author", "initiator")).toBe(true);
 		// team:manage belongs to the platform role: a template that lists it does not carry it.

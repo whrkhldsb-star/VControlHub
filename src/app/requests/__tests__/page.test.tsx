@@ -55,7 +55,6 @@ const basePage = () => ({ pendingCount: 2, nextCursor: null as string | null, re
     decisionSource: null as string | null,
     isAssistantInitiated: true,
     runInitiatorId: null,
-    unattributedManualRun: false,
     createdAt: "2026-01-01T00:00:00.000Z",
     requester: { id: "u_1", username: "admin", displayName: "管理员" },
     targetCount: 73,
@@ -85,7 +84,6 @@ const basePage = () => ({ pendingCount: 2, nextCursor: null as string | null, re
     decisionSource: null as string | null,
     isAssistantInitiated: false,
     runInitiatorId: null,
-    unattributedManualRun: false,
     createdAt: "2026-01-01T00:00:00.000Z",
     requester: { id: "u_2", username: "operator", displayName: "运维同事" },
     targetCount: 1,
@@ -356,7 +354,7 @@ describe("RequestsPage", () => {
     const page = basePage();
     const other = page.requests[1]!;
     listPage().mockResolvedValueOnce({ ...page, requests: [...page.requests,
-      { ...other, id: "manual", runInitiatorId: "u_1" } as never, { ...other, id: "legacy", unattributedManualRun: true },
+      { ...other, id: "manual", runInitiatorId: "u_1" } as never,
     ] });
     // cmd_1 was filed by u_1. A reviewer does not decide on their own request unless they manage the team.
     vi.mocked(requirePagePermission).mockResolvedValueOnce({ userId: "u_1", username: "u_1", roles: ["operator"], mustChangePassword: false } as never);
@@ -369,7 +367,6 @@ describe("RequestsPage", () => {
     expect(container.querySelector('#command-cmd_1 input[type="checkbox"]')).toBeNull();
     expect(container.querySelector('#command-cmd_2 input[type="checkbox"]')).not.toBeNull();
     expect(container.querySelector('#command-manual input[type="checkbox"]')).toBeNull();
-    expect(container.querySelector('#command-legacy input[type="checkbox"]')).toBeNull();
   });
 
   it("keeps finished requests out of the queue, in a folded history, on a tab that mixes both", async () => {

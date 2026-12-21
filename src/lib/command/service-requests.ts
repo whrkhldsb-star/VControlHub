@@ -4,7 +4,7 @@ import { commandRequestTeamWhere, isGlobalTeamManager, serverTeamWhere } from "@
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
-import { manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { manualRunPrefix } from "./approval-identity";
 import { getApprovalPolicySettings } from "./approval-policy-settings";
 import { maskCommandOutput } from "./output-masker";
 import { buildConfigReviewPreview, loadConfigReviewActionsByRequestId } from "./request-config-review";
@@ -24,7 +24,6 @@ export { deriveApprovalReason, type CommandApprovalReason } from "./request-view
 export { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
 
 const COMMAND_LIST_INCLUDE = {
-  scheduledTaskRuns: { where: { manual: true }, select: { manual: true }, take: 1 },
   requester: { select: { id: true, username: true, displayName: true } },
   approvals: {
     orderBy: { createdAt: "desc" },
@@ -114,7 +113,6 @@ export async function listCommandRequestPage(
       extraClauses.push(
         { requesterId: { not: session.userId } },
         { OR: [{ idempotencyKey: null }, { NOT: { idempotencyKey: { startsWith: escapeLikeLiteral(manualRunPrefix(session.userId)) } } }] },
-        { OR: [{ scheduledTaskRuns: { none: { manual: true } } }, { idempotencyKey: { startsWith: manualRunKeyPrefix } }] },
       );
     }
   }

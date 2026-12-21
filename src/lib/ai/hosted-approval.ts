@@ -80,7 +80,7 @@ export async function approveHostedAction(
   }
   // SoD (self-review) is a platform rule no override changes; resolved for this action's targets all the same.
   const { policies } = await resolveHostedPolicies({ serverIds: hostedActionTargetIds(action), fresh: true });
-  if (!mayReviewCommandRequest(approver, action.requesterId, null, false, policies.commandSelfReview)) {
+  if (!mayReviewCommandRequest(approver, action.requesterId, null, policies.commandSelfReview)) {
     throw new BusinessError(t("backend.command.cannotSelfReview"));
   }
   // The same mandatory critical acknowledgement as a confirmation, on every branch, after the branch's own

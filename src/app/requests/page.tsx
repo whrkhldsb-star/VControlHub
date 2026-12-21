@@ -104,15 +104,9 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 		canSeeAiOps ? countPendingAiOpsRecommendations().catch(() => 0) : Promise.resolve(0),
 		getApprovalPolicySettings(),
 	]);
-	const awaitsThisReviewer = (request: { status: string; runInitiatorId: string | null; unattributedManualRun: boolean; requester: { id: string } }) =>
+	const awaitsThisReviewer = (request: { status: string; runInitiatorId: string | null; requester: { id: string } }) =>
 		request.status === "PENDING_APPROVAL" &&
-		mayReviewCommandRequest(
-			session,
-			request.requester.id,
-			request.runInitiatorId,
-			request.unattributedManualRun,
-			policies.commandSelfReview,
-		);
+		mayReviewCommandRequest(session, request.requester.id, request.runInitiatorId, policies.commandSelfReview);
 	const pendingHostedActionCount = aiPending?.total ?? 0;
 	const latestProposal = aiPending?.actions[0] ?? null;
 

@@ -25,11 +25,10 @@ export function mayReviewCommandRequest(
 	session: PermissionSession & { userId: string },
 	requesterId: string,
 	runInitiatorId?: string | null,
-	unattributedManualRun = false,
 	selfReviewPolicy: SelfReviewPolicy = "platform_admins",
 ): boolean {
 	return sessionHasPermission(session, "command:approve") && (
-		(!unattributedManualRun && session.userId !== requesterId && session.userId !== runInitiatorId) ||
+		(session.userId !== requesterId && session.userId !== runInitiatorId) ||
 		maySelfReviewCommands(session, selfReviewPolicy)
 	);
 }

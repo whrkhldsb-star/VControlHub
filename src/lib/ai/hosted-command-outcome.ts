@@ -146,22 +146,10 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
     if (!mappedStatus) return false;
 
     // Locate linked AiHostedAction FIRST with a lightweight query so ordinary non-AI
-    // commands never load commandTarget stdout/stderr a second time.
-    // compat(remove by 2027-03-31): commands created before hosted actions were linked by commandRequestId name the action in their idempotency key.
-    const legacyActionId = command.idempotencyKey?.startsWith("ai-hosted-action:")
-      ? command.idempotencyKey.slice("ai-hosted-action:".length)
-      : command.idempotencyKey?.startsWith("ai-automation:")
-        ? command.idempotencyKey.slice("ai-automation:".length)
-        : null;
-
+    // commands never load commandTarget stdout/stderr a second time. Every hand-off links its card in the
+    // transaction that files the request.
     const action = await prisma.aiHostedAction.findFirst({
-      where: {
-        OR: [
-          { commandRequestId: command.id },
-          ...(legacyActionId ? [{ id: legacyActionId }] : []),
-        ],
-        teamId: command.teamId,
-      },
+      where: { commandRequestId: command.id, teamId: command.teamId },
       select: {
         id: true,
         conversationId: true,
