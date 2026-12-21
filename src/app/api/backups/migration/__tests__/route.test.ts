@@ -44,6 +44,6 @@ describe("GET /api/backups/migration", () => {
     const response = await POST(new Request("https://app.example/api/backups/migration", {
       method: "POST", body: JSON.stringify({ action: "export", backupId: "backup" }),
     }));
-    expect(await response.json()).toMatchObject({ packageRelativeDir: "migration-packages/example", tarballRelativePath: tarballRelativePath ?? "" });
+    expect(await response.json()).toMatchObject({ packageRelativeDir: "migration-packages/example", tarballRelativePath });
   });
 });

@@ -66,7 +66,7 @@ describe("POST /api/backups/[id]/restore (offline restore plan)", () => {
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_admin", "backup.restore_plan", { backupId: "bk_1", component: "database" }, undefined, null);
 	});
 
-	it("ignores the legacy wait=1 / confirm inputs: there is no in-app restore any more", async () => {
+	it("ignores inputs of earlier pages (wait=1, confirm): there is no in-app restore any more", async () => {
 		const res = await post({ confirm: "RESTORE" }, "?wait=1");
 		expect(res.status).toBe(200);
 		expect(await res.json()).toHaveProperty("offlineRestore");

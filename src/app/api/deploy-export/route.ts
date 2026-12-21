@@ -9,11 +9,6 @@ import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-p
 import { jsonResponse } from "@/lib/http/json-response";
 
 const deployExportPostSchema = z.object({
-  // Legacy clients may still send these fields; the current export service only
-  // needs domain/appName, so keep them optional instead of blocking the UI.
-  format: z.enum(["docker-compose", "systemd", "env"]).optional(),
-  services: z.array(z.object({ name: z.string(), type: z.string() })).optional(),
-  serverId: z.string().optional(),
   domain: z.string().trim().optional(),
   appName: z.string().trim().optional(),
 });

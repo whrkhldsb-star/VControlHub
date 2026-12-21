@@ -44,10 +44,8 @@ export const createBackupSchema = z.object({
   note: trimmedNote,
 });
 
-// Preparing the offline restore plan changes nothing, so no confirmation token
-// is required; `confirm` from older clients is accepted and ignored.
+// Preparing the offline restore plan changes nothing, so it takes no confirmation.
 export const restoreBackupSchema = z.object({
-  confirm: z.string().optional(),
   component: z.enum(["database", "files", "all"]).optional().default("all"),
 });
 

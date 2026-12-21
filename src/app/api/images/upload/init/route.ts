@@ -54,7 +54,7 @@ export async function POST(request: Request) {
           totalSize: body.totalSize,
           session,
           ...(body.chunkSize !== undefined ? { chunkSize: body.chunkSize } : {}),
-          // Earlier clients omit an empty directory when the user selects the node root.
+          // The image page sends no directory for the node root.
           ...(body.storageNodeId ? { storageNodeId: body.storageNodeId, relativePath: body.relativePath ?? "" } : {}),
         });
         await auditUserAction(

@@ -34,7 +34,7 @@ export function MigrationWizardPanel({ completedBackups: first, nextCursor, canC
   const [lastExport, setLastExport] = useState<{
     packageId: string;
     packageRelativeDir: string;
-    tarballRelativePath?: string;
+    tarballRelativePath: string | null;
   } | null>(null);
   const [packages, setPackages] = useState<
     Array<{
@@ -64,7 +64,7 @@ export function MigrationWizardPanel({ completedBackups: first, nextCursor, canC
           const data = await api.post<{
             packageId: string;
             packageRelativeDir: string;
-            tarballRelativePath?: string;
+            tarballRelativePath: string | null;
           }>("/api/backups/migration", { action: "export", backupId, note: note || undefined });
           setLastExport({
             packageId: data.packageId,
@@ -189,7 +189,7 @@ export function MigrationWizardPanel({ completedBackups: first, nextCursor, canC
           </ActionButton>
           {lastExport && (
             <p className="text-xs text-[var(--text-secondary)]">
-              {t("backupsPage.migration.exportHint", { dir: lastExport.packageRelativeDir, tar: lastExport.tarballRelativePath ?? `${lastExport.packageRelativeDir}.tar.gz` })}
+              {t("backupsPage.migration.exportHint", { dir: lastExport.packageRelativeDir, tar: lastExport.tarballRelativePath ?? "" })}
             </p>
           )}
         </div>

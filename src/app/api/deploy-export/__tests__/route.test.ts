@@ -52,7 +52,7 @@ describe("/api/deploy-export", () => {
     await expect(res.json()).resolves.toEqual({ manifest: { domain: "console.example.test" }, files: {} });
   });
 
-  it("creates portable exports from the current UI payload without legacy format/services fields", async () => {
+  it("creates portable exports from the page's domain and app name", async () => {
     const req = new Request("http://local/api/deploy-export", {
       method: "POST",
       body: JSON.stringify({ domain: " console.example.test ", appName: " vcontrolhub " }),
@@ -71,15 +71,15 @@ describe("/api/deploy-export", () => {
     });
   });
 
-  it("still rejects invalid legacy format values", async () => {
+  it("ignores fields the export does not read", async () => {
     const req = new Request("http://local/api/deploy-export", {
       method: "POST",
-      body: JSON.stringify({ domain: "console.example.test", format: "zip" }),
+      body: JSON.stringify({ domain: "console.example.test", format: "zip", services: [{ name: "app" }], serverId: "srv" }),
     });
 
     const res = await route.POST(req);
 
-    expect(res.status).toBe(400);
-    expect(mocks.createDeploymentExport).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(mocks.createDeploymentExport).toHaveBeenCalledWith({ userId: "u1", domain: "console.example.test", appName: undefined });
   });
 });
