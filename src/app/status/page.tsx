@@ -23,7 +23,8 @@ export const revalidate = 0;
  * /status
  * - Board open (or a platform administrator previewing with ?preview=1): the
  *   public node board, built by the same projection as /api/status/board.
- * - Board closed: the overall platform status only, as before.
+ * - Board closed: the overall platform status only; an administrator reads it
+ *   once, in the internal section beside the checks that decide it.
  * - Signed-in accounts additionally see the internal component checks and
  *   their customer's uptime below (not in guest preview).
  */
@@ -41,21 +42,27 @@ export default async function Page({ searchParams }: { searchParams?: Promise<Re
     },
   );
   const { board, failed: boardFailed } = read;
+  const internalSection = canReadInternalStatus(session) && !preview;
 
   return (
     <PageShell navigation={Boolean(session)}>
       {board ? (
         <PublicBoardClient initial={board} preview={preview} signedIn={Boolean(session)} canManageBoard={isAdmin && !preview} />
       ) : (
-        <ClosedBoard signedIn={Boolean(session)} isAdmin={isAdmin} locale={locale} loadFailed={boardFailed} />
+        // An administrator's internal section opens with the overall status, beside the checks that decide it.
+        <ClosedBoard signedIn={Boolean(session)} isAdmin={isAdmin} locale={locale} loadFailed={boardFailed} showOverall={!(internalSection && isAdmin)} />
       )}
-      {canReadInternalStatus(session) && !preview ? <InternalStatusSection session={session} /> : null}
+      {internalSection ? <InternalStatusSection session={session} /> : null}
     </PageShell>
   );
 }
 
-async function ClosedBoard({ signedIn, isAdmin, locale, loadFailed = false }: { signedIn: boolean; isAdmin: boolean; locale: Awaited<ReturnType<typeof getServerLocale>>; loadFailed?: boolean }) {
-  const status = await getPublicStatusSummary();
+async function ClosedBoard({ signedIn, isAdmin, locale, loadFailed = false, showOverall = true }: {
+  signedIn: boolean; isAdmin: boolean; locale: Awaited<ReturnType<typeof getServerLocale>>; loadFailed?: boolean;
+  /** Off when the internal section below states the overall status: it is said once. */
+  showOverall?: boolean;
+}) {
+  const status = showOverall ? await getPublicStatusSummary() : null;
   return (
     // Visitors get a centred reading column; inside the console it lines up with the sections below.
     <div className={signedIn ? "w-full" : "mx-auto w-full max-w-3xl"}>
@@ -71,19 +78,21 @@ async function ClosedBoard({ signedIn, isAdmin, locale, loadFailed = false }: { 
           {t("statusPage.boardUnavailable.body", locale)}
         </Notice>
       ) : null}
-      <div data-card className="p-5">
-        <div className="flex items-center gap-3">
-          <span className={`inline-block h-3 w-3 rounded-full ${healthDotClass(status.summary.overall)}`} />
-          <span className="text-lg font-medium text-[var(--text-primary)]">
-            {t("statusPage.overallLabel", locale)}
-            {healthLabel(status.summary.overall, locale)}
-          </span>
+      {status ? (
+        <div data-card className="p-5">
+          <div className="flex items-center gap-3">
+            <span className={`inline-block h-3 w-3 rounded-full ${healthDotClass(status.summary.overall)}`} />
+            <span className="text-lg font-medium text-[var(--text-primary)]">
+              {t("statusPage.overallLabel", locale)}
+              {healthLabel(status.summary.overall, locale)}
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-[var(--text-muted)]">
+            {t("statusPage.updatedAt", locale)}
+            {formatDateTime(status.generatedAt, locale)}
+          </p>
         </div>
-        <p className="mt-2 text-xs text-[var(--text-muted)]">
-          {t("statusPage.updatedAt", locale)}
-          {formatDateTime(status.generatedAt, locale)}
-        </p>
-      </div>
+      ) : null}
       {!signedIn && !loadFailed ? <p className="mt-6 text-sm leading-6 text-[var(--text-secondary)]">{t("statusPage.public.detailsHint", locale)}</p> : null}
     </div>
   );

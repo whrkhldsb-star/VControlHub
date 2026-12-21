@@ -139,6 +139,17 @@ describe("/status page exposure", () => {
     expect(html).toContain("Whole platform · all customers");
   });
 
+  it("states the overall status once to an administrator when the board is closed, beside the checks", async () => {
+    getCurrentSessionMock.mockResolvedValue({ userId: "u1", roles: ["admin"] });
+    readPublicBoardMock.mockResolvedValue(null);
+    const html = await renderPage();
+    expect(html.match(/Whole-platform service status: /g)).toHaveLength(1);
+    // The one shown is the internal section's, computed with the checks listed under it.
+    expect(getPublicStatusSummaryMock).not.toHaveBeenCalled();
+    expect(html).toMatch(/Database/);
+    expect(html).toContain("/public-status");
+  });
+
   it.each([
     { roles: ["admin"], mustChangePassword: true },
     { roles: ["admin"], permissions: [] },
