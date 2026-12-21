@@ -1,5 +1,11 @@
-import { isValidEmail, parseInteger, type SectionDef } from "./field-schema-core";
+import { isValidEmail, parseInteger, type FieldValidationError, type SectionDef } from "./field-schema-core";
 import { IconArchive, IconBot, IconDashboard } from "@/components/nav-icons";
+
+/** As the server reads an offsite schedule number: whole digits (spaces around them ignored) within the range. A blank is no policy. */
+function offsiteWholeNumber(value: string, min: number, max: number): FieldValidationError | null {
+	const text = value.trim();
+	return /^\d+$/.test(text) ? parseInteger(text, min, max) : { key: "settingsClient.validate.parseInteger.notNumber" };
+}
 
 export const DASHBOARD_SETTINGS_SECTIONS: SectionDef[] = [
 	{
@@ -110,7 +116,7 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 				min: 0,
 				max: 23,
 				helperTextKey: "settingsClient.field.offsite.dailyWindowHour.helper",
-				validate: (value) => parseInteger(value || "3", 0, 23),
+				validate: (value) => offsiteWholeNumber(value, 0, 23),
 			},
 			{
 				key: "offsite.retentionDays",
@@ -120,7 +126,7 @@ export const OFFSITE_SETTINGS_SECTIONS: SectionDef[] = [
 				min: 1,
 				max: 3650,
 				helperTextKey: "settingsClient.field.offsite.retentionDays.helper",
-				validate: (value) => parseInteger(value || "30", 1, 3650),
+				validate: (value) => offsiteWholeNumber(value, 1, 3650),
 			},
 			{
 				key: "offsite.failureAlertRecipient",

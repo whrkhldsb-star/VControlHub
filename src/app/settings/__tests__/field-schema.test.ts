@@ -170,6 +170,26 @@ describe("SMTP dynamic schema", () => {
 	});
 });
 
+describe("Offsite schedule numbers", () => {
+	const offsite = SETTINGS_SCHEMA.find((s) => s.id === "offsite")!;
+	const validate = (key: string, value: string) => offsite.fields.find((f) => f.key === key)!.validate!(value, {});
+	const notNumber = { key: "settingsClient.validate.parseInteger.notNumber" };
+
+	it("refuses an emptied window or retention box, and any number the server would not store", () => {
+		for (const key of ["offsite.dailyWindowHour", "offsite.retentionDays"]) {
+			for (const value of ["", "  ", "3.5", "1e1", "-1"]) expect(validate(key, value), `${key} ${JSON.stringify(value)}`).toEqual(notNumber);
+		}
+		expect(validate("offsite.dailyWindowHour", "24")).toEqual({ key: "settingsClient.validate.parseInteger.outOfRange", params: { min: 0, max: 23 } });
+		expect(validate("offsite.retentionDays", "0")).toEqual({ key: "settingsClient.validate.parseInteger.outOfRange", params: { min: 1, max: 3650 } });
+	});
+
+	it("accepts a whole number in range, with spaces around it as the server trims them", () => {
+		expect(validate("offsite.dailyWindowHour", "0")).toBeNull();
+		expect(validate("offsite.dailyWindowHour", " 23 ")).toBeNull();
+		expect(validate("offsite.retentionDays", "3650")).toBeNull();
+	});
+});
+
 describe("Credentials of other systems", () => {
 	it("are not offered the console's own login by a password manager", () => {
 		// "username" told the browser that the SMTP account is the one this site is signed in with, and its
