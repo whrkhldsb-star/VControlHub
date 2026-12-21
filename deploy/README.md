@@ -75,10 +75,10 @@ sudo APP_NAME="my-console" APP_SLUG=my-console SITE_NAME="我的控制台" APP_D
 
 #### Linux 预构建包
 
-GitHub Release 提供 Linux x64、glibc 2.35 及以上、Node.js 22（至少 22.22.2）的预构建包和同名 `.sha256` 文件。下载两者后，在同一目录校验并解压到独立的、由 root 管理的目录。以下示例使用 v0.1.0，请换成实际版本号。
+GitHub Release 提供 Linux x64、glibc 2.35 及以上、Node.js 22（至少 22.22.2）的预构建包和同名 `.sha256` 文件。下载两者后，在同一目录校验并解压到独立的、由 root 管理的目录。以下示例使用 v0.2.0，请换成实际版本号。
 
 ```bash
-name=vcontrolhub-v0.1.0-linux-x64-glibc-node22
+name=vcontrolhub-v0.2.0-linux-x64-glibc-node22
 sha256sum -c "$name.tar.gz.sha256"
 sudo install -d -m 755 /opt/vcontrolhub-releases
 sudo tar --no-same-owner -xzf "$name.tar.gz" -C /opt/vcontrolhub-releases
@@ -102,7 +102,7 @@ sudo APP_DIR=/opt/VControlHub ./deploy/upgrade.sh --prebuilt
 ```bash
 cd /opt/VControlHub
 ./deploy/package.sh
-# 默认输出示例：/opt/VControlHub/dist/vcontrolhub-v0.1.0.tar.gz
+# 默认输出示例：/opt/VControlHub/dist/vcontrolhub-v0.2.0.tar.gz
 # 自定义包名/根目录：APP_NAME="我的 控制台" APP_SLUG=my-console PACKAGE_ROOT_NAME=my-console-bundle ./deploy/package.sh
 ```
 
@@ -110,8 +110,8 @@ cd /opt/VControlHub
 
 ```bash
 sudo install -d -m 755 /opt/vcontrolhub-source
-sudo tar --no-same-owner -xzf my-console-v0.1.0.tar.gz -C /opt/vcontrolhub-source
-cd /opt/vcontrolhub-source/my-console-bundle   # 默认包则是 vcontrolhub-v0.1.0
+sudo tar --no-same-owner -xzf my-console-v0.2.0.tar.gz -C /opt/vcontrolhub-source
+cd /opt/vcontrolhub-source/my-console-bundle   # 默认包则是 vcontrolhub-v0.2.0
 sudo APP_NAME="我的控制台" APP_SLUG=my-console SITE_NAME="我的控制台" \
   SERVICE_PREFIX=my-console DOMAIN=your.example.com APP_DIR=/opt/my-console ./install.sh
 # 首次运行会创建 /opt/my-console/.env.local，自动生成密钥并继续安装完成。

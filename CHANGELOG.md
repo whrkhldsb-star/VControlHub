@@ -4,6 +4,16 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+The first release since 0.1.0. The sections below record the work since then in detail; the main changes:
+
+- **Native Windows Agent from the server page.** A Windows server's Agent panel generates one line to paste into an elevated PowerShell. It installs `vch-agent` (built by this release's workflow), after checking the download, or a local copy named by `VCH_AGENT_EXE`, against the size and SHA-256 the hub pins, and it hands the server over from the PowerShell script Agent without losing claimed work. The script Agent stays available until 2027-06-30; its credential no longer appears in any script text, which Windows PowerShell may write to its event log, and both installers remove the pasted line from the PowerShell history after a successful install.
+- **AI agents through MCP.** `POST /api/mcp` lets outside AI agents (Claude Code, Codex and others) list servers, read their state and run commands with an API token, under the same approval rules as the website. The API token page offers an "AI operations (MCP)" choice and shows how to connect an agent.
+- **Data of earlier releases converted once at upgrade.** Release migrations convert what earlier releases stored (AI cards and tool replies, command origins and journal lines, alert rules and incidents, backups and offsite receipts, deployments, jobs, media, sync, uploads, ITSM deliveries, settings), and the code that read the old forms is gone. A release step seals every stored secret an older release left in plain text or in the older ciphertext form; readers then refuse a value that is not sealed, and a settings secret that does not open is no longer sent anywhere.
+- **When upgrading.** When secrets of an older release still have to be sealed and a stored secret does not open with the installation's `ENCRYPTION_KEY`, the upgrade stops and rolls back, and names the record (see `deploy/README.md`). Browsers that signed in before 2026-11-27 sign in again. A Windows server whose script Agent is older than 1.5.7 needs a new install command: older versions wrote their credential to the host's PowerShell event log.
+- Earlier in this cycle: the public node status board, layered approval policies, rolling canary execution, AI hosted actions with config diff and rollback, output masking at rest and the audit evidence chain (details below).
+
 ### Added
 
 - **Round 20 — Layered approval policy overrides, Windows Agent AI tools & OS-dialect snippets, rolling canary multi-server execution, `/operation-tasks` real-time WS & facet counts, `modify_config` unified diff + atomic rollback, and output masking at rest + audit evidence chain** (migration `20261128070000_r20_policy_windows_canary_diff_audit`, expand-only and auto-approved):
@@ -388,4 +398,5 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 - Added CSRF protection, rate limits, encrypted credentials, host-key pinning support, safe path handling, and dependency audit gates.
 
+[0.2.0]: https://github.com/whrkhldsb-star/VControlHub/releases/tag/v0.2.0
 [0.1.0]: https://github.com/whrkhldsb-star/VControlHub/releases/tag/v0.1.0
