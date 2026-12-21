@@ -18,7 +18,7 @@ const { db, outbox, ticket, guard, audit } = vi.hoisted(() => {
 			server: { findMany: fn() },
 			userServerAccess: { findFirst: fn() },
 		},
-		outbox: { reconcileLegacyDestination: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn(), legacyReviewEventIds: vi.fn() },
+		outbox: { listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn() },
 		ticket: { scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(), enqueueTicketEvent: vi.fn() },
 		guard: { session: null as unknown },
 		audit: vi.fn(),
@@ -56,7 +56,6 @@ beforeEach(() => {
 	db.$transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(db));
 	db.$queryRaw.mockResolvedValue([]);
 	outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set());
-	outbox.legacyReviewEventIds.mockResolvedValue([]);
 	outbox.listOutboundBacklog.mockResolvedValue(new Map());
 	guard.session = operator;
 });
@@ -143,12 +142,11 @@ describe("S4-P1-1: an ambiguous or failed ITSM delivery can be settled from the 
 		}));
 	});
 
-	it("filters non-reviewable legacy receipts before fetching the first page", async () => {
+	it("shows a platform administrator only owner-bound deliveries as needing attention", async () => {
 		db.itsmEvent.findMany.mockResolvedValueOnce([]);
-		outbox.legacyReviewEventIds.mockResolvedValueOnce(["adopted"]);
 		await listItsmEvents({ needsAttention: true, session: { ...session, roles: ["admin"], currentTeamId: null } });
 		expect(db.itsmEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({
-			where: expect.objectContaining({ AND: [{ OR: [{ ownerBound: true }, { id: { in: ["adopted"] } }] }] }),
+			where: expect.objectContaining({ AND: [{ ownerBound: true }] }),
 		}));
 	});
 

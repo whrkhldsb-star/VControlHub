@@ -4,7 +4,7 @@ import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { isRecord } from "@/lib/type-guards";
 import { deliverQueuedEvent } from "./service-outbound";
-import { adoptLegacyTicketJobs, ITSM_OUTBOUND_JOB_TYPE, readTicketSnapshot } from "@/lib/ticket";
+import { ITSM_OUTBOUND_JOB_TYPE } from "@/lib/ticket";
 
 const logger = createLogger("itsm-outbound-worker");
 
@@ -18,14 +18,11 @@ const worker = defineJob({
   progress: "Delivering ITSM event",
   async run({ job, signal }) {
     const { payload } = job;
-    if (isRecord(payload) && typeof payload.eventId === "string") {
-      const result = await deliverQueuedEvent(payload.eventId, { signal });
-      if (result.failed > 0) throw new Error(`${result.failed} ITSM connection(s) failed; ${result.sent} delivered`);
-      return { result };
-    }
-    const review = await adoptLegacyTicketJobs(readTicketSnapshot(payload).ticketId, job.id);
-    if (review.length) throw new Error(`Platform ownership review required for ITSM receipts: ${review.join(", ")}`);
-    return { result: { sent: 0, failed: 0 } };
+    // Every delivery job names its outbox event; the upgrade settled the queued jobs of earlier releases.
+    if (!isRecord(payload) || typeof payload.eventId !== "string") return { terminalError: "ITSM delivery job names no outbox event" };
+    const result = await deliverQueuedEvent(payload.eventId, { signal });
+    if (result.failed > 0) throw new Error(`${result.failed} ITSM connection(s) failed; ${result.sent} delivered`);
+    return { result };
   },
   afterFailure(job, error) {
     logger.warn("ITSM outbound job attempt failed", { jobId: job.id, error });

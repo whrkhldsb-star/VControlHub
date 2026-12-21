@@ -1,41 +1,6 @@
 import type { Prisma } from "@prisma/client";
-import { ConflictError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
-import { ITSM_OUTBOUND_JOB_TYPE, lockOutboundStream, readTicketSnapshot, scheduleDelivery } from "@/lib/ticket";
-import type { ItsmOutboundTicketPayload } from "./types";
-
-export type TicketSnapshot = ItsmOutboundTicketPayload & { teamId: string | null };
-
-/** Platform review binds a legacy failed destination to the verified ticket owner. */
-export async function reconcileLegacyDestination(tx: Prisma.TransactionClient, event: {
-  id: string; connectionId: string | null; externalId: string | null; ticketId: string | null; payload: Prisma.JsonValue;
-}, received: boolean, reviewer: string) {
-  if (!event.externalId || !event.ticketId || !event.connectionId) throw new ConflictError();
-  await lockOutboundStream(tx, event.ticketId);
-  const job = await tx.job.findFirst({ where: { id: event.externalId, type: ITSM_OUTBOUND_JOB_TYPE } });
-  const data = job?.payload as Prisma.JsonObject | undefined;
-  if (!job || !Array.isArray(data?.reviewEventIds) || !data.reviewEventIds.includes(event.id)) throw new ConflictError();
-  const snapshot = readTicketSnapshot(job.payload);
-  if (event.ticketId !== snapshot.ticketId ||
-      !await tx.ticket.count({ where: { id: snapshot.ticketId, teamId: snapshot.teamId } }) ||
-      !await tx.itsmConnection.count({ where: { id: event.connectionId, teamId: snapshot.teamId, enabled: true, direction: { in: ["outbound", "bidirectional"] } } })) throw new ConflictError();
-  const position = (event.payload ?? {}) as Prisma.JsonObject;
-  if (typeof position.predecessor === "string") {
-    const prior = await tx.itsmEvent.findUnique({ where: { id: position.predecessor }, select: { status: true } });
-    if (prior && !["ok", "ignored"].includes(prior.status)) throw new ConflictError();
-  }
-  const bound = await tx.itsmEvent.update({ where: { id: event.id, ownerBound: false }, data: {
-    ownerBound: true, teamId: snapshot.teamId, status: received ? "ok" : "pending", errorMessage: null,
-    payload: { ...position, snapshot, reconciledBy: reviewer, ...(received ? { terminalAtMs: Date.now() } : {}) },
-  } });
-  if (!received) await scheduleDelivery(tx, bound);
-  const remaining = data.reviewEventIds.filter(id => id !== event.id);
-  await tx.job.update({ where: { id: job.id }, data: {
-    payload: { ...snapshot, ...(remaining.length ? { reviewEventIds: remaining } : { adopted: true }) },
-    ...(!remaining.length && job.status === "FAILED" ? { status: "PENDING", attempts: 0, availableAt: new Date(), completedAt: null, errorMessage: null } : {}),
-  } });
-  return bound;
-}
+import { ITSM_OUTBOUND_JOB_TYPE, lockOutboundStream, scheduleDelivery } from "@/lib/ticket";
 
 export type OutboundBacklog = { blocked: number; queued: number };
 
@@ -80,20 +45,6 @@ export async function eventsWithQueuedDelivery(eventIds: string[], db: Pick<Pris
       AND j.payload->>'eventId' = ANY(${eventIds}::text[])
   `;
   return new Set(rows.map((row) => row.eventId));
-}
-
-/** Start with the review lists on legacy jobs, not every historical failed receipt. */
-export async function legacyReviewEventIds(): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT e.id FROM jobs j
-    CROSS JOIN LATERAL jsonb_array_elements_text(
-      CASE WHEN jsonb_typeof(j.payload->'reviewEventIds') = 'array' THEN j.payload->'reviewEventIds' ELSE '[]'::jsonb END
-    ) AS review(id)
-    JOIN itsm_events e ON e.id = review.id AND e."externalId" = j.id
-    WHERE j.type = ${ITSM_OUTBOUND_JOB_TYPE} AND j.payload ? 'reviewEventIds'
-      AND NOT e."ownerBound" AND e."connectionId" IS NOT NULL AND e.status IN ('unknown', 'error')
-  `;
-  return rows.map(row => row.id);
 }
 
 /** The normal outbox repair pass schedules pending heads without a live job. */

@@ -7,7 +7,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { eventsWithQueuedDelivery, reconcileLegacyDestination } from "./outbox";
+import { eventsWithQueuedDelivery } from "./outbox";
 import { lockOutboundStream, readTicketSnapshot, scheduleDelivery } from "@/lib/ticket";
 import type { ItsmEvent, Prisma } from "@prisma/client";
 
@@ -209,7 +209,8 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
     teamId: session.currentTeamId,
     ...(!session.currentTeamId ? { connection: { createdById: session.userId, teamId: null } } : {}),
   };
-  const where = { id, ...owner, ...(seesAllCustomers(session) ? {} : { ownerBound: true }), direction: "outbound" as const };
+  // Only an owner-bound delivery has a customer who decides about it; older receipts are history.
+  const where = { id, ...owner, ownerBound: true, direction: "outbound" as const };
   // Verify event existence and caller ownership before consuming an advisory-lock connection.
   const precheck = await prisma.itsmEvent.findFirst({ where, select: { id: true, teamId: true } });
   if (!precheck || (await isArchivedItsmTeam(precheck.teamId))) throw new NotFoundError();
@@ -217,12 +218,6 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
     const event = await tx.itsmEvent.findFirst({ where });
     if (!event) throw new NotFoundError();
     if (event.teamId) await lockLiveCustomer(tx, event.teamId);
-    if (!event.ownerBound) {
-      const bound = await reconcileLegacyDestination(tx, event, received, session.userId);
-      if (bound.teamId && bound.teamId !== event.teamId) await lockLiveCustomer(tx, bound.teamId);
-      if (received) await advanceStream(tx, bound);
-      return { id: bound.id, status: bound.status };
-    }
     const payload = event.payload as Prisma.JsonObject;
     const canReconcile = event.status === "unknown" || event.status === "error";
     if (!canReconcile || !event.ticketId || !payload.snapshot) throw new ConflictError();

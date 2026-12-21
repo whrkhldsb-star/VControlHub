@@ -12,13 +12,14 @@ vi.mock("../adapters", async (importOriginal) => ({
 }));
 
 import { prisma } from "@/lib/db";
-import { adoptLegacyTicketJobs, enqueueTicketEvent } from "@/lib/ticket";
+import { enqueueTicketEvent } from "@/lib/ticket";
 import { createTicket, addTicketComment, updateTicketStatus } from "@/lib/ticket/service";
 import { deliverOutbound } from "../adapters";
 import { listItsmEvents, updateItsmConnection } from "../service-connections";
 import { repairStrandedItsmOutboxHeads } from "../outbox";
 import { deliverQueuedEvent, reconcileDelivery } from "../service-outbound";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { applyMigrationSql } from "@/test/helpers/migration-sql";
 
 /**
  * A ticket event reaches every outbound connection of its customer. One page
@@ -224,42 +225,68 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 		}
 	});
 
-	it("adopts existing queued snapshots in their original order, including a head in backoff", async () => {
+	// The upgrade settles what earlier releases queued or left for a platform review; only this suite's rows.
+	const upgrade = () => applyMigrationSql("20261222031100_itsm_deliveries_of_earlier_releases", {
+		jobs: `"teamId" = '${prefix}'`, itsm_events: `"connectionId" LIKE '${prefix}-%'`,
+		itsm_connections: `"teamId" = '${prefix}'`, tickets: `"teamId" = '${prefix}'`,
+	});
+
+	it("the upgrade adopts snapshots an earlier release queued, in their original order, including a head in backoff", async () => {
 		const ticketId = prefix + "-legacy";
 		const old = async (n: number) => prisma.job.create({ data: {
 			type: "itsm.outbound", teamId: prefix, title: "legacy", createdAt: new Date(1000 * n),
 			availableAt: new Date(Date.now() + (n === 1 ? 30_000 : 0)), payload: { ...snapshot(ticketId), ticketId, eventType: "ticket.comment", commentBody: String(n) },
 		} });
 		const a = await old(1), b = await old(2);
-		await adoptLegacyTicketJobs(ticketId);
-		await adoptLegacyTicketJobs(ticketId);
-		const all = await events(ticketId);
-		expect(all.map((event) => event.externalId).sort()).toEqual([a.id, b.id].sort());
-		for (const job of [a, b]) {
-			const event = all.find((row) => row.externalId === job.id)!;
-			expect(await queued(event.id)).toBe(1);
-			await deliverQueuedEvent(event.id);
-		}
+		await upgrade();
+		const once = await events(ticketId);
+		await upgrade();
+		expect(await events(ticketId)).toEqual(once);
+		expect(once.map((event) => event.externalId).sort()).toEqual([a.id, b.id].sort());
+		const [first, second] = [a, b].map(job => once.find((row) => row.externalId === job.id)!);
+		expect(first).toMatchObject({ ownerBound: true, teamId: prefix, status: "pending", payload: { predecessor: null, snapshot: { commentBody: "1" } } });
+		expect(second).toMatchObject({ ownerBound: true, status: "pending", payload: { predecessor: first!.id, snapshot: { commentBody: "2" } } });
+		expect(await prisma.job.findMany({ where: { id: { in: [a.id, b.id] } }, select: { status: true } })).toEqual([{ status: "CANCELLED" }, { status: "CANCELLED" }]);
+		// The maintenance pass schedules the head; its receipt schedules the next.
+		await repairStrandedItsmOutboxHeads();
+		expect([await queued(first!.id), await queued(second!.id)]).toEqual([1, 0]);
+		expect(await deliverQueuedEvent(first!.id)).toEqual({ sent: 1, failed: 0 });
+		expect(await queued(second!.id)).toBe(1);
+		expect(await deliverQueuedEvent(second!.id)).toEqual({ sent: 1, failed: 0 });
 	});
 
-	it("retains a failed unbound destination until a platform reviewer restores its delivery", async () => {
+	it("the upgrade binds a failed receipt on a review list to the ticket's customer, who then decides about it", async () => {
 		const ticket = await prisma.ticket.create({ data: { ...snapshot(prefix + "-review"), createdBy: prefix } });
 		const payload = { ...snapshot(ticket.id), ticketId: ticket.id, eventType: "ticket.updated" };
-		const job = await prisma.job.create({ data: { teamId: prefix, type: "itsm.outbound", title: "legacy", payload } });
+		const job = await prisma.job.create({ data: { teamId: prefix, type: "itsm.outbound", title: "legacy", payload, status: "FAILED" } });
+		// What an earlier release left: the receipt it had not bound to an owner, on the adopted job's review list.
 		const receipt = await prisma.itsmEvent.create({ data: { ticketId: ticket.id, externalId: job.id, connectionId: prefix + "-zz-out",
-			teamId: null, ownerBound: false, direction: "outbound", eventType: payload.eventType, status: "error" } });
-		const review = { ticketId: ticket.id, needsAttention: true, session: { ...session, roles: ["admin" as const], currentTeamId: null } };
-		expect(await listItsmEvents(review)).toEqual([]);
-		expect(await listItsmEvents({ ...review, needsAttention: false })).toMatchObject([{ id: receipt.id }]);
-		expect(await adoptLegacyTicketJobs(ticket.id, job.id)).toEqual([receipt.id]);
-		expect(await listItsmEvents(review)).toMatchObject([{ id: receipt.id }]);
-		expect(await listItsmEvents({ ...review, session })).toEqual([]);
-		expect(await queued(receipt.id)).toBe(0);
+			teamId: null, ownerBound: false, direction: "outbound", eventType: payload.eventType, status: "error", payload: { sequence: 1, predecessor: null } } });
+		// One that can no longer be bound: its ticket moved to another customer.
+		const moved = await prisma.ticket.create({ data: { ...snapshot(prefix + "-moved"), teamId: null, createdBy: prefix } });
+		const movedJob = await prisma.job.create({ data: { teamId: prefix, type: "itsm.outbound", title: "legacy", status: "FAILED",
+			payload: { ...snapshot(moved.id), ticketId: moved.id, eventType: "ticket.updated" } } });
+		const stranded = await prisma.itsmEvent.create({ data: { ticketId: moved.id, externalId: movedJob.id, connectionId: prefix + "-zz-out",
+			teamId: null, ownerBound: false, direction: "outbound", eventType: "ticket.updated", status: "unknown" } });
+		await prisma.job.update({ where: { id: job.id }, data: { payload: { ...payload, reviewEventIds: [receipt.id] } } });
+		await prisma.job.update({ where: { id: movedJob.id }, data: { payload: { ...movedJob.payload as object, reviewEventIds: [stranded.id] } } });
+
+		await upgrade();
+		const bound = await prisma.itsmEvent.findUniqueOrThrow({ where: { id: receipt.id } });
+		expect(bound).toMatchObject({ ownerBound: true, teamId: prefix, status: "error", payload: { snapshot: { ticketId: ticket.id, eventType: "ticket.updated" } } });
+		expect(await prisma.itsmEvent.findUniqueOrThrow({ where: { id: stranded.id } })).toMatchObject({
+			ownerBound: false, status: "ignored", errorMessage: expect.stringContaining("could not be bound to the ticket's customer"),
+		});
+		expect((await prisma.job.findUniqueOrThrow({ where: { id: job.id } })).payload).not.toHaveProperty("reviewEventIds");
+		await upgrade();
+		expect(await prisma.itsmEvent.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(bound);
+
+		// The customer's own page shows it as needing attention, and a later change waits behind it.
+		expect(await listItsmEvents({ ticketId: ticket.id, needsAttention: true, session })).toMatchObject([{ id: receipt.id }]);
 		await append(ticket.id, "ticket.comment", "OPEN", "later");
 		const later = await prisma.itsmEvent.findFirstOrThrow({ where: { ticketId: ticket.id, eventType: "ticket.comment" } });
 		expect(await queued(later.id)).toBe(0);
-		await expect(reconcileDelivery(session, receipt.id, false)).rejects.toMatchObject({ status: 404 });
-		await reconcileDelivery({ ...session, roles: ["admin"], currentTeamId: null }, receipt.id, false);
+		await reconcileDelivery(session, receipt.id, false);
 		expect(await queued(receipt.id)).toBe(1);
 		expect(await deliverQueuedEvent(receipt.id)).toEqual({ sent: 1, failed: 0 });
 		expect(await queued(later.id)).toBe(1);
@@ -291,6 +318,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 		const newer = await prisma.job.create({ data: { ...job, payload: { ...state, status: "RESOLVED" }, createdAt: new Date(2000), status: "COMPLETED" } });
 		await prisma.itsmEvent.create({ data: { connectionId: prefix + "-zz-out", teamId: prefix, ticketId,
 			externalId: newer.id, direction: "outbound", ownerBound: true, eventType: state.eventType, status: "ok" } });
+		const malformed = await prisma.job.findFirstOrThrow({ where: { teamId: prefix, title: "legacy", payload: { equals: { ticketId } } } });
+		await upgrade();
+		expect(await prisma.job.findUniqueOrThrow({ where: { id: malformed.id } })).toMatchObject({
+			status: "CANCELLED", errorMessage: expect.stringContaining("names no ticket snapshot"),
+		});
 		await append(ticketId, "ticket.comment", "RESOLVED", "new comment");
 		expect(await prisma.itsmEvent.count({ where: { ticketId, externalId: older.id } })).toBe(0);
 		const comment = await prisma.itsmEvent.findFirstOrThrow({ where: { ticketId, eventType: "ticket.comment" } });

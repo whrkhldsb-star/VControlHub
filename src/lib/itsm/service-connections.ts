@@ -10,7 +10,7 @@ import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { createLogger } from "@/lib/logging";
 
 import { assertOutboundReady } from "./adapters";
-import { eventsWithQueuedDelivery, legacyReviewEventIds, listOutboundBacklog, resumePausedDeliveries } from "./outbox";
+import { eventsWithQueuedDelivery, listOutboundBacklog, resumePausedDeliveries } from "./outbox";
 import { createItsmConnectionSchema, updateItsmConnectionSchema } from "./schema";
 import {
   decryptCredentials,
@@ -360,9 +360,7 @@ export async function listItsmEvents(input?: {
   const batchSize = 200;
   const after = input.after;
   const filters: Prisma.ItsmEventWhereInput[] = [];
-  if (!session || seesAllCustomers(session)) {
-    filters.push({ OR: [{ ownerBound: true }, { id: { in: await legacyReviewEventIds() } }] });
-  }
+  if (!session || seesAllCustomers(session)) filters.push({ ownerBound: true });
   if (after) filters.push({ OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] });
   let cursor: string | undefined;
   while (result.length < take) {
