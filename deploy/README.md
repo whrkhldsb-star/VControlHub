@@ -448,25 +448,6 @@ Linux 安装和升级请从管理员控制的源码和安装目录运行。服�
 
 Windows 的 SYSTEM 任务从受保护的 `.vch-releases/current` 启动。发布器在停服期间切换完整程序和配置，保留原地的数据目录，并在首次发布时将检出目录的旧数据路径联接到运行目录。请使用 SYSTEM 或 Administrators 所有、普通账户只读的安装目录、源码及 Node.js 工具链。首次从直接引用检出目录的旧任务升级时，用 `-PreviousRelease` 指定原版本的完整受保护副本，包括原来的运行脚本、辅助脚本、依赖、静态资源、构建产物和环境配置。该副本的数据路径须指向原安装的持久目录。后续升级失败时，发布器恢复上个版本的全部程序文件和任务定义。每个版本使用发布时复制的环境配置。修改数据库或监听端口后，请用更新的 `.env.local` 重新发布，安装器会在迁移前报告与当前进程冲突的键名。
 
-### 旧版 CSV 账单升级核对
-
-同一天、同一产品同时含有供应商 ID 和无 ID 条目的账单，请在成本页重新同步受影响的月份。导入会核对旧条目的币种、金额、类别和供应商，迁移可确认的旧序号，并保留条目 ID。部分导出或无法匹配的旧条目会使整批回滚，管理员可在运行记录中查看原因。同月同币种包含分以下精度的费用时，请提供完整月账单，以便核对分币分摊。
-
-升级时，数据库管理员可用下面的只读查询列出同日混用显式 ID 与旧序号的账户和月份，再按供应商原账单核对产品及行数。
-
-```sql
-WITH mixed_days AS (
-  SELECT split_part("sourceRef", ':', 1) AS account_id, "effectiveDate"
-  FROM cost_entries
-  WHERE "sourceType" = 'cloud_billing' AND split_part("sourceRef", ':', 2) = 'csv'
-  GROUP BY 1, 2
-  HAVING bool_or(split_part("sourceRef", ':', 3) = 'id')
-     AND bool_or(split_part("sourceRef", ':', 3) = 'natural' AND NOT ('csv-ordinal:v2' = ANY(tags)))
-)
-SELECT DISTINCT account_id, to_char("effectiveDate", 'YYYY-MM') AS month
-FROM mixed_days ORDER BY account_id, month;
-```
-
-如果旧版重排同步已经留下两条内容相同的费用，请先对照供应商完整月账单，确认重复条目、真实行数与总额。确认后，使用具有 `cost:manage` 权限的会话向 `POST /api/cost/billing-accounts/{id}/sync` 提交 `{"month":"YYYY-MM","confirmLegacyDuplicates":true}`。服务会在同一事务中合并匹配的旧条目并迁移调整引用。金额或币种无法匹配时仍会中止。完成后核对该月各币种总额。
+### 预算告警投递回执
 
 预算告警的投递回执保存在独立表 `cost_budget_alert_deliveries`。数据库迁移建表，并一次性从仍在收件箱中的旧告警补录回执（迁移 `20261213020000_backfill_cost_budget_alert_deliveries`），Docker、Linux 和 Windows 部署相同。数据库区分迁移角色和运行角色时，迁移以迁移角色执行；请给运行角色授予该表的 SELECT、INSERT 权限。

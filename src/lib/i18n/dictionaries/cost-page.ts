@@ -9,8 +9,8 @@
  */
 
 export const zh: Record<string, string> = {
-	"costPage.billing.reconcileTitle": "核对旧版 CSV 重复费用",
-	"costPage.billing.reconcileDescription": "请核对 {name} 在 {month} 的完整原始账单。继续后将合并已识别的旧版重复条目并保留关联调整。",
+	"costPage.billing.reconcileTitle": "核对相同的重复费用",
+	"costPage.billing.reconcileDescription": "{name} 在 {month} 的账单中，某产品某日的费用比已入账的少，且有完全相同的费用。请核对完整的原始账单；继续后将按账单顺序更新这些相同的费用，并保留账单未列出的费用。",
 	"costPage.billing.reconcileConfirm": "已核对账单，重试导入",
 	"costPage.budget.title": "预算与自动告警",
 	"costPage.budget.desc": "按分类和周期跟踪预算，达到阈值时通知成本管理员。",
@@ -189,8 +189,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-	"costPage.billing.reconcileTitle": "Review legacy CSV duplicates",
-	"costPage.billing.reconcileDescription": "Check the complete original bill for {name} in {month}. Continuing merges the identified legacy duplicates and preserves linked adjustments.",
+	"costPage.billing.reconcileTitle": "Review repeated charges",
+	"costPage.billing.reconcileDescription": "The bill for {name} in {month} lists fewer charges for a product and day than are recorded, and some of them are identical. Check the complete original bill: continuing updates the identical charges in the order the bill lists them and keeps the charges it leaves out.",
 	"costPage.billing.reconcileConfirm": "Bill reviewed, retry import",
 	"costPage.budget.title": "Budgets and automatic alerts",
 	"costPage.budget.desc": "Track budgets by category and period; notify cost managers when thresholds are reached.",

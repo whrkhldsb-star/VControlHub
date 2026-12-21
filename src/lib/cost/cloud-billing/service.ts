@@ -52,7 +52,6 @@ import type {
 const logger = createLogger("cloud-billing");
 const DEFAULT_CURRENCY: CostCurrency = "USD";
 const SOURCE_TYPE = "cloud_billing";
-const NATURAL_ORDINAL_TAG = "csv-ordinal:v2";
 
 type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 
@@ -312,7 +311,6 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 	const existing = await tx.costEntry.findMany({ where: { sourceType: SOURCE_TYPE, teamId,
 		effectiveDate: { gte: startOfMonthUtc(month), lt: endOfMonthUtc(month) }, sourceRef: { startsWith: escapeLikeLiteral(accountId + ":") } } });
 	const key = (date: string, ref: string) => date + "|" + ref;
-	const byKey = new Map(existing.map(row => [key(row.effectiveDate.toISOString().slice(0, 10), row.sourceRef!), row]));
 	const review = () => new ConflictError(costMessage("reviewCsv", currentCopyLocale()));
 	const matches = (row: typeof existing[number], item: CloudBillingLineItem) =>
 		row.currency === item.currency && row.provider === item.providerLabel.slice(0, 128)
@@ -335,22 +333,20 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 		rows.push(row);
 		existingGroups.set(prefix, rows);
 	}
-	const removed = new Set<string>();
 	let requiresConfirmation = false;
 	for (const [prefix, group] of naturalGroups) {
 		const rows = existingGroups.get(prefix) ?? [];
 		if (!rows.length) continue;
 		const remaining = new Set(rows);
-		const removedBefore = removed.size;
 		const partial = rows.length > group.length;
 		const assigned: { line: ImportLine; row: typeof rows[number] }[] = [];
 		for (const line of group) {
 			const candidates = [...remaining].filter(row => matches(row, line.item));
 			const sameKey = candidates.find(row => row.sourceRef === line.sourceRef);
-			const unchanged = !partial && sameKey?.tags.includes(NATURAL_ORDINAL_TAG);
-			const row = candidates.length === 1 ? candidates[0] : unchanged ? sameKey
-				: sameKey && !incomplete ? sameKey : undefined;
-			if (candidates.length > 1 && !unchanged && row) requiresConfirmation = true;
+			// Among repeated charges, an export that lists every stored charge of the group names each by its
+			// natural key. One that lists fewer numbers its lines without the missing ones: the manager confirms.
+			const row = candidates.length === 1 ? candidates[0] : sameKey && !(partial && incomplete) ? sameKey : undefined;
+			if (candidates.length > 1 && partial && row) requiresConfirmation = true;
 			if (candidates.length && !row) throw review();
 			if (row) {
 				assigned.push({ line, row });
@@ -359,34 +355,14 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 		}
 		// A single stable natural line can be corrected. For repeated charges
 		// an ordinal from a partial export cannot identify a changed line.
-		if (remaining.size && rows.length === 1 && group.length === 1 && rows[0]!.sourceRef === group[0]!.sourceRef
-			&& rows[0]!.tags.includes(NATURAL_ORDINAL_TAG)) remaining.clear();
+		if (remaining.size && rows.length === 1 && group.length === 1 && rows[0]!.sourceRef === group[0]!.sourceRef) remaining.clear();
 		if (partial && assigned.length !== group.length) throw review();
+		// A partial export keeps the stored charges it leaves out, unless one repeats a charge it lists.
 		for (const row of remaining) {
-			const duplicates = assigned.filter(({ line }) => matches(row, line.item));
-			const duplicate = duplicates[0];
-			if (!duplicate && partial) continue;
-			if (incomplete || duplicates.length !== 1 || !duplicate || row.tags.includes(NATURAL_ORDINAL_TAG)) {
-				throw review();
-			}
-			const sameProduct = lines.filter(({ item }) => item.effectiveDate === duplicate.line.item.effectiveDate
-				&& item.productCode === duplicate.line.item.productCode && item.externalId.startsWith("csv:id:"));
-			if (Number(row.sourceRef!.slice(prefix.length)) > group.length + sameProduct.length) throw review();
-			if (!sameProduct.length || sameProduct.some(({ item, sourceRef }) => !byKey.has(key(item.effectiveDate, sourceRef)))) throw review();
-			const explicitRefs = new Set(sameProduct.map(line => line.sourceRef));
-			if (existing.some(other => +other.effectiveDate === +row.effectiveDate && other.provider === row.provider &&
-				other.sourceRef?.startsWith(accountId + ":csv:id:") && !explicitRefs.has(other.sourceRef))) throw review();
-			requiresConfirmation = true;
-			if (confirmDuplicates) {
-				await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${row.id} FOR UPDATE`;
-				await tx.$executeRaw`UPDATE cost_entries SET tags = array_replace(tags, ${"adjustment-for:" + row.id}, ${"adjustment-for:" + duplicate.row.id})
-					WHERE ${"adjustment-for:" + row.id} = ANY(tags)`;
-				await tx.costEntry.delete({ where: { id: row.id } });
-			}
-			removed.add(row.id);
+			if (!partial || assigned.some(({ line }) => matches(row, line.item))) throw review();
 		}
 		for (const { line, row } of assigned) {
-			if (partial && removed.size === removedBefore) line.sourceRef = row.sourceRef!;
+			if (partial) line.sourceRef = row.sourceRef!;
 			else if (line.sourceRef !== row.sourceRef) moves.set(row.id, line.sourceRef);
 		}
 	}
@@ -400,8 +376,7 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 	for (const row of existing) if (resolved.has(storedKey(row))) touched.add(row.currency);
 	for (const row of existing) if (touched.has(row.currency) && row.tags.includes(FRACTIONAL_TAG)) fractions.add(row.currency);
 	if (resolved.size !== lines.length || (incomplete && moves.size)) throw review();
-	if (fractions.size && (incomplete || existing.some(row => fractions.has(row.currency) && !removed.has(row.id)
-		&& !resolved.has(storedKey(row))))) {
+	if (fractions.size && (incomplete || existing.some(row => fractions.has(row.currency) && !resolved.has(storedKey(row))))) {
 		throw new ConflictError(costMessage("fractionalCsv", currentCopyLocale()));
 	}
 	if (requiresConfirmation && !confirmDuplicates) throw new CsvDuplicateConfirmationRequired(costMessage("reviewCsv", currentCopyLocale()));
@@ -511,7 +486,6 @@ async function runCloudBillingSync(
 				const tags = [
 					`source:${SOURCE_TYPE}`,
 					...(item.fractionalCent ? [FRACTIONAL_TAG] : []),
-					...(item.externalId.startsWith("csv:natural:") ? [NATURAL_ORDINAL_TAG] : []),
 					`category:${item.category}`,
 					`provider:${tagValue(item.providerLabel)}`,
 					`account:${tagValue(accountId)}`,

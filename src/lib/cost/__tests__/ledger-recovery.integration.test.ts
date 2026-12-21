@@ -50,13 +50,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		await prisma.$disconnect();
 	});
 
-	it("migrates overlapping old ordinals by amount and preserves entry IDs across reorderings", async () => {
+	it("matches shifted natural keys by amount and preserves entry IDs across reorderings", async () => {
 		const billing = await account([header, ...rows].join("\n"));
 		await syncCloudBillingAccount(billing.id, month, session);
 		const prefix = `${billing.id}:${adapters.csvNaturalKeyPrefix("2026-07-01", "vm")}`;
 		const lookup = (ordinal: number) => ({ sourceType_sourceRef_effectiveDate: { sourceType: "cloud_billing", sourceRef: prefix + ordinal, effectiveDate } });
-		const second = await prisma.costEntry.update({ where: lookup(2), data: { sourceRef: prefix + "3", tags: [] } });
-		const first = await prisma.costEntry.update({ where: lookup(1), data: { sourceRef: prefix + "2", tags: [] } });
+		const second = await prisma.costEntry.update({ where: lookup(2), data: { sourceRef: prefix + "3" } });
+		const first = await prisma.costEntry.update({ where: lookup(1), data: { sourceRef: prefix + "2" } });
 		await prisma.cloudBillingAccount.update({ where: { id: billing.id }, data: { config: { sampleCsv: [header, rows[1], rows[2], rows[0]].join("\n") } } });
 		for (let repeat = 0; repeat < 2; repeat++) {
 			await syncCloudBillingAccount(billing.id, month, session);
@@ -64,14 +64,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 			expect(await prisma.costEntry.findUnique({ where: lookup(2) })).toMatchObject({ id: second.id });
 			expect(await prisma.costEntry.findUnique({ where: lookup(3) })).toBeNull();
 		}
-		// A pre-upgrade retry may already have produced both old and new keys.
+		// A stored copy of a listed charge stops the import for review, confirmed or not, and is never deleted.
 		const { id: _id, ...data } = second;
-		await prisma.costEntry.create({ data });
-		await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toMatchObject({ status: 409 });
-		await syncCloudBillingAccount(billing.id, month, session, true);
-		expect(await prisma.costEntry.count({ where: { teamId, sourceRef: { startsWith: billing.id + ":" } } })).toBe(3);
+		const copy = await prisma.costEntry.create({ data });
+		for (const confirmed of [false, true]) {
+			await expect(syncCloudBillingAccount(billing.id, month, session, confirmed)).rejects.toMatchObject({ status: 409 });
+		}
+		expect(await prisma.costEntry.count({ where: { teamId, sourceRef: { startsWith: billing.id + ":" } } })).toBe(4);
+		await prisma.costEntry.delete({ where: { id: copy.id } });
 
-		await prisma.costEntry.update({ where: lookup(2), data: { sourceRef: prefix + "3", amount: "999", tags: [] } });
+		await prisma.costEntry.update({ where: lookup(2), data: { sourceRef: prefix + "3", amount: "999" } });
 		await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toThrow(/reconcile|核对/);
 		expect((await prisma.costEntry.findUniqueOrThrow({ where: lookup(3) })).amount.toString()).toBe("999");
 	});
@@ -83,20 +85,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		select: { id: true, sourceRef: true, amount: true },
 	});
 
-	it.each([true, false])("preserves both charges on a partial natural-key replay (legacy=%s)", async legacy => {
-		const data = ["2026-07-01,10,vm," + (legacy ? "first" : ""), "2026-07-01,20,vm,"];
+	it.each([true, false])("preserves both charges on a partial natural-key replay (renumbered=%s)", async renumbered => {
+		const data = ["2026-07-01,10,vm," + (renumbered ? "first" : ""), "2026-07-01,20,vm,"];
 		const billing = await account([header, ...data].join("\n"));
 		await syncCloudBillingAccount(billing.id, month, session);
 		const [first, second] = await ledger(billing.id);
-		if (legacy) await prisma.costEntry.update({ where: { id: second!.id },
-			data: { tags: [], sourceRef: billing.id + ":" + adapters.csvNaturalKeyPrefix("2026-07-01", "vm") + "2" } });
+		// The charge's stored natural key is no longer the one the bill gives it.
+		if (renumbered) await prisma.costEntry.update({ where: { id: second!.id },
+			data: { sourceRef: billing.id + ":" + adapters.csvNaturalKeyPrefix("2026-07-01", "vm") + "2" } });
 		await replaceCsv(billing.id, [header, data[1]].join("\n"));
 		for (let i = 0; i < 2; i++) {
 			await syncCloudBillingAccount(billing.id, month, session);
 			expect((await ledger(billing.id)).map(row => [row.id, row.amount.toFixed(2)]))
 				.toEqual([[first!.id, "10.00"], [second!.id, "20.00"]]);
 		}
-		if (!legacy) {
+		if (!renumbered) {
 			await replaceCsv(billing.id, header + "\n2026-07-01,25,vm,");
 			await expect(syncCloudBillingAccount(billing.id, month, session, true)).rejects.toMatchObject({ status: 409 });
 		}

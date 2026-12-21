@@ -288,7 +288,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		expect((await listCostBudgets(now, session)).find(r => r.id === b.id)).toMatchObject({ usageAmount: "10.00", otherCurrencyUsage: [] });
 	});
 
-	it("S5A-P2-16 · only proven legacy duplicates offer a confirmed retry", async () => {
+	it("S5A-P2-16 · offers a confirmed retry only for repeated charges of a shorter bill and never deletes a stored charge", async () => {
 		const { CsvDuplicateConfirmationRequired, syncCloudBillingAccount } = await import("@/lib/cost/cloud-billing/service");
 		const day = "2088-07-01", month = day.slice(0, 7), header = "date,amount,product,external_id";
 		const csv = [header, `${day},7,vm,explicit`, `${day},2,vm,`, `${day},3,vm,`].join("\n");
@@ -297,25 +297,31 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		await sync();
 		const where = { teamId: team, sourceRef: { startsWith: account.id + ":" } };
 		const row = await prisma.costEntry.findFirstOrThrow({ where: { ...where, amount: 3 } });
-		const duplicate = await prisma.costEntry.create({ data: { ...row, id: undefined, tags: [], sourceRef: row.sourceRef!.replace(/:2$/, ":3") } });
-		await expect(sync()).rejects.toBeInstanceOf(CsvDuplicateConfirmationRequired);
 		const { POST } = await import("@/app/api/cost/billing-accounts/[id]/sync/route");
 		io.permission.mockResolvedValue({ session });
 		const response = () => POST(new Request(`http://localhost/api/cost/billing-accounts/${account.id}/sync`, { method: "POST", body: JSON.stringify({ month }) }), { params: Promise.resolve({ id: account.id }) });
+		// A stored copy of a charge the bill lists stops the import for review, confirmed or not, and stays.
+		const copy = await prisma.costEntry.create({ data: { ...row, id: undefined, sourceRef: row.sourceRef!.replace(/:2$/, ":3") } });
+		const stored = await response();
+		expect(stored.status).toBe(409); expect(await stored.json()).not.toHaveProperty("confirmLegacyDuplicates");
+		await expect(sync(true)).rejects.toMatchObject({ status: 409 });
+		expect(await prisma.costEntry.count({ where })).toBe(4);
+		await prisma.costEntry.delete({ where: { id: copy.id } });
+		// A bill that lists fewer charges of a product and day and repeats an identical one: the manager confirms.
+		const replaceCsv = (sampleCsv: string) => prisma.cloudBillingAccount.update({ where: { id: account.id }, data: { config: { sampleCsv } } });
+		const repeated = [header, `${day},5,disk,`, `${day},5,disk,`, `${day},1,disk,`];
+		await replaceCsv(repeated.join("\n")); await sync();
+		await replaceCsv(repeated.slice(0, 3).join("\n"));
+		await expect(sync()).rejects.toBeInstanceOf(CsvDuplicateConfirmationRequired);
 		const eligible = await response();
 		expect(eligible.status).toBe(409); expect(await eligible.json()).toMatchObject({ confirmLegacyDuplicates: true });
-		expect(await prisma.costEntry.count({ where })).toBe(4);
-		const replaceCsv = (sampleCsv: string) => prisma.cloudBillingAccount.update({ where: { id: account.id }, data: { config: { sampleCsv } } });
-		await replaceCsv(csv + `\n${day},invalid,disk,`);
+		await replaceCsv([...repeated.slice(0, 3), `${day},invalid,disk,`].join("\n"));
 		const incomplete = await response();
 		expect(incomplete.status).toBe(409); expect(await incomplete.json()).not.toHaveProperty("confirmLegacyDuplicates");
-		await replaceCsv(csv);
+		await replaceCsv(repeated.slice(0, 3).join("\n"));
 		await sync(true);
-		expect(await prisma.costEntry.findUnique({ where: { id: duplicate.id } })).toBeNull();
-		await prisma.costEntry.update({ where: { id: row.id }, data: { tags: [], amount: 999, sourceRef: duplicate.sourceRef } });
-		const conflict = await sync().catch(error => error);
-		expect(conflict).toMatchObject({ status: 409 }); expect(conflict).not.toBeInstanceOf(CsvDuplicateConfirmationRequired);
-		await expect(sync(true)).rejects.toMatchObject({ status: 409 });
+		// The three vm charges and all three disk charges, the one the bill left out included.
+		expect(await prisma.costEntry.count({ where })).toBe(6);
 		await prisma.costEntry.deleteMany({ where });
 		const fractions = [header, `${day},0.005,disk,A`, `${day},0.005,disk,B`];
 		await replaceCsv(fractions.join("\n")); await sync();
