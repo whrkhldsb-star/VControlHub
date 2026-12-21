@@ -24,7 +24,9 @@ export async function pruneReviewedJobs(tx: Prisma.TransactionClient, scope: Non
 	if (!scope.ids.length) return 0;
 	const ids = Prisma.join(scope.ids);
 	const cutoff = new Date(scope.cutoff);
-	const reviewedPartitions = Prisma.sql`AND EXISTS (
+	// Rank only the histories the reviewed rows belong to. Their types, read once as an array, let the (type, status)
+	// index find them; without it the ranking read every completed job in the table, inside the action's transaction.
+	const reviewedPartitions = Prisma.sql`AND type = ANY (ARRAY(SELECT reviewed.type FROM jobs reviewed WHERE reviewed.id IN (${ids}))) AND EXISTS (
 		SELECT 1 FROM jobs reviewed WHERE reviewed.id IN (${ids})
 			AND reviewed.type = jobs.type AND reviewed."teamId" IS NOT DISTINCT FROM jobs."teamId"
 	)`;
