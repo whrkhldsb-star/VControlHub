@@ -160,7 +160,7 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "driver" | "basePath">
       indexedEntries.push(entry);
       const key = keyOf(entry.relativePath);
       const prev = indexed.get(key);
-      // Preserve recycle-bin tombstones on legacy case-variant collisions so sync never resurrects deleted files.
+      // compat(remove by 2027-06-30): of case-variant duplicates an index kept before 2026-11-23, keep the tombstone so sync never resurrects a deleted file.
       if (!prev || (!prev.isDeleted && entry.isDeleted)) indexed.set(key, entry);
     }
   }

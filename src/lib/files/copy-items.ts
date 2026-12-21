@@ -74,7 +74,8 @@ async function prefetchOccupants(context: CopyContext, destinations: string[]): 
   for (const row of occupantRows) {
     const key = keyOf(row.relativePath);
     const prev = occupantsByPath.get(key);
-    // Preserve recycle-bin tombstones on legacy case-variant collisions.
+    // compat(remove by 2027-06-30): an index written before 2026-11-23 can hold case-variant duplicates of one path
+    // on a case-insensitive node. Of such a pair keep the recycle-bin tombstone.
     if (!prev || (!prev.isDeleted && row.isDeleted)) occupantsByPath.set(key, row);
   }
   return occupantsByPath;

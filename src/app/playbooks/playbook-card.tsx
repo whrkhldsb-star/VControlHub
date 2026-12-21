@@ -34,7 +34,8 @@ type PlaybookRunHistoryProps = {
 function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t" | "canReadCommands"> & { run: RunSummary }) {
   const receipts = new Map(run.stepResults.map(step => [step.stepId, step]));
   const plan = [...(run.stepPlan ?? [])];
-  // Older rows may have receipts without a snapshot. Never match those against today's edited playbook.
+  // compat(remove by 2027-03-31): runs recorded before 2026-12-20 have receipts but no step plan, and are kept until
+  // the 90-day run retention prunes them. List those receipts unnamed: never match them against today's edited playbook.
   const known = new Set(plan.map(step => step.stepId));
   for (const { stepId } of run.stepResults) {
     if (!known.has(stepId)) plan.push({ stepId, name: "", targets: [] });

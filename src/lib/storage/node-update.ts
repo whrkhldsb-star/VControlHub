@@ -169,7 +169,8 @@ export async function updateStorageNode(
         throw new NotFoundError(t("backend.storage.nodeNotFound"));
       }
       if (rootChanged) {
-        // Tombstones from older releases have no binding. A later driver must never operate on their bytes.
+        // compat(remove by 2027-06-30): recycle-bin tombstones written before 2026-11-20 record no root binding. A re-root
+        // marks them retired so that a later driver never operates on their bytes.
         await tx.fileEntry.updateMany({ where: { storageNodeId: current.id, isDeleted: true, deletedAgentRoot: null },
           data: { deletedAgentRoot: "retired-root" } });
       }

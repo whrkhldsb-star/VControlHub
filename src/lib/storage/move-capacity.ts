@@ -62,7 +62,8 @@ export function moveMeasurement(node: StorageNodeWithCredentials & { id: string 
     }
     if (indexed.size) throw incomplete();
     // A merge preserves unrelated destination members. Deduct only live files
-    // that will be replaced, once per physical path even on legacy Windows indexes.
+    // that will be replaced, once per physical path. compat(remove by 2027-06-30): an index of a case-insensitive
+    // node written before 2026-11-23 can hold case-variant duplicates of one path.
     if (destinations.size) {
       const replaced = await prisma.fileEntry.findMany({
         where: {

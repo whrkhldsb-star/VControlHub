@@ -271,7 +271,7 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
   for (const row of rows) {
     const key = caseInsensitive ? row.relativePath.toLowerCase() : row.relativePath;
     const prev = map.get(key);
-    // Preserve recycle-bin tombstones on legacy case-variant collisions so sync never resurrects deleted files.
+    // compat(remove by 2027-06-30): of case-variant duplicates an index kept before 2026-11-23, keep the tombstone so sync never resurrects a deleted file.
     if (!prev || (!prev.isDeleted && row.isDeleted)) map.set(key, row);
   }
   return map;

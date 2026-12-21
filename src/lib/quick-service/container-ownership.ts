@@ -18,6 +18,8 @@ export async function ownedContainer(target: DockerTarget, name: string, service
 		throw error;
 	}
 	const [id, managed, instance, install] = raw.trim().split("|");
+	// compat(remove by 2027-06-30): containers created before 2026-11-22 carry no instance label. Until the service is
+	// reinstalled, such a container is accepted only by the container id the hub stored for this service.
 	const legacy = (!instance || instance === "<no value>") && check.storedId === id;
 	const unexpectedId = check.storedId && check.storedId !== id && !check.reconcile;
 	if (!id || !/^[a-f0-9]{64}$/.test(id) || managed !== "true" || (instance !== serviceId && !legacy) ||

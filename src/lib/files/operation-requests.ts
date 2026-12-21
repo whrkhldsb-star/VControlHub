@@ -86,8 +86,8 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     if (access.some((item) => !item.allowed))
       throw new ForbiddenError(apiCopy("apiCopy.files.op.unavailable"));
   }
-  // A selected directory already handles its descendants. Legacy Windows
-  // indexes can spell the same parent differently in a child's path.
+  // A selected directory already handles its descendants. compat(remove by 2027-06-30): an index of a
+  // case-insensitive node written before 2026-11-23 can spell the same parent differently in a child's path.
   const directories = new Map<string, Set<string>>();
   const keyOf = (entry: (typeof entries)[number]) => isCaseInsensitiveStorageNode(entry.storageNode)
     ? entry.relativePath.toLowerCase() : entry.relativePath;
