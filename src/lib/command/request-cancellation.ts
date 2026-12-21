@@ -4,11 +4,14 @@ import { commandRequestTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { createLogger } from "@/lib/logging";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import type { CommandSessionScope } from "./request-submission";
 import { cancelActiveCommandChild } from "./service-execution";
+
+const logger = createLogger("command-cancellation");
 
 type CancelCommandInput = {
   commandRequestId: string;
@@ -119,14 +122,20 @@ export async function cancelCommandRequest(input: CancelCommandInput) {
     (count, targetId) => count + (cancelActiveCommandChild(targetId) ? 1 : 0),
     0,
   );
-  // The journal, for people. Nothing decides from it: who cancelled is the source committed with the status.
-  await prisma.executionLog.create({
-    data: {
-      commandRequestId,
-      serverId: null,
-      summary: `Command cancellation requested by ${input.actorId}; signalled ${killedCount} local transports; awaiting executor acknowledgement for running targets.`,
-    },
-  });
+  // The journal, for people. Nothing decides from it: who cancelled is the source committed with the status. So a
+  // failed write does not undo the answer: the caller still learns the cancellation took, and its audit entry,
+  // the task centre refresh and the outcome report below still happen.
+  try {
+    await prisma.executionLog.create({
+      data: {
+        commandRequestId,
+        serverId: null,
+        summary: `Command cancellation requested by ${input.actorId}; signalled ${killedCount} local transports; awaiting executor acknowledgement for running targets.`,
+      },
+    });
+  } catch (error) {
+    logger.error("Committed command cancellation left no journal line", error, { commandRequestId });
+  }
 
   const updated = await prisma.commandRequest.findUniqueOrThrow({ where: { id: commandRequestId }, select: { id: true, status: true } });
   publishOperationTasksUpdated({
