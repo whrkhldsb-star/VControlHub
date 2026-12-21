@@ -43,10 +43,12 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 		expect(snapshot).toBeGreaterThan(0);
 		expect(snapshot).toBeLessThan(migrate.indexOf('step("prisma migrate deploy"'));
 		expect(migrate).toContain('env.SKIP_PRE_MIGRATE_BACKUP === "true"');
-		// Only when there is something to apply to a database that already holds data.
-		expect(migrate).toContain('shippedMigrations(root)) !== "pending") return;');
-		// A failed dump stops the start: the migrations do not run without it.
-		expect(migrate).toContain("so no migration was applied");
+		// Only when a database that already holds data will change: pending migrations, or stored secrets to seal.
+		expect(migrate).toContain('if (state === "fresh") return;');
+		expect(migrate).toContain('if (state === "current" && await probe("stored secrets check", [...sealStep(root, exists), "--pending"]) !== SEAL_PENDING_EXIT_CODE) return;');
+		// A failed dump stops the start: neither the migrations nor the sealing run without it.
+		expect(migrate).toContain("no migration was applied");
+		expect(migrate).toContain("no stored secret was sealed");
 		// What the snapshot runs is in the image.
 		expect(text("Dockerfile")).toContain("/app/scripts/backup.mjs");
 	});

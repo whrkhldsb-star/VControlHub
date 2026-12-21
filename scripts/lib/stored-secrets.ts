@@ -219,6 +219,15 @@ function describe(at: string, entry: Tally) {
 export type SealSummary = Record<string, Tally>;
 
 /**
+ * How many stored values the step would rewrite now, read without a key and without writing. The release migration
+ * snapshots the database first when there are any, also when it has no migration to apply.
+ */
+export async function pendingStoredSecrets(db: SqlClient): Promise<number> {
+	const plan = await scan(db);
+	return plan.work.length + plan.moves.length;
+}
+
+/**
  * Run the step against `db` (its search_path names the application schema). Returns what changed, per table.column.
  * `env` holds ENCRYPTION_KEY: when there is anything to seal it must be set, never generated for this run.
  */

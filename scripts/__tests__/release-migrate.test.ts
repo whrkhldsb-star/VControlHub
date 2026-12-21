@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_LOCK_TIMEOUT_MS, MIGRATION_LOCK_KEY, acquireMigrationLock, entryPoint, lockTimeout, migrationState, parseOptions,
+  DEFAULT_LOCK_TIMEOUT_MS, MIGRATION_LOCK_KEY, SEAL_PENDING_EXIT_CODE, acquireMigrationLock, entryPoint, lockTimeout, migrationState, parseOptions,
   releaseMigrate, runNode, snapshotName, snapshotsToPrune,
 } from "../release-migrate.mjs";
 
@@ -63,6 +63,12 @@ function deps(client: ReturnType<typeof database>, overrides: Record<string, unk
       calls.push(step(label, args));
       // backup.mjs writes the snapshot it was given.
       if (label === "pre-migration snapshot") writeFileSync(args[1]!, "dump");
+    }),
+    // The sealing step's read-only check: nothing waits to be sealed unless a test says so.
+    probe: vi.fn(async (label: string, args: string[], signal?: AbortSignal) => {
+      signal?.throwIfAborted();
+      calls.push(step(label, args));
+      return 0;
     }),
     exists: (file: string) => !file.includes(`${path.sep}dist${path.sep}`) || file.endsWith("seed.js") || file.endsWith("seal-stored-secrets.js"),
     now: () => new Date("2026-12-12T08:09:10.123Z"),
@@ -274,11 +280,47 @@ describe("pre-migration snapshot", () => {
 
   it.each<[string, string[] | null]>([
     ["a fresh database", null],
-    ["a database that is already current", ["001_init", "002_links"]],
+    ["a database that is already current and has no stored secret to seal", ["001_init", "002_links"]],
   ])("does not dump %s", async (_name, applied) => {
     await releaseMigrate(options(["--pre-migrate-backup"]), deps(database({ applied })));
     expect(calls.some(call => call.startsWith("pre-migration snapshot"))).toBe(false);
     expect(calls).toContain(prisma);
+  });
+
+  it("dumps a current database before the sealing step rewrites its stored secrets", async () => {
+    mkdirSync(path.join(root, "backups"));
+    const setup = deps(database({ applied: ["001_init", "002_links"] }));
+    setup.probe.mockImplementationOnce(async (label: string, args: string[]) => { calls.push(step(label, args)); return SEAL_PENDING_EXIT_CODE; });
+    const record = path.join(root, "snapshot-record");
+    await releaseMigrate(options(["--pre-migrate-backup", "--snapshot-record", record]), setup);
+    const snapshot = path.join("backups", "pre-migrate-20261212T080910Z.sql.gz");
+    expect(calls).toEqual([
+      "lock", "review allowUnreviewed=false",
+      `stored secrets check: ${path.join("dist", "seal-stored-secrets.js")} --pending`,
+      `pre-migration snapshot: ${path.join("scripts", "backup.mjs")} ${snapshot}`,
+      prisma, seal, "unlock",
+    ]);
+    expect(readFileSync(record, "utf8")).toBe(`${path.join(root, snapshot)}\n`);
+  });
+
+  it("seals nothing when the snapshot before sealing fails", async () => {
+    const setup = deps(database({ applied: ["001_init", "002_links"] }));
+    setup.probe.mockResolvedValueOnce(SEAL_PENDING_EXIT_CODE);
+    setup.run.mockImplementation(async (label: string, args: string[]) => {
+      calls.push(step(label, args));
+      if (label === "pre-migration snapshot") throw new Error("pre-migration snapshot failed (exit 1)");
+    });
+    await expect(releaseMigrate(options(["--pre-migrate-backup"]), setup)).rejects.toThrow(/so no stored secret was sealed.*SKIP_PRE_MIGRATE_BACKUP=true/);
+    expect(calls).not.toContain(seal);
+    expect(calls.at(-1)).toBe("unlock");
+  });
+
+  it("checks for stored secrets to seal only when no migration is pending", async () => {
+    mkdirSync(path.join(root, "backups"));
+    const setup = deps(database());
+    await releaseMigrate(options(["--pre-migrate-backup"]), setup);
+    expect(setup.probe).not.toHaveBeenCalled();
+    expect(calls).toContain(`pre-migration snapshot: ${path.join("scripts", "backup.mjs")} ${path.join("backups", "pre-migrate-20261212T080910Z.sql.gz")}`);
   });
 
   it("applies nothing when the snapshot fails and says how to opt out", async () => {
@@ -341,6 +383,15 @@ describe("release-migrate inputs", () => {
     for (const value of ["0", "-1", "1.5", "soon", "3600001"]) {
       expect(() => lockTimeout({ VCH_MIGRATION_LOCK_TIMEOUT_MS: value })).toThrow(/VCH_MIGRATION_LOCK_TIMEOUT_MS/);
     }
+  });
+
+  it("resolves the exit codes a read-only step may end with and refuses any other", async () => {
+    writeFileSync(path.join(root, "exit.cjs"), "process.exit(Number(process.argv[2]))");
+    const codes = { exitCodes: [0, SEAL_PENDING_EXIT_CODE] };
+    await expect(runNode("check", ["exit.cjs", String(SEAL_PENDING_EXIT_CODE)], root, undefined, codes)).resolves.toBe(SEAL_PENDING_EXIT_CODE);
+    await expect(runNode("check", ["exit.cjs", "0"], root, undefined, codes)).resolves.toBe(0);
+    await expect(runNode("check", ["exit.cjs", "1"], root, undefined, codes)).rejects.toThrow("check failed (exit 1)");
+    await expect(runNode("step", ["exit.cjs", String(SEAL_PENDING_EXIT_CODE)], root)).rejects.toThrow(`step failed (exit ${SEAL_PENDING_EXIT_CODE})`);
   });
 
   it("runs the built entry point and falls back to the source tree", () => {

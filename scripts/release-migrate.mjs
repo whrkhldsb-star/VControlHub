@@ -8,7 +8,8 @@
 // installation reaches the same data state. Under a bounded PostgreSQL session
 // advisory lock it reviews the pending migrations
 // (deploy/check-upgrade-migrations.mjs), optionally snapshots a database that
-// already holds data, applies the migrations, seals stored secrets an older
+// already holds data before either of the next two steps changes it, applies
+// the migrations, seals stored secrets an older
 // release left in another form (scripts/seal-stored-secrets.ts: it needs
 // ENCRYPTION_KEY, which SQL cannot use) and optionally runs the seed.
 // Every step is idempotent: rerunning after a failure resumes the release.
@@ -28,6 +29,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Older entrypoints held the same key, so replicas of both releases serialize.
 export const MIGRATION_LOCK_KEY = Object.freeze([45056, 0]);
 export const DEFAULT_LOCK_TIMEOUT_MS = 30_000;
+/** The exit code of `seal-stored-secrets --pending` when stored secrets wait to be sealed (0 when none do). */
+export const SEAL_PENDING_EXIT_CODE = 3;
 const MAX_LOCK_TIMEOUT_MS = 3_600_000;
 
 const log = message => console.log(`[release-migrate] ${message}`);
@@ -145,22 +148,25 @@ function verifySnapshot(file) {
 }
 
 // A migration rewrites the schema in place and only an older release can be
-// started again. Dump a populated database before applying anything to it;
-// when the dump fails, nothing is applied.
-async function snapshotBeforeMigrating({ client, root, env, run, now, backupDir, snapshotRecord }) {
+// started again; the sealing step rewrites stored secrets. Dump a populated
+// database before either changes it: with migrations pending, or with nothing
+// to migrate but stored secrets to seal. When the dump fails, nothing is applied.
+async function snapshotBeforeMigrating({ client, root, env, run, probe, exists, now, backupDir, snapshotRecord }) {
   if (env.SKIP_PRE_MIGRATE_BACKUP === "true") {
     warn("SKIP_PRE_MIGRATE_BACKUP=true, applying migrations without a pre-migration snapshot");
     return;
   }
-  if (await migrationState(client, applicationSchema(env), shippedMigrations(root)) !== "pending") return;
+  const state = await migrationState(client, applicationSchema(env), shippedMigrations(root));
+  if (state === "fresh") return;
+  if (state === "current" && await probe("stored secrets check", [...sealStep(root, exists), "--pending"]) !== SEAL_PENDING_EXIT_CODE) return;
   const dir = backupDir || env.BACKUP_DIR || path.join(root, "backups");
   const file = path.join(dir, snapshotName(now()));
-  log(`pending migrations; writing a database snapshot to ${file} first`);
+  log(`${state === "pending" ? "pending migrations" : "stored secrets to seal"}; writing a database snapshot to ${file} first`);
   try {
     await run("pre-migration snapshot", [path.join(root, "scripts", "backup.mjs"), file]);
   } catch (error) {
-    throw new Error(`${error.message}, so no migration was applied. Free space in ${dir} or use a pg_dump that matches the server, ` +
-      "or rerun once with SKIP_PRE_MIGRATE_BACKUP=true to migrate without it", { cause: error });
+    throw new Error(`${error.message}, so ${state === "pending" ? "no migration was applied" : "no stored secret was sealed"}. ` +
+      `Free space in ${dir} or use a pg_dump that matches the server, or rerun once with SKIP_PRE_MIGRATE_BACKUP=true to migrate without it`, { cause: error });
   }
   verifySnapshot(file);
   for (const name of snapshotsToPrune(readdirSync(dir), env.PRE_MIGRATE_BACKUP_KEEP, path.basename(file))) {
@@ -188,6 +194,8 @@ export function entryPoint(root, built, source, exists = existsSync) {
   throw new Error(`this release has neither ${built} nor ${source}`);
 }
 
+const sealStep = (root, exists) => entryPoint(root, "dist/seal-stored-secrets.js", "scripts/seal-stored-secrets.ts", exists);
+
 function prismaCli(root, exists) {
   const cli = path.join(root, "node_modules", "prisma", "build", "index.js");
   if (!exists(cli)) throw new Error(`missing Prisma CLI at ${cli}`);
@@ -196,10 +204,12 @@ function prismaCli(root, exists) {
 
 /**
  * deps: connect() resolves a connected pg client; review(options) is the
- * migration preflight; run(label, nodeArgs) runs one Node step to completion.
+ * migration preflight; run(label, nodeArgs) runs one Node step to completion;
+ * probe(label, nodeArgs) runs a step that only reads and resolves its exit code
+ * (0 or SEAL_PENDING_EXIT_CODE).
  */
 export async function releaseMigrate(options, deps) {
-  const { connect, review, run, env, root, now = () => new Date(), clock, exists = existsSync } = deps;
+  const { connect, review, run, probe, env, root, now = () => new Date(), clock, exists = existsSync } = deps;
   const timeoutMs = lockTimeout(env);
   const client = await connect();
   const lock = new AbortController();
@@ -227,10 +237,10 @@ export async function releaseMigrate(options, deps) {
     }
     lock.signal.throwIfAborted();
   };
-  const step = async (label, args) => {
+  const step = async (label, args, runner = run) => {
     lock.signal.throwIfAborted();
     try {
-      await run(label, args, lock.signal);
+      return await runner(label, args, lock.signal);
     } finally {
       await verifyLock();
     }
@@ -244,10 +254,13 @@ export async function releaseMigrate(options, deps) {
       await review({ allowUnreviewed: options.allowUnreviewed });
       await verifyLock();
       if (options.preMigrateBackup) {
-        snapshot = await snapshotBeforeMigrating({ client, root, env, run: step, now, backupDir: options.backupDir, snapshotRecord: options.snapshotRecord });
+        snapshot = await snapshotBeforeMigrating({
+          client, root, env, run: step, probe: (label, args) => step(label, args, probe), exists, now,
+          backupDir: options.backupDir, snapshotRecord: options.snapshotRecord,
+        });
       }
       await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
-      await step("seal stored secrets", entryPoint(root, "dist/seal-stored-secrets.js", "scripts/seal-stored-secrets.ts", exists));
+      await step("seal stored secrets", sealStep(root, exists));
     }
     if (options.seed) await step("seed", entryPoint(root, "dist/seed.js", "prisma/seed.ts", exists));
     if (snapshot) verifySnapshot(snapshot);
@@ -280,7 +293,7 @@ function terminateTree(child, signal) {
   child.kill(signal);
 }
 
-export function runNode(label, args, root, signal, { env = process.env, stopSignal = "SIGTERM" } = {}) {
+export function runNode(label, args, root, signal, { env = process.env, stopSignal = "SIGTERM", exitCodes = [0] } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const grouped = Boolean(signal) && process.platform !== "win32";
@@ -317,7 +330,7 @@ export function runNode(label, args, root, signal, { env = process.env, stopSign
         if (grouped) terminateTree(child, "SIGKILL");
         reject(signal?.aborted ? signal.reason : new Error(`${label} interrupted by ${interruptedBy}`));
       } else if (childError) reject(childError);
-      else if (code === 0) resolve();
+      else if (exitCodes.includes(code)) resolve(code);
       else reject(new Error(`${label} failed (${killedBy ? `signal ${killedBy}` : `exit ${code}`})`));
     });
   });
@@ -338,6 +351,10 @@ async function main() {
     run: (label, args, signal) => {
       log(`running ${label}`);
       return runNode(label, args, ROOT, signal);
+    },
+    probe: (label, args, signal) => {
+      log(`running ${label}`);
+      return runNode(label, args, ROOT, signal, { exitCodes: [0, SEAL_PENDING_EXIT_CODE] });
     },
     connect: async () => {
       const client = new pg.Client({ connectionString, connectionTimeoutMillis: 15_000 });
