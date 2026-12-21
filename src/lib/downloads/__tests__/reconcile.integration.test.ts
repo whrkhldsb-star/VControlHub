@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { directEndpointIdentity } from "../direct-identity";
 import { reconcileStaleRunningDownloadTasks } from "../reconcile";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -32,7 +33,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, host: "192.0.2.1", port: 22, username: "fixture", connectionType: "PASSWORD", enabled: false } });
     await prisma.storageNode.create({ data: { id, name: id, driver: "SFTP", serverId: id, basePath: "/data" } });
-    await prisma.downloadTask.create({ data: { id, serverId: id, url: "https://example.invalid/empty.bin", targetPath: "/data", status: "RUNNING", pid: 123, updatedAt: new Date(0) } });
+    const server = await prisma.server.findUniqueOrThrow({ where: { id }, include: { storageNode: true } });
+    const launched = { directEndpoint: directEndpointIdentity(server), phase: "dispatched", cleanupComplete: true, receiptVersion: 2 };
+    await prisma.downloadTask.create({ data: { id, serverId: id, url: "https://example.invalid/empty.bin", targetPath: "/data", status: "RUNNING", pid: 123,
+      transferManifest: launched, updatedAt: new Date(0) } });
     ready = true;
     const findMany = prisma.downloadTask.findMany.bind(prisma.downloadTask);
     vi.spyOn(prisma.downloadTask, "findMany").mockImplementation((args) => findMany({ ...args, where: { ...args?.where, id } }) as never);

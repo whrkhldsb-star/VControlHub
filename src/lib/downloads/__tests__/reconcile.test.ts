@@ -45,6 +45,7 @@ vi.mock("@/lib/logging", async original => ({
 }));
 
 const { reconcileStaleRunningDownloadTasks, resetReconcileCursorForTests } = await import("../reconcile");
+const { directEndpointIdentity } = await import("../direct-identity");
 
 const baseServer = {
   id: "server-1",
@@ -56,7 +57,10 @@ function directRow(over: Record<string, unknown> = {}) {
   return {
     id: "t-direct", url: "http://x/f.bin", fileName: null, targetPath: "/data/dl",
     pid: 4321, aria2Gid: null, status: "RUNNING",
-    updatedAt: new Date(Date.now() - 20 * 60_000), server: baseServer, ...over,
+    updatedAt: new Date(Date.now() - 20 * 60_000), server: baseServer,
+    // The launch receipt the worker records when it claims the task.
+    transferManifest: { directEndpoint: directEndpointIdentity(baseServer), phase: "dispatched", cleanupComplete: true, receiptVersion: 2 },
+    ...over,
   };
 }
 function relayRow(over: Record<string, unknown> = {}) {
@@ -88,8 +92,9 @@ beforeEach(() => {
 
 describe("reconcileStaleRunningDownloadTasks — direct", () => {
   it("does not probe or index a different drive after the server is rebound", async () => {
-    queueStaleTasks([directRow({ directStorageNodeId: "original-drive" })]);
-    expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 1, ids: ["t-direct"] });
+    queueStaleTasks([directRow({ directStorageNodeId: "original-drive" }), relayRow({ directStorageNodeId: "original-drive" })]);
+    // A direct launch stays bound to the endpoint it recorded; a relay that has not published fails.
+    expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 1, ids: ["t-relay"] });
     expect(ssh.execRemoteCommand).not.toHaveBeenCalled();
     expect(helpers.indexDownloadedFileEntry).not.toHaveBeenCalled();
   });
@@ -107,6 +112,14 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
     expect(helpers.indexDownloadedFileEntry).toHaveBeenCalledTimes(1);
     expect(helpers.indexDownloadedFileEntry).toHaveBeenCalledWith(expect.anything(), prismaMock);
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("never publishes a direct download that carries no launch receipt", async () => {
+    queueStaleTasks([directRow({ transferManifest: null })]);
+    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "READY\n12345\n/data/dl/f.bin", exitCode: 0 });
+    expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 0, ids: [] });
+    expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(1);
+    expect(helpers.indexDownloadedFileEntry).not.toHaveBeenCalled();
   });
 
   it("never completes a direct download from a receipt in the host's shared /tmp", async () => {

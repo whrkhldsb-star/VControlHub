@@ -221,7 +221,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   // Non-aria2 refresh: inspect the real remote process/exit marker before reporting status.
   if (action === "refresh") {
     if (directEndpointChanged(task) || (task.directStorageNodeId && !task.server.storageNode)) return currentOutcome();
-    if ((task.pid || directLaunchReceipt(task.transferManifest)) && task.status === "RUNNING") {
+    if (directLaunchReceipt(task.transferManifest) && task.status === "RUNNING") {
       try {
         const sshParams = await buildSshParamsFromServer(
           task.server,

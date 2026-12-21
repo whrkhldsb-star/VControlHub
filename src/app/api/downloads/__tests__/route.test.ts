@@ -946,6 +946,7 @@ describe("/api/downloads", () => {
       relayMode: false,
       targetPath: "/srv/cloud/downloads",
       fileName: "file.iso",
+      transferManifest: { directEndpoint: directEndpointIdentity({ ...serverFixture(), hostKeySha256: null }), phase: "dispatched", cleanupComplete: true },
       server: serverFixture(),
     });
     execRemoteCommandMock.mockResolvedValueOnce({ stdout: "READY\n2048\n", stderr: "", exitCode: 0 }).mockResolvedValueOnce({ stdout: "PUBLISHED", exitCode: 0 });
@@ -1001,6 +1002,7 @@ describe("/api/downloads", () => {
       relayMode: false,
       targetPath: "/srv/cloud/downloads",
       fileName: "file.iso",
+      transferManifest: { directEndpoint: directEndpointIdentity({ ...serverFixture(), hostKeySha256: null }), phase: "dispatched", cleanupComplete: true },
       server: serverFixture(),
     });
     execRemoteCommandMock.mockResolvedValueOnce({ stdout: "COMPLETED\n2048\n", stderr: "", exitCode: 0 });

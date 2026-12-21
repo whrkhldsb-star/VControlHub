@@ -38,6 +38,7 @@ vi.mock("@/lib/i18n/translations", async original => ({ ...await original<typeof
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
 import DownloadsPage from "@/app/downloads/page";
 import { DownloadsClient } from "@/app/downloads/downloads-client";
+import { directEndpointIdentity } from "@/lib/downloads/direct-identity";
 import { completeDirectDownload } from "@/lib/downloads/direct-publication";
 import { probeDirectDownloadRemote } from "@/lib/downloads/reconcile";
 import { buildDirectDownloadCommand, buildDirectDownloadStopCommand, directLaunchProbeCommand, getDirectDownloadLogCommand, publishDirectDownloadCommand } from "@/lib/downloads/remote-command";
@@ -66,7 +67,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("AW2 · transfers, sharing, media, and sync", () => {
   it("S4B-P1-1: a deletion between transfer and publish wins; recovery rechecks before indexing", async () => {
-    const task = { id: "download", targetPath: "/root/docs", server }, ready = { state: "READY" as const, size: "3", resolvedFileName: "out" };
+    const transferManifest = { directEndpoint: directEndpointIdentity(server), phase: "dispatched", receiptVersion: 2 };
+    const task = { id: "download", targetPath: "/root/docs", transferManifest, server }, ready = { state: "READY" as const, size: "3", resolvedFileName: "out" };
     m.recycle.mockRejectedValueOnce(new ConflictError("recycled")); db.downloadTask.updateMany.mockResolvedValue({ count: 1 });
     m.remote.mockResolvedValueOnce({ stdout: "NOT_RUNNING", exitCode: 0 });
     expect(await completeDirectDownload(task, ready, server)).toBe("failed");

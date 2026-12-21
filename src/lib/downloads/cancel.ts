@@ -7,7 +7,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
-import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
+import { directEndpointChanged } from "./direct-identity";
 import { DownloadOutcomeError } from "./outcome-error";
 import { cleanupTemp } from "./execution";
 import { deriveDownloadFileNameFromUrl } from "./helpers";
@@ -132,7 +132,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
         : (await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true } }))?.status;
       throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), { status: finalStatus });
     }
-    if (!stopped || (stopped === "NOT_RUNNING" && !directLaunchReceipt(launch))) {
+    if (!stopped) {
       throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.remoteProcessCancelFailed", locale));
     }
   }
