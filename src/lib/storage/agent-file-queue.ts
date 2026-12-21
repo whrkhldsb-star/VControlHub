@@ -299,8 +299,9 @@ export async function pollFileAgent(hash: string, rootIdentity: string, writable
         select: shareSelect,
       });
     }
-    // Only v2 Agents persist job IDs. A legacy claim has no lease and must
-    // never be replayed across an upgrade or to a downgraded Agent.
+    // Only delivery-version-2 Agents persist job IDs. A file Agent installed by an earlier release still polls with
+    // version 1 (the hub sets no version floor): its claim has no lease and must never be replayed across an upgrade
+    // or to a downgraded Agent.
     const leasedDelivery = deliveryVersion === 2;
     const readsOnly = { OR: readOperations.map(op => ({ payload: { path: ["op"], equals: op } })) };
     const eligible = {

@@ -3,7 +3,12 @@ import { assertReviewedEndpoints, hostedEndpointChangedError, parseEndpointFinge
 
 type ScheduleEndpoints = { serverIds: string[]; source?: string; approvalRequired?: boolean; expectedEndpointFingerprints?: unknown };
 
-/** New AI definitions retain the card's ordered fingerprints. A legacy unattended definition has no standing approval. */
+/**
+ * The endpoints an AI definition was approved for: the card's ordered fingerprints, which every AI definition saved
+ * since 2026-12-03 keeps. An unattended AI definition without them (saved earlier, or brought in by any other path)
+ * has no standing approval for any endpoint, so every dispatch refuses it with the error that asks for a new plan.
+ * This stays as a rule, not a fallback: nothing can freeze endpoints that nobody reviewed.
+ */
 export function reviewedScheduleEndpoints(task: ScheduleEndpoints): string[] | null {
 	if (task.expectedEndpointFingerprints == null && !(task.source === "AI" && task.approvalRequired === false)) return null;
 	const frozen = parseEndpointFingerprints(task.expectedEndpointFingerprints);

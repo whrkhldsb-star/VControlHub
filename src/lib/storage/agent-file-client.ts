@@ -212,7 +212,7 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
       await call("mkdir", path);
     },
     async rename(path: string, destination: string, overwrite = false, requireExclusive = false) {
-      // Older Agents recognize rename but cannot guarantee no-replace after their stat.
+      // File Agents have no version floor: an earlier one rejects rename-exclusive, so a no-replace rename fails there instead of replacing.
       await call(requireExclusive ? "rename-exclusive" : "rename", path, { destination: checkedPath(destination), overwrite });
     },
     async copy(path: string, destination: string) {
@@ -223,7 +223,7 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
       if (!entry) throw new FileSystemError("ENOENT", t("backend.fileAgent.missing"));
       if (!entry.etag || (isDirectory !== undefined && entry.isDirectory !== isDirectory) ||
           (version && entry.etag !== version)) throw bad();
-      // Older Agents only know recursive directory deletion. They reject rmdir safely.
+      // File Agents have no version floor: an earlier one knows only recursive delete and rejects rmdir, so an empty-only delete fails there.
       await call(emptyOnly && entry.isDirectory ? "rmdir" : "delete", path, { directory: entry.isDirectory, version: entry.etag, recursive: entry.isDirectory && !emptyOnly });
     },
   };

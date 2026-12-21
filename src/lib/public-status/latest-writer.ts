@@ -202,7 +202,8 @@ async function writeChunk(chunk: LatestMetricInput[], claim?: SamplingClaim): Pr
 				"netIface" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."netIface" ELSE t."netIface" END,
 				"netRxBytes" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."netRxBytes" ELSE t."netRxBytes" END,
 				"netTxBytes" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN EXCLUDED."netTxBytes" ELSE t."netTxBytes" END,
-				-- Static facts survive a newer sample that lacks them (an older Agent);
+				-- Static facts survive a newer sample that lacks them (an Agent installed by an earlier release, which the
+				-- hub keeps accepting: it sets no Agent version floor);
 				-- counts describe one sample and follow it, null included.
 				"arch" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."arch", t."arch") ELSE t."arch" END,
 				"kernelVersion" = CASE WHEN EXCLUDED."metricsAt" IS NOT NULL AND (t."metricsAt" IS NULL OR EXCLUDED."metricsAt" > t."metricsAt") THEN COALESCE(EXCLUDED."kernelVersion", t."kernelVersion") ELSE t."kernelVersion" END,

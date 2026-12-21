@@ -3,8 +3,9 @@
  * virtualization) and how busy it is beyond CPU and memory (process and
  * socket counts). Collected by the same script as the metrics — over SSH, or
  * by an Agent installed after this section existed — as `key=value` lines
- * after a `===SYS===` marker. Older Agents omit the section; every fact is
- * then null and nothing is shown for it.
+ * after a `===SYS===` marker. An Agent installed by an earlier release omits
+ * the section and keeps reporting (the hub sets no Agent version floor); every
+ * fact is then null and nothing is shown for it.
  *
  * All values come from the remote host and may be shown to anonymous
  * visitors, so they are reduced to one line of limited, printable text and
