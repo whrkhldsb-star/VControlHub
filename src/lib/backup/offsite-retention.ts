@@ -192,16 +192,10 @@ export async function pruneOffsiteObjects(options?: {
       options?.signal?.throwIfAborted();
       if (deleted >= maxDeletes) break;
       const key = intent.objectKey;
-      const versionId = receiptVersionId(intent.versionId);
+      const versionId = intent.versionId;
       // A key outside today's prefix waits for it to be configured again: nothing outside it is ever deleted.
-      if (!key.startsWith(prefix)) continue;
+      if (!key.startsWith(prefix) || versionId === null) continue;
       try {
-        if (!versionId) {
-          // An older version intent for the mutable null version has no object identity to replay.
-          skippedKeys.add(key);
-          await prisma.offsiteBackupPendingDeletion.deleteMany({ where: { id: intent.id } });
-          continue;
-        }
         if (intent.intentKey !== intentKeyFor(target, key, versionId)) continue;
         assertDeletableObjectKey(key);
         if (protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(versionId)) {

@@ -50,17 +50,6 @@ beforeEach(() => {
 });
 
 describe("pending unversioned offsite deletions", () => {
-  it("retires a historical null-version intent without replaying it against a replacement", async () => {
-    mocks.pending.mockResolvedValueOnce([{
-      id: "ambiguous", intentKey: `${target}.${sha(old.key)}.${sha("null")}`, objectKey: old.key, versionId: "null",
-    }]);
-    mocks.list.mockResolvedValue({ objects: [{ ...old, etag: "replacement" }] });
-    expect(await pruneOffsiteObjects({ now: new Date("2025-01-01") })).toMatchObject({ deleted: 0, errors: [] });
-    expect(mocks.retire).toHaveBeenCalledWith({ where: { id: "ambiguous" } });
-    expect(mocks.upsert).not.toHaveBeenCalled();
-    expect(mocks.del).not.toHaveBeenCalled();
-  });
-
   it.each(["replacement", "absent", "protected by extended retention", "without identity"])("retires a %s intent without issuing DELETE", async scenario => {
     mocks.pending.mockImplementation(async ({ where }: { where: { versionId: unknown } }) =>
       where.versionId === null ? [intent(scenario === "without identity" ? { etag: null } : {})] : []);
