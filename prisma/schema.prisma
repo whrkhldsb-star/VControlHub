@@ -2127,7 +2127,7 @@ model AiHostedAction {
   params           String               @default("{}") // JSON: 操作参数
   status           AiHostedActionStatus @default(PENDING_APPROVAL)
   riskLevel        String               @default("medium") // low | medium | high | critical
-  effectiveRisk    String?
+  effectiveRisk    String
   riskReasons      Json?
   decisionSource   String?
   modeAtDecision   AiAutomationMode?

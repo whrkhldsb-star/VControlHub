@@ -88,7 +88,7 @@ describe("config and multi-target card helpers", () => {
 describe("AiToolApprovalCard (R20)", () => {
   const base = (overrides: Partial<ToolApprovalNeeded>): ToolApprovalNeeded => ({
     toolCallId: "tc", actionId: "act", actionName: "Modify config file", actionType: "modify_config", riskLevel: "high",
-    params: {}, server: { name: "web-1", host: "10.0.0.1" }, ...overrides,
+    effectiveRisk: "high", params: {}, server: { name: "web-1", host: "10.0.0.1" }, ...overrides,
   });
 
   it("renders the diff preview on a modify_config card", () => {

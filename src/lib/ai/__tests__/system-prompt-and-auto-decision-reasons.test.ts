@@ -134,7 +134,7 @@ describe("S1-P1-5 a card says why Auto did not run it, and a pinned policy ceili
     const stored = pendingApprovalsFromMessages([{
       id: "m", conversationId: "c", role: "assistant", content: "", reasoningContent: null, imageUrls: "[]", model: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "",
       hostedActions: [{ id: "a", conversationId: "c", messageId: "m", toolCallId: "t", serverId: "s", actionType: "execute_command", actionName: "Execute command",
-        params: JSON.stringify({ command: "systemctl restart nginx", autoDeclineReason: "risk_requires_confirm_in_auto" }), status: "PENDING_APPROVAL", riskLevel: "high",
+        params: JSON.stringify({ command: "systemctl restart nginx", autoDeclineReason: "risk_requires_confirm_in_auto" }), status: "PENDING_APPROVAL", riskLevel: "high", effectiveRisk: "high",
         autoApproved: false, result: null, errorMessage: null, createdAt: "", approvedAt: null, executedAt: null, completedAt: null, server: null }],
     }]);
     expect(stored[0]!.autoDeclineReason).toBe("risk_requires_confirm_in_auto");

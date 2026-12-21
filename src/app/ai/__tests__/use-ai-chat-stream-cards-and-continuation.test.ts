@@ -42,7 +42,7 @@ function setup() {
 	return { ...hook, state, onToolExecution, onStreamEnd };
 }
 
-const approval = { toolCallId: "tc-1", actionId: "act-1", actionName: "Execute command", actionType: "execute_command", riskLevel: "critical", params: { command: "rm -rf /tmp/x" } };
+const approval = { toolCallId: "tc-1", actionId: "act-1", actionName: "Execute command", actionType: "execute_command", riskLevel: "critical", effectiveRisk: "critical", params: { command: "rm -rf /tmp/x" } };
 const patchBody = () => api.patch.mock.calls.find(([url]) => String(url).startsWith("/api/ai/hosted-actions/"))![1];
 
 describe("useAiChatStream cards, timeline and continuation", () => {

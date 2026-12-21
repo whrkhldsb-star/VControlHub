@@ -31,7 +31,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversa
     const old = await createConversation(input, original);
     const parent = await prisma.aiMessage.create({ data: { conversationId: old.id, role: "assistant", content: "" } });
     const action = await prisma.aiHostedAction.create({ data: { conversationId: old.id, messageId: parent.id, requesterId: owner,
-      params: "{}", actionType: "search_knowledge", actionName: "search", toolCallId: "call" } });
+      params: "{}", actionType: "search_knowledge", actionName: "search", toolCallId: "call", effectiveRisk: "low" } });
     await prisma.aiMessage.create({ data: { id: action.id, conversationId: old.id, role: "tool", toolCallId: "call", content: "customer A tool output" } });
     const current = await createConversation(input, reassigned);
     const allCustomers = await createConversation(input, global);

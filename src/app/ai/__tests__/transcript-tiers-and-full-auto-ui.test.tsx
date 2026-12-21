@@ -33,7 +33,7 @@ const message = (overrides: Partial<Message>): Message => ({
 });
 const approval = (overrides: Partial<ToolApprovalNeeded> = {}): ToolApprovalNeeded => ({
 	toolCallId: "tc-1", actionId: "act-1", actionName: "Execute command", actionType: "execute_command", riskLevel: "high",
-	params: { serverId: "srv-1", command: "systemctl restart nginx" }, server: { name: "web-1", host: "10.0.0.1" },
+	effectiveRisk: "high", params: { serverId: "srv-1", command: "systemctl restart nginx" }, server: { name: "web-1", host: "10.0.0.1" },
 	...overrides,
 });
 const listProps = {
@@ -121,7 +121,7 @@ describe("the transcript owns its scroll viewport", () => {
 	it("shows an executed command as a receipt: exit code, server, the command and its last output", () => {
 		const action: HostedAction = {
 			id: "act-9", conversationId: "c1", messageId: "m", toolCallId: "t9", serverId: "srv-1", actionType: "execute_command", actionName: "Execute command",
-			params: JSON.stringify({ serverId: "srv-1", command: "nginx -t" }), status: "COMPLETED", riskLevel: "low", autoApproved: false,
+			params: JSON.stringify({ serverId: "srv-1", command: "nginx -t" }), status: "COMPLETED", riskLevel: "low", effectiveRisk: "low", autoApproved: false,
 			result: JSON.stringify({ command: "nginx -t", exitCode: 0, stdout: "syntax is ok", stderr: "" }),
 			errorMessage: null, createdAt: "", approvedAt: null, executedAt: null, completedAt: null, server: { id: "srv-1", name: "web-1", host: "10.0.0.1" },
 		};
@@ -261,7 +261,7 @@ describe("Full auto that lasts", () => {
 				id,
 				hostedActions: [{
 					id: `act-${id}`, conversationId: "c1", messageId: id, toolCallId: "tc", serverId: "srv-1", actionType: "execute_command",
-					actionName: "Execute command", params: "{}", status: "COMPLETED", riskLevel: "low", autoApproved: false, result: null,
+					actionName: "Execute command", params: "{}", status: "COMPLETED", riskLevel: "low", effectiveRisk: "low", autoApproved: false, result: null,
 					errorMessage: null, createdAt: "2026-12-10T00:00:00.000Z", approvedAt: null, executedAt: null, completedAt: null, server: null,
 				}],
 			});

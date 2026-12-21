@@ -72,7 +72,6 @@ export function toolExecutionStepUpdate(frame: Record<string, unknown>): (Partia
 export function approvalFromFrame(frame: Record<string, unknown>): ToolApprovalNeeded {
   const approval = frame as unknown as ToolApprovalNeeded;
   const riskReasons = parseRiskReasons(frame.riskReasons);
-  const effectiveRisk = text(frame.effectiveRisk);
   return {
     toolCallId: approval.toolCallId,
     actionId: approval.actionId,
@@ -80,9 +79,9 @@ export function approvalFromFrame(frame: Record<string, unknown>): ToolApprovalN
     actionName: approval.actionName,
     actionType: approval.actionType,
     riskLevel: approval.riskLevel,
+    effectiveRisk: approval.effectiveRisk,
     params: approval.params && typeof approval.params === "object" ? approval.params : {},
     server: approval.server ?? null,
-    ...(effectiveRisk ? { effectiveRisk } : {}),
     ...(riskReasons.length > 0 ? { riskReasons } : {}),
     ...(frame.denylisted === true ? { denylisted: true } : {}),
     ...(typeof frame.willExecuteInline === "boolean" ? { willExecuteInline: frame.willExecuteInline } : {}),

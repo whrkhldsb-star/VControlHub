@@ -82,6 +82,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command req
     const message = await prisma.aiMessage.create({ data: { conversationId: conversation.id, role: "assistant", content: "" } });
     const card = await prisma.aiHostedAction.create({ data: {
       conversationId: conversation.id, messageId: message.id, actionType: "modify_config", actionName: id, requesterId: id, teamId: id,
+      effectiveRisk: "medium",
     } });
     const command = await request({ idempotencyKey: `ai-hosted-action:${card.id}` });
 

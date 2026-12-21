@@ -49,7 +49,7 @@ describe("AiMessageList while streaming", () => {
 	it("updates localized code copy, card state and disclosure within the same historical message", async () => {
 		const msg = historyMessage(0);
 		const action: HostedAction = { id: "a", conversationId: "c", messageId: msg.id, toolCallId: "t", serverId: null, server: null,
-			actionType: "list_servers", actionName: "Inventory", status: "EXECUTING", riskLevel: "low", params: "{}", autoApproved: true,
+			actionType: "list_servers", actionName: "Inventory", status: "EXECUTING", riskLevel: "low", effectiveRisk: "low", params: "{}", autoApproved: true,
 			result: null, errorMessage: null, createdAt: msg.createdAt, approvedAt: null, completedAt: null, executedAt: null };
 		const source = { ...msg, content: "```text\nreference output\n```", hostedActions: [action] };
 		const messages = [source];
@@ -86,6 +86,7 @@ describe("AiMessageList while streaming", () => {
 			actionId,
 			actionName: actionType,
 			actionType,
+			effectiveRisk: "high",
 			riskLevel: "high",
 			params,
 		});
@@ -118,7 +119,7 @@ describe("AiMessageList while streaming", () => {
 
 	it("keeps the approvals tray under the transcript, at most 45% of the column, scrolling inside itself, and foldable", () => {
 		const approval = (actionId: string, command: string) => ({
-			toolCallId: `call-${actionId}`, actionId, actionName: "execute_command", actionType: "execute_command", riskLevel: "high", params: { serverId: "srv", command },
+			toolCallId: `call-${actionId}`, actionId, actionName: "execute_command", actionType: "execute_command", riskLevel: "high", effectiveRisk: "high", params: { serverId: "srv", command },
 		});
 		const { container } = render(<AiMessageList {...base} streaming={false} streamContent="" streamReasoning=""
 			pendingApprovals={[approval("a1", "systemctl restart nginx"), approval("a2", "df -h")]} />);

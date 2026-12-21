@@ -71,6 +71,7 @@ describe("AI hosted action UI state", () => {
       actionName: "Persisted",
       actionType: "execute_command",
       riskLevel: "medium",
+      effectiveRisk: "medium",
       params: {},
     };
     const streamed = { ...persisted, actionName: "Streamed" };

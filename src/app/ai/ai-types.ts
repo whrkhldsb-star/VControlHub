@@ -234,8 +234,8 @@ export interface HostedAction {
  params: string;
  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "EXECUTING" | "COMPLETED" | "FAILED" | "CANCELLED";
  riskLevel: string;
- /** Risk after re-classifying the final command (absent on older cards). */
- effectiveRisk?: string | null;
+ /** Risk after re-classifying the final command: the level that authorizes the card. */
+ effectiveRisk: string;
  /** Classifier reason codes, e.g. "critical.destructive_rm_root". */
  riskReasons?: unknown;
  /** How the linked command was let through: REQUESTER_CONFIRMED, SELF_REVIEW, AI_MODE_AUTO… */
@@ -414,7 +414,7 @@ export interface ToolApprovalNeeded {
  /** The server the action is bound to, by name: the card showed only its internal id. */
  server?: { name: string; host: string } | null;
  /** Risk after classifying the proposed command (the stream sends it as `effectiveRisk`). */
- effectiveRisk?: string;
+ effectiveRisk: string;
  riskReasons?: string[];
  /** Matches the catastrophic-command denylist: confirming needs an explicit acknowledgement. */
  denylisted?: boolean;

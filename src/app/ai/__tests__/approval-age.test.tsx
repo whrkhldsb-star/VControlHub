@@ -12,7 +12,7 @@ vi.mock("@/lib/http/api-client", () => ({ api, apiRequest }));
 const createdAt = "2026-01-01T10:00:00.000Z";
 const proposal = approvalFromFrame({
   actionId: "proposal", toolCallId: "call", actionType: "execute_command", actionName: "Inspect",
-  riskLevel: "low", params: { command: "df -h" }, createdAt,
+  riskLevel: "low", effectiveRisk: "low", params: { command: "df -h" }, createdAt,
 });
 
 afterEach(() => {

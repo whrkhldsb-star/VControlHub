@@ -138,7 +138,7 @@ export function AiToolApprovalCard({
 	const draftAssessment = edited && draft.trim() !== "" ? classifyCommandRisk(
 		draft, typeof approval.params.commandOperatingSystem === "string" ? approval.params.commandOperatingSystem : undefined,
 	) : null;
-	const baseRisk = (approval.effectiveRisk || approval.riskLevel || "medium") as CommandRiskLevel;
+	const baseRisk = approval.effectiveRisk as CommandRiskLevel;
 	const risk = draftAssessment
 		? maxRiskLevel((approval.riskLevel || "low") as CommandRiskLevel, draftAssessment.level)
 		: baseRisk;

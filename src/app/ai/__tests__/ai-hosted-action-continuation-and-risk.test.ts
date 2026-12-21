@@ -14,7 +14,7 @@ const assistant = (id: string, statuses: string[]): Message => ({
 	inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-11-28T00:00:00.000Z",
 	hostedActions: statuses.map((status, index) => ({
 		id: `${id}-a${index}`, conversationId: "conv-1", messageId: id, toolCallId: `tc-${index}`, serverId: null, actionType: "execute_command",
-		actionName: "Execute command", params: "{}", status: status as never, riskLevel: "low", autoApproved: false, result: null,
+		actionName: "Execute command", params: "{}", status: status as never, riskLevel: "low", effectiveRisk: "low", autoApproved: false, result: null,
 		errorMessage: null, createdAt: "2026-11-28T00:00:00.000Z", approvedAt: null, executedAt: null, completedAt: null, server: null,
 	})),
 });
@@ -62,11 +62,13 @@ describe("risk details of a card", () => {
 	});
 
 	it("asks for the acknowledgement for critical risk, denylisted commands and critical reasons", () => {
-		expect(isCriticalApproval({ riskLevel: "critical" })).toBe(true);
-		expect(isCriticalApproval({ riskLevel: "high", denylisted: true })).toBe(true);
-		expect(isCriticalApproval({ riskLevel: "high", riskReasons: ["critical.dd_raw_device"] })).toBe(true);
+		expect(isCriticalApproval({ riskLevel: "critical", effectiveRisk: "critical" })).toBe(true);
+		expect(isCriticalApproval({ riskLevel: "high", effectiveRisk: "high", denylisted: true })).toBe(true);
+		expect(isCriticalApproval({ riskLevel: "high", effectiveRisk: "high", riskReasons: ["critical.dd_raw_device"] })).toBe(true);
 		expect(isCriticalApproval({ riskLevel: "low", effectiveRisk: "critical" })).toBe(true);
-		expect(isCriticalApproval({ riskLevel: "high", riskReasons: ["high.network_tool"] })).toBe(false);
+		expect(isCriticalApproval({ riskLevel: "high", effectiveRisk: "high", riskReasons: ["high.network_tool"] })).toBe(false);
+		// The level that authorizes the card decides, not the tool's own minimum.
+		expect(isCriticalApproval({ riskLevel: "critical", effectiveRisk: "high" })).toBe(false);
 	});
 
 	it("restores a card with the server's re-assessed risk and reasons", () => {

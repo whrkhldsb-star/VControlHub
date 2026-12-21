@@ -12,6 +12,7 @@ const command = (overrides: Partial<ToolApprovalNeeded> = {}): ToolApprovalNeede
 	actionName: "Execute command",
 	actionType: "execute_command",
 	riskLevel: "high",
+	effectiveRisk: "high",
 	params: { serverId: "srv-1", command: "systemctl restart nginx", reason: "reload config" },
 	server: { name: "web-1", host: "10.0.0.1" },
 	...overrides,

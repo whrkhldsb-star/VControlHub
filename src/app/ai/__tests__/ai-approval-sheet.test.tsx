@@ -9,7 +9,7 @@ it("keeps the phone decision buttons outside the scroll body and reopens a folde
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const approval = {
     toolCallId: "call", actionId: "first", actionType: "execute_command", actionName: "Inspect",
-    riskLevel: "medium", params: { command: "df -h" },
+    riskLevel: "medium", effectiveRisk: "medium", params: { command: "df -h" },
     server: { name: "archive-".repeat(10), host: "192.0.2.1" },
   };
   const onApproval = vi.fn();

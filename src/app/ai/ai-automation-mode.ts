@@ -320,9 +320,9 @@ export function approvalRiskDisplay(approval: {
 	actionType: string;
 	params: Record<string, unknown> | string;
 	riskLevel: string;
-	effectiveRisk?: string | null;
+	effectiveRisk: string;
 }, draftAssessment: CommandRiskAssessment | null): { risk: string; floor: RiskFloor | null } {
-	const effective = approval.effectiveRisk || approval.riskLevel;
+	const effective = approval.effectiveRisk;
 	if (!isCommandActionType(approval.actionType)) return { risk: effective, floor: null };
 	if (draftAssessment) {
 		// Only execute_command is editable. A draft replaces the original command, including its risk.

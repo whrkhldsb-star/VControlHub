@@ -162,11 +162,11 @@ export function pendingApprovalsFromMessages(messages: Message[]): ToolApprovalN
           actionName: action.actionName,
           actionType: action.actionType,
           riskLevel: action.riskLevel,
+          effectiveRisk: action.effectiveRisk,
           params,
           // Kept with the card when it was proposed: why Auto / Full auto did not run it by itself.
           ...(typeof params.autoDeclineReason === "string" && params.autoDeclineReason ? { autoDeclineReason: params.autoDeclineReason } : {}),
           server: action.server ? { name: action.server.name, host: action.server.host } : null,
-          ...(action.effectiveRisk ? { effectiveRisk: action.effectiveRisk } : {}),
           ...(riskReasons.length > 0 ? { riskReasons } : {}),
           ...(riskReasons.some((reason) => reason.startsWith("critical.")) ? { denylisted: true } : {}),
         };
@@ -179,7 +179,7 @@ export function pendingApprovalsFromMessages(messages: Message[]): ToolApprovalN
  * critical classifier reason. The server files such a command for peer review unless it was acknowledged.
  */
 export function isCriticalApproval(approval: Pick<ToolApprovalNeeded, "riskLevel" | "effectiveRisk" | "riskReasons" | "denylisted">): boolean {
-  const risk = (approval.effectiveRisk || approval.riskLevel || "").toLowerCase();
+  const risk = approval.effectiveRisk.toLowerCase();
   return risk === "critical"
     || approval.denylisted === true
     || (approval.riskReasons ?? []).some((reason) => reason.startsWith("critical."));

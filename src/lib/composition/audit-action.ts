@@ -326,7 +326,7 @@ export async function projectAuditAction(
     actionName: aiAction.actionName,
     status: aiAction.status,
     riskLevel: aiAction.riskLevel,
-    effectiveRisk: aiAction.effectiveRisk ?? null,
+    effectiveRisk: aiAction.effectiveRisk,
     decisionSource: aiAction.decisionSource ?? null,
     modeAtDecision: aiAction.modeAtDecision ?? null,
     createdAt: aiAction.createdAt.toISOString(),

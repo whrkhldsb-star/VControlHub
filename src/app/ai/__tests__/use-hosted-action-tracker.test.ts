@@ -19,7 +19,7 @@ const transcript = (status: string, extra: Record<string, unknown> = {}): Messag
 	inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-11-28T00:00:00.000Z",
 	hostedActions: [{
 		id: "act-1", conversationId: "conv-1", messageId: "msg-1", toolCallId: "tc-1", serverId: "srv-1", actionType: "execute_command",
-		actionName: "Execute command", params: "{}", status: status as never, riskLevel: "low", autoApproved: false, result: null,
+		actionName: "Execute command", params: "{}", status: status as never, riskLevel: "low", effectiveRisk: "low", autoApproved: false, result: null,
 		errorMessage: null, createdAt: "2026-11-28T00:00:00.000Z", approvedAt: null, executedAt: null, completedAt: null, server: null,
 		commandRequestId: "cmd-1", ...extra,
 	}],

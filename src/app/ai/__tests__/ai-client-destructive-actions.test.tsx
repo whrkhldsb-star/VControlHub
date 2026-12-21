@@ -308,7 +308,7 @@ describe("AiClient destructive actions", () => {
         start(controller) {
           const encoder = new TextEncoder();
           controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "content", content: "我需要确认" })}\n\n`));
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "tool_approval_needed", toolCallId: "tc-1", actionId: "act-1", actionName: "重启服务", actionType: "restart_service", riskLevel: "high", params: { serverId: "srv-1" } })}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "tool_approval_needed", toolCallId: "tc-1", actionId: "act-1", actionName: "重启服务", actionType: "restart_service", riskLevel: "high", effectiveRisk: "high", params: { serverId: "srv-1" } })}\n\n`));
           controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done", inputTokens: 1, outputTokens: 1, latencyMs: 10 })}\n\n`));
           controller.close();
         },
@@ -358,6 +358,7 @@ describe("AiClient destructive actions", () => {
           params: JSON.stringify({ action: "pause", taskId: "task-1" }),
           status: confirmed ? "COMPLETED" : "PENDING_APPROVAL",
           riskLevel: "medium",
+          effectiveRisk: "medium",
           autoApproved: false,
           result: confirmed
             ? JSON.stringify({ id: "task-1", status: "PAUSED" })

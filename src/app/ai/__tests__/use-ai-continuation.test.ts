@@ -10,7 +10,7 @@ const turn = (id: string, status: string, extra: Partial<Message> = {}): Message
 	inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-11-28T00:00:00.000Z",
 	hostedActions: [{
 		id: `act-${id}`, conversationId: "conv-1", messageId: id, toolCallId: "tc", serverId: "srv-1", actionType: "execute_command",
-		actionName: "Execute command", params: "{}", status: status as never, riskLevel: "low", autoApproved: false, result: null,
+		actionName: "Execute command", params: "{}", status: status as never, riskLevel: "low", effectiveRisk: "low", autoApproved: false, result: null,
 		errorMessage: null, createdAt: "2026-11-28T00:00:00.000Z", approvedAt: null, executedAt: null, completedAt: null, server: null,
 	}],
 	...extra,
