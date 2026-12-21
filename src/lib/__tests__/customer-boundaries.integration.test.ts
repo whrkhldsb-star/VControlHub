@@ -288,38 +288,40 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		expect((await listCostBudgets(now, session)).find(r => r.id === b.id)).toMatchObject({ usageAmount: "10.00", otherCurrencyUsage: [] });
 	});
 
-	it("S5A-P2-16 · offers a confirmed retry only for repeated charges of a shorter bill and never deletes a stored charge", async () => {
-		const { CsvDuplicateConfirmationRequired, syncCloudBillingAccount } = await import("@/lib/cost/cloud-billing/service");
+	it("S5A-P2-16 · takes repeated charges of a shorter bill without asking and never deletes a stored charge", async () => {
+		const { syncCloudBillingAccount } = await import("@/lib/cost/cloud-billing/service");
 		const day = "2088-07-01", month = day.slice(0, 7), header = "date,amount,product,external_id";
 		const csv = [header, `${day},7,vm,explicit`, `${day},2,vm,`, `${day},3,vm,`].join("\n");
-		const account = await prisma.cloudBillingAccount.create({ data: { name: prefix, provider: "generic_csv", credentialsEnc: "{}", config: { sampleCsv: csv }, teamId: team } });
-		const sync = (confirm = false) => syncCloudBillingAccount(account.id, month, session, confirm);
+		const { encryptJsonCredentials } = await import("@/lib/crypto/json-credentials");
+		const account = await prisma.cloudBillingAccount.create({ data: { name: prefix, provider: "generic_csv", credentialsEnc: encryptJsonCredentials({}), config: { sampleCsv: csv }, teamId: team } });
+		const sync = () => syncCloudBillingAccount(account.id, month, session);
 		await sync();
 		const where = { teamId: team, sourceRef: { startsWith: account.id + ":" } };
 		const row = await prisma.costEntry.findFirstOrThrow({ where: { ...where, amount: 3 } });
 		const { POST } = await import("@/app/api/cost/billing-accounts/[id]/sync/route");
 		io.permission.mockResolvedValue({ session });
 		const response = () => POST(new Request(`http://localhost/api/cost/billing-accounts/${account.id}/sync`, { method: "POST", body: JSON.stringify({ month }) }), { params: Promise.resolve({ id: account.id }) });
-		// A stored copy of a charge the bill lists stops the import for review, confirmed or not, and stays.
+		// A stored copy of a charge the bill lists stops the import for review, and stays.
 		const copy = await prisma.costEntry.create({ data: { ...row, id: undefined, sourceRef: row.sourceRef!.replace(/:2$/, ":3") } });
 		const stored = await response();
-		expect(stored.status).toBe(409); expect(await stored.json()).not.toHaveProperty("confirmLegacyDuplicates");
-		await expect(sync(true)).rejects.toMatchObject({ status: 409 });
+		expect(stored.status).toBe(409);
+		await expect(sync()).rejects.toMatchObject({ status: 409 });
 		expect(await prisma.costEntry.count({ where })).toBe(4);
 		await prisma.costEntry.delete({ where: { id: copy.id } });
-		// A bill that lists fewer charges of a product and day and repeats an identical one: the manager confirms.
+		// A bill that lists fewer charges of a product and day and repeats an identical one: the match changes no
+		// stored value, so it is taken without asking.
 		const replaceCsv = (sampleCsv: string) => prisma.cloudBillingAccount.update({ where: { id: account.id }, data: { config: { sampleCsv } } });
 		const repeated = [header, `${day},5,disk,`, `${day},5,disk,`, `${day},1,disk,`];
 		await replaceCsv(repeated.join("\n")); await sync();
-		await replaceCsv(repeated.slice(0, 3).join("\n"));
-		await expect(sync()).rejects.toBeInstanceOf(CsvDuplicateConfirmationRequired);
-		const eligible = await response();
-		expect(eligible.status).toBe(409); expect(await eligible.json()).toMatchObject({ confirmLegacyDuplicates: true });
+		const before = await prisma.costEntry.findMany({ where, orderBy: { sourceRef: "asc" } });
 		await replaceCsv([...repeated.slice(0, 3), `${day},invalid,disk,`].join("\n"));
 		const incomplete = await response();
-		expect(incomplete.status).toBe(409); expect(await incomplete.json()).not.toHaveProperty("confirmLegacyDuplicates");
+		expect(incomplete.status).toBe(409);
 		await replaceCsv(repeated.slice(0, 3).join("\n"));
-		await sync(true);
+		const shorter = await response();
+		expect(shorter.status).toBe(200);
+		expect((await prisma.costEntry.findMany({ where, orderBy: { sourceRef: "asc" } })).map(({ sourceRef, amount, currency, category }) => ({ sourceRef, amount, currency, category })))
+			.toEqual(before.map(({ sourceRef, amount, currency, category }) => ({ sourceRef, amount, currency, category })));
 		// The three vm charges and all three disk charges, the one the bill left out included.
 		expect(await prisma.costEntry.count({ where })).toBe(6);
 		await prisma.costEntry.deleteMany({ where });
@@ -327,7 +329,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		await replaceCsv(fractions.join("\n")); await sync();
 		await replaceCsv(fractions.slice(0, 2).join("\n"));
 		const fractional = await response();
-		expect(fractional.status).toBe(409); expect(await fractional.json()).not.toHaveProperty("confirmLegacyDuplicates");
+		expect(fractional.status).toBe(409);
 	});
 
 	it("S5B-P1-1 · one recipient, current server grant, current install, one reveal, 24 hours", async () => {

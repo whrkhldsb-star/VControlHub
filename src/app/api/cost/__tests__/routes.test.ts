@@ -247,7 +247,7 @@ describe("cost routes", () => {
 			const res = await accountSync.POST(req("POST", { month: "2026-08" }), idParams);
 
 			expect(res.status).toBe(200);
-			expect(mocks.billing.syncCloudBillingAccount).toHaveBeenCalledWith("acct_1", "2026-08", session, undefined);
+			expect(mocks.billing.syncCloudBillingAccount).toHaveBeenCalledWith("acct_1", "2026-08", session);
 			expect(mocks.auditUserAction).toHaveBeenCalledWith(
 				"u_1",
 				"cost.billing_account.sync",
@@ -265,7 +265,7 @@ describe("cost routes", () => {
 
 		it("defaults to the current month when none is given", async () => {
 			await accountSync.POST(req("POST", {}), idParams);
-			expect(mocks.billing.syncCloudBillingAccount).toHaveBeenCalledWith("acct_1", undefined, session, undefined);
+			expect(mocks.billing.syncCloudBillingAccount).toHaveBeenCalledWith("acct_1", undefined, session);
 		});
 	});
 

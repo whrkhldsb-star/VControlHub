@@ -281,7 +281,6 @@ export async function syncCloudBillingAccount(
 	accountId: string,
 	month = currentAppMonth(),
 	session?: SessionScope,
-	confirmLegacyDuplicates = false,
 ): Promise<CloudBillingSyncResult> {
 	// Verify account existence and caller team scope before pinning an advisory-lock connection.
 	const precheck = await prisma.cloudBillingAccount.findFirst({
@@ -294,7 +293,7 @@ export async function syncCloudBillingAccount(
 	// lastSync* on the account, so the surviving counters describe neither run.
 	const releaseLock = await acquireAdvisoryLock("cloud-billing-sync", `${accountId}:${month}`, { timeoutMs: 5_000 });
 	try {
-		return await runCloudBillingSync(accountId, month, session, confirmLegacyDuplicates);
+		return await runCloudBillingSync(accountId, month, session);
 	} finally {
 		await releaseLock();
 	}
@@ -303,10 +302,8 @@ export async function syncCloudBillingAccount(
 type ImportLine = { item: CloudBillingLineItem; sourceRef: string };
 const FRACTIONAL_TAG = "csv-fractional-cent";
 
-export class CsvDuplicateConfirmationRequired extends ConflictError {}
-
 async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, teamId: string | null, month: string,
-	lines: ImportLine[], incomplete: boolean, confirmDuplicates: boolean) {
+	lines: ImportLine[], incomplete: boolean) {
 	if (!lines.some(({ item }) => item.externalId.startsWith("csv:"))) return;
 	const existing = await tx.costEntry.findMany({ where: { sourceType: SOURCE_TYPE, teamId,
 		effectiveDate: { gte: startOfMonthUtc(month), lt: endOfMonthUtc(month) }, sourceRef: { startsWith: escapeLikeLiteral(accountId + ":") } } });
@@ -333,7 +330,6 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 		rows.push(row);
 		existingGroups.set(prefix, rows);
 	}
-	let requiresConfirmation = false;
 	for (const [prefix, group] of naturalGroups) {
 		const rows = existingGroups.get(prefix) ?? [];
 		if (!rows.length) continue;
@@ -344,9 +340,9 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 			const candidates = [...remaining].filter(row => matches(row, line.item));
 			const sameKey = candidates.find(row => row.sourceRef === line.sourceRef);
 			// Among repeated charges, an export that lists every stored charge of the group names each by its
-			// natural key. One that lists fewer numbers its lines without the missing ones: the manager confirms.
+			// natural key. One that lists fewer numbers its lines without the missing ones: a charge with the same
+			// key is identical, so taking it changes no stored value, and the stored charges it leaves out are kept.
 			const row = candidates.length === 1 ? candidates[0] : sameKey && !(partial && incomplete) ? sameKey : undefined;
-			if (candidates.length > 1 && partial && row) requiresConfirmation = true;
 			if (candidates.length && !row) throw review();
 			if (row) {
 				assigned.push({ line, row });
@@ -379,7 +375,6 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 	if (fractions.size && (incomplete || existing.some(row => fractions.has(row.currency) && !resolved.has(storedKey(row))))) {
 		throw new ConflictError(costMessage("fractionalCsv", currentCopyLocale()));
 	}
-	if (requiresConfirmation && !confirmDuplicates) throw new CsvDuplicateConfirmationRequired(costMessage("reviewCsv", currentCopyLocale()));
 	for (const [id] of moves) await tx.costEntry.update({ where: { id }, data: { sourceRef: `${accountId}:migration:${id}` } });
 	for (const [id, sourceRef] of moves) await tx.costEntry.update({ where: { id }, data: { sourceRef } });
 }
@@ -388,7 +383,6 @@ async function runCloudBillingSync(
 	accountId: string,
 	month: string,
 	session: SessionScope | undefined,
-	confirmLegacyDuplicates: boolean,
 ): Promise<CloudBillingSyncResult> {
 	const account = await prisma.cloudBillingAccount.findFirst({
 		where: { id: accountId, ...(session ? activeCustomerTeamWhere(session) : {}) },
@@ -480,7 +474,7 @@ async function runCloudBillingSync(
 		}
 
 		const result = await prisma.$transaction(async (tx) => {
-			await reconcileCsv(tx, accountId, account.teamId, month, [...entries.values()], skipped > 0, confirmLegacyDuplicates);
+			await reconcileCsv(tx, accountId, account.teamId, month, [...entries.values()], skipped > 0);
 			for (const { item, sourceRef } of entries.values()) {
 				const effectiveDate = new Date(`${item.effectiveDate}T00:00:00Z`);
 				const tags = [

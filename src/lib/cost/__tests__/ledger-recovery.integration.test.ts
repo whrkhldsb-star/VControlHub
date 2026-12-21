@@ -64,12 +64,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 			expect(await prisma.costEntry.findUnique({ where: lookup(2) })).toMatchObject({ id: second.id });
 			expect(await prisma.costEntry.findUnique({ where: lookup(3) })).toBeNull();
 		}
-		// A stored copy of a listed charge stops the import for review, confirmed or not, and is never deleted.
+		// A stored copy of a listed charge stops the import for review and is never deleted.
 		const { id: _id, ...data } = second;
 		const copy = await prisma.costEntry.create({ data });
-		for (const confirmed of [false, true]) {
-			await expect(syncCloudBillingAccount(billing.id, month, session, confirmed)).rejects.toMatchObject({ status: 409 });
-		}
+		await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toMatchObject({ status: 409 });
 		expect(await prisma.costEntry.count({ where: { teamId, sourceRef: { startsWith: billing.id + ":" } } })).toBe(4);
 		await prisma.costEntry.delete({ where: { id: copy.id } });
 
@@ -101,7 +99,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		}
 		if (!renumbered) {
 			await replaceCsv(billing.id, header + "\n2026-07-01,25,vm,");
-			await expect(syncCloudBillingAccount(billing.id, month, session, true)).rejects.toMatchObject({ status: 409 });
+			await expect(syncCloudBillingAccount(billing.id, month, session)).rejects.toMatchObject({ status: 409 });
 		}
 	});
 

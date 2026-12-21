@@ -111,6 +111,5 @@ export const updateCloudBillingAccountSchema = z
 
 export const syncCloudBillingSchema = z.object({
 	month: costMonthSchema.optional(),
-	confirmLegacyDuplicates: z.boolean().optional(),
 });
 

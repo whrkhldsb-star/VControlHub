@@ -21,7 +21,6 @@ import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { inputClass } from "./cost-page-shared";
 import { formatDateTime } from "@/lib/datetime/format";
 import { describeFailure } from "@/lib/http/error-message";
-import { ApiError } from "@/lib/http/api-client-error";
 
 const PROVIDERS: CloudBillingProvider[] = ["aws", "aliyun", "tencent", "generic_csv"];
 
@@ -114,7 +113,6 @@ export function CostCloudBillingPanel({
 		setNextPage(data.accounts.length === 200 ? nextPage + 1 : null);
 	}, { fallback: t("costPage.billing.reloadFailed"), onError: message => addToast("error", message) });
 	const [syncingId, setSyncingId] = useState<string | null>(null);
-	const [review, setReview] = useState<{ id: string; month: string } | null>(null);
 	const toggling = useAsyncAction();
 	const togglingId = toggling.busyKey;
 	const [pendingDelete, setPendingDelete] = useState<CloudBillingAccountRecord | null>(null);
@@ -231,15 +229,12 @@ export function CostCloudBillingPanel({
 		addToast("success", t("costPage.billing.deleted"));
 	};
 
-	const sync = async (id: string, billingMonth = month, confirmed = false) => {
+	const sync = async (id: string, billingMonth = month) => {
 		setSyncingId(id);
 		try {
 			const data = await api.post<{
 				result: { imported: number; skipped: number; warnings?: string[] };
-			}>(`/api/cost/billing-accounts/${id}/sync`, {
-				month: billingMonth,
-				...(confirmed && { confirmLegacyDuplicates: true }),
-			});
+			}>(`/api/cost/billing-accounts/${id}/sync`, { month: billingMonth });
 			await reload();
 			const summary = t("costPage.billing.syncDone", { imported: data.result.imported, skipped: data.result.skipped });
 			const warnings = data.result.warnings ?? [];
@@ -249,8 +244,7 @@ export function CostCloudBillingPanel({
 			);
 			onImported?.();
 		} catch (error) {
-			if (!confirmed && error instanceof ApiError && error.status === 409 && error.body.confirmLegacyDuplicates === true) setReview({ id, month: billingMonth });
-			else addToast("error", describeFailure(t("costPage.billing.syncError"), error));
+			addToast("error", describeFailure(t("costPage.billing.syncError"), error));
 			await reload();
 		} finally {
 			setSyncingId(null);
@@ -259,9 +253,6 @@ export function CostCloudBillingPanel({
 
 	return (
 		<section data-card className="p-5">
-			<ConfirmDialog open={!!review} title={t("costPage.billing.reconcileTitle")} description={t("costPage.billing.reconcileDescription", { month: review?.month ?? "", name: accounts.find(a => a.id === review?.id)?.name ?? "" })}
-				cancelLabel={t("costPage.billing.deleteCancel")} confirmLabel={t("costPage.billing.reconcileConfirm")} onCancel={() => setReview(null)}
-				onConfirm={() => { if (review && canManage) { setReview(null); void sync(review.id, review.month, true); } }} />
 			<ConfirmDialog
 				open={pendingDelete !== null}
 				title={t("costPage.billing.deleteTitle")}
