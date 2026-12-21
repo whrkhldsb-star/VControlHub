@@ -18,7 +18,7 @@ import {
 import { config } from "@/lib/config/env";
 import { serverCommandCounts } from "./service-profile-includes";
 import { hasPublishedGateway } from "./storage-endpoint";
-import { needsLegacyGatewayStop } from "./direct-gateway-key";
+import { gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
 import { getResolvedDirectGatewayProtocol } from "./direct-gateway";
 import { t } from "@/lib/i18n/service-translations";
 import { toServerBillingDto } from "./billing-form";
@@ -492,9 +492,9 @@ export function enrichServer(
     storageNode: server.storageNode,
     directGateway: {
       enabled: Boolean(server.fileProxyPort && server.fileProxyPort > 0 && server.publicUrl),
-      // Older uninstallers and interrupted deployments can have no public URL
-      // while their remote service still accepts the old customer's links.
-      needsStopConfirmation: Boolean(needsLegacyGatewayStop(server)
+      // An uninstall that did not verify the shutdown, or an interrupted deployment, can leave no public URL
+      // while the remote service still accepts the old customer's links.
+      needsStopConfirmation: Boolean(gatewayPredatesVerifiedUninstall(server)
         || server.directGatewayDesiredEnabled || server.fileProxyPort || server.publicUrl || hasPublishedGateway(server.storageNode)),
       publicUrl: (() => {
         const proto = getResolvedDirectGatewayProtocol({ publicUrl: server.publicUrl ?? null });

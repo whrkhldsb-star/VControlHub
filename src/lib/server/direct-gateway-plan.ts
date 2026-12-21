@@ -9,7 +9,7 @@ import {
   DIRECT_GATEWAY_DEFAULT_PORT,
   DIRECT_GATEWAY_HTTPS_PUBLIC_PORT,
 } from "./direct-gateway";
-import { firstDirectGatewayKeyVersion, needsLegacyGatewayStop } from "./direct-gateway-key";
+import { firstDirectGatewayKeyVersion, gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
 import { getErrorMessage } from "./service-internals";
 import type { GatewayOptions, GatewayServer } from "./direct-gateway-state";
 import { t } from "@/lib/i18n/service-translations";
@@ -138,7 +138,7 @@ export async function planGateway(input: GatewayOptions, server: GatewayServer, 
   const isLocalHost = /^(127\.0\.0\.1|localhost|::1|0\.0\.0\.0)$/i.test(
     server.host.trim(),
   );
-  if (!input.enabled && !deleted && isLocalHost && needsLegacyGatewayStop(server)) {
+  if (!input.enabled && !deleted && isLocalHost && gatewayPredatesVerifiedUninstall(server)) {
     throw new BusinessError(t("backend.server.directGatewayOperationFailed"));
   }
   if (input.enabled && isLocalHost) {

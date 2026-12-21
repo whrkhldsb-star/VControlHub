@@ -12,7 +12,7 @@ import {
   DIRECT_GATEWAY_DEFAULT_PORT,
   DIRECT_GATEWAY_HTTPS_PUBLIC_PORT,
 } from "./direct-gateway";
-import { deriveDirectGatewayServerKey, needsLegacyGatewayStop } from "./direct-gateway-key";
+import { deriveDirectGatewayServerKey, gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
 import { buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand, buildWindowsDirectGatewaySource, WINDOWS_GATEWAY_SCRIPT_NAME } from "./windows-direct-gateway";
 import { getErrorMessage, safeRevalidatePath } from "./service-internals";
 import { t } from "@/lib/i18n/service-translations";
@@ -263,7 +263,7 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
       publicBaseUrl,
     });
   } else if (!cleanupSkipped && !deleted) {
-    await clearDirectGatewayDbState(input.serverId, needsLegacyGatewayStop(server) ? keyVersion + 1 : undefined);
+    await clearDirectGatewayDbState(input.serverId, gatewayPredatesVerifiedUninstall(server) ? keyVersion + 1 : undefined);
   }
 
   safeRevalidatePath("/servers");
