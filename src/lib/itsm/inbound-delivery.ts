@@ -52,25 +52,12 @@ async function claimInboundEvent(
   teamId: string | null,
   externalId: string | null,
   eventType: string,
-  // compat(remove by 2027-03-31): receipts stored under short sender IDs before long ones were digested keep deduplicating.
-  legacyId?: string,
-  truncated?: boolean,
 ): Promise<{ done: ItsmEventRecord } | { done: null; claim: InboundClaim }> {
   // Events without a sender ID get their own row and applied marker on every delivery.
-  let existing = externalId ? await prisma.itsmEvent.findFirst({
+  const existing = externalId ? await prisma.itsmEvent.findFirst({
     where: { connectionId, externalId },
     orderBy: { createdAt: "desc" },
   }) : null;
-  if (legacyId) {
-    const legacy = await prisma.itsmEvent.findFirst({ where: { connectionId, externalId: legacyId } });
-    if (legacy) {
-      // A truncated prefix (or something that also looks like a modern digest)
-      // cannot establish the sender identity. Preserve the quarantined receipt.
-      if (existing || truncated || /^sha256:[a-f0-9]{64}$/.test(legacyId) || !legacy.ownerBound ||
-          legacy.teamId !== teamId || legacy.direction !== "inbound") throw new ConflictError();
-      existing = await prisma.itsmEvent.update({ where: { id: legacy.id, externalId: legacyId, teamId, ownerBound: true }, data: { externalId } });
-    }
-  }
   if (existing && (!existing.ownerBound || existing.teamId !== teamId || existing.direction !== "inbound")) throw new ConflictError();
   if (existing && (existing.status === "ok" || existing.status === "ignored")) {
     return { done: toEventRecord(existing) };
@@ -200,7 +187,7 @@ export async function deliverInboundEvent(delivery: Delivery) {
     : async () => undefined;
   let claim: InboundClaim | null = null;
   try {
-    const claimed = await claimInboundEvent(row.id, row.teamId, normalized.externalId, eventType, normalized.legacyId, normalized.truncated);
+    const claimed = await claimInboundEvent(row.id, row.teamId, normalized.externalId, eventType);
     if (claimed.done) {
       const event = claimed.done;
       const previousAction = typeof event.payload.action === "string"

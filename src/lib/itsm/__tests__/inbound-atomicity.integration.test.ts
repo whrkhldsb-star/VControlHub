@@ -109,21 +109,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
     } finally { lock.mockRestore(); }
   });
 
-  it("adopts an unambiguous old literal receipt and quarantines truncated IDs", async () => {
-    const receipt = (externalId: string) => prisma.itsmEvent.create({ data: {
-      connectionId, teamId: prefix, direction: "inbound", ownerBound: true, eventType: "ticket.create",
-      externalId, status: "ok", payload: { applied: true, action: "create" },
-    } });
-    const literal = await receipt("sha256:reference");
-    const replay = await deliver({ externalId: "sha256:reference", title: "literal replay" });
-    expect(replay.event.id).toBe(literal.id);
-    expect(replay.event.externalId).not.toBe(literal.externalId);
-    const old = "x".repeat(256);
-    await receipt(old);
-    await expect(deliver({ externalId: old + "y", title: "truncated replay" })).rejects.toMatchObject({ status: 409 });
-    expect(await prisma.ticket.count({ where: { teamId: prefix, title: { in: ["literal replay", "truncated replay"] } } })).toBe(0);
-  });
-
   it("comment: a failed marker leaves no comment; the retry adds exactly one", async () => {
     const target = await ticket(`${prefix} comment target`);
     const event = { type: "ticket.comment", id: `${prefix}-comment`, ticketId: target.id, commentBody: "vendor replied" };
