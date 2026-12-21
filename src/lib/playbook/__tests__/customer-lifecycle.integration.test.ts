@@ -11,8 +11,8 @@ import { updateAlertRule } from "@/lib/alert/service";
 import { projectPlaybookAuditEntry } from "@/lib/audit/playbook-messages";
 import { deletePlaybook, getPlaybook, getPlaybookRun, listPlaybooks, listRecentPlaybookRunsForPlaybooks, reconcileTerminalPlaybookJobs, updatePlaybook } from "../service";
 import { canReceivePlaybookNotification } from "../notification-recipient";
-import { projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "../legacy-messages";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { applyMigrationSql } from "@/test/helpers/migration-sql";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook customer lifecycle (PostgreSQL)", () => {
   const id = `pbl-${randomUUID()}`;
@@ -135,7 +135,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook cu
     expect((await prisma.alertRule.findUniqueOrThrow({ where: { id: ruleId } })).playbookIds).toEqual([]);
   });
 
-  it("reconciles terminal jobs and scrubs retained webhook errors and heartbeat text idempotently", async () => {
+  it("reconciles terminal jobs, and the upgrade scrubs webhook errors and heartbeat text older workers left", async () => {
     const message = "webhook POST https://example.test/private?token=fixture returned 503";
     await prisma.job.create({ data: { id, title: "Playbook run", type: "playbook.run", payload: {}, status: "FAILED", progress: message } });
     await prisma.jobEvent.create({ data: { id, jobId: id, type: "heartbeat", message } });
@@ -147,9 +147,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook cu
     expect(await reconcileTerminalPlaybookJobs(prisma, { jobId: id })).toBe(1);
     expect(await reconcileTerminalPlaybookJobs(prisma, { jobId: id })).toBe(0);
     expect(await prisma.playbookRun.findUniqueOrThrow({ where })).toMatchObject({ status: "failed", completedAt: expect.any(Date) });
-    await redactLegacyPlaybookMessages();
-    expect((await prisma.auditLog.findUniqueOrThrow({ where })).detail).toEqual({ failedError: "Webhook delivery failed", stepCount: 1 });
-    expect((await prisma.job.findUniqueOrThrow({ where })).progress).not.toContain("private");
-    expect((await prisma.jobEvent.findUniqueOrThrow({ where })).message).not.toContain("private");
+    await prisma.playbookRun.update({ where, data: { errorMessage: message } });
+    // The statements run over this suite's rows only: other suites share the database.
+    const scope = { audit_logs: `id = '${id}'`, job_events: `"jobId" = '${id}'`, jobs: `id = '${id}'`, playbook_runs: `id = '${id}'` };
+    const scrubbed = async () => [
+      (await prisma.auditLog.findUniqueOrThrow({ where })).detail,
+      (await prisma.job.findUniqueOrThrow({ where })).progress,
+      (await prisma.jobEvent.findUniqueOrThrow({ where })).message,
+      (await prisma.playbookRun.findUniqueOrThrow({ where })).errorMessage,
+    ];
+    await applyMigrationSql("20261222030300_playbook_messages_of_earlier_workers", scope);
+    expect(await scrubbed()).toEqual([
+      { failedError: "Webhook delivery failed", stepCount: 1 }, "Playbook step progress", "Playbook step progress", "Webhook delivery failed",
+    ]);
+    const once = await scrubbed();
+    await applyMigrationSql("20261222030300_playbook_messages_of_earlier_workers", scope);
+    expect(await scrubbed()).toEqual(once);
   });
 });

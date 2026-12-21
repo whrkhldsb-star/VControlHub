@@ -204,6 +204,23 @@ describe("processPlaybookRun dual-owner races", () => {
     expect(mocks.serverFindFirst).toHaveBeenCalledWith({ where: { id: "host", teamId: "team1", enabled: true, OR: [{ teamId: null }, { team: { deletedAt: null } }] }, select: { id: true } });
   });
 
+  it("writes heartbeat text without an address a step name may hold", async () => {
+    mocks.playbookRunFindUnique
+      .mockResolvedValueOnce({ id: "run", status: "queued", teamId: "team1", createdById: "u1", playbook })
+      .mockResolvedValueOnce({ status: "running", dryRun: false, teamId: "team1", stepResults: [] });
+    mocks.playbookRunUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.executePlaybookChain.mockImplementationOnce(async ({ onProgress }) => {
+      await onProgress("step 1/2: notify https://hooks.example.test/x?token=private ok");
+      await onProgress("step 2/2: notify ok");
+      return { results: [], summary: "done" };
+    });
+    await expect(processPlaybookRun("run", "job")).resolves.toMatchObject({ status: "completed" });
+    expect(mocks.heartbeatJob.mock.calls.map(([, , options]) => options.progress)).toEqual(
+      expect.arrayContaining(["Playbook step progress", "step 2/2: notify ok"]),
+    );
+    expect(JSON.stringify(mocks.heartbeatJob.mock.calls)).not.toContain("private");
+  });
+
   it("refuses a platform run claimed after the requester became a customer member with playbook:run", async () => {
     mocks.playbookRunFindUnique.mockResolvedValueOnce({
       id: "run", status: "queued", teamId: null, createdById: "u1", playbook,

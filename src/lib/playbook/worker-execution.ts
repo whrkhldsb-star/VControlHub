@@ -14,7 +14,6 @@ import { isGlobalTeamManager, liveCustomerRowsWhere } from "@/lib/auth/team-scop
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
-import { projectPlaybookJobMessage } from "./legacy-messages";
 import { executePlaybookChain } from "./executor";
 import { playbookDefinitionSha256, reviewedPlaybookGuards } from "./execution-definition";
 import { redactWebhookResult } from "./webhook-result";
@@ -209,6 +208,14 @@ async function finalizeRun(input: {
   return { status, summary: chain.summary };
 }
 
+/**
+ * The job's heartbeat text, which anyone who may see the job reads. A step is named by free text that can hold an
+ * address with its query string, so text holding one is replaced.
+ */
+function heartbeatText(progress: string) {
+  return /https?:\/\//i.test(progress) ? "Playbook step progress" : progress;
+}
+
 export async function executePlaybookRun(input: Execution): Promise<RunResult> {
   const { runId, jobId, attempts, maxAttempts, renew } = input;
   let { signal } = input;
@@ -313,7 +320,7 @@ export async function executePlaybookRun(input: Execution): Promise<RunResult> {
       // Prefer post-lock stepResults so resume sees progress written by a prior owner.
       resumeResults: (latest.stepResults ?? run.stepResults ?? []) as unknown as PlaybookStepResult[],
       eventJobId: jobId,
-      onProgress: (progress) => checkLease(projectPlaybookJobMessage(PLAYBOOK_RUN_JOB_TYPE, "heartbeat", progress)),
+      onProgress: (progress) => checkLease(heartbeatText(progress)),
     });
     return await finalizeRun({ runId, jobId, playbookId: run.playbook.id, version, steps, latest, chain, checkLease });
   } catch (error) {

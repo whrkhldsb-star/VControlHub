@@ -7,7 +7,6 @@ import { writeJobCheckpoint } from "@/lib/job/checkpoint";
 import { pruneTerminalJobsByType } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
 import type { SingletonIntervalWorkerState } from "@/lib/workers/singleton-interval-worker";
-import { redactLegacyPlaybookMessages } from "./legacy-messages";
 import { reconcileTerminalPlaybookJobs } from "./service";
 import {
   executePlaybookRun, LEASE_MS, PLAYBOOK_RUN_JOB_TYPE, PlaybookAuthorizationError, WORKER_ID,
@@ -120,7 +119,6 @@ export async function runPlaybookRunWorkerOnce(options: { concurrency?: number }
 }
 
 export async function startPlaybookRunWorker(options: { intervalMs?: number } = {}): Promise<State> {
-  await redactLegacyPlaybookMessages();
   await reconcileTerminalPlaybookJobs(prisma);
   return (await playbookRunWorker.startWorker(options)).state;
 }

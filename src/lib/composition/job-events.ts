@@ -1,4 +1,3 @@
-import { projectPlaybookJobMessage } from "@/lib/playbook/legacy-messages";
 import type { SessionPayload } from "@/lib/auth/session";
 import { listJobEvents, type ListJobEventsOptions } from "@/lib/job/events";
 import { FILE_OPERATION_JOB_TYPE } from "@/lib/files/operation-schema";
@@ -16,7 +15,7 @@ export async function listVisibleJobEvents(
       jobId: event.jobId,
       type: event.type,
       level: event.level,
-      message: projectPlaybookJobMessage(job.type, event.type, event.message),
+      message: event.message,
       workerId: event.workerId,
       payload: event.payload,
       createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt,
