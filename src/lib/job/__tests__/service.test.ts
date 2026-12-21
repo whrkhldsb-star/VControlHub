@@ -214,16 +214,7 @@ describe("durable job service", () => {
       where: expect.objectContaining({ status: "RUNNING", attempts: { lt: "maxAttempts" } }),
     }));
     expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        status: "RUNNING",
-        OR: expect.arrayContaining([
-          expect.objectContaining({ leaseExpiresAt: expect.anything() }),
-          expect.objectContaining({
-            leaseExpiresAt: null,
-            workerHeartbeatAt: expect.anything(),
-          }),
-        ]),
-      }),
+      where: expect.objectContaining({ status: "RUNNING", leaseExpiresAt: { lt: new Date("2026-06-08T08:55:00Z") } }),
       data: expect.objectContaining({ status: "PENDING", errorMessage: "Backend executor heartbeat expired, re-queued" }),
     }));
     expect(recovered).toEqual({ count: 2, completed: [], recovered: ["stale-1", "stale-2"], failed: [] });
@@ -280,13 +271,7 @@ describe("durable job service", () => {
         where: expect.objectContaining({
           attempts: { gte: "maxAttempts" },
           status: "RUNNING",
-          OR: expect.arrayContaining([
-            expect.objectContaining({ leaseExpiresAt: expect.anything() }),
-            expect.objectContaining({
-              leaseExpiresAt: null,
-              workerHeartbeatAt: expect.anything(),
-            }),
-          ]),
+          leaseExpiresAt: { lt: new Date("2026-06-08T08:55:00Z") },
         }),
         data: expect.objectContaining({
           status: "FAILED",
@@ -331,29 +316,17 @@ describe("durable job service", () => {
     expect(mockPrisma.jobEvent.createMany).not.toHaveBeenCalled();
   });
 
-  it("does not treat an old heartbeat as stale while a lease is still present", async () => {
+  it("judges a RUNNING job abandoned by its lease alone, never by an old heartbeat", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
     mockPrisma.job.updateManyAndReturn.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
 
-    await recoverStaleRunningJobs({
-      staleBefore: now,
-      heartbeatStaleBefore: new Date("2026-06-08T03:00:00Z"),
-      now,
-    });
+    await recoverStaleRunningJobs({ staleBefore: now, now });
 
-    expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          OR: [
-            { leaseExpiresAt: { lt: now } },
-            {
-              leaseExpiresAt: null,
-              workerHeartbeatAt: { lt: new Date("2026-06-08T03:00:00Z") },
-            },
-          ],
-        }),
-      }),
-    );
+    for (const [call] of mockPrisma.job.updateManyAndReturn.mock.calls) {
+      expect(call.where).toMatchObject({ status: "RUNNING", leaseExpiresAt: { lt: now } });
+      expect(call.where).not.toHaveProperty("OR");
+      expect(call.where).not.toHaveProperty("workerHeartbeatAt");
+    }
   });
 
   it("prunes only old completed jobs outside the retained latest set", async () => {

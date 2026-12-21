@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   deleteMany: vi.fn(),
   recoverStaleRunningJobs: vi.fn(async (
-    _options: { staleBefore: Date; heartbeatStaleBefore?: Date },
+    _options: { staleBefore: Date },
   ): Promise<{ count: number; recovered: string[]; failed: string[] }> => ({
     count: 0,
     recovered: [],
@@ -205,17 +205,10 @@ describe("abandonOrphanPendingJobs", () => {
       expect.objectContaining({
         handlers: { onExhausted: expect.any(Function), afterCommit: expect.any(Function) },
         staleBefore: expect.any(Date),
-        heartbeatStaleBefore: expect.any(Date),
       }),
     );
     const { sweepExpiredFileAgentCalls } = await import("@/lib/storage/agent-file-queue");
     expect(sweepExpiredFileAgentCalls).toHaveBeenCalled();
-    const recoveryOptions = mocks.recoverStaleRunningJobs.mock.calls[0]?.[0];
-    expect(recoveryOptions?.heartbeatStaleBefore).toBeInstanceOf(Date);
-    if (!recoveryOptions?.heartbeatStaleBefore) throw new Error("missing heartbeat fallback cutoff");
-    expect(
-      recoveryOptions.staleBefore.getTime() - recoveryOptions.heartbeatStaleBefore.getTime(),
-    ).toBe(6 * 60 * 60 * 1000);
   });
 
   it("startup tick puts stranded ITSM outbox heads back in the queue", async () => {

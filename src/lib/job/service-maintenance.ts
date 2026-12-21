@@ -29,23 +29,13 @@ export type StaleJobHandlers = {
 
 export async function recoverStaleRunningJobs(options: {
   staleBefore: Date;
-  heartbeatStaleBefore?: Date;
   retryAfterMs?: number;
   now?: Date;
   handlers?: StaleJobHandlers;
 }): Promise<{ count: number; recovered: string[]; completed: string[]; failed: string[] }> {
   const now = options.now ?? new Date();
-  const heartbeatStaleBefore = options.heartbeatStaleBefore ?? options.staleBefore;
-  const staleWhere = {
-    status: JobStatus.RUNNING,
-    OR: [
-      { leaseExpiresAt: { lt: options.staleBefore } },
-      {
-        leaseExpiresAt: null,
-        workerHeartbeatAt: { lt: heartbeatStaleBefore },
-      },
-    ],
-  };
+  // Every claim stamps a lease, so a RUNNING row is abandoned exactly when its lease has run out.
+  const staleWhere = { status: JobStatus.RUNNING, leaseExpiresAt: { lt: options.staleBefore } };
   const selection = { id: true, type: true, title: true, attempts: true, maxAttempts: true } as const;
   const recovered = await prisma.job.updateManyAndReturn({
     where: { ...staleWhere, attempts: { lt: prisma.job.fields.maxAttempts } },

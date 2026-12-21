@@ -19,7 +19,6 @@ import {
   pruneCompletedJobsByType,
   pruneTerminalJobs,
 } from "@/lib/job/service-maintenance";
-import { MAX_LEASE_MS } from "@/lib/job/lease";
 import {
   abandonStalePendingVpsBackupRecords,
   abandonStaleRunningVpsBackupRecords,
@@ -106,13 +105,7 @@ async function tick(reason: string, canClaim: () => boolean) {
     // clear attempts>=maxAttempts zombies.
     await runStep("recover-stale-running-jobs", async () => {
       const staleBefore = new Date();
-      const recovered = await recoverStaleRunningJobs({
-        handlers: staleJobHandlers,
-        staleBefore,
-        // Modern claims always carry leaseExpiresAt. This fallback is only for
-        // historical RUNNING rows created before leases were introduced.
-        heartbeatStaleBefore: new Date(staleBefore.getTime() - MAX_LEASE_MS),
-      });
+      const recovered = await recoverStaleRunningJobs({ handlers: staleJobHandlers, staleBefore });
       if (recovered.count > 0) {
         logger.warn("recovered stale RUNNING jobs", {
           workerId: WORKER_ID,
