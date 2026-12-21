@@ -10,6 +10,7 @@
 import type { CounterDto } from "@/lib/monitoring/counters";
 import type { Prisma } from "@prisma/client";
 import { dayCoverageMinutes } from "@/lib/uptime/coverage";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
 import { prisma } from "@/lib/db";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
 import {
@@ -34,7 +35,6 @@ import {
 	shapeResourcePoints,
 } from "./history";
 import { loadPublicSite } from "./site";
-import { LEGACY_SAMPLE_INTERVAL_SECONDS } from "./status";
 import type {
 	PublicBoardQuery,
 	PublicBoardResponse,
@@ -152,7 +152,8 @@ async function readPublicHistorySnapshot(publicId: string, range: PublicHistoryR
 	const resourceRows = wantsResources || allowed.has("latency") ? await queryResourceBuckets(row.serverId, from, to, bucketSeconds, db) : [];
 	const networkRows = allowed.has("network") ? await queryNetworkBuckets(row.serverId, from, to, bucketSeconds, db) : [];
 	const coverage = await queryCoverage(row.serverId, from, to, db);
-	const interval = coverage.interval ?? LEGACY_SAMPLE_INTERVAL_SECONDS;
+	// No sample of this node is in reach to say how far apart samples are: the sampler's default cadence.
+	const interval = coverage.interval ?? HEALTH_SAMPLE_INTERVAL_MINUTES * 60;
 	const shaped = shapeResourcePoints(resourceRows, bucketSeconds, interval);
 	const resources = wantsResources
 		? shaped.resources.map((point) => ({

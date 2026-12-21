@@ -139,6 +139,7 @@ describe("classifyPublicNode", () => {
 	it("freshness follows the interval recorded by the writer", () => {
 		expect(freshnessWindowMs(300)).toBe(900_000);
 		expect(freshnessWindowMs(60)).toBe(180_000);
+		// An interval the writer could not store (out of range, kept as null): the sampler's default cadence.
 		expect(freshnessWindowMs(null)).toBe(900_000);
 		expect(freshnessWindowMs(1_800)).toBe(5_400_000);
 		// A 30-minute sampler: 40 minutes old is still current, 2 hours is stale.

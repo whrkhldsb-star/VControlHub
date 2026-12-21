@@ -65,9 +65,9 @@ describe("history shaping", () => {
 		const b = (minute: number) => new Date(Date.UTC(2026, 9, 13, 0, minute));
 		const shaped = shapeResourcePoints(
 			[
-				{ b: b(0), cpu: 10, mem: 20, disk: 30, online: BigInt(1), offline: BigInt(0), probe_ok: BigInt(1), probe_failed: BigInt(0), rtt_avg: 12, rtt_min: 12, rtt_max: 12, interval_s: 300, load1: 0.567, procs: 101.6, tcp: 10.2, udp: 2.5 },
-				{ b: b(5), cpu: null, mem: null, disk: null, online: BigInt(0), offline: BigInt(1), probe_ok: BigInt(0), probe_failed: BigInt(1), rtt_avg: null, rtt_min: null, rtt_max: null, interval_s: 300, load1: null, procs: null, tcp: null, udp: null },
-				{ b: b(10), cpu: 11, mem: 21, disk: 31, online: BigInt(1), offline: BigInt(0), probe_ok: BigInt(0), probe_failed: BigInt(0), rtt_avg: null, rtt_min: null, rtt_max: null, interval_s: 300, load1: null, procs: null, tcp: null, udp: null },
+				{ b: b(0), cpu: 10, mem: 20, disk: 30, online: BigInt(1), offline: BigInt(0), probe_ok: BigInt(1), probe_failed: BigInt(0), rtt_avg: 12, rtt_min: 12, rtt_max: 12, load1: 0.567, procs: 101.6, tcp: 10.2, udp: 2.5 },
+				{ b: b(5), cpu: null, mem: null, disk: null, online: BigInt(0), offline: BigInt(1), probe_ok: BigInt(0), probe_failed: BigInt(1), rtt_avg: null, rtt_min: null, rtt_max: null, load1: null, procs: null, tcp: null, udp: null },
+				{ b: b(10), cpu: 11, mem: 21, disk: 31, online: BigInt(1), offline: BigInt(0), probe_ok: BigInt(0), probe_failed: BigInt(0), rtt_avg: null, rtt_min: null, rtt_max: null, load1: null, procs: null, tcp: null, udp: null },
 			],
 			60,
 			300,
@@ -84,7 +84,7 @@ describe("history shaping", () => {
 		const large = BigInt("9007199254740993");
 		const shaped = shapeResourcePoints([{
 			b: new Date(0), cpu: null, mem: null, disk: null, online: large, offline: 1,
-			probe_ok: BigInt(Number.MAX_SAFE_INTEGER), probe_failed: 2, interval_s: 300,
+			probe_ok: BigInt(Number.MAX_SAFE_INTEGER), probe_failed: 2,
 			rtt_avg: null, rtt_min: null, rtt_max: null, load1: null, procs: null, tcp: null, udp: null,
 		}], 60, 300);
 		expect(shaped.resources[0]).toMatchObject({ online: "9007199254740993", offline: 1 });

@@ -12,14 +12,13 @@
  *   probes are counted, not drawn as a value; samples without a probe
  *   (fresh Agent reports) are "not measured".
  * - Coverage: each sample covers the time until the next sample, at most
- *   twice its recorded interval (legacy rows: the former fixed 5 minutes).
- *   Time not covered is unknown, not up and not down.
+ *   twice its recorded interval. Time not covered is unknown, not up and
+ *   not down.
  */
 import { counterDto, type CounterDto } from "@/lib/monitoring/counters";
 import type { Prisma } from "@prisma/client";
 import { sampleCoverageSql } from "@/lib/uptime/coverage";
 import { prisma } from "@/lib/db";
-import { LEGACY_SAMPLE_INTERVAL_SECONDS } from "./status";
 import type {
 	PublicAvailabilityWindow,
 	PublicHistoryPoint,
@@ -79,7 +78,6 @@ type ResourceRow = {
 	rtt_avg: number | null;
 	rtt_min: number | null;
 	rtt_max: number | null;
-	interval_s: number | null;
 	load1: number | null;
 	procs: number | null;
 	tcp: number | null;
@@ -104,7 +102,6 @@ export async function queryResourceBuckets(serverId: string, from: Date, to: Dat
 			avg("probeLatencyMs") FILTER (WHERE "probeStatus" = 'ok') AS rtt_avg,
 			min("probeLatencyMs") FILTER (WHERE "probeStatus" = 'ok') AS rtt_min,
 			max("probeLatencyMs") FILTER (WHERE "probeStatus" = 'ok') AS rtt_max,
-			max(COALESCE("intervalSeconds", ${LEGACY_SAMPLE_INTERVAL_SECONDS}))::float8 AS interval_s,
 			avg("load1") FILTER (WHERE "isOnline") AS load1,
 			avg("processCount") FILTER (WHERE "isOnline")::float8 AS procs,
 			avg("tcpConnections") FILTER (WHERE "isOnline")::float8 AS tcp,
