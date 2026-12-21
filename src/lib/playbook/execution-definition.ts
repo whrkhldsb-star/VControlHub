@@ -70,7 +70,7 @@ export function renderPlaybookCommands(steps: readonly PlaybookStep[]): Rendered
  */
 export function playbookRiskInputsSha256(
   rendered: readonly RenderedPlaybookCommand[],
-  targets: ReadonlyMap<string, PlaybookRiskTarget | string>,
+  targets: ReadonlyMap<string, PlaybookRiskTarget>,
 ): string {
   return sha256(canonicalJson({
     v: 2,
@@ -79,10 +79,7 @@ export function playbookRiskInputsSha256(
       command: entry.command,
       targets: entry.serverIds.map((id) => {
         const row = targets.get(id);
-        // An OS-only legacy snapshot can never match a reviewed endpoint.
-        return row && typeof row !== "string"
-          ? [id, row.operatingSystem, hostedEndpointFingerprint(row), [...row.policyTags].sort()]
-          : [id, row ?? null, null];
+        return row ? [id, row.operatingSystem, hostedEndpointFingerprint(row), [...row.policyTags].sort()] : [id, null, null];
       }),
     })),
   }));

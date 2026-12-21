@@ -156,7 +156,7 @@ describe("P1-1 a playbook edited after its proposal never runs", () => {
     { id: "s2", name: "hook", type: "call_webhook", config: { url: "https://hooks.example.test/ok", method: "POST" }, retry: 0, timeoutSec: 30 },
   ];
   const definitionSha256 = playbookDefinitionSha256({ steps, chainRetry: 1, teamId: "team-1" });
-  const riskInputsSha256 = playbookRiskInputsSha256(renderPlaybookCommands(steps), new Map([["srv-1", "LINUX"]]));
+  const riskInputsSha256 = playbookRiskInputsSha256(renderPlaybookCommands(steps), new Map());
 
   function queueClient() {
     return {
@@ -260,7 +260,7 @@ describe("P1-3 playbooks and schedule resumes honour every target's PLAN_ONLY ce
       params: JSON.stringify({
         playbookId: "pb-1", targetServerIds: ["srv-frozen"],
         definitionSha256: playbookDefinitionSha256({ steps, chainRetry: 0, teamId: "team-1" }),
-        riskInputsSha256: playbookRiskInputsSha256(renderPlaybookCommands(steps), new Map([["srv-frozen", "LINUX"]])),
+        riskInputsSha256: playbookRiskInputsSha256(renderPlaybookCommands(steps), new Map()),
       }),
     });
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValue(card);
