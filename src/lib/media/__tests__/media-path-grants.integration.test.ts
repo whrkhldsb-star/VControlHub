@@ -31,8 +31,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
       ["outside", "projectB/c.png", "image", "secret"],
       ["sibling", "projectA2/d.png", "image", "secret"],
     ] as const) {
+      // Linked to its file entry, as the scan writes every media row.
+      const entry = await prisma.fileEntry.create({ data: { storageNodeId: prefix, name: relativePath.split("/").at(-1)!, relativePath, entryType: "FILE" } });
       const row = await prisma.mediaItem.create({
-        data: { storageNodeId: prefix, name: relativePath.split("/").at(-1)!, relativePath, mimeType: mediaType === "image" ? "image/png" : "video/mp4", mediaType, tags: [tag] },
+        data: { fileEntryId: entry.id, storageNodeId: prefix, name: relativePath.split("/").at(-1)!, relativePath, mimeType: mediaType === "image" ? "image/png" : "video/mp4", mediaType, tags: [tag] },
       });
       ids[key] = row.id;
     }
@@ -40,6 +42,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
 
   afterAll(async () => {
     await prisma.mediaItem.deleteMany({ where: { storageNodeId: prefix } });
+    await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
     await prisma.userStorageAccess.deleteMany({ where: { storageNodeId: prefix } });
     await prisma.storageNode.deleteMany({ where: { id: prefix } });
     await prisma.user.deleteMany({ where: { id: prefix } });

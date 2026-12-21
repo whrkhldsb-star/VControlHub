@@ -23,26 +23,20 @@ type MediaRow = {
 export const MEDIA_PAGE_SIZE = 100;
 export const MEDIA_MAX_PAGE_SIZE = 200;
 
-/** Legacy media without a FileEntry id keeps its path. Linked media derives its identity and visibility from the current file. */
+/** Media derives its identity and visibility from its file entry: a row whose entry is gone or recycled is not listed. */
 export async function visibleMediaQuery(filters: MediaListFilters, id?: string) {
   const readable = filters.session && await getReadableStorageScope(filters.session);
   const q = filters.q?.trim(), tag = filters.tag?.trim();
   return Prisma.sql`SELECT e.* FROM (
-    SELECT m.id, m."fileEntryId", m."storageNodeId", coalesce(f.name, m.name) AS name,
-      coalesce(f."relativePath", m."relativePath") AS "relativePath", coalesce(f.size, m.size) AS size,
+    SELECT m.id, m."fileEntryId", m."storageNodeId", f.name AS name,
+      f."relativePath" AS "relativePath", coalesce(f.size, m.size) AS size,
       coalesce(f."mimeType", m."mimeType") AS "mimeType", m."mediaType", m.favorite, m.tags, m."createdAt", m."updatedAt",
       jsonb_build_object('id', n.id, 'name', n.name, 'driver', n.driver, 'server',
         CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('name', s.name) END) AS "storageNode"
     FROM media_items m JOIN "StorageNode" n ON n.id = m."storageNodeId"
     LEFT JOIN servers s ON s.id = n."serverId"
-    LEFT JOIN LATERAL (
-      SELECT f.id, f.name, f."relativePath", f.size, f."mimeType", f."isDeleted" FROM file_entries f
-      WHERE m."fileEntryId" IS NOT NULL AND f.id = m."fileEntryId" AND f."storageNodeId" = m."storageNodeId"
-      UNION ALL
-      SELECT f.id, f.name, f."relativePath", f.size, f."mimeType", f."isDeleted" FROM file_entries f
-      WHERE m."fileEntryId" IS NULL AND f."storageNodeId" = m."storageNodeId" AND f."relativePath" = m."relativePath"
-    ) f ON true
-    WHERE (m."fileEntryId" IS NULL OR f.id IS NOT NULL) AND f."isDeleted" IS NOT TRUE
+    JOIN file_entries f ON f.id = m."fileEntryId" AND f."storageNodeId" = m."storageNodeId"
+    WHERE NOT f."isDeleted"
       ${id ? Prisma.sql`AND m.id = ${id}` : Prisma.empty}
       ${filters.session ? Prisma.sql`AND ${rawActiveCustomerScope(filters.session, Prisma.sql`n."teamId"`)}` : Prisma.empty}
   ) e WHERE ${readableStorageScopeSql(readable)} AND ${noRecycledAncestorSql} AND e."relativePath" !~ ${storageStagingPathRegex}

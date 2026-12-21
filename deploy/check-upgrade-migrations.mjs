@@ -244,6 +244,7 @@ const reviewedMigrations = new Map([
   ["20261222030600_quick_service_replacements_without_previous_state", "f6b5305e44f5ab3165e404102d02823eadd5306934267f9b563d946af4218165"],
   ["20261222030700_windows_profiles_pinned_only_on_their_drive", "df5fe3b9a0c5b26813b8f95661d013115d65527d0d5e108a7c026f521f6ebfae"],
   ["20261222030800_two_way_sync_jobs_storing_delete_orphans", "11406e79df13ba831decadb73be53525cc68fa26e8bbee696593901581768885"],
+  ["20261222030900_media_items_without_their_file_entry", "14caf1fb604d92be4cec3fe48e2f07cc0020f28254695c21da332335dff8bee9"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {

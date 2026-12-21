@@ -20,8 +20,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
     assertDisposableTestDatabase();
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: "/nonexistent-media-fixture", teamId: prefix } });
+    // Every media row is linked to its file entry, as the scan writes it.
+    await prisma.fileEntry.createMany({
+      data: Array.from({ length: 450 }, (_, index) => ({
+        id: `${prefix}-v${index}`, storageNodeId: prefix, name: `clip-${index}.mp4`, relativePath: `videos/clip-${index}.mp4`, entryType: "FILE" as const,
+      })),
+    });
     await prisma.mediaItem.createMany({
       data: Array.from({ length: 450 }, (_, index) => ({
+        fileEntryId: `${prefix}-v${index}`,
         storageNodeId: prefix,
         name: `clip-${index}.mp4`,
         relativePath: `videos/clip-${index}.mp4`,
@@ -35,6 +42,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
 
   afterAll(async () => {
     await prisma.mediaItem.deleteMany({ where: { storageNodeId: prefix } });
+    await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix } });
     await prisma.storageNode.deleteMany({ where: { id: prefix } });
     await prisma.team.deleteMany({ where: { id: prefix } });
     await prisma.$disconnect();
@@ -42,8 +50,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
 
   it("counts all visible tag uses before ranking and clamps a page after removals", async () => {
     const marker = "tag-pagination";
+    await prisma.fileEntry.createMany({ data: Array.from({ length: 1101 }, (_, i) => ({
+      id: `${prefix}-t${i}`, storageNodeId: prefix, relativePath: marker + "/" + i, name: marker, entryType: "FILE" as const,
+    })) });
     await prisma.mediaItem.createMany({ data: Array.from({ length: 1101 }, (_, i) => ({
-      storageNodeId: prefix, relativePath: marker + "/" + i, name: marker, mimeType: "image/png", mediaType: "image",
+      fileEntryId: `${prefix}-t${i}`, storageNodeId: prefix, relativePath: marker + "/" + i, name: marker, mimeType: "image/png", mediaType: "image",
       tags: [i < 550 ? "first" : "second"], favorite: i < 101,
     })) });
     const filters = { session, q: marker, favorite: true, page: 2, pageSize: 100 };
@@ -57,6 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
       expect(Object.keys(result.media[0]!.storageNode).sort()).toEqual(["driver", "id", "name", "server"]);
     } finally {
       await prisma.mediaItem.deleteMany({ where: { storageNodeId: prefix, name: marker } });
+      await prisma.fileEntry.deleteMany({ where: { storageNodeId: prefix, name: marker } });
     }
   });
 

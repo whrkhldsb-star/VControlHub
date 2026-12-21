@@ -176,13 +176,9 @@ export async function getMediaItem(
  */
 async function resolveAgainstFileEntry<T extends { id: string; fileEntryId: string | null; name: string; relativePath: string; storageNode: { id: string } | null }>(item: T, includeRevision: boolean): Promise<(T & { fileRevision?: string }) | null> {
   const select = { name: true, relativePath: true, size: true, mimeType: true, storageNodeId: true, isDeleted: true, updatedAt: true, checksumSha256: true, storageVersion: true } as const;
-  if (!item.storageNode) return null;
-  const where = item.fileEntryId ? { id: item.fileEntryId } : {
-    storageNodeId_relativePath: { storageNodeId: item.storageNode.id, relativePath: item.relativePath },
-  };
-  const entry = await prisma.fileEntry.findUnique({ where, select });
+  if (!item.storageNode || !item.fileEntryId) return null;
+  const entry = await prisma.fileEntry.findUnique({ where: { id: item.fileEntryId }, select });
   if (!entry) {
-    if (!item.fileEntryId) return item;
     await prisma.mediaItem.deleteMany({ where: { id: item.id } }).catch(() => undefined);
     return null;
   }
@@ -334,7 +330,7 @@ export async function scanMediaPage(input: {
   // sync), and MediaItem.fileEntryId has no foreign key, so nothing above can
   // find that media: it lingered, and the file reappearing added a duplicate.
   // Media whose FileEntry no longer exists, or no longer is media, is stale
-  // too; media without a FileEntry source is left alone.
+  // too.
   const page = await db.mediaItem.findMany({ where: { fileEntryId: { not: null }, ...scopedNode, ...(after && { id: { gt: after } }) },
     orderBy: { id: "asc" }, take, select: { id: true, fileEntryId: true } });
   const referenced = page.map(item => item.fileEntryId!);

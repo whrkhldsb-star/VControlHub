@@ -275,16 +275,21 @@ describe("media service", () => {
     );
   });
 
-  it.each([null, "linked-file"])("hides a recycled ancestor on the resolved media path (fileEntryId %s)", async (fileEntryId) => {
+  it("opens nothing for a media row that names no file entry, and never looks one up by its path", async () => {
+    mockPrisma.mediaItem.findFirst.mockResolvedValueOnce({
+      id: "m1", storageNode: { id: "node_a" }, fileEntryId: null, name: "movie.mp4", relativePath: "movies/movie.mp4",
+    });
+    expect(await getMediaItem("m1", null, { includeCredentials: true })).toBeNull();
+    expect(mockPrisma.fileEntry.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("hides a recycled ancestor on the resolved media path", async () => {
     const relativePath = "bin/sub/movie.mp4";
     mockPrisma.mediaItem.findFirst.mockResolvedValueOnce({
-      id: "m1", storageNode: { id: "node_a" }, fileEntryId, name: "movie.mp4",
-      relativePath: fileEntryId ? "old/movie.mp4" : relativePath,
+      id: "m1", storageNode: { id: "node_a" }, fileEntryId: "linked-file", name: "movie.mp4", relativePath: "old/movie.mp4",
     });
-    if (fileEntryId) {
-      mockPrisma.fileEntry.findUnique.mockResolvedValueOnce({ storageNodeId: "node_a", relativePath, updatedAt: new Date(0), name: "movie.mp4", isDeleted: false });
-      mockPrisma.mediaItem.updateMany.mockResolvedValueOnce({ count: 1 });
-    }
+    mockPrisma.fileEntry.findUnique.mockResolvedValueOnce({ storageNodeId: "node_a", relativePath, updatedAt: new Date(0), name: "movie.mp4", isDeleted: false });
+    mockPrisma.mediaItem.updateMany.mockResolvedValueOnce({ count: 1 });
     mockPrisma.fileEntry.findFirst.mockResolvedValueOnce({ id: "recycled-bin" });
     expect(await getMediaItem("m1", null, { includeCredentials: true })).toBeNull();
     expect(mockPrisma.fileEntry.findFirst).toHaveBeenCalledWith(expect.objectContaining({
