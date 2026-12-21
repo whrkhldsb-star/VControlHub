@@ -24,7 +24,6 @@ export const ALERT_RULE_SELECT = {
   operator: true,
   durationSeconds: true,
   enabled: true,
-  lastMatchedAt: true,
   matchState: true,
   lastTriggeredAt: true,
   cooldownMinutes: true,
@@ -130,8 +129,8 @@ export function alertThresholdCrossed(operator: string, value: number, threshold
 /** A server back within the threshold: resolve its incident and drop its match stamp. */
 async function recoverServer(pass: RulePass, server: HealthServer, evaluation: AlertEvaluation) {
   const { rule, matchState } = pass;
-  // Only this server's key counts as a prior match. Global rule.lastMatchedAt
-  // must NOT force resolve/clear for hosts that never entered the duration window.
+  // Only this server's key counts as a prior match: a host that never entered
+  // the duration window has nothing to resolve or clear.
   const hadMatch =
     Boolean(matchState[server.serverId]) ||
     pass.openFingerprints.has(buildAlertFingerprint(rule.id, server.serverId, rule.metric));

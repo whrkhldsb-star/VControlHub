@@ -1206,12 +1206,9 @@ model AlertRule {
   /// Preferred on-call user IDs (routed first for in-app / ack ownership)
   onCallUserIds     String[]        @default([])
   enabled           Boolean         @default(true)
-  /// The latest match start in matchState, written with it; null when no
-  /// server is matching. No evaluation decides on it: see matchState.
-  lastMatchedAt     DateTime?
   /// Per-server duration match map: { [serverId]: ISO timestamp }.
-  /// durationSeconds must be evaluated per host — a global lastMatchedAt
-  /// incorrectly skips duration or clears state across unrelated servers.
+  /// durationSeconds must be evaluated per host: one rule-wide stamp would
+  /// skip the duration or clear state across unrelated servers.
   matchState        Json?
   lastTriggeredAt   DateTime?
   createdAt         DateTime        @default(now())

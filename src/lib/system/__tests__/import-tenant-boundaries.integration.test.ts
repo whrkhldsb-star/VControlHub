@@ -374,7 +374,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       durationSeconds: 120, cooldownMinutes: 5, serverIds: [], notifyChannels: ["webhook"], webhookUrl: null,
       playbookIds: [], onCallUserIds: [], escalationMinutes: null, silenceWindows: [], enabled: true, createdAt: stamp };
     await prisma.alertRule.create({ data: { id: row.id, teamId: a, name: row.name, metric: "cpu_usage", operator: "gt",
-      threshold: 80, lastMatchedAt: new Date(), matchState: { fixture: stamp }, webhookUrl: "https://example.test/delivery" } });
+      threshold: 80, matchState: { fixture: stamp }, webhookUrl: "https://example.test/delivery" } });
     const fresh = id("missing-hook");
     const restricted = id("awaiting-channels");
     const preview = await comparePreviewAndImport({ ...bundle({ alertRules: [row, { ...row, id: fresh },
@@ -382,7 +382,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
     expect(preview.issues).toContainEqual({ table: "alertRules", id: restricted, reason: "common.status.pendingApproval" });
     expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: restricted } })).toMatchObject({ enabled: false, notifyChannels: ["email", "telegram"] });
     expect(preview.issues).toContainEqual(expect.objectContaining({ table: "alertRules", id: fresh }));
-    expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ matchState: {}, lastMatchedAt: null, enabled: true, webhookUrl: "https://example.test/delivery" });
+    expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ matchState: {}, enabled: true, webhookUrl: "https://example.test/delivery" });
     expect(await prisma.alertRule.findUniqueOrThrow({ where: { id: fresh } })).toMatchObject({ enabled: false, webhookUrl: null });
   });
 

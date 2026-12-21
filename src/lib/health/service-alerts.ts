@@ -7,8 +7,8 @@
  * routes on-call users, and escalates unacknowledged incidents.
  *
  * Duration tracking is **per server** via `AlertRule.matchState`
- * (`{ [serverId]: ISO timestamp }`). A single global `lastMatchedAt`
- * would skip duration or clear pending state across unrelated hosts.
+ * (`{ [serverId]: ISO timestamp }`): one rule-wide stamp would skip the
+ * duration or clear pending state across unrelated hosts.
  */
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";

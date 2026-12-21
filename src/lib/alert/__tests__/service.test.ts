@@ -75,7 +75,6 @@ describe("alert service", () => {
 			webhookUrl: "https://hooks.example.com/secret",
 			cooldownMinutes: 30,
 			enabled: true,
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -113,7 +112,6 @@ describe("alert service", () => {
 			webhookUrl: null,
 			cooldownMinutes: 30,
 			enabled: true,
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -154,7 +152,6 @@ describe("alert service", () => {
 			webhookUrl: null,
 			cooldownMinutes: 30,
 			enabled: true,
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -188,7 +185,6 @@ describe("alert service", () => {
 			webhookUrl: null,
 			cooldownMinutes: 30,
 			enabled: true,
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -218,7 +214,6 @@ describe("alert service", () => {
 			webhookUrl: "https://hooks.example.com/secret-token",
 			cooldownMinutes: 30,
 			enabled: true,
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -249,7 +244,6 @@ describe("alert service", () => {
 			webhookUrl: "https://hooks.example.com/secret-token",
 			cooldownMinutes: 30,
 			enabled: true,
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -375,7 +369,6 @@ describe("alert service", () => {
 			cooldownMinutes: 30,
 			enabled: true,
 			teamId: "team_a",
-			lastMatchedAt: null,
 			lastTriggeredAt: null,
 			createdAt: new Date("2026-01-01T00:00:00.000Z"),
 			updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -411,7 +404,7 @@ describe("editing what a rule watches", () => {
 
 		expect(prismaMock.alertRule.update).toHaveBeenCalledWith({
 			where: { id: "rule1" },
-			data: { notifyChannels: ["in_app", "webhook"], threshold: 95, matchState: {}, lastMatchedAt: null },
+			data: { notifyChannels: ["in_app", "webhook"], threshold: 95, matchState: {} },
 		});
 	});
 
@@ -438,7 +431,7 @@ describe("editing what a rule watches", () => {
 
 		expect(prismaMock.alertRule.update).toHaveBeenCalledWith({
 			where: { id: "rule1" },
-			data: { metric: "mem_usage", matchState: {}, lastMatchedAt: null },
+			data: { metric: "mem_usage", matchState: {} },
 		});
 	});
 
@@ -503,7 +496,7 @@ describe("binding playbooks to a rule", () => {
 		prismaMock.alertRule.updateManyAndReturn.mockResolvedValueOnce([]);
 		await expect(updateAlertRule("rule1", { threshold: 50 }, notifier)).rejects.toMatchObject({ name: "ConflictError", status: 409 });
 		expect(prismaMock.alertRule.updateManyAndReturn).toHaveBeenCalledWith({
-			where: { id: "rule1", teamId: "team_1", updatedAt: rule.updatedAt }, data: { threshold: 50, matchState: {}, lastMatchedAt: null },
+			where: { id: "rule1", teamId: "team_1", updatedAt: rule.updatedAt }, data: { threshold: 50, matchState: {} },
 		});
 	});
 

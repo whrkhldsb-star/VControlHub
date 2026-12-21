@@ -28,17 +28,6 @@ export function matchStartedAtForServer(
   return Number.isFinite(ms) ? new Date(ms) : null;
 }
 
-/** The rule's `lastMatchedAt` column: the latest per-server match start, null when no server is matching. */
-function latestMatchStart(state: AlertMatchState): Date | null {
-  let latest: Date | null = null;
-  for (const iso of Object.values(state)) {
-    const d = new Date(iso);
-    if (!Number.isFinite(d.getTime())) continue;
-    if (!latest || d.getTime() > latest.getTime()) latest = d;
-  }
-  return latest;
-}
-
 /**
  * Persist a rule's per-server match state with a compare-and-set on
  * `updatedAt`. Two concurrent evaluators (background worker + a manual
@@ -57,11 +46,7 @@ export async function persistMatchState(
 ) {
   const updated = await withSamplingClaim(claim, (tx) => tx.alertRule.updateMany({
     where: { id: rule.id, updatedAt: rule.updatedAt },
-    data: {
-      matchState: state,
-      lastMatchedAt: latestMatchStart(state),
-      ...extra,
-    },
+    data: { matchState: state, ...extra },
   }));
   if (updated.count === 0) {
     logger.warn(

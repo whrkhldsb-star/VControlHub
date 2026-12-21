@@ -3,7 +3,7 @@ import type { AlertRule, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 export const PLATFORM_ONLY_CHANNELS = ["email", "telegram"];
-type DeliveryRule = Omit<AlertRule, "createdAt" | "updatedAt" | "matchState" | "lastMatchedAt" | "lastTriggeredAt">;
+type DeliveryRule = Omit<AlertRule, "createdAt" | "updatedAt" | "matchState" | "lastTriggeredAt">;
 
 function grantKey(id: string) {
 	return `alerts.platformChannels.${id}`;

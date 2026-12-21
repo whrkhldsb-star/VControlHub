@@ -106,7 +106,7 @@ describe("evaluateCapacityLinkedAlerts", () => {
   it.each([null, "customer"])("revalidates enabled hosts and live ownership on each use of a cached forecast (team %s)", async (teamId) => {
     const rule = {
       id: "capacity", name: "Capacity", metric: "capacity_disk_days", operator: "lte", threshold: 14, teamId,
-      enabled: true, durationSeconds: 0, matchState: {}, updatedAt: new Date(), lastMatchedAt: null, lastTriggeredAt: null,
+      enabled: true, durationSeconds: 0, matchState: {}, updatedAt: new Date(), lastTriggeredAt: null,
       cooldownMinutes: 0, silenceWindows: [], serverIds: [], notifyChannels: ["in_app"], playbookIds: ["book"], webhookUrl: null, onCallUserIds: [],
     };
     const endpoint = { teamId: "customer", host: "old.example", enabled: true, username: "user", port: 22,
@@ -168,7 +168,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           durationSeconds: 0,
           matchState: {},
           updatedAt: new Date(),
-          lastMatchedAt: null,
           lastTriggeredAt: null,
           cooldownMinutes: 30,
           silenceWindows: [],
@@ -251,7 +250,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           durationSeconds: 0,
           matchState: {},
           updatedAt: new Date(),
-          lastMatchedAt: null,
           lastTriggeredAt: null,
           cooldownMinutes: 30,
           silenceWindows: [],
@@ -321,7 +319,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           durationSeconds: 0,
           matchState: {},
           updatedAt: new Date(),
-          lastMatchedAt: null,
           lastTriggeredAt: null,
           cooldownMinutes: 30,
           silenceWindows: [],
@@ -384,7 +381,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           durationSeconds: 0,
           matchState: {},
           updatedAt: new Date(),
-          lastMatchedAt: new Date(Date.now() - 60_000),
           // Recent rule-level stamp must NOT block second host.
           lastTriggeredAt: new Date(Date.now() - 60_000),
           cooldownMinutes: 30,
@@ -407,7 +403,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
         where: { id: "rule_multi", updatedAt: expect.any(Date) },
         data: expect.objectContaining({
           lastTriggeredAt: expect.any(Date),
-          lastMatchedAt: expect.any(Date),
         }),
       }),
     );

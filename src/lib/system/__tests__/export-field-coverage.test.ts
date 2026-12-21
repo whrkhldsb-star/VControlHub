@@ -37,7 +37,7 @@ const NOT_EXPORTED: Record<string, { model: Record<string, string>; skip: string
 	quickServices: { model: Prisma.QuickServiceScalarFieldEnum, skip: ["containerId", "error", "createdBy", "updatedAt"] },
 	// Scheduling and match state are recomputed (cron playbooks get nextRunAt from the trigger worker).
 	playbooks: { model: Prisma.PlaybookScalarFieldEnum, skip: ["nextRunAt", "lastTriggeredAt", "metricMatchState", "updatedAt"] },
-	alertRules: { model: Prisma.AlertRuleScalarFieldEnum, skip: ["lastMatchedAt", "matchState", "lastTriggeredAt", "updatedAt"] },
+	alertRules: { model: Prisma.AlertRuleScalarFieldEnum, skip: ["matchState", "lastTriggeredAt", "updatedAt"] },
 	aiProviders: { model: Prisma.AiProviderScalarFieldEnum, skip: ["updatedAt"] },
 	announcements: { model: Prisma.AnnouncementScalarFieldEnum, skip: ["updatedAt"] },
 	snippets: { model: Prisma.SnippetScalarFieldEnum, skip: ["updatedAt"] },

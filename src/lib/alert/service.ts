@@ -329,10 +329,7 @@ export async function updateAlertRule(
 	const data: Record<string, unknown> = {};
 	if (input.name !== undefined) data.name = input.name;
 	if (input.metric !== undefined) data.metric = input.metric;
-	if (existing && alertConditionChanged(existing, input)) {
-		data.matchState = {};
-		data.lastMatchedAt = null;
-	}
+	if (existing && alertConditionChanged(existing, input)) data.matchState = {};
 	if (input.operator !== undefined) data.operator = input.operator;
 	if (input.threshold !== undefined) data.threshold = input.threshold;
 	if (input.durationSeconds !== undefined) data.durationSeconds = input.durationSeconds;

@@ -303,7 +303,7 @@ export async function importAlertRules(
     // A standard export leaves webhook addresses out: keep the address the rule has.
     const { webhookUrl, ...rest } = toData(row);
     await tx.alertRule.update({ where: { id: row.id, teamId: row.teamId ?? null }, data: { ...rest, enabled: row.enabled && !missingWebhook && !noApprovedChannel,
-      ...(exportMode === "full" || webhookUrl ? { webhookUrl } : {}), ...(metricChanged ? { matchState: {}, lastMatchedAt: null } : {}),
+      ...(exportMode === "full" || webhookUrl ? { webhookUrl } : {}), ...(metricChanged ? { matchState: {} } : {}),
     } });
     counts.updated += 1;
   }

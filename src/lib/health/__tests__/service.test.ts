@@ -190,7 +190,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 60,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
 				serverIds: [],
@@ -207,7 +206,6 @@ describe("evaluateAlerts", () => {
 			where: { id: "rule1" },
 			data: expect.objectContaining({
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
-				lastMatchedAt: new Date("2026-05-25T00:00:00.000Z"),
 			}),
 		});
 
@@ -223,7 +221,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 60,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: new Date("2026-05-25T00:00:00.000Z"),
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -258,7 +255,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
 				serverIds,
@@ -306,8 +302,7 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 60,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: new Date("2026-05-25T00:00:00.000Z"),
-				// The per-server stamp is the match start; lastMatchedAt only mirrors the latest one.
+				// The per-server stamp is the match start.
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -326,7 +321,6 @@ describe("evaluateAlerts", () => {
 			where: { id: "rule1" },
 			data: expect.objectContaining({
 				matchState: {},
-				lastMatchedAt: null,
 			}),
 		});
 	});
@@ -347,7 +341,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -385,7 +378,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -403,7 +395,7 @@ describe("evaluateAlerts", () => {
 		expect(collectServerMetricsMock).not.toHaveBeenCalled();
 	});
 
-	it("waits out the duration for a rule whose only stamp is a rule-wide lastMatchedAt", async () => {
+	it("waits out the duration for a server without a match start of its own", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-05-25T00:00:00.000Z"));
 		prismaMock.alertRule.findMany.mockResolvedValue([
@@ -416,9 +408,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 60,
 				enabled: true,
 				lastTriggeredAt: null,
-				// Stamped once for the whole rule, months ago, and no server's match start since: it says nothing
-				// about how long this server has been over the threshold.
-				lastMatchedAt: new Date("2026-01-05T00:00:00.000Z"),
 				matchState: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -437,12 +426,11 @@ describe("evaluateAlerts", () => {
 			where: { id: "rule1" },
 			data: expect.objectContaining({
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
-				lastMatchedAt: new Date("2026-05-25T00:00:00.000Z"),
 			}),
 		});
 	});
 
-	it("does not resolve unrelated hosts from a global lastMatchedAt alone", async () => {
+	it("resolves only the hosts whose match start the rule holds", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-05-25T01:05:00.000Z"));
 		prismaMock.server.findMany.mockResolvedValue([
@@ -466,7 +454,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 60,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: new Date("2026-05-25T01:00:00.000Z"),
 				matchState: { srv1: "2026-05-25T01:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -496,7 +483,6 @@ describe("evaluateAlerts", () => {
 			where: { id: "rule_scope" },
 			data: expect.objectContaining({
 				matchState: {},
-				lastMatchedAt: null,
 			}),
 		});
 	});
@@ -519,7 +505,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 60,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: new Date("2026-05-25T00:58:00.000Z"),
 				matchState: { srv1: "2026-05-25T00:58:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -576,7 +561,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
 				serverIds: [],
@@ -619,7 +603,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
 				serverIds: [],
@@ -656,7 +639,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: [],
 				serverIds: [],
@@ -690,7 +672,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				cooldownMinutes: 0,
 				silenceWindows: ["22:00-08:00"],
 				serverIds: [],
@@ -721,7 +702,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -758,7 +738,6 @@ describe("evaluateAlerts", () => {
 				durationSeconds: 0,
 				enabled: true,
 				lastTriggeredAt: null,
-				lastMatchedAt: null,
 				matchState: {},
 				cooldownMinutes: 0,
 				silenceWindows: [],

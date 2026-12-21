@@ -100,11 +100,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
     for (const metric of ["cpu_usage", "capacity_disk_days"]) {
       const start = new Date();
       const state = { [id]: start.toISOString() };
-      await prisma.alertRule.update({ where, data: { metric, operator: "gt", threshold: 70, matchState: state, lastMatchedAt: start } });
+      await prisma.alertRule.update({ where, data: { metric, operator: "gt", threshold: 70, matchState: state } });
       await updateAlertRule(id, { threshold: 70 }, session);
-      expect(await prisma.alertRule.findUniqueOrThrow({ where })).toMatchObject({ matchState: state, lastMatchedAt: start });
+      expect(await prisma.alertRule.findUniqueOrThrow({ where })).toMatchObject({ matchState: state });
       await updateAlertRule(id, { threshold: 90 }, session);
-      expect(await prisma.alertRule.findUniqueOrThrow({ where })).toMatchObject({ matchState: {}, lastMatchedAt: null });
+      expect(await prisma.alertRule.findUniqueOrThrow({ where })).toMatchObject({ matchState: {} });
     }
   });
 

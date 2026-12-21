@@ -113,7 +113,6 @@ export type CapacityAlertRuleSlice = {
   matchState: unknown;
   updatedAt: Date;
   version?: string;
-  lastMatchedAt: Date | null;
   lastTriggeredAt: Date | null;
   cooldownMinutes: number;
   silenceWindows: string[];

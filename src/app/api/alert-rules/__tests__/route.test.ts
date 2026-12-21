@@ -50,7 +50,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   id: "rule1", name: "CPU", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
   notifyChannels: ["in_app", "webhook"], webhookUrl: "https://hooks.example.com/secret", playbookIds: [], cooldownMinutes: 30,
   escalationMinutes: 30, onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null,
-  createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"), matchState: null, lastMatchedAt: null, teamId: null,
+  createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-01T00:00:00.000Z"), matchState: null, teamId: null,
   ...over,
 });
 const request = (method = "GET") =>
