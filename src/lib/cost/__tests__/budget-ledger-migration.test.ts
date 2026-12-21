@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe("S4-11: the budget alert ledger is a migrated model", () => {
-	it("creates it with the runtime DDL's columns, key and index, idempotently and auto-approvably", async () => {
+	it("creates it with its columns, key and index, idempotently and auto-approvably", async () => {
 		const sql = await readFile(path.join(ROOT, "prisma/migrations/20261210120000_add_cost_budget_alert_deliveries/migration.sql"), "utf8");
 		expect(isAutomaticMigration(sql)).toBe(true);
 		expect(sql).toContain('CREATE TABLE IF NOT EXISTS "cost_budget_alert_deliveries"');
@@ -49,7 +49,5 @@ describe("S4-11: the budget alert ledger is a migrated model", () => {
 		expect(sql).toContain('CREATE INDEX IF NOT EXISTS "cost_budget_alert_deliveries_user_idx" ON "cost_budget_alert_deliveries"("user_id");');
 		const schema = text("prisma/schema.prisma");
 		expect(schema).toMatch(/model CostBudgetAlertDelivery \{[\s\S]*?periodStart DateTime @map\("period_start"\) @db\.Date[\s\S]*?@@map\("cost_budget_alert_deliveries"\)/);
-		// The fallback creates the very same table where the migrations have not run.
-		expect(text("src/lib/cost/budget-deliveries.ts")).toContain('CONSTRAINT "cost_budget_alert_deliveries_pkey" PRIMARY KEY ("budget_id", "period_start", "user_id")');
 	});
 });

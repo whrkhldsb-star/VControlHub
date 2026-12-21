@@ -15,7 +15,7 @@ const { prismaMock, announceMock, claimDeliveries, resetDeliveries } = vi.hoiste
 
 vi.mock("../budget-deliveries", async (importOriginal) => ({
 	...await importOriginal<typeof import("../budget-deliveries")>(),
-	ensureBudgetDeliveryTable: vi.fn(), claimBudgetDeliveries: claimDeliveries, resetBudgetDeliveries: resetDeliveries,
+	claimBudgetDeliveries: claimDeliveries, resetBudgetDeliveries: resetDeliveries,
 }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/notification/service", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/notification/service")>(), announceStoredNotifications: announceMock }));

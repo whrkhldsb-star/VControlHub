@@ -1,4 +1,4 @@
-import { budgetAlertActionUrl, claimBudgetDeliveries, ensureBudgetDeliveryTable, resetBudgetDeliveries, type BudgetAlertStage } from "./budget-deliveries";
+import { budgetAlertActionUrl, claimBudgetDeliveries, resetBudgetDeliveries, type BudgetAlertStage } from "./budget-deliveries";
 import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
 import { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
@@ -149,7 +149,6 @@ export async function checkBudgetAlerts(now = new Date(), session?: TeamSession 
 	let triggered = 0, notificationsSent = 0, duplicatesSkipped = 0;
 	for (const [index, candidate] of budgets.entries()) {
 		if (!candidate.enabled || candidate.usageStatus === "within") continue;
-		if (!triggered) await ensureBudgetDeliveryTable();
 		const release = await acquireAdvisoryLock("cost-budget-alert", `${candidate.id}:${candidate.periodStart}`);
 		try {
 			const delivery = await prisma.$transaction(async tx => {

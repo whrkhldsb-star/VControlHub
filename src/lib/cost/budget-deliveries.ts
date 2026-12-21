@@ -1,5 +1,4 @@
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
 const logger = createLogger("cost:budget-deliveries");
@@ -32,27 +31,6 @@ export function budgetAlertActionUrl(budgetId: string, periodStart: string, stag
 // notices sent after the budget was last written, since an edit of what the budget alerts on clears
 // the period's receipts and the notices of the old condition must not restore them. Since then the
 // ledger alone records a delivery; an inbox notice never stands in for a receipt.
-// Creating the table here is only the fallback for a database the migrations have not reached,
-// with the migration's exact DDL (FK-less, see the model), so every database ends up with one
-// shape. Ordinary checks need only DML.
-export async function ensureBudgetDeliveryTable() {
-	const [table] = await prisma.$queryRaw<{ present: boolean }[]>`
-		SELECT to_regclass('cost_budget_alert_deliveries') IS NOT NULL AS present
-	`;
-	if (table?.present) return;
-	await prisma.$transaction(async tx => {
-		await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('cost_budget_alert_deliveries'))`;
-		await tx.$executeRaw`
-			CREATE TABLE IF NOT EXISTS "cost_budget_alert_deliveries" (
-				"budget_id" TEXT NOT NULL,
-				"period_start" DATE NOT NULL,
-				"user_id" TEXT NOT NULL,
-				CONSTRAINT "cost_budget_alert_deliveries_pkey" PRIMARY KEY ("budget_id", "period_start", "user_id")
-			)`;
-		await tx.$executeRaw`CREATE INDEX IF NOT EXISTS "cost_budget_alert_deliveries_user_idx" ON "cost_budget_alert_deliveries"("user_id")`;
-	});
-}
-
 export async function claimBudgetDeliveries(tx: Prisma.TransactionClient, budgetId: string, periodStart: string, userIds: string[], stage: BudgetAlertStage = "threshold") {
 	const claimed = await tx.$queryRaw<{ user_id: string }[]>`
 		INSERT INTO cost_budget_alert_deliveries (budget_id, period_start, user_id)
@@ -68,17 +46,15 @@ export async function claimBudgetDeliveries(tx: Prisma.TransactionClient, budget
  * answered "has this user been told that *that* budget was passed", and kept, a budget lowered below the
  * current usage, or raised and passed again, stayed silent until the next period.
  *
- * Only where the ledger exists and this role may delete from it. A role limited to SELECT and INSERT keeps
- * the receipts (and the edit still succeeds): the statement is not attempted, since a refused one would
- * abort the caller's transaction.
+ * Only where this role may delete from the ledger. A role limited to SELECT and INSERT keeps the receipts
+ * (and the edit still succeeds): the statement is not attempted, since a refused one would abort the
+ * caller's transaction.
  */
 export async function resetBudgetDeliveries(tx: Prisma.TransactionClient, budgetId: string, periodStart: string): Promise<boolean> {
-	const [ledger] = await tx.$queryRaw<{ present: boolean; deletable: boolean }[]>`
-		SELECT to_regclass('cost_budget_alert_deliveries') IS NOT NULL AS present,
-			COALESCE(has_table_privilege(to_regclass('cost_budget_alert_deliveries'), 'DELETE'), false) AS deletable
+	const [ledger] = await tx.$queryRaw<{ deletable: boolean }[]>`
+		SELECT has_table_privilege('cost_budget_alert_deliveries', 'DELETE') AS deletable
 	`;
-	if (!ledger?.present) return false;
-	if (!ledger.deletable) {
+	if (!ledger?.deletable) {
 		logger.warn("budget alert receipts kept: this database role may not delete from cost_budget_alert_deliveries", { budgetId, periodStart });
 		return false;
 	}

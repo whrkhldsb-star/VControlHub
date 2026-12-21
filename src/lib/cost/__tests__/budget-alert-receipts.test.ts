@@ -154,4 +154,32 @@ describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts agai
 		expect(await check()).toEqual({ told: ["a:costBudgetExhausted", "b:costBudgetExhausted"], status: "exhausted" });
 		expect(await check()).toMatchObject({ told: [] });
 	}, 60_000);
+
+	it("keeps the receipts of an edited budget when the database role may only read and add them", async () => {
+		const budget = await prisma.costBudget.create({ data: { teamId, name: "Storage", category: "storage", currency: "EUR", limitAmount: "100" } });
+		await prisma.$transaction((tx) => deliveries.claimBudgetDeliveries(tx, budget.id, periodStart, managers));
+		const receipts = async () => Number((await prisma.$queryRaw<{ count: bigint }[]>`
+			SELECT count(*) AS count FROM cost_budget_alert_deliveries WHERE budget_id = ${budget.id}`)[0]!.count);
+		// The runtime role deploy/README.md asks for: SELECT and INSERT on the ledger, nothing more.
+		const role = `w4leftover_receipts_${randomUUID().replaceAll("-", "")}`;
+		const { schema } = (await prisma.$queryRaw<{ schema: string }[]>`SELECT current_schema() AS schema`)[0]!;
+		await prisma.$executeRawUnsafe(`CREATE ROLE ${role} NOLOGIN`);
+		try {
+			await prisma.$executeRawUnsafe(`GRANT USAGE ON SCHEMA "${schema}" TO ${role}`);
+			await prisma.$executeRawUnsafe(`GRANT SELECT, INSERT ON cost_budget_alert_deliveries TO ${role}`);
+			const reset = await prisma.$transaction(async (tx) => {
+				await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
+				return deliveries.resetBudgetDeliveries(tx, budget.id, periodStart);
+			});
+			expect(reset).toBe(false);
+			expect(await receipts()).toBe(2);
+			expect(mocks.warn).toHaveBeenCalledWith("cost:budget-deliveries", expect.stringContaining("may not delete"), expect.anything());
+			// A role that may delete them forgets the period's receipts.
+			expect(await prisma.$transaction((tx) => deliveries.resetBudgetDeliveries(tx, budget.id, periodStart))).toBe(true);
+			expect(await receipts()).toBe(0);
+		} finally {
+			await prisma.$executeRawUnsafe(`DROP OWNED BY ${role}`);
+			await prisma.$executeRawUnsafe(`DROP ROLE ${role}`);
+		}
+	});
 });
