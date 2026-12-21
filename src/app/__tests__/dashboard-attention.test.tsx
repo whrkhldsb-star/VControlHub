@@ -70,6 +70,21 @@ describe("DashboardAttention", () => {
 		expect(within(approvals).queryByRole("link")).not.toBeInTheDocument();
 	});
 
+	it("says a busy day's failure count is a lower bound and sends the reader to the task centre for all of them", () => {
+		for (const [locale, sentence] of [
+			["zh", "24 小时内至少有 500 个任务失败，完整列表在任务中心"],
+			["en", "Failed tasks (last 24 h): at least 500; the task centre lists them all"],
+		] as const) {
+			const { unmount } = renderBlock(buildAttentionChecks({
+				openIncidents: null, failedTasks: { count: 500, latest: "备份 db-02", atLeast: true }, pendingApprovals: null, now,
+			}), locale);
+			const tasks = document.querySelector('[data-attention-check="failedTasks"]') as HTMLElement;
+			expect(within(tasks).getByText(sentence)).toBeInTheDocument();
+			expect(within(tasks).getByRole("link")).toHaveAttribute("href", "/operation-tasks?status=failed");
+			unmount();
+		}
+	});
+
 	it("takes the waiting tone when only a person's decision is outstanding", () => {
 		renderBlock(buildAttentionChecks({ openIncidents: null, failedTasks: null, pendingApprovals: [{ title: "重启 nginx" }], now }), "en");
 		const block = screen.getByRole("region", { name: "1 thing needs you" });

@@ -154,6 +154,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		},
 		failedTasks: failedTasks && {
 			count: failedTasks.count, latest: failedTasks.latest ? getOperationTaskTitle(translate, failedTasks.latest) : null,
+			atLeast: failedTasks.complete === false,
 		},
 		// Waiting for this account: its own requests go to another reviewer (unless it manages the team).
 		pendingApprovals: canApproveCommands

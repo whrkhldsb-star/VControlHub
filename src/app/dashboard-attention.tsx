@@ -6,7 +6,7 @@ import { attentionTone, countAttention, type AttentionCheck, type AttentionKind 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
 
-const COPY: Record<AttentionKind, { found: string; clear: string; action: string }> = {
+const COPY: Record<AttentionKind, { found: string; foundAtLeast?: string; clear: string; action: string }> = {
 	alerts: {
 		found: "dashboard.attention.alerts.found",
 		clear: "dashboard.attention.alerts.clear",
@@ -14,6 +14,7 @@ const COPY: Record<AttentionKind, { found: string; clear: string; action: string
 	},
 	failedTasks: {
 		found: "dashboard.attention.failedTasks.found",
+		foundAtLeast: "dashboard.attention.failedTasks.foundAtLeast",
 		clear: "dashboard.attention.failedTasks.clear",
 		action: "dashboard.attention.failedTasks.action",
 	},
@@ -101,7 +102,7 @@ export function DashboardAttention({ checks, checkedAt, serverState }: {
 									{check.tone === "danger" ? <AlertTriangle size={16} /> : <Clock size={16} />}
 								</span>
 								<div className="min-w-0">
-									<p className="text-sm font-medium text-[var(--text-primary)]">{t(COPY[check.kind].found, { count: check.count })}</p>
+									<p className="text-sm font-medium text-[var(--text-primary)]">{t((check.atLeast && COPY[check.kind].foundAtLeast) || COPY[check.kind].found, { count: check.count })}</p>
 									{check.latest ? (
 										<p className="mt-0.5 truncate text-xs text-[var(--text-muted)]" title={check.latest}>
 											{t("dashboard.attention.latest", { title: check.latest })}

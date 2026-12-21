@@ -3561,6 +3561,7 @@
   "dashboard.attention.alerts.clear": "No unacknowledged alerts",
   "dashboard.attention.alerts.action": "View alerts",
   "dashboard.attention.failedTasks.found": "Failed tasks (last 24 h): {count}",
+  "dashboard.attention.failedTasks.foundAtLeast": "Failed tasks (last 24 h): at least {count}; the task centre lists them all",
   "dashboard.attention.failedTasks.clear": "No task failed in the last 24 hours",
   "dashboard.attention.failedTasks.action": "View tasks",
   "dashboard.attention.approvals.found": "Commands waiting for your approval: {count}",

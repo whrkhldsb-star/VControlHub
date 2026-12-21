@@ -3561,6 +3561,7 @@
   "dashboard.attention.alerts.clear": "没有等待确认的告警",
   "dashboard.attention.alerts.action": "查看告警",
   "dashboard.attention.failedTasks.found": "24 小时内有 {count} 个任务失败",
+  "dashboard.attention.failedTasks.foundAtLeast": "24 小时内至少有 {count} 个任务失败，完整列表在任务中心",
   "dashboard.attention.failedTasks.clear": "24 小时内没有失败的任务",
   "dashboard.attention.failedTasks.action": "查看任务",
   "dashboard.attention.approvals.found": "{count} 条命令等待你审批",

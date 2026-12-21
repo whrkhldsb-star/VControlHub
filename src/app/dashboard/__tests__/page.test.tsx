@@ -92,7 +92,7 @@ vi.mock("@/lib/notification/service", () => ({
 vi.mock("@/lib/dashboard/attention-queries", () => ({
   dashboardCommands: vi.fn().mockResolvedValue({ requests: [], pendingApprovals: 0, review: { count: 0, latest: null } }),
   openIncidentSummary: vi.fn().mockResolvedValue({ count: 2, latest: { title: "CPU", serverName: "hk-prod-1", metric: "cpu_usage" } }),
-  failedTaskSummary: vi.fn().mockResolvedValue({ count: 0, latest: undefined }),
+  failedTaskSummary: vi.fn().mockResolvedValue({ count: 0, latest: undefined, complete: true }),
 }));
 vi.mock("@/lib/dashboard/download-summary", () => ({
   downloadSummary: vi.fn().mockResolvedValue({ totals: { COMPLETED: 1 }, days: [] }),
@@ -339,7 +339,7 @@ describe("Dashboard", () => {
     // The reviewer's own request goes to another reviewer: the server refuses their decision on it.
     vi.mocked(dashboardCommands).mockResolvedValueOnce({ pendingApprovals: 2, review: { count: 1, latest: "Rotate logs" }, requests: [request("cmd_own", "u_2", "Own restart"), request("cmd_other", "u_3", "Rotate logs")] } as never);
     vi.mocked(failedTaskSummary).mockResolvedValueOnce({
-      count: 1, latest: { id: "backup-1", source: "backup", taskType: "DATABASE", title: "DATABASE backup", updatedAt: new Date() },
+      count: 1, complete: true, latest: { id: "backup-1", source: "backup", taskType: "DATABASE", title: "DATABASE backup", updatedAt: new Date() },
     });
 
     render(<I18nProvider initialLocale="zh">{await Dashboard()}</I18nProvider>);

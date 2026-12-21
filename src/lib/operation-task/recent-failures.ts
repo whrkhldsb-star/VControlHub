@@ -22,7 +22,11 @@ export type RecentFailure = {
 };
 
 const FAILED: ReadonlySet<OperationTaskStatus> = new Set(["failed"]);
-const PAGE_SIZE = 500;
+/**
+ * The newest candidates per source the check decides one by one. A busy day can hold tens of thousands of jobs whose
+ * outcome depends on a linked detail; past this many the count is a lower bound and the task centre lists them all.
+ */
+export const RECENT_FAILURE_CANDIDATE_LIMIT = 500;
 const NEWEST_FIRST = [{ updatedAt: "desc" as const }, { id: "asc" as const }];
 const DRIVE = { select: { id: true, basePath: true } } as const;
 
@@ -34,26 +38,31 @@ function isNewer(a: RecentFailure, b: RecentFailure | undefined) {
   return a.source === b.source ? a.id < b.id : a.source < b.source;
 }
 
-async function eachPage<T extends { id: string }>(read: (after: string | undefined) => Promise<T[]>, visit: (rows: T[]) => Promise<void> | void) {
-  for (let after: string | undefined; ;) {
-    const rows = await read(after);
-    await visit(rows);
-    if (rows.length < PAGE_SIZE) return;
-    after = rows.at(-1)!.id;
-  }
-}
 
 /**
  * Tasks whose shown outcome is a failure dated within the window, and the newest of them, decided by the task
  * centre's own rules: the same sources, owner scope, detail outcomes and path grants as its failed filter. A VPS
  * backup whose record completed after its executor job failed is a completed task here as it is there.
+ *
+ * Counted in the database where a row shows its own status; decided one by one, newest first, for at most
+ * `candidateLimit` rows per source where it does not. `complete` is false when a source had more: `count` is then
+ * how many failures were found, a lower bound.
  */
-export async function summarizeRecentFailures(session: TeamSession, window: { gte: Date; lte: Date }) {
+export async function summarizeRecentFailures(
+  session: TeamSession,
+  window: { gte: Date; lte: Date },
+  { candidateLimit = RECENT_FAILURE_CANDIDATE_LIMIT }: { candidateLimit?: number } = {},
+) {
   const scopes = visibleSourceWhere(session, operationTaskOwnerWhere(session), sessionHasPermission(session, "deploy:read"));
   const within = (at: Date) => at >= window.gte && at <= window.lte;
   const failed = (values: readonly string[], openEnded = false) => rawStatusWhere(FAILED, values, openEnded) ?? { id: { in: [] } };
-  const page = (after: string | undefined) => ({ ...(after && { id: { gt: after } }) });
-  const summary: { count: number; latest: RecentFailure | undefined } = { count: 0, latest: undefined };
+  const summary: { count: number; latest: RecentFailure | undefined; complete: boolean } = { count: 0, latest: undefined, complete: true };
+  const candidates = { orderBy: NEWEST_FIRST, take: candidateLimit + 1 };
+  /** The newest candidates, one past the limit to tell whether there were more. */
+  const decide = async <T>(rows: T[], visit: (rows: T[]) => Promise<void> | void) => {
+    if (rows.length > candidateLimit) summary.complete = false;
+    await visit(rows.slice(0, candidateLimit));
+  };
   const add = (n: number, newest: RecentFailure | null) => {
     summary.count += n;
     if (newest && isNewer(newest, summary.latest)) summary.latest = newest;
@@ -72,10 +81,10 @@ export async function summarizeRecentFailures(session: TeamSession, window: { gt
     // Inside AND, Prisma reads an empty OR as no condition at all: a reader of no detail has none of them.
     if (!differences.length) return;
     const dated = Object.entries(scopes.jobLinks).map(([relation, { where }]) => ({ [relation]: { is: { AND: [where, { updatedAt: window }] } } }));
-    await eachPage(after => prisma.job.findMany({
-      where: { AND: [scopes.jobs, { OR: differences }, { OR: [{ updatedAt: window }, ...dated] }], ...page(after) },
+    await decide(await prisma.job.findMany({
+      where: { AND: [scopes.jobs, { OR: differences }, { OR: [{ updatedAt: window }, ...dated] }] },
       select: { id: true, title: true, type: true, status: true, updatedAt: true, ...scopes.jobLinks },
-      orderBy: { id: "asc" }, take: PAGE_SIZE,
+      ...candidates,
     }), async rows => {
       const overrides = await jobStatusOverrides(rows, session);
       for (const row of rows) {
@@ -116,10 +125,10 @@ export async function summarizeRecentFailures(session: TeamSession, window: { gt
     if (!sessionHasPermission(session, "deploy:read") || !status) return;
     // A deployment's outcome is its command's, and so is the time it failed.
     const dated = { OR: [{ commandRequest: { is: { updatedAt: window } } }, { commandRequest: { is: null }, updatedAt: window }] };
-    await eachPage(after => prisma.deploymentRun.findMany({
-      where: { AND: [scopes.owner, status, dated], ...page(after) },
+    await decide(await prisma.deploymentRun.findMany({
+      where: { AND: [scopes.owner, status, dated] },
       select: { id: true, updatedAt: true, template: { select: { name: true } }, commandRequest: { select: { updatedAt: true } } },
-      orderBy: { id: "asc" }, take: PAGE_SIZE,
+      ...candidates,
     }), rows => {
       for (const row of rows) {
         add(1, { id: row.id, source: "deployment", title: row.template.name, taskType: null, updatedAt: row.commandRequest?.updatedAt ?? row.updatedAt });
@@ -129,13 +138,13 @@ export async function summarizeRecentFailures(session: TeamSession, window: { gt
 
   const downloads = async () => {
     if (!sessionHasPermission(session, "storage:read")) return;
-    await eachPage(after => prisma.downloadTask.findMany({
-      where: { AND: [scopes.downloads, failed(Object.values(DownloadTaskStatus)), { updatedAt: window }], ...page(after) },
+    await decide(await prisma.downloadTask.findMany({
+      where: { AND: [scopes.downloads, failed(Object.values(DownloadTaskStatus)), { updatedAt: window }] },
       select: {
         id: true, fileName: true, updatedAt: true, targetPath: true, agentStorageNodeId: true, directStorageNodeId: true,
         server: { select: { storageNode: DRIVE, agentFileShares: { select: { node: DRIVE } } } },
       },
-      orderBy: { id: "asc" }, take: PAGE_SIZE,
+      ...candidates,
     }), async rows => {
       const readable = await evaluateDownloadTargetsReadable(rows.map(row => ({
         targetPath: row.targetPath, storageNode: selectedDownloadDrive(row.server, row.agentStorageNodeId, row.directStorageNodeId),
@@ -149,10 +158,10 @@ export async function summarizeRecentFailures(session: TeamSession, window: { gt
 
   const syncs = async () => {
     if (!sessionHasPermission(session, "storage:read")) return;
-    await eachPage(after => prisma.syncJob.findMany({
-      where: { AND: [scopes.syncs, failed(Object.values(SyncJobStatus)), { updatedAt: window }], ...page(after) },
+    await decide(await prisma.syncJob.findMany({
+      where: { AND: [scopes.syncs, failed(Object.values(SyncJobStatus)), { updatedAt: window }] },
       select: { id: true, name: true, updatedAt: true, sourceServerId: true, targetServerId: true, sourcePath: true, targetPath: true },
-      orderBy: { id: "asc" }, take: PAGE_SIZE,
+      ...candidates,
     }), async rows => {
       for (const row of rows.filter(await visibleSyncPaths(rows, session))) {
         add(1, { id: row.id, source: "sync", title: row.name, taskType: null, updatedAt: row.updatedAt });

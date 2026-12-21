@@ -10,6 +10,8 @@ export type AttentionCheck = {
 	kind: AttentionKind;
 	/** How many are waiting; 0 when the check found nothing. */
 	count: number;
+	/** The check stopped looking before the end: there are at least `count`, and the page at `href` lists them all. */
+	atLeast?: boolean;
 	/** The most recent of them, as its own page names it; null when there is none. */
 	latest: string | null;
 	/** The page where they are dealt with. */
@@ -21,7 +23,7 @@ export type AttentionCheck = {
 /** A failed task stops being news after a day: the task centre keeps it, the dashboard stops asking for it. */
 export const FAILED_TASK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-type Summary = Pick<AttentionCheck, "count" | "latest">;
+type Summary = Pick<AttentionCheck, "count" | "latest" | "atLeast">;
 
 export type AttentionInput = {
 	/** Open (not yet acknowledged) alert incidents, newest first; null when the account does not manage alerts. */

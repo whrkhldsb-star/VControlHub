@@ -62,7 +62,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     const page = await listOperationTaskResult({ status: "completed", limit: 1 }, reader);
     expect(page.tasks[0]).toMatchObject({ source: "job", eventCount: 1 });
     // The dashboard counted this completed backup as a failure.
-    expect(await failedTaskSummary(reader, new Date(Date.now() + 1_000))).toEqual({ count: 0, latest: undefined });
+    expect(await failedTaskSummary(reader, new Date(Date.now() + 1_000))).toEqual({ count: 0, latest: undefined, complete: true });
     expect(await failedTaskSummary({ ...reader, permissions: ["task:read"] }, new Date(Date.now() + 1_000)))
       .toMatchObject({ count: 1, latest: { source: "job" } });
   });

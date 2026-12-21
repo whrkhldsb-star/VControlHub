@@ -136,7 +136,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	it("returns empty incident and failed-task summaries for a teamless reader", async () => {
 		const teamless = { ...session, currentTeamId: null };
 		expect(await openIncidentSummary(teamless)).toEqual({ count: 0, latest: undefined });
-		expect(await failedTaskSummary(teamless, new Date())).toEqual({ count: 0, latest: undefined });
+		expect(await failedTaskSummary(teamless, new Date())).toEqual({ count: 0, latest: undefined, complete: true });
 	});
 
 	it("averages the measured samples of the given servers per UTC hour, oldest first", async () => {
