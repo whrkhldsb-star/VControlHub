@@ -334,7 +334,6 @@ describe("external and persisted contracts", () => {
         "operation-task.retention",
         "playbook.run",
         "playbook.trigger.tick",
-        "quick-service.lifecycle",
         "quick_service.lifecycle",
         "scheduled-task.tick",
         "sftp.stale-inventory",

@@ -26,10 +26,7 @@ export const KNOWN_JOB_TYPES: ReadonlySet<string> = new Set([
   "itsm.outbound",
   "ai-ops.scan",
   "ai.ops.scan",
-  // Newly enqueued jobs use the underscore. The hyphenated spelling can
-  // still occur in historical rows and needs the same seven-day window.
   "quick_service.lifecycle",
-  "quick-service.lifecycle",
   "storage.sftp-sync",
   "storage.file-operation",
   "sftp.sync",
@@ -47,7 +44,6 @@ export const MAINTENANCE_PRUNE_COMPLETED_TYPES = [
   MEDIA_SCAN_JOB_TYPE,
   "command.execution",
   "quick_service.lifecycle",
-  "quick-service.lifecycle",
   "storage.sftp-sync",
   "sftp.sync",
   "storage.file-operation",
