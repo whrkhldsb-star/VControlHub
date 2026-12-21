@@ -119,7 +119,7 @@ describe("P1: a deployment that already submitted its command is never submitted
     await expect(createDeploymentRunFromTemplate(input, teamSession)).rejects.toBeInstanceOf(ConflictError);
   });
 
-  it("retention keeps a FAILED deployment's command and every command an unlinked run can still claim by key", async () => {
+  it("retention keeps a FAILED deployment's command and every command an unlinked rollback can still claim by key", async () => {
     h.prisma.commandRequest.groupBy.mockResolvedValue([{ teamId: "team_a" }]);
     h.prisma.downloadTask.groupBy.mockResolvedValue([]);
     h.prisma.deploymentRun.groupBy.mockResolvedValue([]);
@@ -134,15 +134,13 @@ describe("P1: a deployment that already submitted its command is never submitted
 
     await pruneOperationTaskHistory({ now: new Date("2026-12-01T00:00:00Z") });
 
-    expect(h.prisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { teamId: "team_a", commandRequestId: null, status: "PENDING" },
+    // A deployment run is linked in its command's transaction: an unlinked one claims no command by key.
+    expect(h.prisma.deploymentRun.findMany).not.toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ commandRequestId: null }),
     }));
     const where = h.prisma.commandRequest.deleteMany.mock.calls[0]![0].where;
     expect(where.deploymentRuns).toEqual({ none: { status: { in: ["PENDING", "RUNNING", "FAILED"] } } });
-    expect(where.OR).toEqual([
-      { idempotencyKey: null },
-      { idempotencyKey: { notIn: expect.arrayContaining(["deployment:legacy-ext-key", "deployment:dep-unlinked", "deployment-rollback:rb-unlinked"]) } },
-    ]);
+    expect(where.OR).toEqual([{ idempotencyKey: null }, { idempotencyKey: { notIn: ["deployment-rollback:rb-unlinked"] } }]);
   });
 });
 

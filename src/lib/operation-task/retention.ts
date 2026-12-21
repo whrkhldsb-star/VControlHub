@@ -26,7 +26,7 @@ import type { CommandRequestStatus, DownloadTaskStatus, Prisma } from "@prisma/c
  *   - 默认 90 天 / 100 条，可由参数覆盖
  */
 import { downloadHistoryRemovable } from "@/lib/downloads/transfer-manifest";
-import { deploymentCommandKey, rollbackCommandKey } from "@/lib/deployment/command-keys";
+import { rollbackCommandKey } from "@/lib/deployment/command-keys";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
@@ -91,22 +91,13 @@ const terminalStatuses = {
 } satisfies { command: CommandRequestStatus[]; download: DownloadTaskStatus[]; deployment: string[] };
 
 /**
- * Keys of commands that a deployment run or rollback without its link can still claim. Older releases wrote the
- * link after creating the command, so an interrupted request left the command findable by its key alone. Deleting
- * it erased the only proof that the run had submitted anything: the run then looked never-submitted, and a retried
- * launch with the same idempotency key would submit (and execute) the deployment again.
+ * Keys of commands that a rollback without its link can still claim. A rollback writes its link after creating the
+ * command, so an interrupted request leaves the command findable by its key alone. Deleting it would erase the only
+ * proof that the rollback had submitted anything: it would then look never-submitted, and the next rollback request
+ * would submit (and execute) it again. A deployment run is linked in its command's transaction and claims nothing.
  */
-async function unlinkedDeploymentCommandKeys(tx: Prisma.TransactionClient, teamId: string | null, signal?: AbortSignal) {
+async function unlinkedRollbackCommandKeys(tx: Prisma.TransactionClient, teamId: string | null, signal?: AbortSignal) {
   const keys: string[] = [];
-  const runs = typeof tx.deploymentRun?.findMany === "function"
-    ? await tx.deploymentRun.findMany({
-      where: { teamId, commandRequestId: null, status: "PENDING" },
-      select: { id: true, idempotencyKey: true },
-    })
-    : [];
-  for (const run of runs ?? []) {
-    keys.push(deploymentCommandKey(run.id, run.idempotencyKey), "deployment:" + run.id);
-  }
   signal?.throwIfAborted();
   const rollbacks = typeof tx.deploymentRollbackRun?.findMany === "function"
     ? await tx.deploymentRollbackRun.findMany({
@@ -162,7 +153,7 @@ async function pruneTenantSource(tx: Prisma.TransactionClient, source: Source, t
       }
     }
     const protectedIds = [...new Set([...ids.map((row) => row.id), ...unsettledHostedIds])];
-    const claimableKeys = await unlinkedDeploymentCommandKeys(tx, teamId, signal);
+    const claimableKeys = await unlinkedRollbackCommandKeys(tx, teamId, signal);
     const result = await tx.commandRequest.deleteMany({ where: {
       ...where,
       createdAt: { lt: olderThan },
@@ -179,7 +170,7 @@ async function pruneTenantSource(tx: Prisma.TransactionClient, source: Source, t
       // Same for a scheduled task's run: its cascade delete left the task
       // "awaiting final result" for good. Kept until reconciled.
       scheduledTaskRuns: { none: { status: "DISPATCHED" } },
-      // A command an unlinked deployment or rollback can still claim by key.
+      // A command an unlinked rollback can still claim by key.
       ...(claimableKeys.length > 0 && { OR: [{ idempotencyKey: null }, { idempotencyKey: { notIn: claimableKeys } }] }),
     } });
     return { scanned: ids.length, deleted: result.count };

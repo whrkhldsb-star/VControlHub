@@ -20,7 +20,7 @@ import {
   submitDeploymentCommand,
   type DeploymentApprovalOptions,
 } from "./command-submission";
-import { linkExistingDeploymentCommand, linkOrFailDeploymentRun, resolveDeploymentRunStatus, sameTargets } from "./run-reconciliation";
+import { linkOrFailDeploymentRun, resolveDeploymentRunStatus, sameTargets } from "./run-reconciliation";
 import { prepareDeploymentTargets, type SessionScope } from "./run-scope";
 import { renderDeploymentCommand } from "./variables";
 
@@ -206,15 +206,6 @@ async function createDeploymentRunFromTemplateUnlocked(
       return { ...run, ...resolveDeploymentRunStatus(existing) };
     }
     if (existing.commandRequestId || existing.status !== "PENDING") return existing;
-    // Also recover a legacy command whose creation committed before its link. This is bookkeeping,
-    // not permission to dispatch another command against a changed endpoint.
-    const receipt = await linkExistingDeploymentCommand(existing);
-    if (receipt === "collision") throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
-    if (receipt === "linked") {
-      const linked = await prisma.deploymentRun.findFirst({ where: { id: existing.id, ...deploymentRunTeamWhere(session) } });
-      if (!linked) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
-      return linked;
-    }
   }
   const { shell } = await prepareDeploymentTargets(normalized.serverIds, session);
   const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
@@ -240,7 +231,7 @@ async function createDeploymentRunFromTemplateUnlocked(
       title: commandRequestTitle("Deployment: ", template.name), command: existing.renderedCommand,
       reason: normalized.reason || "Recovered deployment request", submissionMode: "assistant",
       requesterId: normalized.requesterId, serverIds: existing.serverIds, teamId: existing.teamId,
-      idempotencyKey: deploymentCommandKey(existing.id, existing.idempotencyKey),
+      idempotencyKey: deploymentCommandKey(existing.id),
       ...rolloutFor(existing.serverIds, input.rollout),
     }, session, async (tx, commandRequestId) => {
       await linkSubmittedDeploymentRun(tx, existing, commandRequestId);
@@ -305,7 +296,7 @@ async function createDeploymentRunFromTemplateUnlocked(
       requesterId: normalized.requesterId,
       serverIds: normalized.serverIds,
       teamId,
-      idempotencyKey: deploymentCommandKey(run.id, idempotencyKey),
+      idempotencyKey: deploymentCommandKey(run.id),
       ...rolloutFor(normalized.serverIds, input.rollout),
     }, session, async (tx, commandRequestId) => {
       await linkSubmittedDeploymentRun(tx, { id: run.id, teamId }, commandRequestId);

@@ -12,7 +12,7 @@ import { withVisibleDeploymentTargets, type SessionScope } from "./run-scope";
  * command carrying the run's key (the run takes its status), or, if none was
  * ever created, mark the run FAILED. Only unlinked runs are touched.
  */
-type RecoveryRun = { id: string; teamId: string | null; createdBy: string | null; renderedCommand: string; idempotencyKey: string | null; serverIds: string[] };
+type RecoveryRun = { id: string; teamId: string | null; createdBy: string | null; renderedCommand: string; serverIds: string[] };
 
 export function sameTargets(expected: string[], actual: string[]) {
   const wanted = new Set(expected);
@@ -24,7 +24,7 @@ const recoveryCommandSelect = { id: true, status: true, targets: { select: { ser
 
 export async function linkExistingDeploymentCommand(run: RecoveryRun) {
   const runId = run.id;
-  const commandKey = deploymentCommandKey(runId, run.idempotencyKey);
+  const commandKey = deploymentCommandKey(runId);
   const command = run.createdBy ? await prisma.commandRequest.findUnique({
     where: { idempotencyKey: commandKey, teamId: run.teamId, initiatedByType: "ASSISTANT", requesterId: run.createdBy,
       command: run.renderedCommand, deploymentRuns: { none: { id: { not: runId } } }, deploymentRollbackRuns: { none: {} } },
@@ -54,7 +54,7 @@ export async function linkOrFailDeploymentRun(run: RecoveryRun, failureMessage: 
   const receipt = await linkExistingDeploymentCommand(run);
   if (receipt === "linked") return;
   const runId = run.id;
-  const collision = receipt === "collision" || await prisma.commandRequest.count({ where: { idempotencyKey: deploymentCommandKey(runId, run.idempotencyKey) } }) > 0;
+  const collision = receipt === "collision" || await prisma.commandRequest.count({ where: { idempotencyKey: deploymentCommandKey(runId) } }) > 0;
   const message = collision ? t("backend.command.idempotencyKeyInUse") : failureMessage;
   await prisma.deploymentRun.updateMany({
     where: { id: runId, teamId: run.teamId, commandRequestId: null },
