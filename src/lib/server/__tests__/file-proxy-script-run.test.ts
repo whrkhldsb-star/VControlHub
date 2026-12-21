@@ -87,6 +87,15 @@ describe("file proxy script (run with python3)", () => {
     expect(percent).toContain("literal percent name");
   });
 
+  itPython("accepts the token only in a header, never in the query string", async () => {
+    const port = await start();
+    const query = await rawRequest(port, "GET /keep.txt?token=tok HTTP/1.0\r\n\r\n");
+    expect(query).toMatch(/^HTTP\/1\.0 403/);
+    expect(query).not.toContain("keep body");
+    const bearer = await rawRequest(port, "GET /keep.txt HTTP/1.0\r\nAuthorization: Bearer tok\r\n\r\n");
+    expect(bearer).toMatch(/^HTTP\/1\.0 200/);
+  });
+
   itPython("answers HEAD with headers only", async () => {
     const port = await start();
     const head = await rawRequest(port, "HEAD /keep.txt HTTP/1.0\r\nX-VControlHub-Proxy-Token: tok\r\n\r\n");

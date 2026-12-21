@@ -62,14 +62,9 @@ class AuthHandler(http.server.SimpleHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         if auth.lower().startswith("bearer "):
             return auth[7:].strip()
-        header_token = self.headers.get("X-VControlHub-Proxy-Token", "")
-        if header_token:
-            return header_token.strip()
-        # Temporary backward-compatible fallback for older clients. New callers
-        # should use Authorization or X-VControlHub-Proxy-Token so secrets are
-        # not copied into URLs, browser history, proxy logs, or Referer headers.
-        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        return query.get("token", [""])[0]
+        # Only headers carry the token: in a URL it would be copied into
+        # browser history, proxy logs and Referer headers.
+        return self.headers.get("X-VControlHub-Proxy-Token", "").strip()
 
     def _token_matches(self, provided):
         # Hash both sides so hmac.compare_digest always runs on equal-length
