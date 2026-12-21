@@ -143,9 +143,12 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 	const ambiguousNames = new Set([...repeatedKeys(tables.identityTemplates.map((r) => r.name)), ...repeatedKeys(templates.map((r) => r.name))]);
 	const templateMap = mapByKey(tables.identityTemplates.filter((r) => !r.isBuiltin && !ambiguousNames.has(r.name)), templateKey,
 		templates.filter((r) => !r.isBuiltin && !builtinIds.has(r.id)).map((r) => ({ id: r.id, key: templateKey(r) })), new Set(byTemplateId.keys()));
-	// compat(remove by 2027-03-31): a package exported before snippets had a scope and a customer column records
-	// the owner in the id ("sn-platform-…", "sn-team-<sha256 of the customer id>-…"), and such an id follows its
-	// customer onto this instance's id. A row that carries a scope keeps its id and is never read this way.
+	// A package exported before snippets had a scope and a customer column (2026-12-20) records the owner only in
+	// the id ("sn-platform-…", "sn-team-<sha256 of the customer id>-…"). Such packages are kept outside the hub, as
+	// backups and for moving to another instance, and schema version 1 accepts them like every field it added later
+	// (optional, "absent in older packages"): read as unscoped, a customer's snippets would lose their customer. So
+	// the owner is read from the id, and such an id follows its customer onto this instance's id. A row that carries
+	// a scope keeps its id and is never read this way.
 	const snippetPrefix = (teamId: string) => "sn-team-" + createHash("sha256").update(teamId).digest("hex") + "-";
 	const prefixOwners = new Map(tables.teams.map((r) => [snippetPrefix(r.id), r.id]));
 	function ownerFromId(r: Tables["snippets"][number]): Tables["snippets"][number] {
