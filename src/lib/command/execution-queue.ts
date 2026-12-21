@@ -24,11 +24,10 @@ export function parseCommandExecutionJobPayload(
 			? payload.commandRequestId.trim()
 			: null;
 	if (!commandRequestId) throw new Error("Command execution task missing commandRequestId");
-	const rawEpoch = payload.executionEpoch;
-	const executionEpoch =
-		typeof rawEpoch === "number" && Number.isInteger(rawEpoch) && rawEpoch >= 0
-			? rawEpoch
-			: 0;
+	const executionEpoch = payload.executionEpoch;
+	if (typeof executionEpoch !== "number" || !Number.isInteger(executionEpoch) || executionEpoch < 0) {
+		throw new Error("Command execution task missing executionEpoch");
+	}
 	return {
 		commandRequestId,
 		executionEpoch,

@@ -80,6 +80,7 @@ function makeJob(overrides: Partial<Record<string, unknown>> = {}) {
     type: COMMAND_EXECUTION_JOB_TYPE,
     payload: {
       commandRequestId: "req-1",
+      executionEpoch: 0,
       summary: "test",
       requestedAt: new Date().toISOString(),
     } as Prisma.JsonValue,
@@ -157,14 +158,21 @@ describe("command execution durable job worker", () => {
     it("returns the parsed commandRequestId for a well-formed payload", () => {
       const parsed = parseCommandExecutionJobPayload({
         commandRequestId: "req-1",
+        executionEpoch: 2,
         summary: "ok",
       });
       expect(parsed).toEqual({
         commandRequestId: "req-1",
         summary: "ok",
         requestedAt: undefined,
-        executionEpoch: 0,
+        executionEpoch: 2,
       });
+    });
+
+    it("refuses a payload without its execution epoch: the job cannot be fenced against a newer attempt", () => {
+      for (const executionEpoch of [undefined, "1", -1, 1.5]) {
+        expect(() => parseCommandExecutionJobPayload({ commandRequestId: "req-1", executionEpoch })).toThrow(/executionEpoch/);
+      }
     });
   });
 

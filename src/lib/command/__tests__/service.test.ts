@@ -1615,7 +1615,7 @@ describe("command service execution flow", () => {
     mockPrisma.commandRequest.findMany.mockResolvedValueOnce(waiting).mockResolvedValueOnce([
       { id: "orphan", status: "RUNNING", workerId: "gone", workerHeartbeatAt: null, targets: [{ status: "RUNNING" }] },
     ]);
-    mockPrisma.job.findMany.mockResolvedValueOnce(waiting.map(row => ({ payload: { commandRequestId: row.id } }))).mockResolvedValueOnce([]);
+    mockPrisma.job.findMany.mockResolvedValueOnce(waiting.map(row => ({ payload: { commandRequestId: row.id, executionEpoch: 0 } }))).mockResolvedValueOnce([]);
     mockPrisma.commandRequest.updateMany.mockResolvedValue({ count: 1 });
     const { recoverStaleRunningCommandRequests } = await import("../service");
     expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
@@ -1631,7 +1631,7 @@ describe("command service execution flow", () => {
       { id: "req_waiting", workerId: "w", workerHeartbeatAt: new Date("2026-05-30T07:00:00Z"), targets: [{ id: "t1", status: "RUNNING" }] },
       { id: "req_lost", workerId: "w", workerHeartbeatAt: new Date("2026-05-30T07:00:00Z"), targets: [{ id: "t2", status: "RUNNING" }] },
     ]);
-    mockPrisma.job.findMany.mockResolvedValueOnce([{ payload: { commandRequestId: "req_waiting" } }]);
+    mockPrisma.job.findMany.mockResolvedValueOnce([{ payload: { commandRequestId: "req_waiting", executionEpoch: 0 } }]);
     mockPrisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.commandRequest.updateMany.mockResolvedValue({ count: 1 });
 

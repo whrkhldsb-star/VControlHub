@@ -97,8 +97,7 @@ export async function recoverStaleRunningCommandRequests(now = new Date()) {
 
 /**
  * Skip requests that have a genuinely waiting `PENDING` job for the current
- * epoch (or a `RUNNING` job whose lease is still live). Legacy job payloads
- * missing `executionEpoch` default to epoch `0`.
+ * epoch (or a `RUNNING` job whose lease is still live).
  */
 async function idsWithActiveOrWaitingExecutionJob(
   requests: readonly StaleRequest[],
@@ -128,12 +127,8 @@ async function idsWithActiveOrWaitingExecutionJob(
     const payload = job.payload as { commandRequestId?: unknown; executionEpoch?: unknown } | null;
     const id = typeof payload?.commandRequestId === "string" ? payload.commandRequestId : null;
     if (!id) continue;
-    const jobEpoch =
-      typeof payload?.executionEpoch === "number" && Number.isInteger(payload.executionEpoch)
-        ? payload.executionEpoch
-        : 0;
     const reqEpoch = epochById.get(id);
-    if (reqEpoch === undefined || jobEpoch === reqEpoch) {
+    if (reqEpoch === undefined || payload?.executionEpoch === reqEpoch) {
       ids.add(id);
     }
   }
