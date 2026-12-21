@@ -94,6 +94,14 @@ describe("KnowledgeClient", () => {
     }
   });
 
+  it("asks for a document that was never indexed to be deleted and uploaded again", async () => {
+    seed({ documents: [{ id: "doc_2", title: "half uploaded", sourceType: "TEXT", status: "FAILED", chunkCount: 0, updatedAt: "2026-08-31T00:00:00.000Z" }] });
+    renderClient();
+    await waitFor(() => expect(screen.getByText("half uploaded")).toBeInTheDocument());
+    expect(screen.getByText(/knowledgePage\.documentFailed/)).toBeInTheDocument();
+    expect(screen.queryByText(/common\.status\.failed/)).not.toBeInTheDocument();
+  });
+
   it("percent-encodes the base id in the detail request", async () => {
     // The id lands in a path segment; an unencoded one could escape it.
     seed({

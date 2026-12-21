@@ -173,7 +173,7 @@ export function KnowledgeDocuments({
               <div>
                 <div className="font-medium text-[var(--text-primary)]">{d.title}</div>
                 <div className="text-[var(--text-muted)]">
-                  {getDomainStatusLabel(t, d.status)} · {t("knowledgePage.chunkCount", { count: d.chunkCount })}
+                  {d.status === "FAILED" ? t("knowledgePage.documentFailed") : getDomainStatusLabel(t, d.status)} · {t("knowledgePage.chunkCount", { count: d.chunkCount })}
                 </div>
               </div>
               <ActionButton size="sm" variant="outline"

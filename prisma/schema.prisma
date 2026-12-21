@@ -2662,7 +2662,7 @@ model KnowledgeDocument {
   sourceType      String           @default("TEXT") // TEXT | MARKDOWN | NOTE
   content         String
   contentHash     String
-  status          String           @default("READY") // PENDING | READY | FAILED
+  status          String           @default("READY") // READY | FAILED (an upload is indexed in the same commit)
   errorMessage    String?
   chunkCount      Int              @default(0)
   createdBy       String?

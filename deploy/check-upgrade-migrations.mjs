@@ -231,6 +231,7 @@ const reviewedMigrations = new Map([
   ["20261222010200_ai_cards_rejected_before_their_completion_time", "d78f6d06af17d2c970492ba8f471c9ba57d4a64a167fc762a7cbddcb5e9f2542"],
   ["20261222010300_ai_cards_before_recorded_effective_risk", "601133fee233b5312a8708c000290c6a6a1c5907eb3eca7cf2bd3b8438bb5c3f"],
   ["20261222010400_ai_cards_require_effective_risk", "e549c14b02c89c338b485db88658217172fa1174e5a5a8ecccb5fdc5dc2cd7b8"],
+  ["20261222010600_knowledge_documents_left_pending", "56a198e30bb19b78cb5c8dffb19cb00d5e77bae6697233ad12f7a43576258c9c"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {

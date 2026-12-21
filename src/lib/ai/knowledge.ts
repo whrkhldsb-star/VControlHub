@@ -299,32 +299,6 @@ export async function updateKnowledgeDocument(
   });
 }
 
-/** Finish uploads left between the two commits used by older versions. */
-export async function recoverPendingKnowledgeDocuments() {
-  let cursor: string | undefined;
-  for (;;) {
-    const documents: Array<{ id: string; knowledgeBaseId: string; content: string }> = await prisma.knowledgeDocument.findMany({
-      where: { status: "PENDING", knowledgeBase: { team: { deletedAt: null } }, ...(cursor && { id: { gt: cursor } }) },
-      select: { id: true, knowledgeBaseId: true, content: true }, orderBy: { id: "asc" }, take: 25,
-    });
-    for (const doc of documents) {
-      const chunks = chunkKnowledgeText(doc.content);
-      await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM knowledge_bases WHERE id = ${doc.knowledgeBaseId} FOR SHARE`;
-        const claimed = await tx.knowledgeDocument.updateMany({
-          where: { id: doc.id, status: "PENDING", knowledgeBase: { team: { deletedAt: null } } },
-          data: { status: "READY", chunkCount: chunks.length, errorMessage: null },
-        });
-        if (!claimed.count) return;
-        await tx.knowledgeChunk.deleteMany({ where: { documentId: doc.id } });
-        await tx.knowledgeChunk.createMany({ data: chunks.map((chunk) => ({ ...chunk, knowledgeBaseId: doc.knowledgeBaseId, documentId: doc.id })) });
-      });
-    }
-    if (documents.length < 25) return;
-    cursor = documents[documents.length - 1]!.id;
-  }
-}
-
 export async function deleteKnowledgeDocument(
   documentId: string,
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,

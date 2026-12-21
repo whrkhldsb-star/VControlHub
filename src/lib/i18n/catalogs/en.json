@@ -4121,6 +4121,7 @@
   "knowledgePage.baseMeta": "{docs} {docs|doc|docs} · {chunks} {chunks|chunk|chunks}",
   "knowledgePage.chunkCount": "{count} {count|chunk|chunks}",
   "knowledgePage.loadMoreDocuments": "Load more documents",
+  "knowledgePage.documentFailed": "Not indexed: delete it and upload it again",
   "knowledgePage.ingestTitle": "Ingest document",
   "knowledgePage.ingestDescription": "Paste Markdown/plain text; it will be chunked and indexed for retrieval.",
   "knowledgePage.docTitlePlaceholder": "Document title",

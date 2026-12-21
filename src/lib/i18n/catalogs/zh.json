@@ -4121,6 +4121,7 @@
   "knowledgePage.baseMeta": "{docs} 文档 · {chunks} 分块",
   "knowledgePage.chunkCount": "{count} 个分块",
   "knowledgePage.loadMoreDocuments": "加载更多文档",
+  "knowledgePage.documentFailed": "未完成索引，请删除后重新上传",
   "knowledgePage.ingestTitle": "入库文档",
   "knowledgePage.ingestDescription": "粘贴 Markdown/纯文本，系统会自动分块并建立检索索引。",
   "knowledgePage.docTitlePlaceholder": "文档标题",

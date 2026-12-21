@@ -17,8 +17,6 @@
  */
 
 import "../command-outcomes";
-import { migrateLegacyProviderKeys } from "../service-crud";
-import { recoverPendingKnowledgeDocuments } from "../knowledge";
 import { prisma } from "@/lib/db";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getSingletonIntervalWorkerState } from "@/lib/workers/singleton-interval-worker";
@@ -50,8 +48,6 @@ export async function startAiOpsScanWorker() {
   if (state.started) return state;
   state.started = true;
 
-  void migrateLegacyProviderKeys().catch(() => logger.warn("AI provider credential migration could not finish"));
-  void recoverPendingKnowledgeDocuments().catch(() => logger.warn("Pending knowledge documents could not be indexed"));
   // A restart must not re-bill a provider call for a scan that just ran (the
   // worker used to fire a real scan on every boot). Skip when a scan already
   // completed within the guard window; the next scheduled slot still runs.

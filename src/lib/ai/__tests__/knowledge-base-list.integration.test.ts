@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
-import { createKnowledgeBase, getKnowledgeBase, ingestKnowledgeDocument, listKnowledgeBases, recoverPendingKnowledgeDocuments, searchKnowledge } from "../knowledge";
+import { createKnowledgeBase, getKnowledgeBase, ingestKnowledgeDocument, listKnowledgeBases, searchKnowledge } from "../knowledge";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /** Past 100 bases the oldest one dropped out of the page, with no way to reach it. */
@@ -65,17 +65,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 		expect(document.status).toBe("READY");
 		expect(chunkCount).toBeGreaterThan(0);
 		expect(await prisma.knowledgeChunk.count({ where: { documentId: document.id } })).toBe(chunkCount);
-	});
-
-	it("recovers pre-upgrade pending uploads exactly once across simultaneous worker starts", async () => {
-		const knowledgeBaseId = teamId + "-001";
-		const doc = await prisma.knowledgeDocument.create({ data: {
-			knowledgeBaseId, title: "old", content: "legacy handover", contentHash: "fixture", status: "PENDING",
-		} });
-		await Promise.all([recoverPendingKnowledgeDocuments(), recoverPendingKnowledgeDocuments()]);
-		expect(await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: doc.id } })).toMatchObject({ status: "READY", chunkCount: 1 });
-		expect(await prisma.knowledgeChunk.count({ where: { documentId: doc.id } })).toBe(1);
-		expect(await searchKnowledge({ session, knowledgeBaseId, query: "handover" })).toMatchObject([{ documentId: doc.id }]);
 	});
 
 	it("excludes archived owners from global reads, indexing and both phases of recall", async () => {
