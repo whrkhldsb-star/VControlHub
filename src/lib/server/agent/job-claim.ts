@@ -4,12 +4,9 @@ import { agentAttemptEpoch } from "@/lib/command/agent-attempt";
 import { prisma } from "@/lib/db";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { agentDispatchDenialText } from "@/lib/ssh/agent-dispatch-denial";
-import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
 import { isAgentDraining } from "./identity";
 import { claimCredentialWhere } from "./job-receipts";
 import { AGENT_JOB_HEARTBEAT_MS, AGENT_PENDING_GRACE_MS, AGENT_STALE_PENDING_SWEEP } from "./constants";
-
-const AGENT_LEGACY_CLAIMED_STALE_MS = AGENT_FRESH_MS;
 
 /**
  * The oldest PENDING job of a server that an Agent may still run: created less
@@ -60,13 +57,8 @@ export function claimNextServerAgentJob(serverId: string, authenticatedHash: str
         status: "CLAIMED",
         outcomeResolvedAt: null,
         AND: claimCredentialWhere(authenticatedHash),
-        OR: [
-          { leaseExpiresAt: { lt: now } },
-          {
-            leaseExpiresAt: null,
-            claimedAt: { lt: new Date(now.getTime() - AGENT_LEGACY_CLAIMED_STALE_MS) },
-          },
-        ],
+        // Every claim carries a lease, renewed by each heartbeat.
+        leaseExpiresAt: { lt: now },
       },
       // An expired lease means the control plane lost contact, not that the
       // remote process stopped (an Agent blocked on a slow request keeps

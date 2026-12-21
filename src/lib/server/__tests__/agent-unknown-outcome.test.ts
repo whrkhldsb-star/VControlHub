@@ -56,7 +56,6 @@ describe("releasing Agent jobs the current Agent will never report", () => {
     expect(where).toMatchObject({ ...awaiting, AND: { OR: [
       { status: "CANCELLED", completedAt: null },
       { status: "CLAIMED", leaseExpiresAt: { lt: expect.any(Date) } },
-      { status: "CLAIMED", leaseExpiresAt: null, claimedAt: { lt: expect.any(Date) } },
     ] } });
   });
 

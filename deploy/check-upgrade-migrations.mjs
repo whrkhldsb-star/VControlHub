@@ -237,6 +237,7 @@ const reviewedMigrations = new Map([
   ["20261222010900_ai_provider_model_lists_before_the_id_rule", "e93e7a1b6750070e8ba7754bbc3369e71ed80f96519ae67228ae3ed8ff64c1db"],
   ["20261222030000_jobs_running_without_a_lease", "81957f8824645f5b3914e74c6ed70a3238f0de304d6c1eab80937e75594858a9"],
   ["20261222030100_quick_service_jobs_of_the_hyphenated_type", "1a6ae21bb54d30b8aabfd03d778a87b5ccdd513dc47dfa9cc279ce1e1a20f9a7"],
+  ["20261222030200_agent_jobs_claimed_without_a_lease", "98285361ae75d7830fcf6f9b2f70c9098f4f9af4f42824b3888a304ed79ac2d9"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {

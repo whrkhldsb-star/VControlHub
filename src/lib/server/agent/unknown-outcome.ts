@@ -8,7 +8,6 @@ import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
 import { awaitingReceiptWhere, receiptCredential } from "./job-receipts";
 
 export const RELEASED_AGENT_JOB_STDERR = "Released by an administrator; remote outcome unknown";
@@ -18,7 +17,6 @@ function silentWork(now: Date): Prisma.ServerAgentJobWhereInput[] {
   return [
     { status: "CANCELLED", completedAt: null },
     { status: "CLAIMED", leaseExpiresAt: { lt: now } },
-    { status: "CLAIMED", leaseExpiresAt: null, claimedAt: { lt: new Date(now.getTime() - AGENT_FRESH_MS) } },
   ];
 }
 
