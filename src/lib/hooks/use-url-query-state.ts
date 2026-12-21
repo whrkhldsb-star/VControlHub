@@ -39,7 +39,8 @@ function readFromLocation(keys: string[], defaults: UrlQueryDefaults): Record<st
   return readFromParams(keys, defaults, new URLSearchParams(window.location.search));
 }
 
-function writeToLocation(state: Record<string, string>, defaults: UrlQueryDefaults): string | null {
+/** The query now in the address bar, and whether this call changed it (the router then reports it back later). */
+function writeToLocation(state: Record<string, string>, defaults: UrlQueryDefaults): { query: string; changed: boolean } | null {
   if (typeof window === "undefined") return null;
   const url = new URL(window.location.href);
   for (const [key, value] of Object.entries(state)) {
@@ -55,7 +56,7 @@ function writeToLocation(state: Record<string, string>, defaults: UrlQueryDefaul
   if (next !== current) {
     replaceBrowserUrl(next);
   }
-  return url.searchParams.toString();
+  return { query: url.searchParams.toString(), changed: next !== current };
 }
 
 /**
@@ -93,9 +94,21 @@ export function useUrlQueryState<T extends UrlQueryDefaults>(defaults: T, initia
   // not write itself.
   const searchString = searchParams?.toString() ?? null;
   const lastSeenQuery = useRef<string | null>(searchString);
+  // The queries this hook wrote that the router has not reported back yet, oldest first. The router reports each write
+  // late: a report of an earlier write that arrives after a later one is not a navigation. Taken for one, it reverted
+  // the later change (a sort chosen and its direction flipped at once came back in the old direction).
+  const unreportedWrites = useRef<string[]>([]);
   useEffect(() => {
-    if (searchParams === null || searchString === lastSeenQuery.current) return;
+    if (searchParams === null || searchString === null) return;
+    const own = unreportedWrites.current.indexOf(searchString);
+    if (own !== -1) {
+      // Every write before it has been overtaken; the router will not report them any more.
+      unreportedWrites.current.splice(0, own + 1);
+      return;
+    }
+    if (searchString === lastSeenQuery.current) return;
     lastSeenQuery.current = searchString;
+    unreportedWrites.current = [];
     const next = readFromParams(keys, defaultsRef.current, searchParams) as T;
     setState((current) => (keys.every((key) => current[key] === next[key]) ? current : next));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the query string only
@@ -111,8 +124,10 @@ export function useUrlQueryState<T extends UrlQueryDefaults>(defaults: T, initia
 
   useEffect(() => {
     const written = writeToLocation(state, defaultsRef.current);
+    if (written === null) return;
     // What this hook wrote is not a change to adopt when the router reports it back.
-    if (written !== null) lastSeenQuery.current = written;
+    lastSeenQuery.current = written.query;
+    if (written.changed) unreportedWrites.current = [...unreportedWrites.current, written.query].slice(-20);
   }, [state]);
 
   const setField = useCallback(<K extends keyof T & string>(key: K, value: T[K]) => {

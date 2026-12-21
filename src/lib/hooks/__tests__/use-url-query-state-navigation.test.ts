@@ -37,4 +37,26 @@ describe("useUrlQueryState when the router reports a new query", () => {
 		rerender();
 		expect(result.current.state.action).toBe("command.execute");
 	});
+
+	it("keeps a later change when the router reports an earlier write only after it", () => {
+		window.history.replaceState({}, "", "/status");
+		const { result, rerender } = renderHook(() => useUrlQueryState({ sort: "default", dir: "asc" }));
+		// A sort and, at once, its direction: two writes before the router reports the first.
+		act(() => result.current.patch({ sort: "cpu" }));
+		act(() => result.current.patch({ dir: "desc" }));
+
+		router.params = new URLSearchParams("sort=cpu");
+		rerender();
+		expect(result.current.state).toEqual({ sort: "cpu", dir: "desc" });
+		router.params = new URLSearchParams("sort=cpu&dir=desc");
+		rerender();
+		expect(result.current.state).toEqual({ sort: "cpu", dir: "desc" });
+		expect(window.location.search).toBe("?sort=cpu&dir=desc");
+
+		// A navigation afterwards, even back to a query this hook wrote before, is still adopted.
+		router.params = new URLSearchParams("sort=cpu");
+		window.history.replaceState({}, "", "/status?sort=cpu");
+		rerender();
+		expect(result.current.state).toEqual({ sort: "cpu", dir: "asc" });
+	});
 });
