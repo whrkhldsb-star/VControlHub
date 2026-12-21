@@ -15,7 +15,7 @@ const { db, outbox, guard } = vi.hoisted(() => {
 			userServerAccess: { findFirst: fn() },
 		},
 		outbox: {
-			scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(), reconcileLegacyDestination: vi.fn(),
+			scheduleDelivery: vi.fn(), lockOutboundStream: vi.fn(), readTicketSnapshot: vi.fn(),
 			enqueueTicketEvent: vi.fn(), listOutboundBacklog: vi.fn(), eventsWithQueuedDelivery: vi.fn(),
 		},
 		guard: { session: null as unknown },
