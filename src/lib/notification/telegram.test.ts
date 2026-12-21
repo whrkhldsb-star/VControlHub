@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getAllSettingsMock } = vi.hoisted(() => ({
-	getAllSettingsMock: vi.fn(),
+const { getSettingsMock } = vi.hoisted(() => ({
+	getSettingsMock: vi.fn(),
 }));
 
-vi.mock("@/lib/settings/service", () => ({ getAllSettings: getAllSettingsMock }));
+vi.mock("@/lib/settings/service", () => ({ getSettings: getSettingsMock }));
 
 const {
 	assertTelegramReady,
@@ -24,7 +24,7 @@ const ENABLED_SETTINGS = {
 describe("telegram notification delivery", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		getAllSettingsMock.mockResolvedValue(ENABLED_SETTINGS);
+		getSettingsMock.mockResolvedValue(ENABLED_SETTINGS);
 	});
 
 	afterEach(() => {
@@ -152,7 +152,7 @@ describe("telegram notification delivery", () => {
 	});
 
 	it("refuses to send when the Telegram channel is disabled", async () => {
-		getAllSettingsMock.mockResolvedValueOnce({ ...ENABLED_SETTINGS, "telegram.enabled": "false" });
+		getSettingsMock.mockResolvedValueOnce({ ...ENABLED_SETTINGS, "telegram.enabled": "false" });
 		const fetcher = vi.fn();
 		__setTelegramFetch(fetcher);
 

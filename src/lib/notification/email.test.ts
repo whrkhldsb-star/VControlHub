@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getAllSettingsMock, sendMailMock, createTransportMock } = vi.hoisted(() => ({
-	getAllSettingsMock: vi.fn(),
+const { getSettingsMock, sendMailMock, createTransportMock } = vi.hoisted(() => ({
+	getSettingsMock: vi.fn(),
 	sendMailMock: vi.fn(),
 	createTransportMock: vi.fn(),
 }));
 
-vi.mock("@/lib/settings/service", () => ({ getAllSettings: getAllSettingsMock }));
+vi.mock("@/lib/settings/service", () => ({ getSettings: getSettingsMock }));
 vi.mock("nodemailer", () => ({
 	default: {
 		createTransport: createTransportMock,
@@ -19,7 +19,7 @@ const { parseChannelTargets: parseAlertEmailRecipients } = await import("@/lib/s
 describe("email notification delivery", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		getAllSettingsMock.mockResolvedValue({
+		getSettingsMock.mockResolvedValue({
 			"smtp.enabled": "true",
 			"smtp.host": "smtp.example.com",
 			"smtp.port": "587",
@@ -73,12 +73,12 @@ describe("email notification delivery", () => {
 
 	// STARTTLS was used only when offered; "require encryption" refuses to send in the clear (465 is implicit TLS).
 	it("requires STARTTLS when the setting asks for it, and only off port 465", async () => {
-		getAllSettingsMock.mockResolvedValueOnce({
+		getSettingsMock.mockResolvedValueOnce({
 			"smtp.enabled": "true", "smtp.host": "smtp.example.com", "smtp.port": "587", "smtp.from": "noreply@example.com", "smtp.requireTls": "true",
 		});
 		await sendEmail({ to: ["ops@example.com"], subject: "Alert", text: "Body" });
 		expect(createTransportMock).toHaveBeenLastCalledWith(expect.objectContaining({ port: 587, secure: false, requireTLS: true }));
-		getAllSettingsMock.mockResolvedValueOnce({
+		getSettingsMock.mockResolvedValueOnce({
 			"smtp.enabled": "true", "smtp.host": "smtp.example.com", "smtp.port": "465", "smtp.from": "noreply@example.com", "smtp.requireTls": "true",
 		});
 		await sendEmail({ to: ["ops@example.com"], subject: "Alert", text: "Body" });
@@ -100,7 +100,7 @@ describe("email notification delivery", () => {
 	});
 
 	it("rejects alert email delivery when recipients are not configured", async () => {
-		getAllSettingsMock.mockResolvedValueOnce({
+		getSettingsMock.mockResolvedValueOnce({
 			"smtp.enabled": "true",
 			"smtp.host": "smtp.example.com",
 			"smtp.port": "587",

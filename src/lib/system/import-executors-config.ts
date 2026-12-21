@@ -20,7 +20,7 @@ import { storedProviderModelList } from "@/lib/ai/schema";
 
 import { resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
-import { normalizeStoredSetting, readStoredSecret, toStoredValue } from "@/lib/settings/service";
+import { normalizeStoredSetting, toStoredValue } from "@/lib/settings/service";
 import { isSensitiveKey } from "@/lib/settings/schema";
 import { buildApprovalOverrideScopeKey, normalizePolicyTag } from "@/lib/command/approval-policy";
 import { MAX_LOADED_POLICY_OVERRIDES } from "@/lib/command/approval-policy-settings";
@@ -49,7 +49,7 @@ export async function planSettings(tx: Pick<Tx, "setting">, settings: ExportFile
   for (const { key, value } of selected) {
     writes.set(key, importSettingValue(key, value, mode === "full"));
   }
-  validateSettingBindings(current, writes, readStoredSecret);
+  validateSettingBindings(current, writes);
   return { writes, current };
 }
 
@@ -66,7 +66,7 @@ export async function plannedTurnstileSettings(
   if (!options.importSettings || !rows.length) return null;
   try {
     const { current, writes } = await planSettings(db, rows, options, mode);
-    return effectiveTurnstilePair(current, writes, readStoredSecret);
+    return effectiveTurnstilePair(current, writes);
   } catch (error) {
     // Preview reports invalid rows through the settings plan, before any network check.
     if (error instanceof ValidationError) return null;

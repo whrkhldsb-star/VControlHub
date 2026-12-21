@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { normalizeOffsiteEndpoint } from "./offsite-endpoint";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "./offsite-schema";
 import { isSensitiveKey, isValidSettingKey, SETTING_DEFAULTS, type SettingKey } from "./schema";
+import { openSettingSecret, repeatsStoredSecret } from "./secrets";
 import { TURNSTILE_KEYS } from "./turnstile";
 
 const bindings: Array<{ endpoints: SettingKey[]; secrets: SettingKey[] }> = [
@@ -58,7 +59,7 @@ function invalidBinding(field: string, reason: string) {
 	return new ValidationError(t(reason, { key: field }), { field, reason });
 }
 
-export function validateSettingBindings(current: Map<string, string>, writes: Map<string, string>, readSecret: (value: string) => string) {
+export function validateSettingBindings(current: Map<string, string>, writes: Map<string, string>) {
 	const previousValue = (key: SettingKey) => current.get(key) ?? SETTING_DEFAULTS[key];
 	const effective = (key: SettingKey) => writes.get(key) ?? previousValue(key);
 	if ([...writes.keys()].some((key) => key.startsWith("offsite."))) {
@@ -81,11 +82,11 @@ export function validateSettingBindings(current: Map<string, string>, writes: Ma
 		if (!endpoints.some((k) => writes.has(k) && effective(k) !== previousValue(k))) continue;
 		for (const key of secrets) {
 			const stored = current.get(key);
-			if (!stored || writes.get(key) === "") continue;
-			const previous = readSecret(stored);
-			if (previous && (!writes.has(key) || writes.get(key) === previous || writes.get(key) === stored)) {
-				throw invalidBinding(key, "backend.settings.importCredentialRequired");
-			}
+			const typed = writes.get(key);
+			if (!stored || typed === "") continue;
+			// A stored secret the write keeps or hands back would go to the new endpoint; one that opens to nothing is none.
+			const kept = typed === undefined ? openSettingSecret(key, stored) !== "" : repeatsStoredSecret(key, stored, typed);
+			if (kept) throw invalidBinding(key, "backend.settings.importCredentialRequired");
 		}
 	}
 	if ((writes.has("telegram.enabled") || writes.has("telegram.chatId")) &&

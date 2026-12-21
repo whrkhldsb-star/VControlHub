@@ -57,6 +57,7 @@ export const zh: Record<string, string> = {
 
 	"backend.settings.invalidValue": "{key} 的设置值无效",
 	"backend.settings.importCredentialRequired": "导入更改了连接设置，请为 {key} 提供新凭据。",
+	"backend.settings.storedSecretUnreadable": "无法读取已保存的设置 {key}：它不是用本安装的 ENCRYPTION_KEY 加密保存的（加密密钥已更换或记录已损坏），因此没有发送给任何服务。请在设置页重新填写。",
 	"backend.settings.mustBeNumber": "{label} 必须是数字",
 	"backend.settings.mustBeBetween": "{label} 必须在 {min}–{max} 之间",
 	"backend.settings.label.sessionTimeout": "会话超时",
@@ -156,6 +157,7 @@ export const en: Record<string, string> = {
 
 	"backend.settings.invalidValue": "Invalid value for setting {key}",
 	"backend.settings.importCredentialRequired": "The import changes connection settings. Supply a replacement credential for {key}.",
+	"backend.settings.storedSecretUnreadable": "The saved setting {key} cannot be read: it is not sealed with this installation's ENCRYPTION_KEY (the key changed or the record is damaged), so it was not sent anywhere. Enter it again on the settings page.",
 	"backend.settings.mustBeNumber": "{label} must be a number",
 	"backend.settings.mustBeBetween": "{label} must be between {min} and {max}",
 	"backend.settings.label.sessionTimeout": "Session timeout",

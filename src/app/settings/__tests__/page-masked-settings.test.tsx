@@ -51,7 +51,7 @@ describe("/settings page payload", () => {
         { key: "smtp.user", value: "mailer" },
         { key: "smtp.pass", value: `enc:${SMTP_PASSWORD}` },
         { key: "telegram.botToken", value: `enc:${BOT_TOKEN}` },
-        { key: "offsite.secretAccessKey", value: "enc:" },
+        { key: "offsite.secretAccessKey", value: "" },
       ];
     });
   });

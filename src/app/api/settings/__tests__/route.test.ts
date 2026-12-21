@@ -388,7 +388,9 @@ describe("/api/settings audit coverage", () => {
     expect(tx.$executeRaw).toHaveBeenCalledBefore(tx.setting.findMany);
     expect(tx.setting.upsert).not.toHaveBeenCalled();
 
-    tx.setting.findMany.mockResolvedValueOnce([{ key: "security.turnstileSecretKey", value: "previously-staged" }]);
+    // A staged secret, sealed as the hub stores every secret.
+    const { encrypt } = await vi.importActual<typeof import("@/lib/crypto/service")>("@/lib/crypto/service");
+    tx.setting.findMany.mockResolvedValueOnce([{ key: "security.turnstileSecretKey", value: encrypt("previously-staged") }]);
     mocks.checkTurnstileSecret.mockResolvedValueOnce("invalid-secret");
     expect((await save({ "security.turnstileSiteKey": "activate" })).status).toBe(400);
     expect(mocks.checkTurnstileSecret).toHaveBeenLastCalledWith("previously-staged");
@@ -500,7 +502,7 @@ describe("/api/settings audit coverage", () => {
     }));
     const { validateSettingBindings } = await import("@/lib/settings/bindings");
     mocks.setManySettings.mockImplementation(async (entries: { key: string; value: string }[]) =>
-      validateSettingBindings(new Map([["telegram.enabled", "true"]]), new Map(entries.map((row) => [row.key, row.value])), String));
+      validateSettingBindings(new Map([["telegram.enabled", "true"]]), new Map(entries.map((row) => [row.key, row.value]))));
     const off = await patch({ "telegram.enabled": "false", "telegram.chatId": "" });
     expect(off.status).toBe(200);
     expect(mocks.setManySettings).toHaveBeenLastCalledWith([

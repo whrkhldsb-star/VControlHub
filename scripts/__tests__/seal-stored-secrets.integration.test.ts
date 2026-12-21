@@ -9,7 +9,7 @@ import { safeDecryptApiKey } from "@/lib/ai/service-crud";
 import { openTwoFactorSecret } from "@/lib/auth/two-factor-secret";
 import { prisma } from "@/lib/db";
 import { parseDatabaseSchema } from "@/lib/db/pg-adapter";
-import { decodeStoredSecret } from "@/lib/settings/service";
+import { openSettingSecret } from "@/lib/settings/secrets";
 import { decryptServerPassword, decryptSshKeyPassphrase, decryptSshPrivateKey, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -167,8 +167,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the release
     expect(decryptJsonCredentials(itsm("itsm-stale").credentialsEnc, "corrupt")).toEqual({ webhookUrl: "https://hooks.example.net/sealed" });
     expect(decryptJsonCredentials(itsm("itsm-plain").credentialsEnc, "corrupt")).toEqual({ signingSecret: "plain-signing" });
     const setting = (name: string) => after.settings.find(row => row.key === id(name))!.value;
-    expect(decodeStoredSecret(setting("smtp.pass"))).toBe("plain-setting");
-    expect(decodeStoredSecret(setting("telegram.bot-token"))).toBe("123:legacy-token");
+    expect(openSettingSecret("smtp.pass", setting("smtp.pass"))).toBe("plain-setting");
+    expect(openSettingSecret("telegram.bot-token", setting("telegram.bot-token"))).toBe("123:legacy-token");
     expect(setting("offsite.secretKey")).toBe("");
     expect(setting("security.secret")).toBe("");
     expect(setting("not.a-credential")).toBe("plain-public-value");

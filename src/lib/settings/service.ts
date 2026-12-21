@@ -10,7 +10,8 @@ import {
 	isSensitiveKey,
 	MASKED_VALUE,
 } from "@/lib/settings/schema";
-import { encrypt, decrypt } from "@/lib/crypto/service";
+import { encrypt } from "@/lib/crypto/service";
+import { openSettingSecret } from "./secrets";
 import { isRuntimeSettingKey } from "./runtime-definitions";
 import { normalizeRuntimeSettingValue } from "./runtime-values";
 import { smtpTestFailureCode } from "./runtime-channel-test";
@@ -22,20 +23,6 @@ import { isTruthySetting, parseChannelTargets } from "./channel-values";
 import { isRecord } from "@/lib/type-guards";
 
 export { isValidSettingKey } from "./schema";
-
-/* ── Stored secrets ───────────────────────────────────────── */
-/** A stored secret in plain text: empty when unset, else the envelope toStoredValue sealed (anything else is refused). */
-export function decodeStoredSecret(value: string): string {
-	return value === "" ? "" : decrypt(value);
-}
-
-export function readStoredSecret(value: string): string {
-	try {
-		return decodeStoredSecret(value);
-	} catch {
-		return value;
-	}
-}
 
 export type SettingUpdateMetadata = {
 	updatedAt: Date | null;
@@ -49,10 +36,11 @@ function auditKeys(detail: unknown): string[] {
 }
 
 /* ── Get / Set ────────────────────────────────────────────── */
+/** A secret setting comes back opened, and one that does not open is refused: see openSettingSecret. */
 export async function getSetting(key: string): Promise<string> {
 	const row = await prisma.setting.findUnique({ where: { key }, select: { key: true, value: true } });
 	const raw = row?.value ?? (isValidSettingKey(key) ? SETTING_DEFAULTS[key] : "");
-	return isSensitiveKey(key) ? readStoredSecret(raw) : raw;
+	return isSensitiveKey(key) ? openSettingSecret(key, raw) : raw;
 }
 
 /** A fresh ceiling at grant/renewal time. An invalid row or failed read must not extend a grant. */
@@ -60,13 +48,21 @@ export async function getAiMaxFullAutoTtlMinutes(): Promise<number> {
 	return fullAutoTtlMinutesSchema.parse(await getSetting("ai.maxFullAutoTtlMinutes"));
 }
 
-export async function getAllSettings(): Promise<Record<string, string>> {
-	const rows = await prisma.setting.findMany({ where: { key: { in: VALID_SETTING_KEYS } }, select: { key: true, value: true } });
-	const result: Record<string, string> = { ...SETTING_DEFAULTS };
-	for (const row of rows) {
-		result[row.key] = isSensitiveKey(row.key) ? readStoredSecret(row.value) : row.value;
-	}
-	return result;
+/** The stored values of `keys`, a key without a row at its default. A secret stays as stored: sealed. */
+async function readStoredSettings(keys: readonly string[]): Promise<Record<string, string>> {
+	const rows = await prisma.setting.findMany({ where: { key: { in: [...keys] } }, select: { key: true, value: true } });
+	const stored: Record<string, string> = Object.fromEntries(keys.map((key) => [key, isValidSettingKey(key) ? SETTING_DEFAULTS[key] : ""]));
+	for (const row of rows) stored[row.key] = row.value;
+	return stored;
+}
+
+/**
+ * The values one consumer uses, secrets among them opened. A consumer reads only its own keys, so a secret of
+ * another channel that does not open never stops it.
+ */
+export async function getSettings(keys: readonly string[]): Promise<Record<string, string>> {
+	const stored = await readStoredSettings(keys);
+	return Object.fromEntries(Object.entries(stored).map(([key, value]) => [key, isSensitiveKey(key) ? openSettingSecret(key, value) : value]));
 }
 
 /**
@@ -130,16 +126,13 @@ export async function getSettingUpdateMetadata(keys: string[]): Promise<Record<s
 }
 
 /**
- * Return all settings with sensitive values masked.
- * A stored secret (see isSensitiveKey) is replaced with '***'; an unset one
- * stays empty so the settings page does not show a secret that is not there.
+ * Every public setting as the settings page and its API show it, built from the stored rows: a stored secret (see
+ * isSensitiveKey) is '***' and an unset one stays empty, whatever the stored value holds. No secret is opened here,
+ * so one that does not open still shows as set, and the place that uses it says why it cannot.
  */
 export async function getAllSettingsMasked(): Promise<Record<string, string>> {
-	const settings = await getAllSettings();
-	const masked: Record<string, string> = {};
-	for (const [key, value] of Object.entries(settings)) {
-		masked[key] = isSensitiveKey(key) && value !== "" ? MASKED_VALUE : value;
-	}
+	const stored = await readStoredSettings(VALID_SETTING_KEYS);
+	const masked = Object.fromEntries(Object.entries(stored).map(([key, value]) => [key, isSensitiveKey(key) && value !== "" ? MASKED_VALUE : value]));
 	if (masked["offsite.endpoint"]) masked["offsite.endpoint"] = publicOffsiteEndpoint(masked["offsite.endpoint"]);
 	return masked;
 }
@@ -194,7 +187,7 @@ export async function setManySettings(
 	const touchesTurnstile = TURNSTILE_KEYS.some((key) => writes.has(key));
 	const storedPair = touchesTurnstile && !TURNSTILE_KEYS.every((key) => writes.has(key))
 		? await readSettingValues(prisma, TURNSTILE_KEYS) : new Map<string, string>();
-	const verdict = await checkTurnstilePair(effectiveTurnstilePair(storedPair, writes, readStoredSecret));
+	const verdict = await checkTurnstilePair(effectiveTurnstilePair(storedPair, writes));
 	await withTurnstileRecheck(verdict, (verify) => prisma.$transaction(async (tx) => {
 		if (touchesAiOps) {
 			await lockForTransaction(tx, "ai-ops-settings", "global");
@@ -202,8 +195,8 @@ export async function setManySettings(
 		if (related.size) {
 			await lockSettingBindings(tx);
 			const current = await readSettingValues(tx, related);
-			validateSettingBindings(current, writes, readStoredSecret);
-			verify(effectiveTurnstilePair(current, writes, readStoredSecret));
+			validateSettingBindings(current, writes);
+			verify(effectiveTurnstilePair(current, writes));
 		}
 		for (const { key, value } of normalized) {
 			const stored = { value: toStoredValue(key, value), updatedBy: actorId };
@@ -255,17 +248,20 @@ function transportReason(error: unknown, secrets: string[]): string {
 /**
  * Send a test message through SMTP or Telegram with the values on the settings page — saved or not — so a
  * wrong host, login, sender, bot token or chat id shows up here instead of at the first real alert. A secret
- * left masked ("***") is the stored one; for SMTP it is only sent to the server it was saved for (another host,
- * port or user needs the password typed again, as an SSH endpoint does). Nothing is stored.
+ * left masked ("***") is the stored one, opened only for the test (one that does not open is refused, naming its
+ * setting); for SMTP it is only sent to the server it was saved for (another host, port or user needs the password
+ * typed again, as an SSH endpoint does). Nothing is stored.
  */
 export async function testNotificationChannel(
 	channel: NotificationTestChannel,
 	values: Readonly<Record<string, string>>,
 	sender: { username: string },
 ): Promise<NotificationTestResult> {
-	const stored = await getAllSettings();
+	const stored = await readStoredSettings(NOTIFICATION_TEST_KEYS[channel]);
 	const allowed = new Set(NOTIFICATION_TEST_KEYS[channel]);
 	const pick = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) ? values[key]! : stored[key] ?? "");
+	// A secret typed on the page, or null when the page left it masked or did not send it: then the stored one is used.
+	const typedSecret = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) && values[key] !== MASKED_VALUE ? values[key]! : null);
 	const subject = t("backend.settings.testChannel.subject", { app: SETTING_DEFAULTS["platform.name"] });
 	const text = t("backend.settings.testChannel.body", { user: sender.username, time: new Date().toISOString() });
 
@@ -278,14 +274,15 @@ export async function testNotificationChannel(
 		const host = pick("smtp.host").trim();
 		const user = pick("smtp.user").trim();
 		const from = pick("smtp.from").trim();
-		const reusePassword = !Object.hasOwn(values, "smtp.pass") || values["smtp.pass"] === MASKED_VALUE;
-		const pass = reusePassword ? stored["smtp.pass"] ?? "" : pick("smtp.pass");
+		const typedPass = typedSecret("smtp.pass");
+		const storedPass = stored["smtp.pass"] ?? "";
 		const requireTls = isTruthySetting(pick("smtp.requireTls"));
-		if (reusePassword && pass) {
+		if (typedPass === null && storedPass) {
 			const sameServer = host === (stored["smtp.host"] ?? "").trim() && port(pick("smtp.port")) === port(stored["smtp.port"] ?? "")
 				&& user === (stored["smtp.user"] ?? "").trim() && requireTls === isTruthySetting(stored["smtp.requireTls"] ?? "");
 			if (!sameServer) throw new ValidationError(t("backend.settings.testChannel.retypeSmtpPassword"));
 		}
+		const pass = typedPass ?? openSettingSecret("smtp.pass", storedPass);
 		if (!host) throw new ValidationError(t("backend.notification.smtpHostIsNotConfigured"));
 		if (!from) throw new ValidationError(t("backend.notification.smtpSenderIsNotConfigured"));
 		const { selected: recipients, skipped } = testTargets(pick("smtp.alertRecipients"));
@@ -305,8 +302,7 @@ export async function testNotificationChannel(
 	}
 
 	const { sendTelegramMessage } = await import("./telegram-transport");
-	const tokenValue = pick("telegram.botToken");
-	const botToken = (tokenValue === MASKED_VALUE ? stored["telegram.botToken"] ?? "" : tokenValue).trim();
+	const botToken = (typedSecret("telegram.botToken") ?? openSettingSecret("telegram.botToken", stored["telegram.botToken"] ?? "")).trim();
 	const { selected: chatIds, skipped } = testTargets(pick("telegram.chatId"));
 	if (!botToken) throw new ValidationError(t("backend.notification.telegramBotTokenNotConfigured"));
 	if (chatIds.length === 0) throw new ValidationError(t("backend.notification.telegramChatIdNotConfigured"));

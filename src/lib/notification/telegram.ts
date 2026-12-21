@@ -1,7 +1,7 @@
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { isTruthySetting, parseChannelTargets as parseAlertTelegramChatIds } from "@/lib/settings/channel-values";
-import { getAllSettings } from "@/lib/settings/service";
+import { getSettings } from "@/lib/settings/service";
 import { sendTelegramMessage, type TelegramDeliveryResult } from "@/lib/settings/telegram-transport";
 
 export type TelegramConfig = {
@@ -33,8 +33,9 @@ export function buildAlertTelegramBody(input: TelegramMessageInput): string {
 	return [...head, "", ...context].join("\n");
 }
 
+/** A stored bot token that does not open is refused with an error naming telegram.botToken, never sent to Telegram. */
 export async function getTelegramConfig(): Promise<TelegramConfig> {
-	const settings = await getAllSettings();
+	const settings = await getSettings(["telegram.enabled", "telegram.botToken", "telegram.chatId"]);
 	return {
 		enabled: isTruthySetting(settings["telegram.enabled"]),
 		botToken: settings["telegram.botToken"]?.trim() ?? "",

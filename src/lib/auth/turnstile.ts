@@ -15,10 +15,15 @@ export const TURNSTILE_RESPONSE_FIELD = "cf-turnstile-response";
 
 export async function getTurnstileConfig(): Promise<TurnstileConfig | null> {
   if (process.env.TURNSTILE_DISABLED === "true") return null;
-  const { getSetting } = await import("@/lib/settings/service");
+  const [{ getSetting }, { SettingSecretError }] = await Promise.all([import("@/lib/settings/service"), import("@/lib/settings/secrets")]);
   const [siteKey, secretKey] = await Promise.all([
     getSetting("security.turnstileSiteKey").catch(() => ""),
-    getSetting("security.turnstileSecretKey").catch(() => ""),
+    // A stored secret that does not open refuses the login, naming the setting, instead of switching the check off:
+    // only TURNSTILE_DISABLED does that.
+    getSetting("security.turnstileSecretKey").catch((error: unknown) => {
+      if (error instanceof SettingSecretError) throw error;
+      return "";
+    }),
   ]);
   return siteKey.trim() && secretKey.trim() ? { siteKey: siteKey.trim(), secretKey: secretKey.trim() } : null;
 }

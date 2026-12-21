@@ -1,7 +1,7 @@
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { isTruthySetting, parseChannelTargets as parseAlertEmailRecipients } from "@/lib/settings/channel-values";
-import { getAllSettings } from "@/lib/settings/service";
+import { getSettings } from "@/lib/settings/service";
 import { sendSmtpEmail, type EmailDeliveryInput, type EmailDeliveryResult, type SmtpConfig } from "@/lib/settings/smtp-transport";
 
 function parseSmtpPort(value: string | undefined) {
@@ -9,8 +9,11 @@ function parseSmtpPort(value: string | undefined) {
 	return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : 587;
 }
 
-export async function getSmtpConfig(preloaded?: Awaited<ReturnType<typeof getAllSettings>>): Promise<SmtpConfig> {
-	const settings = preloaded ?? (await getAllSettings());
+const SMTP_KEYS = ["smtp.enabled", "smtp.host", "smtp.port", "smtp.user", "smtp.pass", "smtp.from", "smtp.requireTls"];
+
+/** A stored SMTP password that does not open is refused with an error naming smtp.pass, never sent to the server. */
+export async function getSmtpConfig(preloaded?: Record<string, string>): Promise<SmtpConfig> {
+	const settings = preloaded ?? (await getSettings(SMTP_KEYS));
 	return {
 		enabled: isTruthySetting(settings["smtp.enabled"]),
 		host: settings["smtp.host"]?.trim() ?? "",
@@ -31,7 +34,7 @@ export async function sendAlertEmail(input: {
 	message: string;
 	contextLines?: string[];
 }) {
-	const settings = await getAllSettings();
+	const settings = await getSettings([...SMTP_KEYS, "smtp.alertRecipients"]);
 	const recipients = parseAlertEmailRecipients(settings["smtp.alertRecipients"]);
 	if (recipients.length === 0) {
 		throw new ValidationError(t("backend.notification.smtpAlertRecipientsAreNotConfigured"));

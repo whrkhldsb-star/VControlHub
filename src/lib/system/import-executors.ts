@@ -56,7 +56,7 @@ export { safeImportFailureReason } from "./import-failure";
 import { acquireAdvisoryLock, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { lockSettingBindings, relatedSettingKeys } from "@/lib/settings/bindings";
-import { readStoredSecret, rememberSaved } from "@/lib/settings/service";
+import { rememberSaved } from "@/lib/settings/service";
 import { effectiveTurnstilePair, TURNSTILE_KEYS, withTurnstileRecheck, type VerifyTurnstilePair } from "@/lib/settings/turnstile";
 import { invalidateApprovalPolicyOverrideCache } from "@/lib/command/approval-policy-settings";
 import { parseImportFile, type ExportFile, type ImportOptions } from "@/lib/system/config-schema";
@@ -158,7 +158,7 @@ export async function executeImport(
     stage = "settings";
     const prepared = TURNSTILE_KEYS.some((key) => related.has(key))
       ? await planSettings(tx, file.tables.settings, options, file.exportMode) : undefined;
-    if (prepared) verify(effectiveTurnstilePair(prepared.current, prepared.writes, readStoredSecret));
+    if (prepared) verify(effectiveTurnstilePair(prepared.current, prepared.writes));
 
     // 0. Take this instance's ids for objects it already has under the same
     //    business key, and refuse references to customers that exist nowhere.

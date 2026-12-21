@@ -1,11 +1,12 @@
 import { MASKED_VALUE } from "./field-predicates";
-import { OffsiteConfigSchema, offsiteSettingKey, parseConfigFromMap, type OffsiteConfig, type OffsiteConfigUpdate } from "./offsite-schema";
+import { OFFSITE_SETTING_KEYS, OffsiteConfigSchema, offsiteSettingKey, parseConfigFromMap, type OffsiteConfig, type OffsiteConfigUpdate } from "./offsite-schema";
 
 // Storage also exposes these operations alongside its validators. Resolve the
 // settings service only when a caller actually needs persistence.
+/** With both keys opened: an access key that does not open is refused, naming its setting (see openSettingSecret). */
 export async function loadOffsiteConfig(): Promise<OffsiteConfig> {
-	const { getAllSettings } = await import("./service");
-	return parseConfigFromMap(await getAllSettings());
+	const { getSettings } = await import("./service");
+	return parseConfigFromMap(await getSettings(OFFSITE_SETTING_KEYS));
 }
 
 export async function saveOffsiteConfig(update: OffsiteConfigUpdate, actorId: string | null = null): Promise<OffsiteConfig> {

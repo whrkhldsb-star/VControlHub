@@ -44,6 +44,7 @@ vi.mock("@/lib/security/outbound-dns", () => ({ resolveOutboundAddresses: mocks.
 vi.mock("@/lib/settings/smtp-transport", () => ({ sendSmtpEmail: mocks.sendEmail }));
 vi.mock("@/lib/settings/telegram-transport", () => ({ sendTelegramMessage: mocks.sendTelegram }));
 
+import { encrypt } from "@/lib/crypto/service";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { t as serviceT } from "@/lib/i18n/service-translations";
 
@@ -60,8 +61,8 @@ afterEach(() => {
 describe("S2-P2-12 · SMTP and Telegram can be tested with the values on the page", () => {
   const stored = [
     { key: "smtp.host", value: "smtp.example.com" }, { key: "smtp.port", value: "587" }, { key: "smtp.user", value: "alerts" },
-    { key: "smtp.pass", value: "stored-pass" }, { key: "smtp.from", value: "hub@example.com" },
-    { key: "telegram.botToken", value: "123456:stored-token" }, { key: "telegram.chatId", value: "-100200" },
+    { key: "smtp.pass", value: encrypt("stored-pass") }, { key: "smtp.from", value: "hub@example.com" },
+    { key: "telegram.botToken", value: encrypt("123456:stored-token") }, { key: "telegram.chatId", value: "-100200" },
   ];
 
   beforeEach(() => {

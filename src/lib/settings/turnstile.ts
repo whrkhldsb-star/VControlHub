@@ -1,3 +1,4 @@
+import { openSettingSecret } from "./secrets";
 import type { TurnstileConfig } from "./turnstile-client";
 import {
 	TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING,
@@ -8,13 +9,12 @@ import { t } from "@/lib/i18n/service-translations";
 
 export const TURNSTILE_KEYS = [TURNSTILE_SITE_KEY_SETTING, TURNSTILE_SECRET_KEY_SETTING];
 
-/** Login trims both halves. A staged secret also needs a verdict, even without a site key. */
-export function effectiveTurnstilePair(
-	current: ReadonlyMap<string, string>,
-	writes: ReadonlyMap<string, string>,
-	readSecret: (stored: string) => string,
-): TurnstileConfig | null {
-	const secretKey = turnstileSecretForWrite(writes, () => readSecret(current.get(TURNSTILE_SECRET_KEY_SETTING) ?? ""));
+/**
+ * Login trims both halves. A staged secret also needs a verdict, even without a site key. `current` holds stored
+ * rows: a stored secret the write keeps is opened, and one that does not open is refused before Cloudflare sees it.
+ */
+export function effectiveTurnstilePair(current: ReadonlyMap<string, string>, writes: ReadonlyMap<string, string>): TurnstileConfig | null {
+	const secretKey = turnstileSecretForWrite(writes, () => openSettingSecret(TURNSTILE_SECRET_KEY_SETTING, current.get(TURNSTILE_SECRET_KEY_SETTING) ?? ""));
 	if (!secretKey) return null;
 	const siteKey = writes.get(TURNSTILE_SITE_KEY_SETTING) ?? current.get(TURNSTILE_SITE_KEY_SETTING) ?? "";
 	return { siteKey: siteKey.trim(), secretKey };
