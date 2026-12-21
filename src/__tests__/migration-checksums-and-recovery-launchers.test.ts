@@ -23,9 +23,9 @@ describe("R10 Part A & Part B regression tests", () => {
 
 	// Windows admin recovery scripts invoke tsx/cli directly
 	describe("B-P2-7 — recovery npm scripts avoid npx.cmd EINVAL on Windows", () => {
-		it("uses process.execPath with require.resolve('tsx/cli') for all 4 recovery scripts", () => {
+		it("uses process.execPath with require.resolve('tsx/cli') for all 3 recovery scripts", () => {
 			const pkg = JSON.parse(readText("package.json")) as { scripts: Record<string, string> };
-			for (const name of ["admin:reset-password", "admin:reset-2fa", "db:migrate-ssh-keys", "upload:recovery"]) {
+			for (const name of ["admin:reset-password", "admin:reset-2fa", "upload:recovery"]) {
 				const script = pkg.scripts[name]!;
 				expect(script, name).toContain("require.resolve('tsx/cli')");
 				expect(script, name).toContain("spawnSync(process.execPath");

@@ -109,7 +109,7 @@ if (process.platform !== "linux") {
 		await put("bundle/deploy/" + file, source.replace(/^main "\$@"$/m, ""));
 	}
 	for (const file of [".next/BUILD_ID", ".next/server/app/page.js", ".next/static/main.js", "dist/server.js", "dist/worker.js",
-		"dist/ssh-ws-proxy.js", "dist/seed.js", "node_modules/.prisma/client/index.js",
+		"dist/ssh-ws-proxy.js", "dist/seed.js", "dist/seal-stored-secrets.js", "node_modules/.prisma/client/index.js",
 		"node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
 		"prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
 		"public/file", "src/generated/route-catalog.json", "scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs",

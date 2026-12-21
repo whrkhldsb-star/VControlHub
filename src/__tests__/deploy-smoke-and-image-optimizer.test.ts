@@ -44,14 +44,14 @@ describe("Shard 6 public and privileged boundaries", () => {
 		}
 	});
 
-	it("refuses a one-time key migration without the durable installation key before opening a connection", () => {
-		const result = spawnSync(process.execPath, ["--import", "tsx", "prisma/migrate-encrypt-ssh-keys.ts"], {
+	it("runs the secret-sealing release step as a plain Node process and fails it when the database cannot be reached", () => {
+		const result = spawnSync(process.execPath, ["--import", "tsx", "scripts/seal-stored-secrets.ts"], {
 			env: { ...process.env, DATABASE_URL: "postgresql://invalid@127.0.0.1:1/not_used", ENCRYPTION_KEY: "" },
-			encoding: "utf8", timeout: 10_000,
+			encoding: "utf8", timeout: 30_000,
 		});
 		expect(result.status).toBe(1);
-		expect(result.stderr).toContain("persistent ENCRYPTION_KEY");
-	});
+		expect(result.stderr).toContain("[seal-stored-secrets]");
+	}, 40_000);
 
 	it("hot deploy uses a protected unit template and snapshots builder output before stopping services", () => {
 		const script = readFileSync("deploy.sh", "utf8");

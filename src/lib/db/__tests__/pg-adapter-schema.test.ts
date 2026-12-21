@@ -15,7 +15,6 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 			"src/lib/db/index.ts",
 			"scripts/reset-password.ts",
 			"scripts/reset-2fa.ts",
-			"prisma/migrate-encrypt-ssh-keys.ts",
 		]) {
 			expect(readText(file), file).toContain("createPrismaPgAdapter");
 		}

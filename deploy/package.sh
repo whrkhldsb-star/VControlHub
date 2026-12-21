@@ -91,7 +91,7 @@ if (!writing && Object.keys(manifest.sha256).length) fail("missing checksummed r
 for (const path of [".next/server", ".next/static"]) {
   if (!readdirSync(path).length) fail("empty Next.js output: " + path);
 }
-for (const path of [".next/BUILD_ID", "dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js", "dist/seed.js",
+for (const path of [".next/BUILD_ID", "dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js", "dist/seed.js", "dist/seal-stored-secrets.js",
   "node_modules/.prisma/client/index.js", "node_modules/.bin/prisma",
   "node_modules/next/package.json", "node_modules/@prisma/client/package.json", "prisma/schema.prisma", "deploy/check-upgrade-migrations.mjs"]) {
   const stat = statSync(path, { throwIfNoEntry: false });

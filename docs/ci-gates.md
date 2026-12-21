@@ -432,7 +432,9 @@ state after an upgrade. `docker-entrypoint.sh`, `deploy/install.sh` and
 and `deploy.sh` call it. Under one PostgreSQL **session** advisory lock it
 reruns the reviewed-migration preflight (`deploy/check-upgrade-migrations.mjs`),
 optionally snapshots the database, applies `prisma migrate deploy` (data
-migrations included) and optionally runs the seed. Key facts:
+migrations included), seals stored secrets that older releases left in plain
+text or in the three-segment format (`scripts/seal-stored-secrets.ts`: it needs
+`ENCRYPTION_KEY`, so it cannot be SQL) and optionally runs the seed. Key facts:
 
 - The lock (`pg_try_advisory_lock(45056, 0)`) is bounded: a run that cannot
   take it within `VCH_MIGRATION_LOCK_TIMEOUT_MS` (default 30 seconds) fails

@@ -64,7 +64,7 @@ function deps(client: ReturnType<typeof database>, overrides: Record<string, unk
       // backup.mjs writes the snapshot it was given.
       if (label === "pre-migration snapshot") writeFileSync(args[1]!, "dump");
     }),
-    exists: (file: string) => !file.includes(`${path.sep}dist${path.sep}`) || file.endsWith("seed.js"),
+    exists: (file: string) => !file.includes(`${path.sep}dist${path.sep}`) || file.endsWith("seed.js") || file.endsWith("seal-stored-secrets.js"),
     now: () => new Date("2026-12-12T08:09:10.123Z"),
     clock: { now: () => 0, sleep: async () => {} },
     ...overrides,
@@ -73,15 +73,17 @@ function deps(client: ReturnType<typeof database>, overrides: Record<string, unk
 
 const options = (argv: string[] = []) => parseOptions(argv);
 const prisma = `prisma migrate deploy: ${path.join("node_modules", "prisma", "build", "index.js")} migrate deploy`;
+const seal = `seal stored secrets: ${path.join("dist", "seal-stored-secrets.js")}`;
 
 describe("release-migrate orchestration", () => {
-  it("reviews, migrates and seeds under one lock and runs nothing after releasing it", async () => {
+  it("reviews, migrates, seals stored secrets and seeds under one lock and runs nothing after releasing it", async () => {
     const client = database();
     await releaseMigrate(options(["--seed"]), deps(client));
     expect(calls).toEqual([
       "lock",
       "review allowUnreviewed=false",
       prisma,
+      seal,
       `seed: ${path.join("dist", "seed.js")}`,
       "unlock",
     ]);
@@ -99,6 +101,7 @@ describe("release-migrate orchestration", () => {
   it.each([
     ["the preflight", "review"],
     ["the migration", "prisma migrate deploy"],
+    ["a stored secret that does not open", "seal stored secrets"],
   ])("stops at %s, releases the lock and never seeds", async (_name, failing) => {
     const client = database();
     const failure = new Error(`${failing} failed`);

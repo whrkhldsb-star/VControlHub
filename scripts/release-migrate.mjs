@@ -8,7 +8,9 @@
 // installation reaches the same data state. Under a bounded PostgreSQL session
 // advisory lock it reviews the pending migrations
 // (deploy/check-upgrade-migrations.mjs), optionally snapshots a database that
-// already holds data, applies the migrations and optionally runs the seed.
+// already holds data, applies the migrations, seals stored secrets an older
+// release left in another form (scripts/seal-stored-secrets.ts: it needs
+// ENCRYPTION_KEY, which SQL cannot use) and optionally runs the seed.
 // Every step is idempotent: rerunning after a failure resumes the release.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -245,6 +247,7 @@ export async function releaseMigrate(options, deps) {
         snapshot = await snapshotBeforeMigrating({ client, root, env, run: step, now, backupDir: options.backupDir, snapshotRecord: options.snapshotRecord });
       }
       await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
+      await step("seal stored secrets", entryPoint(root, "dist/seal-stored-secrets.js", "scripts/seal-stored-secrets.ts", exists));
     }
     if (options.seed) await step("seed", entryPoint(root, "dist/seed.js", "prisma/seed.ts", exists));
     if (snapshot) verifySnapshot(snapshot);

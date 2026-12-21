@@ -50,6 +50,7 @@ $EDITOR .env.local
 
 - `DATABASE_URL`：目标 VPS 的 PostgreSQL 地址。
 - `AUTH_SESSION_SECRET`：用 `openssl rand -base64 48` 生成。
+- `ENCRYPTION_KEY`：用 `openssl rand -hex 32` 生成。服务器密码、SSH 私钥、两步验证密钥、AI Key 和其他外部服务凭据都用它加密保存；之后不要更换，并与数据库备份一起妥善保管。
 - `ADMIN_INITIAL_PASSWORD`：首次 seed 创建管理员用的一次性强密码。
 - `NEXT_PUBLIC_APP_PUBLIC_LABEL`：部署域名或站点名。
 
@@ -67,6 +68,8 @@ npm run prisma:seed
 ```
 
 `prisma:seed` 会创建/更新权限、角色和初始管理员；再次执行不会覆盖已修改过的管理员密码。
+
+上面的命令适用于新建的空数据库。升级已有数据的数据库时改用发布迁移 `node scripts/release-migrate.mjs --pre-migrate-backup --seed`（`deploy.sh`、`deploy/upgrade.sh` 都这样做）：它在迁移之后还会用 `ENCRYPTION_KEY` 加密旧版本留下的明文凭据；某个已保存的凭据无法用当前密钥解开时，它会停止并列出表、列和行 id，详见 `deploy/README.md` 的“统一发布迁移”。
 
 ## 6. 构建与启动
 

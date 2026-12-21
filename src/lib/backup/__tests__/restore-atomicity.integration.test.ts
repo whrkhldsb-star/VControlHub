@@ -293,6 +293,10 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       }
       // The CLI compares import.meta.url with argv[1], so symlinking its entry point would skip main().
       copyFileSync(resolve(REPO_ROOT, "scripts/release-migrate.mjs"), join(appDir, "scripts/release-migrate.mjs"));
+      // The secret-sealing step has its own suite. This database copies the shared test database, whose rows other
+      // suites sealed under keys of their own: a no-op step keeps this restore about its migrations.
+      mkdirSync(join(appDir, "dist"));
+      writeFileSync(join(appDir, "dist", "seal-stored-secrets.js"), "");
       writeFileSync(join(work, ".env.upgrade"), `DATABASE_URL=${adminUrl(target)}\n`);
 
       const result = spawnSync(process.execPath, [RESTORE_SCRIPT, "database", dumpFile], { encoding: "utf8", env: restoreEnv(appDir, join(work, ".env.upgrade")) });

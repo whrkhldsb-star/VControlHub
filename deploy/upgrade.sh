@@ -14,8 +14,10 @@
 # unit is stopped. Once the units are stopped, scripts/release-migrate.mjs dumps
 # the database to BACKUP_DIR/pre-migrate-<timestamp>.sql.gz when migrations are
 # pending (SKIP_PRE_MIGRATE_BACKUP=true opts out, PRE_MIGRATE_BACKUP_KEEP keeps
-# the newest five), then applies them and runs the seed, exactly as the Docker
-# entrypoint does.
+# the newest five), then applies them, seals stored secrets an older release left
+# in another form and runs the seed, exactly as the Docker entrypoint does. A
+# stored secret that does not open with ENCRYPTION_KEY stops it like a failed
+# migration: the previous release is restored.
 
 set -euo pipefail
 

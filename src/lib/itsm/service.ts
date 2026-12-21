@@ -13,4 +13,5 @@ export {
   updateItsmConnection,
 } from "./service-connections";
 export { testItsmConnection } from "./service-outbound";
+export { moveConfigSecretsIntoCredentials } from "./service-internals";
 export { handleInboundWebhook } from "./service-inbound";

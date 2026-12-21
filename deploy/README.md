@@ -170,7 +170,7 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `REPO_URL` | 空 | 指定后从 Git 仓库 clone/pull |
 | `SKIP_PACKAGES` | `0` | 设为 `1` 使用已安装的系统依赖；构建仍检查 make、gcc、Python 3 |
 | `SKIP_CADDY` | `0` | 设为 `1` 跳过 Caddy 配置 |
-| `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过发布迁移（`scripts/release-migrate.mjs`：迁移和 seed） |
+| `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过发布迁移（`scripts/release-migrate.mjs`：迁移、封存存储的密钥和 seed） |
 | `SKIP_RESTART` | `0` | 只安装/构建不重启服务 |
 | `APP_VERSION` | `package.json` 中的版本 | `deploy/package.sh` 生成包的语义版本，可显式覆盖 |
 | `PACKAGE_ROOT_NAME` | `$APP_SLUG-v$APP_VERSION` | `deploy/package.sh` 生成压缩包内顶层目录 |
@@ -251,9 +251,26 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 2. 在锁内重新运行迁移预检 `deploy/check-upgrade-migrations.mjs`；
 3. 指定 `--pre-migrate-backup` 时，若已有数据的数据库存在待应用迁移，先写入迁移前快照（见下文）；
 4. 执行 `prisma migrate deploy`，其中也包括数据迁移（例如一次性从收件箱补录预算告警投递回执）；
-5. 指定 `--seed` 时同步管理员、角色和权限。
+5. 封存存储的密钥（`scripts/seal-stored-secrets.ts`，构建产物 `dist/seal-stored-secrets.js`，见下文）；
+6. 指定 `--seed` 时同步管理员、角色和权限。
 
 每一步都可重复执行，失败后重新运行即可继续。任一步失败时命令返回非零状态，入口脚本和安装器随即停止，不会启动半迁移的版本。
+
+#### 封存存储的密钥（第 5 步）
+
+加密只能用 `ENCRYPTION_KEY` 完成，SQL 迁移做不到，所以这一步由 Node 执行，用的是平台自己的加密代码。它只处理旧版本可能以其他形式留下的值：
+
+| 表.列 | 处理 |
+| --- | --- |
+| `servers.password`、`servers.rdpPassword`、`SshKey.privateKey`、`SshKey.passphrase`、`User.twoFactorSecret`、`ai_providers.apiKey`、`cloud_billing_accounts.credentialsEnc`、`itsm_connections.credentialsEnc` | 明文 → 用 `ENCRYPTION_KEY` 加密保存；2026-07-24 之前的三段式密文（固定盐）→ 解开后改写为带随机盐的四段式信封；已是四段式信封的值不改 |
+| `settings.value`（密钥类设置，如 `smtp.pass`、`telegram.botToken`、`offsite.secretAccessKey`、`security.turnstileSecretKey`） | 同上；旧版本把“未设置”加密保存成的空值改为空字符串（未设置） |
+| `itsm_connections.config` | 仍以明文放在连接配置里的 Webhook 地址和私密请求头移入该连接的加密凭证；凭证里已有的地址和同名请求头优先 |
+
+每行按读到的原值做比较后再写（compare-and-swap），分批进行；读取后被服务改过的行保持原样并重新读取。第二次运行不改动任何行，也不需要密钥。日志只记录每列改了多少行（例如 `servers.password: 2 sealed from plain text`），从不记录值。
+
+有值需要处理时，写入任何值之前，这一步先确认上表各列里每个已加密的值都能用当前 `ENCRYPTION_KEY` 解开（四段式和三段式都检查）。只要有一个解不开，它就以非零状态退出、一行都不改，并逐条列出表、列和行 id（不含值），例如 `SshKey.privateKey id=…: three-segment ciphertext (written before 2026-07-24) under another key, or damaged`。原因：用错的密钥加密明文，或把本版本不再读取的三段式密文留在原处，都会让这些凭据从此无法读取。原生升级随之失败，`deploy/upgrade.sh` 像迁移失败时一样换回旧版本程序；容器不会启动。处理办法：把 `ENCRYPTION_KEY` 改回当初加密这些值的密钥；或在仍在运行的旧版本里重新填写（或删除）列出的凭据（服务器密码、SSH 密钥、两步验证、AI Key 等），然后重新升级。需要封存而没有设置 `ENCRYPTION_KEY` 时这一步同样停止，不会临时生成密钥。
+
+此后平台只读取加密信封：明文或旧格式的值会被拒绝并给出明确错误（例如“无法读取该服务器保存的登录密码”），不会原样当作密码使用。跳过发布迁移（`SKIP_DB_SETUP=1`）的部署需要自行运行一次 `node scripts/release-migrate.mjs`。
 
 | 参数 | 作用 |
 | --- | --- |

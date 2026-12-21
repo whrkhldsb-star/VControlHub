@@ -43,10 +43,9 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		expect(pkg.scripts["build:runtime"]).toContain("scripts/reset-password.ts");
 		expect(pkg.scripts["build:runtime"]).toContain("scripts/reset-2fa.ts");
 		expect(pkg.scripts["build:runtime"]).toContain("scripts/upload-recovery.ts");
-		expect(pkg.scripts["build:runtime"]).toContain("prisma/migrate-encrypt-ssh-keys.ts");
+		expect(pkg.scripts["build:runtime"]).toContain("scripts/seal-stored-secrets.ts");
 		expect(pkg.scripts["admin:reset-password"]).toContain("dist/reset-password.js");
 		expect(pkg.scripts["admin:reset-2fa"]).toContain("dist/reset-2fa.js");
-		expect(pkg.scripts["db:migrate-ssh-keys"]).toContain("dist/migrate-encrypt-ssh-keys.js");
 		expect(pkg.scripts["upload:recovery"]).toContain("dist/upload-recovery.js");
 	});
 

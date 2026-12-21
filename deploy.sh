@@ -201,8 +201,9 @@ fi
 # a failed dump stops the deployment before any migration runs.
 # SKIP_PRE_MIGRATE_BACKUP=true opts out (for example right after a volume
 # snapshot) and the newest PRE_MIGRATE_BACKUP_KEEP (default 5) snapshots are
-# kept. It then applies the migrations and syncs roles and permissions. sudo
-# resets the environment: hand both switches over.
+# kept. It then applies the migrations, seals stored secrets an older release
+# left in another form (with the installation's ENCRYPTION_KEY) and syncs roles
+# and permissions. sudo resets the environment: hand both switches over.
 pre_migrate_dir="${BACKUP_DIR:-$(installed_setting BACKUP_DIR)}"
 pre_migrate_dir="${pre_migrate_dir:-$APP_DIR/backups}"
 [ -d "$pre_migrate_dir" ] || install -d -o "$APP_USER" -g "$APP_USER" -m 750 "$pre_migrate_dir"
