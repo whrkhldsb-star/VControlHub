@@ -182,9 +182,9 @@ export function UnifiedSettingsPageClient({
     const applyHash = () => {
       cancelNavigation();
       if (window.location.hash === "#2fa") {
-        // Legacy deep links used the administrator-only settings panel. 2FA
-        // belongs to the signed-in account, so preserve the bookmark intent
-        // while routing every role to the self-service page.
+        // Bookmarks and links people keep outside the hub may still point at
+        // the second-factor panel this page once had. Second factors belong
+        // to the signed-in account, so every role is sent to its own page.
         window.location.replace("/account/security");
         return;
       }
