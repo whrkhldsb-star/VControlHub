@@ -147,7 +147,8 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
 		let id = await ownedContainer(target, containerName, svc.id, { storedId: svc.containerId, reconcile: svc.status === "installing" });
 		if (journal && id !== reconciledId) throw new ConflictError(t("backend.quickService.targetMismatch"));
 		if (!id && svc.containerId) {
-			// Includes interrupted replacements written before the journal existed.
+			// The recorded container may still run under another name: renamed on its host, or by a replacement interrupted
+			// before replacements were journaled. Recording the service as stopped would drop the only id that finds it.
 			id = await ownedContainer(target, svc.containerId, svc.id, { storedId: svc.containerId });
 			if (id) throw new ConflictError(t("backend.quickService.targetMismatch"));
 		}
