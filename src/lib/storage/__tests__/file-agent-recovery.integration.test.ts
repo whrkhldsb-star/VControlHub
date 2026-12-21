@@ -49,7 +49,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       { ...call, id, payload: { op: "publish" } }, { ...call, payload: { op: "rename" } },
       { ...call, payload: { op: "stat" } }, { ...call, payload: { op: "copy" }, result: { offset: 2 } },
     ] });
-    await prisma.agentFileWriteFence.createMany({ data: [id, "orphan"].map(callId => ({ serverId: id, callId, tokenHash: id })) });
+    await prisma.agentFileWriteFence.createMany({ data: [id, "orphan"].map(callId => ({ serverId: id, shareId: id, callId, tokenHash: id })) });
     const blocked = await pair();
     expect(blocked.status).toBe(409);
     const review = await blocked.json();
@@ -79,14 +79,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
     const call = { claimed: true, expiresAt: new Date("2024-01-01"), payload: { op: "publish" } };
     const sibling = await prisma.agentFileCall.create({ data: { ...call, shareId: other, tokenHash: other, expiresAt: new Date() } });
     const siblingFence = { serverId_callId: { serverId: id, callId: other } };
-    await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: other, tokenHash: other } });
+    await prisma.agentFileWriteFence.create({ data: { serverId: id, shareId: other, callId: other, tokenHash: other } });
     try {
       await prisma.agentFileCall.create({ data: { ...call, shareId: id, tokenHash } });
       const first = (await (await pair()).json()).details;
       expect(first.count).toBe(1);
       await sweepExpiredFileAgentCalls(new Date("2024-01-02"));
       expect((await (await pair()).json()).details).toEqual(first);
-      await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: "later", tokenHash } });
+      await prisma.agentFileWriteFence.create({ data: { serverId: id, shareId: id, callId: "later", tokenHash } });
       const changed = await pair({ fileAgentStopped: true, confirmDigest: first.confirmDigest });
       expect(changed.status).toBe(409);
       const second = (await changed.json()).details;

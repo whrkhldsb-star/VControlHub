@@ -32,9 +32,7 @@ export function recordFileWriteFence(tx: Tx, serverId: string, callId: string, o
 
 /** A final receipt from the pairing that claimed the write releases its fence. */
 export async function releaseFileWriteFence(tx: Tx, serverId: string, callId: string, owner: FenceOwner) {
-  await tx.agentFileWriteFence.deleteMany({
-    where: { serverId, callId, tokenHash: owner.tokenHash, OR: [{ shareId: owner.shareId }, { shareId: null }] },
-  });
+  await tx.agentFileWriteFence.deleteMany({ where: { serverId, callId, tokenHash: owner.tokenHash, shareId: owner.shareId } });
 }
 
 /** Drops the fence of a delivery that was withheld before any executor received it. */
@@ -69,13 +67,12 @@ function unresolvedWrite(serverId: string, share?: FileShare) {
 
 type Scope = { share?: FileShare; orphaned?: boolean };
 
-/** Fences of the server: of one share (fences from before shares were recorded match its token), or of none left. */
+/** Fences of the server: of one share, or of none left. */
 function fenceScope(serverId: string, { share, orphaned }: Scope) {
   const server = Prisma.sql`f."serverId" = ${serverId}`;
-  if (share) return Prisma.sql`${server} AND (f."shareId" = ${share.id} OR (f."shareId" IS NULL AND f."tokenHash" = ${share.tokenHash}))`;
+  if (share) return Prisma.sql`${server} AND f."shareId" = ${share.id}`;
   if (!orphaned) return server;
-  return Prisma.sql`${server} AND NOT EXISTS (SELECT 1 FROM agent_file_shares sh WHERE sh."serverId" = f."serverId"
-    AND (sh.id = f."shareId" OR (f."shareId" IS NULL AND sh."tokenHash" = f."tokenHash")))`;
+  return Prisma.sql`${server} AND NOT EXISTS (SELECT 1 FROM agent_file_shares sh WHERE sh."serverId" = f."serverId" AND sh.id = f."shareId")`;
 }
 
 function unresolvedKeys(serverId: string, scope: Scope = {}) {

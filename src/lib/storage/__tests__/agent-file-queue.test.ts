@@ -178,7 +178,7 @@ describe("file Agent claim renewal", () => {
 
     await pollFileAgent(channel.tokenHash, "root", true, { id: "job-ok", result: {} }, 2);
     expect(db.agentFileWriteFence.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: {
-      serverId: "srv-1", callId: "job-ok", tokenHash: channel.tokenHash, OR: [{ shareId: channel.id }, { shareId: null }],
+      serverId: "srv-1", callId: "job-ok", tokenHash: channel.tokenHash, shareId: channel.id,
     } });
   });
 

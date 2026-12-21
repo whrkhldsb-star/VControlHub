@@ -9,6 +9,7 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
 
 const MIGRATION = "20261221010000_operational_settings_rows_to_typed_tables";
+const FENCE_SHARES = "20261221050200_file_write_fences_before_recorded_shares";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
@@ -105,6 +106,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operational
       { serverId: files, shareId: share.id, callId: "twin", tokenHash: share.tokenHash },
     ]);
     expect(await countLostFileWrites(prisma, files)).toBe(3);
+    // The next migration records the share that holds a token-owned fence's token.
+    await applyMigrationSql(FENCE_SHARES, { agent_file_write_fences: `"serverId" LIKE '${id}%'` });
+    expect((await fences()).find(fence => fence.callId === "token-owned")).toMatchObject({ shareId: share.id });
 
     for (const callId of ["share-owned", "token-owned"]) {
       await pollFileAgent(share.tokenHash, "root", true, { id: callId, result: { offset: 0 } }, 2);

@@ -92,10 +92,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       id: sibling.id, teamId: id, name: sibling.id, driver: "AGENT", basePath: "/",
       agentFileShare: { create: { ...sibling, serverId: id, teamId: id, agentHash: id } },
     } });
-    await prisma.agentFileWriteFence.createMany({ data: [
-      { serverId: id, shareId: sibling.id, callId: "sibling", tokenHash: sibling.tokenHash },
-      { serverId: id, shareId: null, callId: "sibling-token", tokenHash: sibling.tokenHash },
-    ] });
+    await prisma.agentFileWriteFence.create({ data: { serverId: id, shareId: sibling.id, callId: "sibling", tokenHash: sibling.tokenHash } });
     const { details } = await resolveOrphanedFileWrites(id, admin, {}).catch(error => error);
     expect(details.count).toBe(2);
 
@@ -120,9 +117,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
       release.resolve();
       await unmount;
       await expect(confirmed).resolves.toEqual({ serverId: id, orphaned: true, clearedCalls: 0, clearedFences: 2 });
-      // The sibling's fences became orphaned after the review: they wait for a confirmation of their own.
+      // The sibling's fence became orphaned after the review: it waits for a confirmation of its own.
       expect(await prisma.agentFileWriteFence.findMany({ where: { serverId: id }, select: { callId: true }, orderBy: { callId: "asc" } }))
-        .toEqual([{ callId: "sibling" }, { callId: "sibling-token" }]);
+        .toEqual([{ callId: "sibling" }]);
     } finally {
       release.resolve();
       await unmount.catch(() => undefined);
