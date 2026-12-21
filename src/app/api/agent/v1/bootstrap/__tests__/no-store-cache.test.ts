@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 const bootstrapMocks = vi.hoisted(() => ({
   withRateLimit: vi.fn(async () => ({ allowed: true, retryAfterMs: 0 })),
   authenticateServerAgent: vi.fn(async () => ({ id: "srv-win-1", operatingSystem: "WINDOWS" })),
-  buildWindowsAgentInstaller: vi.fn((hubUrl: string, token: string) => `# installer ${hubUrl} ${token}`),
+  // Echoes whatever the route hands it, so a credential passed along would show in the reply.
+  buildWindowsAgentInstaller: vi.fn((...args: string[]) => `# installer ${args.join(" ")}`),
   buildNativeWindowsAgentInstaller: vi.fn(),
 }));
 
@@ -24,7 +25,7 @@ vi.mock("@/lib/config/env", () => ({
 import { GET as getAgentBootstrap } from "@/app/api/agent/v1/bootstrap/route";
 
 describe("GET /api/agent/v1/bootstrap Cache-Control hardening", () => {
-  it("sets Cache-Control: no-store on responses embedding the agent Bearer token", async () => {
+  it("answers a credential with Cache-Control: no-store and an installer that does not repeat it", async () => {
     const res = await getAgentBootstrap(
       new Request("https://hub.example.com/api/agent/v1/bootstrap", {
         headers: { Authorization: "Bearer live-secret-token" },
@@ -32,6 +33,8 @@ describe("GET /api/agent/v1/bootstrap Cache-Control hardening", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toContain("live-secret-token");
+    const body = await res.text();
+    expect(body).toBe("# installer https://hub.example.com");
+    expect(body).not.toContain("live-secret-token");
   });
 });

@@ -23,13 +23,16 @@ vi.mock("@/lib/config/env", () => ({
 
 import { buildAgentPowerShell, buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "../agent-service";
 import { removeWindowsAgent, windowsAgentSelfRemoval } from "../agent-lifecycle-scripts";
+import { SCRIPT_AGENT_CREDENTIAL_FILE } from "../agent/powershell";
 import { WINDOWS_HANDOVER_WAIT_SECONDS } from "../agent/windows-install";
 import { WINDOWS_AGENT_VERSION } from "../agent-version";
 import { parseMonitorScriptOutput } from "../monitor";
 
 const HUB = "https://hub.example.com";
-const TOKEN = "vca_win_abcdefghijklmnopqrstuvwxyz0123456789";
+const TOKEN = "vca_win_install-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
 const dir = process.platform === "win32" ? mkdtempSync(join(tmpdir(), "vch-agent-")) : "";
+// The scripts below run next to the credential file agent.ps1 reads when it starts.
+if (dir) writeFileSync(join(dir, SCRIPT_AGENT_CREDENTIAL_FILE), TOKEN, "utf8");
 
 function powershell(args: string[]) {
   return spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...args], { encoding: "utf8", timeout: 60_000 });
@@ -54,8 +57,8 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
       .mockResolvedValueOnce({ id: "win", operatingSystem: "WINDOWS", managementMode: "AGENT", enabled: true, teamId: null });
     mocks.serverUpdate.mockResolvedValue({ id: "win" });
     const { installCommand } = await prepareWindowsAgentInstall("win");
-    expect(parseErrors("agent", buildAgentPowerShell(HUB, TOKEN))).toBe("");
-    expect(parseErrors("installer", buildWindowsAgentInstaller(HUB, TOKEN))).toBe("");
+    expect(parseErrors("agent", buildAgentPowerShell(HUB))).toBe("");
+    expect(parseErrors("installer", buildWindowsAgentInstaller(HUB))).toBe("");
     expect(parseErrors("install-command", installCommand)).toBe("");
     const nativeRemoval = windowsAgentSelfRemoval("VControlHubAgent", "a".repeat(64), true);
     const child = nativeRemoval.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)![1]!;
@@ -69,7 +72,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
   });
 
   it("requires elevation to remove old explicit grants and verify both installation ACLs", () => {
-    const installer = buildWindowsAgentInstaller(HUB, TOKEN);
+    const installer = buildWindowsAgentInstaller(HUB);
     const protect = installer.slice(installer.indexOf("function Protect-AgentPath"), installer.indexOf("Protect-AgentPath $agentDir $true"));
     const file = join(dir, "permissions.ps1");
     const token = powershell(["-Command", "([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"]);
@@ -78,7 +81,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     if (token.stdout.trim() === "False") {
       expect(parseErrors("protect-agent-path", protect)).toBe("");
       // Run just the generated installer's prerequisite, before any host or task mutation.
-      writeFileSync(file, installer.slice(installer.indexOf("$ErrorActionPreference"), installer.indexOf("$taskName =")), "utf8");
+      writeFileSync(file, installer.slice(installer.indexOf("$ErrorActionPreference"), installer.indexOf("if ($Token -cnotmatch")), "utf8");
       const refused = powershell(["-File", file]);
       expect(refused.status).toBe(1);
       expect(refused.stderr.replace(/\s+/g, " ")).toContain("requires an elevated (Administrator) PowerShell");
@@ -106,7 +109,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
   });
 
   function runHeartbeatJob(status: 401 | 403, lines: string[]) {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     const file = join(dir, `heartbeat-${status}.ps1`);
     writeFileSync(file, [
       script.slice(0, script.search(/^while \(\$true\) \{/m)),
@@ -141,7 +144,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
 
   // Three cold PowerShell launches each compile the agent's output reader.
   it("restores the terminal receipt in a fresh PowerShell process", () => {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     const main = script.search(/^while \(\$true\) \{/m);
     expect(main).toBeGreaterThan(0);
     const file = join(dir, "receipt.ps1");
@@ -159,7 +162,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
 
   /** Runs the installer's handover wait against a hub that drains for `draining` rounds and answers `activation` to the build heartbeat. */
   function runHandover(draining: number, activation: number, seconds: number, waitingReply = "@{ drained = $false }") {
-    const installer = buildWindowsAgentInstaller(HUB, TOKEN);
+    const installer = buildWindowsAgentInstaller(HUB);
     const wait = installer.slice(installer.indexOf("# Wait until the hub hands this credential over"), installer.indexOf("# An installed Agent keeps its old token"));
     const file = join(dir, `handover-${draining}-${activation}.ps1`);
     writeFileSync(file, [
@@ -168,6 +171,8 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
       "$script:rounds = 0",
       "$script:requests = New-Object System.Collections.Generic.List[string]",
       "function Start-Sleep { }",
+      // The installer's argument, as the install command passes it.
+      `$Token = '${TOKEN}'`,
       "function Invoke-RestMethod {",
       "  param([switch]$UseBasicParsing, [string]$Method, [string]$Uri, [hashtable]$Headers, [string]$ContentType, [int]$TimeoutSec, [string]$Body)",
       "  $script:requests.Add($Method + ' ' + $Uri + ' ' + $Headers.Authorization + ' ' + $Body)",
@@ -213,7 +218,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
       "$env:ProgramData = Join-Path $PSScriptRoot 'removal-data'",
       "$env:ProgramFiles = Join-Path $PSScriptRoot 'removal-programs'",
       "New-Item -Type Directory -Force -Path (Join-Path $env:ProgramData 'VControlHub'), (Join-Path $env:ProgramFiles 'VControlHub\\agent.json.state') | Out-Null",
-      "foreach ($name in @('agent.ps1', 'install-id')) { Set-Content -LiteralPath (Join-Path $env:ProgramData \"VControlHub\\$name\") -Value old }",
+      `foreach ($name in @('agent.ps1', '${SCRIPT_AGENT_CREDENTIAL_FILE}', 'install-id')) { Set-Content -LiteralPath (Join-Path $env:ProgramData "VControlHub\\$name") -Value old }`,
       "foreach ($name in @('vch-agent.exe', 'agent.json')) { Set-Content -LiteralPath (Join-Path $env:ProgramFiles \"VControlHub\\$name\") -Value old }",
       "$script:events = New-Object System.Collections.Generic.List[string]",
       "$script:checks = 0",
@@ -257,7 +262,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
   }, 30_000);
 
   it("collects metrics and host facts the hub parser reads", () => {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     // Everything before the poll loop: settings and functions, no network.
     const file = join(dir, "metrics.ps1");
     writeFileSync(file, `${script.slice(0, script.search(/^while \(\$true\) \{/m))}\nGet-AgentMetrics\n`, "utf8");
@@ -274,7 +279,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
 
   it("reports a job when cmd ends, not when a process it left running does", () => {
     // The process holds the output pipes; reading to their end waited for it.
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     const file = join(dir, "job.ps1");
     writeFileSync(file, [
       script.slice(0, script.search(/^while \(\$true\) \{/m)),

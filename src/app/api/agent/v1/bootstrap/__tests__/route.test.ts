@@ -26,13 +26,14 @@ describe("GET /api/agent/v1/bootstrap", () => {
 		mocks.buildNativeWindowsAgentInstaller.mockReturnValue("# native installer");
 	});
 
-	it("serves the script installer to the credential of a script install", async () => {
+	it("serves the script installer, which never holds the credential, to the credential of a script install", async () => {
 		const res = await get("Bearer agent-token");
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toContain("text/plain");
+		expect(res.headers.get("cache-control")).toBe("no-store");
 		expect(await res.text()).toBe("# installer script");
 		expect(mocks.authenticateServerAgent).toHaveBeenCalledWith("agent-token");
-		expect(mocks.buildWindowsAgentInstaller).toHaveBeenCalledWith("https://hub.example", "agent-token");
+		expect(mocks.buildWindowsAgentInstaller).toHaveBeenCalledWith("https://hub.example");
 		expect(mocks.buildNativeWindowsAgentInstaller).not.toHaveBeenCalled();
 	});
 

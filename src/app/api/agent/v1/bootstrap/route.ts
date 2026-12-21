@@ -14,9 +14,10 @@ export const dynamic = "force-dynamic";
  * operator pastes the one-liner from the server page into an elevated
  * PowerShell on the Windows machine, which fetches this script: the native
  * installer for a unified credential, the script agent's installer for the
- * credential of a script install. APP_BASE_URL (not the request Host header)
- * defines the poll endpoint embedded in the agent so reverse-proxy schemes
- * cannot downgrade it.
+ * credential of a script install. Neither contains the credential: the
+ * one-liner passes it to the installer as an argument. APP_BASE_URL (not the
+ * request Host header) defines the poll endpoint embedded in the agent so
+ * reverse-proxy schemes cannot downgrade it.
  */
 // guardMode: bearer
 export async function GET(request: Request) {
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
   }
   const hubUrl = config.app.baseUrl;
   if (!hubUrl) return jsonResponse({ error: "Agent hub URL is not configured" }, { status: 503 }); // api-copy-audit: allow -- stable machine protocol
-  const installer = /^vca_[^_]+_unified-/.test(token) ? buildNativeWindowsAgentInstaller(hubUrl) : buildWindowsAgentInstaller(hubUrl, token);
+  const installer = /^vca_[^_]+_unified-/.test(token) ? buildNativeWindowsAgentInstaller(hubUrl) : buildWindowsAgentInstaller(hubUrl);
   if (installer === null) {
     return jsonResponse({ error: "No native Agent build is pinned for an HTTPS hub" }, { status: 503 }); // api-copy-audit: allow -- stable machine protocol
   }
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
-      // The script installer embeds the live agent Bearer token; never allow HTTP caches to retain an installer.
+      // A reply to a credential: no HTTP cache keeps it for a later request.
       "Cache-Control": "no-store",
     },
   });

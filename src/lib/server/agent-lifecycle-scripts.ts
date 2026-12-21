@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
 import { AGENT_SSH_CLEANUP_SCRIPT } from "./agent/host-scripts";
+import { SCRIPT_AGENT_CREDENTIAL_FILE } from "./agent/powershell";
 
 /** Seconds a fallback lock may stay without a holder pid before it counts as abandoned. */
 export const LINUX_LOCK_UNOWNED_SECONDS = 10;
@@ -109,7 +110,7 @@ function windowsAgentRemovalSteps(taskName: string) {
     "  }",
     "}",
     // vch-agent.exe.prev is the build the updater keeps to roll a failed upgrade back.
-    "foreach ($path in @($stamp, \"$dir\\agent.ps1\", $config, \"$native\\vch-agent.exe\", \"$native\\vch-agent.exe.prev\", \"$native\\vch-agent-update.exe\")) {",
+    `foreach ($path in @($stamp, "$dir\\agent.ps1", "$dir\\${SCRIPT_AGENT_CREDENTIAL_FILE}", $config, "$native\\vch-agent.exe", "$native\\vch-agent.exe.prev", "$native\\vch-agent-update.exe")) {`,
     "  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }",
     "}",
     "if ((Test-Path -LiteralPath $dir) -and !(Get-ChildItem -LiteralPath $dir -Force)) { Remove-Item -LiteralPath $dir }",

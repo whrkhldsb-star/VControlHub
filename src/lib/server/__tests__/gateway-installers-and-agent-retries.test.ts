@@ -76,7 +76,7 @@ describe("gateway installers and agent retries", () => {
 		expect(py).not.toContain("in (401,403)");
 		expect(py).toContain('"capabilities":CAPABILITIES,"heartbeatJobId":job["id"]');
 
-		const ps = buildAgentPowerShell("https://hub.example.com", "vca_1_secret");
+		const ps = buildAgentPowerShell("https://hub.example.com");
 		expect(ps).toContain("$script:LastStatus -eq 401");
 		expect(ps).not.toContain("-in 401,403");
 		expect(ps).toContain("capabilities = @('metrics', 'command'); heartbeatJobId = [string]$Job.id");

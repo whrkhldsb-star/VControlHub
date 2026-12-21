@@ -29,17 +29,29 @@ import {
   buildWindowsAgentInstaller,
   prepareWindowsAgentInstall,
 } from "../agent-service";
+import { tokenHash } from "../agent/identity";
+import { SCRIPT_AGENT_CREDENTIAL_FILE } from "../agent/powershell";
 import { WINDOWS_HANDOVER_WAIT_SECONDS } from "../agent/windows-install";
 import { WINDOWS_AGENT_VERSION } from "../agent-version";
 
 const HUB = "https://hub.example.com";
-const TOKEN = "vca_win_abcdefghijklmnopqrstuvwxyz0123456789";
+
+/** A staged install command and the credential it carries. */
+async function stagedCommand() {
+  mocks.serverFindUnique.mockResolvedValueOnce({ id: "win", operatingSystem: "WINDOWS", managementMode: "AGENT", enabled: true, teamId: null });
+  const { installCommand } = await prepareWindowsAgentInstall("win");
+  const token = installCommand.match(/'(vca_win_install-[A-Za-z0-9_-]{43})'$/)?.[1];
+  expect(token).toBeTruthy();
+  return { installCommand, token: token! };
+}
 
 describe("Windows agent script generation", () => {
-  it("embeds the poll endpoint, bearer token, and UTF-8 command shell", () => {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+  it("embeds the poll endpoint and UTF-8 command shell, and reads the token from its own file", () => {
+    const script = buildAgentPowerShell(HUB);
     expect(script).toContain(`$ENDPOINT = ${JSON.stringify("https://hub.example.com/api/agent/v1/poll")}`);
-    expect(script).toContain(`$TOKEN = ${JSON.stringify(TOKEN)}`);
+    expect(script).toContain(`$credentialPath = Join-Path $PSScriptRoot '${SCRIPT_AGENT_CREDENTIAL_FILE}'`);
+    expect(script.indexOf("ReadAllText($credentialPath)")).toBeLessThan(script.indexOf("function Invoke-AgentPost"));
+    expect(script).not.toMatch(/vca_[A-Za-z0-9-]+_[A-Za-z0-9_-]{32,}/);
     // Commands run through cmd with a UTF-8 codepage so output round-trips.
     expect(script).toContain("chcp 65001");
     expect(script).toContain("StandardOutputEncoding");
@@ -53,7 +65,7 @@ describe("Windows agent script generation", () => {
   });
 
   it("reaches the hub from Server 2016 and stops both a rejected job and its polling loop", () => {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     // .NET before 4.7 offers no TLS 1.2 by default; SystemDefault (0) stays.
     expect(script.indexOf("-bor 3072")).toBeGreaterThanOrEqual(0);
     expect(script.indexOf("-bor 3072")).toBeLessThan(script.indexOf("New-Object System.Net.Http.HttpClient"));
@@ -69,7 +81,7 @@ describe("Windows agent script generation", () => {
   });
 
   it("reports host facts in the shared ===SYS=== section", () => {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     expect(script.indexOf("$lines.Add('===SYS===')")).toBeGreaterThan(script.indexOf("$lines.Add('===NET===')"));
     for (const key of ["arch=", "kernel=", "os=", "cpu=", "virt=", "procs=", "tcp=", "udp="]) {
       expect(script).toContain(`'${key}'`);
@@ -77,7 +89,7 @@ describe("Windows agent script generation", () => {
   });
 
   it("emits metrics in the shared ===SECTION=== format the hub parser expects", () => {
-    const script = buildAgentPowerShell(HUB, TOKEN);
+    const script = buildAgentPowerShell(HUB);
     for (const marker of ["===CPU===", "===MEM===", "===SWAP===", "===DISK===", "===LOAD===", "===NET==="]) {
       expect(script).toContain(marker);
     }
@@ -88,7 +100,7 @@ describe("Windows agent script generation", () => {
   });
 
   it("installs into %ProgramData% and registers a resilient SYSTEM scheduled task", () => {
-    const installer = buildWindowsAgentInstaller(HUB, TOKEN);
+    const installer = buildWindowsAgentInstaller(HUB);
     expect(installer).toContain("Administrator");
     expect(installer).toContain("$agentDir = Join-Path $env:ProgramData 'VControlHub'");
     expect(installer).toContain(`$taskName = ${JSON.stringify(AGENT_WINDOWS_TASK_NAME)}`);
@@ -106,7 +118,7 @@ describe("Windows agent script generation", () => {
     expect(installer).toContain("-ExecutionTimeLimit ([TimeSpan]::Zero)");
     expect(installer).not.toContain("-Days 365");
     // The agent payload is embedded as base64, not inline script text.
-    const agentScript = buildAgentPowerShell(HUB, TOKEN);
+    const agentScript = buildAgentPowerShell(HUB);
     expect(installer).not.toContain(agentScript);
     const base64 = installer.match(/FromBase64String\("([^"]+)"\)/)?.[1];
     expect(base64).toBeTruthy();
@@ -114,12 +126,12 @@ describe("Windows agent script generation", () => {
   });
 
   it("stops the running Agent only after the hub handed its credential over, and leaves it running otherwise", () => {
-    const installer = buildWindowsAgentInstaller(HUB, TOKEN);
+    const installer = buildWindowsAgentInstaller(HUB);
     const wait = installer.indexOf("$handoverDeadline = [DateTime]::UtcNow.AddSeconds($handoverSeconds)");
     expect(wait).toBeGreaterThanOrEqual(0);
     expect(wait).toBeLessThan(installer.indexOf("Stop-ScheduledTask"));
     expect(installer).toContain(`$hubPoll = ${JSON.stringify(`${HUB}/api/agent/v1/poll`)}`);
-    expect(installer).toContain(`$hubHeaders = @{ Authorization = ${JSON.stringify(`Bearer ${TOKEN}`)} }`);
+    expect(installer).toContain("$hubHeaders = @{ Authorization = ('Bearer ' + $Token) }");
     expect(installer).toContain(`-Body '${JSON.stringify({ version: WINDOWS_AGENT_VERSION, stopping: true, installDrain: true })}'`);
     expect(installer).toContain("$reply.drained -is [bool] -and $reply.drained");
     expect(installer.indexOf("if (-not $drained)")).toBeLessThan(installer.indexOf("Stop-ScheduledTask"));
@@ -161,19 +173,50 @@ describe("Windows agent script generation", () => {
     }
   });
 
-  it("verifies the directory and a fresh script's protected DACL before writing the token", () => {
-    const script = buildWindowsAgentInstaller(HUB, TOKEN);
+  it("verifies the directory and the protected DACL of a fresh script and credential file before writing either", () => {
+    const script = buildWindowsAgentInstaller(HUB);
     const guardDirectory = script.indexOf("Protect-AgentPath $agentDir $true");
-    const createScript = script.indexOf("[IO.FileMode]::CreateNew");
-    const guardScript = script.indexOf("Protect-AgentPath $agentPath $false");
+    const files = script.indexOf("foreach ($path in @($agentPath, $credentialPath))");
+    const createFile = script.indexOf("[IO.FileMode]::CreateNew");
+    const guardFile = script.indexOf("Protect-AgentPath $path $false");
     expect(script).toContain("icacls.exe $Path /inheritance:r /grant:r");
     expect(script).toContain("if ($LASTEXITCODE -ne 0)");
     expect(script).toContain("@('S-1-5-18', 'S-1-5-32-544')");
     expect(script).toContain("!$acl.AreAccessRulesProtected");
     expect(guardDirectory).toBeGreaterThanOrEqual(0);
-    expect(createScript).toBeGreaterThan(guardDirectory);
-    expect(guardScript).toBeGreaterThan(createScript);
-    expect(script.indexOf("::WriteAllBytes")).toBeGreaterThan(guardScript);
+    expect(files).toBeGreaterThan(guardDirectory);
+    expect(createFile).toBeGreaterThan(files);
+    expect(guardFile).toBeGreaterThan(createFile);
+    expect(script).toContain(`$credentialPath = Join-Path $agentDir '${SCRIPT_AGENT_CREDENTIAL_FILE}'`);
+    expect(script.indexOf("::WriteAllBytes($agentPath")).toBeGreaterThan(guardFile);
+    expect(script.indexOf("::WriteAllText($credentialPath, $Token)")).toBeGreaterThan(guardFile);
+  });
+
+  it("serves an installer and an agent.ps1 that hold no credential and receive it from the command", async () => {
+    const { installCommand, token } = await stagedCommand();
+    // The bootstrap serves this text to the command's credential; Windows PowerShell may log all of it.
+    const installer = buildWindowsAgentInstaller(HUB);
+    const agent = Buffer.from(installer.match(/FromBase64String\("([^"]+)"\)/)![1]!, "base64").toString("utf8");
+    for (const text of [installer, agent]) {
+      expect(text).not.toContain(token);
+      expect(text).not.toContain(token.slice("vca_win_".length));
+      expect(text).not.toContain(tokenHash(token));
+    }
+    expect(installer.startsWith("# VControlHub Windows agent installer")).toBe(true);
+    expect(installer).toMatch(/^param\(\[string\]\$Token\)$/m);
+    expect(installer.indexOf("if ($Token -cnotmatch '^vca_[^_]+_install-[A-Za-z0-9_-]+$')")).toBeLessThan(installer.indexOf("$mutex ="));
+    // The command passes the credential as the installer's argument, the same way as the native command.
+    expect(installCommand.endsWith(`))) '${token}'`)).toBe(true);
+    expect(installCommand).toContain(`-Headers @{ Authorization = 'Bearer ${token}' }`);
+    // The scheduled task starts agent.ps1 by path, without the credential.
+    expect(installer).toContain("-Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $agentPath + '\"')");
+  });
+
+  it("takes the pasted line out of the PowerShell history only once the Agent was started", () => {
+    const installer = buildWindowsAgentInstaller(HUB);
+    const forget = installer.indexOf("$historyPath = (Get-PSReadLineOption).HistorySavePath");
+    expect(forget).toBeGreaterThan(installer.indexOf("Start-ScheduledTask -TaskName $taskName"));
+    expect(installer).toContain("Where-Object { -not $_.Contains($Token) }");
   });
 });
 
@@ -183,12 +226,13 @@ describe("prepareWindowsAgentInstall", () => {
     mocks.serverUpdate.mockResolvedValue({ id: "win" });
   });
 
-  it("returns a one-liner that fetches the bootstrap script with a staged candidate token", async () => {
+  it("returns a one-liner that fetches the bootstrap script with a staged candidate token and passes the token to it", async () => {
     mocks.serverFindUnique
       .mockResolvedValueOnce({ id: "win", operatingSystem: "WINDOWS", managementMode: "AGENT", enabled: true, teamId: null });
     const plan = await prepareWindowsAgentInstall("win");
     expect(plan.installCommand).toContain("https://hub.example.com/api/agent/v1/bootstrap");
     expect(plan.installCommand).toMatch(/Bearer vca_win_install-/);
+    expect(plan.installCommand).toMatch(/\)\)\) 'vca_win_install-[A-Za-z0-9_-]{43}'$/);
     // TLS 1.2 is enabled before the download (Windows Server 2016).
     expect(plan.installCommand.indexOf("-bor 3072")).toBeLessThan(plan.installCommand.indexOf("Invoke-RestMethod"));
     // The running Agent keeps its credential until the candidate connects; the slot holds only a proof.

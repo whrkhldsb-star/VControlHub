@@ -2,6 +2,13 @@ import { WINDOWS_AGENT_VERSION } from "../agent-version";
 import { AGENT_CAPABILITIES } from "./constants";
 import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 
+/**
+ * The file next to agent.ps1 that holds the Agent's credential. Windows PowerShell writes the text of a script it
+ * considers suspicious to an event log every interactive user can read, so neither agent.ps1 nor its installer
+ * contains the credential: the installer writes it here, readable by SYSTEM and Administrators only.
+ */
+export const SCRIPT_AGENT_CREDENTIAL_FILE = "agent-token";
+
 // compat(remove by 2027-06-30): legacy script agent sunset
 /**
  * PowerShell 5.1 agent for Windows nodes (Windows 10 / Server 2016+). It speaks
@@ -10,8 +17,9 @@ import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
  * `cmd /c` (with `chcp 65001` so UTF-8 output round-trips), heartbeats long
  * jobs every ~20s, and reports metrics in the shared ===SECTION=== format the
  * hub-side monitor parser already understands (see src/lib/server/monitor.ts).
+ * It reads its token from SCRIPT_AGENT_CREDENTIAL_FILE when it starts.
  */
-export function buildAgentPowerShell(hubUrl: string, token: string) {
+export function buildAgentPowerShell(hubUrl: string) {
   const endpoint = new URL("/api/agent/v1/poll", hubUrl).toString();
   return [
     "# VControlHub Windows Agent",
@@ -19,7 +27,14 @@ export function buildAgentPowerShell(hubUrl: string, token: string) {
     POWERSHELL_ENABLE_TLS12,
     "Add-Type -AssemblyName System.Net.Http | Out-Null",
     `$ENDPOINT = ${JSON.stringify(endpoint)}`,
-    `$TOKEN = ${JSON.stringify(token)}`,
+    `$credentialPath = Join-Path $PSScriptRoot '${SCRIPT_AGENT_CREDENTIAL_FILE}'`,
+    "$TOKEN = ''",
+    "try { $TOKEN = [IO.File]::ReadAllText($credentialPath).Trim() } catch { }",
+    // The shape the hub accepts; the message never repeats what the file holds.
+    "if ($TOKEN -cnotmatch '^vca_[^_]+_[A-Za-z0-9_-]{32,}$') {",
+    "  [Console]::Error.WriteLine('The VControlHub agent credential ' + $credentialPath + ' is missing or damaged. Run the install command from the server page again.')",
+    "  exit 1",
+    "}",
     `$VERSION = ${JSON.stringify(WINDOWS_AGENT_VERSION)}`,
     "$HEARTBEAT_SECONDS = 20",
     "$OUTPUT_LIMIT = 8388608",

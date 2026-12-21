@@ -228,7 +228,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
     expect((await request(old, "1.5.6")).status).toBe(200);
     const installer = await bootstrap(new Request(hub + "/api/agent/v1/bootstrap", { headers: { authorization: "Bearer " + candidate } }));
     expect(installer.status).toBe(200);
-    expect(await installer.text()).toContain(tokenHash(candidate));
+    // The installer takes the credential from the install command: its text holds neither the credential nor its hash.
+    const text = await installer.text();
+    expect(text).toContain("param([string]$Token)");
+    expect(text).not.toContain(candidate);
+    expect(text).not.toContain(tokenHash(candidate));
     // Downloading the installer is not the switch: the installed Agent's first poll is.
     expect((await request(old, "1.5.6")).status).toBe(200);
     expect((await request(candidate, "1.5.6")).status).toBe(200);

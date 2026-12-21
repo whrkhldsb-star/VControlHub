@@ -435,9 +435,11 @@ Linux Agent 和 SSH 一样用 bash（没有 bash 时用 /bin/sh）在账号的�
 
 Windows Agent 的“获取安装命令”会生成一条有效期为 15 分钟的引导命令。重新生成会使此前尚未使用的安装命令失效。等待接入期间，在线的 Agent 保留当前凭据，暂停领取新任务。新 Agent 接入后接管连接。管理员在目标 Windows 上执行后，Agent 作为开机计划任务运行，没有运行时长上限。安装命令会为 Windows Server 2016 等旧系统打开 TLS 1.2。Windows Agent 当前提供指标（含系统、CPU 型号、进程与连接数等主机信息）和命令能力，命令通过 `cmd.exe` 执行；需要 PowerShell 语法时应显式调用 PowerShell。
 
+脚本 Agent 从 1.5.7 起不把访问凭据写进任何脚本：Hub 下发的安装脚本和它写入的 `agent.ps1` 都不含凭据，凭据由粘贴的那行命令作为参数传给安装脚本。安装脚本先在 `%ProgramData%\VControlHub` 中新建空文件 `agent-token`，限定只有 SYSTEM 和 Administrators 可以访问，再写入凭据；`agent.ps1` 每次启动时读取它，文件缺失或损坏时报错退出，提示重新执行安装命令。安装成功后，命令会从当前用户的 PowerShell 历史文件中删除含凭据的那一行；失败时保留这一行，便于再次执行。这样做的原因是 Windows PowerShell 会把含某些关键字的脚本全文写入“Microsoft-Windows-PowerShell/Operational”事件日志（事件 4104），即使从未开启脚本块日志，而这台机器上的交互用户都能读取这个日志。1.5.7 之前安装的脚本 Agent 不受这次更新影响：凭据仍写在 `agent.ps1` 里，计划任务每次启动 Agent 都会把它写进该日志，直到在目标机重新执行安装命令，或改用原生 Agent；节点详情把这些 Agent 显示为待升级。旧凭据可能已经留在那台机器的事件日志里，重新安装会签发新凭据，旧凭据随之失效，这就是补救办法。
+
 Windows 节点详情显示当前运行的是脚本 Agent 还是原生 Agent 及其版本。Hub 固定了原生 Agent 的发布版本后，详情把原生 Agent 列为推荐选项，脚本 Agent 作为另一选项保留到 2027 年 6 月 30 日；尚未固定时只提供脚本 Agent，并说明原生程序尚未发布。已运行原生 Agent 的节点只提供原生安装命令，脚本 Agent 不会替换它。“获取原生 Agent 安装命令”同样生成 15 分钟内有效的一行命令，在目标机的管理员 PowerShell 中执行。命令按处理器选择 AMD64 或 ARM64 版本，从仓库的 GitHub Release 下载 `vch-agent-windows-<架构>.exe`，先按 Hub 代码中固定的大小和 SHA-256 校验，校验不通过时不做任何改动。目标机无法访问 GitHub 时，在其他电脑下载同一文件，复制到目标机，执行前把 `$env:VCH_AGENT_EXE` 设为它的完整路径，命令按同样的固定值校验这份副本。目标机需能通过 HTTPS 访问 Hub。
 
-校验通过后，命令等待 Hub 确认当前 Agent（脚本或原生）已交回领取的任务，最多 120 秒，仍在执行时保留原 Agent 并提示稍后重试。随后停止并移除脚本 Agent（计划任务 `VControlHubAgent`、`agent.ps1` 和 `install-id`），把 `vch-agent.exe` 和 `agent.json` 写入只允许 SYSTEM 和 Administrators 访问的 `%ProgramFiles%\VControlHub`，以 SYSTEM 注册并启动 `vch-agent` 计划任务，确认它持续运行后报告结果。访问凭据只出现在 `agent.json` 和发往 Hub 的请求头中，不写入计划任务的命令行；Hub 下发的安装脚本本身不含凭据，凭据由粘贴的那行命令作为参数传入。安装成功后，命令会从当前用户的 PowerShell 历史文件中删除含凭据的那一行；失败时保留这一行，便于再次执行。中途失败时重新执行同一行命令即可：Hub 已切换到新凭据而安装没有完成时，节点保持离线，直到命令完整执行。原生 Agent 暂不自动更新。切换会给 Agent 新的身份，这台服务器上已配对的文件 Agent 云盘需要重新配对。
+校验通过后，命令等待 Hub 确认当前 Agent（脚本或原生）已交回领取的任务，最多 120 秒，仍在执行时保留原 Agent 并提示稍后重试。随后停止并移除脚本 Agent（计划任务 `VControlHubAgent`、`agent.ps1`、`agent-token` 和 `install-id`），把 `vch-agent.exe` 和 `agent.json` 写入只允许 SYSTEM 和 Administrators 访问的 `%ProgramFiles%\VControlHub`，以 SYSTEM 注册并启动 `vch-agent` 计划任务，确认它持续运行后报告结果。访问凭据只出现在 `agent.json` 和发往 Hub 的请求头中，不写入计划任务的命令行；Hub 下发的安装脚本本身不含凭据，凭据由粘贴的那行命令作为参数传入。安装成功后，命令会从当前用户的 PowerShell 历史文件中删除含凭据的那一行；失败时保留这一行，便于再次执行。中途失败时重新执行同一行命令即可：Hub 已切换到新凭据而安装没有完成时，节点保持离线，直到命令完整执行。原生 Agent 暂不自动更新。切换会给 Agent 新的身份，这台服务器上已配对的文件 Agent 云盘需要重新配对。
 
 ### 4.6 Windows 节点
 

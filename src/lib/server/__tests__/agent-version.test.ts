@@ -22,19 +22,19 @@ const fingerprint = (script: string) => createHash("sha256").update(script.repla
  */
 const RECORDED = {
 	linux: { version: "1.5.8", fingerprint: "f98379a0292df46a" },
-	windows: { version: "1.5.6", fingerprint: "21026dc108faf8b8" },
+	windows: { version: "1.5.7", fingerprint: "f89c330aa0565343" },
 };
 
 describe("Agent versions", () => {
 	it("each script carries its own platform's version", () => {
 		expect(buildAgentPython(HUB, TOKEN)).toContain(`VERSION=${JSON.stringify(AGENT_VERSION)}`);
-		expect(buildAgentPowerShell(HUB, TOKEN)).toContain(`$VERSION = ${JSON.stringify(WINDOWS_AGENT_VERSION)}`);
+		expect(buildAgentPowerShell(HUB)).toContain(`$VERSION = ${JSON.stringify(WINDOWS_AGENT_VERSION)}`);
 	});
 
 	it("a script that changed moved its version", () => {
 		expect({
 			linux: { version: AGENT_VERSION, fingerprint: fingerprint(buildAgentPython(HUB, TOKEN)) },
-			windows: { version: WINDOWS_AGENT_VERSION, fingerprint: fingerprint(buildAgentPowerShell(HUB, TOKEN)) },
+			windows: { version: WINDOWS_AGENT_VERSION, fingerprint: fingerprint(buildAgentPowerShell(HUB)) },
 		}).toEqual(RECORDED);
 	});
 

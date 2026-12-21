@@ -9,7 +9,7 @@
  */
 export const AGENT_VERSION = "1.5.8";
 
-export const WINDOWS_AGENT_VERSION = "1.5.6";
+export const WINDOWS_AGENT_VERSION = "1.5.7";
 
 export type AgentPlatform = "linux" | "windows";
 

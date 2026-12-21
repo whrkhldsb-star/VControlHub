@@ -1,14 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
+import { powershellLiteral, withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
 import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 import { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-templates";
 import { WINDOWS_AGENT_VERSION } from "../agent-version";
-import { stageWindowsAgentToken, tokenHash } from "./identity";
-import { buildAgentPowerShell } from "./powershell";
+import { stageWindowsAgentToken } from "./identity";
+import { buildAgentPowerShell, SCRIPT_AGENT_CREDENTIAL_FILE } from "./powershell";
 
 /** How long the installer waits for the running Agent to report its claimed work before it leaves it running. */
 export const WINDOWS_HANDOVER_WAIT_SECONDS = 120;
@@ -50,27 +50,47 @@ export function awaitAgentHandover(hubUrl: string, version: string, authorizatio
   ];
 }
 
+/**
+ * The one-line command an operator pastes. The credential travels to the installer as its argument, so the installer
+ * text the hub serves never contains it: Windows PowerShell writes the text of scripts it considers suspicious to an
+ * event log that every interactive user can read, and other hosts log all script text.
+ */
+export function windowsInstallCommand(bootstrapUrl: string, token: string) {
+  const download = `Invoke-RestMethod -UseBasicParsing -Uri ${powershellLiteral(bootstrapUrl)} -Headers @{ Authorization = ${powershellLiteral(`Bearer ${token}`)} }`;
+  return `${POWERSHELL_ENABLE_TLS12}; & ([scriptblock]::Create((${download}))) ${powershellLiteral(token)}`;
+}
+
+/**
+ * PSReadLine saved the pasted line, credential included, to the user's history file before the installer ran. Once
+ * the Agent runs with that credential the line is no longer needed: it goes from the file. After a failure the line
+ * stays, so the operator can run it again. Reads the installer's `$Token`.
+ */
+export function forgetInstallLine() {
+  return [
+    "try {",
+    "  $historyPath = (Get-PSReadLineOption).HistorySavePath",
+    "  if ($historyPath -and (Test-Path -LiteralPath $historyPath)) {",
+    "    $history = [IO.File]::ReadAllLines($historyPath)",
+    "    $kept = [string[]]@($history | Where-Object { -not $_.Contains($Token) })",
+    "    if ($kept.Count -ne $history.Count) { [IO.File]::WriteAllLines($historyPath, $kept) }",
+    "  }",
+    "} catch { }",
+  ];
+}
+
 // compat(remove by 2027-06-30): legacy script agent sunset
 /**
- * Installer script served by GET /api/agent/v1/bootstrap. The user runs the
- * one-liner from prepareWindowsAgentInstall in an elevated PowerShell on the
- * Windows machine; once the running Agent reported its claimed work it writes
- * the agent (with embedded token) to %ProgramData%\VControlHub\agent.ps1,
- * registers a SYSTEM scheduled task that starts at boot and restarts on
- * failure, and starts it immediately.
+ * Installer script served by GET /api/agent/v1/bootstrap for the credential of a script install. The install command
+ * runs it in an elevated PowerShell on the Windows machine and passes the credential as its argument; neither this
+ * text nor the agent.ps1 it writes contains it. Once the running Agent reported its claimed work it writes the agent
+ * to %ProgramData%\VControlHub\agent.ps1 and the credential to the restricted file next to it, registers a SYSTEM
+ * scheduled task that starts at boot and restarts on failure, and starts it immediately.
  */
-export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
-  const agentBase64 = Buffer.from(buildAgentPowerShell(hubUrl, token), "utf8").toString("base64");
-  return withWindowsAgentInstallLock([
-    "# VControlHub Windows agent installer - run in an elevated PowerShell.",
-    "$ErrorActionPreference = 'Stop'",
-    "$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())",
-    "if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {",
-    "  Write-Error 'VControlHub agent setup requires an elevated (Administrator) PowerShell.'",
-    "  exit 1",
-    "}",
+export function buildWindowsAgentInstaller(hubUrl: string) {
+  const agentBase64 = Buffer.from(buildAgentPowerShell(hubUrl), "utf8").toString("base64");
+  const install = [
     `$taskName = ${JSON.stringify(AGENT_WINDOWS_TASK_NAME)}`,
-    ...awaitAgentHandover(hubUrl, WINDOWS_AGENT_VERSION, JSON.stringify(`Bearer ${token}`)),
+    ...awaitAgentHandover(hubUrl, WINDOWS_AGENT_VERSION, "('Bearer ' + $Token)"),
     "# An installed Agent keeps its old token in memory, and Start-ScheduledTask",
     "# ignores a task that is still running: stop it, and let it end, before replacing it.",
     "try {",
@@ -82,22 +102,46 @@ export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
     PROTECT_WINDOWS_AGENT_PATH,
     "Protect-AgentPath $agentDir $true",
     "$agentPath = Join-Path $agentDir 'agent.ps1'",
-    // Replace legacy files so an old read handle or hard link cannot see the new token.
-    "if (Test-Path -LiteralPath $agentPath) { Remove-Item -LiteralPath $agentPath -Force }",
-    "[IO.File]::Open($agentPath, [IO.FileMode]::CreateNew).Dispose()",
-    "Protect-AgentPath $agentPath $false",
+    `$credentialPath = Join-Path $agentDir '${SCRIPT_AGENT_CREDENTIAL_FILE}'`,
+    "# Each file is created anew, empty and restricted, before it holds the agent or the credential: an old read",
+    "# handle or hard link never sees the new credential.",
+    "foreach ($path in @($agentPath, $credentialPath)) {",
+    "  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }",
+    "  [IO.File]::Open($path, [IO.FileMode]::CreateNew).Dispose()",
+    "  Protect-AgentPath $path $false",
+    "}",
     `[System.IO.File]::WriteAllBytes($agentPath, [Convert]::FromBase64String(${JSON.stringify(agentBase64)}))`,
+    "[System.IO.File]::WriteAllText($credentialPath, $Token)",
+    "# The removal the hub sends this Agent later checks the SHA-256 of its credential against this stamp.",
+    "$sha = [Security.Cryptography.SHA256]::Create()",
+    "try { $identity = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Token))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }",
     "$stamp = Join-Path $agentDir 'install-id'",
     "if (Test-Path -LiteralPath $stamp) { Remove-Item -LiteralPath $stamp -Force }",
-    `[System.IO.File]::WriteAllText($stamp, '${tokenHash(token)}')`,
+    "[System.IO.File]::WriteAllText($stamp, $identity)",
     "$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"' + $agentPath + '\"')",
     "$trigger = New-ScheduledTaskTrigger -AtStartup",
     "# A zero execution time limit means none: the Agent runs as long as the machine does.",
     "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)",
     "Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null",
     "Start-ScheduledTask -TaskName $taskName",
+    ...forgetInstallLine(),
     "Write-Output 'VControlHub agent installed and started.'",
-  ].join("\n"));
+  ];
+  return [
+    "# VControlHub Windows agent installer. The install command on the server page runs it in an elevated PowerShell",
+    "# and passes the credential as its argument.",
+    "param([string]$Token)",
+    "$ErrorActionPreference = 'Stop'",
+    "$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())",
+    "if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {",
+    "  Write-Error 'VControlHub agent setup requires an elevated (Administrator) PowerShell.'",
+    "  exit 1",
+    "}",
+    "if ($Token -cnotmatch '^vca_[^_]+_install-[A-Za-z0-9_-]+$') {",
+    "  throw 'Run the install command exactly as the server page shows it: it passes this installer its credential.'",
+    "}",
+    withWindowsAgentInstallLock(install.join("\n")),
+  ].join("\n");
 }
 
 // compat(remove by 2027-06-30): legacy script agent sunset
@@ -105,8 +149,9 @@ export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
  * Windows nodes cannot be pushed an agent over SSH (they only have an RDP
  * channel). Instead we stage a candidate token and hand the operator a single
  * PowerShell one-liner that downloads the installer from the authenticated
- * bootstrap endpoint and runs it on the Windows machine. The running Agent
- * keeps its credential until the new one connects and the old one drained.
+ * bootstrap endpoint and runs it on the Windows machine with the token as its
+ * argument. The running Agent keeps its credential until the new one connects
+ * and the old one drained.
  */
 export function prepareWindowsAgentInstall(serverId: string, teamId?: string | null, scope: Prisma.ServerWhereInput = {}) {
   return withServerLifecycleLock(serverId, () => prepareWindowsAgentInstallUnderLock(serverId, teamId, scope));
@@ -123,6 +168,5 @@ async function prepareWindowsAgentInstallUnderLock(serverId: string, teamId?: st
   if (!staged) throw new Error("Server not found");
   const { token } = staged;
   const bootstrapUrl = new URL("/api/agent/v1/bootstrap", hubUrl).toString();
-  const installCommand = `${POWERSHELL_ENABLE_TLS12}; & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri '${bootstrapUrl}' -Headers @{ Authorization = 'Bearer ${token}' })))`;
-  return { installCommand, bootstrapUrl, expiresAt: staged.expiresAt };
+  return { installCommand: windowsInstallCommand(bootstrapUrl, token), bootstrapUrl, expiresAt: staged.expiresAt };
 }

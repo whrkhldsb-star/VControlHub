@@ -25,7 +25,7 @@
 
 ## 从网站安装 Windows vch-agent
 
-Windows 服务器详情中的“获取原生 Agent 安装命令”生成一行 PowerShell 命令，15 分钟内有效，在目标机的管理员 PowerShell 中执行。安装程序只安装 Hub 在 `src/lib/server/agent/native-release-pin.ts` 中固定的版本：按 `$env:PROCESSOR_ARCHITECTURE`（`AMD64` 或 `ARM64`）从仓库的 GitHub Release 下载 `vch-agent-windows-<arch>.exe`，或读取 `$env:VCH_AGENT_EXE` 指定的本机副本，核对固定的大小和 SHA-256 之后才改动主机。随后等待 Hub 确认当前 Agent 已交回领取的任务，移除脚本 Agent（`VControlHubAgent` 任务、`%ProgramData%\VControlHub` 中的 `agent.ps1` 和 `install-id`）以及此前的原生任务和程序，把 `vch-agent.exe` 和 `agent.json` 写入只允许 SYSTEM 和 Administrators 访问的 `%ProgramFiles%\VControlHub`，注册并启动以 SYSTEM 运行的 `vch-agent` 计划任务。凭据由命令作为参数交给安装程序，Hub 下发的安装脚本中没有凭据。生成的 `agent.json` 没有 `update` 对象，也不注册更新和恢复助手：签名清单发布之前不启用自动更新。私有状态目录 `agent.json.state` 只允许 SYSTEM 访问，重新安装时保留，新凭据在其中使用自己的存储。
+Windows 服务器详情中的“获取原生 Agent 安装命令”生成一行 PowerShell 命令，15 分钟内有效，在目标机的管理员 PowerShell 中执行。安装程序只安装 Hub 在 `src/lib/server/agent/native-release-pin.ts` 中固定的版本：按 `$env:PROCESSOR_ARCHITECTURE`（`AMD64` 或 `ARM64`）从仓库的 GitHub Release 下载 `vch-agent-windows-<arch>.exe`，或读取 `$env:VCH_AGENT_EXE` 指定的本机副本，核对固定的大小和 SHA-256 之后才改动主机。随后等待 Hub 确认当前 Agent 已交回领取的任务，移除脚本 Agent（`VControlHubAgent` 任务、`%ProgramData%\VControlHub` 中的 `agent.ps1`、凭据文件 `agent-token` 和 `install-id`）以及此前的原生任务和程序，把 `vch-agent.exe` 和 `agent.json` 写入只允许 SYSTEM 和 Administrators 访问的 `%ProgramFiles%\VControlHub`，注册并启动以 SYSTEM 运行的 `vch-agent` 计划任务。凭据由命令作为参数交给安装程序，Hub 下发的安装脚本中没有凭据。生成的 `agent.json` 没有 `update` 对象，也不注册更新和恢复助手：签名清单发布之前不启用自动更新。私有状态目录 `agent.json.state` 只允许 SYSTEM 访问，重新安装时保留，新凭据在其中使用自己的存储。
 
 发布工作流为 `v*` 标签发布 `vch-agent-*` 和 `vch-agent.sha256` 之后，维护者运行 `node scripts/pin-native-agent-release.mjs <标签>`。脚本只从该 Release 下载（经 HTTPS 跟随 GitHub 到其文件存储的跳转），按 `vch-agent.sha256` 核对两个 Windows 程序，写入它们的文件名、大小和 SHA-256 并打印。固定值为空时，Hub 不生成原生安装命令，网站只提供脚本 Agent。
 

@@ -29,7 +29,7 @@ Windows 机器                          Hub (VControlHub)
 
 ## Windows Agent 实现（PowerShell 5.1）
 
-`buildAgentPowerShell(hubUrl, token)` 生成内嵌令牌的 PowerShell 脚本，要求 Windows 10 / Server 2016 及以上：
+`buildAgentPowerShell(hubUrl)` 生成不含令牌的 PowerShell 脚本：Agent 启动时从同目录的 `agent-token` 读取令牌，文件缺失或损坏时报错退出。要求 Windows 10 / Server 2016 及以上：
 
 - **运行时**：`System.Net.Http.HttpClient`（35s 超时），外层 `while ($true)` + try/catch，异常退避 5s
 - **命令执行**：`cmd.exe /c chcp 65001 >nul & <command>`，重定向 stdout/stderr 并按 UTF-8 解码；超时或取消时 `taskkill /PID <pid> /T /F` 连带子进程树终止
@@ -45,13 +45,13 @@ Windows 机器                          Hub (VControlHub)
 1. 用户将 Windows 节点的管理通道切换为「节点 Agent」（创建或编辑节点）
 2. 节点卡片出现 Agent 面板，点击「获取 Agent 安装命令」→ `prepareWindowsAgentInstall` 签发新令牌（旧令牌即作废）并返回一条命令：
    ```powershell
-   & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri '<hub>/api/agent/v1/bootstrap' -Headers @{ Authorization = 'Bearer vca_...' })))
+   & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri '<hub>/api/agent/v1/bootstrap' -Headers @{ Authorization = 'Bearer vca_...' }))) 'vca_...'
    ```
 3. 操作员在 Windows 机器上以管理员身份打开 PowerShell 执行该命令：
-   - `GET /api/agent/v1/bootstrap`（Bearer 认证、IP 限流与 poll 相同）返回安装器脚本（`buildWindowsAgentInstaller`）
-   - 安装器将 Agent（base64 内嵌）写入 `%ProgramData%\VControlHub\agent.ps1`
+   - `GET /api/agent/v1/bootstrap`（Bearer 认证、IP 限流与 poll 相同）返回安装器脚本（`buildWindowsAgentInstaller`），脚本不含令牌，令牌由命令作为参数传入
+   - 安装器将 Agent（base64 内嵌）写入 `%ProgramData%\VControlHub\agent.ps1`，把令牌写入同目录的 `agent-token`：先建空文件、限定只有 SYSTEM 和 Administrators 可访问，再写入
    - 注册 SYSTEM 计划任务 `VControlHubAgent`：开机启动（`AtStartup`）、失败后 1 分钟重启（`RestartCount 999`）、无执行时限截断、`RunLevel Highest`
-   - `Start-ScheduledTask` 立即启动，Agent 开始轮询
+   - `Start-ScheduledTask` 立即启动，Agent 开始轮询；随后从当前用户的 PSReadLine 历史文件删除含令牌的那一行（失败时保留，便于重新执行）
 4. 节点卡片状态变为「Agent 在线」；监控页与实时探测（`/api/servers/monitor`）读取 Agent 上报的指标
 
 ### 安全属性

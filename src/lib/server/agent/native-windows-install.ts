@@ -11,44 +11,15 @@ import { t } from "@/lib/i18n/service-translations";
 import { withServerLifecycleLock } from "@/lib/ssh/lifecycle-lock";
 import { powershellLiteral, removeWindowsAgent, withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
 import { AGENT_WINDOWS_TASK_NAME } from "./constants";
-import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 import { stageUnifiedAgentToken } from "./identity";
 import { nativeWindowsAgentRelease, type NativeAgentArchitecture } from "./native-release";
 import { agentHubOrigin, buildUnifiedAgentConfig } from "./unified-config";
-import { awaitAgentHandover } from "./windows-install";
+import { awaitAgentHandover, forgetInstallLine, windowsInstallCommand } from "./windows-install";
 
 /** Stands in for the credential in the configuration the installer writes; the install command supplies it. */
 const CREDENTIAL_SLOT = "vca_CREDENTIAL_SLOT";
 /** Seconds the new task has to stay running in a row before the installer reports success. */
 const RUNNING_SECONDS = 5;
-
-/**
- * The credential travels to the installer as an argument of the one-line command, so the installer text the hub
- * serves never contains it: Windows PowerShell writes the text of scripts it considers suspicious to an event log
- * that every interactive user can read, and other hosts log all script text.
- */
-function nativeWindowsInstallCommand(bootstrapUrl: string, token: string) {
-  const download = `Invoke-RestMethod -UseBasicParsing -Uri ${powershellLiteral(bootstrapUrl)} -Headers @{ Authorization = ${powershellLiteral(`Bearer ${token}`)} }`;
-  return `${POWERSHELL_ENABLE_TLS12}; & ([scriptblock]::Create((${download}))) ${powershellLiteral(token)}`;
-}
-
-/**
- * PSReadLine saved the pasted line, credential included, to the user's history file before the installer ran. Once
- * the Agent runs with that credential the line is no longer needed: it goes from the file. After a failure the line
- * stays, so the operator can run it again.
- */
-function forgetInstallLine() {
-  return [
-    "try {",
-    "  $historyPath = (Get-PSReadLineOption).HistorySavePath",
-    "  if ($historyPath -and (Test-Path -LiteralPath $historyPath)) {",
-    "    $history = [IO.File]::ReadAllLines($historyPath)",
-    "    $kept = [string[]]@($history | Where-Object { -not $_.Contains($Token) })",
-    "    if ($kept.Count -ne $history.Count) { [IO.File]::WriteAllLines($historyPath, $kept) }",
-    "  }",
-    "} catch { }",
-  ];
-}
 
 /**
  * Installer served by GET /api/agent/v1/bootstrap for a unified credential of a Windows server. It obtains the pinned
@@ -183,6 +154,6 @@ export function prepareNativeWindowsAgentInstall(serverId: string, session: Sess
       severity: "WARNING", detail: { serverId, expiresAt: staged.expiresAt, installer: "windows-native", release: release.tag },
     }, tx);
     const bootstrapUrl = new URL("/api/agent/v1/bootstrap", hub.data).toString();
-    return { installCommand: nativeWindowsInstallCommand(bootstrapUrl, staged.token), expiresAt: staged.expiresAt };
+    return { installCommand: windowsInstallCommand(bootstrapUrl, staged.token), expiresAt: staged.expiresAt };
   }));
 }
