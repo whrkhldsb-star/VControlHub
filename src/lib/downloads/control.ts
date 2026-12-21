@@ -152,10 +152,8 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       if (!changed.count) return false;
       const executor = await findRunnableDownloadJob(tx, attempt.detail);
       if (!executor) {
-        // The winning update holds the row. Replace exactly the link that won the backfill race.
-        const previousJobId = attempt.detail.jobId === task.jobId ? task.jobId
-          : (await tx.downloadTask.findUniqueOrThrow({ where: { id: taskId }, select: { jobId: true } })).jobId;
-        await enqueueDownloadExecutionJob({ taskId, previousJobId, mode: "aria2_relay", teamId: task.teamId,
+        // The winning update holds the row, still linked to the attempt captured before the unpause.
+        await enqueueDownloadExecutionJob({ taskId, previousJobId: task.jobId, mode: "aria2_relay", teamId: task.teamId,
           userId: task.createdBy, serverId: task.serverId, storageNodeId: task.server.storageNode?.id }, tx);
       }
       return true;
@@ -237,8 +235,6 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           fileName: task.fileName ?? null,
           targetPath: task.targetPath,
           sshParams,
-          // compat(remove by 2027-03-31): receipt version 1 of launchers from before the private launch directory.
-          legacyReceipt: (directLaunchReceipt(task.transferManifest)?.receiptVersion ?? 1) === 1,
         });
         if (probe.state === "COMPLETED" || probe.state === "READY") {
           const size = probe.size;

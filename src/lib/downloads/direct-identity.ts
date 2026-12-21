@@ -15,8 +15,7 @@ export function directEndpointIdentity(server: Endpoint) {
 
 export function directLaunchReceipt(value: unknown) {
   if (!value || typeof value !== "object" || !("directEndpoint" in value) || typeof value.directEndpoint !== "string") return null;
-  return { endpoint: value.directEndpoint, dispatched: "phase" in value && value.phase === "dispatched",
-    receiptVersion: "receiptVersion" in value ? value.receiptVersion : 1 };
+  return { endpoint: value.directEndpoint, dispatched: "phase" in value && value.phase === "dispatched" };
 }
 
 export function directEndpointChanged(task: { transferManifest?: unknown; server: Endpoint }) {

@@ -7,14 +7,13 @@ import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { lockDirectResultBinding } from "./direct-identity";
 import { indexDownloadedFileEntry, relativePathFromDownloadTarget } from "./helpers";
 import { lockDownloadPublication } from "./publication-lock";
-import { buildDirectDownloadStopCommand, legacyDownloadProbe, publishDirectDownloadCommand, toRemoteChildPath } from "./remote-command";
-import { shellQuote } from "@/lib/shell-quote";
+import { buildDirectDownloadStopCommand, publishDirectDownloadCommand } from "./remote-command";
 
 /** READY is only a transfer receipt. Reconciliation and refresh take the same deletion-compatible
  * lock, recheck the recycle bin and keep the task and endpoint bound through rename and indexing. */
 export async function completeDirectDownload(
   task: { id: string; targetPath: string; transferManifest?: unknown; server: Parameters<typeof lockDirectResultBinding>[1] },
-  probe: { state: "READY" | "COMPLETED"; resolvedFileName: string; size: string; legacy?: boolean },
+  probe: { state: "READY" | "COMPLETED"; resolvedFileName: string; size: string },
   ssh: Awaited<ReturnType<typeof buildSshParamsFromServer>>,
   progress = t("backend.downloads.progress.completed"),
 ): Promise<"completed" | "skipped" | "failed"> {
@@ -44,10 +43,9 @@ export async function completeDirectDownload(
       release.assertHeld();
       // Also verify an already-published receipt again under the lock: the first probe
       // may precede a rename, cancellation, or another writer of this destination.
-      // compat(remove by 2027-03-31): a launch receipt left in /tmp by a launcher from before the private launch directory.
-      const command = probe.legacy ? legacyDownloadProbe(task.id, shellQuote(toRemoteChildPath(task.targetPath, fileName))) : publishDirectDownloadCommand(task.id, task.targetPath, fileName);
+      const command = publishDirectDownloadCommand(task.id, task.targetPath, fileName);
       const result = await execRemoteCommand({ ...ssh, command, timeout: 10000, signal: release.signal });
-      if (result.exitCode !== 0 || result.stdout.trim() !== (probe.legacy ? `LEGACY_COMPLETED\n${size}` : "PUBLISHED")) throw new Error(t("audit.chain.target.outcomeUnknown"));
+      if (result.exitCode !== 0 || result.stdout.trim() !== "PUBLISHED") throw new Error(t("audit.chain.target.outcomeUnknown"));
       release.assertHeld();
       await indexDownloadedFileEntry({ storageNode: node, targetPath: task.targetPath, fileName, size: BigInt(size), preserveRecycled: true }, tx);
       return "completed";
