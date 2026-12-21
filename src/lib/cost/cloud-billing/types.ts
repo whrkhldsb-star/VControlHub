@@ -84,8 +84,6 @@ export interface CloudBillingSyncRunRecord {
 export interface CloudBillingLineItem {
 	/** Stable id for upsert (provider-specific charge id or hash) */
 	externalId: string;
-	// compat(remove by 2027-03-31): the id an earlier CSV import gave this line, so the stored row can move to externalId.
-	legacyExternalId?: string;
 	fractionalCent?: boolean;
 	category: CostCategory;
 	/** Display provider label (e.g. "AWS · EC2") */

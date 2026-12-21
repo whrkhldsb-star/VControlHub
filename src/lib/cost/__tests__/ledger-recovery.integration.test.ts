@@ -102,18 +102,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 		}
 	});
 
-	it("moves the legacy dual-column ID in place and refuses already booked aliases", async () => {
-		const billing = await account(header + "\n2026-07-01,10,vm,B");
+	it("books a charge of a CSV with both id columns under external_id, whichever column comes first", async () => {
+		const billing = await account("date,amount,product,id,external_id\n2026-07-01,10,vm,B,A");
 		await syncCloudBillingAccount(billing.id, month, session);
-		const [previous] = await ledger(billing.id);
-		await replaceCsv(billing.id, header + ",id\n2026-07-01,10,vm,A,B");
+		const [booked] = await ledger(billing.id);
+		expect(booked).toMatchObject({ sourceRef: billing.id + ":csv:id:A" });
+		await replaceCsv(billing.id, "date,amount,product,external_id,id\n2026-07-01,10,vm,A,B");
 		await syncCloudBillingAccount(billing.id, month, session);
-		expect(await ledger(billing.id)).toMatchObject([{ id: previous!.id, sourceRef: billing.id + ":csv:id:A" }]);
-		await prisma.costEntry.create({ data: {
-			teamId, sourceType: "cloud_billing", sourceRef: previous!.sourceRef, provider: "CSV · vm", category: "other", amount: 10, effectiveDate,
-		} });
-		await expect(syncCloudBillingAccount(billing.id, month, session, true)).rejects.toMatchObject({ status: 409 });
-		expect(await ledger(billing.id)).toHaveLength(2);
+		expect(await ledger(billing.id)).toMatchObject([{ id: booked!.id, sourceRef: billing.id + ":csv:id:A" }]);
 	});
 
 	it("keeps sub-cent allocations intact until a complete currency bucket is supplied", async () => {

@@ -313,26 +313,11 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 		effectiveDate: { gte: startOfMonthUtc(month), lt: endOfMonthUtc(month) }, sourceRef: { startsWith: escapeLikeLiteral(accountId + ":") } } });
 	const key = (date: string, ref: string) => date + "|" + ref;
 	const byKey = new Map(existing.map(row => [key(row.effectiveDate.toISOString().slice(0, 10), row.sourceRef!), row]));
-	const wanted = new Set(lines.map(({ item, sourceRef }) => key(item.effectiveDate, sourceRef)));
 	const review = () => new ConflictError(costMessage("reviewCsv", currentCopyLocale()));
 	const matches = (row: typeof existing[number], item: CloudBillingLineItem) =>
 		row.currency === item.currency && row.provider === item.providerLabel.slice(0, 128)
 		&& row.amount.equals(item.amount) && row.category === item.category && (!item.notes || row.notes === item.notes);
-	const consumed = new Set<string>();
 	const moves = new Map<string, string>();
-	const aliases = new Set<string>();
-	for (const { item, sourceRef } of lines) {
-		if (!item.legacyExternalId) continue;
-		const oldKey = key(item.effectiveDate, sourceRefFor(accountId, item.legacyExternalId));
-		const prior = byKey.get(oldKey);
-		if (!prior) continue;
-		if (aliases.has(oldKey) || wanted.has(oldKey)) throw review();
-		aliases.add(oldKey);
-		if (byKey.has(key(item.effectiveDate, sourceRef)) || !matches(prior, item)) throw review();
-		moves.set(prior.id, sourceRef);
-		consumed.add(prior.id);
-	}
-
 	const naturalGroups = new Map<string, ImportLine[]>();
 	for (const line of lines) {
 		if (!line.item.externalId.startsWith("csv:natural:")) continue;
@@ -343,14 +328,13 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 	}
 	const existingGroups = new Map<string, typeof existing>();
 	for (const row of existing) {
-		if (!row.sourceRef || consumed.has(row.id)) continue;
+		if (!row.sourceRef) continue;
 		const prefix = row.sourceRef.slice(0, row.sourceRef.lastIndexOf(":") + 1);
 		if (!naturalGroups.has(prefix)) continue;
 		const rows = existingGroups.get(prefix) ?? [];
 		rows.push(row);
 		existingGroups.set(prefix, rows);
 	}
-	const aliasTargets = new Set(moves.values());
 	const removed = new Set<string>();
 	let requiresConfirmation = false;
 	for (const [prefix, group] of naturalGroups) {
@@ -361,7 +345,6 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 		const partial = rows.length > group.length;
 		const assigned: { line: ImportLine; row: typeof rows[number] }[] = [];
 		for (const line of group) {
-			if (aliasTargets.has(line.sourceRef)) continue;
 			const candidates = [...remaining].filter(row => matches(row, line.item));
 			const sameKey = candidates.find(row => row.sourceRef === line.sourceRef);
 			const unchanged = !partial && sameKey?.tags.includes(NATURAL_ORDINAL_TAG);
