@@ -412,16 +412,18 @@ async function newestOffsiteObjects(destination: string, receipts: Receipt[], un
     const prior = latest.get(receipt.type);
     if (!prior || receipt.uploadedAt > prior.uploadedAt || receipt.uploadedAt === prior.uploadedAt && receipt.id > prior.id) latest.set(receipt.type, receipt);
   }
-  const [vps, legacy] = await Promise.all([
+  const [vps, withoutDestination] = await Promise.all([
     prisma.vpsBackupRecord.findMany({
       where: { offsiteKey: { not: null }, offsiteDestination: destination },
       orderBy: [{ serverId: "asc" }, { backupType: "asc" }, { offsiteUploadedAt: "desc" }, { id: "desc" }],
       distinct: ["serverId", "backupType"],
       select: { offsiteKey: true, offsiteVersionId: true },
     }),
+    // compat(remove by 2027-06-30): VPS copies uploaded before their destination was recorded (2026-11-20) name no
+    // bucket, so their keys are protected on every destination until they are pruned or uploaded again.
     prisma.vpsBackupRecord.findMany({ where: { offsiteKey: { not: null }, offsiteDestination: null }, select: { offsiteKey: true } }),
   ]);
-  const unversioned = new Set([...unbound, ...legacy.flatMap(row => row.offsiteKey ? [row.offsiteKey] : [])]);
+  const unversioned = new Set([...unbound, ...withoutDestination.flatMap(row => row.offsiteKey ? [row.offsiteKey] : [])]);
   const versions = new Map<string, Set<string>>();
   for (const { offsiteKey, offsiteVersionId } of [...vps, ...[...latest.values()].map((r) => ({ offsiteKey: r.key, offsiteVersionId: r.versionId }))]) {
     if (!offsiteKey) continue;
