@@ -127,7 +127,11 @@ async function resolveSyncDirectory(side: SyncEndpoint, server: SyncEndpointServ
 	return physical;
 }
 
-/** Fence cleanup to the same remote accounts, even when a Server record is repointed after a crash. */
+/**
+ * Fence cleanup to the same remote accounts, even when a Server record is repointed after a crash.
+ * compat(remove by 2027-06-30): `legacy` is the form leases held before run receipts (2026-11-22), which the stale-run
+ * cleanup still compares (runtime-recovery.ts).
+ */
 export function endpointIdentity(job: { sourceServer: SyncEndpointServer; targetServer: SyncEndpointServer }, legacy = false) {
 	const endpoints = [job.sourceServer, job.targetServer].map(s => [
 		s.id, s.teamId, s.host, s.port, s.username, s.hostKeySha256,

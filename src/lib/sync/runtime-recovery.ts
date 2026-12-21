@@ -39,6 +39,8 @@ export async function reclaimStaleRunningSyncJobs(options?: {
 	const reclaimed: string[] = [];
 	async function reclaim(job: (typeof stale)[number]) {
 		const retry = job.activeRunId?.startsWith(CLEANUP_PREFIX);
+		// compat(remove by 2027-06-30): a sync that a release before 2026-11-21 left RUNNING may hold no run id: the job
+		// id names its temporary files then, and its log is the job's RUNNING one (see the release below).
 		const leaseId = retry ? job.activeRunId!.slice(CLEANUP_PREFIX.length) : (job.activeRunId ?? job.id);
 		const marker = CLEANUP_PREFIX + leaseId;
 		const moved = await prisma.$transaction(async (tx) => {
@@ -93,7 +95,10 @@ export async function reclaimStaleRunningSyncJobs(options?: {
 async function sweepOneTimeSyncAccess(jobId: string, leaseId: string) {
 	const job = await getSyncJobForExecution(jobId);
 	if (!job) throw new Error("Sync job unavailable for credential cleanup");
-	// Plain run ids predate endpoint binding and still name their original temporary files.
+	// compat(remove by 2027-06-30): leases of releases before 2026-11-22 are swept on the job's current endpoints: a
+	// plain run id (before 2026-11-21) carries no endpoint identity, and an identity written before run receipts hashes
+	// fewer fields (`endpointIdentity(job, true)`). Only this cleanup can remove their temporary keys and password
+	// files: it runs over SSH on both servers, which a migration cannot do.
 	const [runId, identity] = leaseId.split("~");
 	if (!runId) throw new Error("Missing sync run identity");
 	const receipt = readSyncRun((await prisma.syncLog.findUnique({ where: { id: leaseId }, select: { errorMessage: true } }))?.errorMessage, true);
@@ -116,7 +121,8 @@ async function sweepOneTimeSyncAccess(jobId: string, leaseId: string) {
 		// the original host for this run's cleanup only. An unchanged agent token can still address that agent.
 		const ssh = sameEndpoint ? await buildSshParamsFromServer(live, live.sshKey, live.teamId)
 			: sameAgent ? await buildSshParamsFromServer(server, null, server.teamId)
-			// Old sealed receipts omitted origin. Require a public address when no live binding can vouch for it.
+			// compat(remove by 2027-06-30): receipts sealed by runs before 2026-12-01 omit the origin, and SQL cannot add it to
+			// a sealed receipt. Without a live binding to vouch for the host, such an endpoint must resolve to a public address.
 			: await buildSshParamsFromServer({ ...server, origin: server.origin ?? "CUSTOMER", managementMode: "DIRECT" }, server.sshKey);
 		const result = await execRemoteCommand({
 			...ssh,
