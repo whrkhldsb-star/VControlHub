@@ -22,14 +22,6 @@ const scopeSchema = z.object({
   targetTeams: z.record(z.string(), teamIdSchema),
 });
 
-// compat(remove by 2027-03-31): stale-inventory job payloads enqueued by releases before the full scope was recorded.
-const legacyInventorySchema = z.object({
-  teamId: z.string().min(1),
-  userId: z.never().optional(),
-  apiTokenId: z.never().optional(),
-  targetTeams: z.never().optional(),
-});
-
 export function sftpJobScope(session: SessionPayload, nodes: Target[]) {
   return {
     userId: session.userId,
@@ -45,18 +37,10 @@ function invalidScope(): never {
 
 export function readSftpJobScope(job: SftpJob, nodeIds: string[] | undefined, permission: SftpPermission) {
   if (!job.createdBy || !nodeIds) return invalidScope();
+  // A job queued without its requester's scope cannot be checked against current grants: it fails and asks for
+  // the job to be submitted again.
   const parsed = scopeSchema.safeParse(job.payload);
-  if (!parsed.success) {
-    // Customer-scoped inventory predates the binding, but its enqueue guard
-    // required node management, a permission API tokens could not carry.
-    // An older sync could have used a revoked token and must be resubmitted.
-    const legacy = legacyInventorySchema.safeParse(job.payload);
-    if (permission !== "storage:manage-node" || !legacy.success || legacy.data.teamId !== job.teamId) return invalidScope();
-    return {
-      userId: job.createdBy, teamId: legacy.data.teamId, apiTokenId: null, permission,
-      targetTeams: Object.fromEntries(nodeIds.map(id => [id, legacy.data.teamId])),
-    };
-  }
+  if (!parsed.success) return invalidScope();
   const scope = parsed.data;
   const validTargets = nodeIds.every(id =>
     Object.hasOwn(scope.targetTeams, id) && (scope.teamId === null || scope.teamId === scope.targetTeams[id])

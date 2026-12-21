@@ -67,6 +67,7 @@ vi.mock("../sftp-stale-inventory", () => ({
   findSftpNodeForStaleInventory: findSftpNodeForStaleInventoryMock,
 }));
 
+import { t } from "@/lib/i18n/service-translations";
 import {
   enqueueSftpStaleInventorySweepIfIdle,
   parseSftpStaleInventoryJobPayload,
@@ -300,17 +301,16 @@ describe("SFTP stale inventory durable job worker", () => {
       expect(listSftpNodesForStaleInventoryMock).not.toHaveBeenCalled();
     });
 
-    it("revalidates an old customer-bound inventory job with an explicit target list", async () => {
+    it("fails a customer job queued without its requester scope and asks for it to be submitted again", async () => {
       claimNextJobMock.mockResolvedValueOnce({
-        id: "legacy", createdBy: actor.userId, teamId: "team_a",
+        id: "unscoped", createdBy: actor.userId, teamId: "team_a",
         payload: { teamId: "team_a", nodeIds: ["n1"], reason: "api" },
       });
-      listSftpNodesForStaleInventoryMock.mockResolvedValueOnce([{ id: "n1", name: "n1", teamId: "team_a", healthStatus: "HEALTHY" }]);
-      detectAndPruneSftpStaleInventoryMock.mockResolvedValueOnce({ ...sampleResult, nodeId: "n1" });
       await runSftpStaleInventoryJobWorkerOnce();
-      expect(loadJobOwnerSessionMock).toHaveBeenCalledWith(actor.userId, "team_a");
-      expect(listSftpNodesForStaleInventoryMock).toHaveBeenCalledWith(actor, ["n1"]);
-      expect(completeJobMock).toHaveBeenCalled();
+      failedTerminallyWith("unscoped", expect.any(String), t("backend.storage.sftpJobScopeInvalid"));
+      expect(loadJobOwnerSessionMock).not.toHaveBeenCalled();
+      expect(listSftpNodesForStaleInventoryMock).not.toHaveBeenCalled();
+      expect(detectAndPruneSftpStaleInventoryMock).not.toHaveBeenCalled();
     });
 
     it("compares the queued node owner for an administrator in all-customers mode", async () => {
