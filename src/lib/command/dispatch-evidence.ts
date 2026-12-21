@@ -26,12 +26,13 @@ export type DispatchEvidence = {
 
 /**
  * True unless the target is known never to have been dispatched. A completed target ran; a dispatch marker or an
- * unconfirmed transport means it may have. A failed target with an exit code other than the executor's own (255 for a
- * refusal or lost transport, 130 for a cancellation) carries a remote process's result: rows written before the
- * dispatch markers existed are recognised by that.
+ * unconfirmed transport means it may have.
  */
 export function targetMayHaveRun(target: DispatchEvidence): boolean {
   if (target.status === "COMPLETED") return true;
   if (target.sshDispatchedAt != null || target.executionChannel != null || target.outcomeUnknown) return true;
+  // compat(remove by 2027-06-30): targets that failed before the dispatch markers existed (2026-11-19) carry no marker,
+  // and stay in the command history until it is pruned. An exit code other than the executor's own (255 for a refusal
+  // or lost transport, 130 for a cancellation) is a remote process's result, so such a target may have run.
   return target.status === "FAILED" && target.exitCode !== null && target.exitCode !== 255 && target.exitCode !== 130;
 }
