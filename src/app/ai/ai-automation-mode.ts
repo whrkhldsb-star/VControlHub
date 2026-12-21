@@ -18,7 +18,7 @@
 import { DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
 import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-rules";
-import { parseParams, parseRiskReasons } from "./ai-hosted-action-utils";
+import { parseParams } from "./ai-hosted-action-utils";
 
 export type AutomationMode = "PLAN_ONLY" | "ASSISTED" | "AUTO" | "FULL_AUTO";
 export type MaxAutomationSetting = "plan" | "confirm" | "auto" | "full_auto";
@@ -321,7 +321,6 @@ export function approvalRiskDisplay(approval: {
 	params: Record<string, unknown> | string;
 	riskLevel: string;
 	effectiveRisk?: string | null;
-	riskReasons?: unknown;
 }, draftAssessment: CommandRiskAssessment | null): { risk: string; floor: RiskFloor | null } {
 	const effective = approval.effectiveRisk || approval.riskLevel;
 	if (!isCommandActionType(approval.actionType)) return { risk: effective, floor: null };
@@ -335,13 +334,8 @@ export function approvalRiskDisplay(approval: {
 	if (risk === "low" || risk === "medium" || risk === "high" || risk === "critical") {
 		return { risk, floor: riskFloor(risk, effective, approval.riskLevel) };
 	}
-	// compat(remove by 2027-03-31): cards proposed before params.commandRisk kept only the combined level and the
-	// classifier's reasons, so a read-only command is guessed from them (a sudo elevation adds its own reason).
-	// Without the guess such a card shows its combined level.
-	const reasons = parseRiskReasons(approval.riskReasons);
-	const readOnly = approval.actionType === "execute_command" && effective === approval.riskLevel
-		&& reasons.length > 0 && reasons.every((reason) => reason.startsWith("low."));
-	return readOnly ? { risk: "low", floor: riskFloor("low", effective, approval.riskLevel) } : { risk: effective, floor: null };
+	// A card that does not record the command's own level shows the level that governed it, as the server reads it.
+	return { risk: effective, floor: null };
 }
 
 /**

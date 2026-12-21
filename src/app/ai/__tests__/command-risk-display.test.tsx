@@ -85,14 +85,13 @@ describe("the command risk and the assistant's tool floor", () => {
 		expect(screen.getByText(/至少按中风险/)).toBeInTheDocument();
 	});
 
-	it("uses server evidence for older read-only commands and preserves privilege elevation", () => {
-		const legacy = { ...proposal, params: { command: "whoami" } };
-		expect(approvalRiskDisplay(legacy, null)).toEqual({ risk: "low", floor: toolFloor("medium") });
-		expect(approvalRiskDisplay({ ...legacy, riskReasons: ["low.readonly_inspect", "elevated.sudo"] }, null))
-			.toEqual({ risk: "medium", floor: null });
-		expect(approvalRiskDisplay({ ...legacy, effectiveRisk: "critical", riskReasons: ["critical.firewall_flush"] }, null))
-			.toEqual({ risk: "critical", floor: null });
-		expect(approvalRiskDisplay({ ...legacy, effectiveRisk: "high" }, classifyCommandRisk("df -h")))
+	it("shows a card that does not record the command's own level at the level that governed it", () => {
+		// Only the combined level and the classifier's reasons: the reasons are not read back into a level.
+		const unclassified = { ...proposal, params: { command: "whoami" } };
+		expect(approvalRiskDisplay(unclassified, null)).toEqual({ risk: "medium", floor: null });
+		expect(approvalRiskDisplay({ ...unclassified, effectiveRisk: "critical" }, null)).toEqual({ risk: "critical", floor: null });
+		// An edited command is classified again, and that level is the one shown.
+		expect(approvalRiskDisplay({ ...unclassified, effectiveRisk: "high" }, classifyCommandRisk("df -h")))
 			.toEqual({ risk: "low", floor: toolFloor("medium") });
 	});
 
