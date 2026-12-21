@@ -153,10 +153,9 @@ function requireProxyRoot(server: ProxyServer, locale: Locale) {
   return node.basePath.trim();
 }
 
+/** Only a confirmed stop records "stopped" (`markStopped`); any other state may still have a process. */
 function proxyMayBeActive(proxy: ServerFileProxy) {
-  // Older releases could mark a failed SSH stop as successful, leaving the PID and token behind.
-  return proxy.status !== "stopped" || proxy.pid !== null || (proxy.accessToken !== null
-    && (!proxy.expiresAt || proxy.expiresAt.getTime() > Date.now()));
+  return proxy.status !== "stopped";
 }
 
 async function checkProxyProcess(server: ProxyServer, pid: number | null, stop: boolean, locale: Locale) {

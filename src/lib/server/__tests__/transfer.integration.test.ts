@@ -89,11 +89,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     await completeServerAgentJob({ serverId: id, agentTokenHash: tokenHash, jobId: job.id, exitCode: 130 });
     await expect(pending).resolves.toMatchObject({ cancelled: true });
 
+    // A proxy whose stop is not confirmed may still run; only a confirmed stop records "stopped" and clears it.
     const proxy = await prisma.serverFileProxy.create({ data: {
-      serverId: id, port: 8080, status: "stopped", pid: 123, accessToken: "fixture", expiresAt: new Date(0),
+      serverId: id, port: 8080, status: "error", pid: 123, accessToken: "fixture", expiresAt: new Date(0),
     } });
     await expect(transfer()).rejects.toThrow();
-    await prisma.serverFileProxy.update({ where: { id: proxy.id }, data: { pid: null, accessToken: null, expiresAt: null } });
+    await prisma.serverFileProxy.update({ where: { id: proxy.id }, data: { status: "stopped", pid: null, accessToken: null, expiresAt: null } });
     await prisma.agentInstallSlot.create({ data: { serverId: id, purpose: "unified", payload: { proof: "0".repeat(64) }, expiresAt: new Date(0) } });
     await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: "orphan", tokenHash: "unreachable-agent" } });
     await expect(transfer()).rejects.toThrow();

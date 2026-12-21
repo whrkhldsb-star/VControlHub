@@ -120,14 +120,10 @@ describe("transferServerToCustomer", () => {
     expect(mocks.serverUpdate).not.toHaveBeenCalled();
   });
 
-  it("requires remote shutdown even for an unexpired legacy proxy marked stopped", async () => {
+  it("requires remote shutdown while a file proxy has no confirmed stop", async () => {
     mocks.fileProxyCount.mockResolvedValue(1);
     await expect(transferServerToCustomer("srv_1", "team_b", ADMIN, confirmed)).rejects.toThrow("backend.server.transfer.blocker.fileProxies");
-    expect(mocks.fileProxyCount).toHaveBeenCalledWith({ where: { serverId: "srv_1", OR: [
-      { status: { not: "stopped" } },
-      { pid: { not: null } },
-      { accessToken: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }] },
-    ] } });
+    expect(mocks.fileProxyCount).toHaveBeenCalledWith({ where: { serverId: "srv_1", status: { not: "stopped" } } });
     expect(mocks.serverUpdate).not.toHaveBeenCalled();
   });
 

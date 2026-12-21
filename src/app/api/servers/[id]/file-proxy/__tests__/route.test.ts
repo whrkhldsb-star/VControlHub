@@ -232,8 +232,8 @@ describe("/api/servers/[id]/file-proxy", () => {
       expect(proxyUpsertMock).not.toHaveBeenCalled();
     });
 
-    it.each([60_000, -60_000])("verifies the PID of legacy stopped records even across expiry (%s)", async (offset) => {
-      proxyFindUniqueMock.mockResolvedValue(proxyRow({ status: "stopped", expiresAt: new Date(Date.now() + offset) }));
+    it.each([60_000, -60_000])("verifies the PID of a proxy whose stop is unconfirmed even across expiry (%s)", async (offset) => {
+      proxyFindUniqueMock.mockResolvedValue(proxyRow({ status: "error", expiresAt: new Date(Date.now() + offset) }));
       sshReplies.push(["pid = 4242", "proxy_running"]);
       expect((await status()).status).toBe(409);
       expect(proxyUpdateMock).not.toHaveBeenCalled();
