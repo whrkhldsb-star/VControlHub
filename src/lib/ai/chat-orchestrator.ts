@@ -241,10 +241,9 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
   const historyActions = new Map<string, DisclosureActionRow>();
   conversation = await getConversationById(input.conversationId, input.session, undefined, historyActions);
   const refreshedAssistant = latestContinuableAssistant(conversation.messages);
-  // A REJECTED card is terminal: its reply is written with the rejection. Rows rejected before the rejection
-  // recorded its completion time are tolerated here (the claim below still requires their reply).
+  // A REJECTED card is terminal: its reply is written with the rejection, in the claim that records its completion time.
   const unsettled = refreshedAssistant?.hostedActions.some((action) =>
-    ["PENDING_APPROVAL", "APPROVED", "EXECUTING"].includes(action.status) || (!action.completedAt && action.status !== "REJECTED"),
+    ["PENDING_APPROVAL", "APPROVED", "EXECUTING"].includes(action.status) || !action.completedAt,
   );
   if (
     !refreshedAssistant ||

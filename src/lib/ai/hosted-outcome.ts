@@ -64,10 +64,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     ? { AND: [serverTeamWhere(teamScope), serverTeamWhere(teamScope, "connect")] }
     : serverTeamWhere(teamScope);
 
-  const storedResult = parseStoredObject(action.result);
-  const linkedCommandId =
-    action.commandRequestId ??
-    (typeof storedResult.commandRequestId === "string" ? storedResult.commandRequestId : null);
+  const linkedCommandId = action.commandRequestId;
 
   let command: {
     id: string;

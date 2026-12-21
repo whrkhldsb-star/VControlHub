@@ -226,9 +226,7 @@ async function findHostedArtifact(action: ClaimedAction, params: Record<string, 
   const command = await prisma.commandRequest.findUnique({
     where: {
       idempotencyKey: automation ? `ai-automation:${action.id}` : `ai-hosted-action:${action.id}`,
-      // Before proposal cards were team-stamped, their target team was already
-      // serialized in the materialized params.
-      teamId: automation && (typeof params.teamId === "string" || params.teamId === null) ? params.teamId : action.teamId,
+      teamId: action.teamId,
       initiatedByType: "ASSISTANT",
     },
     select: { id: true, status: true },
@@ -261,8 +259,7 @@ async function* interruptedHostedActions(now: Date) {
       ...(cursor && { AND: [{ OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: cursor.id } }] }] }),
       OR: [
         { completedAt: null, OR: [
-          // REJECTED: rows rejected before the rejection settled its own completion time (repair them).
-          { status: { in: ["FAILED", "COMPLETED", "REJECTED"] } },
+          { status: { in: ["FAILED", "COMPLETED"] } },
           { status: "EXECUTING", executedAt: { lt: cutoff } },
           { status: "APPROVED", approvedAt: { lt: cutoff } },
           { status: "EXECUTING", executedAt: null, createdAt: { lt: cutoff } },
@@ -286,15 +283,9 @@ async function* interruptedHostedActions(now: Date) {
 export async function recoverInterruptedHostedActions(now = new Date()) {
   let recovered = 0;
   for await (const action of interruptedHostedActions(now)) {
-    const receipt = storedRecord(action.result);
-    const linkedCommandId =
-      action.commandRequestId ??
-      (action.status === "EXECUTING" && typeof receipt.commandRequestId === "string"
-        ? receipt.commandRequestId
-        : null);
-    if (linkedCommandId && (action.status === "APPROVED" || action.status === "EXECUTING")) {
+    if (action.commandRequestId && (action.status === "APPROVED" || action.status === "EXECUTING")) {
       const cmd = await prisma.commandRequest.findUnique({
-        where: { id: linkedCommandId },
+        where: { id: action.commandRequestId },
         select: { id: true, status: true },
       });
       if (cmd && ["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"].includes(cmd.status)) {
@@ -306,9 +297,9 @@ export async function recoverInterruptedHostedActions(now = new Date()) {
         continue;
       }
     }
-    if (!action.completedAt && (action.status === "COMPLETED" || action.status === "FAILED" || action.status === "REJECTED")) {
+    if (!action.completedAt && (action.status === "COMPLETED" || action.status === "FAILED")) {
       const result = storedRecord(action.result);
-      const outcome = action.status === "FAILED" || action.status === "REJECTED"
+      const outcome = action.status === "FAILED"
         ? { success: false, status: action.status, error: action.errorMessage }
         : action.actionType === "run_playbook" ? { success: true, status: "COMPLETED", playbookId: result.playbookId, runId: result.runId, runStatus: result.status }
         : { success: true, status: "COMPLETED", data: result };
@@ -320,12 +311,7 @@ export async function recoverInterruptedHostedActions(now = new Date()) {
       recovered += synced;
       continue;
     }
-    const params = storedRecord(action.params);
-    // Earlier releases wrote the command pointer and its tool reply separately.
-    // The original receipt remains evidence even if the command has since been deleted.
-    const artifact = action.status === "APPROVED" && typeof receipt.commandRequestId === "string" && typeof receipt.requiresApproval === "boolean"
-      ? commandArtifact({ id: receipt.commandRequestId, requiresApproval: receipt.requiresApproval })
-      : await findHostedArtifact(action, params);
+    const artifact = await findHostedArtifact(action, storedRecord(action.params));
     const error = t("backend.ai.actionInterrupted");
     // A slow writer can still commit after our lookup; legacy timers may have
     // no correlation key. Retain the approval and retry the lookup on a later

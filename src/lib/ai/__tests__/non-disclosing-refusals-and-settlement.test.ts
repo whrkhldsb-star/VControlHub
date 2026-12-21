@@ -82,7 +82,7 @@ import { createAiChatResponse, createAiContinueResponse } from "@/lib/ai/chat-or
 import { prepareConfigChange } from "@/lib/ai/hosted-config-change";
 import { type HostedEndpointRow } from "@/lib/command";
 import { HostedServerDisclosureError, isNonDisclosingHostedError } from "@/lib/ai/hosted-helpers";
-import { createHostedAction, recoverInterruptedHostedActions, rejectHostedAction } from "@/lib/ai/hosted-service";
+import { createHostedAction, rejectHostedAction } from "@/lib/ai/hosted-service";
 import { getToolByName } from "@/lib/ai/hosted-tools";
 import { getConversationById } from "@/lib/ai/service-crud";
 import { claimContinuationGeneration } from "@/lib/ai/service-runtime";
@@ -324,25 +324,13 @@ describe("P2-11 a rejected card settles the turn", () => {
     }));
   });
 
-  it("lets /continue claim a turn whose legacy rejected card has its reply but no completion time", async () => {
+  it("lets /continue claim a turn whose rejected card has its reply and completion time", async () => {
     mocks.prisma.$queryRaw.mockResolvedValue([{ updatedAt: now }]);
     mocks.prisma.aiMessage.findMany.mockResolvedValue([]);
     mocks.prisma.aiMessage.findFirst.mockResolvedValueOnce({ id: "a1", role: "assistant" }).mockResolvedValueOnce({ id: "u1" });
-    mocks.prisma.aiHostedAction.findMany.mockResolvedValue([{ id: "act-1", status: "REJECTED", toolCallId: "call-1", completedAt: null }]);
+    mocks.prisma.aiHostedAction.findMany.mockResolvedValue([{ id: "act-1", status: "REJECTED", toolCallId: "call-1", completedAt: now }]);
     mocks.prisma.aiMessage.count.mockResolvedValue(1);
     await expect(claimContinuationGeneration({ conversationId: "conv-1", expectedUpdatedAt: now, expectedAssistantMessageId: "a1" }))
       .resolves.toMatchObject({ id: "u1" });
-  });
-
-  it("repairs legacy rejected rows in the maintenance sweep", async () => {
-    mocks.prisma.aiHostedAction.findMany.mockResolvedValue([{ ...action("act-1", { status: "REJECTED", completedAt: null, errorMessage: "no" }), toolCallId: "call-1" }]);
-    mocks.prisma.aiMessage.updateMany.mockResolvedValue({ count: 1 });
-    expect(await recoverInterruptedHostedActions(now)).toEqual({ recovered: 1 });
-    expect(mocks.prisma.aiHostedAction.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ id: "act-1", status: "REJECTED", completedAt: null }), data: { completedAt: now },
-    }));
-    expect(mocks.prisma.aiMessage.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: { content: expect.stringContaining('"status":"REJECTED"') },
-    }));
   });
 });

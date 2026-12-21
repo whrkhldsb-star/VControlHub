@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
 	continuationCandidate,
-	hostedActionCommandRequestId,
 	isCriticalApproval,
 	parseRiskReasons,
 	pendingApprovalsFromMessages,
@@ -80,11 +79,5 @@ describe("risk details of a card", () => {
 			riskReasons: ["critical.firewall_flush"],
 			denylisted: true,
 		});
-	});
-
-	it("finds an action's command request in its column or, for older cards, in its result", () => {
-		expect(hostedActionCommandRequestId({ commandRequestId: "cmd-1", result: null })).toBe("cmd-1");
-		expect(hostedActionCommandRequestId({ commandRequestId: null, result: JSON.stringify({ commandRequestId: "cmd-2" }) })).toBe("cmd-2");
-		expect(hostedActionCommandRequestId({ commandRequestId: null, result: "garbage" })).toBeNull();
 	});
 });

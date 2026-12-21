@@ -2,7 +2,6 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { approvalRiskDisplay } from "./ai-automation-mode";
 import {
   canRollbackConfig,
-  hostedActionCommandRequestId,
   rollbackSourceOf,
   summarizeActionResult,
 } from "./ai-hosted-action-utils";
@@ -53,7 +52,7 @@ export function AiMessageActions({
       {hostedActions.map((action) => {
         const { risk, floor } = approvalRiskDisplay(action, null);
         const tracked = trackedActions[action.id];
-        const requested = action.status === "APPROVED" && Boolean(hostedActionCommandRequestId(action));
+        const requested = action.status === "APPROVED" && Boolean(action.commandRequestId);
         return (
           <div
             key={action.id}

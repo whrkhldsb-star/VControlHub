@@ -27,6 +27,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn()
 
 const { materializeAutomationProposal, executeAutomationProposal } = await import("../automation-service");
 const { BusinessError } = await import("@/lib/errors");
+const { apiCopy } = await import("@/lib/i18n/api-copy");
 
 describe("generic AI automation proposals", () => {
   beforeEach(() => {
@@ -120,17 +121,27 @@ describe("generic AI automation proposals", () => {
       expect(createCommandRequest).not.toHaveBeenCalled();
     });
 
-    it.each([false, true])("scopes a fleet approver before resolving all targets and preserves a blank rollback (legacy=%s)", async (legacy) => {
+    it("scopes a fleet approver before resolving all targets and preserves a blank rollback", async () => {
       const template = { id: "template_key", name: "Check", createdById: actor.userId, command: "uptime", variables: [], rollbackCommand: null };
       commandTemplateFindFirst.mockResolvedValueOnce(template);
       const card = await materializeAutomationProposal({ ...plan, executionMode: "daily", dailyTime: "12:00" }, actor);
       commandTemplateFindFirst.mockResolvedValueOnce({ ...template, rollbackCommand: "new rollback {{later}}" });
       const { createScheduledTask } = await import("@/lib/scheduled-task/service");
       vi.mocked(createScheduledTask).mockResolvedValue({ id: "task" } as Awaited<ReturnType<typeof createScheduledTask>>);
-      await executeAutomationProposal(card, { userId: "admin", roles: ["admin"], currentTeamId: null }, "a", legacy ? null : card.teamId);
+      await executeAutomationProposal(card, { userId: "admin", roles: ["admin"], currentTeamId: null }, "a", card.teamId);
       expect(serverFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ teamId: card.teamId }) }));
       expect(createScheduledTask).toHaveBeenCalledWith(expect.objectContaining({ rollbackCommand: undefined, serverIds: card.serverIds }),
         expect.objectContaining({ currentTeamId: card.teamId }), "ai-automation:a");
+    });
+
+    it("refuses a card that records no customer, whichever one its plan names", async () => {
+      const card = await materializeAutomationProposal({ ...plan, executionMode: "daily", dailyTime: "12:00" }, actor);
+      const { createScheduledTask } = await import("@/lib/scheduled-task/service");
+      const { createCommandRequest } = await import("@/lib/command/service");
+      await expect(executeAutomationProposal(card, { userId: "admin", roles: ["admin"], currentTeamId: null }, "a", null))
+        .rejects.toThrow(apiCopy("apiCopy.ai.automation.noCustomer"));
+      expect(createScheduledTask).not.toHaveBeenCalled();
+      expect(createCommandRequest).not.toHaveBeenCalled();
     });
 
     it("runs an unchanged plan", async () => {

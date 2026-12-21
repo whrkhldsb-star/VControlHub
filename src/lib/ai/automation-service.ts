@@ -19,6 +19,7 @@ import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
@@ -305,11 +306,13 @@ export async function executeAutomationProposal(
   hostedActionId: string,
   actionTeamId: string | null,
 ) {
-  const teamId = actionTeamId ?? (typeof raw.teamId === "string" ? raw.teamId : null);
-  if (!teamId || (actor.currentTeamId !== teamId && !seesAllCustomers({ ...actor, currentTeamId: actor.currentTeamId ?? null }))) {
+  // The card's own customer, the one its targets were checked in when it was proposed.
+  if (!actionTeamId) throw new BusinessError(apiCopy("apiCopy.ai.automation.noCustomer"));
+  const teamId = actionTeamId;
+  if (actor.currentTeamId !== teamId && !seesAllCustomers({ ...actor, currentTeamId: actor.currentTeamId ?? null })) {
     throw new BusinessError((await serviceT())("backend.ai.automationProposalChanged"));
   }
-  // Legacy cards carry the team in their params. Verify every frozen target in that team.
+  // Verify every frozen target in that customer.
   const session = { ...actor, currentTeamId: teamId };
   const proposal = await materializeAutomationProposal(raw, session, teamId);
   if (proposal.executionMode === "now") {

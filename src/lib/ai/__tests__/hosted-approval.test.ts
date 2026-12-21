@@ -1071,15 +1071,16 @@ describe("AI hosted action approvals", () => {
 		expect(await recoverInterruptedHostedActions(now)).toEqual({ recovered: 7 });
 		expect(prismaMock.aiHostedAction.findMany).toHaveBeenCalledWith(expect.objectContaining({
 			where: { createdAt: { lte: now }, OR: [{ completedAt: null, OR: [
-				{ status: { in: ["FAILED", "COMPLETED", "REJECTED"] } },
+				{ status: { in: ["FAILED", "COMPLETED"] } },
 				{ status: "EXECUTING", executedAt: { lt: cutoff } },
 				{ status: "APPROVED", approvedAt: { lt: cutoff } },
 				{ status: "EXECUTING", executedAt: null, createdAt: { lt: cutoff } },
 				{ status: "APPROVED", approvedAt: null, createdAt: { lt: cutoff } },
 			] }, { status: "APPROVED", result: JSON.stringify({ verified: false, pendingRecheck: true }), completedAt: { lt: cutoff } }] },
 		}));
+		// A command named only in the result is not looked up by that id: without the link the card's own key decides.
 		expect(prismaMock.commandRequest.findUnique.mock.calls.map(([query]) => query.where.idempotencyKey))
-			.toEqual(["ai-hosted-action:ordinary", "ai-automation:immediate"]);
+			.toEqual(["ai-hosted-action:ordinary", "ai-automation:immediate", "ai-hosted-action:receipt"]);
 		expect(prismaMock.playbookRun.findFirst).toHaveBeenCalledWith(expect.objectContaining({
 			where: { AND: [
 				{ triggerContext: { path: ["source"], equals: "ai_hosted_action" } },
@@ -1097,7 +1098,7 @@ describe("AI hosted action approvals", () => {
 			{ actionId: "timer", status: "COMPLETED", data: { scheduledTaskId: "ai-automation:timer" } },
 			{ actionId: "uncertain", status: "APPROVED", error: expect.any(String) },
 			{ actionId: "legacy", status: "APPROVED", error: expect.any(String) },
-			{ actionId: "receipt", status: "AWAITING_REVIEW", commandRequestId: "old" },
+			{ actionId: "receipt", status: "APPROVED", error: expect.any(String) },
 		]);
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
 			where: { id: "ordinary", approvedAt, executedAt: null, status: "APPROVED", result: null, completedAt: null },

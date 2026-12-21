@@ -22,7 +22,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ToastFn } from "@/components/toast-provider";
 
-import { hostedActionCommandRequestId, isTerminalActionStatus, rollbackSourceOf } from "../ai-hosted-action-utils";
+import { isTerminalActionStatus, rollbackSourceOf } from "../ai-hosted-action-utils";
 import type { HostedActionLive, HostedActionStatus, Message } from "../ai-types";
 
 /** Where a followed action is: running now, waiting for another approver, or final. */
@@ -129,7 +129,7 @@ export function useHostedActionTracker({
     for (const message of messages) {
       if (activeConvId && message.conversationId && message.conversationId !== activeConvId) continue;
       for (const action of message.hostedActions ?? []) {
-        byId.set(action.id, { status: action.status, commandRequestId: hostedActionCommandRequestId(action) });
+        byId.set(action.id, { status: action.status, commandRequestId: action.commandRequestId ?? null });
         const sourceId = rollbackSourceOf(action);
         if (sourceId) {
           const list = rollbackStatusesBySource.get(sourceId) ?? [];

@@ -196,19 +196,6 @@ export function isTerminalActionStatus(status: string | null | undefined): boole
   return Boolean(status) && TERMINAL_ACTION_STATUSES.has(status as HostedActionStatus);
 }
 
-/** The CommandRequest behind an action: its own column, or (older cards) the id recorded in its result. */
-export function hostedActionCommandRequestId(action: Pick<HostedAction, "commandRequestId" | "result">): string | null {
-  if (action.commandRequestId) return action.commandRequestId;
-  if (!action.result) return null;
-  try {
-    const parsed: unknown = JSON.parse(action.result);
-    const id = parsed && typeof parsed === "object" ? (parsed as { commandRequestId?: unknown }).commandRequestId : null;
-    return typeof id === "string" && id ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Messages the page made up (an optimistic user bubble, a streamed reply, an error bubble): the server has none. */
 function isLocalMessage(message: Pick<Message, "id">): boolean {
   return message.id.startsWith("temp-") || message.id.startsWith("stream-");
