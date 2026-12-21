@@ -34,7 +34,7 @@ describe("GET /api/jobs/[id]/events ownership scope", () => {
           { OR: expect.arrayContaining([expect.objectContaining({ targetServerId: null }), expect.objectContaining({ targetServer: expect.any(Object) })]) },
         ],
       },
-      select: { id: true, type: true, targetServerId: true, payload: true },
+      select: { id: true, type: true },
     });
     expect(mocks.listJobEvents).toHaveBeenCalledWith({ jobId: "job-1", limit: undefined, beforeId: undefined });
   });

@@ -7,10 +7,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { unpauseDownload } from "@/lib/aria2/service";
-import { backupExecutor } from "@/lib/backup/job-link";
 import { enqueueBackupCreation, enqueueBackupRetry } from "@/lib/backup/manual-jobs";
 import { createBackupRecord, voidBackupRecord } from "@/lib/backup/service-crud";
-import { runExistingBackupRecord } from "@/lib/backup/service-runtime";
 import { backupKind } from "@/lib/backup/service-types";
 import { failedTaskSummary } from "@/lib/dashboard/attention-queries";
 import { prisma } from "@/lib/db";
@@ -18,11 +16,10 @@ import { parseDatabaseSchema } from "@/lib/db/pg-adapter";
 import { cancelDownloadTask } from "@/lib/downloads/cancel";
 import { controlDownloadTask } from "@/lib/downloads/control";
 import { enqueueDownloadExecutionJob } from "@/lib/downloads/execution-worker";
-import { cancelDownloadAttempt, downloadExecutor, findRunnableDownloadJob } from "@/lib/downloads/job-link";
+import { cancelDownloadAttempt, findRunnableDownloadJob } from "@/lib/downloads/job-link";
 import { listDownloadTasks } from "@/lib/downloads/service";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
 import { execRemoteCommand } from "@/lib/ssh/client";
-import { adoptOrVerifyDetailExecutor } from "../detail-query";
 import { requireJobForEvents } from "../event-access";
 import { cancelJobInTx, enqueueJob } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -182,77 +179,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(await findRunnableDownloadJob(prisma, resumed)).toEqual({ id: resumed.jobId });
   });
 
-  it("restricts a download journal by its server even for a pre-migration executor", async () => {
-    const reader: SessionPayload = { ...session, roles: [], permissions: ["task:read", "storage:read"] };
-    const task = await prisma.downloadTask.create({ data: download });
-    const job = await enqueueDownloadExecutionJob({ taskId: task.id, teamId: id, userId: id, mode: "direct" });
-    expect(job.targetServerId).toBe(id);
-    await prisma.job.update({ where: { id: job.id }, data: { targetServerId: null, payload: { taskId: task.id } } });
-    await expect(requireJobForEvents(job.id, reader)).resolves.toMatchObject({ id: job.id });
-    const grant = { userId: id, serverId: id };
-    await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
-    try {
-      await expect(requireJobForEvents(job.id, reader)).rejects.toMatchObject({ status: 404 });
-      const page = await listOperationTaskResult({ limit: 3 }, reader);
-      expect(page.tasks).toEqual([]);
-      expect(page.counts.all).toBe(0);
-    } finally {
-      await prisma.userServerAccess.delete({ where: { userId_serverId: grant } });
-    }
-  });
-
-  it.each([backupExecutor, downloadExecutor])("adopts only the sole newer mixed-version retry of $type", async executor => {
-    const isBackup = executor === backupExecutor;
-    const teamId = isBackup ? null : id;
-    const createdAt = new Date(1_000);
-    const detail = isBackup
-      ? await prisma.backupRecord.create({ data: { ...backup, teamId, createdAt } })
-      : await prisma.downloadTask.create({ data: { ...download, createdAt, status: "RUNNING" } });
-    const where = { id: detail.id };
-    const data = { teamId, createdBy: id, type: executor.type, title: id, payload: { [executor.payloadKey]: detail.id } };
-    const original = await prisma.job.create({ data: { ...data, createdAt: new Date(2_000) } });
-    const link = { jobId: original.id };
-    const linked = isBackup ? await prisma.backupRecord.update({ where, data: link })
-      : await prisma.downloadTask.update({ where, data: link });
-    const retry = await prisma.job.create({ data: { ...data, createdAt: new Date(3_000), status: "RUNNING",
-      attempts: 1, workerId: "new-worker", leaseExpiresAt: new Date(Date.now() + 60_000) } });
-    const adopt = () => adoptOrVerifyDetailExecutor(retry, linked, executor);
-    expect(await adopt()).toBe(false); // The linked attempt still owns the work.
-    await prisma.job.update({ where: { id: original.id }, data: { status: "FAILED", createdAt: new Date(4_000) } });
-    expect(await adopt()).toBe(false);
-    await prisma.job.update({ where: { id: original.id }, data: { createdAt: new Date(2_000) } });
-    const concurrent = await prisma.job.create({ data });
-    expect(await adopt()).toBe(false);
-    await prisma.job.update({ where: { id: concurrent.id }, data: { status: "CANCELLED" } });
-    await prisma.job.createMany({ data: [
-      { ...data, teamId: isBackup ? id : null }, { ...data, type: "unrelated" },
-      { ...data, payload: { [executor.payloadKey]: "other" } }, { ...data, createdAt: new Date(0) },
-    ] });
-    expect(await adopt()).toBe(true);
-    const current = isBackup ? await prisma.backupRecord.findUnique({ where }) : await prisma.downloadTask.findUnique({ where });
-    expect(current).toEqual({ ...linked, jobId: retry.id });
-  });
-
-  it.each(["PENDING", "COMPLETED"] as const)("resumes across a backfill of the same %s relay executor", async status => {
-    const task = await prisma.downloadTask.create({ data: { ...download, relayMode: true, aria2Gid: "0000000000000002",
-      transferManifest: { pausedUntil: Date.now() + 60_000 } } });
-    const job = await prisma.job.create({ data: { ...owner, type: "download.execute", title: id, status, payload: { taskId: task.id } } });
-    vi.mocked(unpauseDownload).mockImplementationOnce(async gid => {
-      await sql.query('UPDATE download_tasks SET "jobId" = $1 WHERE id = $2', [job.id, task.id]);
-      return gid;
-    });
-    expect(await controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).toEqual({ success: true });
-    const resumed = await prisma.downloadTask.findUniqueOrThrow({ where: { id: task.id } });
-    expect(resumed.status).toBe("RUNNING");
-    expect(await findRunnableDownloadJob(prisma, resumed)).toEqual({ id: resumed.jobId });
-    expect(resumed.jobId === job.id).toBe(status === "PENDING");
-  });
-
-  it.each(["replacement", "receipt"])("rejects a changed relay %s even when the original link was empty", async change => {
+  it.each(["replacement", "receipt"])("rejects a relay resume whose %s changed meanwhile", async change => {
     const task = await prisma.downloadTask.create({ data: { ...download, relayMode: true, aria2Gid: "0000000000000003",
       transferManifest: { pausedUntil: Date.now() + 60_000 } } });
     const data = { ...owner, type: "download.execute", title: id, payload: { taskId: task.id } };
     const job = await prisma.job.create({ data });
+    await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: job.id } });
     vi.mocked(unpauseDownload).mockImplementationOnce(async gid => {
       const next = change === "replacement" ? await prisma.job.create({ data }) : job;
       await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: next.id,
@@ -263,13 +195,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(await prisma.downloadTask.findUnique({ where: { id: task.id } })).toMatchObject({ status: "PENDING" });
   });
 
-  it.each(["PENDING", "COMPLETED", "replacement"] as const)("fences the direct stop against a %s link change", async scenario => {
+  it.each(["PENDING", "COMPLETED", "replacement"] as const)("fences the direct stop against a %s executor", async scenario => {
     const task = await prisma.downloadTask.create({ data: { ...download, status: "RUNNING", pid: 123 } });
     const data = { ...owner, type: "download.execute", title: id, payload: { taskId: task.id } };
     const job = await prisma.job.create({ data: { ...data, status: scenario === "PENDING" ? "PENDING" : "COMPLETED" } });
+    await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: job.id } });
     vi.mocked(execRemoteCommand).mockImplementationOnce(async () => {
-      const next = scenario === "replacement" ? await prisma.job.create({ data }) : job;
-      await sql.query('UPDATE download_tasks SET "jobId" = $1 WHERE id = $2', [next.id, task.id]);
+      if (scenario === "replacement") {
+        const next = await prisma.job.create({ data });
+        await sql.query('UPDATE download_tasks SET "jobId" = $1 WHERE id = $2', [next.id, task.id]);
+      }
       return { stdout: "STOPPED", stderr: "", exitCode: 0 };
     });
     const replaced = scenario === "replacement";
@@ -282,15 +217,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(linked.status).toBe(replaced ? "PENDING" : scenario === "PENDING" ? "CANCELLED" : "COMPLETED");
   });
 
-  it("resolves a legacy payload only within the same customer and coordinates cancellation after a winning CAS", async () => {
+  it("reaches only a linked executor of the same customer and cancels it after a winning CAS", async () => {
     const task = await prisma.downloadTask.create({ data: download });
     const input = { type: "download.execute", title: id, createdBy: id, payload: { taskId: task.id } };
     const other = await prisma.job.create({ data: input });
     expect(await findRunnableDownloadJob(prisma, task)).toBeNull();
+    // A link to another customer's job never reaches that job.
+    expect(await findRunnableDownloadJob(prisma, { ...task, jobId: other.id })).toBeNull();
     const job = await prisma.job.create({ data: { ...input, teamId: id, status: "RUNNING", workerId: "owner",
       workerHeartbeatAt: new Date(), leaseExpiresAt: new Date(Date.now() + 60_000) } });
-    expect(await findRunnableDownloadJob(prisma, task)).toEqual({ id: job.id });
-    expect(await cancelDownloadAttempt(task, session, "lost", { status: "RUNNING" })).toBeNull();
+    const linked = await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: job.id } });
+    expect(await findRunnableDownloadJob(prisma, linked)).toEqual({ id: job.id });
+    expect(await cancelDownloadAttempt(linked, session, "lost", { status: "RUNNING" })).toBeNull();
     expect(await prisma.jobEvent.count({ where: { jobId: job.id } })).toBe(0);
     expect(await cancelDownloadTask(session, task.id, false, "en")).toEqual({ success: true });
     const cancelled = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
@@ -300,29 +238,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(await prisma.downloadTask.findUnique({ where: { id: task.id } })).toMatchObject({ status: "CANCELLED" });
   });
 
-  it("voids a legacy backup through the internal service with the record's exact customer scope", async () => {
+  it("voids a backup through the internal service, cancelling its linked create within the record's customer", async () => {
     const record = await prisma.backupRecord.create({ data: backup });
     const data = { type: "backup.create", title: id, createdBy: id, payload: { backupId: record.id } };
     const job = await prisma.job.create({ data: { ...data, teamId: id } });
     const other = await prisma.job.create({ data });
+    await prisma.backupRecord.update({ where: { id: record.id }, data: { jobId: job.id } });
     await voidBackupRecord({ id: record.id, reason: "withdrawn" });
     expect(await prisma.job.findUnique({ where: { id: job.id } })).toMatchObject({ status: "CANCELLED" });
     expect(await prisma.job.findUnique({ where: { id: other.id } })).toMatchObject({ status: "PENDING" });
-  });
-
-  it("allows a backfill to attach the same executor between the worker read and its pending CAS", async () => {
-    const record = await prisma.backupRecord.create({ data: backup });
-    const job = await prisma.job.create({ data: { ...owner, type: "backup.create", title: id, payload: { backupId: record.id } } });
-    const claim = { id: job.id, workerId: "worker", attempts: 1 };
-    await sql.query('UPDATE backup_records SET "jobId" = $1 WHERE id = $2', [job.id, record.id]);
-    // Replay the worker's pre-backfill snapshot. A revoked submitter must still fail the pending record.
-    const read = vi.spyOn(prisma.backupRecord, "findUnique").mockResolvedValueOnce(record);
-    try {
-      await expect(runExistingBackupRecord({ id: record.id, claim, requestedBy: null })).rejects.toMatchObject({ status: 403 });
-    } finally {
-      read.mockRestore();
-    }
-    expect(await prisma.backupRecord.findUnique({ where: { id: record.id } })).toMatchObject({ jobId: job.id, status: "FAILED" });
   });
 
   it("keeps a running transfer discoverable after dispatch completes and deduplicates across attention passes", async () => {
@@ -353,7 +277,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     const task = await prisma.downloadTask.create({ data: { ...download, status: "FAILED", fileName: "failed.bin" } });
     const record = await prisma.backupRecord.create({ data: { ...backup, status: "FAILED" } });
     const data = { ...owner, title: id, status: "FAILED" as const };
-    const run = await prisma.job.create({ data: { ...data, type: "download.execute", payload: { taskId: task.id } } });
+    const run = await prisma.job.create({ data: { ...data, type: "download.execute", targetServerId: id, payload: { taskId: task.id } } });
     const create = await prisma.job.create({ data: { ...data, type: "backup.create", payload: { backupId: record.id } } });
     await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: run.id } });
     await prisma.backupRecord.update({ where: { id: record.id }, data: { jobId: create.id } });

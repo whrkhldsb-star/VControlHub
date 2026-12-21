@@ -5,7 +5,7 @@ import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
 import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { prisma } from "@/lib/db";
-import { filterLegacyJobTargets, jobVisibilityWhere } from "@/lib/job/visibility";
+import { jobVisibilityWhere } from "@/lib/job/visibility";
 import { detailVisibility, jobDetailSelection, jobDetailStatusConditions, jobSearch, jobStatusOverrides } from "./detail-visibility";
 import {
   computeUnfilteredOperationTaskCounts,
@@ -132,9 +132,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     do {
       const rows = await prisma.job.findMany({ where, ...paging(cursor),
         include: { ...links, creator: { select: { username: true, displayName: true } }, _count: { select: { events: true } } } });
-      const allowed = await filterLegacyJobTargets(rows, session);
-      const overrides = await jobStatusOverrides(allowed, session);
-      for (const job of allowed) {
+      const overrides = await jobStatusOverrides(rows, session);
+      for (const job of rows) {
         const row = { ...job, ...overrides.get(job.id) };
         if (row.type === "archive-extraction-intent") continue;
         if (statuses && !statuses.has(mapOperationStatus(row.status))) continue;

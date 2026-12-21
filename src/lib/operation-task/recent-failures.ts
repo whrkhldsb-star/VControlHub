@@ -4,7 +4,6 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
-import { filterLegacyJobTargets } from "@/lib/job/visibility";
 import { visibleSyncPaths } from "@/lib/sync/service-crud";
 import {
   deploymentStatusWhere, jobOutcomeDifferences, KNOWN_RAW_STATUSES, mapOperationStatus, operationTaskOwnerWhere,
@@ -70,15 +69,16 @@ export async function summarizeRecentFailures(session: TeamSession, window: { gt
     ]);
     add(n, newest && { id: newest.id, source: "job", title: newest.title, taskType: newest.type, updatedAt: newest.updatedAt });
     // The others show a readable detail's outcome and time instead: decided per reader, as the list decides them.
+    // Inside AND, Prisma reads an empty OR as no condition at all: a reader of no detail has none of them.
+    if (!differences.length) return;
     const dated = Object.entries(scopes.jobLinks).map(([relation, { where }]) => ({ [relation]: { is: { AND: [where, { updatedAt: window }] } } }));
     await eachPage(after => prisma.job.findMany({
       where: { AND: [scopes.jobs, { OR: differences }, { OR: [{ updatedAt: window }, ...dated] }], ...page(after) },
-      select: { id: true, title: true, type: true, status: true, updatedAt: true, targetServerId: true, payload: true, ...scopes.jobLinks },
+      select: { id: true, title: true, type: true, status: true, updatedAt: true, ...scopes.jobLinks },
       orderBy: { id: "asc" }, take: PAGE_SIZE,
     }), async rows => {
-      const visible = await filterLegacyJobTargets(rows, session);
-      const overrides = await jobStatusOverrides(visible, session);
-      for (const row of visible) {
+      const overrides = await jobStatusOverrides(rows, session);
+      for (const row of rows) {
         const { status, updatedAt } = overrides.get(row.id) ?? row;
         if (mapOperationStatus(status) === "failed" && within(updatedAt)) {
           add(1, { id: row.id, source: "job", title: row.title, taskType: row.type, updatedAt });

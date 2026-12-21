@@ -134,7 +134,7 @@ describe("backup job worker create path", () => {
       createdBy: "admin",
       payload: { backupId: "bak_platform", retentionDays: 7, scheduleId: "sched_platform" },
     });
-    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_platform", type: "FULL", status: "PENDING", teamId: null });
+    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_platform", type: "FULL", status: "PENDING", teamId: null, jobId: "job_platform" });
     mocks.runExistingBackupRecord.mockResolvedValueOnce({ id: "bak_platform", status: "COMPLETED", filePath: "backups/full.tar.gz", fileSize: 10 });
     mocks.enqueueJob.mockResolvedValue({ id: "job_retention" });
 
@@ -153,7 +153,7 @@ describe("backup job worker create path", () => {
       type: BACKUP_CREATE_JOB_TYPE,
       payload: { backupId: "bak_fail" },
     });
-    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_fail", type: "DATABASE", status: "PENDING" });
+    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_fail", type: "DATABASE", status: "PENDING", jobId: "job_fail" });
     mocks.runExistingBackupRecord.mockResolvedValueOnce({
       id: "bak_fail",
       status: "FAILED",
@@ -180,7 +180,7 @@ describe("backup job worker create path", () => {
       type: BACKUP_CREATE_JOB_TYPE,
       payload: { backupId: "bak_ok" },
     });
-    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_ok", type: "FULL", status: "PENDING" });
+    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_ok", type: "FULL", status: "PENDING", jobId: "job_ok" });
     mocks.runExistingBackupRecord.mockResolvedValueOnce({
       id: "bak_ok",
       status: "COMPLETED",
@@ -224,6 +224,15 @@ describe("backup job worker create path", () => {
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "job_retry"])("never runs a record its link does not name (%s)", async jobId => {
+    mocks.claimNextJob.mockResolvedValueOnce({ id: "job_stray", attempts: 1, type: BACKUP_CREATE_JOB_TYPE, payload: { backupId: "bak_linked" } });
+    mocks.getBackupRecord.mockResolvedValueOnce({ id: "bak_linked", type: "FULL", status: "PENDING", jobId });
+
+    expect(await runBackupJobWorkerOnce()).toBe(true);
+    expect(mocks.runExistingBackupRecord).not.toHaveBeenCalled();
+    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_stray", expect.any(String), expect.stringContaining("outside job team scope"), { attempts: 1 });
   });
 
   it("terminally fails (no retry) on a malformed payload", async () => {
@@ -436,6 +445,7 @@ describe("backup job worker create path", () => {
       type: "DATABASE",
       status: "PENDING",
       teamId: "team-1",
+      jobId: "job_create_stale",
     });
     mocks.runExistingBackupRecord.mockResolvedValueOnce({
       id: "bk-1",

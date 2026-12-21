@@ -21,7 +21,6 @@ import { createLogger } from "@/lib/logging";
 import { config } from "@/lib/config/env";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import type { Claim } from "@/lib/job/claim-context";
-import { currentDetailAttempt } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { hasBackupContent } from "./artifact";
 import { buildPortableLocalPath, prepareArchiveDirectory, resolveVpsBackupFilePath } from "./vps-backup-artifacts";
@@ -54,7 +53,7 @@ function loadBackup(recordId: string, serverId: string, options: BackupExecution
   return prisma.vpsBackupRecord.findUnique({
     where: {
       id: recordId, serverId,
-      ...(options.claim && currentDetailAttempt(options.claim.id)),
+      ...(options.claim && { jobId: options.claim.id }),
       ...(options.expectedTeamId !== undefined && { server: { teamId: options.expectedTeamId } }),
     },
     include: {
@@ -121,8 +120,8 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
   // Stamp startedAt here so durationMs can be computed on completion.
   const startedAt = new Date();
   const claimed = await prisma.vpsBackupRecord.updateMany({
-    where: { id: recordId, status: "PENDING", ...(options.claim && currentDetailAttempt(options.claim.id)) },
-    data: { status: "RUNNING", ...(options.claim && { jobId: options.claim.id }), startedAt, updatedAt: new Date(), errorMessage: null },
+    where: { id: recordId, status: "PENDING", ...(options.claim && { jobId: options.claim.id }) },
+    data: { status: "RUNNING", startedAt, updatedAt: new Date(), errorMessage: null },
   });
   if (claimed.count === 0) {
     return {

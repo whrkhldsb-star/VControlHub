@@ -14,7 +14,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
   const owner = { createdBy: prefix, teamId: prefix };
   const reader: TeamSession = { userId: prefix, currentTeamId: prefix, roles: [], permissions: ["task:read", "server:read"] };
   const current = `${prefix}-target`;
-  const legacy = `${prefix}-payload`;
   const cancelled = `${prefix}-cancelled`;
 
   beforeAll(async () => {
@@ -22,10 +21,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
     await prisma.server.create({ data: { id: prefix, teamId: prefix, name: prefix, host: "tasks.invalid", username: "fixture" } });
-    for (const id of [current, legacy, cancelled]) {
+    for (const id of [current, cancelled]) {
       await prisma.job.create({ data: {
         ...owner, id, type: "vps-backup.create", title: id, payload: { serverId: prefix },
-        targetServerId: id === legacy ? null : prefix, status: id === cancelled ? "CANCELLED" : "FAILED",
+        targetServerId: prefix, status: id === cancelled ? "CANCELLED" : "FAILED",
         vpsBackupRecord: { create: { serverId: prefix, backupType: "full", status: "COMPLETED" } },
         events: { create: { type: "claimed", message: "claimed" } },
       } });
@@ -54,25 +53,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     };
   }
 
-  it("uses a committed VPS completion for targeted and payload-only failures and preserves cancellation", async () => {
+  it("uses a committed VPS completion for a failed job and preserves cancellation", async () => {
     expect(await vpsResults(reader)).toEqual({
-      listed: { [`job:${current}`]: "completed", [`job:${legacy}`]: "completed", [`job:${cancelled}`]: "cancelled" },
-      completed: [current, legacy].sort(), failed: [], cancelled: [cancelled],
-      counts: { all: 3, running: 0, awaitingApproval: 0, failed: 0, rejected: 0 },
+      listed: { [`job:${current}`]: "completed", [`job:${cancelled}`]: "cancelled" },
+      completed: [current], failed: [], cancelled: [cancelled],
+      counts: { all: 2, running: 0, awaitingApproval: 0, failed: 0, rejected: 0 },
     });
     const page = await listOperationTaskResult({ status: "completed", limit: 1 }, reader);
     expect(page.tasks[0]).toMatchObject({ source: "job", eventCount: 1 });
-    // The dashboard counted these two completed backups as failures.
+    // The dashboard counted this completed backup as a failure.
     expect(await failedTaskSummary(reader, new Date(Date.now() + 1_000))).toEqual({ count: 0, latest: undefined });
     expect(await failedTaskSummary({ ...reader, permissions: ["task:read"] }, new Date(Date.now() + 1_000)))
-      .toMatchObject({ count: 2, latest: { source: "job" } });
+      .toMatchObject({ count: 1, latest: { source: "job" } });
   });
 
   it("keeps visible jobs in their own buckets when the reader loses server:read", async () => {
     expect(await vpsResults({ ...reader, permissions: ["task:read"] })).toEqual({
-      listed: { [`job:${current}`]: "failed", [`job:${legacy}`]: "failed", [`job:${cancelled}`]: "cancelled" },
-      completed: [], failed: [current, legacy].sort(), cancelled: [cancelled],
-      counts: { all: 3, running: 0, awaitingApproval: 0, failed: 2, rejected: 0 },
+      listed: { [`job:${current}`]: "failed", [`job:${cancelled}`]: "cancelled" },
+      completed: [], failed: [current], cancelled: [cancelled],
+      counts: { all: 2, running: 0, awaitingApproval: 0, failed: 1, rejected: 0 },
     });
   });
 
@@ -85,7 +84,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     try {
       await prisma.vpsBackupRecord.update({ where: { jobId: current }, data: { serverId } });
       expect(await vpsResults(reader)).toMatchObject({
-        completed: [legacy], failed: [current], counts: { all: 3, failed: 1 },
+        completed: [], failed: [current], counts: { all: 2, failed: 1 },
       });
     } finally {
       await prisma.vpsBackupRecord.update({ where: { jobId: current }, data: { serverId: prefix } });
@@ -93,9 +92,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
     }
   });
 
-  it("removes both kinds of target from every bucket as soon as the server grant is revoked", async () => {
+  it("removes the server's jobs from every bucket as soon as the server grant is revoked", async () => {
     const grant = { userId: prefix, serverId: prefix };
-    expect((await listOperationTaskResult({}, reader)).counts.all).toBe(3);
+    expect((await listOperationTaskResult({}, reader)).counts.all).toBe(2);
     await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
     try {
       expect(await vpsResults(reader)).toEqual({
@@ -157,7 +156,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
       await prisma.downloadTask.deleteMany({ where: owner });
       await prisma.backupRecord.deleteMany({ where: owner });
       await prisma.vpsBackupRecord.deleteMany({ where: { jobId: { in: [unfinished, pruning] } } });
-      await prisma.job.deleteMany({ where: { ...owner, id: { notIn: [current, legacy, cancelled] } } });
+      await prisma.job.deleteMany({ where: { ...owner, id: { notIn: [current, cancelled] } } });
       await prisma.storageNode.deleteMany({ where: { id: prefix } });
     });
 
@@ -187,7 +186,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
         ...statuses.map(status => listOperationTaskResult({ status }, session)),
       ]);
       expect(Object.fromEntries(all.tasks.map(task => [task.id, task.status]))).toEqual({
-        [`job:${current}`]: vps, [`job:${legacy}`]: vps, [`job:${cancelled}`]: "cancelled",
+        [`job:${current}`]: vps, [`job:${cancelled}`]: "cancelled",
         [`job:${unfinished}`]: "running", [`job:${pruning}`]: "failed",
         [`job:${publicDownload}`]: downloads[0], [`job:${privateDownload}`]: downloads[1],
         [`job:${voided}`]: backups[0], [`job:${queued}`]: backups[1], [`job:${paused}`]: backups[2],

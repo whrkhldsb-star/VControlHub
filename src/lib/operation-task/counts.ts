@@ -3,7 +3,7 @@ import { CommandRequestStatus, type Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { filterLegacyJobTargets, jobVisibilityWhere, legacyServerTarget } from "@/lib/job/visibility";
+import { jobVisibilityWhere } from "@/lib/job/visibility";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import {
@@ -94,10 +94,9 @@ export function visibleSourceWhere(session: TeamSession, scopedWhere: (ownerFiel
   };
 }
 
-/** Jobs whose shown outcome may not be their own status: a readable detail decides it, or a target still to check. */
+/** Jobs whose shown outcome may not be their own status: a readable detail decides it. */
 export function jobOutcomeDifferences(session: TeamSession, links: ReturnType<typeof jobDetailSelection>) {
-  // compat(remove by 2027-03-31): jobs older writers enqueued with the target only in their payload (see legacyServerTarget).
-  return [legacyServerTarget, ...jobDetailStatusConditions(session, links, "differences")];
+  return jobDetailStatusConditions(session, links, "differences");
 }
 
 /** resolveDeploymentOperationStatus, inverted: a linked command's status wins. */
@@ -167,15 +166,16 @@ export async function computeUnfilteredOperationTaskCounts(
       }
       addBucket(row.status, n);
     }
+    // Inside AND, Prisma reads an empty OR as no condition at all: a reader of no detail has nothing to recount.
+    if (!differences.length) return;
     for (let after: string | undefined; ;) {
       const rows = await prisma.job.findMany({
         where: { AND: [scopes.jobs, { OR: differences }], ...(after && { id: { gt: after } }) },
-        select: { id: true, type: true, status: true, targetServerId: true, payload: true, ...links },
+        select: { id: true, type: true, status: true, ...links },
         orderBy: { id: "asc" }, take: GROUP_PAGE_SIZE,
       });
-      const visible = await filterLegacyJobTargets(rows, session);
-      const overrides = await jobStatusOverrides(visible, session);
-      for (const row of visible) addBucket(overrides.get(row.id)?.status ?? row.status, 1);
+      const overrides = await jobStatusOverrides(rows, session);
+      for (const row of rows) addBucket(overrides.get(row.id)?.status ?? row.status, 1);
       if (rows.length < GROUP_PAGE_SIZE) break;
       after = rows.at(-1)!.id;
     }

@@ -64,7 +64,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("quick servi
 		const server = await prisma.server.create({ data: { name: slug, teamId: b.id, host: slug + ".test", username: "fixture" } });
 		const job = await prisma.job.create({ data: {
 			type: QUICK_SERVICE_JOB_TYPE, title: slug, status: "FAILED", errorMessage: "private failure", createdBy: user.id,
-			teamId: a.id, payload: { action: "start", slug, serverId: server.id },
+			teamId: a.id, targetServerId: server.id, payload: { action: "start", slug, serverId: server.id },
 		} });
 		try {
 			const read = (currentTeamId: string | null) => readQuickServiceJobStates([job.id], { ...session, currentTeamId });

@@ -1,18 +1,15 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
-import {
-  cancelDetailExecutor, currentDetailAttempt, findBackfillCandidate, findDetailExecutor, runnableAttempt, type JobDetail,
-} from "@/lib/job/detail-query";
+import { cancelDetailExecutor, findDetailExecutor, runnableAttempt, type JobDetail } from "@/lib/job/detail-query";
 
 export const DOWNLOAD_EXECUTION_JOB_TYPE = "download.execute";
-export const downloadExecutor = { type: DOWNLOAD_EXECUTION_JOB_TYPE, payloadKey: "taskId", table: Prisma.sql`download_tasks` };
+export const downloadExecutor = { type: DOWNLOAD_EXECUTION_JOB_TYPE, payloadKey: "taskId" };
 
-export async function captureDownloadAttempt(task: JobDetail & { createdAt: Date }) {
-  const backfillId = await findBackfillCandidate(task, downloadExecutor);
-  const link = backfillId ? currentDetailAttempt(backfillId) : { jobId: task.jobId };
+/** The attempt a later change is fenced against: a CAS on this link fails once a retry or resume replaced it. */
+export async function captureDownloadAttempt(task: JobDetail) {
   return {
-    detail: { id: task.id, teamId: task.teamId, jobId: backfillId ?? task.jobId },
-    where: { id: task.id, teamId: task.teamId, ...link },
+    detail: { id: task.id, teamId: task.teamId, jobId: task.jobId },
+    where: { id: task.id, teamId: task.teamId, jobId: task.jobId },
   };
 }
 
@@ -30,7 +27,7 @@ export function attachDownloadJob(tx: Prisma.TransactionClient, task: JobDetail,
 }
 
 export async function cancelDownloadAttempt(
-  task: JobDetail & { createdAt: Date }, session: SessionPayload, errorMessage: string,
+  task: JobDetail, session: SessionPayload, errorMessage: string,
   condition: Pick<Prisma.DownloadTaskWhereInput, "status" | "transferManifest">,
   snapshot?: Awaited<ReturnType<typeof captureDownloadAttempt>>,
 ) {

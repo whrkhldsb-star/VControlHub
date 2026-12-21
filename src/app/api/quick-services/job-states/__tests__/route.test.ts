@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { POST } from "../route";
 
-const { authorize, read, servers } = vi.hoisted(() => ({ authorize: vi.fn(), read: vi.fn(), servers: vi.fn() }));
+const { authorize, read } = vi.hoisted(() => ({ authorize: vi.fn(), read: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: authorize }));
-vi.mock("@/lib/db", () => ({ prisma: { job: { findMany: read }, server: { findMany: servers } } }));
+vi.mock("@/lib/db", () => ({ prisma: { job: { findMany: read } } }));
 
 function query(jobIds: unknown, team = "team") {
   return POST(new Request("http://local/api/quick-services/job-states", {
@@ -18,7 +18,6 @@ describe("quick service job states", () => {
     vi.clearAllMocks();
     authorize.mockResolvedValue({ session: { userId: "u", roles: [], currentTeamId: "team" } });
     read.mockResolvedValue([{ id: "job", status: "RUNNING", createdBy: "u", payload: {} }]);
-    servers.mockResolvedValue([]);
   });
 
   it.each([401, 403])("returns %i before reading jobs", async (status) => {
@@ -50,13 +49,14 @@ describe("quick service job states", () => {
     ] });
   });
 
-  it("hides a server-bound job and its error even from its creator after per-server access is revoked", async () => {
-    read.mockResolvedValueOnce([
-      { id: "job-revoked", status: "FAILED", createdBy: "u", errorMessage: "secret stderr", payload: { serverId: "srv-1", action: "install", slug: "alist" } },
-    ]);
-    servers.mockResolvedValueOnce([]);
+  it("reads a server-bound job only through the reader's current connect grant to its target", async () => {
+    read.mockResolvedValueOnce([]);
     expect(await (await query(["job-revoked"], "team")).json()).toEqual({ jobs: [] });
-    expect(servers).toHaveBeenCalledOnce();
+    const [, visibility] = read.mock.calls[0]![0].where.AND;
+    expect(visibility.AND.at(-1).OR).toContainEqual({
+      type: "quick_service.lifecycle",
+      targetServer: { is: { AND: [expect.any(Object), { OR: [{ userAccess: { none: { userId: "u" } } }, { userAccess: { some: { userId: "u", canConnect: true } } }] }] } },
+    });
   });
 
   it("allows administrators to follow jobs on the hub host", async () => {

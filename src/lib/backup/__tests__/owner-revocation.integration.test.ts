@@ -41,7 +41,8 @@ it.each([
  // Not claimable until this test makes it so: the integration suites share one
  // database and another file's runVpsBackupJobWorkerOnce() must not pick this
  // job up (a global LIMIT-1 claim) before the assertions below run.
- const job=await prisma.job.create({data:{type:"vps-backup.create",title:id,teamId:id,createdBy:id,maxAttempts:1,payload:{recordId:record.id,serverId:id,teamId:id},availableAt:new Date(Date.now()+60_000)}});
+ const job=await prisma.job.create({data:{type:"vps-backup.create",title:id,teamId:id,createdBy:id,maxAttempts:1,targetServerId:id,payload:{recordId:record.id,serverId:id,teamId:id},availableAt:new Date(Date.now()+60_000)}});
+ await prisma.vpsBackupRecord.update({where:{id:record.id},data:{jobId:job.id}});
  // Park every other claimable job of this type first, then make only ours due:
  // the claim orders by availableAt, so another suite's older pending job would
  // otherwise be taken instead of this one.
@@ -57,7 +58,8 @@ it("permits an active owner in a live customer to reach dispatch",async()=>{
  await prisma.user.update({where:{id},data:{status:"ACTIVE"}});
  await prisma.team.update({where:{id},data:{deletedAt:null}});
  const record=await prisma.vpsBackupRecord.create({data:{serverId:id,createdBy:id,backupType:"nginx-config",status:"PENDING"}});
- const job=await prisma.job.create({data:{type:"vps-backup.create",title:id,teamId:id,createdBy:id,maxAttempts:1,payload:{recordId:record.id,serverId:id,teamId:id},availableAt:new Date(Date.now()+60_000)}});
+ const job=await prisma.job.create({data:{type:"vps-backup.create",title:id,teamId:id,createdBy:id,maxAttempts:1,targetServerId:id,payload:{recordId:record.id,serverId:id,teamId:id},availableAt:new Date(Date.now()+60_000)}});
+ await prisma.vpsBackupRecord.update({where:{id:record.id},data:{jobId:job.id}});
  await prisma.job.updateMany({where:{type:"vps-backup.create",id:{not:job.id},status:"PENDING",availableAt:{lte:new Date()}},data:{availableAt:new Date(Date.now()+120_000)}});
  await prisma.job.update({where:{id:job.id},data:{availableAt:new Date()}});
  await runVpsBackupJobWorkerOnce();

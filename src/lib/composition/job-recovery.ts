@@ -11,33 +11,14 @@ import { isRecord } from "@/lib/type-guards";
 async function recoverVpsBackup(
   job: Parameters<StaleJobHandlers["onExhausted"]>[0], recordId: string, tx: Prisma.TransactionClient,
 ) {
-  const jobId = job.id;
   const record = await tx.vpsBackupRecord.findUnique({
     where: {
-      id: recordId, status: "COMPLETED", OR: [{ jobId }, { jobId: null }],
+      id: recordId, status: "COMPLETED", jobId: job.id,
       server: { teamId: job.teamId }, ...(job.targetServerId && { serverId: job.targetServerId }),
     },
-    select: {
-      jobId: true, serverId: true, createdAt: true,
-      localPath: true, fileSize: true, checksumSha256: true, completedAt: true,
-    },
+    select: { localPath: true, fileSize: true, checksumSha256: true, completedAt: true },
   });
   if (!record) return;
-
-  // compat(remove by 2027-03-31): an earlier writer may have completed an unlinked archive.
-  // Only adopt the sole matching executor, with the same target and customer.
-  if (!record.jobId) {
-    const candidates = await tx.job.findMany({
-      where: {
-        type: VPS_BACKUP_CREATE_JOB_TYPE, teamId: job.teamId, createdAt: { gte: record.createdAt },
-        targetServerId: record.serverId, payload: { path: ["recordId"], equals: recordId },
-      },
-      select: { id: true }, take: 2,
-    });
-    if (candidates.length !== 1 || candidates[0]?.id !== jobId) return;
-    const linked = await tx.vpsBackupRecord.updateMany({ where: { id: recordId, jobId: null, status: "COMPLETED" }, data: { jobId } });
-    if (!linked.count) return;
-  }
   const { fileSize, checksumSha256, localPath, completedAt } = record;
   return { result: { fileSize, checksumSha256, localPath }, completedAt };
 }

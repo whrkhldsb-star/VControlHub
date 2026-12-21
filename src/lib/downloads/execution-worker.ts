@@ -4,7 +4,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { adoptOrVerifyDetailExecutor, currentDetailAttempt, ownsJobDetail } from "@/lib/job/detail-query";
+import { ownsJobDetail } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob, pruneTerminalJobsByType } from "@/lib/job/service";
@@ -13,7 +13,7 @@ import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
-import { attachDownloadJob, downloadExecutor, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
+import { attachDownloadJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
@@ -199,7 +199,7 @@ function buildServerForExec(
 /** A task that can never start fails visibly instead of staying queued. */
 async function failTaskBeforeStart(taskId: string, jobId: string, errorMessage: string) {
   await prisma.downloadTask.updateMany({
-    where: { id: taskId, ...currentDetailAttempt(jobId), status: { in: ["PENDING", "RUNNING"] } },
+    where: { id: taskId, jobId, status: { in: ["PENDING", "RUNNING"] } },
     data: { status: "FAILED", errorMessage },
   }).catch((error: unknown) => logger.warn("Could not fail a download task that cannot start", { taskId, error: String(error) }));
 }
@@ -221,7 +221,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     const task = await loadTaskRow(payload.taskId);
     signal.throwIfAborted();
     if (!task) return { terminalError: `Download task ${payload.taskId} does not exist` };
-    if (!await adoptOrVerifyDetailExecutor(job, task, downloadExecutor)) {
+    if (!ownsJobDetail(job, task)) {
       return { terminalError: "Download executor no longer owns this task" };
     }
     // Reconciliation only visits running tasks. Fail a task that cannot start here.
@@ -271,7 +271,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     if (refusal) {
       const { prisma } = await import("@/lib/db");
       await prisma.downloadTask.updateMany({
-        where: { id: task.id, ...currentDetailAttempt(job.id), status: { in: ["PENDING", "RUNNING"] } },
+        where: { id: task.id, jobId: job.id, status: { in: ["PENDING", "RUNNING"] } },
         data: { status: "FAILED", errorMessage: refusal.slice(0, 2000) },
       });
       return { terminalError: refusal.slice(0, 2000) };
@@ -296,7 +296,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       && (task.relayMode || (task.status === "PENDING" && limits?.remainingBytes != null)));
     if (stagedHttp && !task.relayMode) {
       const switched = await prisma.downloadTask.updateMany({
-        where: { id: task.id, ...currentDetailAttempt(job.id), status: "PENDING" }, data: { relayMode: true },
+        where: { id: task.id, jobId: job.id, status: "PENDING" }, data: { relayMode: true },
       });
       if (!switched.count) throw new Error("Download changed before relay selection");
     }

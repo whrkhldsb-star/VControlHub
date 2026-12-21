@@ -2,7 +2,7 @@ import { JobStatus } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { QUICK_SERVICE_JOB_TYPE, quickServiceJobServerId } from "@/lib/job/quick-service-target";
-import { filterLegacyJobTargets, jobVisibilityWhere } from "@/lib/job/visibility";
+import { jobVisibilityWhere } from "@/lib/job/visibility";
 import { isRecord } from "@/lib/type-guards";
 
 /** Where one queued lifecycle job stands, as the Quick Services page polls it. */
@@ -41,7 +41,7 @@ export async function readQuickServiceJobStates(
 			select: { id: true, type: true, status: true, targetServerId: true, payload: true, errorMessage: true, createdBy: true },
 			take: batch.length,
 		});
-		for (const row of await filterLegacyJobTargets(rows, session)) {
+		for (const row of rows) {
 			const payload = isRecord(row.payload) ? row.payload : {};
 			const mayReadError = admin || row.createdBy === session.userId;
 			if (!mayReadError && !row.targetServerId && !quickServiceJobServerId(payload)) continue;

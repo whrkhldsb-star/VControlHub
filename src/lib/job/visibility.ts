@@ -2,11 +2,8 @@ import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverAccessWhere } from "@/lib/auth/server-access";
 import { activeCustomerTeamWhere, isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
-import { isRecord } from "@/lib/type-guards";
-import { HUB_HOST_INSTANCE_KEY, QUICK_SERVICE_JOB_TYPE, quickServiceJobServerId } from "./quick-service-target";
+import { HUB_HOST_INSTANCE_KEY, QUICK_SERVICE_JOB_TYPE } from "./quick-service-target";
 
-const downloadJob = "download.execute";
 const vpsPrefixes = ["vps-backup.", "vps_backup."];
 
 function visibleServer(session: TeamSession, quickService: boolean): Prisma.ServerWhereInput {
@@ -14,6 +11,18 @@ function visibleServer(session: TeamSession, quickService: boolean): Prisma.Serv
   if (!quickService || isGlobalTeamManager(session)) return read;
   return { AND: [read, serverAccessWhere(session.userId, "connect")] };
 }
+
+/**
+ * Work on the hub itself: no target server, and none named in the payload or implied by the job type. Deleting a
+ * server clears its jobs' target and leaves the server in their payload: such a job stays behind that server's
+ * grant, which no longer exists, and never counts as hub work.
+ */
+const hubWork: Prisma.JobWhereInput = {
+  targetServerId: null,
+  payload: { path: ["serverId"], equals: Prisma.AnyNull },
+  NOT: [{ type: "download.execute" }, ...vpsPrefixes.map(startsWith => ({ type: { startsWith } }))],
+  OR: [{ type: { not: QUICK_SERVICE_JOB_TYPE } }, { payload: { path: ["instanceKey"], equals: HUB_HOST_INSTANCE_KEY } }],
+};
 
 /** Service status can be shared by peers. The journal and task list require ownership. */
 export function jobVisibilityWhere(session: TeamSession, audience: "owner" | "service" = "owner"): Prisma.JobWhereInput {
@@ -24,61 +33,11 @@ export function jobVisibilityWhere(session: TeamSession, audience: "owner" | "se
   const conditions: Prisma.JobWhereInput[] = [scope];
   if (!service && !sessionHasPermission(session, "team:manage")) conditions.push({ createdBy: session.userId });
   if (!admin || session.currentTeamId) {
-    const read = visibleServer(session, false);
     conditions.push({ OR: [
-      // Only the current download attempt can rely on the detail's server grant.
-      { targetServerId: null, OR: [
-        { downloadTask: { is: { ...customer, server: read } } },
-        { downloadTask: null, OR: [
-          { type: { not: downloadJob } },
-          { payload: { path: ["serverId"], not: Prisma.AnyNull } },
-        ] },
-      ] },
+      hubWork,
       { type: QUICK_SERVICE_JOB_TYPE, targetServer: { is: visibleServer(session, true) } },
-      { type: { not: QUICK_SERVICE_JOB_TYPE }, targetServer: { is: read } },
+      { type: { not: QUICK_SERVICE_JOB_TYPE }, targetServer: { is: visibleServer(session, false) } },
     ] });
   }
   return conditions.length === 1 ? scope : { AND: conditions };
-}
-
-// Older writers can still enqueue during rollout. A deleted server also leaves
-// a null FK. Never treat a payload naming an inaccessible host as a local job.
-// compat(remove by 2027-03-31): jobs older writers enqueue with the target only in their payload.
-export const legacyServerTarget = {
-  targetServerId: null, OR: [
-    { payload: { path: ["serverId"], not: Prisma.AnyNull } },
-    { type: QUICK_SERVICE_JOB_TYPE },
-    ...vpsPrefixes.map(startsWith => ({ type: { startsWith } })),
-  ],
-} satisfies Prisma.JobWhereInput;
-
-export async function filterLegacyJobTargets<T extends { type: string; targetServerId: string | null; payload: Prisma.JsonValue }>(
-  rows: T[], session: TeamSession,
-): Promise<T[]> {
-  if (isGlobalTeamManager(session) && !session.currentTeamId) return rows;
-  const legacy = new Map<T, string>();
-  const hidden = new Set<T>();
-  for (const row of rows) {
-    if (row.targetServerId) continue;
-    const payload = isRecord(row.payload) ? row.payload : {};
-    const quick = row.type === QUICK_SERVICE_JOB_TYPE;
-    const id = quick ? quickServiceJobServerId(payload) : payload.serverId;
-    if (typeof id === "string" && id.trim()) {
-      legacy.set(row, id);
-      continue;
-    }
-    const unresolvedQuickService = quick && payload.instanceKey !== HUB_HOST_INSTANCE_KEY;
-    if (payload.serverId != null || unresolvedQuickService || vpsPrefixes.some(prefix => row.type?.startsWith(prefix))) hidden.add(row);
-  }
-  for (const quickService of [true, false]) {
-    const targets = [...legacy].filter(([row]) => (row.type === QUICK_SERVICE_JOB_TYPE) === quickService);
-    if (!targets.length) continue;
-    const servers = await prisma.server.findMany({
-      where: { id: { in: targets.map(([, id]) => id) }, ...visibleServer(session, quickService) },
-      select: { id: true },
-    });
-    const visible = new Set(servers.map(server => server.id));
-    for (const [row, id] of targets) if (!visible.has(id)) hidden.add(row);
-  }
-  return rows.filter(row => !hidden.has(row));
 }

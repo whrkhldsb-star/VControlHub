@@ -1,4 +1,4 @@
-import { Prisma, type BackupRecord } from "@prisma/client";
+import type { BackupRecord, Prisma } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -6,7 +6,7 @@ import { cancelDetailExecutor, findDetailExecutor, type JobDetail } from "@/lib/
 import { enqueueJob } from "@/lib/job/service";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
-export const backupExecutor = { type: BACKUP_CREATE_JOB_TYPE, payloadKey: "backupId", table: Prisma.sql`backup_records` };
+export const backupExecutor = { type: BACKUP_CREATE_JOB_TYPE, payloadKey: "backupId" };
 
 export function findBackupExecutor(tx: Prisma.TransactionClient, record: JobDetail) {
   return findDetailExecutor(tx, record, backupExecutor);

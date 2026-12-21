@@ -125,6 +125,7 @@ function makeJob(overrides: Partial<Record<string, unknown>> = {}) {
 function makeTaskRow() {
   return {
     id: "task-1",
+    jobId: "job-dl-1",
     serverId: "server-1",
     url: "https://example.com/file.iso",
     targetPath: "/srv/cloud/downloads",
@@ -502,7 +503,7 @@ describe("download execution durable job worker", () => {
       await expect(runDownloadExecutionJobWorkerOnce()).resolves.toBe(true);
 
       expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith({
-        where: { id: task.id, OR: [{ jobId: "job-dl-1" }, { jobId: null }], status: "PENDING" }, data: { relayMode: true },
+        where: { id: task.id, jobId: "job-dl-1", status: "PENDING" }, data: { relayMode: true },
       });
       expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith(
         task.id, expect.anything(), [task.url], task.targetPath, task.fileName, task.maxSpeedKb,
@@ -546,9 +547,12 @@ describe("download execution durable job worker", () => {
     it("admits three transfers and leaves the next job queued until a slot is free", async () => {
       const transfers = Promise.withResolvers<void>();
       executeDirectDownloadMock.mockReturnValue(transfers.promise);
+      // Each transfer is the linked executor of its own task.
+      prismaDownloadTaskFindUniqueMock.mockImplementation(async ({ where }: { where: { id: string } }) => ({ ...makeTaskRow(), id: where.id, jobId: where.id }));
+      const job = (id: string) => makeJob({ id, payload: { ...(makeJob().payload as Prisma.JsonObject), taskId: id } });
       const running = [];
       for (const id of ["first", "second", "third"]) {
-        claimNextJobMock.mockResolvedValueOnce(makeJob({ id }));
+        claimNextJobMock.mockResolvedValueOnce(job(id));
         running.push(runDownloadExecutionJobWorkerOnce());
         await vi.waitFor(() => expect(executeDirectDownloadMock).toHaveBeenCalledTimes(running.length));
       }
@@ -556,7 +560,7 @@ describe("download execution durable job worker", () => {
       expect(claimNextJobMock).toHaveBeenCalledTimes(3);
       transfers.resolve();
       await expect(Promise.all(running)).resolves.toEqual([true, true, true]);
-      claimNextJobMock.mockResolvedValueOnce(makeJob({ id: "fourth" }));
+      claimNextJobMock.mockResolvedValueOnce(job("fourth"));
       expect(await runDownloadExecutionJobWorkerOnce()).toBe(true);
     });
 
@@ -621,6 +625,17 @@ describe("download execution durable job worker", () => {
   // worker must NOT re-launch the side effects; it must mirror the
   // business state into the job.
   describe("New-C: idempotency guard on terminal downloadTask status", () => {
+    it.each([null, "job-dl-retry"])("never dispatches for a task its link does not name (%s)", async jobId => {
+      claimNextJobMock.mockResolvedValueOnce(makeJob());
+      prismaDownloadTaskFindUniqueMock.mockResolvedValueOnce({ ...makeTaskRow(), jobId });
+
+      expect(await runDownloadExecutionJobWorkerOnce()).toBe(true);
+      expect(executeDirectDownloadMock).not.toHaveBeenCalled();
+      expect(failJobTerminalMock).toHaveBeenCalledWith(
+        "job-dl-1", expect.any(String), "Download executor no longer owns this task", expect.anything(),
+      );
+    });
+
     it("completes the job without re-dispatching when the task is already COMPLETED", async () => {
       claimNextJobMock.mockResolvedValueOnce(makeJob());
       prismaDownloadTaskFindUniqueMock.mockResolvedValueOnce({
