@@ -15,6 +15,7 @@ import { assertTurnstileAccepted, checkTurnstilePair, effectiveTurnstilePair, TU
 import { encrypt, isEncrypted } from "@/lib/crypto/service";
 import { readSettingValues, relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";
 import { allowsKeylessProvider } from "@/lib/ai/provider-http";
+import { storedProviderModelList } from "@/lib/ai/schema";
 
 import { resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
 import { safeDecryptApiKey } from "@/lib/ai/service-crud";
@@ -169,7 +170,7 @@ export async function importAiProviders(
           ...(clearKey ? { apiKey: "" } : r.apiKey ? { apiKey: importedProviderKey(r.apiKey) } : {}),
           baseUrl: r.baseUrl,
           defaultModel: r.defaultModel,
-          availableModels: r.availableModels,
+          availableModels: storedProviderModelList(r.availableModels),
           isDefault: defaults.get(ownerOf(r)) === r.id,
           enabled: r.enabled && (allowsKeylessProvider(r.baseUrl, r.type) || !clearKey && Boolean(r.apiKey || current.apiKey)),
           settings: r.settings as Prisma.InputJsonValue,
@@ -179,7 +180,7 @@ export async function importAiProviders(
     } else {
       await tx.aiProvider.create({ data: {
         id: r.id, name: r.name, type: r.type as never, apiKey: importedProviderKey(r.apiKey ?? ""), baseUrl: r.baseUrl,
-        defaultModel: r.defaultModel, availableModels: r.availableModels, isDefault: defaults.get(ownerOf(r)) === r.id,
+        defaultModel: r.defaultModel, availableModels: storedProviderModelList(r.availableModels), isDefault: defaults.get(ownerOf(r)) === r.id,
         enabled: r.enabled && (Boolean(r.apiKey) || allowsKeylessProvider(r.baseUrl, r.type)), settings: r.settings as Prisma.InputJsonValue, createdBy: r.createdBy,
       } });
       counts.created++;

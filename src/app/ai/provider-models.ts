@@ -1,5 +1,3 @@
-import { usableProviderModelIds } from "@/lib/ai/schema";
-
 /**
  * The provider's model list as the edit form shows it: comma separated.
  *
@@ -8,7 +6,7 @@ import { usableProviderModelIds } from "@/lib/ai/schema";
  * stored `["gpt-4o"` and `"gpt-4o-mini"]` as models, and the next edit wrapped them again.
  */
 export function modelsForEditing(stored: string): string {
-	return usableProviderModelIds(parseStoredModels(stored)).join(",");
+	return parseStoredModels(stored).join(",");
 }
 
 /** The ids in a stored list (a JSON array, or a comma list), repaired of the quotes and brackets earlier edits left. */

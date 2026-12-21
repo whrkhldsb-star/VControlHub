@@ -44,7 +44,7 @@ describe("refreshing a saved provider's models", () => {
 	});
 
 	it("gives a reason for an unreachable provider too, and the default model when nothing was saved", async () => {
-		mocks.findFirst.mockResolvedValue({ ...saved, availableModels: "not json" });
+		mocks.findFirst.mockResolvedValue({ ...saved, availableModels: "[]" });
 		mocks.fetchModels.mockRejectedValueOnce(new Error("Unable to connect to AI provider"));
 
 		const result = await withApiCopyLocale("zh", () => fetchModelsFromProvider("p1", "u1"));

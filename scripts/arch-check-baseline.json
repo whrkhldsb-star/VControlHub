@@ -415,7 +415,7 @@
         "src/lib/ai/hosted-disclosure.ts": 562,
         "src/lib/ai/hosted-tools.ts": 519,
         "src/lib/ai/ops/service.ts": 525,
-        "src/lib/ai/service-runtime.ts": 529,
+        "src/lib/ai/service-runtime.ts": 523,
         "src/lib/alert/service.ts": 673,
         "src/lib/backup/service-runtime.ts": 557,
         "src/lib/command/approval-policy-overrides-service.ts": 579,

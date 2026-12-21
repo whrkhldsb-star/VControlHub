@@ -65,15 +65,25 @@ const MAX_PROVIDER_MODELS_TEXT = 400_000;
 export const providerModelIdSchema = z.string().trim().min(1).max(256);
 export const providerModelListSchema = z.array(providerModelIdSchema).max(MAX_PROVIDER_MODELS, "Too many models")
   .transform((models) => [...new Set(models)]);
-/** Read valid IDs from pre-upgrade model lists without losing the rest of the list. */
-export function usableProviderModelIds(values: unknown[]) {
+/**
+ * A model list from outside the hub (an export package, possibly of an earlier release) as the hub stores one: the
+ * valid ids of a JSON array, trimmed, each once, in order, at most 10,000; anything else holds none. Packages are
+ * files the hub does not control, so this stays at the import boundary for good; stored lists are read as they are.
+ */
+export function storedProviderModelList(raw: string): string {
+  let values: unknown;
+  try {
+    values = JSON.parse(raw);
+  } catch {
+    values = null;
+  }
   const ids = new Set<string>();
-  for (const value of values) {
+  for (const value of Array.isArray(values) ? values : []) {
     const model = providerModelIdSchema.safeParse(value);
     if (model.success) ids.add(model.data);
     if (ids.size === MAX_PROVIDER_MODELS) break;
   }
-  return [...ids];
+  return JSON.stringify([...ids]);
 }
 
 const csvModels = z.string().trim().max(MAX_PROVIDER_MODELS_TEXT, "Model list is too long")

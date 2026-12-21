@@ -16,7 +16,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { modelListRefusalMessage } from "./provider-errors";
 import { allowsKeylessProvider, resolveDefaultProviderBaseUrl, fetchProviderModels, postProviderChat, providerApiRoot, trimProviderBaseUrl } from "./provider-http";
 
-import { usableProviderModelIds } from "./schema";
+import { providerModelListSchema } from "./schema";
 import {
 	ACTIVE_GENERATION,
 	GENERATION_EXPIRY_MS,
@@ -272,13 +272,7 @@ export async function fetchModelsFromProvider(providerId: string, userId: string
 		models = await fetchModelsFromCredentials({ apiKey: safeDecryptApiKey(provider.apiKey), baseUrl: provider.baseUrl, type: provider.type });
 	} catch (error) {
 		// The saved list stays usable, but never passes for the provider's answer: a revoked key looked valid.
-		let saved: string[] = [];
-		try {
-			const parsed: unknown = JSON.parse(provider.availableModels || "[]");
-			if (Array.isArray(parsed)) saved = usableProviderModelIds(parsed);
-		} catch {
-			saved = [];
-		}
+		const saved = providerModelListSchema.parse(JSON.parse(provider.availableModels));
 		const reason = modelListRefusalMessage(error) ?? (error instanceof AppError ? error.message : apiCopy("apiCopy.failed.to.fetch.model.list.d5934edd"));
 		return { models: (saved.length > 0 ? saved : [provider.defaultModel]).map(namedModel), fallbackReason: reason };
 	}
