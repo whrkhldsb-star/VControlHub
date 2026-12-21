@@ -181,8 +181,7 @@ export function buildPortableDeploymentPackage(options: { domain?: string; appNa
 		"npm run build:runtime",
 		// The release migration every installer runs, once the build succeeded: the
 		// reviewed-migration preflight, a snapshot of a database with pending
-		// migrations, migrate deploy and the role sync under one lock, then the job
-		// detail backfill.
+		// migrations, migrate deploy and the role sync under one lock.
 		"NODE_ENV=production node scripts/release-migrate.mjs --pre-migrate-backup --seed",
 		"",
 	].join("\n");

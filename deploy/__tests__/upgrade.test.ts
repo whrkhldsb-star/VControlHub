@@ -5,24 +5,21 @@ import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "n
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { acquireBackfillLock } from "../../scripts/backfill-job-detail-links.mjs";
+import { afterEach, describe, expect, it } from "vitest";
 import { isApprovedPendingMigration, isAutomaticMigration } from "../check-upgrade-migrations.mjs";
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const describeLinux = process.platform === "linux" ? describe : describe.skip;
 
-describe("post-migration backfill lock", () => {
-	it("migrates, seeds and backfills through the shared release migration on install and upgrade", async () => {
+describe("release migration on install and upgrade", () => {
+	it("migrates and seeds through the shared release migration on install and upgrade", async () => {
 		const trimmed = (file: string) => readFile(path.resolve("deploy", file), "utf8").then(text => text.split("\n").map(line => line.trim()).join("\n"));
 		const [upgrade, install, packaging] = await Promise.all([trimmed("upgrade.sh"), trimmed("install.sh"), trimmed("package.sh")]);
 		for (const script of [upgrade, install]) {
 			expect(script).toContain('if [[ ${SKIP_DB_SETUP');
 			expect(script).toContain('apply_release_migrations "${stage_dir}"\nfi');
-			expect(script).not.toContain("backfill-job-detail-links");
 		}
-		// The release migration runs the backfill itself, deferring only on lock contention.
 		const start = packaging.indexOf("apply_release_migrations() (");
 		const migrations = packaging.slice(start, packaging.indexOf("\n)\n", start));
 		expect(migrations).toContain('with_install_env as_release_builder node scripts/release-migrate.mjs "${args[@]}"');
@@ -30,33 +27,6 @@ describe("post-migration backfill lock", () => {
 		expect(migrations).toContain("local args=(--pre-migrate-backup)");
 		expect(migrations).not.toContain("--cost-ledger");
 		expect(migrations).not.toMatch(/prisma:deploy|db:seed|dist\/seed\.js/);
-	});
-
-	it("retries the same schema lock with a decreasing query deadline", async () => {
-		const query = vi.fn()
-			.mockResolvedValueOnce({ rows: [{ acquired: false }] })
-			.mockResolvedValueOnce({ rows: [{ acquired: true }] });
-		await expect(acquireBackfillLock({ query }, "billing", 5000)).resolves.toBe(true);
-		expect(query).toHaveBeenCalledTimes(2);
-		const [first, second] = query.mock.calls.map(([request]) => request);
-		expect(first.text).toContain("pg_catalog.pg_try_advisory_lock(");
-		expect(first.values).toEqual(["vcontrolhub:backfill-job-detail-links:billing"]);
-		expect(second.values).toEqual(first.values);
-		expect(second.query_timeout).toBeLessThan(first.query_timeout);
-	});
-
-	it.each(["timeout", "failure"])("defers a lock %s only during upgrade and reports how to retry", async kind => {
-		const query = vi.fn().mockResolvedValue({ rows: [{ acquired: false }] });
-		if (kind === "failure") query.mockRejectedValue(new Error("lock unavailable"));
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			await expect(acquireBackfillLock({ query }, "public", 10, true)).resolves.toBe(false);
-			expect(warn).toHaveBeenCalledWith(expect.stringContaining(kind === "timeout" ? "timed out after 10 ms" : "lock unavailable"));
-			expect(warn).toHaveBeenCalledWith(expect.stringContaining("Rerun node scripts/backfill-job-detail-links.mjs"));
-			await expect(acquireBackfillLock({ query }, "public", 10)).rejects.toThrow(/backfill lock/);
-		} finally {
-			warn.mockRestore();
-		}
 	});
 });
 

@@ -126,7 +126,7 @@ if (process.platform !== "linux") {
 
 afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 3 }); });
 
-// The release migration runs the preflight, snapshot, migrations, seed and backfill itself.
+// The release migration runs the preflight, snapshot, migrations and seed itself.
 const migrate = "scripts/release-migrate.mjs --pre-migrate-backup --seed --backup-dir $APP_DIR/backups";
 
 it("packages a versioned Linux tarball with production dependencies and regenerates Prisma after pruning", async () => {

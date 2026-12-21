@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // node scripts/release-migrate.mjs [--seed] [--pre-migrate-backup [--backup-dir <dir>] [--snapshot-record <file>]]
-//   [--allow-unreviewed] [--strict-backfill] [--skip-migrate]
+//   [--allow-unreviewed] [--skip-migrate]
 //
 // The one release migration that the Docker entrypoint, deploy/install.sh,
 // deploy/upgrade.sh, deploy.sh, deploy/windows/publish-release.ps1, the
@@ -9,8 +9,7 @@
 // advisory lock it reviews the pending migrations
 // (deploy/check-upgrade-migrations.mjs), optionally snapshots a database that
 // already holds data, applies the migrations and optionally runs the seed.
-// After releasing that lock it runs the job detail backfill, which takes its
-// own. Every step is idempotent: rerunning after a failure resumes the release.
+// Every step is idempotent: rerunning after a failure resumes the release.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -37,7 +36,6 @@ const flags = {
   "pre-migrate-backup": "preMigrateBackup",
   "skip-migrate": "skipMigrate",
   "allow-unreviewed": "allowUnreviewed",
-  "strict-backfill": "strictBackfill",
 };
 
 // Where the snapshot goes (BACKUP_DIR, else the release's backups directory), and a
@@ -61,7 +59,7 @@ export function parseOptions(argv) {
   }
   if (options.skipMigrate) {
     if (!options.seed) throw new Error("--skip-migrate only runs the seed; add --seed");
-    if (options.preMigrateBackup || options.allowUnreviewed || options.strictBackfill) {
+    if (options.preMigrateBackup || options.allowUnreviewed) {
       throw new Error("--skip-migrate cannot be combined with migration options");
     }
   }
@@ -236,7 +234,6 @@ export async function releaseMigrate(options, deps) {
     }
   };
   let snapshot;
-  let migrated = false;
   try {
     await acquireMigrationLock(client, timeoutMs, clock);
     lock.signal.throwIfAborted();
@@ -248,7 +245,6 @@ export async function releaseMigrate(options, deps) {
         snapshot = await snapshotBeforeMigrating({ client, root, env, run: step, now, backupDir: options.backupDir, snapshotRecord: options.snapshotRecord });
       }
       await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
-      migrated = true;
     }
     if (options.seed) await step("seed", entryPoint(root, "dist/seed.js", "prisma/seed.ts", exists));
     if (snapshot) verifySnapshot(snapshot);
@@ -261,14 +257,6 @@ export async function releaseMigrate(options, deps) {
     // Ending the session releases the lock, also after a failed step.
     await client.end().catch(() => undefined);
   }
-  if (!migrated) return;
-  // Data-only and idempotent under its own per-schema lock. Another process
-  // holding that lock is finishing the same work, so by default contention
-  // defers it with a warning; --strict-backfill makes contention fatal too.
-  const backfill = [path.join(root, "scripts", "backfill-job-detail-links.mjs")];
-  if (!options.strictBackfill) backfill.push("--defer-on-lock-failure");
-  await run("job detail backfill", backfill);
-  if (snapshot) verifySnapshot(snapshot);
 }
 
 function terminateTree(child, signal) {

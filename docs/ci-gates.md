@@ -431,11 +431,8 @@ state after an upgrade. `docker-entrypoint.sh`, `deploy/install.sh` and
 `deploy/upgrade.sh` (through `apply_release_migrations` in `deploy/package.sh`)
 and `deploy.sh` call it. Under one PostgreSQL **session** advisory lock it
 reruns the reviewed-migration preflight (`deploy/check-upgrade-migrations.mjs`),
-optionally snapshots the database, applies `prisma migrate deploy`, optionally
-prepares the budget delivery ledger and runs the seed. After releasing the lock
-it runs the idempotent job detail backfill, which takes its own lock and by
-default only warns when another process holds it (`--strict-backfill` makes
-that fatal). Key facts:
+optionally snapshots the database, applies `prisma migrate deploy` (data
+migrations included) and optionally runs the seed. Key facts:
 
 - The lock (`pg_try_advisory_lock(45056, 0)`) is bounded: a run that cannot
   take it within `VCH_MIGRATION_LOCK_TIMEOUT_MS` (default 30 seconds) fails

@@ -251,8 +251,7 @@ publish_pre_migrate_snapshots() (
 # The release migration every installation path shares (Docker included): the
 # reviewed-migration preflight, a snapshot of a populated database before
 # pending migrations change it (a reinstall over a live installation too),
-# migrate deploy and seed under one bounded database lock, then the job detail
-# backfill.
+# migrate deploy and seed under one bounded database lock.
 apply_release_migrations() (
   cd -- "$1" || return 1
   local args=(--pre-migrate-backup) backups="${BACKUP_DIR:-${APP_DIR}/backups}" snapshots="" status=0 keep

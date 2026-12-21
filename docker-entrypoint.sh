@@ -21,9 +21,8 @@ fi
 # (VCH_MIGRATION_LOCK_TIMEOUT_MS, default 30s) it serializes concurrently
 # starting replicas, applies only reviewed migrations, dumps a populated
 # database to BACKUP_DIR as pre-migrate-<UTC timestamp>.sql.gz before changing
-# it (SKIP_PRE_MIGRATE_BACKUP, PRE_MIGRATE_BACKUP_KEEP) and runs the seed and
-# the job detail backfill. Any failure stops the start: a partially migrated
-# replica must not serve traffic.
+# it (SKIP_PRE_MIGRATE_BACKUP, PRE_MIGRATE_BACKUP_KEEP) and runs the seed. Any
+# failure stops the start: a partially migrated replica must not serve traffic.
 run_startup_migrations() {
   if [ "${RUN_MIGRATIONS_ON_START:-true}" = "true" ]; then
     set -- --pre-migrate-backup

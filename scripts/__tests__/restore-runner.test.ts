@@ -59,7 +59,7 @@ describe("restore runner destination and preflight", () => {
     const log = path.join(target, "child-log");
     await writeFile(log, "");
     if (process.getuid?.() === 0) await chown(log, Number(uid.trim()), -1);
-    // The preflight, migrations, seed and job detail backfill all run inside the release migration.
+    // The preflight, migrations and seed all run inside the release migration.
     await writeFile(path.join(target, "scripts/release-migrate.mjs"), `import { appendFileSync } from "node:fs"; appendFileSync("child-log", JSON.stringify([process.getuid(), process.argv.slice(2), process.env.DATABASE_URL]) + "\\n");`);
     await writeFile(path.join(target, ".env.runtime"), "DATABASE_URL=postgresql://different/runtime\nSERVICE_PREFIX=custom-unit\nAPP_USER=wrong-user\nAPP_SLUG=root\n");
     await runFile(process.execPath, [runner, "database", path.join(source, "database.sql.gz"), target], { env: { ...env, APP_USER: undefined, FAKE_SYSTEMCTL_USER: account } });

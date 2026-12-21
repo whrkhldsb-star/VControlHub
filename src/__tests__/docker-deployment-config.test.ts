@@ -54,7 +54,7 @@ describe("Docker deployment configuration", () => {
     expect(entrypoint).toContain("node dist/worker.js");
     // Migrations run through the release migration the native installers share.
     expect(entrypoint).toContain('node scripts/release-migrate.mjs "$@"');
-    for (const file of ["scripts/release-migrate.mjs", "scripts/backfill-job-detail-links.mjs", "deploy/check-upgrade-migrations.mjs"]) {
+    for (const file of ["scripts/release-migrate.mjs", "deploy/check-upgrade-migrations.mjs"]) {
       expect(dockerfile).toContain(`/app/${file}`);
     }
     expect(entrypoint).not.toContain("wait -n");

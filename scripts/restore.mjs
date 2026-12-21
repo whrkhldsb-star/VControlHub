@@ -582,12 +582,12 @@ async function pathExists(target) {
 /**
  * A backup made by an older version restores that version's schema and
  * migration history with it. The code about to start expects every migration
- * this installation ships, the roles and permissions synced after migrating,
- * and the job detail backfill: started on the old schema, the platform failed
- * on each missing column. Run the release migration every installer runs
- * (preflight, migrations, seed and backfill) against the database just
- * restored. A directory without migrations is not an installation (a restore
- * into a scratch directory): say what to run instead.
+ * this installation ships and the roles and permissions synced after
+ * migrating: started on the old schema, the platform failed on each missing
+ * column. Run the release migration every installer runs (preflight,
+ * migrations and seed) against the database just restored. A directory
+ * without migrations is not an installation (a restore into a scratch
+ * directory): say what to run instead.
  */
 async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
   const releaseMigrate = path.join(appDir, "scripts", "release-migrate.mjs");

@@ -73,11 +73,9 @@ function deps(client: ReturnType<typeof database>, overrides: Record<string, unk
 
 const options = (argv: string[] = []) => parseOptions(argv);
 const prisma = `prisma migrate deploy: ${path.join("node_modules", "prisma", "build", "index.js")} migrate deploy`;
-const backfill = (strict = false) =>
-  `job detail backfill: ${path.join("scripts", "backfill-job-detail-links.mjs")}${strict ? "" : " --defer-on-lock-failure"}`;
 
 describe("release-migrate orchestration", () => {
-  it("reviews, migrates and seeds under one lock, then backfills after releasing it", async () => {
+  it("reviews, migrates and seeds under one lock and runs nothing after releasing it", async () => {
     const client = database();
     await releaseMigrate(options(["--seed"]), deps(client));
     expect(calls).toEqual([
@@ -86,7 +84,6 @@ describe("release-migrate orchestration", () => {
       prisma,
       `seed: ${path.join("dist", "seed.js")}`,
       "unlock",
-      backfill(),
     ]);
     const lock = client.query.mock.calls[0]![0] as Query;
     expect(lock.values).toEqual([...MIGRATION_LOCK_KEY]);
@@ -99,15 +96,10 @@ describe("release-migrate orchestration", () => {
     expect(calls).not.toContain(`seed: ${path.join("dist", "seed.js")}`);
   });
 
-  it("makes backfill lock contention fatal only with --strict-backfill", async () => {
-    await releaseMigrate(options(["--strict-backfill"]), deps(database()));
-    expect(calls.at(-1)).toBe(backfill(true));
-  });
-
   it.each([
     ["the preflight", "review"],
     ["the migration", "prisma migrate deploy"],
-  ])("stops at %s, releases the lock and never seeds or backfills", async (_name, failing) => {
+  ])("stops at %s, releases the lock and never seeds", async (_name, failing) => {
     const client = database();
     const failure = new Error(`${failing} failed`);
     const setup = deps(client);
@@ -118,7 +110,7 @@ describe("release-migrate orchestration", () => {
     });
     await expect(releaseMigrate(options(["--seed"]), setup)).rejects.toBe(failure);
     expect(calls.at(-1)).toBe("unlock");
-    expect(calls.some(call => call.startsWith("seed") || call.startsWith("job detail backfill"))).toBe(false);
+    expect(calls.some(call => call.startsWith("seed"))).toBe(false);
   });
 
   it("fails a start that cannot get the lock in time without touching the database", async () => {
@@ -152,7 +144,6 @@ describe("release-migrate orchestration", () => {
     });
     await expect(releaseMigrate(options(["--seed"]), setup)).rejects.toThrow(/connection lost.*uncertain.*reconcile/i);
     expect(calls.slice(-3)).toEqual(["seed", "seed closed", "unlock"]);
-    expect(calls).not.toContain("job detail backfill");
   });
 
   it("terminates the CLI and its schema engine when the lock session ends", async () => {

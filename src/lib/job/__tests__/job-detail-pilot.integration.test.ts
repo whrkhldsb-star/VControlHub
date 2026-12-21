@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { Client } from "pg";
@@ -346,53 +345,4 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(own.counts.all).toBe(2);
     await expect(requireJobForEvents(executor.id, member)).rejects.toMatchObject({ status: 404 });
   });
-
-  it("backfills only unambiguous same-scope links and known kinds, even across one-row pages", async () => {
-    const updatedAt = new Date("2026-01-01T08:09:10.123Z");
-    const good = await prisma.downloadTask.create({ data: { ...download, updatedAt } });
-    const ambiguous = await prisma.downloadTask.create({ data: { ...download, updatedAt } });
-    const platform = await prisma.backupRecord.create({ data: { ...backup, updatedAt, teamId: null } });
-    const foreign = await prisma.backupRecord.create({ data: { ...backup, updatedAt, type: "FILES" } });
-    const unknown = await prisma.backupRecord.create({ data: { ...backup, updatedAt, type: "FUTURE" } });
-    const job = (type: string, payload: Record<string, string>, teamId: string | null = id) =>
-      prisma.job.create({ data: { type, payload, title: id, createdBy: id, teamId } });
-    const direct = await job("download.execute", { taskId: good.id });
-    await prisma.job.create({ data: { ...owner, type: "download.execute", title: id, createdAt: new Date(0), payload: { taskId: good.id } } });
-    await job("download.execute", { taskId: ambiguous.id });
-    await job("download.execute", { taskId: ambiguous.id });
-    const creation = await job("backup.create", { backupId: platform.id }, null);
-    await job("backup.create", { backupId: foreign.id }, null);
-    await job("backup.drill", { backupId: unknown.id });
-
-    // Restrict the CLI's whole-table scans to this fixture, including in parallel CI runs.
-    const url = new URL(process.env.DATABASE_URL!);
-    url.searchParams.set("schema", id);
-    const run = (...args: string[]) => JSON.parse(execFileSync(process.execPath,
-      ["scripts/backfill-job-detail-links.mjs", "--batch-size", "1", ...args],
-      { encoding: "utf8", env: { ...process.env, DATABASE_URL: url.href } }));
-    await sql.query(`CREATE SCHEMA ${id}`);
-    try {
-      await sql.query(`CREATE DOMAIN ${id}."BackupKind" AS "BackupKind"`);
-      for (const table of ["jobs", "download_tasks", "backup_records"]) {
-        await sql.query(`CREATE VIEW ${id}.${table} AS SELECT * FROM ${table} WHERE "createdBy" = '${id}'`);
-      }
-      const expected = {
-        download_tasks: { linked: 1, ambiguous: 1, skipped: 0 },
-        backup_records: { linked: 1, ambiguous: 0, skipped: 2, typeV2: 2 },
-      };
-      expect(run("--dry-run")).toMatchObject({ dryRun: true, ...expected });
-      expect(await prisma.backupRecord.findUnique({ where: { id: platform.id } })).toEqual(platform);
-      expect(await prisma.downloadTask.findUnique({ where: { id: good.id } })).toEqual(good);
-      expect(run()).toMatchObject({ dryRun: false, ...expected });
-      expect(await prisma.downloadTask.findUnique({ where: { id: good.id } })).toEqual({ ...good, jobId: direct.id });
-      expect(await prisma.downloadTask.findUnique({ where: { id: ambiguous.id } })).toEqual(ambiguous);
-      expect(await prisma.backupRecord.findUnique({ where: { id: platform.id } }))
-        .toEqual({ ...platform, jobId: creation.id, typeV2: "DATABASE" });
-      expect(await prisma.backupRecord.findUnique({ where: { id: foreign.id } })).toEqual({ ...foreign, typeV2: "FILES" });
-      expect(await prisma.backupRecord.findUnique({ where: { id: unknown.id } })).toEqual(unknown);
-      expect(run()).toMatchObject({ download_tasks: { linked: 0, ambiguous: 1 }, backup_records: { linked: 0, typeV2: 0 } });
-    } finally {
-      await sql.query(`DROP SCHEMA ${id} CASCADE`);
-    }
-  }, 30_000);
 });

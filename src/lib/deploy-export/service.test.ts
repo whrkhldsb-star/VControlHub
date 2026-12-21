@@ -64,7 +64,7 @@ describe("deployment export service", () => {
 		expect(lines.indexOf("npm run build:runtime")).toBeGreaterThan(lines.indexOf("npm run build"));
 	});
 
-	it("migrates through the shared release migration, after the build, never around its preflight and backfill", () => {
+	it("migrates through the shared release migration, after the build, never around its preflight", () => {
 		const lines = buildPortableDeploymentPackage({ appName: "my-console" }).files["deploy.sh"].split("\n");
 		const migrate = lines.indexOf("NODE_ENV=production node scripts/release-migrate.mjs --pre-migrate-backup --seed");
 		expect(migrate).toBeGreaterThan(lines.indexOf("npm run build:runtime"));
@@ -170,7 +170,7 @@ describe.skipIf(process.platform === "win32")("the generated deploy.sh, run", ()
 			const result = run(content);
 			expect(result.stderr).toBe("");
 			expect(result.status).toBe(0);
-			// The preflight, snapshot, migrations, role sync and job detail backfill all run through the release migration.
+			// The preflight, snapshot, migrations and role sync all run through the release migration.
 			expect(result.calls.map((call) => call[0])).toEqual([
 				"npm ci", "npx prisma generate", "npm run build", "npm run build:runtime", "node scripts/release-migrate.mjs --pre-migrate-backup --seed",
 			]);

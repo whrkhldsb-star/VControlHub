@@ -1201,7 +1201,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 在原生安装（native）中，从完整备份选择“仅数据库”时，恢复脚本会保留目标机的环境文件。若备份含加密密钥或带随机盐的 scrypt 校验值，先把目标机 `ENV_FILE`（默认 `.env.local`）中的 `ENCRYPTION_KEY` 配置为源实例的原密钥，并同步检查服务使用的 `RUNTIME_ENV_FILE`（默认 `.env.runtime`）。缺少原密钥或运行配置中的密钥不一致时，脚本会在导入前停止。仅含校验值的完整包在恢复全部内容时也执行此检查。
 
-恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的发布迁移（`scripts/release-migrate.mjs --seed`：迁移预检、`prisma migrate deploy`、角色权限同步和任务关联回填），与升级部署时相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 `DATABASE RESTORED, NOT UPGRADED` 报错退出。此时请先在安装目录以服务账户手动执行 `node scripts/release-migrate.mjs --seed`，再启动服务。
+恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的发布迁移（`scripts/release-migrate.mjs --seed`：迁移预检、`prisma migrate deploy` 和角色权限同步），与升级部署时相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 `DATABASE RESTORED, NOT UPGRADED` 报错退出。此时请先在安装目录以服务账户手动执行 `node scripts/release-migrate.mjs --seed`，再启动服务。
 
 **前提：从停止服务到恢复完成，所有平台实例必须一直保持停止。** 恢复脚本会检查这一前提，但无法强制它：
 

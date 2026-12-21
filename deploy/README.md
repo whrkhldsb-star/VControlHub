@@ -170,7 +170,7 @@ sudo DOMAIN=your.example.com APP_DIR=/opt/VControlHub deploy/install.sh
 | `REPO_URL` | 空 | 指定后从 Git 仓库 clone/pull |
 | `SKIP_PACKAGES` | `0` | 设为 `1` 使用已安装的系统依赖；构建仍检查 make、gcc、Python 3 |
 | `SKIP_CADDY` | `0` | 设为 `1` 跳过 Caddy 配置 |
-| `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过发布迁移（`scripts/release-migrate.mjs`：迁移、seed 和回填） |
+| `SKIP_DB_SETUP` | `0` | 设为 `1` 跳过发布迁移（`scripts/release-migrate.mjs`：迁移和 seed） |
 | `SKIP_RESTART` | `0` | 只安装/构建不重启服务 |
 | `APP_VERSION` | `package.json` 中的版本 | `deploy/package.sh` 生成包的语义版本，可显式覆盖 |
 | `PACKAGE_ROOT_NAME` | `$APP_SLUG-v$APP_VERSION` | `deploy/package.sh` 生成压缩包内顶层目录 |
@@ -251,8 +251,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 2. 在锁内重新运行迁移预检 `deploy/check-upgrade-migrations.mjs`；
 3. 指定 `--pre-migrate-backup` 时，若已有数据的数据库存在待应用迁移，先写入迁移前快照（见下文）；
 4. 执行 `prisma migrate deploy`，其中也包括数据迁移（例如一次性从收件箱补录预算告警投递回执）；
-5. 指定 `--seed` 时同步管理员、角色和权限；
-6. 释放迁移锁后运行下载和备份任务关联回填 `scripts/backfill-job-detail-links.mjs`，回填使用自己的锁。
+5. 指定 `--seed` 时同步管理员、角色和权限。
 
 每一步都可重复执行，失败后重新运行即可继续。任一步失败时命令返回非零状态，入口脚本和安装器随即停止，不会启动半迁移的版本。
 
@@ -263,7 +262,6 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 | `--backup-dir <目录>` | 快照写入的目录；默认 `BACKUP_DIR`，未设置时为发布目录下的 `backups` |
 | `--snapshot-record <文件>` | 把本次快照的路径写入该文件，供安装器回滚时提示 |
 | `--skip-migrate` | 只在锁内运行 seed，需与 `--seed` 同时使用 |
-| `--strict-backfill` | 回填锁被占用时也返回失败；默认只输出警告，稍后补跑 |
 | `--allow-unreviewed` | 运维人员已人工审阅待执行 SQL 时，放行预检拒绝的未审阅迁移 |
 
 预检拒绝的迁移不会自动执行，也没有环境变量可以绕过。审阅 SQL 并确认数据影响和备份后，在新版本目录用迁移账户执行一次 `node scripts/release-migrate.mjs --allow-unreviewed`，再重新运行升级。Docker 部署执行 `docker compose run --rm app node scripts/release-migrate.mjs --allow-unreviewed` 后重新启动。完整性错误不受该参数影响，包括已应用的迁移被修改、存在未完成的迁移，以及数据库包含本版本缺失的迁移。
@@ -274,7 +272,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 
 - 锁键 45056 刻意选在应用自身命名空间 45057–45099（`src/lib/concurrency/advisory-lock.ts`）之外，不会与应用内锁冲突。旧版入口脚本使用同一锁键，滚动升级时新旧副本仍然互斥；
 - 会话锁随连接结束自动释放，容器崩溃不会遗留死锁；
-- 锁获取、预检、迁移、seed 或回填任一失败都会让入口脚本非零退出，不允许半迁移状态对外服务；
+- 锁获取、预检、迁移或 seed 任一失败都会让入口脚本非零退出，不允许半迁移状态对外服务；
 - 迁移耗时较长时可调大 `VCH_MIGRATION_LOCK_TIMEOUT_MS`，并把它加入 `docker-compose.yml` 中 `app` 服务的 `environment`，否则变量不会进入容器；
 - 多副本部署：只给一个副本（或一次性 migrate Job）保留 `RUN_MIGRATIONS_ON_START=true` / `SEED_ON_START=true`，其余副本设为 `false`；两者都为 `false` 时整个块被跳过，不取锁、不迁移、不 seed。
 
@@ -294,12 +292,6 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 脚本记录 systemd 状态，再停服务、迁移数据库（存在待应用的迁移时先写入 `pre-migrate-*.sql.gz` 快照）并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移，最新的迁移前快照即为迁移前的数据库。成功后旧代码保存在 `$APP_DIR/dist.releases/`，可在确认版本后按主机容量清理。升级沿用已安装的 systemd 和反向代理配置。
 
 `SKIP_PRE_MIGRATE_BACKUP=true` 跳过迁移前快照（原变量 `SKIP_PRE_BACKUP=1` 暂时仍有同样效果）。`SKIP_POST_CHECK=1` 跳过扩展自检，启动和本机就绪检查仍会执行。`CHECK_PUBLIC_URL=https://your.example.com` 增加公网检查。`SKIP_BUILD=1` 需要提供独立、完整的预构建版本。旧版安装首次升级可使用最新的一键菜单，菜单会从目标提交读取升级驱动。
-
-### 升级后回填下载和备份任务关联
-
-发布迁移在数据库迁移成功并释放迁移锁后、启动新版服务前自动运行 `node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure`，Docker 启动、`deploy/install.sh`、`deploy/upgrade.sh` 和 `deploy.sh` 都会执行。设置 `SKIP_DB_SETUP=1`（Docker 中为 `RUN_MIGRATIONS_ON_START=false`）会同时跳过迁移和回填。脚本按目标 schema 获取 PostgreSQL 会话级咨询锁，默认最多等待 15 秒，可通过 `VCH_BACKFILL_LOCK_TIMEOUT_MS` 设置为 1 至 300000 毫秒。获取锁超时或出错时，发布迁移会提示稍后手动补跑并继续启动服务；指定 `--strict-backfill` 时返回失败。手动运行回填脚本时获取锁失败会返回非零状态。每批默认提交 500 行，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
-
-手动检查时，在应用根目录确认 `DATABASE_URL` 指向目标库，运行 `node scripts/backfill-job-detail-links.mjs --dry-run` 核对可关联、匹配不唯一和跳过的数量。需要调整批量大小时可运行 `node scripts/backfill-job-detail-links.mjs --batch-size=250`。
 
 ### 预检拒绝的密钥编码问题（A-06）
 

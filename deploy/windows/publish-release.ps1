@@ -208,7 +208,7 @@ try {
     foreach ($name in $running) { Stop-RoleTask $name }
     # The release migration every installer runs: the preflight again under its
     # database lock, a snapshot of a database with pending migrations, migrate
-    # deploy and the seed, then the job detail backfill.
+    # deploy and the seed.
     $migrate = @('scripts/release-migrate.mjs', '--pre-migrate-backup', '--backup-dir', $backupDir, '--snapshot-record', $snapshotRecord)
     if (!$SkipSeed) { $migrate += '--seed' }
     & $nodeExe @migrate

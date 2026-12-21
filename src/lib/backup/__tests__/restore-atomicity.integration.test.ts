@@ -291,10 +291,8 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       for (const entry of ["prisma", "node_modules", "prisma.config.ts", "package.json", "tsconfig.json", "src", "deploy", "scripts/lib"]) {
         symlinkSync(resolve(REPO_ROOT, entry), join(appDir, entry));
       }
-      // Both CLIs compare import.meta.url with argv[1], so symlinking their entry points would skip main().
-      for (const entry of ["scripts/release-migrate.mjs", "scripts/backfill-job-detail-links.mjs"]) {
-        copyFileSync(resolve(REPO_ROOT, entry), join(appDir, entry));
-      }
+      // The CLI compares import.meta.url with argv[1], so symlinking its entry point would skip main().
+      copyFileSync(resolve(REPO_ROOT, "scripts/release-migrate.mjs"), join(appDir, "scripts/release-migrate.mjs"));
       writeFileSync(join(work, ".env.upgrade"), `DATABASE_URL=${adminUrl(target)}\n`);
 
       const result = spawnSync(process.execPath, [RESTORE_SCRIPT, "database", dumpFile], { encoding: "utf8", env: restoreEnv(appDir, join(work, ".env.upgrade")) });
