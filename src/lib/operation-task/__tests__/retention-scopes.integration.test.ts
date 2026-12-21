@@ -55,7 +55,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operation h
 		const user = await prisma.user.create({ data: { username: `${prefix}-u`, passwordHash: "x" } });
 		const template = await prisma.commandTemplate.create({ data: { name: `${prefix}-c`, command: "deploy", teamId: prefix } });
 		const command = (day: number) => prisma.commandRequest.create({
-			data: { title: prefix, command: "deploy", requesterId: user.id, initiatedByType: "USER", status: "COMPLETED", teamId: prefix, createdAt: old(day) },
+			data: { title: prefix, command: "deploy", requesterId: user.id, initiatedByType: "USER", origin: "DEPLOYMENT", status: "COMPLETED", teamId: prefix, createdAt: old(day) },
 		});
 		const awaited = await command(1);
 		const loose = await command(2);
@@ -80,7 +80,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operation h
 		// "awaiting final result" for good.
 		const user = await prisma.user.create({ data: { username: `${prefix}-s`, passwordHash: "x" } });
 		const command = (day: number) => prisma.commandRequest.create({
-			data: { title: prefix, command: "uptime", requesterId: user.id, initiatedByType: "USER", status: "COMPLETED", teamId: prefix, createdAt: old(day) },
+			data: { title: prefix, command: "uptime", requesterId: user.id, initiatedByType: "USER", origin: "SCHEDULED_TASK", status: "COMPLETED", teamId: prefix, createdAt: old(day) },
 		});
 		const awaited = await command(1);
 		const loose = await command(2);

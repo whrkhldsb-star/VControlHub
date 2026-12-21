@@ -67,7 +67,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
     await prisma.userServerAccess.create({ data: { serverId: denied, userId } });
     for (const [commandId, serverIds] of [[allowedCommand, [visible]], [deniedCommand, [visible, denied]]] as const) {
       await prisma.commandRequest.create({ data: {
-        id: commandId, teamId, title: commandId, command: "uptime", initiatedByType: "USER", requesterId: userId,
+        id: commandId, teamId, title: commandId, command: "uptime", initiatedByType: "USER", origin: "USER_UI", requesterId: userId,
         targets: { create: serverIds.map(serverId => ({ serverId })) },
       } });
     }

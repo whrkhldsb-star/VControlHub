@@ -18,7 +18,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled r
 		await prisma.user.createMany({ data: [id, actor].map(user => ({ id: user, username: user, passwordHash: "unused" })) });
 		await prisma.server.createMany({ data: servers.map(server => ({ id: server, name: server, teamId: id, host: "local.test", username: "test" })) });
 		await prisma.commandRequest.create({ data: {
-			id, teamId: id, title: "Disk check", command: "df", initiatedByType: "USER", status: "FAILED",
+			id, teamId: id, title: "Disk check", command: "df", initiatedByType: "USER", origin: "SCHEDULED_TASK", status: "FAILED",
 			requesterId: id, idempotencyKey: manualRunKey(actor),
 			targets: { create: servers.map((serverId, dispatchOrder) => ({
 				serverId, dispatchOrder, status: "FAILED", exitCode: 1 + dispatchOrder, stderr: "PASSWORD=thesecret failed\nother details",

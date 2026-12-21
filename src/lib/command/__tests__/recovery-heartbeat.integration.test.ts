@@ -19,7 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command rec
 		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
 		await prisma.server.create({ data: { id: prefix, name: prefix, host: "192.0.2.8", username: "audit", tags: [], connectionType: "PASSWORD", password: "audit-only", hostKeySha256: "SHA256:audit-only" } });
-		await prisma.commandRequest.create({ data: { id: prefix, title: "Audit", command: "printf audit", requesterId: prefix, initiatedByType: "USER", status: "RUNNING",
+		await prisma.commandRequest.create({ data: { id: prefix, title: "Audit", command: "printf audit", requesterId: prefix, initiatedByType: "USER", origin: "USER_UI", status: "RUNNING",
 			workerId: "worker-a", workerHeartbeatAt: new Date(Date.now() - 24 * 3_600_000),
 			targets: { create: { id: prefix, serverId: prefix, status: "RUNNING" } } } });
 	});

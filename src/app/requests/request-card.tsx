@@ -19,11 +19,6 @@ export type CommandRequestRow = Awaited<ReturnType<typeof listCommandRequestPage
 
 export const ACTIVE_REQUEST_STATUSES = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
 
-/** Where a request came from; one recorded before origins were stored is the assistant's or a person's. */
-export function requestOrigin(request: CommandRequestRow): string {
-	return request.origin ?? (request.isAssistantInitiated ? "AI_CHAT" : "USER_UI");
-}
-
 /** What the viewer of the requests page may see and do on a card. */
 export type RequestCardViewer = {
 	locale: Locale;
@@ -47,7 +42,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 		return value === key ? fallback : value;
 	};
 		const isActionable = ACTIVE_REQUEST_STATUSES.has(request.status);
-		const source = requestOrigin(request);
+		const source = request.origin;
 		const riskReasons = Array.isArray(request.riskReasons) ? request.riskReasons : [];
 		return (
 								<article id={`command-${request.id}`} key={request.id} data-id={request.id} data-origin={source} data-card className={`p-5 transition-colors duration-150 hover:bg-[var(--surface-elevated)] ${isActionable ? "" : "bg-[var(--surface-subtle)]"} ${request.id === requestedId ? "ring-2 ring-[var(--accent)]" : ""}`}>

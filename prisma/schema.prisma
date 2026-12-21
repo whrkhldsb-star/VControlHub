@@ -579,7 +579,7 @@ model CommandRequest {
   reason                 String?
   status                 CommandRequestStatus       @default(PENDING_APPROVAL)
   initiatedByType        ActorType
-  origin                 CommandOrigin?
+  origin                 CommandOrigin
   riskLevel              String?
   riskReasons            Json?
   decisionSource         String?

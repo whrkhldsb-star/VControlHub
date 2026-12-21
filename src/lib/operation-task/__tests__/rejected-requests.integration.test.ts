@@ -13,7 +13,7 @@ import { listOperationTaskResult } from "../service";
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("rejected requests in the task centre and on the dashboard", () => {
   const prefix = `rejected-${randomUUID()}`;
   const session: TeamSession = { userId: prefix, currentTeamId: prefix, roles: [], permissions: ["task:read", "command:read", "deploy:read"] };
-  const command = { teamId: prefix, requesterId: prefix, initiatedByType: "USER" as const, command: "hostname" };
+  const command = { teamId: prefix, requesterId: prefix, initiatedByType: "USER" as const, origin: "USER_UI" as const, command: "hostname" };
   const ids = (result: OperationTaskListResult) => result.tasks.map(task => task.id).sort();
   let rejected = "";
   let failed = "";

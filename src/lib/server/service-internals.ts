@@ -34,7 +34,7 @@ type ServerCommandTarget = {
     id: string;
     title: string;
     command: string;
-    requesterId: string;
+    requesterId: string; origin: import("@prisma/client").CommandOrigin;
     initiatedByType: string;
     status: string;
     createdAt: Date | string;

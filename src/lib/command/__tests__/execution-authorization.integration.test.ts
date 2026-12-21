@@ -46,7 +46,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", status: "ACTIVE", mustChangePassword: false, currentTeamId: prefix,
       teamMembership: { create: { teamId: prefix, identityTemplateId: "identity:customer_admin" } } } });
     await prisma.server.create({ data: { id: prefix, name: prefix, host: "192.0.2.5", username: "audit", tags: [], teamId: prefix, connectionType: "PASSWORD", password: "audit-only", hostKeySha256: "SHA256:audit-only" } });
-    await prisma.commandRequest.create({ data: { id: prefix, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER", status: "RUNNING", workerId: COMMAND_WORKER_ID,
+    await prisma.commandRequest.create({ data: { id: prefix, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER", origin: "USER_UI", status: "RUNNING", workerId: COMMAND_WORKER_ID,
       targets: { create: { id: prefix, serverId: prefix, status: "APPROVED" } } } });
     expect(await assertRequesterMayExecuteCommand(prefix, prefix)).toEqual({ ok: true });
     if (revocation === "disabled-user") await prisma.user.update({ where: { id: prefix }, data: { status: "DISABLED" } });
@@ -77,7 +77,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     const receipts = { [earlier]: "approval-" + hash(identity(earlier)), [unversioned]: "approval-" + hash([...identity(unversioned), null]),
       [current]: approvalReceiptId(current, endpoint) };
     for (const [request, receipt] of Object.entries(receipts)) {
-      await prisma.commandRequest.create({ data: { id: request, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER",
+      await prisma.commandRequest.create({ data: { id: request, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER", origin: "USER_UI",
         status: "RUNNING", workerId: COMMAND_WORKER_ID, targets: { create: { id: request, serverId: prefix, status: "APPROVED" } },
         executionLogs: { create: { id: receipt, serverId: prefix, summary: "approved endpoint" } } } });
     }

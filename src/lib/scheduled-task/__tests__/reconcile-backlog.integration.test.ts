@@ -34,7 +34,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled r
     for (let i = 0; i < 4; i += 1) {
       const finished = i === 3;
       const request = await prisma.commandRequest.create({
-        data: { title: `${prefix}-${i}`, command: "uptime", initiatedByType: "USER", requesterId: prefix, status: finished ? "COMPLETED" : "PENDING_APPROVAL" },
+        data: { title: `${prefix}-${i}`, command: "uptime", initiatedByType: "USER", origin: "SCHEDULED_TASK", requesterId: prefix, status: finished ? "COMPLETED" : "PENDING_APPROVAL" },
       });
       await prisma.scheduledTaskRun.create({
         data: { scheduledTaskId: task.id, commandRequestId: request.id, dispatchedAt: new Date(base + i * 60_000) },
@@ -54,7 +54,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled r
       data: { name: `${prefix}-summary`, cronExpression: "0 * * * *", command: "uptime", serverIds: ["srv"], createdById: prefix, status: "ACTIVE", lastResult: "awaiting final result" },
     });
     const request = await prisma.commandRequest.create({
-      data: { title: `${prefix}-summary`, command: "uptime", initiatedByType: "USER", requesterId: prefix, status: "COMPLETED" },
+      data: { title: `${prefix}-summary`, command: "uptime", initiatedByType: "USER", origin: "SCHEDULED_TASK", requesterId: prefix, status: "COMPLETED" },
     });
     await prisma.scheduledTaskRun.create({ data: { scheduledTaskId: task.id, commandRequestId: request.id } });
     // One failure of the summary write for this task.

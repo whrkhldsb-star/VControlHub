@@ -36,13 +36,9 @@ const DEPLOYMENT_ROLLBACK_KEY = "deployment-rollback:";
 type BodyOwnerRow = {
   id: string;
   requesterId: string | null;
-  origin?: CommandOrigin | null;
+  origin: CommandOrigin;
   idempotencyKey?: string | null;
 };
-
-function isDeploymentRollback(row: BodyOwnerRow) {
-  return row.origin === "DEPLOYMENT_ROLLBACK" || (!row.origin && Boolean(row.idempotencyKey?.startsWith(DEPLOYMENT_ROLLBACK_KEY)));
-}
 
 /**
  * Whose command text each request carries, for {@link canViewerReadCommandBody}: normally its requester. A deployment
@@ -56,7 +52,7 @@ export async function resolveCommandBodyOwners(
   db: Pick<Prisma.TransactionClient, "deploymentRollbackRun"> = prisma,
 ): Promise<Map<string, string | null>> {
   const owners = new Map<string, string | null>(rows.map((row) => [row.id, row.requesterId]));
-  const rollbacks = rows.filter(isDeploymentRollback);
+  const rollbacks = rows.filter((row) => row.origin === "DEPLOYMENT_ROLLBACK");
   if (rollbacks.length === 0) return owners;
   const rollbackIdOf = (row: BodyOwnerRow) =>
     row.idempotencyKey?.startsWith(DEPLOYMENT_ROLLBACK_KEY) ? row.idempotencyKey.slice(DEPLOYMENT_ROLLBACK_KEY.length) : null;

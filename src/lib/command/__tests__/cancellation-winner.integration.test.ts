@@ -58,7 +58,7 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
     await prisma.$disconnect();
   });
   const request = (status: "RUNNING" | "APPROVED") => prisma.commandRequest.create({ data: {
-    teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER",
+    teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER", origin: "USER_UI",
     targets: { create: { serverId: id, status } },
   } });
   /** What the executor does once the stop reaches the target: the target ends CANCELLED, then the request. */
@@ -132,7 +132,7 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
   it("[ARCH-3] carries an older timeout cancellation over by its exact journal line, and nothing else", async () => {
     const old = async (journal: { summary: string; serverId?: string } | null, status: "CANCELLED" | "FAILED" = "CANCELLED", source: "OPERATOR" | null = null) => {
       const row = await prisma.commandRequest.create({ data: {
-        teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER", cancellationSource: source,
+        teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER", origin: "USER_UI", cancellationSource: source,
         targets: { create: { serverId: id, status: status === "FAILED" ? "FAILED" : "CANCELLED", exitCode: status === "FAILED" ? 1 : 130 } },
       } });
       if (journal) await prisma.executionLog.create({ data: { commandRequestId: row.id, serverId: journal.serverId ?? null, summary: journal.summary } });

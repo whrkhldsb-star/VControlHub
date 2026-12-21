@@ -50,7 +50,7 @@ describe.runIf(runIntegration)("command and schedule transaction boundaries", ()
     await prisma.$disconnect();
   });
   const request = (status: "APPROVED" | "PENDING_APPROVAL" | "RUNNING") => prisma.commandRequest.create({ data: {
-    teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER",
+    teamId: id, title: id, command: "uptime", status, requesterId: id, initiatedByType: "USER", origin: "USER_UI",
     targets: { create: { serverId: id, status } },
   } });
   it("keeps peer review, missing permission and a locked per-run schedule distinct after submission", async () => {
@@ -139,7 +139,7 @@ describe.runIf(runIntegration)("command and schedule transaction boundaries", ()
     const prefix = id + "-queue-";
     const ids = Array.from({ length: 503 }, (_, i) => prefix + String(i).padStart(3, "0"));
     await prisma.commandRequest.createMany({ data: ids.map(key => ({
-      id: key, teamId: id, title: key, command: "pwd", requesterId: id, initiatedByType: "USER", createdAt: new Date("2035-01-01"),
+      id: key, teamId: id, title: key, command: "pwd", requesterId: id, initiatedByType: "USER", origin: "USER_UI", createdAt: new Date("2035-01-01"),
     })) });
     await prisma.commandTarget.createMany({ data: Array.from({ length: 51 }, () => ({
       commandRequestId: ids.at(-1)!, serverId: id, stdout: "private output", stderr: "private error",

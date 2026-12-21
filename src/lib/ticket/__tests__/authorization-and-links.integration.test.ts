@@ -54,7 +54,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row 
 
   it("projects hidden command and server IDs out of ticket reads and historical links", async () => {
     const ticket = await create("-hidden-links");
-    const cmd = await prisma.commandRequest.create({ data: { teamId: id, requesterId: id, initiatedByType: "USER", title: "linked", command: "true" } });
+    const cmd = await prisma.commandRequest.create({ data: { teamId: id, requesterId: id, initiatedByType: "USER", origin: "USER_UI", title: "linked", command: "true" } });
     await linkTicketCommand({ ticketId: ticket.id, commandRequestId: cmd.id });
     await linkTicketServer({ ticketId: ticket.id, serverId: server("a") });
     const hidden = { relatedCommandId: null, relatedServerId: null };
@@ -70,7 +70,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row 
     const otherTeam = await prisma.team.create({ data: { slug: `${id}-other`, name: "Other" } });
     const read = (q: string, userId = viewer.userId) => listTicketLinkCandidates({ ticketId: ticket.id, kind: "command", q,
       session: { ...viewer, userId, permissions: ["ticket:read", "command:read"] } });
-    const shared = { teamId: id, requesterId: id, initiatedByType: "USER" as const };
+    const shared = { teamId: id, requesterId: id, initiatedByType: "USER" as const, origin: "USER_UI" as const };
     try {
       const visible = await prisma.commandRequest.create({ data: { ...shared, title: "Monthly report 10%_done", command: "true", createdAt: new Date(0) } });
       const other = await prisma.commandRequest.create({ data: { ...shared, teamId: otherTeam.id, title: "Monthly report", command: "true" } });
@@ -118,22 +118,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row 
     try {
       const authorSnapshot = await snapshot(id);
       const sourceOnly = await snapshot(null);
-      const data = { teamId: id, requesterId: viewer.userId, initiatedByType: "USER" as const, title: label, command: `${label} argument` };
-      const legacy = await prisma.commandRequest.create({ data: { ...data, idempotencyKey: `deployment-rollback:${key}` } });
-      const linked = await prisma.commandRequest.create({ data: { ...data, requesterId: id, origin: "DEPLOYMENT_ROLLBACK" } });
-      const noOwner = await prisma.commandRequest.create({ data: { ...data, origin: "DEPLOYMENT_ROLLBACK" } });
+      const data = { teamId: id, requesterId: viewer.userId, initiatedByType: "USER" as const, origin: "DEPLOYMENT_ROLLBACK" as const, title: label, command: `${label} argument` };
+      const keyed = await prisma.commandRequest.create({ data: { ...data, idempotencyKey: `deployment-rollback:${key}` } });
+      const linked = await prisma.commandRequest.create({ data: { ...data, requesterId: id } });
+      const noOwner = await prisma.commandRequest.create({ data });
       const rollback = { sourceRunId: source.id, rollbackCommand: label, serverIds: [] };
       await prisma.deploymentRollbackRun.createMany({ data: [
         { ...rollback, id: key, snapshotId: authorSnapshot.id },
-        { ...rollback, snapshotId: sourceOnly.id, commandRequestId: legacy.id },
+        { ...rollback, snapshotId: sourceOnly.id, commandRequestId: keyed.id },
         { ...rollback, snapshotId: sourceOnly.id, commandRequestId: linked.id },
       ] });
       expect((await read(label, viewer.userId)).map(row => row.id)).toEqual([linked.id]);
-      expect((await read(label, id)).map(row => row.id)).toEqual([legacy.id]);
-      expect(await read(legacy.id, viewer.userId)).toMatchObject([{ id: legacy.id, label: "", titleHidden: true }]);
+      expect((await read(label, id)).map(row => row.id)).toEqual([keyed.id]);
+      expect(await read(keyed.id, viewer.userId)).toMatchObject([{ id: keyed.id, label: "", titleHidden: true }]);
       expect(await read(linked.id, id)).toMatchObject([{ id: linked.id, label: "", titleHidden: true }]);
       expect(await read(noOwner.id, viewer.userId)).toMatchObject([{ id: noOwner.id, label: "", titleHidden: true }]);
-      expect((await read(label, viewer.userId, true)).map(row => row.id).sort()).toEqual([legacy.id, linked.id, noOwner.id].sort());
+      expect((await read(label, viewer.userId, true)).map(row => row.id).sort()).toEqual([keyed.id, linked.id, noOwner.id].sort());
     } finally {
       await prisma.commandTemplate.delete({ where: { id: template.id } });
       await prisma.deploymentSnapshot.deleteMany({ where: { templateId: template.id } });

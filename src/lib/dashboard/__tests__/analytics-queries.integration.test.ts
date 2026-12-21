@@ -96,7 +96,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	it("folds failed deployment commands only for deployment readers and keeps rollbacks visible", async () => {
 		const now = new Date("2033-03-03T10:00:00Z");
 		const command = { teamId: team, requesterId: owner, initiatedByType: "USER" as const, status: "FAILED" as const, title: prefix, command: "true" };
-		const deploy = await prisma.commandRequest.create({ data: { ...command, updatedAt: now } });
+		const deploy = await prisma.commandRequest.create({ data: { ...command, origin: "DEPLOYMENT", updatedAt: now } });
 		const template = await prisma.commandTemplate.create({ data: { name: prefix, command: "true", teamId: team } });
 		const run = await prisma.deploymentRun.create({ data: {
 			templateId: template.id, teamId: team, commandRequestId: deploy.id, createdBy: owner, variables: {}, renderedCommand: "true", serverIds: [],
@@ -107,7 +107,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 			.toMatchObject({ count: 1, latest: { id: deploy.id, source: "command" } });
 
 		const later = new Date(+now + 1000);
-		const rollback = await prisma.commandRequest.create({ data: { ...command, updatedAt: later } });
+		const rollback = await prisma.commandRequest.create({ data: { ...command, origin: "DEPLOYMENT_ROLLBACK", updatedAt: later } });
 		const snapshot = await prisma.deploymentSnapshot.create({ data: {
 			templateId: template.id, templateName: prefix, deployCommand: "true", variables: {}, serverIds: [],
 		} });
@@ -180,7 +180,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 	it("counts beyond the approval and target preview limits within the visible server scope", async () => {
 		const initiator = prefix + "_manual%";
 		await prisma.commandRequest.createMany({ data: Array.from({ length: 501 }, (_, i) => ({
-			teamId: team, requesterId: owner, initiatedByType: "USER" as const, title: "queued", command: "true", id: prefix + "-queue-" + i,
+			teamId: team, requesterId: owner, initiatedByType: "USER" as const, origin: "USER_UI" as const, title: "queued", command: "true", id: prefix + "-queue-" + i,
 			idempotencyKey: i === 0 ? manualRunKey(initiator) : null,
 		})) });
 		const request = await prisma.commandRequest.findFirstOrThrow({ where: { teamId: team }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });

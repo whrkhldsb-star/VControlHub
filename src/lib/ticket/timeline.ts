@@ -139,10 +139,9 @@ export const TICKET_LINK_CANDIDATE_LIMIT = 20;
 function hiddenPickerTitle(session: TeamSession) {
   if (sessionHasPermission(session, "command:approve")) return Prisma.sql`FALSE`;
   const prefix = rollbackCommandKey("");
-  const rollback = Prisma.sql`c.origin = 'DEPLOYMENT_ROLLBACK' OR (c.origin IS NULL AND starts_with(c."idempotencyKey", ${prefix}))`;
   // Prefer the run named by the key, including before its commandRequestId is linked. An untraceable rollback has no owner.
   const keyedRun = Prisma.sql`CASE WHEN starts_with(c."idempotencyKey", ${prefix}) THEN substr(c."idempotencyKey", ${prefix.length + 1}::int) END`;
-  const owner = Prisma.sql`CASE WHEN ${rollback} THEN (
+  const owner = Prisma.sql`CASE WHEN c.origin = 'DEPLOYMENT_ROLLBACK' THEN (
     SELECT COALESCE(snapshot."createdBy", source."createdBy") FROM deployment_rollback_runs rb
     JOIN deployment_snapshots snapshot ON snapshot.id = rb."snapshotId"
     JOIN deployment_runs source ON source.id = rb."sourceRunId"

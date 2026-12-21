@@ -23,7 +23,7 @@ import { Notice } from "@/components/ui-primitives";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
 import { AI_ORIGINS, OriginChip } from "./request-badges";
-import { ACTIVE_REQUEST_STATUSES, RequestCard, requestOrigin, type RequestCardViewer } from "./request-card";
+import { ACTIVE_REQUEST_STATUSES, RequestCard, type RequestCardViewer } from "./request-card";
 
 export const dynamic = "force-dynamic";
 
@@ -149,8 +149,8 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 		id: request.id, title: request.title, riskLevel: request.riskLevel,
 		targets: request.targets.map(({ server }) => server ? `${server.name} · ${server.host}:${server.port}` : null),
 	}));
-	const assistantCommands = requests.filter((r) => AI_ORIGINS.has(requestOrigin(r))).length;
-	const userCommands = requests.filter((r) => PEOPLE_ORIGINS.has(requestOrigin(r))).length;
+	const assistantCommands = requests.filter((r) => AI_ORIGINS.has(r.origin)).length;
+	const userCommands = requests.filter((r) => PEOPLE_ORIGINS.has(r.origin)).length;
 	const automationCommands = requests.length - assistantCommands - userCommands;
 	const listEmpty = visibleListRequests.length === 0 && !focusedRequest;
 

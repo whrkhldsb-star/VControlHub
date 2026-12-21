@@ -153,7 +153,7 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
 
 		// A colleague's command: its text and output belong to its submitter and approvers, and the token holds no approver scope.
 		const colleagues = await prisma.commandRequest.create({ data: {
-			title: "w4mcp colleague", command: "cat /etc/secret-config", requesterId: colleague, teamId: teamA, initiatedByType: "USER", status: "COMPLETED",
+			title: "w4mcp colleague", command: "cat /etc/secret-config", requesterId: colleague, teamId: teamA, initiatedByType: "USER", origin: "USER_UI", status: "COMPLETED",
 			targets: { create: { serverId: serverA.id, status: "COMPLETED", exitCode: 0, stdout: "secret value" } },
 		} });
 		const hidden = (await call(tokens.execute.plaintext, "get_command_result", { id: colleagues.id })).value;
@@ -162,7 +162,7 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
 		expect(JSON.stringify(hidden)).not.toContain("secret value");
 
 		const elsewhere = await prisma.commandRequest.create({ data: {
-			title: "w4mcp elsewhere", command: "uptime", requesterId: outsider, teamId: teamB, initiatedByType: "USER", status: "COMPLETED",
+			title: "w4mcp elsewhere", command: "uptime", requesterId: outsider, teamId: teamB, initiatedByType: "USER", origin: "USER_UI", status: "COMPLETED",
 			targets: { create: { serverId: serverB.id, status: "COMPLETED" } },
 		} });
 		expect((await call(tokens.execute.plaintext, "get_command_result", { id: elsewhere.id })).failure).toBe(t("backend.command.requestNotFound", "en"));
@@ -181,12 +181,12 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
 
 		// Someone else's request takes an approver, which the token is not.
 		const colleagues = await prisma.commandRequest.create({ data: {
-			title: "w4mcp colleague pending", command: "uptime", requesterId: colleague, teamId: teamA, initiatedByType: "USER", status: "PENDING_APPROVAL",
+			title: "w4mcp colleague pending", command: "uptime", requesterId: colleague, teamId: teamA, initiatedByType: "USER", origin: "USER_UI", status: "PENDING_APPROVAL",
 			targets: { create: { serverId: serverA.id, status: "PENDING_APPROVAL" } },
 		} });
 		expect((await call(tokens.execute.plaintext, "cancel_command", { id: colleagues.id })).failure).toBe(t("backend.command.cannotCancelOthers", "en"));
 		const elsewhere = await prisma.commandRequest.create({ data: {
-			title: "w4mcp elsewhere pending", command: "uptime", requesterId: outsider, teamId: teamB, initiatedByType: "USER", status: "PENDING_APPROVAL",
+			title: "w4mcp elsewhere pending", command: "uptime", requesterId: outsider, teamId: teamB, initiatedByType: "USER", origin: "USER_UI", status: "PENDING_APPROVAL",
 			targets: { create: { serverId: serverB.id, status: "PENDING_APPROVAL" } },
 		} });
 		expect((await call(tokens.execute.plaintext, "cancel_command", { id: elsewhere.id })).failure).toBe(t("backend.command.requestNotFound", "en"));

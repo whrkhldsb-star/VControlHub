@@ -33,7 +33,7 @@ export type AuditEvidenceChainDTO = {
     commandHidden: boolean;
     reason: string | null;
     status: string;
-    origin: CommandOrigin | null;
+    origin: CommandOrigin;
     riskLevel: string | null;
     riskReasons: string[];
     decisionSource: string | null;

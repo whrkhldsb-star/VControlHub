@@ -52,7 +52,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
 
   function createRequest({ idempotencyKey, command = "uptime" }: { idempotencyKey: string; command?: string }) {
     return prisma.commandRequest.create({
-      data: { title: "t", command, reason: "r", teamId, requesterId: prefix, idempotencyKey, initiatedByType: "USER", status: "PENDING_APPROVAL" },
+      data: { title: "t", command, reason: "r", teamId, requesterId: prefix, idempotencyKey, initiatedByType: "USER", origin: "SCHEDULED_TASK", status: "PENDING_APPROVAL" },
     });
   }
 

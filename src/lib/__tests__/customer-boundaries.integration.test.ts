@@ -202,7 +202,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	it("S5A-P2-9 · all-customer links must have the same owner as the locked ticket", async () => {
 		const { linkTicketServer, linkTicketCommand } = await import("@/lib/ticket/timeline");
 		const t = await ticket(), args = { ticketId: t.id, session: admin };
-		const command = await prisma.commandRequest.create({ data: { teamId: other, requesterId: peer, initiatedByType: "USER", title: "fixture", command: "fixture" } });
+		const command = await prisma.commandRequest.create({ data: { teamId: other, requesterId: peer, initiatedByType: "USER", origin: "USER_UI", title: "fixture", command: "fixture" } });
 		await expect(linkTicketServer({ ...args, serverId: foreign })).rejects.toMatchObject({ status: 400 });
 		await expect(linkTicketCommand({ ...args, commandRequestId: command.id })).rejects.toMatchObject({ status: 400 });
 		expect(await prisma.ticketEscalation.count({ where: { ticketId: t.id } })).toBe(0);
@@ -363,7 +363,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 
 	it("S5B-P1-2 · approval alone gets no notice; legacy inbox and socket recheck body ownership", async () => {
 		const privateTitle = key("command-text");
-		const req = await prisma.commandRequest.create({ data: { teamId: team, requesterId: peer, title: privateTitle, command: privateTitle, initiatedByType: "USER" } });
+		const req = await prisma.commandRequest.create({ data: { teamId: team, requesterId: peer, title: privateTitle, command: privateTitle, initiatedByType: "USER", origin: "USER_UI" } });
 		const permissions = (values: string[]) => prisma.identityTemplate.update({ where: { id: key("template") }, data: { permissions: values } });
 		try {
 			await permissions(["command:approve"]); await notices.notifyCommandPending(peer, privateTitle, team, req.id);

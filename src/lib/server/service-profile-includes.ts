@@ -98,7 +98,7 @@ export function findServerProfileForSession(
 }
 
 /** Count the current customer's full history independently of the three-card preview. */
-export async function serverCommandCounts(servers: { id: string; teamId?: string | null; commandTargets?: Array<{ commandRequest: { id: string; title: string; command: string; requesterId: string; origin?: import("@prisma/client").CommandOrigin | null; idempotencyKey?: string | null } }> }[], session?: Pick<SessionPayload, "roles"> & Partial<Pick<SessionPayload, "userId">> | null) {
+export async function serverCommandCounts(servers: { id: string; teamId?: string | null; commandTargets?: Array<{ commandRequest: { id: string; title: string; command: string; requesterId: string; origin: import("@prisma/client").CommandOrigin; idempotencyKey?: string | null } }> }[], session?: Pick<SessionPayload, "roles"> & Partial<Pick<SessionPayload, "userId">> | null) {
   const counts = new Map<string, { total: number; pending: number; hiddenTitles: Set<string> }>();
   if (!servers.length || (session && !sessionHasPermission(session, "command:read"))) return counts;
   const derived = session && !sessionHasPermission(session, "command:approve") ? servers.flatMap(server => (server.commandTargets ?? []).map(t => t.commandRequest)).filter(r => isCommandDerivedTitle(r.title, r.command)) : [];

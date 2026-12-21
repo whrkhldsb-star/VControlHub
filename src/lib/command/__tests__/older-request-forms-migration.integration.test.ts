@@ -23,7 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command req
   const id = "w3compat-" + randomUUID();
   const admin: SessionPayload = { userId: id, username: id, roles: ["admin"], currentTeamId: id, mustChangePassword: false };
   const request = (data: { idempotencyKey?: string | null; status?: "PENDING_APPROVAL" | "COMPLETED"; command?: string }) => prisma.commandRequest.create({ data: {
-    title: id, command: data.command ?? "uptime", teamId: id, requesterId: id, initiatedByType: "USER",
+    title: id, command: data.command ?? "uptime", teamId: id, requesterId: id, initiatedByType: "USER", origin: "USER_UI",
     idempotencyKey: data.idempotencyKey ?? null, status: data.status ?? "COMPLETED",
     targets: { create: { serverId: id, status: data.status ?? "COMPLETED" } },
   } });

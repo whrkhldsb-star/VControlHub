@@ -325,6 +325,7 @@ async function seedDemoData(teamId: string | null) {
       command: "df -h",
       reason: "本地演示命令；生产 seed 默认不会创建。",
       initiatedByType: "USER",
+      origin: "USER_UI",
       requesterId: admin.id,
       teamId,
       targets: {

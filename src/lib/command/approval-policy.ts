@@ -567,6 +567,6 @@ export function decideCommandApproval(input: {
   return { requiresApproval: false, reason: "policy_low_risk", effectivePolicy };
 }
 
-export function isAiCommandOrigin(origin: CommandOrigin | null): boolean {
+export function isAiCommandOrigin(origin: CommandOrigin): boolean {
   return origin === "AI_CHAT" || origin === "AI_AUTOMATION";
 }

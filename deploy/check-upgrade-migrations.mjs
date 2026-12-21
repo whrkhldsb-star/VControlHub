@@ -235,6 +235,7 @@ const reviewedMigrations = new Map([
   ["20261222010700_ai_ops_actions_before_recorded_approvals", "504332409d75f6678839ff6049d1d5edad630940b414560a5473a572e7b2f942"],
   ["20261222010800_ai_ops_scans_that_lost_their_lease", "b2f80e3cbaa5acd585aa1144fb1dbe45e8f9a5e4ec6733efc38bad59fcf9c2ad"],
   ["20261222010900_ai_provider_model_lists_before_the_id_rule", "e93e7a1b6750070e8ba7754bbc3369e71ed80f96519ae67228ae3ed8ff64c1db"],
+  ["20261222020000_command_requests_require_origin", "8989fea8735501d8ce67e3dc378bb7bb7e8286a5c087ffed6049258a947d3f74"],
   ["20261222030000_jobs_running_without_a_lease", "81957f8824645f5b3914e74c6ed70a3238f0de304d6c1eab80937e75594858a9"],
   ["20261222030100_quick_service_jobs_of_the_hyphenated_type", "1a6ae21bb54d30b8aabfd03d778a87b5ccdd513dc47dfa9cc279ce1e1a20f9a7"],
   ["20261222030200_agent_jobs_claimed_without_a_lease", "98285361ae75d7830fcf6f9b2f70c9098f4f9af4f42824b3888a304ed79ac2d9"],
