@@ -43,7 +43,7 @@ Windows 机器                          Hub (VControlHub)
 ## 安装流程
 
 1. 用户将 Windows 节点的管理通道切换为「节点 Agent」（创建或编辑节点）
-2. 节点卡片出现 Agent 面板，点击「获取 Agent 安装命令」→ `prepareWindowsAgentInstall` 签发新令牌（旧令牌即作废）并返回一条命令：
+2. 节点卡片出现 Agent 面板，点击「获取 Agent 安装命令」→ `prepareWindowsAgentInstall` 签发新令牌并返回一条命令（运行中的 Agent 继续使用原令牌，直到新安装完成交接）：
    ```powershell
    & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri '<hub>/api/agent/v1/bootstrap' -Headers @{ Authorization = 'Bearer vca_...' }))) 'vca_...'
    ```
@@ -56,7 +56,8 @@ Windows 机器                          Hub (VControlHub)
 
 ### 安全属性
 
-- 令牌只显示一次（获取新命令即轮换），hub 仅存哈希
+- 令牌只显示一次，15 分钟内有效，hub 仅存哈希。再次获取命令会作废上一条尚未使用的命令；运行中的 Agent 不受影响，新安装完成交接后原令牌才失效
+- 令牌不出现在任何脚本文本中：Windows PowerShell 会把含某些关键字的脚本全文写入 `Microsoft-Windows-PowerShell/Operational` 日志（事件 4104），交互用户都能读取。1.5.7 之前安装的 Agent 仍在 `agent.ps1` 中内嵌令牌，重新执行安装命令后改用新令牌，旧令牌失效
 - bootstrap 与 poll 同一 Bearer 凭据：持有令牌即已具备命令执行权，下载安装器不引入新权限
 - 安装器强制管理员上下文；Agent 以 SYSTEM 运行（与 Linux systemd 部署等权）
 - Hub 地址必须为 HTTPS（localhost 除外）：取 `NEXT_PUBLIC_APP_URL` / `APP_BASE_URL`，都未设置时用安装脚本记录的 `DOMAIN`（`https://DOMAIN`）；嵌入 Agent 的 poll 地址取自这里而非请求 Host 头，反代无法降级

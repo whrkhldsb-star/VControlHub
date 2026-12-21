@@ -6218,7 +6218,7 @@
   "serversPage.agent.reinstalled": "Agent 已重新安装并重启，几秒内会以新版本上线。",
   "serversPage.agent.reinstallFailed": "Agent 重新安装失败",
   "serversPage.agent.reinstallUnavailable": "只有使用节点 Agent 的 Linux 服务器可以通过 SSH 重新安装 Agent",
-  "serversPage.windows.agentUpgradeHint": "重新获取安装命令，并在这台 Windows 上以管理员身份执行，即可升级到 {latest}。",
+  "serversPage.windows.agentUpgradeHint": "重新获取安装命令，并在这台 Windows 上以管理员身份执行，即可升级到 {latest}。1.5.7 之前的版本会把访问凭据写进这台机器的 PowerShell 事件日志；升级后不再写入，并换用新凭据。",
   "serversPage.windows.reissueConfirmTitle": "重新签发 Agent 令牌？",
   "serversPage.windows.reissueConfirmAction": "签发新命令",
   "serversPage.windows.copyFailed": "复制失败，请手动选中上面的命令复制。",

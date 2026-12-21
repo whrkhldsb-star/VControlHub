@@ -6218,7 +6218,7 @@
   "serversPage.agent.reinstalled": "The Agent was reinstalled and restarted; it reconnects with the new version within seconds.",
   "serversPage.agent.reinstallFailed": "Reinstalling the Agent failed",
   "serversPage.agent.reinstallUnavailable": "Only Linux servers managed through the node Agent can reinstall it over SSH",
-  "serversPage.windows.agentUpgradeHint": "Get a new install command and run it on this Windows machine as Administrator to upgrade to {latest}.",
+  "serversPage.windows.agentUpgradeHint": "Get a new install command and run it on this Windows machine as Administrator to upgrade to {latest}. Versions before 1.5.7 write the access credential to this machine's PowerShell event log; the upgrade stops that and issues a new credential.",
   "serversPage.windows.reissueConfirmTitle": "Issue a new Agent token?",
   "serversPage.windows.reissueConfirmAction": "Issue new command",
   "serversPage.windows.copyFailed": "Copying failed; select the command above and copy it by hand.",
