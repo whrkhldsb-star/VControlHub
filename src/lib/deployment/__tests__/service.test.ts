@@ -738,22 +738,18 @@ describe("deployment service", () => {
     );
   });
 
-  it("repairs old completion times for linked active deployments and rollbacks on the first history read", async () => {
-    const stale = new Date("2026-05-25T00:00:00Z");
+  it("lists an active deployment and its rollback with the completion times they store, in one read", async () => {
+    // The upgrade cleared the times earlier releases kept on relinked runs; the list no longer repairs them.
+    const stored = new Date("2026-05-25T00:00:00Z");
     const row = { id: "dep", commandRequestId: "cmd", status: "RUNNING", commandRequest: { status: "RUNNING" } };
     const rollback = { ...row, id: "rb", commandRequestId: "undo" };
-    mockPrisma.deploymentRun.findMany
-      .mockResolvedValueOnce([{ ...row, completedAt: stale, rollbackAttempts: [{ ...rollback, completedAt: stale }] }])
-      .mockResolvedValueOnce([{ ...row, completedAt: null, rollbackAttempts: [{ ...rollback, completedAt: null }] }]);
+    mockPrisma.deploymentRun.findMany.mockResolvedValueOnce([{ ...row, completedAt: stored, rollbackAttempts: [{ ...rollback, completedAt: stored }] }]);
 
     const [run] = await listDeploymentRuns(PLATFORM);
-    for (const [model, id] of [[mockPrisma.deploymentRun, "dep"], [mockPrisma.deploymentRollbackRun, "rb"]] as const) {
-      expect(model.updateMany).toHaveBeenCalledWith({
-        where: expect.objectContaining({ id: { in: [id] }, commandRequest: { is: { status: { in: expect.arrayContaining(["RUNNING"]) } } } }),
-        data: { completedAt: null },
-      });
-    }
-    expect(run).toMatchObject({ status: "RUNNING", completedAt: null, rollbackAttempts: [{ status: "RUNNING", completedAt: null }] });
+    expect(mockPrisma.deploymentRun.findMany).toHaveBeenCalledOnce();
+    expect(mockPrisma.deploymentRun.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.deploymentRollbackRun.updateMany).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ status: "RUNNING", completedAt: stored, rollbackAttempts: [{ status: "RUNNING", completedAt: stored }] });
   });
 
   it("marks deployment run as rejected when its approval request is rejected", async () => {
