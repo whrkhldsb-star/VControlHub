@@ -17,14 +17,15 @@ export const WINDOWS_HANDOVER_WAIT_SECONDS = 120;
  * While the install is staged the running Agent receives no new work, and the hub switches to the installer's
  * credential on a heartbeat that carries the new build, once that Agent has reported every job it claimed. The
  * installer polls without claiming work until the hub explicitly confirms the drain. The same check applies
- * when an operator reruns an install command whose credential is already active.
+ * when an operator reruns an install command whose credential is already active. `version` is the build the
+ * installer puts in place, and `authorization` the PowerShell expression of its Authorization header.
  */
-function awaitAgentHandover(hubUrl: string, token: string) {
-  const body = JSON.stringify({ version: WINDOWS_AGENT_VERSION, stopping: true, installDrain: true });
+export function awaitAgentHandover(hubUrl: string, version: string, authorization: string) {
+  const body = JSON.stringify({ version, stopping: true, installDrain: true });
   return [
     "# Wait until the hub hands this credential over, after the running Agent reported its claimed work.",
     `$hubPoll = ${JSON.stringify(new URL("/api/agent/v1/poll", hubUrl).toString())}`,
-    `$hubHeaders = @{ Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+    `$hubHeaders = @{ Authorization = ${authorization} }`,
     `$handoverSeconds = ${WINDOWS_HANDOVER_WAIT_SECONDS}`,
     "$handoverDeadline = [DateTime]::UtcNow.AddSeconds($handoverSeconds)",
     "$drained = $false",
@@ -69,7 +70,7 @@ export function buildWindowsAgentInstaller(hubUrl: string, token: string) {
     "  exit 1",
     "}",
     `$taskName = ${JSON.stringify(AGENT_WINDOWS_TASK_NAME)}`,
-    ...awaitAgentHandover(hubUrl, token),
+    ...awaitAgentHandover(hubUrl, WINDOWS_AGENT_VERSION, JSON.stringify(`Bearer ${token}`)),
     "# An installed Agent keeps its old token in memory, and Start-ScheduledTask",
     "# ignores a task that is still running: stop it, and let it end, before replacing it.",
     "try {",

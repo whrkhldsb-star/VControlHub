@@ -22,7 +22,7 @@ vi.mock("@/lib/config/env", () => ({
 }));
 
 import { buildAgentPowerShell, buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "../agent-service";
-import { windowsAgentSelfRemoval } from "../agent-lifecycle-scripts";
+import { removeWindowsAgent, windowsAgentSelfRemoval } from "../agent-lifecycle-scripts";
 import { WINDOWS_HANDOVER_WAIT_SECONDS } from "../agent/windows-install";
 import { WINDOWS_AGENT_VERSION } from "../agent-version";
 import { parseMonitorScriptOutput } from "../monitor";
@@ -204,6 +204,36 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(result.status).not.toBe(0);
     expect(result.stdout).not.toContain("stopping the old Agent");
     expect(result.stderr.replace(/\s+/g, " ")).toContain("expired or a newer one replaced it");
+  }, 30_000);
+
+  it("waits until a stopped Agent task ended before it unregisters it and removes the programs", () => {
+    const file = join(dir, "removal.ps1");
+    writeFileSync(file, [
+      "$ErrorActionPreference = 'Stop'",
+      "$env:ProgramData = Join-Path $PSScriptRoot 'removal-data'",
+      "$env:ProgramFiles = Join-Path $PSScriptRoot 'removal-programs'",
+      "New-Item -Type Directory -Force -Path (Join-Path $env:ProgramData 'VControlHub'), (Join-Path $env:ProgramFiles 'VControlHub\\agent.json.state') | Out-Null",
+      "foreach ($name in @('agent.ps1', 'install-id')) { Set-Content -LiteralPath (Join-Path $env:ProgramData \"VControlHub\\$name\") -Value old }",
+      "foreach ($name in @('vch-agent.exe', 'agent.json')) { Set-Content -LiteralPath (Join-Path $env:ProgramFiles \"VControlHub\\$name\") -Value old }",
+      "$script:events = New-Object System.Collections.Generic.List[string]",
+      "$script:checks = 0",
+      // The script Agent's task reports Running twice after the stop request, as a task does while its process exits.
+      "function Get-ScheduledTask { [CmdletBinding()] param([string]$TaskName, [string]$TaskPath) if ($TaskName -ne 'VControlHubAgent') { return }; $script:checks++; [pscustomobject]@{ State = $(if ($script:checks -le 3) { 'Running' } else { 'Ready' }) } }",
+      "function Stop-ScheduledTask { param([string]$TaskName, [string]$TaskPath) $script:events.Add('stop ' + $TaskName) }",
+      "function Unregister-ScheduledTask { param([string]$TaskName, [string]$TaskPath, [switch]$Confirm) $script:events.Add('unregister ' + $TaskName + ' after ' + $script:checks + ' checks') }",
+      "function Start-Sleep { }",
+      ...removeWindowsAgent("VControlHubAgent"),
+      "$script:events | ForEach-Object { Write-Output $_ }",
+      "Write-Output ('left: ' + ((Get-ChildItem -Recurse -Name -LiteralPath $PSScriptRoot | Where-Object { $_ -like 'removal-*' }) -join ','))",
+    ].join("\n"), "utf8");
+    const result = powershell(["-File", file]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split(/\r?\n/)).toEqual([
+      "stop VControlHubAgent",
+      "unregister VControlHubAgent after 4 checks",
+      // Only SYSTEM can open the native Agent's state, so an installer leaves it.
+      "left: removal-data,removal-programs,removal-programs\\VControlHub,removal-programs\\VControlHub\\agent.json.state",
+    ]);
   }, 30_000);
 
   it("leaves a replacement installation and its task alone during deferred removal", () => {

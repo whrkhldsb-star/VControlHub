@@ -106,11 +106,14 @@ export function buildLinuxAgentUnit(program: AgentProgram, allowInsecureHttp = f
  * one share, whose task, program copy and config are its own so a second share never touches the first.
  */
 export function buildWindowsAgentTask(program: AgentProgram, updates = false, fileSetup?: { json: string; allowInsecureHttp: boolean; suffix?: string }) {
+  return ["$ErrorActionPreference = 'Stop'", PROTECT_WINDOWS_AGENT_PATH, ...windowsAgentTaskSteps(program, updates, fileSetup)].join("\n");
+}
+
+/** The same task for a script that already defined Protect-AgentPath, to restrict the files it writes first. */
+export function windowsAgentTaskSteps(program: AgentProgram, updates = false, fileSetup?: { json: string; allowInsecureHttp: boolean; suffix?: string }) {
   const setup = program === "vch-files" ? fileSetup : undefined;
   const suffix = setup?.suffix && /^-[a-f0-9]{8}$/.test(setup.suffix) ? setup.suffix : "";
   return [
-    "$ErrorActionPreference = 'Stop'",
-    PROTECT_WINDOWS_AGENT_PATH,
     `$taskName = '${program}${suffix}'`,
     "$dir = Join-Path $env:ProgramFiles 'VControlHub'",
     `$binary = Join-Path $dir '${program}${suffix}.exe'`,
@@ -149,5 +152,5 @@ export function buildWindowsAgentTask(program: AgentProgram, updates = false, fi
       "Register-ScheduledTask -TaskName 'vch-agent-recover' -Action $recover -Trigger $recoverTriggers -Settings $recoverSettings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null",
     ] : []),
     "Start-ScheduledTask -TaskName $taskName",
-  ].join("\n");
+  ];
 }
