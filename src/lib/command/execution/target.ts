@@ -8,7 +8,7 @@ import { agentDispatchDenialText } from "@/lib/ssh/agent-dispatch-denial";
 import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 import { executeCommandWithAgent } from "../agent-dispatch";
-import { matchingApprovalReceiptIds } from "../approval-identity";
+import { approvalReceiptId } from "../approval-identity";
 import { CommandCancellationStateUnknownError, monitorCommandCancellation } from "../cancellation";
 import { commandLog } from "../execution-log-messages";
 import { maskOutputAtRestFor } from "../output-masker-settings";
@@ -137,7 +137,7 @@ export async function executeTarget(
   // Removing an approver can cascade the approval row. The endpoint receipt still fences dispatch.
   const hasEndpointReceipt = Boolean(live.commandRequest.executionLogs?.length);
   if ((live.commandRequest.approvals.length || hasEndpointReceipt) && !await prisma.executionLog.findFirst({
-    where: { commandRequestId, id: { in: matchingApprovalReceiptIds(target.id, target.server) } }, select: { id: true },
+    where: { commandRequestId, id: approvalReceiptId(target.id, target.server) }, select: { id: true },
   })) return failTarget(commandRequestId, target, t("backend.command.connectionChanged"));
 
   const controller = new AbortController();

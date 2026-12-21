@@ -8,7 +8,6 @@ import {
   approvalEndpointSelect,
   approvalReceiptId,
   manualRunInitiator,
-  matchingApprovalReceiptIds,
 } from "./approval-identity";
 import type { CommandDecisionSource } from "./approval-policy";
 import { getApprovalPolicySettings } from "./approval-policy-settings";
@@ -156,7 +155,7 @@ export async function reviewCommandRequest(
         : [];
       if (existingReceipts.length > 0) {
         const receiptIds = new Set(existingReceipts.map((row) => row.id));
-        if (targets.some((target) => !matchingApprovalReceiptIds(target.id, target.server).some(id => receiptIds.has(id)))) {
+        if (targets.some((target) => !receiptIds.has(approvalReceiptId(target.id, target.server)))) {
           throw new ConflictError(t("backend.command.connectionChanged"));
         }
       } else if (targets.length > 0) {

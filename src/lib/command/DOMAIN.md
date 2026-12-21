@@ -45,7 +45,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 5. **Review is scoped to the customer and to every target.** The approval compare-and-swap requires `PENDING_APPROVAL`, the reviewer's customer, and `targets: { every: <reviewer's target scope> }`.
 6. **Approval binds endpoints. AI `execute_command` also binds reviewed content.**
    - Approving writes one receipt per target into `ExecutionLog`, with id `approval-v2-<sha256>`. The hash covers the target, host, port, login, pinned host key, management mode, Agent token, customer, OS, connection type and key.
-   - Dispatch recomputes the receipt, compares the live server row, and refuses on any change. Both checks run outside a lock.
+   - Dispatch recomputes the receipt, compares the live server row, and refuses on any change. Both checks run outside a lock. A receipt in a form an earlier release wrote proves nothing: such a request fails as changed.
    - `policyEvidence.reviewedCommand` carries the AI card's SHA-256 and timeout, independent of the conversation's lifetime. Check the request `FOR UPDATE`, every target in dispatch order `FOR SHARE` and the effective timeout (existing setting `FOR SHARE`) on creation, later approval, enqueue including recovery, and rollout reservation. Verify exact text, requester, customer, ordered server ids, rollout flags, concurrency and timeout. An older `execute_command` without evidence cannot run. Keep command text immutable for all origins.
    - Read transport input before releasing the reservation locks. Both Agent and SSH use the verified timeout. Changed content stops new work, including recovery of queued peers; preserve already-dispatched outcomes. A transient database error can roll back enqueue for maintenance retry.
 7. **Authorization is re-checked live at dispatch.** `assertRequesterMayExecuteCommand` re-derives the user, their membership in the command's customer and their server scope, and requires `command:execute` when nobody approved. A denial latches `haltReason: "AUTHORIZATION_REVOKED"` and cancels the queued targets.
@@ -85,7 +85,7 @@ Running shell commands on managed servers under change control. A `CommandReques
   - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`, `cancellation-winner` (two connections racing to cancel, a failure between the commit and the journal line, the migration's conversion);
   - unit: `reviewed-content`, `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
 - `src/lib/command/execution-worker.test.ts`, `src/app/api/commands/review/__tests__/route.test.ts` (single and batch review), `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`, `src/lib/playbook/__tests__/command-step-timeout-retry.integration.test.ts` (which cancellations let a playbook step issue its command again).
-- The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt versions: `legacy-password-receipt.test.ts`.
+- The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt forms: `execution-authorization.integration.test.ts`.
 
 ## Known debt (do not copy)
 

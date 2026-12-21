@@ -42,12 +42,3 @@ export function approvalReceiptId(targetId: string, server: ServerEndpoint) {
   return "approval-v2-" + digest([...endpointIdentity(targetId, server), server.sshKeyId ?? null]);
 }
 
-export function matchingApprovalReceiptIds(targetId: string, server: ServerEndpoint) {
-  const identity = endpointIdentity(targetId, server);
-  const keyBound = digest([...identity, server.sshKeyId ?? null]);
-  // The transitional, unversioned key-bound receipt proves the same identity as v2.
-  const ids = ["approval-v2-" + keyBound, "approval-" + keyBound];
-  // Original (v1) receipts omitted the key. Never infer its identity from the key assigned today.
-  if (server.connectionType === "PASSWORD" && server.sshKeyId === null) ids.push("approval-" + digest(identity));
-  return ids;
-}

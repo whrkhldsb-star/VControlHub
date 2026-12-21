@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Uses only a disposable audit database. All SSH/Agent transports are mocked.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ ssh: vi.fn() }));
@@ -17,6 +17,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
 import { prisma } from "@/lib/db";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 import { syncBuiltinIdentityTemplates } from "@/lib/auth/identity-template-service";
+import { approvalEndpointSelect, approvalReceiptId } from "../approval-identity";
 import { COMMAND_WORKER_ID, executeTargets } from "../service-execution";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -57,6 +58,37 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     expect(state.ssh).not.toHaveBeenCalled();
     expect(await prisma.commandTarget.findUnique({ where: { id: prefix }, select: { status: true, skipReason: true } })).toEqual({ status: "FAILED", skipReason: "AUTHORIZATION_REVOKED" });
     expect(await prisma.commandRequest.findUnique({ where: { id: prefix }, select: { haltReason: true } })).toEqual({ haltReason: "AUTHORIZATION_REVOKED" });
+  });
+
+  it("dispatches only on the approval receipt this release writes, not on the forms earlier releases wrote", async () => {
+    assertDisposableTestDatabase();
+    const prefix = `w4leftover-receipt-${randomUUID()}`;
+    const earlier = `${prefix}-earlier`, unversioned = `${prefix}-unversioned`, current = `${prefix}-current`;
+    for (const request of [earlier, unversioned, current]) created.push({ user: prefix, team: prefix, server: prefix, request });
+    await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
+    await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", status: "ACTIVE", mustChangePassword: false, currentTeamId: prefix,
+      teamMembership: { create: { teamId: prefix, identityTemplateId: "identity:customer_admin" } } } });
+    await prisma.server.create({ data: { id: prefix, name: prefix, host: "192.0.2.8", username: "audit", tags: [], teamId: prefix, connectionType: "PASSWORD", password: "audit-only", hostKeySha256: "SHA256:audit-only" } });
+    const endpoint = await prisma.server.findUniqueOrThrow({ where: { id: prefix }, select: approvalEndpointSelect });
+    const identity = (target: string) => [target, endpoint.host, endpoint.port, endpoint.username, endpoint.hostKeySha256,
+      endpoint.managementMode, endpoint.agentTokenHash, endpoint.teamId, endpoint.operatingSystem, endpoint.connectionType];
+    const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+    // Releases before 2026-12-03 filed the endpoint without its key binding, then key-bound without a version.
+    const receipts = { [earlier]: "approval-" + hash(identity(earlier)), [unversioned]: "approval-" + hash([...identity(unversioned), null]),
+      [current]: approvalReceiptId(current, endpoint) };
+    for (const [request, receipt] of Object.entries(receipts)) {
+      await prisma.commandRequest.create({ data: { id: request, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER",
+        status: "RUNNING", workerId: COMMAND_WORKER_ID, targets: { create: { id: request, serverId: prefix, status: "APPROVED" } },
+        executionLogs: { create: { id: receipt, serverId: prefix, summary: "approved endpoint" } } } });
+    }
+    state.ssh.mockResolvedValue({ stdout: "audit", stderr: "", exitCode: 0 });
+    for (const request of [earlier, unversioned]) {
+      await executeTargets(request, undefined, 0);
+      expect(await prisma.commandTarget.findUnique({ where: { id: request }, select: { status: true } })).toEqual({ status: "FAILED" });
+    }
+    expect(state.ssh).not.toHaveBeenCalled();
+    await executeTargets(current, undefined, 0);
+    expect(state.ssh).toHaveBeenCalledTimes(1);
   });
 
   it("judges an administrator's command by the command's customer, not the one selected in the console now", async () => {
