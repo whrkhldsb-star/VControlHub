@@ -26,12 +26,14 @@ export async function pruneReviewedJobs(tx: Prisma.TransactionClient, scope: Non
 	const cutoff = new Date(scope.cutoff);
 	// Rank only the histories the reviewed rows belong to. Their types, read once as an array, let the (type, status)
 	// index find them; without it the ranking read every completed job in the table, inside the action's transaction.
-	const reviewedPartitions = Prisma.sql`AND type = ANY (ARRAY(SELECT reviewed.type FROM jobs reviewed WHERE reviewed.id IN (${ids}))) AND EXISTS (
-		SELECT 1 FROM jobs reviewed WHERE reviewed.id IN (${ids})
-			AND reviewed.type = jobs.type AND reviewed."teamId" IS NOT DISTINCT FROM jobs."teamId"
+	const reviewedPartitions = Prisma.sql`AND type = ANY (ARRAY(SELECT reviewed.type FROM reviewed)) AND EXISTS (
+		SELECT 1 FROM reviewed WHERE reviewed.type = jobs.type AND reviewed."teamId" IS NOT DISTINCT FROM jobs."teamId"
 	)`;
-	return tx.$executeRaw`DELETE FROM jobs j USING (${excessCompletedJobs(cutoff, reviewedPartitions)}) still_excess
-		WHERE j.id = still_excess.id AND j.id IN (${ids})
+	// Both steps are materialized, so each runs once. Left to the planner, statistics taken while the table was empty made
+	// it join the ranking to the reviewed rows one by one and rank again for each, until the transaction timed out.
+	return tx.$executeRaw`WITH reviewed AS MATERIALIZED (SELECT DISTINCT type, "teamId" FROM jobs WHERE id IN (${ids})),
+		still_excess AS MATERIALIZED (${excessCompletedJobs(cutoff, reviewedPartitions)})
+		DELETE FROM jobs j USING still_excess WHERE j.id = still_excess.id AND j.id IN (${ids})
 			AND j.status = 'COMPLETED' AND j."updatedAt" < ${cutoff}`;
 }
 
