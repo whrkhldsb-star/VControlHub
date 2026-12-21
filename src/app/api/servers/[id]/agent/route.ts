@@ -72,7 +72,7 @@ export async function POST(request: Request, context: ServerContext) {
     if (body.operation === "install-command") {
       const { prepareWindowsAgentInstall } = await import("@/lib/server/agent-service");
       const { installCommand, expiresAt } = await prepareWindowsAgentInstall(serverId, current.teamId, serverProfileTeamWhere(session));
-      await auditUserAction(session.userId, "server.agent_install_command", { serverId }, undefined, session.currentTeamId);
+      await auditUserAction(session.userId, "server.agent_install_command", { serverId }, undefined, current.teamId ?? session.currentTeamId);
       // The one-time command contains the newly issued token.
       return jsonResponse({ success: tr("serversPage.action.agentCommandIssued"), installCommand, expiresAt }, {
         headers: { "Cache-Control": "private, no-store" },
@@ -85,7 +85,7 @@ export async function POST(request: Request, context: ServerContext) {
     }
     const { installServerAgent } = await import("@/lib/server/agent-service");
     await installServerAgent(serverId, current.teamId, serverProfileTeamWhere(session));
-    await auditUserAction(session.userId, "server.agent_reinstall", { serverId }, undefined, session.currentTeamId);
+    await auditUserAction(session.userId, "server.agent_reinstall", { serverId }, undefined, current.teamId ?? session.currentTeamId);
     revalidatePath("/servers");
     return jsonResponse({ success: tr("serversPage.agent.reinstalled") });
   });
