@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、229 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、230 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -151,7 +151,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | <a id="feature-f43"></a>`F-43` 客户与资源授权 | 不同客户、服务器或目录需要不同访问范围 | 开设、删除和恢复客户，用身份模板分配权限，逐台服务器和逐目录收窄，在客户之间转移服务器 | [第 17 章](#permissions) | [客户管理](../src/lib/team/service.ts)、[身份模板](../src/lib/auth/identity-templates.ts)、[服务器授权](../src/lib/auth/server-access.ts)、[目录授权](../src/lib/storage/access-control.ts) |
 | <a id="feature-f44"></a>`F-44` 审计 | 事后难以确定谁改了什么 | 记录关键管理及执行动作，按条件检索和导出，关联实际业务对象 | [第 17 章](#permissions) | [审计服务](../src/lib/audit/service.ts) |
 | <a id="feature-f45"></a>`F-45` 系统设置与配置迁移 | 运行策略分散，换环境后重复配置 | 按组维护品牌、安全、通知、运行及异地参数，预览和导入导出受支持配置 | [第 18 章](#settings-api) | [设置字段](../src/app/settings/field-schema.ts)、[配置迁移](../src/lib/system/) |
-| <a id="feature-f46"></a>`F-46` API Token 与接口说明 | 脚本和第三方客户端需要可控访问 | 签发有范围、客户归属、期限的个人凭据，提供接口说明并支持撤销和使用追踪 | [第 18 章](#settings-api) | [Token 服务](../src/lib/api-token/service.ts)、[接口说明](../src/app/api-docs/page.tsx) |
+| <a id="feature-f46"></a>`F-46` API Token 与接口说明 | 脚本和第三方客户端需要可控访问 | 签发有范围、客户归属、期限的个人凭据，提供接口说明并支持撤销和使用追踪；外部 AI 代理经 MCP 接口在令牌权限和审批规则内运维 | [第 18 章](#settings-api) | [Token 服务](../src/lib/api-token/service.ts)、[接口说明](../src/app/api-docs/page.tsx)、[MCP 接口](../src/lib/mcp/DOMAIN.md) |
 | <a id="feature-f47"></a>`F-47` 安装、升级与运行维护 | 更新平台可能影响现有入口和数据 | 提供相应平台部署流程、独立进程、分阶段更新及验证；保存升级与恢复所需材料 | [第 21 章](#operations) | [安装](../deploy/install.sh)、[升级](../deploy/upgrade.sh)、[部署验证](../deploy/smoke-test.sh) |
 
 
@@ -1668,6 +1668,10 @@ sudo npm run admin:reset-2fa -- 账号名
 | --- | --- |
 | `read` | 本账号在支持 Token 的接口上拥有的全部读取权限，包括未单列的读取权限 |
 | `server:read` | 服务器读取 |
+| `command:read` | 读取命令申请及其输出 |
+| `command:create` | 经 MCP 接口提交命令（等待审批），见下文“AI 代理接入（MCP）” |
+| `command:execute` | 审批策略允许时，经 MCP 接口提交的命令直接执行 |
+| `task:read` | 读取任务中心 |
 | `storage:read` | 文件与存储读取 |
 | `storage:write` | 支持的文件写入 |
 | `storage:delete` | 支持的文件删除 |
@@ -1677,6 +1681,35 @@ sudo npm run admin:reset-2fa -- 账号名
 | `image:write` | 图片写入 |
 
 Token 创建时绑定一个客户，后续不跟随浏览器切换客户。使用时同时检查 Token 状态、用户状态、所属客户、scopes 和业务资源授权。API Token 不是把管理员浏览器全部权限复制给脚本的通用凭据，也不能假定所有内部 API 都接受它执行写操作。
+
+#### AI 代理接入（MCP）
+
+外部 AI 代理（Claude Code、Codex 等）可以通过平台的 MCP 接口 [`POST /api/mcp`](../src/app/api/mcp/route.ts) 直接查看服务器、提交命令和读取结果，不必再操作网页或远程桌面。接口只接受个人 API Token，不接受登录会话。代理能做的事是 Token 权限范围与令牌所有者当前权限的交集，并限于 Token 绑定的客户；命令仍按平台的审批策略、风险分级、受保护路径和客户隔离处理，不会比网页更宽松。
+
+**创建 Token**：在 `/api-tokens` 点“创建 API Token”，勾选“AI 运维（MCP）”。它一次选中 `server:read`、`command:read`、`command:create`、`task:read`：代理可以查看服务器、提交命令、读取命令结果和最近任务，但每条命令都要在审批中心等人批准。如果希望审批策略允许你直接执行的命令也由代理直接执行，再勾选其下单独的“允许 AI 代理不经审批直接执行命令（`command:execute`）”。即使勾选，被评为严重风险或命中黑名单的命令也一定等人确认风险后批准，因为代理不能替你确认风险；审批中心会写明这类申请的送审原因。
+
+**连接 Claude Code**：创建后，明文 Token 下方显示“连接 AI 代理（MCP）”，列出接口地址（平台公开地址加 `/api/mcp`）和可复制的配置，其中 `<TOKEN>` 要换成刚创建的 Token：
+
+```bash
+claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --header "Authorization: Bearer <TOKEN>"
+```
+
+其他支持 HTTP 传输的 MCP 客户端使用 JSON 配置：`{"mcpServers":{"vcontrolhub":{"type":"http","url":"https://<平台地址>/api/mcp","headers":{"Authorization":"Bearer <TOKEN>"}}}}`。平台地址是 HTTP 时页面会提醒 Token 将以明文传输，应先为平台配置 HTTPS。
+
+**可用工具**：代理的工具列表只显示该 Token 有权使用的工具。
+
+| 工具 | 所需范围 | 作用 |
+| --- | --- | --- |
+| `list_servers` | `server:read` | 列出可见服务器：名称、地址、系统、管理方式（SSH／Agent）、Agent 是否在线及最后在线时间、启用状态、标签，以及最近一次采样的 CPU、内存、磁盘和负载 |
+| `get_server_status` | `server:read` | 按 ID 或准确名称查看一台服务器：上述信息、完整的最近采样、现在能否执行命令及原因、最近三条命令 |
+| `run_command` | `command:create`，可加 `command:execute` | 在一台或多台服务器上执行命令，规则与网页提交相同；最多等待 60 秒直接返回结果，否则返回申请 ID、状态、风险等级和审批页面链接 |
+| `get_command_result` | `command:read` | 读取一条命令申请的状态，以及每台服务器的退出码、开始和结束时间、按存储内容返回的 stdout 最后 16 KiB 与 stderr 最后 8 KiB（截断时注明）；他人命令的内容和输出只有审批人可见 |
+| `cancel_command` | `command:create` 或 `command:execute` | 按网页相同的规则取消命令：可撤回自己仍待审批的申请，停止已排队或运行中的命令需要 `command:execute` |
+| `list_recent_tasks` | `task:read` | 列出任务中心最新的任务及其状态、类型、服务器和时间 |
+
+Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 `cmd.exe` 执行，PowerShell 命令要写成 `powershell -NoProfile -Command "…"`。代理提交的命令在审批中心显示来源“API”，审计日志中的 `command.submit` 和 `command.cancel` 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。
+
+**撤销**：在 `/api-tokens` 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。
 
 ### 18.4 API 文档与接口
 
@@ -2441,6 +2474,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/jobs`](../src/app/api/jobs/) | 2 | 队列积压及单任务事件流 |
 | [`/api/knowledge`](../src/app/api/knowledge/) | 2 | 知识库、文档及检索 |
 | [`/api/login`](../src/app/api/login/) | 1 | 账号登录 |
+| [`/api/mcp`](../src/app/api/mcp/) | 1 | 外部 AI 代理的 MCP 接口 |
 | [`/api/media`](../src/app/api/media/) | 4 | 媒体索引、详情、流和缩略图 |
 | [`/api/monitoring`](../src/app/api/monitoring/) | 4 | 主机统计、SSE、Web Vitals 和应用观测 |
 | [`/api/notifications`](../src/app/api/notifications/) | 1 | 个人通知 |
@@ -2660,6 +2694,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/knowledge`](../src/app/api/knowledge/route.ts) | GET / POST / DELETE | 知识库列表、创建、文本入库、检索和删除库／文档 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/knowledge/[id]`](../src/app/api/knowledge/[id]/route.ts) | GET | 指定知识库的文档及详情 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/login`](../src/app/api/login/route.ts) | POST | 验证登录信息、建立会话或要求二次验证 | [账号、客户与资源授权](#permissions) |
+| [`/api/mcp`](../src/app/api/mcp/route.ts) | POST（GET / DELETE 返回 405） | 外部 AI 代理的 MCP 接口：只接受个人 API Token，按各工具对应接口的权限范围列出和执行工具 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/media`](../src/app/api/media/route.ts) | GET / POST | 媒体查询与扫描入库 | [远程下载、媒体库与图片外链](#media-downloads) |
 | [`/api/media/[id]`](../src/app/api/media/[id]/route.ts) | PATCH | 更新媒体整理信息 | [远程下载、媒体库与图片外链](#media-downloads) |
 | [`/api/media/[id]/stream`](../src/app/api/media/[id]/stream/route.ts) | GET | 受控媒体流及范围读取 | [远程下载、媒体库与图片外链](#media-downloads) |

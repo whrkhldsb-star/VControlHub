@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、229 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、230 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
@@ -459,9 +459,9 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <tr>
 <td><a id="feature-f46"></a><code>F-46</code> API Token 与接口说明</td>
 <td>脚本和第三方客户端需要可控访问</td>
-<td>签发有范围、客户归属、期限的个人凭据，提供接口说明并支持撤销和使用追踪</td>
+<td>签发有范围、客户归属、期限的个人凭据，提供接口说明并支持撤销和使用追踪；外部 AI 代理经 MCP 接口在令牌权限和审批规则内运维</td>
 <td><a href="#settings-api">第 18 章</a></td>
-<td><a href="../src/lib/api-token/service.ts">Token 服务</a>、<a href="../src/app/api-docs/page.tsx">接口说明</a></td>
+<td><a href="../src/lib/api-token/service.ts">Token 服务</a>、<a href="../src/app/api-docs/page.tsx">接口说明</a>、<a href="../src/lib/mcp/DOMAIN.md">MCP 接口</a></td>
 </tr>
 <tr>
 <td><a id="feature-f47"></a><code>F-47</code> 安装、升级与运行维护</td>
@@ -2316,6 +2316,22 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>服务器读取</td>
 </tr>
 <tr>
+<td><code>command:read</code></td>
+<td>读取命令申请及其输出</td>
+</tr>
+<tr>
+<td><code>command:create</code></td>
+<td>经 MCP 接口提交命令（等待审批），见下文“AI 代理接入（MCP）”</td>
+</tr>
+<tr>
+<td><code>command:execute</code></td>
+<td>审批策略允许时，经 MCP 接口提交的命令直接执行</td>
+</tr>
+<tr>
+<td><code>task:read</code></td>
+<td>读取任务中心</td>
+</tr>
+<tr>
 <td><code>storage:read</code></td>
 <td>文件与存储读取</td>
 </tr>
@@ -2346,6 +2362,57 @@ sudo npm run admin:reset-2fa -- 账号名
 </tbody>
 </table></div>
 <p>Token 创建时绑定一个客户，后续不跟随浏览器切换客户。使用时同时检查 Token 状态、用户状态、所属客户、scopes 和业务资源授权。API Token 不是把管理员浏览器全部权限复制给脚本的通用凭据，也不能假定所有内部 API 都接受它执行写操作。</p>
+<h4>AI 代理接入（MCP）</h4>
+<p>外部 AI 代理（Claude Code、Codex 等）可以通过平台的 MCP 接口 <a href="../src/app/api/mcp/route.ts"><code>POST /api/mcp</code></a> 直接查看服务器、提交命令和读取结果，不必再操作网页或远程桌面。接口只接受个人 API Token，不接受登录会话。代理能做的事是 Token 权限范围与令牌所有者当前权限的交集，并限于 Token 绑定的客户；命令仍按平台的审批策略、风险分级、受保护路径和客户隔离处理，不会比网页更宽松。</p>
+<p><strong>创建 Token</strong>：在 <code>/api-tokens</code> 点“创建 API Token”，勾选“AI 运维（MCP）”。它一次选中 <code>server:read</code>、<code>command:read</code>、<code>command:create</code>、<code>task:read</code>：代理可以查看服务器、提交命令、读取命令结果和最近任务，但每条命令都要在审批中心等人批准。如果希望审批策略允许你直接执行的命令也由代理直接执行，再勾选其下单独的“允许 AI 代理不经审批直接执行命令（<code>command:execute</code>）”。即使勾选，被评为严重风险或命中黑名单的命令也一定等人确认风险后批准，因为代理不能替你确认风险；审批中心会写明这类申请的送审原因。</p>
+<p><strong>连接 Claude Code</strong>：创建后，明文 Token 下方显示“连接 AI 代理（MCP）”，列出接口地址（平台公开地址加 <code>/api/mcp</code>）和可复制的配置，其中 <code>&lt;TOKEN&gt;</code> 要换成刚创建的 Token：</p>
+<pre><code class="language-bash">claude mcp add --transport http vcontrolhub https://&lt;平台地址&gt;/api/mcp --header &quot;Authorization: Bearer &lt;TOKEN&gt;&quot;
+</code></pre>
+<p>其他支持 HTTP 传输的 MCP 客户端使用 JSON 配置：<code>{&quot;mcpServers&quot;:{&quot;vcontrolhub&quot;:{&quot;type&quot;:&quot;http&quot;,&quot;url&quot;:&quot;https://&lt;平台地址&gt;/api/mcp&quot;,&quot;headers&quot;:{&quot;Authorization&quot;:&quot;Bearer &lt;TOKEN&gt;&quot;}}}}</code>。平台地址是 HTTP 时页面会提醒 Token 将以明文传输，应先为平台配置 HTTPS。</p>
+<p><strong>可用工具</strong>：代理的工具列表只显示该 Token 有权使用的工具。</p>
+<div class="table-scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>工具</th>
+<th>所需范围</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list_servers</code></td>
+<td><code>server:read</code></td>
+<td>列出可见服务器：名称、地址、系统、管理方式（SSH／Agent）、Agent 是否在线及最后在线时间、启用状态、标签，以及最近一次采样的 CPU、内存、磁盘和负载</td>
+</tr>
+<tr>
+<td><code>get_server_status</code></td>
+<td><code>server:read</code></td>
+<td>按 ID 或准确名称查看一台服务器：上述信息、完整的最近采样、现在能否执行命令及原因、最近三条命令</td>
+</tr>
+<tr>
+<td><code>run_command</code></td>
+<td><code>command:create</code>，可加 <code>command:execute</code></td>
+<td>在一台或多台服务器上执行命令，规则与网页提交相同；最多等待 60 秒直接返回结果，否则返回申请 ID、状态、风险等级和审批页面链接</td>
+</tr>
+<tr>
+<td><code>get_command_result</code></td>
+<td><code>command:read</code></td>
+<td>读取一条命令申请的状态，以及每台服务器的退出码、开始和结束时间、按存储内容返回的 stdout 最后 16 KiB 与 stderr 最后 8 KiB（截断时注明）；他人命令的内容和输出只有审批人可见</td>
+</tr>
+<tr>
+<td><code>cancel_command</code></td>
+<td><code>command:create</code> 或 <code>command:execute</code></td>
+<td>按网页相同的规则取消命令：可撤回自己仍待审批的申请，停止已排队或运行中的命令需要 <code>command:execute</code></td>
+</tr>
+<tr>
+<td><code>list_recent_tasks</code></td>
+<td><code>task:read</code></td>
+<td>列出任务中心最新的任务及其状态、类型、服务器和时间</td>
+</tr>
+</tbody>
+</table></div>
+<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。代理提交的命令在审批中心显示来源“API”，审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。</p>
+<p><strong>撤销</strong>：在 <code>/api-tokens</code> 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。</p>
 <h3 id="section-18-4">18.4 API 文档与接口</h3>
 <p>入口：<code>/api-docs</code>；OpenAPI 输出有 <code>/api/docs/openapi</code> 和 <code>/api/docs/openapi.json</code>。搜索支持完整路径（如 <code>/api/storage/nodes</code>）和去掉 <code>/api</code> 的路径。每项列出认证方式、所需账号权限和适用的 Token 范围，∧ 表示同时满足，∨ 表示任选其一。</p>
 <p>可查看接口路径、方法和认证说明。当前 OpenAPI 区分 <code>catalog</code> 路由目录与 <code>documented</code> 已补充合约的接口，页面描述也标出差异；目录覆盖不表示每个请求参数和响应结构均已完整描述。Agent 安装／轮询和图片分页列表提供明确参数及响应结构，其余接口需核对实现。Agent 使用节点专用 Bearer Token，与用户 API Token 分开；会话 Cookie 名跟随当前部署配置。Web 界面还使用 Server Actions，因此仅数 HTTP 路由不能完整解释所有页面操作。</p>
@@ -4691,6 +4758,11 @@ npm run docs:check
 <td>账号登录</td>
 </tr>
 <tr>
+<td><a href="../src/app/api/mcp/"><code>/api/mcp</code></a></td>
+<td style="text-align:right">1</td>
+<td>外部 AI 代理的 MCP 接口</td>
+</tr>
+<tr>
 <td><a href="../src/app/api/media/"><code>/api/media</code></a></td>
 <td style="text-align:right">4</td>
 <td>媒体索引、详情、流和缩略图</td>
@@ -5775,6 +5847,12 @@ npm run docs:check
 <td>POST</td>
 <td>验证登录信息、建立会话或要求二次验证</td>
 <td><a href="#permissions">账号、客户与资源授权</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/mcp/route.ts"><code>/api/mcp</code></a></td>
+<td>POST（GET / DELETE 返回 405）</td>
+<td>外部 AI 代理的 MCP 接口：只接受个人 API Token，按各工具对应接口的权限范围列出和执行工具</td>
+<td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
 </tr>
 <tr>
 <td><a href="../src/app/api/media/route.ts"><code>/api/media</code></a></td>
