@@ -406,7 +406,10 @@ it("finds a safe replay start: after a line break, else at an escape, else at a 
 
 it("classifies SSH failures a retry cannot fix", async () => {
   const { isPermanentTerminalSshError } = await import("../ssh-ws-proxy");
-  expect(isPermanentTerminalSshError(new Error("All configured authentication methods failed"))).toBe(true);
+  // A refused login as ssh2 reports it: its wording, and its level.
+  const refused = new Error("All configured authentication methods failed") as Error & { level: string };
+  refused.level = "client-authentication";
+  expect(isPermanentTerminalSshError(refused)).toBe(true);
   expect(isPermanentTerminalSshError(new Error("Host key verification failed"))).toBe(true);
   expect(isPermanentTerminalSshError(new Error("connect ECONNREFUSED 192.0.2.2:22"))).toBe(false);
   expect(isPermanentTerminalSshError(new Error("Timed out while waiting for handshake"))).toBe(false);

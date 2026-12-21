@@ -12,17 +12,12 @@ export function isHostKeyRejection(error: unknown): boolean {
   return HOST_KEY_REJECTION.test(message);
 }
 
-// compat(remove by 2027-03-31): Older SSH clients and wrappers can drop ssh2's level.
-const untaggedAuthFailures = new Set([
-  "all configured authentication methods failed",
-  "authentication failed",
-  "no ssh key or password",
-]);
-
+/**
+ * Whether the server refused the login. Every SSH connection here is an ssh2 client, ssh2 marks that error with the
+ * level "client-authentication" whatever its wording, and the connection helpers pass its error object on unchanged.
+ */
 export function isSshAuthenticationFailure(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if ("level" in error) return error.level === "client-authentication";
-  return untaggedAuthFailures.has(error.message.toLowerCase());
+  return error instanceof Error && "level" in error && error.level === "client-authentication";
 }
 
 /** The groups a person is shown for a failed SSH connection: the ones transfers and sync explain. */

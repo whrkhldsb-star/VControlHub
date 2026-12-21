@@ -7,15 +7,38 @@ import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
 
 import { isHostKeyRejection, isSshAuthenticationFailure, sshFailureKind } from "../host-key-error";
 
-it("uses ssh2's authentication level even if the driver changes its wording", () => {
-  class ClientError extends Error {
-    constructor(readonly level: string, message: string) { super(message); }
-  }
-  expect(isSshAuthenticationFailure(new ClientError("client-authentication", "Rejected"))).toBe(true);
-  expect(isSshAuthenticationFailure(new ClientError("client-socket", "Authentication failed"))).toBe(false);
-  expect(isSshAuthenticationFailure(new Error("All configured authentication methods failed"))).toBe(true);
-  expect(isSshAuthenticationFailure(new Error("No SSH key or password"))).toBe(true);
-  expect(isSshAuthenticationFailure(new Error("connect ECONNRESET"))).toBe(false);
+describe("isSshAuthenticationFailure", () => {
+  it("goes by ssh2's authentication level, not by the wording", () => {
+    class ClientError extends Error {
+      constructor(readonly level: string, message: string) { super(message); }
+    }
+    expect(isSshAuthenticationFailure(new ClientError("client-authentication", "Rejected"))).toBe(true);
+    expect(isSshAuthenticationFailure(new ClientError("client-socket", "Authentication failed"))).toBe(false);
+    // Without the level the error did not come from ssh2's login, however it reads.
+    expect(isSshAuthenticationFailure(new Error("All configured authentication methods failed"))).toBe(false);
+    expect(isSshAuthenticationFailure(new Error("connect ECONNRESET"))).toBe(false);
+  });
+
+  it("recognises what ssh2 actually reports when the server refuses the login", async () => {
+    const server = new Server({ hostKeys: [generateEd25519KeyPair().private] }, (connection) => {
+      connection.on("error", () => undefined);
+      connection.on("authentication", (context) => context.reject());
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as { port: number };
+    const client = new Client();
+    try {
+      const refusal = await new Promise<Error>((resolve) => {
+        client.once("error", resolve);
+        client.connect({ host: "127.0.0.1", port, username: "u", password: "p", hostVerifier: () => true, readyTimeout: 5_000 });
+      });
+      expect(isSshAuthenticationFailure(refusal)).toBe(true);
+    } finally {
+      client.end();
+      server.close();
+    }
+  });
 });
 
 describe("isHostKeyRejection", () => {
