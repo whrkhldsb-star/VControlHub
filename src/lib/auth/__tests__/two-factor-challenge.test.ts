@@ -13,6 +13,7 @@ const { verifyTwoFactorChallenge, isAcceptableTwoFactorCodeShape } = await impor
   "../two-factor-challenge"
 );
 const { createTwoFactorRecoveryCodes } = await import("../two-factor-recovery");
+const { sealTwoFactorSecret } = await import("../two-factor-secret");
 const { DB_UTC_NOW } = await import("@/lib/db/utc-now");
 
 describe("isAcceptableTwoFactorCodeShape", () => {
@@ -42,11 +43,12 @@ describe("verifyTwoFactorChallenge", () => {
     const result = await verifyTwoFactorChallenge({
       userId: "u1",
       code: "123456",
-      sealedSecret: "SEED",
+      sealedSecret: sealTwoFactorSecret("SEED"),
       storedRecoveryCodes: generated.hashes,
     });
 
     expect(result).toEqual({ valid: true, usedRecoveryCode: false });
+    expect(mocks.verifyTOTP).toHaveBeenCalledWith(expect.objectContaining({ secret: "SEED" }));
     expect(mocks.userUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { lastAcceptedTotpStep: 12345678 } }));
   });
 

@@ -1,9 +1,10 @@
 import { test, expect, prisma, responseFor } from "./helpers/local-journey";
+import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
 
 test("@t4-local deployment preview cancels cleanly and rollback is bound to the chosen history row", async ({ lab }) => {
 	const teamId = await lab.team("deploy"), user = await lab.actor(teamId, "admin");
 	const serverId = await lab.server(teamId, true);
-	await prisma.server.update({ where: { id: serverId }, data: { password: "unusable-test-credential" } });
+	await prisma.server.update({ where: { id: serverId }, data: { password: encryptServerPassword("unusable-test-credential") } });
 	const template = await prisma.commandTemplate.create({ data: { name: lab.key, command: "echo {{label}}", rollbackCommand: "echo undo", variables: ["label"], tags: [], createdById: user, teamId } });
 	lab.defer(() => prisma.commandTemplate.deleteMany({ where: { id: template.id } }));
 	const run = (status: string, label: string) => prisma.deploymentRun.create({ data: { status, teamId, createdBy: user, templateId: template.id, variables: { label }, renderedCommand: `echo ${label}`, serverIds: [serverId] } });

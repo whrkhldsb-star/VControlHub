@@ -12,6 +12,7 @@ import { buildStorageFileDownloadUrl, writeStorageFileFromLocalPath } from "../.
 import { deleteBackingObject } from "../../fs-backend";
 import { getStorageDriver, type StorageFileNode } from "../index";
 import { isStorageDriverName, storageDriverCapabilities, type StorageDriverName } from "../capabilities";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 const ssh = vi.hoisted(() => ({
   connectSsh: vi.fn(), listRemoteDirectory: vi.fn(), createRemoteDirectory: vi.fn(),
@@ -49,7 +50,7 @@ function nodeFor(variant: Variant): StorageFileNode {
       id: "server", origin: "PLATFORM", teamId: "team", host: "server.example",
       port: 22, username: "user", hostKeySha256: "pin", connectionType: "PASSWORD",
       managementMode: "AGENT", operatingSystem: "LINUX", agentTokenHash: "identity",
-      sshKey: null, password: command ? null : "fixture",
+      sshKey: null, password: command ? null : encryptServerPassword("fixture"),
     } : null,
   };
 }

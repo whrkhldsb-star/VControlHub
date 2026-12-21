@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
@@ -22,7 +23,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM receip
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
     const connection = await prisma.itsmConnection.create({ data: {
       name: prefix, provider: "webhook", direction: "inbound", enabled: true,
-      credentialsEnc: JSON.stringify({ webhookSecret: secret }), config: {}, teamId: prefix,
+      credentialsEnc: encryptJsonCredentials({ webhookSecret: secret }), config: {}, teamId: prefix,
     } });
     connectionId = connection.id;
   });

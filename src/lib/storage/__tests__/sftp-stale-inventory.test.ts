@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 const { prismaFileEntryMock, listRemoteDirectoryMock } = vi.hoisted(() => ({
   prismaFileEntryMock: {
@@ -47,7 +48,7 @@ const baseNode = {
     managementMode: "DIRECT" as const,
     sshKeyId: null,
     operatingSystem: "LINUX" as const,
-    password: "secret",
+    password: encryptServerPassword("secret"),
     hostKeySha256: "STALE-PIN",
     sshKey: null,
   },

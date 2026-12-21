@@ -40,7 +40,7 @@ function snapshot(tables: Partial<ExportFile["tables"]> = {}) {
 }
 function account(mustChangePassword = false) {
   return { id: randomUUID(), username: "operator", status: "ACTIVE", passwordHash: hash, sessionEpoch: 4, mustChangePassword,
-    currentTeamId: null, teamMembership: null, roles: [{ role: { key: "admin" } }], twoFactorEnabled: true, twoFactorSecret: seed, twoFactorRecoveryCodes: [] as string[] };
+    currentTeamId: null, teamMembership: null, roles: [{ role: { key: "admin" } }], twoFactorEnabled: true, twoFactorSecret: encrypt(seed), twoFactorRecoveryCodes: [] as string[] };
 }
 function payload(row: ReturnType<typeof account>): SessionPayload {
   return { userId: row.id, username: row.username, mustChangePassword: row.mustChangePassword, roles: ["admin"], currentTeamId: null };
@@ -76,7 +76,7 @@ describe("S1-P1-2: the preview and final transaction require the same usable adm
       [false, { passwordHash: hash.replace("$10$", "$03$") }], [false, { passwordHash: hash.slice(0, -1) + "/" }],
       [false, { twoFactorSecret: encrypt("TOO-SHORT"), twoFactorRecoveryCodes: ["v2:" + encrypt("A".repeat(42) + "!"), "legacy-hmac"] }],
       [true, { twoFactorSecret: encrypt("not-a-seed"), twoFactorRecoveryCodes: createTwoFactorRecoveryCodes(1).hashes }],
-      [true, { passwordHash: "vch-bcrypt-sha256-v1:" + hash, twoFactorSecret: seed }], [true, { passwordHash: hash.replace("$2b$", "$2a$") }],
+      [true, { passwordHash: "vch-bcrypt-sha256-v1:" + hash, twoFactorSecret: encrypt(seed) }], [true, { passwordHash: hash.replace("$2b$", "$2a$") }],
     ] as const) {
       const row = { ...base, ...patch };
       const file = snapshot({ users: [row] });

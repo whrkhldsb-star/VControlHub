@@ -3,6 +3,7 @@ import { createCipheriv, createHash, createHmac, randomBytes, randomUUID } from 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import * as locks from "@/lib/concurrency/advisory-lock";
+import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { prisma } from "@/lib/db";
 
 import { handleInboundWebhook } from "../service-inbound";
@@ -33,7 +34,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
         direction: "inbound",
         enabled: true,
         // Plain JSON passes decryptJsonCredentials (pre-encryption rows).
-        credentialsEnc: JSON.stringify({ webhookSecret: secret }),
+        credentialsEnc: encryptJsonCredentials({ webhookSecret: secret }),
         config: {},
         teamId: prefix,
       },
@@ -167,7 +168,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
   it("authenticates native Telegram and Slack envelopes, including the Slack challenge", async () => {
     const native = async (provider: string) => (await prisma.itsmConnection.create({ data: {
       name: provider, provider, direction: "inbound",
-      credentialsEnc: JSON.stringify({ signingSecret: secret, ...(provider === "slack" ? { webhookSecret: "outbound-only" } : {}) }), teamId: prefix,
+      credentialsEnc: encryptJsonCredentials({ signingSecret: secret, ...(provider === "slack" ? { webhookSecret: "outbound-only" } : {}) }), teamId: prefix,
     } })).id;
     const telegram = await native("telegram");
     const json = { update_id: 700, message: { text: "Database unavailable" } };
@@ -195,7 +196,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
 
   it("opens a Feishu encrypted envelope with the connection's key before answering its challenge", async () => {
     const feishu = (await prisma.itsmConnection.create({ data: {
-      name: "feishu", provider: "feishu", direction: "inbound", credentialsEnc: JSON.stringify({ signingSecret: secret }), teamId: prefix,
+      name: "feishu", provider: "feishu", direction: "inbound", credentialsEnc: encryptJsonCredentials({ signingSecret: secret }), teamId: prefix,
     } })).id;
     const iv = randomBytes(16);
     const cipher = createCipheriv("aes-256-cbc", createHash("sha256").update(secret).digest(), iv);

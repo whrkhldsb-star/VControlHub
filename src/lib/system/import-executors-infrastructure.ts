@@ -5,8 +5,8 @@
  * 从 import-executors.ts 按域拆分而来。
  */
 
-import { encrypt, isEncrypted } from "@/lib/crypto/service";
-import { encryptServerPasswordIfPlain } from "@/lib/ssh/ssh-key-crypto";
+import { sealIncomingSecret } from "@/lib/crypto/service";
+import { sealIncomingServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { importKeyMaterial } from "./import-ssh-keys";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -96,7 +96,7 @@ export async function importSshKeys(
  * Agent node is no longer silently recreated as a Linux DIRECT one.
  */
 function storedRdpPassword(value: string | null | undefined) {
-  return value && !isEncrypted(value) ? encrypt(value) : value;
+  return value ? sealIncomingSecret(value) : value;
 }
 
 function serverProfileFields(r: ExportFile["tables"]["servers"][number]) {
@@ -135,7 +135,7 @@ export async function importServers(
     (ids) => tx.sshKey.findMany({ where: { id: { in: ids } }, select: { id: true, teamId: true } })));
   const importKey = (row: ExportFile["tables"]["servers"][number]) =>
     row.sshKeyId && canBindServerKey(row, keys.get(row.sshKeyId)) ? row.sshKeyId : null;
-  const storedPassword = (value: string | null | undefined) => value && !isEncrypted(value) ? encryptServerPasswordIfPlain(value) : value;
+  const storedPassword = (value: string | null | undefined) => value ? sealIncomingServerPassword(value) : value;
   const toCreateData = (r: ExportFile["tables"]["servers"][number]) => ({
     id: r.id,
     name: r.name,

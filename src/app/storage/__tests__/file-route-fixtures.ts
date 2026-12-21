@@ -186,6 +186,7 @@ import { POST as folder } from "@/app/api/files/folders/route";
 import { DELETE as softDelete, PATCH as rename } from "@/app/api/files/[id]/route";
 import { POST as restore, DELETE as purge } from "@/app/api/files/recycle-bin/[id]/route";
 import { DELETE as empty } from "@/app/api/files/recycle-bin/route";
+import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
 
 function request(path: string, method: string, body: object, locale = "zh") {
   return new Request(`http://localhost/api/files/${path}`, {
@@ -271,7 +272,7 @@ function sftpEntry(overrides: Record<string, unknown> = {}) {
         connectionType: "SSH_KEY",
         password: null,
         teamId: "team-1",
-        sshKey: { teamId: "team-1", privateKey: "PRIVATE KEY" },
+        sshKey: { teamId: "team-1", privateKey: encryptSshPrivateKey("PRIVATE KEY") },
       },
     },
     ...overrides,

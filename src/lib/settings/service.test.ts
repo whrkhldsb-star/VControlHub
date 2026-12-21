@@ -70,16 +70,6 @@ describe("empty secrets", () => {
 		await setSetting("smtp.pass", "s3cret");
 		expect(prismaMock.setting.upsert.mock.calls.at(-1)![0].update.value).toBe("encrypted:s3cret");
 	});
-
-	it("reads a row an older version stored for an empty secret as unset", async () => {
-		prismaMock.setting.findMany.mockResolvedValue([
-			{ key: "smtp.pass", value: "c2FsdA==:aXY=:dGFn:" },
-			{ key: "telegram.botToken", value: "encrypted:123:abc" },
-		]);
-		const masked = await getAllSettingsMasked();
-		expect(masked["smtp.pass"]).toBe("");
-		expect(masked["telegram.botToken"]).toBe("***");
-	});
 });
 
 describe("settings service audit metadata", () => {

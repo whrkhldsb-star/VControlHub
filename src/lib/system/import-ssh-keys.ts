@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { utils } from "ssh2";
 import { ValidationError } from "@/lib/errors";
-import { isEncrypted } from "@/lib/crypto/service";
+import { isEncrypted, openIncomingSecret } from "@/lib/crypto/service";
 import { normalizeImportedSshKey } from "@/lib/server/ssh-keys";
-import { decryptSshKeyPassphrase, decryptSshPrivateKey, encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
+import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
 import type { ExportFile } from "./config-schema";
 
 type Key = ExportFile["tables"]["sshKeys"][number];
@@ -19,8 +19,10 @@ export async function importKeyMaterial(row: Key, store: boolean) {
     }
     return { publicKey: row.publicKey, privateKey: null, passphrase: null };
   }
-  const privateKey = decryptSshPrivateKey(row.privateKey);
-  const key = await normalizeImportedSshKey({ privateKey, publicKey: row.publicKey, passphrase: decryptSshKeyPassphrase(row.passphrase) });
+  // A package carries the key as its source stored it: sealed (possibly in the format of releases before
+  // 2026-07-24) or plain. Only a current envelope of an unchanged key is kept as it is.
+  const privateKey = openIncomingSecret(row.privateKey);
+  const key = await normalizeImportedSshKey({ privateKey, publicKey: row.publicKey, passphrase: row.passphrase ? openIncomingSecret(row.passphrase) : undefined });
   if (key.fingerprint !== row.fingerprint) throw new ValidationError("IMPORT_SSH_IDENTITY");
   const keepEnvelope = isEncrypted(row.privateKey) && privateKey === key.privateKey;
   return { publicKey: key.publicKey, privateKey: store && !keepEnvelope ? encryptSshPrivateKey(key.privateKey) : row.privateKey, passphrase: null };

@@ -24,6 +24,12 @@ import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { createRemoteDirectory, listRemoteDirectory, writeRemoteFile } from "@/lib/ssh/client";
 import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
+import { encryptServerPassword, encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
+
+// Stored credentials as the database holds them: sealed.
+const SEALED_PASSWORD = encryptServerPassword("password");
+const SEALED_OLD_PASSWORD = encryptServerPassword("old");
+const SEALED_KEY = encryptSshPrivateKey("plain-key");
 
 const { parseFromStringMock, execRemoteCommandMock } = vi.hoisted(() => ({
   parseFromStringMock: vi.fn(),
@@ -359,9 +365,9 @@ describe("server service", () => {
       await expect(updateServerProfile("win", { operatingSystem:"WINDOWS", ...change })).rejects.toThrow(t("backend.server.endpointChangeNeedsPassword"));
     }
     // Re-checking SFTP on a new host with the stored password is refused too.
-    const { encryptServerPasswordIfPlain } = await import("@/lib/ssh/ssh-key-crypto");
+    const { encryptServerPassword } = await import("@/lib/ssh/ssh-key-crypto");
     vi.mocked(prisma.server.findUnique).mockResolvedValueOnce({
-      ...current, password: encryptServerPasswordIfPlain("sftp-secret"),
+      ...current, password: encryptServerPassword("sftp-secret"),
       storageNode: { id: "storage", driver: "SFTP", basePath: "/C:/Files", port: 22, username: "files" },
     } as any);
     await expect(updateServerProfile("win", { operatingSystem:"WINDOWS", host: "8.8.4.4", rdpPassword: "rdp-new", windowsSftpEnabled: true })).rejects.toThrow(t("backend.server.endpointChangeNeedsPassword"));
@@ -562,7 +568,7 @@ describe("server service", () => {
       enabled: false,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:password",
+      password: SEALED_PASSWORD,
       hostKeySha256: "hk-prod-1 storage",
       sshKey: null,
       storageNode: null,
@@ -642,7 +648,7 @@ describe("server service", () => {
       enabled: false,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:password",
+      password: SEALED_PASSWORD,
       hostKeySha256: null,
       sshKey: null,
       storageNode: {
@@ -682,7 +688,7 @@ describe("server service", () => {
       enabled: false,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:password",
+      password: SEALED_PASSWORD,
       hostKeySha256: null,
       sshKey: null,
       storageNode: {
@@ -764,7 +770,7 @@ describe("server service", () => {
       enabled: false,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:password",
+      password: SEALED_PASSWORD,
       hostKeySha256: "SHA256:verified",
       sshKey: null,
       storageNode: {
@@ -808,7 +814,7 @@ describe("server service", () => {
       enabled: false,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:password",
+      password: SEALED_PASSWORD,
       hostKeySha256: "SHA256:verified",
       sshKey: null,
       storageNode: {
@@ -883,7 +889,7 @@ describe("server service", () => {
       enabled: false,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:password",
+      password: SEALED_PASSWORD,
       hostKeySha256: "SHA256:verified",
       sshKey: null,
       storageNode: {
@@ -924,7 +930,7 @@ describe("server service", () => {
       enabled: true,
       connectionType: "PASSWORD",
       sshKeyId: null,
-      password: "enc:v1:old",
+      password: SEALED_OLD_PASSWORD,
       sshKey: null,
       storageNode: null,
       commandTargets: [],
@@ -962,7 +968,7 @@ describe("server service", () => {
     // Someone who may edit a server but was never told its password could otherwise point it at their own sshd.
     const passwordServer = {
       id: "srv_pw", name: "pw", host: "198.51.100.10", port: 22, username: "root", description: null, tags: [],
-      enabled: true, connectionType: "PASSWORD", sshKeyId: null, password: "enc:v1:old", sshKey: null,
+      enabled: true, connectionType: "PASSWORD", sshKeyId: null, password: SEALED_OLD_PASSWORD, sshKey: null,
       storageNode: null, commandTargets: [], createdAt: new Date(), updatedAt: new Date(),
     };
     for (const change of [{ host: "203.0.113.66" }, { port: 2222 }, { username: "admin" }]) {
@@ -1186,7 +1192,7 @@ describe("server service", () => {
       id: "key_1",
       name: "prod-root-key",
       fingerprint: "SHA256:abc",
-      privateKey: "plain-key",
+      privateKey: SEALED_KEY,
     } as any);
     vi.mocked(prisma.server.findFirst).mockResolvedValueOnce(null);
     vi.mocked(prisma.server.create).mockResolvedValueOnce({
@@ -1207,7 +1213,7 @@ describe("server service", () => {
         id: "key_1",
         name: "prod-root-key",
         fingerprint: "SHA256:abc",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: null,
       commandTargets: [],
@@ -1238,7 +1244,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -1265,7 +1271,7 @@ describe("server service", () => {
         id: "key_1",
         name: "prod-root-key",
         fingerprint: "SHA256:abc",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: {
         id: "sn_direct",
@@ -1444,7 +1450,7 @@ describe("server service", () => {
       id: "key_custom",
       name: "custom-key",
       fingerprint: "SHA256:custom",
-      privateKey: "plain-key",
+      privateKey: SEALED_KEY,
     } as any);
     vi.mocked(prisma.server.findFirst).mockResolvedValueOnce(null);
     vi.mocked(prisma.server.create).mockResolvedValueOnce({
@@ -1465,7 +1471,7 @@ describe("server service", () => {
         id: "key_custom",
         name: "custom-key",
         fingerprint: "SHA256:custom",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: null,
       commandTargets: [],
@@ -1496,7 +1502,7 @@ describe("server service", () => {
       sshKeyId: "key_custom",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: { basePath: "/data/vch-files", driver: "SFTP" },
     } as any);
     vi.mocked(prisma.server.findUnique).mockResolvedValueOnce({
@@ -1517,7 +1523,7 @@ describe("server service", () => {
         id: "key_custom",
         name: "custom-key",
         fingerprint: "SHA256:custom",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: {
         id: "sn_custom_path",
@@ -1580,7 +1586,7 @@ describe("server service", () => {
       id: "key_warn",
       name: "warn-key",
       fingerprint: "SHA256:warn",
-      privateKey: "plain-key",
+      privateKey: SEALED_KEY,
     } as any);
     vi.mocked(prisma.server.findFirst).mockResolvedValueOnce(null);
     vi.mocked(prisma.server.create).mockResolvedValueOnce({
@@ -1601,7 +1607,7 @@ describe("server service", () => {
         id: "key_warn",
         name: "warn-key",
         fingerprint: "SHA256:warn",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: null,
       commandTargets: [],
@@ -1627,7 +1633,7 @@ describe("server service", () => {
       sshKeyId: "key_warn",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: { basePath: "/data/warn", driver: "SFTP" },
     } as any);
     vi.mocked(prisma.server.findUnique).mockResolvedValueOnce({
@@ -1648,7 +1654,7 @@ describe("server service", () => {
         id: "key_warn",
         name: "warn-key",
         fingerprint: "SHA256:warn",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: {
         id: "sn_warn",
@@ -1814,7 +1820,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root/drive",
@@ -1929,7 +1935,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root/drive",
@@ -1979,7 +1985,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root/drive",
@@ -2041,7 +2047,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root/drive",
@@ -2139,7 +2145,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 31888,
       publicUrl: "http://203.0.113.10:31888",
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -2195,7 +2201,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 31888,
       publicUrl: "http://203.0.113.10:31888",
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -2214,7 +2220,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 31888,
       publicUrl: "http://203.0.113.10:31888",
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -2294,7 +2300,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 31888,
       publicUrl: "http://203.0.113.10:31888",
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -2313,7 +2319,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 31888,
       publicUrl: "http://203.0.113.10:31888",
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -2398,7 +2404,7 @@ describe("server service", () => {
       id: "key_1",
       name: "prod-root-key",
       fingerprint: "SHA256:abc",
-      privateKey: "plain-key",
+      privateKey: SEALED_KEY,
     } as any);
     vi.mocked(prisma.server.findFirst).mockResolvedValueOnce(null);
     vi.mocked(prisma.server.create).mockResolvedValueOnce({
@@ -2419,7 +2425,7 @@ describe("server service", () => {
         id: "key_1",
         name: "prod-root-key",
         fingerprint: "SHA256:abc",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: null,
       commandTargets: [],
@@ -2446,7 +2452,7 @@ describe("server service", () => {
       sshKeyId: "key_1",
       fileProxyPort: 0,
       publicUrl: null,
-      sshKey: { privateKey: "plain-key" },
+      sshKey: { privateKey: SEALED_KEY },
       storageNode: {
         id: "sn_1",
         basePath: "/root",
@@ -2473,7 +2479,7 @@ describe("server service", () => {
         id: "key_1",
         name: "prod-root-key",
         fingerprint: "SHA256:abc",
-        privateKey: "plain-key",
+        privateKey: SEALED_KEY,
       },
       storageNode: {
         id: "sn_direct_fail",
@@ -2708,7 +2714,7 @@ describe("server service", () => {
       enabled: true,
       connectionType: "PASSWORD" as const,
       sshKeyId: null,
-      password: "enc:v1:old",
+      password: SEALED_OLD_PASSWORD,
       hostKeySha256: "hk-path",
       costAutoSync: false,
       costMonthlyAmount: null,
@@ -2776,7 +2782,7 @@ describe("server service", () => {
     const current = {
       id: "srv_keep", managementMode: "DIRECT", teamId: "team-1", name: "keep-node", host: "203.0.113.79", port: 22,
       username: "root", description: null, tags: [] as string[], enabled: true, connectionType: "PASSWORD" as const,
-      sshKeyId: null, password: "enc:v1:old", hostKeySha256: "hk-keep", costAutoSync: false, costMonthlyAmount: null,
+      sshKeyId: null, password: SEALED_OLD_PASSWORD, hostKeySha256: "hk-keep", costAutoSync: false, costMonthlyAmount: null,
       costCurrency: "CNY", costProvider: null, sshKey: null,
       storageNode: {
         teamId: "team-1", id: "sn_keep", host: null, port: null, username: null, hostKeySha256: "hk-keep",
@@ -2813,7 +2819,7 @@ describe("server service", () => {
       enabled: true,
       connectionType: "PASSWORD" as const,
       sshKeyId: null,
-      password: "enc:v1:old",
+      password: SEALED_OLD_PASSWORD,
       hostKeySha256: "hk-gw",
       costAutoSync: false,
       costMonthlyAmount: null,
@@ -2872,7 +2878,7 @@ describe("server service", () => {
       enabled: true,
       connectionType: "PASSWORD" as const,
       sshKeyId: null,
-      password: "enc:v1:old",
+      password: SEALED_OLD_PASSWORD,
       hostKeySha256: "hk-repair",
       costAutoSync: false,
       costMonthlyAmount: null,

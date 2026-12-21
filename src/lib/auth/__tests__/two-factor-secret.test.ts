@@ -1,41 +1,30 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { encryptMock, decryptMock, isEncryptedMock } = vi.hoisted(() => ({
-	encryptMock: vi.fn((v: string) => `enc:${v}`),
-	decryptMock: vi.fn((v: string) => v.replace(/^enc:/, "")),
-	isEncryptedMock: vi.fn((v: string) => v.startsWith("enc:")),
-}));
-
-vi.mock("@/lib/crypto/service", () => ({
-	encrypt: encryptMock,
-	decrypt: decryptMock,
-	isEncrypted: isEncryptedMock,
-}));
-
+import { StoredSecretError, encrypt } from "@/lib/crypto/service";
+import { t } from "@/lib/i18n/service-translations";
 import { openTwoFactorSecret, sealTwoFactorSecret } from "@/lib/auth/two-factor-secret";
 
 describe("two-factor-secret seal/open", () => {
-	beforeEach(() => {
-		encryptMock.mockClear();
-		decryptMock.mockClear();
-		isEncryptedMock.mockClear();
-		encryptMock.mockImplementation((v: string) => `enc:${v}`);
-		decryptMock.mockImplementation((v: string) => v.replace(/^enc:/, ""));
-		isEncryptedMock.mockImplementation((v: string) => v.startsWith("enc:"));
+	beforeEach(() => vi.stubEnv("ENCRYPTION_KEY", "two-factor-seed-test-key"));
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("seals a seed and opens it again", () => {
+		const sealed = sealTwoFactorSecret("JBSWY3DPEHPK3PXP");
+		expect(sealed).not.toContain("JBSWY3DPEHPK3PXP");
+		expect(openTwoFactorSecret(sealed)).toBe("JBSWY3DPEHPK3PXP");
 	});
 
-	it("seals plaintext via encrypt()", () => {
-		expect(sealTwoFactorSecret("JBSWY3DPEHPK3PXP")).toBe("enc:JBSWY3DPEHPK3PXP");
-		expect(encryptMock).toHaveBeenCalledWith("JBSWY3DPEHPK3PXP");
+	it("refuses a plaintext seed instead of verifying codes against it", () => {
+		expect(() => openTwoFactorSecret("LEGACYPLAIN")).toThrow(StoredSecretError);
+		expect(() => openTwoFactorSecret("LEGACYPLAIN")).toThrow(t("backend.auth.twoFactorSeedUnreadable"));
 	});
 
-	it("opens sealed values via decrypt()", () => {
-		expect(openTwoFactorSecret("enc:JBSWY3DPEHPK3PXP")).toBe("JBSWY3DPEHPK3PXP");
-		expect(decryptMock).toHaveBeenCalledWith("enc:JBSWY3DPEHPK3PXP");
-	});
-
-	it("passes through legacy plaintext without decrypt", () => {
-		expect(openTwoFactorSecret("LEGACYPLAIN")).toBe("LEGACYPLAIN");
-		expect(decryptMock).not.toHaveBeenCalled();
+	it("refuses a seed sealed under another installation's key", () => {
+		const sealed = encrypt("JBSWY3DPEHPK3PXP");
+		vi.stubEnv("ENCRYPTION_KEY", "another-installation-key");
+		let refused: unknown;
+		try { openTwoFactorSecret(sealed); } catch (error) { refused = error; }
+		expect(refused).toBeInstanceOf(StoredSecretError);
+		expect(refused).toMatchObject({ problem: "unreadable" });
 	});
 });

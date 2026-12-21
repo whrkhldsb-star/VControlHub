@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeAria2RelayDownload } from "../execution";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock("@/lib/ssh/client", () => ({
 const server = {
   id: "server", teamId: "team", origin: "CUSTOMER", managementMode: "DIRECT", operatingSystem: "LINUX",
   host: "files.example", port: 22, username: "files", hostKeySha256: "pin",
-  connectionType: "PASSWORD", password: "test-password", sshKeyId: null, sshKey: null,
+  connectionType: "PASSWORD", password: encryptServerPassword("test-password"), sshKeyId: null, sshKey: null,
   storageNode: { id: "node", basePath: "/drive" },
 };
 const currentNode = {

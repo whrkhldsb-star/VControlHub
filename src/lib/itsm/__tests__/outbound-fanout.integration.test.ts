@@ -11,6 +11,7 @@ vi.mock("../adapters", async (importOriginal) => ({
 	}),
 }));
 
+import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { prisma } from "@/lib/db";
 import { enqueueTicketEvent } from "@/lib/ticket";
 import { createTicket, addTicketComment, updateTicketStatus } from "@/lib/ticket/service";
@@ -39,7 +40,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 			data: Array.from({ length: 51 }, (_, i) => ({ id: `${prefix}-a${String(i).padStart(2, "0")}`, name: `inbound ${i}`, provider: "generic_webhook", direction: "inbound", teamId: prefix })),
 		});
 		await prisma.itsmConnection.create({
-			data: { id: `${prefix}-zz-out`, name: "outbound", provider: "generic_webhook", direction: "outbound", teamId: prefix, config: { webhookUrl: "https://hooks.example.test/itsm" } },
+			data: { id: `${prefix}-zz-out`, name: "outbound", provider: "generic_webhook", direction: "outbound", teamId: prefix, credentialsEnc: encryptJsonCredentials({ webhookUrl: "https://hooks.example.test/itsm" }) },
 		});
 	});
 	afterAll(async () => {
@@ -167,8 +168,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 
 	it("replays the identical ID and timestamp only for an opted-in idempotent receiver", async () => {
 		const id = prefix + "-zz-out";
-		const base = { webhookUrl: "https://hooks.example.test/itsm" };
-		await prisma.itsmConnection.update({ where: { id }, data: { config: { ...base, idempotentDelivery: true } } });
+		const base = { credentialsEnc: encryptJsonCredentials({ webhookUrl: "https://hooks.example.test/itsm" }), config: {} };
+		await prisma.itsmConnection.update({ where: { id }, data: { ...base, config: { idempotentDelivery: true } } });
 		try {
 			const ticketId = prefix + "-idempotent";
 			await append(ticketId, "ticket.comment", "OPEN", "note");
@@ -188,13 +189,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM outbou
 				.mockResolvedValueOnce({ ok: false, statusCode: 429 });
 			await deliverQueuedEvent(prior!.id);
 			await deliverQueuedEvent(prior!.id);
-			await prisma.itsmConnection.update({ where: { id }, data: { config: { idempotentDelivery: true, webhookUrl: "https://another.example.test/events" } } });
+			await prisma.itsmConnection.update({ where: { id }, data: { config: { idempotentDelivery: true }, credentialsEnc: encryptJsonCredentials({ webhookUrl: "https://another.example.test/events" }) } });
 			expect(await deliverQueuedEvent(prior!.id)).toEqual({ sent: 0, failed: 1 });
 			expect(deliverOutbound).toHaveBeenCalledTimes(2);
 			await reconcileDelivery(session, prior!.id, false);
 			expect(await deliverQueuedEvent(prior!.id)).toEqual({ sent: 1, failed: 0 });
 		} finally {
-			await prisma.itsmConnection.update({ where: { id }, data: { config: base } });
+			await prisma.itsmConnection.update({ where: { id }, data: base });
 		}
 	});
 

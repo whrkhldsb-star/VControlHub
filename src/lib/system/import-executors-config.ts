@@ -8,19 +8,19 @@ import { planAiProviders, planSnippets, ProviderDefaultBusy, writableSetting } f
  * 从 import-executors.ts 按域拆分而来。
  */
 
-import { ValidationError } from "@/lib/errors";
+import { BusinessError, ValidationError } from "@/lib/errors";
 import { Prisma } from "@prisma/client";
 import type { TurnstileConfig } from "@/lib/settings/turnstile-client";
 import { assertTurnstileAccepted, checkTurnstilePair, effectiveTurnstilePair, TURNSTILE_KEYS } from "@/lib/settings/turnstile";
-import { encrypt, isEncrypted } from "@/lib/crypto/service";
+import { openIncomingSecret, sealIncomingSecret } from "@/lib/crypto/service";
+import { t as serviceT } from "@/lib/i18n/service-translations";
 import { readSettingValues, relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";
 import { allowsKeylessProvider } from "@/lib/ai/provider-http";
 import { storedProviderModelList } from "@/lib/ai/schema";
 
 import { resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
-import { safeDecryptApiKey } from "@/lib/ai/service-crud";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
-import { decodeStoredSecret, normalizeStoredSetting, readStoredSecret, toStoredValue } from "@/lib/settings/service";
+import { normalizeStoredSetting, readStoredSecret, toStoredValue } from "@/lib/settings/service";
 import { isSensitiveKey } from "@/lib/settings/schema";
 import { buildApprovalOverrideScopeKey, normalizePolicyTag } from "@/lib/command/approval-policy";
 import { MAX_LOADED_POLICY_OVERRIDES } from "@/lib/command/approval-policy-settings";
@@ -28,13 +28,11 @@ import { creatorResolver, idsPresent, parseDate, upsertById, upsertByIdWithSecon
 
 function importSettingValue(key: string, value: string, full: boolean) {
   if (full && isSensitiveKey(key)) {
-    // Full snapshots carry stored envelopes, including the legacy empty
-    // envelope. Authenticate ciphertext before re-encrypting for this instance.
-    try {
-      value = decodeStoredSecret(value);
-    } catch {
-      throw new ValidationError("IMPORT_SETTING_SOURCE_KEY", { field: key, reason: "systemConfig.import.preview.warning.credentialsNeedSourceKey" });
-    }
+    // Full snapshots carry secrets as their source stored them: sealed (also an
+    // empty secret, or in the three-segment format of releases before
+    // 2026-07-24) or plain. Open them here, then seal them for this instance.
+    value = openIncomingSecret(value, () =>
+      new ValidationError("IMPORT_SETTING_SOURCE_KEY", { field: key, reason: "systemConfig.import.preview.warning.credentialsNeedSourceKey" }));
   }
   return normalizeStoredSetting(key, value);
 }
@@ -118,20 +116,13 @@ function providerHttpOrigin(baseUrl: string | undefined, type?: string): string 
 }
 
 /** Full backups can carry portable ciphertext (even when the source key is
- * not installed here yet). Do not mistake a colon-delimited API key for it. */
-function isProviderKeyEnvelope(key: string): boolean {
-  if (!isEncrypted(key)) return false;
-  const parts = key.split(":");
-  return parts.slice(0, -1).every(part => Buffer.from(part, "base64").length === 16)
-    && parts.every(part => Buffer.from(part, "base64").toString("base64") === part);
-}
-
+ * not installed here yet): it is stored as it is, a plain key is sealed. */
 function importedProviderKey(key: string): string {
-  return !key || isProviderKeyEnvelope(key) ? key : encrypt(key);
+  return key ? sealIncomingSecret(key) : key;
 }
 
 function comparableProviderKey(key: string): string {
-  return isProviderKeyEnvelope(key) ? safeDecryptApiKey(key) : key;
+  return openIncomingSecret(key, () => new BusinessError(serviceT("backend.ai.providerKeyUnreadable")));
 }
 
 // 15. AiProviders (FK try/catch on create → pre-filter FK validity for createdBy)

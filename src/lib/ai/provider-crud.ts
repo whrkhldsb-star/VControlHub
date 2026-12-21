@@ -1,5 +1,5 @@
 import { isUniqueViolation, prisma } from "@/lib/db";
-import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
+import { encrypt, decrypt } from "@/lib/crypto/service";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
@@ -13,16 +13,12 @@ import { checkProviderTransport, allowsKeylessProvider, resolveDefaultProviderBa
 import { providerEndpointChanged, requiresExplicitDefaultModel } from "./provider-endpoint";
 
 /**
- * The provider's API key as it is sent to the provider. A stored key that cannot be decrypted (the encryption key
- * changed, the row was damaged) is reported, not sent as it is: the ciphertext went out as the API key before.
+ * The provider's API key as it is sent to the provider ("" for a keyless provider). A stored key that is not sealed
+ * or cannot be decrypted (the encryption key changed, the row was damaged) is reported, not sent as it is.
  */
 export function safeDecryptApiKey(stored: string): string {
-	if (!isEncrypted(stored)) return stored;
-	try {
-		return decrypt(stored);
-	} catch {
-		throw new BusinessError(t("backend.ai.providerKeyUnreadable"));
-	}
+	if (!stored) return stored;
+	return decrypt(stored, () => new BusinessError(t("backend.ai.providerKeyUnreadable")));
 }
 
 export function normalizeProviderBaseUrl(value: string | undefined, type?: string) {
@@ -154,27 +150,6 @@ async function withProviderNameCheck<T>(write: () => Promise<T>): Promise<T> {
 	}
 }
 
-async function upgradeStoredProviderKey<T extends { id: string; apiKey: string }>(row: T): Promise<T> {
-	if (!row.apiKey || isEncrypted(row.apiKey)) return row;
-	const apiKey = encrypt(row.apiKey);
-	await prisma.aiProvider.updateMany({ where: { id: row.id, apiKey: row.apiKey }, data: { apiKey } });
-	return { ...row, apiKey };
-}
-
-/** Upgrade dormant as well as active legacy rows when the AI worker starts. The CAS preserves a concurrent key rotation. */
-export async function migrateLegacyProviderKeys() {
-	let after: string | undefined;
-	for (;;) {
-		const rows: Array<{ id: string; apiKey: string }> = await prisma.aiProvider.findMany({
-			where: { apiKey: { not: "" }, ...(after && { id: { gt: after } }) },
-			select: { id: true, apiKey: true }, orderBy: { id: "asc" }, take: 50,
-		});
-		for (const row of rows) await upgradeStoredProviderKey(row);
-		if (rows.length < 50) return;
-		after = rows[rows.length - 1]!.id;
-	}
-}
-
 export async function listChatProviders(userId: string) {
 	return prisma.aiProvider.findMany({
 		where: { createdBy: userId, enabled: true },
@@ -186,13 +161,12 @@ export async function listChatProviders(userId: string) {
 
 export async function listProviders(userId: string) {
 	const limit = await getAiProviderListLimit();
-	const rows = await prisma.aiProvider.findMany({
+	return prisma.aiProvider.findMany({
 		where: { createdBy: userId },
 		orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
 		take: limit,
 		select: AI_PROVIDER_LIST_SELECT,
 	});
-	return Promise.all(rows.map(upgradeStoredProviderKey));
 }
 
 export async function getProviderById(id: string, userId: string) {
@@ -201,7 +175,7 @@ export async function getProviderById(id: string, userId: string) {
 		select: AI_PROVIDER_LIST_SELECT,
 	});
 	if (!provider) throw new NotFoundError(t("backend.ai.providerNotFound"));
-	return upgradeStoredProviderKey(provider);
+	return provider;
 }
 
 export async function updateProvider(id: string, userId: string, input: UpdateProviderInput) {

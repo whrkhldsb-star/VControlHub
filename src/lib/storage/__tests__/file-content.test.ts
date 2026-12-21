@@ -51,6 +51,7 @@ vi.mock("ssh2", async () => {
 });
 
 import { closeSshPool, writeRemoteFile } from "@/lib/ssh/client";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { createManagedFolder, statBackingObject } from "../fs-backend";
 import {
 	buildStorageFileDownloadUrl,
@@ -90,7 +91,7 @@ function sftpNode(): StorageFileNode {
 			port: 22,
 			username: "root",
 			connectionType: "PASSWORD",
-			password: "secret",
+			password: encryptServerPassword("secret"),
 			sshKey: null,
 			managementMode: "DIRECT",
 			operatingSystem: "LINUX",

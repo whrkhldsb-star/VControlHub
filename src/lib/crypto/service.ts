@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "crypto";
 import { createLogger } from "@/lib/logging";
 import { config } from "@/lib/config/env";
+import { BusinessError } from "@/lib/errors";
+import { t } from "@/lib/i18n/service-translations";
 
 const logger = createLogger("crypto");
 
@@ -9,9 +11,6 @@ const IV_LENGTH = 16;
 const AUTH_TAG_LENGTH = 16;
 /** Per-ciphertext random salt length (bytes). Embedded in the envelope. */
 const SALT_LENGTH = 16;
-// compat(remove by 2027-06-30): pre-envelope ciphertext (three segments) decrypts with this global salt until a re-encryption migration rewrites it.
-/** Historical global salt used by pre-envelope ciphertext (3-segment format). */
-const LEGACY_SALT = "salt-vps-platform";
 
 function getPassphrase(): string {
 	// 优先走 config 模块（生产强制 ENCRYPTION_KEY 必填）；开发环境兜底生成。
@@ -70,6 +69,24 @@ function deriveKey(passphrase: string, salt: Buffer | string): Buffer {
 }
 
 /**
+ * Why a stored secret did not open: "not-sealed" when the value is not the envelope encrypt() writes (plain text, or
+ * ciphertext of another format), "unreadable" when the envelope does not authenticate with this installation's
+ * ENCRYPTION_KEY (another key sealed it, or the row is damaged).
+ */
+export type StoredSecretProblem = "not-sealed" | "unreadable";
+
+/** A stored secret that is refused instead of being handed on as the secret. */
+export class StoredSecretError extends BusinessError {
+	readonly problem: StoredSecretProblem;
+
+	constructor(problem: StoredSecretProblem, message = t("backend.crypto.storedSecretUnreadable")) {
+		super(message);
+		this.name = "StoredSecretError";
+		this.problem = problem;
+	}
+}
+
+/**
  * Encrypt a plaintext string using AES-256-GCM.
  * Returns "salt:iv:authTag:ciphertext" (all base64). Each encryption uses a
  * unique random salt so identical passphrases no longer collapse to one key.
@@ -85,69 +102,88 @@ export function encrypt(plaintext: string): string {
 	return `${salt.toString("base64")}:${iv.toString("base64")}:${authTag.toString("base64")}:${encrypted.toString("base64")}`;
 }
 
+type Envelope = { salt: Buffer | string; iv: Buffer; tag: Buffer; data: Buffer };
+
+/** One segment as encrypt() writes it: canonical base64, of `bytes` bytes when given (the ciphertext may be empty). */
+function segment(text: string | undefined, bytes?: number): Buffer | null {
+	if (text === undefined) return null;
+	const decoded = Buffer.from(text, "base64");
+	if (decoded.toString("base64") !== text) return null;
+	return bytes === undefined || decoded.length === bytes ? decoded : null;
+}
+
+function parseEnvelope(value: string): Envelope | null {
+	const parts = value.split(":");
+	if (parts.length !== 4) return null;
+	const [salt, iv, tag, data] = [segment(parts[0], SALT_LENGTH), segment(parts[1], IV_LENGTH), segment(parts[2], AUTH_TAG_LENGTH), segment(parts[3])];
+	return salt && iv && tag && data ? { salt, iv, tag, data } : null;
+}
+
+function openEnvelope(envelope: Envelope, passphrase: string): string {
+	const decipher = createDecipheriv(ALGORITHM, deriveKey(passphrase, envelope.salt), envelope.iv, { authTagLength: AUTH_TAG_LENGTH });
+	decipher.setAuthTag(envelope.tag);
+	return decipher.update(envelope.data, undefined, "utf8") + decipher.final("utf8");
+}
+
+/** True for a value in the envelope encrypt() writes, including the envelope of an empty string. */
+export function isEncrypted(value: string): boolean {
+	return parseEnvelope(value) !== null;
+}
+
 /**
- * Decrypt a string encrypted by encrypt().
- * Accepts the current 4-segment envelope ("salt:iv:authTag:ciphertext") and
- * the legacy 3-segment format ("iv:authTag:ciphertext") that used a fixed salt.
+ * Open a value sealed by encrypt(). Anything else is refused, never returned as it is: see StoredSecretProblem.
+ * `refused` turns the problem into the caller's own error; without it a StoredSecretError is thrown. A missing
+ * ENCRYPTION_KEY in production is reported as such, not as a refused secret.
  */
-export function decrypt(ciphertext: string, corruptError?: () => Error): string {
+export function decrypt(ciphertext: string, refused?: (problem: StoredSecretProblem) => Error): string {
+	const passphrase = getPassphrase();
+	const envelope = parseEnvelope(ciphertext);
+	if (!envelope) throw refused?.("not-sealed") ?? new StoredSecretError("not-sealed");
+	try {
+		return openEnvelope(envelope, passphrase);
+	} catch {
+		throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
+	}
+}
+
+// compat(remove by 2027-06-30): ciphertext written before the salted envelope (2026-07-24): three segments, key derived with this fixed salt.
+// Only the release step that re-seals what a database still holds and imports of packages exported back then open it; readers refuse it.
+const LEGACY_SALT = "salt-vps-platform";
+
+function parseLegacyEnvelope(value: string): Envelope | null {
+	const parts = value.split(":");
+	if (parts.length !== 3) return null;
+	const [iv, tag, data] = [segment(parts[0], IV_LENGTH), segment(parts[1], AUTH_TAG_LENGTH), segment(parts[2])];
+	return iv && tag && data ? { salt: LEGACY_SALT, iv, tag, data } : null;
+}
+
+/** True for three-segment ciphertext of a release before the salted envelope. */
+export function isLegacyEnvelope(value: string): boolean {
+	return parseLegacyEnvelope(value) !== null;
+}
+
+/**
+ * The plain text of a secret that comes from outside this release's stored form: a configuration package (a file
+ * from outside the hub) or a row an older release wrote. Sealed values are opened, three-segment ciphertext with the
+ * fixed salt; both are refused like decrypt() refuses them when they do not open. Plain text is taken as it is.
+ * An envelope with no ciphertext is an empty string whatever key sealed it (GCM keeps the length).
+ */
+export function openIncomingSecret(value: string, refused?: (problem: StoredSecretProblem) => Error): string {
+	const envelope = parseEnvelope(value) ?? parseLegacyEnvelope(value);
+	if (!envelope) return value;
+	if (envelope.data.length === 0) return "";
 	const passphrase = getPassphrase();
 	try {
-		return decryptEnvelope(ciphertext, passphrase);
-	} catch (error) {
-		throw corruptError?.() ?? error;
+		return openEnvelope(envelope, passphrase);
+	} catch {
+		throw refused?.("unreadable") ?? new StoredSecretError("unreadable");
 	}
 }
 
-function decryptEnvelope(ciphertext: string, passphrase: string): string {
-	const parts = ciphertext.split(":");
-	let salt: Buffer | string;
-	let ivB64: string | undefined;
-	let tagB64: string | undefined;
-	let dataB64: string | undefined;
-
-	if (parts.length === 4) {
-		const [saltB64, iv, tag, data] = parts;
-		if (!saltB64 || !iv || !tag || !data) throw new Error("Invalid encrypted format");
-		salt = Buffer.from(saltB64, "base64");
-		if (salt.length < SALT_LENGTH) throw new Error("Invalid encrypted format");
-		ivB64 = iv;
-		tagB64 = tag;
-		dataB64 = data;
-	} else if (parts.length === 3) {
-		// Legacy envelopes: global fixed salt.
-		salt = LEGACY_SALT;
-		[ivB64, tagB64, dataB64] = parts;
-	} else {
-		throw new Error("Invalid encrypted format");
-	}
-
-	if (!ivB64 || !tagB64 || !dataB64) throw new Error("Invalid encrypted format");
-	const iv = Buffer.from(ivB64, "base64");
-	const authTag = Buffer.from(tagB64, "base64");
-	if (authTag.length !== AUTH_TAG_LENGTH) throw new Error("Invalid authentication tag length");
-	const key = deriveKey(passphrase, salt);
-	const data = Buffer.from(dataB64, "base64");
-	const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
-	decipher.setAuthTag(authTag);
-	return decipher.update(data) + decipher.final("utf8");
-}
-
-/** Check if a string looks like it was encrypted by our encrypt() function */
-export function isEncrypted(value: string): boolean {
-	const parts = value.split(":");
-	if (parts.length === 3) {
-		return /^[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/.test(value);
-	}
-	if (parts.length === 4) {
-		// New envelope: require a salt that decodes to at least SALT_LENGTH bytes
-		// so short garbage like "only:one:colon:extra" is not treated as ciphertext.
-		try {
-			if (Buffer.from(parts[0]!, "base64").length < SALT_LENGTH) return false;
-		} catch {
-			return false;
-		}
-		return /^[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/.test(value);
-	}
-	return false;
+/**
+ * Such a secret in the form this release stores: an envelope stays as it is (it opens wherever the same ENCRYPTION_KEY
+ * is installed), three-segment ciphertext is opened with this installation's key and sealed again, plain text is sealed.
+ */
+export function sealIncomingSecret(value: string): string {
+	return isEncrypted(value) ? value : encrypt(openIncomingSecret(value));
 }

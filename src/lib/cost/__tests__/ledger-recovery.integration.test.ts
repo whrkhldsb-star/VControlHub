@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as notifications from "@/lib/notification/service";
 import { checkBudgetAlerts } from "../service-budgets";
 import { prisma } from "@/lib/db";
+import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import * as adapters from "../cloud-billing/adapters";
 import { syncCloudBillingAccount, updateCloudBillingAccount } from "../cloud-billing/service";
 import { createCostEntry, deleteCostEntry, listCostEntryPage, listRecentSnapshots, transferMonthlyCost, updateCostEntry } from "../service-entries";
@@ -32,7 +33,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 
 	async function account(csv: string) {
 		return prisma.cloudBillingAccount.create({ data: {
-			name: "fixture", provider: "generic_csv", credentialsEnc: "{}", config: { sampleCsv: csv }, teamId,
+			name: "fixture", provider: "generic_csv", credentialsEnc: encryptJsonCredentials({}), config: { sampleCsv: csv }, teamId,
 		} });
 	}
 	beforeAll(async () => {

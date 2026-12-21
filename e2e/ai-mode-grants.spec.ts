@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, expect, prisma, csrf, responseFor } from "./helpers/local-journey";
+import { encrypt } from "../src/lib/crypto/service";
 
 test("@t4-local Manual, Auto, expiring and renewed Full auto grants and legacy plans", async ({ lab }) => {
 	const teamId = await lab.team("ai");
@@ -26,7 +27,7 @@ test("@t4-local Manual, Auto, expiring and renewed Full auto grants and legacy p
 	await new Promise<void>((resolve, reject) => providerServer.once("error", reject).listen(0, "127.0.0.1", resolve));
 	lab.defer(() => new Promise<void>((resolve, reject) => { providerServer.close(err => err ? reject(err) : resolve()); providerServer.closeAllConnections(); }));
 	const baseUrl = `http://127.0.0.1:${(providerServer.address() as AddressInfo).port}/${lab.key}/v1`;
-	const provider = await prisma.aiProvider.create({ data: { name: lab.key, apiKey: "unused", createdBy: user, baseUrl, defaultModel: "fixture" } });
+	const provider = await prisma.aiProvider.create({ data: { name: lab.key, apiKey: encrypt("unused"), createdBy: user, baseUrl, defaultModel: "fixture" } });
 	const conversation = (automationMode: "ASSISTED" | "PLAN_ONLY", createdBy = user) => prisma.aiConversation.create({ data: { title: lab.key, providerId: provider.id, model: "fixture", teamId, createdBy, hostingEnabled: true, automationMode } });
 	const { id } = await conversation("ASSISTED");
 	const ctx = await lab.context(user), page = await lab.page(ctx, `/ai?c=${id}`);

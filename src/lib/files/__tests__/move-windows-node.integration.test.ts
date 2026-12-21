@@ -20,6 +20,7 @@ vi.mock("@/lib/ssh/client", async (importOriginal) => ({
 }));
 
 import { prisma } from "@/lib/db";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { executeMoveFile } from "../move-operation";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -37,7 +38,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("moving a fi
 		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "unused" } });
 		await prisma.server.create({
-			data: { id: prefix, name: prefix, host: "198.51.100.40", port: 48163, username: "Administrator", operatingSystem: "WINDOWS", connectionType: "PASSWORD", password: "enc:v1:unused", hostKeySha256: "SHA256:pin", tags: [] },
+			data: { id: prefix, name: prefix, host: "198.51.100.40", port: 48163, username: "Administrator", operatingSystem: "WINDOWS", connectionType: "PASSWORD", password: encryptServerPassword("unused"), hostKeySha256: "SHA256:pin", tags: [] },
 		});
 		const node = await prisma.storageNode.create({ data: { name: prefix, driver: "SFTP", basePath: "/data", serverId: prefix } });
 		const entry = await prisma.fileEntry.create({ data: { name: "a.txt", entryType: "FILE", relativePath: "a.txt", storageNodeId: node.id, size: BigInt(1) } });

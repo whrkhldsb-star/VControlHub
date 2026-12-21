@@ -14,7 +14,7 @@
  */
 
 import { TURNSTILE_SECRET_KEY_SETTING, turnstileConfigRejected } from "@/lib/settings/turnstile-preflight";
-import { decrypt, isEncrypted } from "@/lib/crypto/service";
+import { decrypt, openIncomingSecret } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { parseImportFile, type ExportFile, type ImportIssue, type ImportOptions, type ImportPreview } from "@/lib/system/config-schema";
 
@@ -101,12 +101,12 @@ type CredentialTable = "servers" | "sshKeys" | "aiProviders" | "storageNodes" | 
 function credentialIssues(t: ExportFile["tables"], applied: Record<CredentialTable, Set<string>>) {
   const issues: ImportIssue[] = [];
   const tested = new Map<string, boolean>();
-  function check(table: CredentialTable, id: string, values: Array<string | null | undefined>) {
+  function check(table: CredentialTable, id: string, values: Array<string | null | undefined>, open: (value: string) => unknown = openIncomingSecret) {
     if (!applied[table].has(id)) return;
     for (const value of values) {
       if (!value) continue;
       if (!tested.has(value)) {
-        try { decrypt(value); tested.set(value, true); } catch { tested.set(value, false); }
+        try { open(value); tested.set(value, true); } catch { tested.set(value, false); }
       }
       if (!tested.get(value)) {
         issues.push({ table, id, reason: W.credentialsNeedSourceKey });
@@ -114,14 +114,15 @@ function credentialIssues(t: ExportFile["tables"], applied: Record<CredentialTab
       }
     }
   }
-  const envelope = (value?: string | null) => value && isEncrypted(value) ? value : null;
-  for (const r of t.servers) check("servers", r.id, [envelope(r.password?.replace(/^enc:v1:/, "")), envelope(r.rdpPassword)]);
-  for (const r of t.sshKeys) check("sshKeys", r.id, [envelope(r.privateKey), envelope(r.passphrase)]);
-  for (const r of t.aiProviders) check("aiProviders", r.id, [envelope(r.apiKey)]);
-  for (const r of t.storageNodes) check("storageNodes", r.id, [r.webdavConfigEncrypted]);
-  for (const r of t.users) check("users", r.id, [envelope(r.twoFactorSecret), ...(Array.isArray(r.twoFactorRecoveryCodes)
+  // Plain values open as they are; sealed ones (also of the format before 2026-07-24) only with this installation's key.
+  for (const r of t.servers) check("servers", r.id, [r.password?.replace(/^enc:v1:/, ""), r.rdpPassword]);
+  for (const r of t.sshKeys) check("sshKeys", r.id, [r.privateKey, r.passphrase]);
+  for (const r of t.aiProviders) check("aiProviders", r.id, [r.apiKey]);
+  // A WebDAV configuration was never stored plain: it must open here.
+  for (const r of t.storageNodes) check("storageNodes", r.id, [r.webdavConfigEncrypted], (value) => decrypt(value));
+  for (const r of t.users) check("users", r.id, [r.twoFactorSecret, ...(Array.isArray(r.twoFactorRecoveryCodes)
     ? r.twoFactorRecoveryCodes.flatMap((hash) => typeof hash === "string" && hash.startsWith("v2:") ? [hash.slice(3)] : []) : [])]);
-  for (const r of t.settings) check("settings", r.key, [envelope(r.value)]);
+  for (const r of t.settings) check("settings", r.key, [r.value]);
   return issues;
 }
 

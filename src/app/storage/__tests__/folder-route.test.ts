@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
 import {
   localPath,
   requirePermissionMock,
@@ -72,7 +73,7 @@ describe("POST /api/files/folders", () => {
         connectionType: "SSH_KEY",
         password: null,
         teamId: "team-1",
-        sshKey: { teamId: "team-1", privateKey: "PRIVATE KEY" },
+        sshKey: { teamId: "team-1", privateKey: encryptSshPrivateKey("PRIVATE KEY") },
       },
     });
     createFileEntryMock.mockResolvedValueOnce({ id: "folder-1" });
@@ -127,7 +128,7 @@ describe("POST /api/files/folders", () => {
         connectionType: "SSH_KEY",
         password: null,
         teamId: "team-1",
-        sshKey: { teamId: "team-1", privateKey: "PRIVATE KEY" },
+        sshKey: { teamId: "team-1", privateKey: encryptSshPrivateKey("PRIVATE KEY") },
       },
     });
     vi.mocked(assertStorageAccess).mockResolvedValueOnce({
@@ -206,7 +207,7 @@ describe("POST /api/files/folders", () => {
         connectionType: "SSH_KEY",
         password: null,
         teamId: "team-1",
-        sshKey: { teamId: "team-1", privateKey: "PRIVATE KEY" },
+        sshKey: { teamId: "team-1", privateKey: encryptSshPrivateKey("PRIVATE KEY") },
       },
     });
     createRemoteDirectoryMock.mockResolvedValueOnce(undefined);

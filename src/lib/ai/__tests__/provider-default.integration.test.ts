@@ -10,7 +10,6 @@ vi.mock("@/lib/crypto/service", () => ({
 
 import { prisma } from "@/lib/db";
 import { serializeProvider } from "../service-serialize";
-import { providerConfigurationVersion } from "../ops/provider-binding";
 import { createProvider, getProviderById, listChatProviders, listProviders, updateProvider } from "../service-crud";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -39,17 +38,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI provider
   const currentDefault = async () =>
     (await prisma.aiProvider.findMany({ where: { createdBy: userId, isDefault: true }, select: { id: true } })).map((row) => row.id);
 
-  it("migrates short plaintext keys while exposing only a fixed configured marker", async () => {
-    const legacy = await prisma.aiProvider.create({ data: { name: "Legacy", apiKey: "old!", createdBy: userId, enabled: false } });
-    expect(serializeProvider(legacy).apiKey).toBe("••••••••");
-    const row = (await listProviders(userId)).find((p) => p.id === legacy.id)!;
+  it("exposes only a fixed configured marker for a short stored key", async () => {
+    const stored = await prisma.aiProvider.create({ data: { name: "Stored", apiKey: "enc:old!", createdBy: userId, enabled: false } });
+    expect(serializeProvider(stored).apiKey).toBe("••••••••");
+    const row = (await listProviders(userId)).find((p) => p.id === stored.id)!;
     expect(row.apiKey).toBe("enc:old!");
-    expect(providerConfigurationVersion({ ...legacy, apiKey: row.apiKey })).toBe(providerConfigurationVersion(legacy));
-    expect((await prisma.aiProvider.findUniqueOrThrow({ where: { id: row.id } })).apiKey).toBe(row.apiKey);
     expect(serializeProvider(await getProviderById(row.id, userId)).apiKey).toBe("••••••••");
     const choices = await listChatProviders(userId);
     expect(choices.length).toBeGreaterThan(0);
-    expect(choices.some((p) => p.id === legacy.id)).toBe(false);
+    expect(choices.some((p) => p.id === stored.id)).toBe(false);
     for (const choice of choices) expect(Object.keys(choice).sort()).toEqual(["availableModels", "defaultModel", "enabled", "id", "isDefault", "name", "type"]);
   });
 

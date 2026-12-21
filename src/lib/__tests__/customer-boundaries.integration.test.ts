@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { SessionPayload } from "@/lib/auth/session";
 import type { JobEvent } from "@/lib/job/events";
 import { prisma } from "@/lib/db";
+import { encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import * as notices from "@/lib/notification/service";
 import { getVisibleNotificationForPush } from "@/lib/notification/inbox";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
@@ -34,7 +35,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	const ruleData = { name: prefix, metric: "cpu_usage", operator: "gte", threshold: 80, serverIds: [], notifyChannels: [] };
 	const webhookUrl = "https://example.invalid/fixture";
 	const creds = { webhookSecret: "inbound-fixture" };
-	const conn = (name: string, createOnInbound = true) => prisma.itsmConnection.create({ data: { name: key(name), provider: "generic_webhook", direction: "inbound", teamId: team, enabled: true, credentialsEnc: JSON.stringify(creds), config: { createOnInbound } } });
+	const conn = (name: string, createOnInbound = true) => prisma.itsmConnection.create({ data: { name: key(name), provider: "generic_webhook", direction: "inbound", teamId: team, enabled: true, credentialsEnc: encryptJsonCredentials(creds), config: { createOnInbound } } });
 	async function inbound(id: string, json: Record<string, unknown>, resolveSystemUserId = async () => user) {
 		const { handleInboundWebhook } = await import("@/lib/itsm/service-inbound");
 		const rawBody = JSON.stringify(json);
@@ -168,7 +169,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	});
 
 	it("S5A-P2-6 · a connection rotated or disabled after verification cannot mutate tickets", async () => {
-		for (const data of [{ enabled: false }, { credentialsEnc: JSON.stringify({ webhookSecret: "rotated" }) }]) {
+		for (const data of [{ enabled: false }, { credentialsEnc: encryptJsonCredentials({ webhookSecret: "rotated" }) }]) {
 			const c = await conn("race");
 			await expect(inbound(c.id, { type: "ticket.create", id: "race", title: key("blocked") }, async () => {
 				await prisma.itsmConnection.update({ where: { id: c.id }, data }); return user;

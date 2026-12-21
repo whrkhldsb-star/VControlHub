@@ -199,8 +199,8 @@ describe("settings import and historical secret masking", () => {
     }
     expect(db.update).not.toHaveBeenCalled();
   });
-  it("allows an endpoint change when the old password is a legacy empty envelope", async () => {
-    const db = importer({ "smtp.host": "old.example", "smtp.pass": "c2FsdA==:aXY=:dGFn:" });
+  it("allows an endpoint change when the old password is the sealed empty string an older release stored", async () => {
+    const db = importer({ "smtp.host": "old.example", "smtp.pass": encrypt("") });
     await db.write({ "smtp.host": "new.example" });
     expect(db.update).toHaveBeenCalledWith({ where: { key: "smtp.host" }, data: { value: "new.example", updatedBy: null } });
   });

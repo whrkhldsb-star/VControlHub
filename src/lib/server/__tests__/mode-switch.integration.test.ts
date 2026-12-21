@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createRemoteDirectory, execRemoteCommand } from "@/lib/ssh/client";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { authenticateServerAgent, claimNextServerAgentJob, issueServerAgentToken, updateServerAgentHeartbeat } from "../agent-service";
 import { toggleServerEnabled, updateServerProfile } from "../service-profiles";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -46,7 +47,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     const host = id + ".test";
     await prisma.server.create({ data: {
       id, teamId: id, name: id, host, username: "ops", enabled: false,
-      connectionType: "PASSWORD", password: "fixture", managementMode: "DIRECT",
+      connectionType: "PASSWORD", password: encryptServerPassword("fixture"), managementMode: "DIRECT",
     } });
     const node = await prisma.storageNode.create({ data: {
       teamId: id, serverId: id, name: id, driver: "SFTP", basePath: "/srv/files", port: 22,

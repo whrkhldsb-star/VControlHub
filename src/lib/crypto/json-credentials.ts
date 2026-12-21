@@ -1,6 +1,5 @@
 /**
- * JSON-credential envelope helpers (TR: one copy; ITSM and cloud-billing used
- * to duplicate these verbatim).
+ * JSON-credential envelope helpers, shared by ITSM and cloud billing.
  *
  * The shape shared by every "credentialsEnc" column: the credentials object is
  * JSON-stringified and passed through encrypt()/decrypt() from ./service.
@@ -14,7 +13,7 @@
  */
 import { ValidationError } from "@/lib/errors";
 
-import { decrypt, encrypt, isEncrypted } from "./service";
+import { decrypt, encrypt } from "./service";
 
 /** Encrypt a credentials object to its at-rest string form. */
 export function encryptJsonCredentials<T>(creds: T | null | undefined): string {
@@ -22,18 +21,17 @@ export function encryptJsonCredentials<T>(creds: T | null | undefined): string {
 }
 
 /**
- * Decrypt a stored credentials string back to an object. Accepts pre-encryption
- * plaintext (isEncrypted gate) for rows written before the column was
- * encrypted. Throws ValidationError(`corruptMessage`) when the decrypted value
- * is not a JSON object.
+ * Decrypt a stored credentials string back to an object. Throws
+ * ValidationError(`corruptMessage`) when the value is not sealed (plain JSON of
+ * an older release included), does not open, or is not a JSON object.
  */
 export function decryptJsonCredentials<T>(enc: string, corruptMessage: string): T {
-	const plain = isEncrypted(enc) ? decrypt(enc, () => new ValidationError(corruptMessage)) : enc;
+	const plain = decrypt(enc, () => new ValidationError(corruptMessage));
 	try {
 		const parsed = JSON.parse(plain) as T;
 		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
 	} catch {
-		// Malformed JSON and invalid legacy shapes share the caller's error.
+		// Malformed JSON and non-object values share the caller's error.
 	}
 	throw new ValidationError(corruptMessage);
 }

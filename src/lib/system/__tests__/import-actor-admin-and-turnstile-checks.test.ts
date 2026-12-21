@@ -241,7 +241,7 @@ describe("F5 — a restore cannot leave no administrator able to sign in", () =>
 	it("tells a second factor this instance can verify from one sealed under another key", () => {
 		const { hashes } = createTwoFactorRecoveryCodes(2);
 		expect(twoFactorSeedUsable(encrypt(seed))).toBe(true);
-		expect(twoFactorSeedUsable(seed)).toBe(true); // legacy plaintext
+		expect(twoFactorSeedUsable(seed)).toBe(false); // a stored seed in plain text is refused at sign-in
 		expect(twoFactorSeedUsable(sealedElsewhere("JBSWY3DPEHPK3PXP"))).toBe(false);
 		expect(usableRecoveryCodeCount(hashes)).toBe(2);
 		expect(usableRecoveryCodeCount(["v2:" + sealedElsewhere("digest"), "legacy-hmac-fingerprint"])).toBe(0);

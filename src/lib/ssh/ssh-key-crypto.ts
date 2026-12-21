@@ -1,19 +1,15 @@
 /**
- * Encryption helpers for SSH private keys stored in the database.
- *
- * Strategy:
- * - On write (createSshKey / update): encrypt(privateKey) → store ciphertext
- * - On read (any SSH connection): decryptIfEncrypted(privateKey) → get plaintext for ssh2
- *
- * Encrypted values look like "iv:authTag:ciphertext" (base64 segments separated by colons).
- * Plain-text keys (legacy) lack the two-colon pattern and pass through unchanged,
- * enabling a zero-downtime migration.
+ * SSH private keys, their passphrases and server login passwords as the database stores them: sealed by
+ * encrypt() (a server password behind the "enc:v1:" prefix). A stored value that is not sealed, or does not open
+ * with this installation's ENCRYPTION_KEY, is refused with a StoredSecretError; it is never used as it is. The
+ * release step (scripts/seal-stored-secrets.ts) sealed what older releases stored in plain text.
  */
 
 import { createHash, createPrivateKey } from "node:crypto";
 import { parsePrivateKey } from "sshpk";
 
-import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
+import { StoredSecretError, decrypt, encrypt, isEncrypted, isLegacyEnvelope, openIncomingSecret, type StoredSecretProblem } from "@/lib/crypto/service";
+import { t } from "@/lib/i18n/service-translations";
 
 /**
  * Prisma projection for every SSH key that will open a connection. Keys
@@ -33,7 +29,8 @@ export function assertSshKeyTeam(key: StoredSshKey, serverTeamId: string | null 
 
 const SERVER_PASSWORD_PREFIX = "enc:v1:";
 
-function stripServerPasswordPrefix(value: string): string {
+/** The envelope of a stored server password: the value behind the "enc:v1:" prefix, or the whole value without it. */
+export function serverPasswordEnvelope(value: string): string {
 	return value.startsWith(SERVER_PASSWORD_PREFIX) ? value.slice(SERVER_PASSWORD_PREFIX.length) : value;
 }
 
@@ -42,26 +39,22 @@ export function encryptServerPassword(plainPassword: string): string {
 	return `${SERVER_PASSWORD_PREFIX}${encrypt(plainPassword)}`;
 }
 
-/**
- * Decrypt a server login password retrieved from the database.
- * Legacy plain-text passwords pass through unchanged for zero-downtime reads.
- */
+const passwordRefused = (problem: StoredSecretProblem) => new StoredSecretError(problem, t("backend.server.storedPasswordUnreadable"));
+const keyRefused = (problem: StoredSecretProblem) => new StoredSecretError(problem, t("backend.ssh.storedKeyUnreadable"));
+
+/** Decrypt a server login password retrieved from the database (refused unless sealed, see the module comment). */
 export function decryptServerPassword(storedPassword: string): string {
-	const payload = stripServerPasswordPrefix(storedPassword);
-	if (isEncrypted(payload)) {
-		return decrypt(payload);
-	}
-	return storedPassword;
+	return decrypt(serverPasswordEnvelope(storedPassword), passwordRefused);
 }
 
-/** Detect whether a server password has already been encrypted by this app. */
-export function isEncryptedServerPassword(value: string): boolean {
-	return value.startsWith(SERVER_PASSWORD_PREFIX) && isEncrypted(stripServerPasswordPrefix(value));
-}
-
-/** Encrypt only when a value is still legacy plain text. */
-export function encryptServerPasswordIfPlain(value: string): string {
-	return isEncryptedServerPassword(value) ? value : encryptServerPassword(value);
+/**
+ * A server password from a configuration package or a row of an older release, in its stored form: an envelope stays
+ * as it is (with or without the prefix), three-segment ciphertext is sealed again, plain text is sealed.
+ */
+export function sealIncomingServerPassword(value: string): string {
+	const payload = serverPasswordEnvelope(value);
+	if (isEncrypted(payload)) return value;
+	return encryptServerPassword(isLegacyEnvelope(payload) ? openIncomingSecret(payload, passwordRefused) : value);
 }
 
 /** Encrypt a private key before database storage. */
@@ -69,26 +62,14 @@ export function encryptSshPrivateKey(plainKey: string): string {
 	return encrypt(plainKey);
 }
 
-/**
- * Decrypt a private key retrieved from the database.
- * If the value is not encrypted (legacy data), it passes through unchanged.
- */
+/** Decrypt a private key retrieved from the database (refused unless sealed). */
 export function decryptSshPrivateKey(storedKey: string): string {
-	if (isEncrypted(storedKey)) {
-		return decrypt(storedKey);
-	}
-	return storedKey;
+	return decrypt(storedKey, keyRefused);
 }
 
-/**
- * Decrypt an SSH key passphrase retrieved from the database.
- * Returns undefined if no passphrase is stored.
- * Legacy plain-text passphrases pass through unchanged.
- */
+/** Decrypt an SSH key passphrase retrieved from the database: undefined when none is stored, refused unless sealed. */
 export function decryptSshKeyPassphrase(stored: string | null | undefined): string | undefined {
-	if (!stored) return undefined;
-	if (isEncrypted(stored)) return decrypt(stored);
-	return stored;
+	return stored ? decrypt(stored, keyRefused) : undefined;
 }
 
 const UNLOCKED_KEY_CACHE_LIMIT = 64;

@@ -9,11 +9,15 @@ import type { SessionPayload } from "../session";
 import { bumpUserSessionEpoch, captureSessionCredentialBinding, createPending2faToken, createSessionToken, getPending2faCookieName, getSessionCookieName, revokePending2faToken, sessionRecoveryGraceExpiresAt, verifySessionToken } from "../session";
 import { createTwoFactorRecoveryCodes } from "../two-factor-recovery";
 import { createTwoFactorEnrollmentToken } from "../two-factor-enrollment";
+import { sealTwoFactorSecret } from "../two-factor-secret";
 import { POST as enable } from "@/app/api/auth/2fa/enable/route";
 import { POST as disable } from "@/app/api/auth/2fa/disable/route";
 import { POST as regenerate } from "@/app/api/auth/2fa/recovery-codes/route";
 import { POST as verifyLogin } from "@/app/api/auth/2fa/verify-login/route";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+
+// The seed as the database stores it: sealed.
+const SEALED_SEED = sealTwoFactorSecret("JBSWY3DPEHPK3PXP");
 
 const state = vi.hoisted(() => ({ session: null as SessionPayload | null, refuseTokenWriteFor: "", pending: "" }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === getPending2faCookieName() && state.pending ? { value: state.pending } : undefined }) }));
@@ -147,7 +151,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
   it.each([
     ["enable", enable, false], ["disable", disable, true], ["regenerate recovery codes", regenerate, true],
   ] as const)("does not %s after a concurrent administrator credential reset", async (_name, mutate, enabled) => {
-    if (enabled) await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP" } });
+    if (enabled) await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: SEALED_SEED } });
     const lock = await holdUserLock((tx) => tx.user.update({ where: { id }, data: { passwordHash: "administrator-reset", sessionEpoch: { increment: 1 } } }));
     const response = mutate(request());
     try {
@@ -166,7 +170,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
   }, 20_000);
 
   it("revokes old sessions when recovery credentials are replaced", async () => {
-    await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP" } });
+    await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: SEALED_SEED } });
     const token = await createSessionToken({ userId: id, username: id, roles: [], mustChangePassword: false, currentTeamId: null });
     const result = await regenerate(request());
     expect(result.status).toBe(200);
@@ -227,7 +231,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
     // below must not turn that revoked session into proof of the newer epoch.
     await prisma.user.update({ where: { id }, data: {
       twoFactorEnabled: enabled,
-      twoFactorSecret: enabled ? "JBSWY3DPEHPK3PXP" : null,
+      twoFactorSecret: enabled ? SEALED_SEED : null,
       sessionEpoch: { increment: 1 },
     } });
     const response = await mutate(request());
@@ -240,7 +244,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
   });
   it("retains the final recovery code when a revoked session attempts a settings change", async () => {
     const { hashes, codes } = createTwoFactorRecoveryCodes(1);
-    await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP", twoFactorRecoveryCodes: hashes, sessionEpoch: { increment: 1 } } });
+    await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: SEALED_SEED, twoFactorRecoveryCodes: hashes, sessionEpoch: { increment: 1 } } });
     for (const change of [regenerate, disable]) {
       const result = await change(new Request("http://localhost/api/auth/2fa", { method: "POST", body: JSON.stringify({ code: codes[0] }) }));
       expect(result.status).toBe(401);
@@ -252,7 +256,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
     const recovery = createTwoFactorRecoveryCodes(codeCount);
     await prisma.user.update({ where: { id }, data: {
       passwordHash: "$2b$10$ZAk5O217C6lIUnIMqL4ziOWPuJ5vaN..6E03YQfAsRK6QzDusx6lW", mustChangePassword: forcePassword,
-      twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP", twoFactorRecoveryCodes: recovery.hashes,
+      twoFactorEnabled: true, twoFactorSecret: SEALED_SEED, twoFactorRecoveryCodes: recovery.hashes,
     } });
     state.pending = await createPending2faToken({ ...state.session!, mustChangePassword: forcePassword });
     return recovery;

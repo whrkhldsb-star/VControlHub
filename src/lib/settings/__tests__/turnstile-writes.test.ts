@@ -91,12 +91,12 @@ describe("settings Turnstile preflight", () => {
 		expect(mocks.invalidate).not.toHaveBeenCalled();
 	});
 
-	it("clears either key and reads a historical empty envelope without contacting Cloudflare", async () => {
+	it("clears either key and keeps a site key with a cleared secret without contacting Cloudflare", async () => {
 		mocks.read.mockResolvedValue(secret("old"));
 		mocks.tx.setting.findMany.mockResolvedValue(secret("old"));
 		await setSetting(siteKey, "");
 		await setSetting(secretKey, "");
-		const empty = [{ key: secretKey, value: "salt:iv:tag:" }];
+		const empty = [{ key: secretKey, value: "" }];
 		mocks.read.mockResolvedValue(empty);
 		mocks.tx.setting.findMany.mockResolvedValue(empty);
 		await setSetting(siteKey, "site");

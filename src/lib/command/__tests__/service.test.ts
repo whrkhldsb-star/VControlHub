@@ -125,12 +125,13 @@ vi.mock("@/lib/command/execution-worker", async (importOriginal) => {
 });
 
 import { createCommandRequest, listCommandRequests, reviewCommandRequest, cancelCommandRequest, recoverQueuedApprovedCommandRequests } from "../service";
+import { encryptSshPrivateKey } from "@/lib/ssh/ssh-key-crypto";
 
 const sshCredentials = {
   connectionType: "SSH_KEY",
   password: null,
   teamId: null,
-  sshKey: { teamId: null, privateKey: "TEST_SSH_PRIVATE_KEY_PLACEHOLDER" },
+  sshKey: { teamId: null, privateKey: encryptSshPrivateKey("TEST_SSH_PRIVATE_KEY_PLACEHOLDER") },
 };
 
 describe("command service execution flow", () => {

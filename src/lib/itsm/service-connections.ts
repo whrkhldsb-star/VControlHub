@@ -209,10 +209,6 @@ export async function updateItsmConnection(
   let nextSecretHeaders = previous.secretHeaders;
   let credentialsChanged = parsed.credentials !== undefined;
   if (parsed.config !== undefined) {
-    // Older records stored the URL and some private headers in config. Migrate them
-    // in the same write that replaces config, including edits to disabled connections.
-    const legacy = splitConfigSecrets(parseConfig(existing.config));
-    if (legacy.webhookUrl || legacy.secretHeaders) credentialsChanged = true;
     const split = splitConfigSecrets(parsed.config as ItsmConnectionConfig);
     const nextUrl = split.webhookUrl ?? "";
     if (nextUrl && nextUrl !== previous.webhookUrl) {

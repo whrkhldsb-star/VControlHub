@@ -10,7 +10,7 @@ import {
 	isSensitiveKey,
 	MASKED_VALUE,
 } from "@/lib/settings/schema";
-import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
+import { encrypt, decrypt } from "@/lib/crypto/service";
 import { isRuntimeSettingKey } from "./runtime-definitions";
 import { normalizeRuntimeSettingValue } from "./runtime-values";
 import { smtpTestFailureCode } from "./runtime-channel-test";
@@ -23,18 +23,10 @@ import { isRecord } from "@/lib/type-guards";
 
 export { isValidSettingKey } from "./schema";
 
-/* ── Safe decrypt helper ──────────────────────────────────── */
-// compat(remove by 2027-06-30): empty secrets older releases stored encrypted read as unset until a migration rewrites those rows.
-/**
- * What `encrypt("")` used to store for a secret left empty: salt:iv:tag with nothing after the last colon.
- * It reads back as an unset secret; otherwise it was handed out as a 75-character "password", shown on the
- * settings page as a configured "***", and sent to SMTP/Telegram/S3/Turnstile as if it were one.
- */
-const LEGACY_EMPTY_SECRET = /^[^:]+:[^:]+:[^:]+:$/;
-
+/* ── Stored secrets ───────────────────────────────────────── */
+/** A stored secret in plain text: empty when unset, else the envelope toStoredValue sealed (anything else is refused). */
 export function decodeStoredSecret(value: string): string {
-	if (LEGACY_EMPTY_SECRET.test(value)) return "";
-	return isEncrypted(value) ? decrypt(value) : value;
+	return value === "" ? "" : decrypt(value);
 }
 
 export function readStoredSecret(value: string): string {

@@ -24,7 +24,6 @@ export {
 	getProviderById,
 	listChatProviders,
 	listProviders,
-	migrateLegacyProviderKeys,
 	normalizeProviderBaseUrl,
 	safeDecryptApiKey,
 	updateProvider,

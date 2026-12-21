@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 /**
  * Tenant-scope and self-destruction guards in the sync-job CRUD layer.
@@ -67,7 +68,7 @@ const jobRow = {
 
 function storageNode(serverId: string, basePath = "/srv/storage") {
 	return { id: serverId + "-drive", driver: "SFTP", serverId, teamId: "team_1", basePath, host: null, port: null, username: null, hostKeySha256: null,
-		server: { id: serverId, teamId: "team_1", host: serverId, port: 22, username: "fixture", password: "fixture",
+		server: { id: serverId, teamId: "team_1", host: serverId, port: 22, username: "fixture", password: encryptServerPassword("fixture"),
 			connectionType: "PASSWORD", managementMode: "SSH", operatingSystem: "LINUX", sshKey: null, hostKeySha256: null } };
 }
 

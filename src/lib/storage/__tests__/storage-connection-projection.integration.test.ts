@@ -13,6 +13,7 @@ import { getMediaItem, scanMediaFromFileEntries } from "@/lib/media/service";
 import { getSftpNodeConnection } from "../sftp-node";
 import { checkStorageNodeHealth } from "../service-nodes";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
@@ -30,7 +31,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage con
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
 		const server = await prisma.server.create({
-			data: { name: prefix, host: "192.0.2.10", port: 22, username: "server-user", tags: [], managementMode: "AGENT", connectionType: "PASSWORD", password: "storage-test" },
+			data: { name: prefix, host: "192.0.2.10", port: 22, username: "server-user", tags: [], managementMode: "AGENT", connectionType: "PASSWORD", password: encryptServerPassword("storage-test") },
 		});
 		serverId = server.id;
 		const node = await prisma.storageNode.create({
@@ -75,7 +76,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage con
 			expect(await checkStorageNodeHealth(linked.id)).toMatchObject({ healthStatus: "UNHEALTHY" });
 			expect(listRemoteDirectory).not.toHaveBeenCalled();
 		} finally {
-			await prisma.server.update({ where: { id: serverId }, data: { password: "storage-test" } });
+			await prisma.server.update({ where: { id: serverId }, data: { password: encryptServerPassword("storage-test") } });
 			await prisma.storageNode.update({ where: { id: linked.id }, data: { host: "198.51.100.20", port: 2222, username: "storage-user" } });
 		}
 	});

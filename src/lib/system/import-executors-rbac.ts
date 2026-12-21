@@ -6,8 +6,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { isEncrypted } from "@/lib/crypto/service";
-import { sealTwoFactorSecret } from "@/lib/auth/two-factor-secret";
+import { sealIncomingSecret } from "@/lib/crypto/service";
 import { isUsableAdministrator, type AdministratorLogin } from "@/lib/auth/administrator-usability";
 import { IMPORT_RESET_PASSWORD_HASH as RESET_HASH } from "@/lib/user/admin-invariant";
 
@@ -150,7 +149,7 @@ export async function importRolePermissions(
 
 function importedFactorSeed(row: ExportFile["tables"]["users"][number]) {
   if (!row.twoFactorEnabled || !row.twoFactorSecret) return null;
-  return isEncrypted(row.twoFactorSecret) ? row.twoFactorSecret : sealTwoFactorSecret(row.twoFactorSecret);
+  return sealIncomingSecret(row.twoFactorSecret);
 }
 
 /** The columns that decide whether an account can sign in. */

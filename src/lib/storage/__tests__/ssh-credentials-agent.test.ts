@@ -1,6 +1,7 @@
 /** @vitest-environment node */
 import { describe, expect, it } from "vitest";
 import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/ssh/sftp-credentials";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 describe("Agent-only storage credentials", () => {
   it("uses the linked Agent when no password or private key remains", () => {
@@ -32,7 +33,7 @@ describe("Agent-only storage credentials", () => {
       host: null, port: null, username: null, hostKeySha256: null, ...override,
     };
     expect(() => resolveStorageSshCredentials(node)).toThrow();
-    expect(resolveStorageSshCredentials({ ...node, server: { ...node.server, password: "fixture" } }).agentServerId).toBeUndefined();
+    expect(resolveStorageSshCredentials({ ...node, server: { ...node.server, password: encryptServerPassword("fixture") } }).agentServerId).toBeUndefined();
   });
 
   it("still rejects a credential-less direct node", () => {
@@ -70,7 +71,7 @@ describe("Agent-only storage credentials", () => {
         port: 3389,
         username: "RdpAdmin",
         connectionType: "PASSWORD",
-        password: "sftp-secret",
+        password: encryptServerPassword("sftp-secret"),
         sshKey: null,
         hostKeySha256: null,
       },

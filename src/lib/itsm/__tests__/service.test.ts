@@ -266,6 +266,7 @@ vi.mock("@/lib/security/webhook-url", () => ({
 
 import { createHmac } from "node:crypto";
 import { prisma } from "@/lib/db";
+import { t } from "@/lib/i18n/service-translations";
 import { addTicketComment, updateTicketStatus } from "@/lib/ticket/service";
 
 import {
@@ -275,7 +276,7 @@ import {
 	testItsmConnection,
 	updateItsmConnection,
 } from "../service";
-import { decryptCredentials, recordEvent } from "../service-internals";
+import { decryptCredentials, moveConfigSecretsIntoCredentials, recordEvent, resolveRuntimeConfig } from "../service-internals";
 
 describe("ITSM service", () => {
 	beforeEach(() => {
@@ -349,21 +350,34 @@ describe("ITSM service", () => {
 		expect(await updateItsmConnection(conn.id, { enabled: true, credentials: { signingSecret: "native" } })).toMatchObject({ enabled: true });
 	});
 
-	it.each([true, false])("preserves legacy delivery settings when replacing config (enabled=%s)", async enabled => {
-		const webhookUrl = "https://example.com/hooks/legacy";
-		const conn = await createItsmConnection({ name: "Legacy", provider: "slack", direction: "outbound", config: { webhookUrl } });
+	it.each([true, false])("refuses to run or edit a connection whose config still holds its webhook URL or a private header (enabled=%s)", async enabled => {
+		const webhookUrl = "https://example.com/hooks/old";
+		const conn = await createItsmConnection({ name: "Older", provider: "slack", direction: "outbound", config: { webhookUrl } });
 		const existing = connectionStore.get(conn.id)!;
 		connectionStore.set(conn.id, {
 			...existing, enabled, credentialsEnc: "",
 			config: { webhookUrl, headers: { Authorization: "old-token", "X-Team": "support" } },
 		});
-		await updateItsmConnection(conn.id, { name: "Renamed", config: { createOnInbound: true } });
-		const saved = connectionStore.get(conn.id)!;
-		expect(saved.config).toMatchObject({ webhookHost: "example.com", headers: { "X-Team": "support" } });
-		expect(saved.config).not.toHaveProperty("webhookUrl");
-		expect(saved.config).not.toHaveProperty("headers.Authorization");
-		expect(decryptCredentials(String(saved.credentialsEnc))).toMatchObject({
-			webhookUrl, secretHeaders: { Authorization: "old-token" },
+		await expect(updateItsmConnection(conn.id, { name: "Renamed", config: { createOnInbound: true } })).rejects.toThrow(t("backend.itsm.configHoldsSecrets"));
+		expect(() => resolveRuntimeConfig({ headers: { "X-Api-Key": "k" } }, {})).toThrow(t("backend.itsm.configHoldsSecrets"));
+		expect(connectionStore.get(conn.id)!.config).toMatchObject({ webhookUrl });
+	});
+
+	it("moves a webhook URL and private headers out of the config into the credentials as the runtime merged them", () => {
+		const config = { webhookUrl: "https://example.com/hooks/config", headers: { Authorization: "config-token", "X-Api-Key": "config-key", "X-Team": "support" }, createOnInbound: true };
+		expect(moveConfigSecretsIntoCredentials({ createOnInbound: true, headers: { "X-Team": "support" } }, {})).toBeNull();
+		expect(moveConfigSecretsIntoCredentials(config, {})).toEqual({
+			config: { createOnInbound: true, headers: { "X-Team": "support" }, webhookConfigured: true, webhookHost: "example.com", secretHeaderNames: ["Authorization", "X-Api-Key"] },
+			credentials: { webhookUrl: config.webhookUrl, secretHeaders: { Authorization: "config-token", "X-Api-Key": "config-key" } },
+		});
+		// The credentials already held a URL and an Authorization header: they win, as they did at run time.
+		const moved = moveConfigSecretsIntoCredentials(config, { signingSecret: "s", webhookUrl: "https://hooks.example.net/sealed", secretHeaders: { Authorization: "sealed-token" } })!;
+		expect(moved.credentials).toEqual({
+			signingSecret: "s", webhookUrl: "https://hooks.example.net/sealed", secretHeaders: { Authorization: "sealed-token", "X-Api-Key": "config-key" },
+		});
+		expect(moved.config).toMatchObject({ webhookHost: "hooks.example.net", headers: { "X-Team": "support" } });
+		expect(resolveRuntimeConfig(moved.config, moved.credentials)).toMatchObject({
+			webhookUrl: "https://hooks.example.net/sealed", headers: { "X-Team": "support", Authorization: "sealed-token", "X-Api-Key": "config-key" },
 		});
 	});
 

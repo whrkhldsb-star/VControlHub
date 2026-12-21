@@ -59,6 +59,7 @@ vi.mock("ssh2", () => {
 import { loadEnabledServerForSftp, loadEnabledServerForSsh } from "@/lib/ssh/server-target";
 import { downloadFile } from "@/lib/ssh/sftp-service";
 import { probeSshHostKey } from "@/lib/ssh/host-key";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 const PUBLIC_IP = "93.184.216.34";
 
@@ -73,7 +74,7 @@ const customerServer = {
 	enabled: true,
 	operatingSystem: "LINUX",
 	connectionType: "PASSWORD",
-	password: "plain-legacy-password",
+	password: encryptServerPassword("stored-password"),
 	managementMode: "DIRECT",
 	agentTokenHash: null,
 	hostKeySha256: "SHA256:pinned",

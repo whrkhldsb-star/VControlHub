@@ -61,6 +61,7 @@ vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: findServer } } }));
 vi.mock("@/lib/ssh/agent-transport", () => ({ executeAgentCommand: agent }));
 
 import { buildSshParamsFromServer, closeSshPool, execRemoteCommand, listRemoteDirectory, readRemoteFile } from "../client";
+import { encryptServerPassword } from "../ssh-key-crypto";
 
 describe("SSH connection pool", () => {
   afterEach(async () => {
@@ -130,14 +131,14 @@ describe("SSH connection pool", () => {
     await expect(execRemoteCommand(target)).rejects.toThrow();
     expect(state.connectCount).toBe(0);
     agent.mockResolvedValueOnce(null);
-    findServer.mockResolvedValueOnce({ ...target, id: "test-node", operatingSystem: "LINUX", managementMode: "AGENT", connectionType: "PASSWORD" });
+    findServer.mockResolvedValueOnce({ ...target, password: encryptServerPassword("test"), id: "test-node", operatingSystem: "LINUX", managementMode: "AGENT", connectionType: "PASSWORD" });
     await execRemoteCommand(target);
     expect(state.connectCount).toBe(1);
   });
 
   it("checks the authorized customer and Agent token when a claimed identity falls back to SSH", async () => {
     const server = { id: "srv", teamId: "old", agentTokenHash: "token", host: "vps", port: 22,
-      username: "ops", password: "test", hostKeySha256: "pin", operatingSystem: "LINUX",
+      username: "ops", password: encryptServerPassword("test"), hostKeySha256: "pin", operatingSystem: "LINUX",
       managementMode: "AGENT", connectionType: "PASSWORD", sshKeyId: null };
     const target = await buildSshParamsFromServer(server, null, "old");
     acquireLock.mockResolvedValueOnce(releaseLock);
@@ -177,7 +178,7 @@ describe("SSH connection pool", () => {
 
   it("rejects persisted SSH credentials without a pin before dialing", async () => {
     const params = await buildSshParamsFromServer({ id: "srv", teamId: "a", operatingSystem: "LINUX", managementMode: "DIRECT",
-      connectionType: "PASSWORD", sshKeyId: null, password: "secret", host: "vps", port: 22, username: "ops", hostKeySha256: null });
+      connectionType: "PASSWORD", sshKeyId: null, password: encryptServerPassword("secret"), host: "vps", port: 22, username: "ops", hostKeySha256: null });
     await expect(execRemoteCommand({ ...params, command: "uptime" })).rejects.toThrow();
     await expect(listRemoteDirectory({ ...params, remotePath: "/" })).rejects.toThrow();
     expect(state.connectCount).toBe(0);

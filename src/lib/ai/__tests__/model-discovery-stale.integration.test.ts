@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -24,7 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("model disco
 	beforeAll(async () => {
 		assertDisposableTestDatabase();
 		await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
-		await prisma.aiProvider.create({ data: { id: prefix, name: prefix, baseUrl: "http://old.test/v1", apiKey: "not-a-key", defaultModel: "old-model", availableModels: '["old-model"]', createdBy: prefix } });
+		await prisma.aiProvider.create({ data: { id: prefix, name: prefix, baseUrl: "http://old.test/v1", apiKey: encrypt("not-a-key"), defaultModel: "old-model", availableModels: '["old-model"]', createdBy: prefix } });
 	});
 	afterAll(async () => {
 		await prisma.aiProvider.deleteMany({ where: { id: prefix } });

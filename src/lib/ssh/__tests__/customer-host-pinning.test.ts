@@ -39,6 +39,7 @@ import { buildSshParamsFromServer, createVerifiedSshConfig } from "@/lib/ssh/cli
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { storageFileNodeSelect } from "@/lib/storage/file-content";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 describe("customer SSH host pinning", () => {
 	beforeEach(() => {
@@ -93,7 +94,7 @@ describe("customer SSH host pinning", () => {
 				port: 22,
 				username: "root",
 				connectionType: "PASSWORD",
-				password: "plain-test-password",
+				password: encryptServerPassword("stored-test-password"),
 				sshKey: null,
 				hostKeySha256: "SHA256:pin123",
 			},

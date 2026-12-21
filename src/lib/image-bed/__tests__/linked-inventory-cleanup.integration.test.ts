@@ -14,6 +14,7 @@ import { prisma } from "@/lib/db";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { getSftpSyncNode, syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { probeLinkedSftpVersions } from "@/lib/storage/linked-sftp-version";
 import { scanMediaFromFileEntries } from "@/lib/media/service";
 import { countMediaItems } from "@/lib/media/library-query";
@@ -187,7 +188,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked imag
     try {
       const path = await resolveRemoteRealPath({ ...peer.login, remotePath: peer.basePath }).catch(cause => { throw new Error(`${cause}; ${peer.diagnostics.join("; ")}`); });
       expect(path).toBe(peer.basePath);
-      await prisma.server.create({ data: { id: serverId, name: "SFTP fixture", teamId, ...peer.login } });
+      await prisma.server.create({ data: { id: serverId, name: "SFTP fixture", teamId, ...peer.login, password: encryptServerPassword(peer.login.password) } });
       await prisma.storageNode.create({ data: { id: storageNodeId, serverId, teamId, name: "SFTP images", driver: "SFTP", basePath: peer.basePath } });
       const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#228844" } }).png().toBuffer();
       const syncNode = (await getSftpSyncNode(storageNodeId))!;
