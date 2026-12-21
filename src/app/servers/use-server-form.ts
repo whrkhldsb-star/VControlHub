@@ -97,8 +97,12 @@ function send(operation: Operation, data: FormData, currentTeamId?: string | nul
         }),
       });
     case "reinstall":
-    case "install-command":
       return api.post<ServerActionState>(`${url}/agent`, { operation }, options);
+    case "install-command":
+      // The Windows panel offers the native and the script Agent; its form names the one to install.
+      return api.post<ServerActionState>(`${url}/agent`, {
+        operation: data.get("installer") === "native" ? "native-install-command" : operation,
+      }, options);
   }
 }
 

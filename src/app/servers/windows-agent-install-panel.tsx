@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { WINDOWS_AGENT_VERSION, isAgentOutdated, isScriptAgentVersion } from "@/lib/server/agent-version";
+import { nativeWindowsAgentRelease } from "@/lib/server/agent/native-release";
+import { WINDOWS_AGENT_VERSION, isAgentOutdated, isNativeAgentVersion, isScriptAgentVersion } from "@/lib/server/agent-version";
 import { useServerForm } from "./use-server-form";
 
 import { ActionButton } from "@/components/action-button";
@@ -14,10 +16,13 @@ import { Notice } from "@/components/ui-primitives";
 import { Copy } from "@/components/icons";
 import { copyText } from "@/lib/ui/clipboard";
 
+type Installer = "native" | "script";
+
 /**
- * Windows nodes cannot be pushed an agent over SSH. This panel shows the agent
- * connection state and lets an operator fetch the one-time PowerShell install
- * one-liner. The candidate token replaces the active token only at handover.
+ * Windows nodes cannot be pushed an agent over SSH. This panel shows which Agent the server runs and lets an operator
+ * fetch a one-time PowerShell install line: for the native vch-agent once this hub pins a published build, and for
+ * the script Agent until its sunset. The script installer never replaces a native Agent. The candidate credential
+ * replaces the active one only at handover.
  */
 export function WindowsAgentInstallPanel({
   serverId,
@@ -47,33 +52,54 @@ export function WindowsAgentInstallPanel({
     const timer = window.setTimeout(() => setExpiredAt(expiresAt), Math.max(0, Date.parse(expiresAt) - Date.now()));
     return () => window.clearTimeout(timer);
   }, [expiresAt]);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const formRef = useRef<HTMLFormElement>(null);
+  const [confirming, setConfirming] = useState<Installer | null>(null);
+  const forms = { native: useRef<HTMLFormElement>(null), script: useRef<HTMLFormElement>(null) };
   const confirmedRef = useRef(false);
+  const release = nativeWindowsAgentRelease();
   const outdated = isAgentOutdated(agentVersion, "windows");
-  const canInstall = canManageServers && (!agentVersion || isScriptAgentVersion(agentVersion));
+  const offers: Installer[] = canManageServers ? [
+    ...(release ? ["native" as const] : []),
+    ...(!agentVersion || isScriptAgentVersion(agentVersion) ? ["script" as const] : []),
+  ] : [];
+  const running = !agentVersion ? t("serversPage.windows.agentNone")
+    : isNativeAgentVersion(agentVersion) ? t("serversPage.windows.agentNative", { version: agentVersion })
+      : isScriptAgentVersion(agentVersion) ? t("serversPage.windows.agentScript", { version: agentVersion }) : agentVersion;
+
+  const installForm = (installer: Installer) => (
+    <form
+      ref={forms[installer]}
+      action={formAction}
+      onSubmit={(event) => {
+        if (agentOnline && !confirmedRef.current) {
+          event.preventDefault();
+          setConfirming(installer);
+          return;
+        }
+        confirmedRef.current = false;
+        setCopyState("idle");
+      }}
+    >
+      <input type="hidden" name="serverId" value={serverId} />
+      <input type="hidden" name="installer" value={installer} />
+      <SubmitButton size="sm" variant={installer === "native" ? "primary" : "secondary"} pendingLabel={t("common.loading")}>
+        {t(release ? (installer === "native" ? "serversPage.windows.getNativeInstallCommand" : "serversPage.windows.getScriptInstallCommand") : "serversPage.windows.getInstallCommand")}
+      </SubmitButton>
+    </form>
+  );
 
   return (
     <div data-inset className="mt-4 space-y-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--text-primary)]">{t("serversPage.windows.agentStatus")}</span>
-        <span
-          role="status"
-          className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
-            agentOnline
-              ? "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
-              : "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
-          }`}
-        >
+        <StatusBadge role="status" tone={agentOnline ? "success" : "warning"}>
           {t(agentOnline ? "serversPage.windows.agentConnected" : "serversPage.windows.agentNotConnected")}
-        </span>
+        </StatusBadge>
       </div>
 
-      {agentVersion || agentLastSeenAt ? (
-        <p className="text-xs text-[var(--text-muted)]">
-          {t("serversPage.agent.version")}{t("common.colon")}{agentVersion ?? "—"} · {t("serversPage.agent.lastSeen")}{t("common.colon")}{agentLastSeenAt ? formatDateTime(agentLastSeenAt, locale) : t("serversPage.agent.never")}
-        </p>
-      ) : null}
+      <p className="text-xs text-[var(--text-muted)]">
+        {t("serversPage.windows.currentAgent")}{t("common.colon")}{running}
+        {agentVersion || agentLastSeenAt ? <> · {t("serversPage.agent.lastSeen")}{t("common.colon")}{agentLastSeenAt ? formatDateTime(agentLastSeenAt, locale) : t("serversPage.agent.never")}</> : null}
+      </p>
 
       {outdated ? (
         <p className="text-xs text-[var(--warning)]">
@@ -95,12 +121,13 @@ export function WindowsAgentInstallPanel({
         <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
       ) : null}
 
-      {canInstall && <div className="space-y-2 text-xs leading-5">
+      {offers.length > 0 && <div className="space-y-2 text-xs leading-5">
         {hub && <p className="break-all">{t("serversPage.windows.hubDestination", { origin: hub.origin })}</p>}
         {(!hub || hub.local || !hub.origin.startsWith("https://")) && <Notice tone="warning" compact>
           {hub?.local && <p>{t("serversPage.windows.hubLocal")}</p>}
           <p>{t("serversPage.windows.hubConfiguration")}</p>
         </Notice>}
+        {!release && canManageServers ? <p className="text-[var(--text-muted)]">{t("serversPage.windows.nativeUnpublished")}</p> : null}
         <p>{t("serversPage.windows.commandSecret")}</p>
         <p className="text-[var(--text-muted)]">{t("serversPage.windows.firstConnection")}</p>
       </div>}
@@ -132,39 +159,34 @@ export function WindowsAgentInstallPanel({
           </ActionButton>
           {copyState === "failed" ? <p role="alert" className="text-xs text-[var(--danger)]">{t("serversPage.windows.copyFailed")}</p> : null}
         </div>
-      ) : canInstall ? (
-        <form
-          ref={formRef}
-          action={formAction}
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            if (agentOnline && !confirmedRef.current) {
-              event.preventDefault();
-              setConfirmOpen(true);
-              return;
-            }
-            confirmedRef.current = false;
-            setCopyState("idle");
-          }}
-        >
-          {agentOnline ? <p className="w-full text-xs text-[var(--warning)]">{t("serversPage.windows.reissueWarning")}</p> : null}
-          <input type="hidden" name="serverId" value={serverId} />
-          <SubmitButton variant="secondary" pendingLabel={t("common.loading")} className="!px-3 !py-1.5 !text-sm">
-            {t("serversPage.windows.getInstallCommand")}
-          </SubmitButton>
-        </form>
+      ) : offers.length > 0 ? (
+        <div className="space-y-2">
+          {agentOnline ? <p className="text-xs text-[var(--warning)]">{t("serversPage.windows.reissueWarning")}</p> : null}
+          {release ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {offers.map(installer => (
+                <div key={installer} data-tile data-agent-installer={installer} className="space-y-2 p-3 text-xs leading-5">
+                  <p className="font-medium text-[var(--text-primary)]">{t(installer === "native" ? "serversPage.windows.nativeChoice" : "serversPage.windows.scriptChoice")}</p>
+                  <p className="text-[var(--text-muted)]">{installer === "native" ? t("serversPage.windows.nativeChoiceHint", { version: release.version }) : t("serversPage.windows.scriptChoiceHint")}</p>
+                  {installForm(installer)}
+                </div>
+              ))}
+            </div>
+          ) : installForm("script")}
+        </div>
       ) : null}
       <ConfirmDialog
-        open={confirmOpen}
+        open={confirming !== null}
         title={t("serversPage.windows.reissueConfirmTitle")}
         description={t("serversPage.windows.reissueWarning")}
         cancelLabel={t("common.cancel")}
         confirmLabel={t("serversPage.windows.reissueConfirmAction")}
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => setConfirming(null)}
         onConfirm={() => {
-          setConfirmOpen(false);
+          const form = confirming && forms[confirming].current;
+          setConfirming(null);
           confirmedRef.current = true;
-          formRef.current?.requestSubmit();
+          form?.requestSubmit();
         }}
       />
     </div>
