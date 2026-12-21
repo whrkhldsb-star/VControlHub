@@ -82,7 +82,8 @@ export async function DELETE(request: Request, context: ServerContext) {
     }
 
     const result = await deleteServerProfile(serverId, session);
-    await auditUserAction(session.userId, "server.delete", { serverId, name: current.name }, undefined, session.currentTeamId);
+    // Filed under the server's customer, as a profile save is, whichever customer the administrator has selected.
+    await auditUserAction(session.userId, "server.delete", { serverId, name: current.name }, undefined, current.teamId ?? session.currentTeamId);
     refreshProfiles(false);
     revalidatePath("/storage");
     return jsonResponse({

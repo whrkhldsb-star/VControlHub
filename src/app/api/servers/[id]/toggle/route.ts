@@ -20,7 +20,8 @@ export async function POST(request: Request, context: ServerContext) {
     const serverId = await serverIdFrom(context);
     try {
       const updated = await toggleServerEnabled(serverId, session, body.approvedHostKeySha256 || undefined, body.enabled);
-      await auditUserAction(session.userId, "server.toggle", { serverId, enabled: updated.enabled }, undefined, session.currentTeamId);
+      // Filed under the server's customer, as a profile save is, whichever customer the administrator has selected.
+      await auditUserAction(session.userId, "server.toggle", { serverId, enabled: updated.enabled }, undefined, updated.teamId ?? session.currentTeamId);
       refreshProfiles(false);
       const warnings = "onboardingWarnings" in updated && Array.isArray(updated.onboardingWarnings)
         ? updated.onboardingWarnings : [];
