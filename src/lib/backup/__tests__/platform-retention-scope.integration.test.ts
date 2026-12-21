@@ -125,6 +125,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 				status: "COMPLETED", filePath: "backups/" + teamId + i, offsiteKey: `${prefix}-parked`, createdAt: daysAgo(i < 501 ? 1 : 40), fileSize: "7" }));
 			await prisma.backupRecord.createMany({ data: rows });
 			const admin = { userId: prefix, roles: ["admin" as const], currentTeamId: teamId };
+			// The pages and their summary are read as the customer's own member sees them: an administrator's view adds
+			// the platform's records, which other files running beside this one create and remove.
+			const member = { userId: prefix, roles: [], currentTeamId: teamId };
 			const { listBackupSchedules } = await import("../schedule-service");
 			await prisma.backupSchedule.createMany({ data: Array.from({ length: 201 }, (_, i) => ({
 				id: teamId + i, teamId, name: "nightly", cronExpression: "0 3 * * *", backupType: "DATABASE", status: "PAUSED",
@@ -133,11 +136,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
 			expect(schedules.filter(row => row.teamId === teamId)).toHaveLength(201);
 			const { listBackupRecords, listCompletedBackupOptions } = await import("../service-crud");
 			const { summarizeBackupPolicy } = await import("../service-policy");
-			const page = await listBackupRecords(admin);
+			const page = await listBackupRecords(member);
 			expect(page).toHaveLength(500);
-			const older = await listBackupRecords(admin, 20, 500);
+			const older = await listBackupRecords(member, 20, 500);
 			expect(new Set([...page, ...older].map(row => row.id)).size).toBe(506);
-			const last = await listCompletedBackupOptions(admin, page.at(-1)?.id);
+			const last = await listCompletedBackupOptions(member, page.at(-1)?.id);
 			expect(last.backups.map(row => row.id)).toEqual(older.map(row => row.id));
 			expect(last.nextCursor).toBeNull();
 			const scoped = summarizeBackupPolicy(page);
