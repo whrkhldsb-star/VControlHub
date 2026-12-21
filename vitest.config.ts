@@ -3,8 +3,16 @@ import { parseCLI } from "vitest/node";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
-const statusIntegration = "src/lib/public-status/__tests__/platform.integration.test.ts";
-const isolateStatus = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
+// Database suites that assert database-wide totals (every customer's servers, platform backups, global averages,
+// whole-table pruning): another file's rows written meanwhile change what they count. Each runs alone, in its own
+// group after the parallel ones.
+const databaseWideTests = [
+  "src/lib/public-status/__tests__/platform.integration.test.ts",
+  "src/lib/backup/__tests__/platform-retention-scope.integration.test.ts",
+  "src/lib/dashboard/__tests__/analytics-queries.integration.test.ts",
+  "src/lib/ai/ops/__tests__/action-receipts.integration.test.ts",
+];
+const isolateDatabaseWide = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
 // Vitest 5 does not forward --exclude or --environment to inline projects.
 // In particular, the two unit shards exclude database integration suites.
 const { options: cli } = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
@@ -33,12 +41,12 @@ export default defineConfig({
     projects: [
       { extends: true, test: {
         name: "server", environment: cli.environment ?? "node", include: serverTests,
-        exclude: isolateStatus ? [statusIntegration] : [], sequence: { groupOrder: 1 },
+        exclude: isolateDatabaseWide ? databaseWideTests : [], sequence: { groupOrder: 1 },
       } },
       { extends: true, test: { name: "suite", exclude: serverTests, sequence: { groupOrder: 1 } } },
-      ...(isolateStatus ? [{ extends: true as const, test: {
-        name: "status-integration", include: [statusIntegration], sequence: { groupOrder: 2 },
-      } }] : []),
+      ...(isolateDatabaseWide ? databaseWideTests.map((file, index) => ({ extends: true as const, test: {
+        name: `database-wide-${index + 1}`, include: [file], sequence: { groupOrder: 2 + index },
+      } })) : []),
     ],
     // Pool config (vitest 4 API: poolOptions removed, use top-level).
     // Keep the suite reliable on two-vCPU CI runners. Four V8 coverage workers
