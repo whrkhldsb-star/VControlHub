@@ -14,7 +14,8 @@ export function recoverChatDraft(message: Message): { args: SendArgs; needsFiles
       }));
       return { args, needsFiles: !!message.requiresLocalFiles || metadata.localFiles > 0 };
     }
-    // Legacy transcripts contain the rendered file blocks. Recover complete blocks only.
+    // compat(remove by 2027-06-30): messages sent before 2026-11-21 carry no attachment metadata; their text holds the
+    // rendered file blocks, so complete blocks are split out again (without this a retry resends them inline).
     const prefix = /\n\n📎 (?:Attachment contents:|附件内容：)\n\n/g.exec(message.content);
     if (prefix) {
       const attachments = message.content.slice(prefix.index + prefix[0].length);

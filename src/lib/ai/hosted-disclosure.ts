@@ -386,7 +386,7 @@ export function cardBodyVisible(action: Pick<DisclosableAction, "actionType" | "
   }
   if (!params.templateId && !params.templateName) return true;
   const source = params.templateBodySource as { isBuiltin?: boolean; createdById?: string | null } | undefined;
-  // A legacy template card did not identify its author. Only an approver can verify body access in that case.
+  // compat(remove by 2027-06-30): template cards proposed before 2026-12-03 name no template author; they fail closed (an approver reads the body).
   return canReadTemplateBody({ isBuiltin: source?.isBuiltin === true, createdById: typeof source?.createdById === "string" ? source.createdById : null }, session);
 }
 
@@ -536,7 +536,7 @@ export function listingFieldsStillVisible(action: Pick<DisclosableAction, "actio
 /**
  * Re-project a stored `list_scheduled_tasks` / `list_command_templates` result (the action's result or its tool
  * reply) for the viewer reading it now: a template body or a task's last result the viewer may not read is
- * blanked, as the listing itself does. Entries stored before the owner was recorded fail closed.
+ * blanked, as the listing itself does. compat(remove by 2027-06-30): entries listed before 2026-12-01 name no owner and fail closed.
  */
 export function reprojectStoredQueryResult(actionType: string, raw: string | null | undefined, viewer: Viewer): string | null | undefined {
   if (!raw || (actionType !== "list_scheduled_tasks" && actionType !== "list_command_templates")) return raw;

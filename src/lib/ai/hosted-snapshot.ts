@@ -21,7 +21,10 @@ export function publicHostedParams(params: Fields): Fields {
   return visible;
 }
 
-/** Legacy cards have only their original serverId. Never join to today's inventory for history. */
+/**
+ * A card shows the server snapshot it recorded, never today's inventory.
+ * compat(remove by 2027-06-30): cards proposed before 2026-11-21 recorded no snapshot and show no server.
+ */
 export function withHostedServerSnapshot<T extends Card>(action: T) {
   const { id, name, host } = record(parseRecord(action.params).serverSnapshot);
   const server = typeof id === "string" && id === action.serverId && typeof name === "string" && typeof host === "string"
@@ -49,7 +52,10 @@ export function collectHostedActionServerIds(action: Card): string[] {
   return [...ids];
 }
 
-/** A legacy fleet average can't be authorized from the identity of its newest sample alone. */
+/**
+ * A fleet average is visible only with every server it averaged, never from its newest sample alone.
+ * compat(remove by 2027-06-30): averages recorded before 2026-12-01 do not list those servers and fail closed.
+ */
 export function visibleTrafficSummary(raw: string | null | undefined, visible: ReadonlySet<string>, actionType?: string) {
   const result = parseRecord(raw);
   const data = result.data !== undefined ? record(result.data) : result;
