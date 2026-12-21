@@ -13,7 +13,7 @@ import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { t } from "@/lib/i18n/service-translations";
 import { sampledEndpoint } from "@/lib/monitoring";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
-import { LEGACY_MATCH_KEY, matchStartedAtForServer, parseAlertMatchState, persistMatchState, type AlertMatchState } from "./alert-match-state";
+import { matchStartedAtForServer, parseAlertMatchState, persistMatchState, type AlertMatchState } from "./alert-match-state";
 import type { collectAllHealth } from "./service-collect";
 
 export const ALERT_RULE_SELECT = {
@@ -130,12 +130,10 @@ export function alertThresholdCrossed(operator: string, value: number, threshold
 /** A server back within the threshold: resolve its incident and drop its match stamp. */
 async function recoverServer(pass: RulePass, server: HealthServer, evaluation: AlertEvaluation) {
   const { rule, matchState } = pass;
-  // Only this server's key (or one-shot legacy stamp) counts as a prior
-  // match. Global rule.lastMatchedAt must NOT force resolve/clear for
-  // hosts that never entered the duration window.
+  // Only this server's key counts as a prior match. Global rule.lastMatchedAt
+  // must NOT force resolve/clear for hosts that never entered the duration window.
   const hadMatch =
     Boolean(matchState[server.serverId]) ||
-    Boolean(matchState[LEGACY_MATCH_KEY]) ||
     pass.openFingerprints.has(buildAlertFingerprint(rule.id, server.serverId, rule.metric));
   if (!hadMatch) return;
   const resolvedTitle = rule.metric === "server_offline"
@@ -162,11 +160,6 @@ async function recoverServer(pass: RulePass, server: HealthServer, evaluation: A
     delete matchState[server.serverId];
     pass.dirty = true;
   }
-  // Legacy global stamp applies at most once; clear after first host recovery.
-  if (matchState[LEGACY_MATCH_KEY]) {
-    delete matchState[LEGACY_MATCH_KEY];
-    pass.dirty = true;
-  }
 }
 
 /** A server past the threshold: wait out the rule's duration, then open or refresh its incident. */
@@ -177,7 +170,6 @@ async function fireServer(pass: RulePass, server: HealthServer, evaluation: Aler
     const started = matchStartedAtForServer(matchState, server.serverId);
     if (!started) {
       matchState[server.serverId] = now.toISOString();
-      delete matchState[LEGACY_MATCH_KEY];
       pass.dirty = true;
       return;
     }
@@ -223,10 +215,8 @@ async function fireServer(pass: RulePass, server: HealthServer, evaluation: Aler
   }
 
   // Keep the original crossing even when a notification is retried.
-  const started = matchStartedAtForServer(matchState, server.serverId);
   if (!matchState[server.serverId]) {
-    matchState[server.serverId] = (started ?? now).toISOString();
-    delete matchState[LEGACY_MATCH_KEY];
+    matchState[server.serverId] = now.toISOString();
     pass.dirty = true;
   }
 }
@@ -251,7 +241,6 @@ async function evaluateServer(pass: RulePass, server: HealthServer) {
 function pruneOutOfScopeStamps(pass: RulePass, targetServers: HealthServer[]) {
   const targetIds = new Set(targetServers.map((s) => s.serverId));
   for (const key of Object.keys(pass.matchState)) {
-    if (key === LEGACY_MATCH_KEY) continue;
     if (!targetIds.has(key)) {
       delete pass.matchState[key];
       pass.dirty = true;
@@ -270,13 +259,7 @@ export async function evaluateAlertRule(rule: EvaluatedAlertRule, context: Alert
     targetServers = targetServers.filter((s) => allowed.has(s.serverId) && (s.sampledTeamId === undefined || s.sampledTeamId === rule.teamId));
   }
 
-  let matchState = parseAlertMatchState(rule.matchState);
-  // Migrate one-shot from legacy lastMatchedAt when matchState is empty.
-  if (Object.keys(matchState).length === 0 && rule.lastMatchedAt) {
-    matchState = {
-      [LEGACY_MATCH_KEY]: rule.lastMatchedAt.toISOString(),
-    };
-  }
+  const matchState = parseAlertMatchState(rule.matchState);
   const pass: RulePass = {
     rule, matchState, dirty: false, fired: false, latestFireAt: null, openFingerprints: context.openFingerprints, claim: context.claim,
   };

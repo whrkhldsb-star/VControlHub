@@ -307,7 +307,7 @@ describe("evaluateAlerts", () => {
 				enabled: true,
 				lastTriggeredAt: null,
 				lastMatchedAt: new Date("2026-05-25T00:00:00.000Z"),
-				// Per-server stamp (preferred); legacy lastMatchedAt alone still migrates via _legacy.
+				// The per-server stamp is the match start; lastMatchedAt only mirrors the latest one.
 				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
 				cooldownMinutes: 0,
 				silenceWindows: [],
@@ -401,6 +401,45 @@ describe("evaluateAlerts", () => {
 		expect(createNotificationMock).not.toHaveBeenCalled();
 		// The disabled host never reaches metric collection.
 		expect(collectServerMetricsMock).not.toHaveBeenCalled();
+	});
+
+	it("waits out the duration for a rule whose only stamp is a rule-wide lastMatchedAt", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-05-25T00:00:00.000Z"));
+		prismaMock.alertRule.findMany.mockResolvedValue([
+			{
+				id: "rule1",
+				name: "CPU high for a while",
+				metric: "cpu_usage",
+				threshold: 80,
+				operator: "gte",
+				durationSeconds: 60,
+				enabled: true,
+				lastTriggeredAt: null,
+				// Stamped once for the whole rule, months ago, and no server's match start since: it says nothing
+				// about how long this server has been over the threshold.
+				lastMatchedAt: new Date("2026-01-05T00:00:00.000Z"),
+				matchState: null,
+				cooldownMinutes: 0,
+				silenceWindows: [],
+				serverIds: [],
+				notifyChannels: ["in_app"],
+				webhookUrl: null,
+			},
+		]);
+		collectServerMetricsMock.mockResolvedValue(cpuMetrics(95));
+
+		await evaluateAlerts();
+
+		expect(prismaMock.alertIncident.create).not.toHaveBeenCalled();
+		expect(createNotificationMock).not.toHaveBeenCalled();
+		expect(prismaMock.alertRule.updateMany).toHaveBeenCalledWith({
+			where: { id: "rule1" },
+			data: expect.objectContaining({
+				matchState: { srv1: "2026-05-25T00:00:00.000Z" },
+				lastMatchedAt: new Date("2026-05-25T00:00:00.000Z"),
+			}),
+		});
 	});
 
 	it("does not resolve unrelated hosts from a global lastMatchedAt alone", async () => {

@@ -6,9 +6,6 @@ const logger = createLogger("health:alert-match-state");
 /** serverId → ISO match-start timestamp */
 export type AlertMatchState = Record<string, string>;
 
-// compat(remove by 2027-03-31): a rule last matched before per-server match state keeps its global lastMatchedAt stamp under this key for one pass.
-export const LEGACY_MATCH_KEY = "_legacy";
-
 export function parseAlertMatchState(raw: unknown): AlertMatchState {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: AlertMatchState = {};
@@ -25,16 +22,16 @@ export function matchStartedAtForServer(
   state: AlertMatchState,
   serverId: string,
 ): Date | null {
-  const iso = state[serverId] ?? state[LEGACY_MATCH_KEY];
+  const iso = state[serverId];
   if (!iso) return null;
   const ms = Date.parse(iso);
   return Number.isFinite(ms) ? new Date(ms) : null;
 }
 
-function deriveLegacyLastMatchedAt(state: AlertMatchState): Date | null {
+/** The rule's `lastMatchedAt` column: the latest per-server match start, null when no server is matching. */
+function latestMatchStart(state: AlertMatchState): Date | null {
   let latest: Date | null = null;
-  for (const [key, iso] of Object.entries(state)) {
-    if (key === LEGACY_MATCH_KEY) continue;
+  for (const iso of Object.values(state)) {
     const d = new Date(iso);
     if (!Number.isFinite(d.getTime())) continue;
     if (!latest || d.getTime() > latest.getTime()) latest = d;
@@ -58,13 +55,11 @@ export async function persistMatchState(
   extra: { lastTriggeredAt?: Date } = {},
   claim?: SamplingClaim,
 ) {
-  const cleaned: AlertMatchState = { ...state };
-  delete cleaned[LEGACY_MATCH_KEY];
   const updated = await withSamplingClaim(claim, (tx) => tx.alertRule.updateMany({
     where: { id: rule.id, updatedAt: rule.updatedAt },
     data: {
-      matchState: cleaned,
-      lastMatchedAt: deriveLegacyLastMatchedAt(cleaned),
+      matchState: state,
+      lastMatchedAt: latestMatchStart(state),
       ...extra,
     },
   }));
