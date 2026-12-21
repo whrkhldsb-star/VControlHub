@@ -8,7 +8,7 @@
  * unaffected.
  */
 import { access, constants } from "node:fs/promises";
-import os from "node:os";
+import type os from "node:os";
 import path from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
@@ -16,8 +16,7 @@ export const IS_WINDOWS = process.platform === "win32";
 // Next's file tracer evaluates direct os calls and can glob the build user's
 // entire profile when the checkout and the profile are on different drives.
 function runtimeOs(): typeof os {
-  // compat(remove by 2027-03-31): process doubles may omit getBuiltinModule.
-  return process.getBuiltinModule?.("node:os") ?? os;
+  return process.getBuiltinModule("node:os");
 }
 
 export function runtimeTempRoot(): string {
