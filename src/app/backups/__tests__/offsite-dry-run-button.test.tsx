@@ -37,7 +37,8 @@ describe("OffsiteDryRunButton", () => {
 		mocks.fetch.mockResolvedValueOnce(answer(200, { ok: true, probeKey: "probe/1", latencyMs: 42 }));
 		render(<OffsiteDryRunButton />);
 		await user.click(screen.getByRole("button"));
-		expect(await screen.findByText(/42/)).toBeInTheDocument();
+		// The latency, not any "42" in the clock time the result is stamped with.
+		expect(await screen.findByText(/延迟 42 ?ms/)).toBeInTheDocument();
 		expect(mocks.fetch).toHaveBeenCalledWith("/api/backups/offsite/dry-run", expect.objectContaining({ method: "POST", raw: true }));
 
 		mocks.fetch.mockResolvedValueOnce(answer(422, { ok: false, reason: "offsite_disabled" }));
