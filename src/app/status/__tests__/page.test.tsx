@@ -216,8 +216,8 @@ describe("uptime presentation", () => {
     const { describeUptimeDay, expectedMinutesForDay } = await import("../uptime-presentation");
     // 15-minute cadence: 96 samples cover the whole day.
     expect(describeUptimeDay({ uptimePercent: 100, checkCount: 96, onlineMinutes: 1440, offlineMinutes: 0 }, expectedMinutesForDay())).toMatchObject({ sufficient: true, coveragePercent: 100 });
-    // Rows without minutes fall back to the former fixed 5-minute cadence.
-    expect(describeUptimeDay({ uptimePercent: 100, checkCount: 144 }, expectedMinutesForDay())).toMatchObject({ coveragePercent: 50 });
+    // The same count at the 5-minute cadence covers a third of it: the minutes decide, not the count.
+    expect(describeUptimeDay({ uptimePercent: 100, checkCount: 96, onlineMinutes: 480, offlineMinutes: 0 }, expectedMinutesForDay())).toMatchObject({ coveragePercent: 33 });
   });
 
   it("reports window coverage from the first sampled day on", async () => {
@@ -228,6 +228,6 @@ describe("uptime presentation", () => {
       { uptimePercent: 100, checkCount: 1, onlineMinutes: 5, offlineMinutes: 0, expectedMinutes: 1440 },
     ])).toMatchObject({ coveragePercent: 50, sufficient: true });
     expect(calculateWindowCoverage([{ uptimePercent: 100, checkCount: 3, onlineMinutes: 15, offlineMinutes: 0, expectedMinutes: 1440 }])).toMatchObject({ sufficient: false });
-    expect(calculateWindowCoverage([{ uptimePercent: 0, checkCount: 0, expectedMinutes: 1440 }])).toBeNull();
+    expect(calculateWindowCoverage([{ uptimePercent: 0, checkCount: 0, onlineMinutes: 0, offlineMinutes: 0, expectedMinutes: 1440 }])).toBeNull();
   });
 });

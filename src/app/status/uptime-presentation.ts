@@ -1,11 +1,9 @@
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
-
 export type UptimeSample = {
   uptimePercent: number;
   checkCount: number;
   /** Minutes covered by samples (online + offline minutes of the rollup). */
-  onlineMinutes?: number;
-  offlineMinutes?: number;
+  onlineMinutes: number;
+  offlineMinutes: number;
 };
 
 /**
@@ -26,12 +24,9 @@ export function expectedMinutesForDay(minutesElapsed = 1440): number {
   return Math.max(1, Math.floor(minutesElapsed));
 }
 
-/** Covered minutes of a rollup row (older rows without minutes: samples × the former fixed cadence). */
+/** Covered minutes of a rollup row. */
 export function coveredMinutes(day: UptimeSample): number {
-  if (typeof day.onlineMinutes === "number" || typeof day.offlineMinutes === "number") {
-    return Math.max(0, (day.onlineMinutes ?? 0) + (day.offlineMinutes ?? 0));
-  }
-  return day.checkCount * HEALTH_SAMPLE_INTERVAL_MINUTES;
+  return Math.max(0, day.onlineMinutes + day.offlineMinutes);
 }
 
 export function describeUptimeDay(day: UptimeSample, expectedMinutes: number) {
