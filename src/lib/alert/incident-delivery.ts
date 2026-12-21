@@ -155,7 +155,6 @@ export function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: st
 type EscalationDispatchInput = {
   round: DeliveryRound;
   target: DeliveryTarget;
-  openedAt: Date | null;
   incident: { id: string; title: string; message: string; serverName: string; metric: string; createdAt: Date };
   rule: { name: string; teamId: string | null; onCallUserIds: string[]; webhookUrl: string | null };
   level: number;
@@ -163,7 +162,7 @@ type EscalationDispatchInput = {
 };
 
 /** Escalation copy to on-call plus the notification managers of the same scope. */
-export async function dispatchEscalationNotice({ incident, rule, level, minutes, target, openedAt, round }: EscalationDispatchInput, notifyChannels: string[]) {
+export async function dispatchEscalationNotice({ incident, rule, level, minutes, target, round }: EscalationDispatchInput, notifyChannels: string[]) {
   const userIds = await resolveNotifyUserIds(rule.onCallUserIds, rule.teamId, target.serverId);
   // On L2+, also include notification:manage users in the same team scope.
   const adminIds = await resolveNotifyUserIds([], rule.teamId, target.serverId);
@@ -180,7 +179,8 @@ export async function dispatchEscalationNotice({ incident, rule, level, minutes,
       `Server: ${incident.serverName}`,
       `Metric: ${incident.metric}`,
       `Level: ${level}`,
-      ...(openedAt ? [`Open since: ${openedAt.toISOString()}`] : []),
+      // Every opening and reopening stamps createdAt: the opening of this round.
+      `Open since: ${incident.createdAt.toISOString()}`,
       `Incident: ${incident.id}`,
     ],
     level,
@@ -266,7 +266,7 @@ export async function retryPendingIncidentDelivery(
   const claimedRound = { ...round, notifyAttempts: attempts + 1 };
   const dispatch = existing.level > 1
     ? await dispatchEscalationNotice({
-        target: input, round: claimedRound, incident: existing, openedAt: intent?.openedAt ?? null,
+        target: input, round: claimedRound, incident: existing,
         rule: {
           name: input.ruleName,
           teamId: input.teamId ?? null,

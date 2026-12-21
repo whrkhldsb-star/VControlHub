@@ -239,6 +239,7 @@ const reviewedMigrations = new Map([
   ["20261222020100_alert_rules_drop_rule_wide_match_stamp", "25386e4ff55777d17f7e32f238ecf7316b9d627c8fb5baf68fdcc8567d55823d"],
   ["20261222020200_alert_rule_lists_never_null", "42b725f74397447fc8224e5865473c550f2cb1bb2bd7a0aa4bd849687dfdea78"],
   ["20261222020300_alert_incidents_escalated_before_the_window_snapshot", "99fcec24a25992eb5992744edafb875a92547646979dbad91dbe324d5e96ea1a"],
+  ["20261222021100_alert_incidents_reopened_before_their_round_was_stamped", "15f8e37820d846e85f6e48e96ba40361211f35ed020136486da9573c45cf6d81"],
   ["20261222030000_jobs_running_without_a_lease", "81957f8824645f5b3914e74c6ed70a3238f0de304d6c1eab80937e75594858a9"],
   ["20261222030100_quick_service_jobs_of_the_hyphenated_type", "1a6ae21bb54d30b8aabfd03d778a87b5ccdd513dc47dfa9cc279ce1e1a20f9a7"],
   ["20261222030200_agent_jobs_claimed_without_a_lease", "98285361ae75d7830fcf6f9b2f70c9098f4f9af4f42824b3888a304ed79ac2d9"],

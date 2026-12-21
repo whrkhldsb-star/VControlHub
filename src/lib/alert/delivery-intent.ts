@@ -35,8 +35,8 @@ export async function claimInboxReceipt(tx: Prisma.TransactionClient, round: Del
   return changed === 1;
 }
 
-export function encodeDeliveryIntent(version: string, openedAt: Date | null) {
-  return JSON.stringify({ version, openedAt: openedAt?.toISOString() ?? null });
+export function encodeDeliveryIntent(version: string) {
+  return JSON.stringify({ version });
 }
 
 export async function readDeliveryIntent(ruleId: string, incidentId: string, db: Prisma.TransactionClient) {
@@ -44,9 +44,7 @@ export async function readDeliveryIntent(ruleId: string, incidentId: string, db:
   if (!row?.value) return null;
   try {
     const stored = JSON.parse(row.value);
-    if (typeof stored?.version !== "string") return null;
-    const openedAt = typeof stored.openedAt === "string" ? new Date(stored.openedAt) : null;
-    return { version: stored.version as string, openedAt: openedAt && Number.isFinite(openedAt.getTime()) ? openedAt : null };
+    return typeof stored?.version === "string" ? { version: stored.version as string } : null;
   } catch { return null; }
 }
 

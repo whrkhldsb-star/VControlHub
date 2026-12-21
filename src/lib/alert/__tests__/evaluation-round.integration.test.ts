@@ -8,6 +8,7 @@ import { currentDeliveryChannels, intentPrefix } from "../delivery-intent";
 import { acknowledgeAlertIncident, escalateOverdueAlertIncidents, openOrRefreshAlertIncident, resolveAlertIncident } from "../incidents";
 import { updateAlertRule } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { applyMigrationSql } from "@/test/helpers/migration-sql";
 
 const { webhook } = vi.hoisted(() => ({ webhook: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (original) => ({
@@ -108,27 +109,42 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert routi
     }
   });
 
-  it.each([1, 2])("uses only a verifiable round start when escalating a legacy L%i incident", async (level) => {
-    const openedAt = new Date(Date.now() - 600_000);
+  it("quotes the round's opening, which the migration copies into incidents reopened before rounds were stamped", async () => {
+    // Reopened before 2026-11-22: createdAt kept the first opening, the round's opening is recorded elsewhere or nowhere.
+    const firstOpened = new Date("2026-10-01T00:00:00.000Z");
+    const roundOpened = new Date(Date.now() - 600_000);
     await prisma.alertRule.update({ where, data: { metric: base.metric, notifyChannels: ["webhook"], webhookUrl: newUrl, escalationMinutes: 1 } });
-    const incident = await prisma.alertIncident.create({ data: {
-      fingerprint: id + "-legacy-" + level, ruleId: id, serverId: id, serverName: id, metric: base.metric,
+    const incident = (name: string, level: number, status: "OPEN" | "RESOLVED" = "OPEN") => prisma.alertIncident.create({ data: {
+      fingerprint: `${id}-round-${name}`, ruleId: id, serverId: id, serverName: id, metric: base.metric, status,
       operator: "gt", threshold: 75, value: 80, title: "CPU", message: "CPU above threshold",
-      level, createdAt: new Date(0), lastNotifiedAt: openedAt,
+      level, createdAt: firstOpened, lastNotifiedAt: roundOpened,
     } });
-    webhook.mockReset().mockResolvedValue({ ok: true, response: { ok: true } });
-    const escalate = () => escalateOverdueAlertIncidents({ ruleTeamWhere: { id } });
-    const context = (): string[] => JSON.parse(webhook.mock.lastCall![1].body).context;
+    const l1 = await incident("l1", 1);
+    const recorded = await incident("recorded", 2);
+    const unrecorded = await incident("unrecorded", 2);
+    const resolved = await incident("resolved", 1, "RESOLVED");
+    await prisma.setting.create({ data: { key: intentPrefix(id) + recorded.id, value: JSON.stringify({ version: "before", openedAt: roundOpened.toISOString() }) } });
+    const migrate = () => applyMigrationSql("20261222021100_alert_incidents_reopened_before_their_round_was_stamped", {
+      alert_incidents: `"ruleId" = '${id}'`, settings: `"key" LIKE '${intentPrefix(id)}%'`,
+    });
+    const opened = async () => Object.fromEntries(await Promise.all([l1, recorded, unrecorded, resolved].map(async (row) =>
+      [row.id, (await prisma.alertIncident.findUniqueOrThrow({ where: { id: row.id } })).createdAt.toISOString()])));
     try {
-      expect(await escalate()).toMatchObject({ escalated: 1 });
-      if (level === 1) {
-        expect(context()).toContain("Open since: " + openedAt.toISOString());
-        await prisma.alertIncident.update({ where: { id: incident.id }, data: { lastNotifiedAt: new Date(Date.now() - 120_000) } });
-        expect(await escalate()).toMatchObject({ escalated: 1 });
-        expect(context()).toContain("Open since: " + openedAt.toISOString());
-      } else {
-        expect(context().some((line) => line.startsWith("Open since:"))).toBe(false);
-      }
-    } finally { await prisma.alertIncident.delete({ where: { id: incident.id } }); }
+      await migrate();
+      const after = await opened();
+      expect(after).toEqual({ [l1.id]: roundOpened.toISOString(), [recorded.id]: roundOpened.toISOString(),
+        [unrecorded.id]: firstOpened.toISOString(), [resolved.id]: firstOpened.toISOString() });
+      await migrate();
+      expect(await opened()).toEqual(after);
+
+      webhook.mockReset().mockResolvedValue({ ok: true, response: { ok: true } });
+      const contexts = (): string[][] => webhook.mock.calls.map((call) => JSON.parse(call[1].body).context);
+      expect(await escalateOverdueAlertIncidents({ ruleTeamWhere: { id } })).toMatchObject({ escalated: 3 });
+      const since = contexts().map((context) => context.find((line) => line.startsWith("Open since:"))).sort();
+      expect(since).toEqual([...Array(2).fill("Open since: " + roundOpened.toISOString()), "Open since: " + firstOpened.toISOString()].sort());
+    } finally {
+      await prisma.setting.deleteMany({ where: { key: intentPrefix(id) + recorded.id } });
+      await prisma.alertIncident.deleteMany({ where: { id: { in: [l1.id, recorded.id, unrecorded.id, resolved.id] } } });
+    }
   });
 });

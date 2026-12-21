@@ -18,7 +18,7 @@ import { createLogger } from "@/lib/logging";
 import { checkSamplingClaim, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
-import { encodeDeliveryIntent, intentKey, readDeliveryIntent } from "./delivery-intent";
+import { encodeDeliveryIntent, intentKey } from "./delivery-intent";
 import { deliveryState, dispatchEscalationNotice, initialDeliveryState, notifyMaxAttempts } from "./incident-delivery";
 import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 
@@ -252,10 +252,6 @@ export async function escalateOverdueAlertIncidents(options?: {
       const channels = await verifiedRuleChannels(incident.rule);
       const escalatedAt = new Date();
       if (isNowInAlertSilenceWindow(incident.rule.silenceWindows ?? [], escalatedAt)) continue;
-      // A legacy L1 row still has this opening's timestamp. On older L2/L3
-      // rows both that timestamp and the original delivery intent may be gone.
-      const openedAt = incident.level === 1 ? incident.lastNotifiedAt ?? incident.createdAt
-        : (await readDeliveryIntent(incident.ruleId, incident.id, prisma))?.openedAt ?? null;
       // The claim also persists the escalation's delivery intent (every
       // channel pending, attempt 1 claimed), replacing whatever the previous
       // level left pending: the escalation is the notice that matters now, and
@@ -299,7 +295,7 @@ export async function escalateOverdueAlertIncidents(options?: {
         });
         if (res.count) {
           const key = intentKey(incident.ruleId, incident.id);
-          await tx.$executeRaw`INSERT INTO settings (key, value, "updatedAt") VALUES (${key}, ${encodeDeliveryIntent(target.evaluation.version, openedAt)}, ${incident.createdAt})
+          await tx.$executeRaw`INSERT INTO settings (key, value, "updatedAt") VALUES (${key}, ${encodeDeliveryIntent(target.evaluation.version)}, ${incident.createdAt})
             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
         }
         return res;
@@ -308,7 +304,7 @@ export async function escalateOverdueAlertIncidents(options?: {
 
       const escalationDispatch = await dispatchEscalationNotice({
         round: { id: incident.id, status: "OPEN", level: nextLevel, lastNotifiedAt: escalatedAt, notifyAttempts: 1 },
-        incident, target, openedAt,
+        incident, target,
         rule: { ...incident.rule, teamId: incident.rule.teamId ?? null },
         level: nextLevel,
         minutes,

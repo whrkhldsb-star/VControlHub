@@ -28,12 +28,12 @@ export function buildAlertFingerprint(ruleId: string, serverId: string | null, m
  * An escalation replaces the digest, while an ordinary refresh only advances the watermark.
  */
 class OlderSample extends Error {}
-async function recordSample(tx: Prisma.TransactionClient, target: DeliveryTarget, id: string, openedAt?: Date) {
+async function recordSample(tx: Prisma.TransactionClient, target: DeliveryTarget, id: string, opening = false) {
   if (!target.evaluation) return;
   const { version, sampledAt } = target.evaluation;
   const key = intentKey(target.ruleId, id);
-  const count = await tx.$executeRaw`INSERT INTO settings (key, value, "updatedAt") VALUES (${key}, ${openedAt ? encodeDeliveryIntent(version, openedAt) : ""}, ${sampledAt})
-    ON CONFLICT (key) DO UPDATE SET value = ${openedAt ? Prisma.sql`EXCLUDED.value` : Prisma.sql`settings.value`},
+  const count = await tx.$executeRaw`INSERT INTO settings (key, value, "updatedAt") VALUES (${key}, ${opening ? encodeDeliveryIntent(version) : ""}, ${sampledAt})
+    ON CONFLICT (key) DO UPDATE SET value = ${opening ? Prisma.sql`EXCLUDED.value` : Prisma.sql`settings.value`},
       "updatedAt" = EXCLUDED."updatedAt" WHERE settings."updatedAt" <= EXCLUDED."updatedAt"`;
   if (count !== 1) throw new OlderSample();
 }
@@ -55,7 +55,7 @@ async function saveOpening(input: AlertFireInput, now: Date, write: (tx: Prisma.
     if (isNowInAlertSilenceWindow(input.silenceWindows ?? [])) return null;
     const row = await write(tx);
     if (row) {
-      await recordSample(tx, input, row.id, now);
+      await recordSample(tx, input, row.id, true);
       await queueIncidentRemediation(tx, input, row.id, now);
     }
     return row;
