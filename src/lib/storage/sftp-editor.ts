@@ -91,7 +91,8 @@ export async function readSftpFile(node: SftpConnection["node"], normalizedRelat
     encoding = "base64";
   }
 
-  // Older clients use the SFTP modification time. The editor uses the digest of these exact bytes.
+  // The editor saves against the digest of these exact bytes. A file that changed while it was read could hand it a
+  // mix of two versions, so that read is refused.
   const readStat = await probe();
   if (beforeRead?.lastModifiedMs !== readStat?.lastModifiedMs || beforeRead?.size !== readStat?.size) {
     throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
@@ -115,6 +116,11 @@ export async function writeSftpFile(
   if (body.content === undefined || body.content === null) {
     return storageResult({ error: apiCopy("apiCopy.missing.content.parameter.23941f39") }, 400);
   }
+  // A save that names only the modification time comes from an editor page loaded before saves carried the digest of
+  // what was loaded. A time proves nothing about the bytes, so the page is asked to reload instead.
+  if (!body.expectedContentVersion && body.expectedLastModifiedMs !== undefined) {
+    throw new ConflictError(t("backend.storage.editorPageOutdated"));
+  }
   const writeBytes = Buffer.byteLength(body.content);
   if (writeBytes > MAX_EDITABLE_FILE_SIZE_BYTES) {
     return storageResult({
@@ -127,7 +133,7 @@ export async function writeSftpFile(
     storageNodeId: node.id, relativePath: normalizedRelativePath,
     size: writeBytes, mimeType: guessContentType(normalizedRelativePath),
   });
-  // The editor returns the digest of the bytes it loaded. Keep strict mtime checks for older clients.
+  // The editor returns the digest of the bytes it loaded; without one the write is blind (non-editor callers).
   // Path + quota locks are already held on a single connection via lockStorageWriteAccess above.
   await assertNotRecycled(node.id, normalizedRelativePath, "write", node.driver, windowsSftp);
   const previousStat = await statBackingObject({
@@ -147,8 +153,6 @@ export async function writeSftpFile(
     if (createHash("sha256").update(current).digest("hex") !== body.expectedContentVersion) {
       throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
     }
-  } else if (typeof body.expectedLastModifiedMs === "number" && previousStat?.lastModifiedMs !== body.expectedLastModifiedMs) {
-    throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
   }
   const indexed = await prisma.fileEntry.findFirst({
     where: {
@@ -196,9 +200,9 @@ export async function writeSftpFile(
     await reconcileBufferWrite({ storageNode: node, relativePath: normalizedRelativePath, content: Buffer.from(body.content), wasAbsent: previousStat === null,
       original: previousStat && { ...previousStat, checksum: originalChecksum }, error, rollback });
   }
-  // Hand back the post-write mtime so the editor's *next* save carries a
-  // token matching what is now on the remote. Reusing the local clock here
-  // would make the following save 409 against the user's own write.
+  // Hand back the digest of what was written, so the editor's *next* save
+  // carries a token matching what is now on the remote, and the post-write
+  // modification time as the remote reports it.
   const afterWriteStat = await statBackingObject({
     storageNode: node,
     relativePath: normalizedRelativePath,

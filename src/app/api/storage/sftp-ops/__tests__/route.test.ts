@@ -871,6 +871,8 @@ describe("/api/storage/sftp-ops", () => {
       mockSftpNode();
       prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
       statRemoteEntryMock.mockResolvedValue({ size: 20, type: "file", modifyTime: 9_000, accessTime: 0, mode: 0 });
+      readRemoteFileMock.mockResolvedValueOnce(Buffer.from("changed by someone else"));
+      const { createHash } = await import("node:crypto");
 
       const response = await POST(
         request({
@@ -878,7 +880,7 @@ describe("/api/storage/sftp-ops", () => {
           action: "write",
           path: "notes.txt",
           content: "my edit",
-          expectedLastModifiedMs: 5_000,
+          expectedContentVersion: createHash("sha256").update("what the editor loaded").digest("hex"),
         }),
       );
 
@@ -911,7 +913,9 @@ describe("/api/storage/sftp-ops", () => {
       mockSftpNode();
       prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "fe_1" });
       prismaMock.fileEntry.create.mockResolvedValue({ id: "fe_1" });
-      statRemoteEntryMock.mockResolvedValue({ size: 20, type: "file", modifyTime: 5_000, accessTime: 0, mode: 0 });
+      statRemoteEntryMock.mockResolvedValue({ size: 6, type: "file", modifyTime: 5_000, accessTime: 0, mode: 0 });
+      readRemoteFileMock.mockResolvedValueOnce(Buffer.from("loaded"));
+      const { createHash } = await import("node:crypto");
 
       const response = await POST(
         request({
@@ -919,7 +923,7 @@ describe("/api/storage/sftp-ops", () => {
           action: "write",
           path: "notes.txt",
           content: "my edit",
-          expectedLastModifiedMs: 5_000,
+          expectedContentVersion: createHash("sha256").update("loaded").digest("hex"),
         }),
       );
 
@@ -943,7 +947,8 @@ describe("/api/storage/sftp-ops", () => {
       expect(writeRemoteFileMock).not.toHaveBeenCalled();
     });
 
-    it("rejects even the next one-second remote revision", async () => {
+    it("refuses a save that names only the modification time, asking the page to reload", async () => {
+      // An editor page loaded before saves carried the digest. Its time even matches: it proves nothing about the bytes.
       vi.clearAllMocks();
       requireApiSessionMock.mockResolvedValueOnce(session);
       sessionHasPermissionMock.mockReturnValue(true);
@@ -951,7 +956,7 @@ describe("/api/storage/sftp-ops", () => {
       mockSftpNode();
       prismaMock.fileEntry.findFirst.mockResolvedValue(null);
       prismaMock.fileEntry.create.mockResolvedValue({ id: "fe_1" });
-      statRemoteEntryMock.mockResolvedValue({ size: 20, type: "file", modifyTime: 6_000, accessTime: 0, mode: 0 });
+      statRemoteEntryMock.mockResolvedValue({ size: 20, type: "file", modifyTime: 5_000, accessTime: 0, mode: 0 });
 
       const response = await POST(
         request({
@@ -964,7 +969,9 @@ describe("/api/storage/sftp-ops", () => {
       );
 
       expect(response.status).toBe(409);
+      expect(JSON.stringify(await response.json())).toMatch(/Reload the page|重新加载页面/);
       expect(writeRemoteFileMock).not.toHaveBeenCalled();
+      expect(prismaMock.fileEntry.create).not.toHaveBeenCalled();
     });
 
     it("writes without a conflict check when no token is supplied", async () => {
@@ -1003,7 +1010,7 @@ describe("/api/storage/sftp-ops", () => {
           action: "write",
           path: "fresh.txt",
           content: "new",
-          expectedLastModifiedMs: 5_000,
+          expectedContentVersion: "a".repeat(64),
         }),
       );
 
@@ -1011,9 +1018,8 @@ describe("/api/storage/sftp-ops", () => {
       expect(writeRemoteFileMock).not.toHaveBeenCalled();
     });
 
-    it("returns the post-write mtime so the next save's token matches", async () => {
-      // Falling back to the client clock here would make the following save 409
-      // against the user's own write.
+    it("returns the digest of what it wrote and the post-write mtime, so the next save's token matches", async () => {
+      // A token taken from the client would make the following save 409 against the user's own write.
       vi.clearAllMocks();
       requireApiSessionMock.mockResolvedValueOnce(session);
       sessionHasPermissionMock.mockReturnValue(true);
@@ -1022,8 +1028,10 @@ describe("/api/storage/sftp-ops", () => {
       prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "fe_1" });
       prismaMock.fileEntry.create.mockResolvedValue({ id: "fe_1" });
       statRemoteEntryMock
-        .mockResolvedValueOnce({ size: 20, type: "file", modifyTime: 5_000, accessTime: 0, mode: 0 })
+        .mockResolvedValueOnce({ size: 6, type: "file", modifyTime: 5_000, accessTime: 0, mode: 0 })
         .mockResolvedValueOnce({ size: 7, type: "file", modifyTime: 7_777, accessTime: 0, mode: 0 });
+      readRemoteFileMock.mockResolvedValueOnce(Buffer.from("loaded"));
+      const { createHash } = await import("node:crypto");
 
       const response = await POST(
         request({
@@ -1031,12 +1039,14 @@ describe("/api/storage/sftp-ops", () => {
           action: "write",
           path: "notes.txt",
           content: "my edit",
-          expectedLastModifiedMs: 5_000,
+          expectedContentVersion: createHash("sha256").update("loaded").digest("hex"),
         }),
       );
 
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({ lastModifiedMs: 7_777 });
+      await expect(response.json()).resolves.toMatchObject({
+        contentVersion: createHash("sha256").update("my edit").digest("hex"), lastModifiedMs: 7_777,
+      });
     });
 
     it("does not pair old bytes with a newer modification time for legacy editors", async () => {
