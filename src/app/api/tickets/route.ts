@@ -18,7 +18,8 @@ const ticketCreateSchema = z.object({
   description: z.string().min(1).max(20_000),
   priority: ticketPriorityInputSchema.optional(),
   category: z.string().max(64).optional(),
-  // serverId is accepted as an alias of relatedServerId (OpenAPI / older clients).
+  // compat(remove by 2027-06-30): `serverId`, the name API clients of earlier releases sent for
+  // `relatedServerId`, is still accepted for it.
   serverId: z.string().max(128).optional(),
   relatedServerId: z.string().max(128).optional(),
   relatedCommandId: z.string().max(128).optional(),
