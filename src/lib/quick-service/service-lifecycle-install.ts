@@ -63,9 +63,9 @@ export class ContainerCommittedError extends Error {
 export class ReplacementPendingError extends BusinessError {}
 
 export function replacementJournal(error: string | null) {
-	const match = /^replacement:(v1|v2):(preserving|replacing|accepted):([0-9a-f-]{36}):([0-9a-f]{64})(?::(running|stopped))?$/.exec(error ?? "");
-	if (!match || (match[1] === "v2") !== Boolean(match[5])) return null;
-	return { phase: match[2]!, installId: match[3]!, previousId: match[4]!, ...(match[5] && { previousState: match[5] }) };
+	const match = /^replacement:v2:(preserving|replacing|accepted):([0-9a-f-]{36}):([0-9a-f]{64}):(running|stopped)$/.exec(error ?? "");
+	if (!match) return null;
+	return { phase: match[1]!, installId: match[2]!, previousId: match[3]!, previousState: match[4]! };
 }
 
 /** Inspect the original by immutable ID before the journal authorizes any rename or stop. */

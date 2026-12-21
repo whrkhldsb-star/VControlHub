@@ -68,8 +68,10 @@ describe("visibility and execution evidence", () => {
     expect(agentAttemptId(1, "target")).not.toBe(agentAttemptId(2, "target"));
     expect(agentAttemptEpoch(agentAttemptId(1, "target"))).toBe(1);
     const backup = "a".repeat(64), install = "00000000-0000-4000-8000-000000000001";
-    expect(replacementJournal(`replacement:v1:replacing:${install}:${backup}`)).toEqual({ phase: "replacing", installId: install, previousId: backup });
-    expect(replacementJournal(`replacement:v1:replacing:${install}:some-name`)).toBeNull();
+    expect(replacementJournal(`replacement:v2:replacing:${install}:${backup}:running`)).toEqual({ phase: "replacing", installId: install, previousId: backup, previousState: "running" });
+    expect(replacementJournal(`replacement:v2:replacing:${install}:some-name:running`)).toBeNull();
+    // A journal of a release before 2026-12-03 names no previous state; the upgrade completes it.
+    expect(replacementJournal(`replacement:v1:replacing:${install}:${backup}`)).toBeNull();
   });
   it("keeps an entitled low-risk FULL_AUTO action inline but does not override mandatory review", () => {
     const request = { effectiveMode: "FULL_AUTO", actionType: "execute_command", effectiveRisk: "low", denylisted: false, policies: DEFAULT_APPROVAL_POLICIES, submitterMayExecute: true, targetServerId: "s", pinnedServerIds: ["s"], hasSelectedCustomer: true, mutatingStepsThisTurn: 0 } as const;

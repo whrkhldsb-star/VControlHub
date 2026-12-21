@@ -183,7 +183,7 @@ describe("quick-service update keeps the previous container on failure", () => {
 		const install = "00000000-0000-4000-8000-000000000002", backup = `qs-demo__prev_${install}`;
 		docker.set(backup, docker.get("qs-demo")!);
 		docker.delete("qs-demo");
-		prismaMock.quickService.findUnique.mockResolvedValue({ ...serviceRow, status: "installing", error: `replacement:v1:preserving:${install}:${serviceRow.containerId}` });
+		prismaMock.quickService.findUnique.mockResolvedValue({ ...serviceRow, status: "installing", error: `replacement:v2:preserving:${install}:${serviceRow.containerId}:running` });
 		await expect(syncServiceStatus("demo")).resolves.toBe("running");
 		oldContainerIsBackAndRunning();
 		expect(prismaMock.quickService.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ containerId: null }) }));
