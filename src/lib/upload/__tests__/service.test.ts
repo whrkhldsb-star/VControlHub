@@ -469,15 +469,12 @@ describe("assembleMediaUploadChunks", () => {
 		await expect(assembleMediaUploadChunks(view.id, TEST_USER)).rejects.toMatchObject({ code: "chunk_size_unexpected" });
 	});
 
-	it("assembles only committed chunk bytes after a failed retry, including legacy chunks", async () => {
+	it("assembles only committed chunk bytes after a failed retry", async () => {
 		const view = await initMediaUploadSession({
 			userId: TEST_USER, filename: "a.png", mimeType: "image/png", totalSize: 6, chunkSize: 3,
 		});
 		const write = (index: number, bytes: string) => appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index, size: 3, buffer: Buffer.from(bytes) });
-		const dir = uploadTmpDir() + "/" + view.id;
-		await fs.mkdir(dir, { recursive: true });
-		await fs.writeFile(dir + "/chunk-0", "old");
-		store.sessions.get(view.id)!.receivedChunks = [0];
+		await write(0, "old");
 		await write(1, "abc");
 		const { prisma } = await import("@/lib/db");
 		vi.mocked(prisma.mediaUploadSession.updateMany).mockRejectedValueOnce(new Error("database failed"));
@@ -486,6 +483,18 @@ describe("assembleMediaUploadChunks", () => {
 		store.sessions.get(view.id)!.status = "FINALIZING";
 		const assembled = await assembleMediaUploadToFile(view.id, TEST_USER);
 		expect(await fs.readFile(assembled.path)).toEqual(Buffer.from("oldabc"));
+	});
+
+	it("reads a chunk only through the session's manifest: one it does not list is sent again and never assembled", async () => {
+		const view = await initMediaUploadSession({
+			userId: TEST_USER, filename: "a.png", mimeType: "image/png", totalSize: 6, chunkSize: 3,
+		});
+		await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 1, size: 3, buffer: Buffer.from("abc") });
+		// A chunk stored under the one name a release before 2026-11-21 used, listed as received without a manifest entry.
+		await fs.writeFile(`${uploadTmpDir()}/${view.id}/chunk-0`, "old");
+		store.sessions.get(view.id)!.receivedChunks = [0, 1];
+		await expect(assembleMediaUploadChunks(view.id, TEST_USER)).rejects.toMatchObject({ code: "chunks_incomplete" });
+		expect((await getMediaUploadSession(view.id, TEST_USER))?.receivedChunks).toEqual([1]);
 	});
 
 	it("rejects overwrites after a finalizer claims the session", async () => {

@@ -20,7 +20,7 @@ function chunkPath(sessionId: string, index: number): string {
 	return path.join(sessionDir(sessionId), `chunk-${index}`);
 }
 
-// A session from before immutable chunks uses chunk-N until that index is retransmitted.
+/** Each received chunk is stored under its own version, with its digest, in the session's chunk manifest. */
 type ChunkRef = { version: string; sha256: string };
 export function chunkVersions(metadata: Prisma.JsonValue | null): Record<string, ChunkRef> {
 	if (!metadata || typeof metadata !== "object" || Array.isArray(metadata) || !metadata.chunkVersions) return {};
@@ -35,8 +35,8 @@ export function chunkVersions(metadata: Prisma.JsonValue | null): Record<string,
 	return refs as Record<string, ChunkRef>;
 }
 
-export function storedChunkPath(sessionId: string, index: number, ref?: ChunkRef) {
-	return chunkPath(sessionId, index) + (ref ? "." + ref.version : "");
+export function storedChunkPath(sessionId: string, index: number, ref: ChunkRef) {
+	return `${chunkPath(sessionId, index)}.${ref.version}`;
 }
 
 /**
@@ -84,20 +84,20 @@ export async function assembleMediaUploadToFile(sessionId: string, userId: strin
 	const hash = crypto.createHash("sha256");
 	async function* chunks() {
 		for (let index = 0; index < row!.totalChunks; index++) {
-			if (!received.has(index)) throw new MediaUploadError("chunks_incomplete", "Upload has missing chunks");
+			const ref = refs[index];
+			if (!received.has(index) || !ref) throw new MediaUploadError("chunks_incomplete", "Upload has missing chunks");
 			const expected = Math.min(row!.chunkSize, totalSize - index * row!.chunkSize);
 			let bytes = 0;
-			const ref = refs[index];
-			const digest = ref && crypto.createHash("sha256");
+			const digest = crypto.createHash("sha256");
 			for await (const chunk of createReadStream(storedChunkPath(sessionId, index, ref), { highWaterMark: 64 * 1024 })) {
 				const buffer = chunk as Buffer;
 				bytes += buffer.length;
 				if (bytes > expected) throw new MediaUploadError("chunk_size_unexpected", `Invalid stored chunk ${index}`);
-				digest?.update(buffer);
+				digest.update(buffer);
 				hash.update(buffer);
 				yield buffer;
 			}
-			if (digest && digest.digest("hex") !== ref.sha256) throw new MediaUploadError("chunk_invalid", "Chunk checksum mismatch");
+			if (digest.digest("hex") !== ref.sha256) throw new MediaUploadError("chunk_invalid", "Chunk checksum mismatch");
 			if (bytes !== expected) throw new MediaUploadError("chunk_size_unexpected", `Invalid stored chunk ${index}`);
 		}
 	}

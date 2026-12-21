@@ -48,8 +48,10 @@ export async function getMediaUploadSession(
 		const refs = chunkVersions(row.recoveryMetadata ?? null);
 		const present: number[] = [];
 		for (const idx of row.receivedChunks) {
+			const ref = refs[String(idx)];
+			if (!ref) continue;
 			try {
-				await access(storedChunkPath(row.id, idx, refs[String(idx)]));
+				await access(storedChunkPath(row.id, idx, ref));
 				present.push(idx);
 			} catch {
 				// Staged chunk file was lost (e.g. tmp volume wiped); force re-upload on resume.
@@ -138,7 +140,8 @@ export async function appendMediaUploadChunk(params: {
 			if (!snapshot) throw new MediaUploadError("session_not_found", "Upload session not found");
 			assertSessionAcceptsChunks(snapshot);
 			const refs = chunkVersions(snapshot.recoveryMetadata);
-			if (snapshot.receivedChunks.includes(index)) oldPath = storedChunkPath(sessionId, index, refs[index]);
+			const previous = refs[index];
+			if (snapshot.receivedChunks.includes(index) && previous) oldPath = storedChunkPath(sessionId, index, previous);
 			const nextReceived = Array.from(new Set([...snapshot.receivedChunks, index])).sort((a, b) => a - b);
 			const updated = await tx.mediaUploadSession.updateMany({
 				where: {
@@ -214,12 +217,13 @@ export async function assembleMediaUploadChunks(
 	let offset = 0;
 	for (let i = 0; i < row.totalChunks; i++) {
 		const ref = refs[i];
+		if (!ref) throw new MediaUploadError("chunks_incomplete", "Upload has missing chunks");
 		const buf = await readFile(storedChunkPath(sessionId, i, ref));
 		const expected = Math.min(row.chunkSize, totalSize - offset);
 		if (!received.has(i) || buf.length !== expected) {
 			throw new MediaUploadError("chunk_size_unexpected", `Invalid stored chunk ${i}`);
 		}
-		if (ref && crypto.createHash("sha256").update(buf).digest("hex") !== ref.sha256) throw new MediaUploadError("chunk_invalid", "Chunk checksum mismatch");
+		if (crypto.createHash("sha256").update(buf).digest("hex") !== ref.sha256) throw new MediaUploadError("chunk_invalid", "Chunk checksum mismatch");
 		buf.copy(assembled, offset);
 		offset += buf.length;
 	}
