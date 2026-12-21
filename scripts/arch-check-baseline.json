@@ -424,7 +424,7 @@
         "src/lib/cost/cloud-billing/service.ts": 585,
         "src/lib/files/content-search.ts": 566,
         "src/lib/itsm/adapters.ts": 540,
-        "src/lib/playbook/executor.ts": 726,
+        "src/lib/playbook/executor.ts": 522,
         "src/lib/playbook/trigger-service.ts": 588,
         "src/lib/public-status/projection.ts": 511,
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
