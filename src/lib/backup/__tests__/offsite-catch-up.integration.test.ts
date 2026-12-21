@@ -155,7 +155,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite cat
 			remote.bucket = "backups";
 		}
 	});
-	it.each([null, "null"])("retries a committed unversioned deletion with stored version %j after S3 loses its acknowledgement", async offsiteVersionId => {
+	it("retries a committed unversioned deletion after S3 loses its acknowledgement", async () => {
+		const offsiteVersionId = null;
 		const id = prefix + "-lost-ack-" + (offsiteVersionId ?? "plain");
 		const key = "catch-up-test/" + id;
 		const destination = JSON.stringify(["s3", "https://s3.example.test", "us-east-1", remote.bucket]);

@@ -3,7 +3,7 @@
  */
 import { createHash } from "node:crypto";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { isUploadedObject, offsiteDestination, receiptVersionId } from "@/lib/storage/offsite/destination";
+import { isUploadedObject, offsiteDestination } from "@/lib/storage/offsite/destination";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { validateOffsiteConfigForUse } from "@/lib/storage/offsite/schema";
@@ -31,7 +31,7 @@ export type OffsitePruneSummary = {
 };
 const receiptSchema = z.object({
   etag: z.string().optional(), modifiedAt: z.string().datetime().optional(), verifiedAt: z.string().datetime().optional(),
-  destination: z.string(), key: z.string(), type: z.string(), versionId: z.string().nullable().transform(receiptVersionId), uploadedAt: z.string().datetime(),
+  destination: z.string(), key: z.string(), type: z.string(), versionId: z.string().nullable(), uploadedAt: z.string().datetime(),
 });
 type Receipt = z.infer<typeof receiptSchema> & { id: string; value: string };
 
@@ -241,7 +241,7 @@ export async function pruneOffsiteObjects(options?: {
     for (const row of rows) {
       options?.signal?.throwIfAborted();
       const key = row.offsiteKey;
-      const version = receiptVersionId(row.offsiteVersionId);
+      const version = row.offsiteVersionId;
       if (key && !version && row.offsiteUploadedAt) managedKeys.set(key, { uploadedAt: row.offsiteUploadedAt, size: row.offsiteSize, etag: row.offsiteEtag, modifiedAt: row.offsiteModifiedAt });
       if (!key || !version || protectedObjects.unversioned.has(key) || protectedObjects.versions.get(key)?.has(version) || deleted >= maxDeletes) continue;
       versionedKeys.add(key);
@@ -327,8 +327,7 @@ export async function pruneOffsiteObjects(options?: {
         if (!sameObject(pending, object)) return null;
         for (const receipt of plainReceipts.get(key) ?? []) await expireReceipt(tx, receipt);
         await tx.vpsBackupRecord.updateMany({
-          where: { offsiteKey: key, offsiteDestination: destination, offsiteUploadedAt: { lt: cutoff },
-            OR: [{ offsiteVersionId: null }, { offsiteVersionId: { in: ["null", ""] } }] },
+          where: { offsiteKey: key, offsiteDestination: destination, offsiteUploadedAt: { lt: cutoff }, offsiteVersionId: null },
           data,
         });
         return pending;
@@ -427,10 +426,9 @@ async function newestOffsiteObjects(destination: string, receipts: Receipt[], un
   const versions = new Map<string, Set<string>>();
   for (const { offsiteKey, offsiteVersionId } of [...vps, ...[...latest.values()].map((r) => ({ offsiteKey: r.key, offsiteVersionId: r.versionId }))]) {
     if (!offsiteKey) continue;
-    const version = receiptVersionId(offsiteVersionId);
-    if (!version) { unversioned.add(offsiteKey); continue; }
+    if (!offsiteVersionId) { unversioned.add(offsiteKey); continue; }
     const kept = versions.get(offsiteKey) ?? new Set<string>();
-    kept.add(version);
+    kept.add(offsiteVersionId);
     versions.set(offsiteKey, kept);
   }
   return { unversioned, versions };

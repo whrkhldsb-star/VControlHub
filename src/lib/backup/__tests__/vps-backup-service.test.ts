@@ -428,7 +428,8 @@ describe("deleteVpsBackupRecord", () => {
     expect(mocks.delete).not.toHaveBeenCalled();
   });
 
-  it.each([null, "null"])("checks the recorded size and time and uses If-Match for stored version %j", async offsiteVersionId => {
+  it("checks the recorded size and time of an unversioned copy and uses If-Match", async () => {
+    const offsiteVersionId = null;
     const { offsiteDestination } = await import("@/lib/storage/offsite/destination");
     const record = {
       localPath: null, status: "COMPLETED", offsiteKey: "archive", offsiteDestination: offsiteDestination(ENABLE_OFFSITE_CONFIG),

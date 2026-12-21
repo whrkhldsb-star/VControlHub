@@ -89,7 +89,9 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
 		}
 	});
 
-	it.each([null, "null"])("checks the GET response before serving an offsite receipt with version %j", async offsiteVersionId => {
+	// The upgrade records no version for receipts that stored the store's "null" version, so a receipt has a real id or none.
+	it("checks the GET response before serving an offsite receipt without a version", async () => {
+		const offsiteVersionId = null;
 		const checksumSha256 = "a".repeat(64);
 		const config = { enabled: true, provider: "s3", endpoint: "https://backup.example", region: "us-east-1", bucket: "backup",
 			accessKeyId: "key", secretAccessKey: "secret", fetchImpl: vi.fn() };

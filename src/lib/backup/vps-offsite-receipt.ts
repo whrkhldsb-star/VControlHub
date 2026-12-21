@@ -15,7 +15,7 @@ export async function openVpsOffsiteReceipt(record: VpsOffsiteReceipt) {
   const config = await loadOffsiteConfig();
   if (!config.enabled || validateOffsiteConfigForUse(config).length || record.offsiteDestination !== offsiteDestination(config)) return null;
   const { S3Client } = await import("@/lib/storage/offsite/s3-client");
-  return { client: new S3Client(config), versionId: receiptVersionId(record.offsiteVersionId) };
+  return { client: new S3Client(config), versionId: record.offsiteVersionId };
 }
 
 /** A new version at a formerly unversioned key is a replacement, even if its size and timestamp match. */

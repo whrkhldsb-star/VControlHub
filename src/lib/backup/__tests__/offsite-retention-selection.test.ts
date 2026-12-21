@@ -65,7 +65,8 @@ describe("offsite retention selection", () => {
     expect(mocks.vpsExpire).not.toHaveBeenCalled();
   });
 
-  it.each([null, "null"])("protects the newest offsite copy with stored version %j, however old", async versionId => {
+  it("protects the newest unversioned offsite copy, however old", async () => {
+    const versionId = null;
     mocks.receipts.mockResolvedValue([{ key: `${PLATFORM_RECEIPT_PREFIX}r2`, value: JSON.stringify({
       destination: platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" }), key: "vch/2026-01-02/b-database.gz", type: "DATABASE", versionId, uploadedAt: "2026-01-02T00:00:00.000Z",
     }) }]);
@@ -84,7 +85,7 @@ describe("offsite retention selection", () => {
     await pruneOffsiteObjects({ now: NOW });
     expect(mocks.vpsExpire).toHaveBeenCalledWith({
       where: { offsiteKey: "vch/2026-01-01/a-database.gz", offsiteDestination: DESTINATION, offsiteUploadedAt: { lt: new Date("2026-10-13T00:00:00Z") },
-        OR: [{ offsiteVersionId: null }, { offsiteVersionId: { in: ["null", ""] } }] },
+        offsiteVersionId: null },
       data: { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: "42", offsiteVersionId: null, offsiteEtag: null, offsiteModifiedAt: null },
     });
     expect(mocks.del).toHaveBeenCalledWith("vch/2026-01-01/a-database.gz", null, "etag-vch/2026-01-01/a-database.gz");
@@ -112,16 +113,16 @@ describe("offsite retention selection", () => {
     expect(deletedKeys()).toEqual(["vch/platform", "vch/vps"]);
   });
 
-  it("requires a listed identity for historic platform and VPS null-version receipts", async () => {
+  it("requires a listed identity for historic unversioned platform and VPS receipts", async () => {
     const platformKey = "vch/old-database.gz";
     const vpsKey = "vch/old-vps.gz";
     const receipts = [platformKey, "vch/newer-database.gz"].map((key, index) => ({
       key: PLATFORM_RECEIPT_PREFIX + index,
       value: JSON.stringify({ destination: platformOffsiteDestination({ endpoint: "https://s3.test", bucket: "b" }),
-        versionId: "null", type: "DATABASE", key, uploadedAt: `2026-01-0${index + 1}T00:00:00.000Z` }),
+        versionId: null, type: "DATABASE", key, uploadedAt: `2026-01-0${index + 1}T00:00:00.000Z` }),
     }));
     mocks.receipts.mockResolvedValue(receipts);
-    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? [{ id: "old", offsiteKey: vpsKey, offsiteVersionId: "null", offsiteUploadedAt: new Date("2026-01-02") }] : []);
+    mocks.vpsRecords.mockImplementation(async ({ select }) => select.id ? [{ id: "old", offsiteKey: vpsKey, offsiteVersionId: null, offsiteUploadedAt: new Date("2026-01-02") }] : []);
     mocks.list.mockResolvedValueOnce({ objects: [] }).mockResolvedValueOnce({ objects: [object(platformKey), object(vpsKey)] });
     expect(await pruneOffsiteObjects({ now: NOW })).toMatchObject({ deleted: 0 });
     expect(mocks.del).not.toHaveBeenCalled();

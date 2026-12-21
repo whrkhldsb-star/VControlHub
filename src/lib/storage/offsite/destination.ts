@@ -10,6 +10,7 @@ export function offsiteDestination(config: Pick<OffsiteConfig, "provider" | "end
  * The object version a stored receipt names. A bucket with versioning suspended answers
  * `x-amz-version-id: null` for an object that has no version of its own: it is recorded as
  * unversioned, so retention and deletion address the key, never a version literally called "null".
+ * Apply it where a version id comes from the store; a stored receipt already holds a real id or none.
  */
 export function receiptVersionId(versionId: string | null | undefined): string | null {
   return versionId && versionId !== "null" ? versionId : null;
