@@ -81,6 +81,7 @@ describe("/api/health", () => {
         diskUsage: 30,
         isOnline: true,
         createdAt: new Date("2026-05-06T00:00:00.000Z"),
+        intervalSeconds: 60,
       },
     ]);
     assertServerTeamAccessMock.mockResolvedValue({ ok: true, server: { id: "srv_1" } });
@@ -193,6 +194,13 @@ describe("/api/health", () => {
         },
       ],
     });
+  });
+
+  it("reports the cadence of the newest sample, and none for a window without samples", async () => {
+    const read = async () => (await GET(new Request("https://example.com/api/health?historyFor=srv_1"))).json();
+    await expect(read()).resolves.toMatchObject({ latestSampleAt: "2026-05-06T00:00:00.000Z", samplingIntervalSeconds: 60 });
+    getMetricHistoryMock.mockResolvedValueOnce([]);
+    await expect(read()).resolves.toMatchObject({ history: [], latestSampleAt: null, samplingIntervalSeconds: null });
   });
 
   it("returns 500 with apiError envelope when collectAllHealth throws", async () => {

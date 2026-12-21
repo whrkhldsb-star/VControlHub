@@ -20,7 +20,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("node sample
     assertDisposableTestDatabase();
     await prisma.server.create({ data: { id, name: id, host: failed.host, port: 1, username: "root", tags: [] } });
     await prisma.metricSnapshot.createMany({ data: [0, 5, 10, 15, 25, 30].map(minute => ({
-      serverId: id, createdAt: at(minute), isOnline: minute === 5, cpuUsage: 1, intervalSeconds: minute === 25 ? null : 300,
+      serverId: id, createdAt: at(minute), isOnline: minute === 5, cpuUsage: 1, intervalSeconds: 300,
     })) });
   });
 

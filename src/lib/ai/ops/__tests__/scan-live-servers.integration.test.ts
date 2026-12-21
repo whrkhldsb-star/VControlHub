@@ -26,7 +26,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI ops scan
 			{ id: `${prefix}-orphan`, teamId: goneTeam, enabled: true },
 		];
 		await prisma.server.createMany({ data: servers.map((server) => ({ ...server, name: server.id, host: `${server.id}.test`, username: "root", tags: [] })) });
-		await prisma.metricSnapshot.createMany({ data: servers.map((server) => ({ serverId: server.id, isOnline: false, cpuUsage: null, memUsage: null, diskUsage: null })) });
+		await prisma.metricSnapshot.createMany({ data: servers.map((server) => ({ serverId: server.id, isOnline: false, cpuUsage: null, memUsage: null, diskUsage: null, intervalSeconds: 300 })) });
 	});
 	afterAll(async () => {
 		await prisma.metricSnapshot.deleteMany({ where: { serverId: { startsWith: prefix } } });

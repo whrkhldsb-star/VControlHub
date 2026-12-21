@@ -1,6 +1,5 @@
 import { Prisma } from "@prisma/client";
 import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "./sample-interval";
 
 /** How long a sample can speak for a host that has stopped reporting. */
 export const SAMPLE_SPAN_CAP_INTERVALS = 2;
@@ -25,7 +24,7 @@ export function sampleCoverageSql(from: Date, to: Date, serverId?: string) {
         WHERE "serverId" = s.id AND "createdAt" >= ${from}::timestamp AND "createdAt" < ${to}::timestamp
       ) m WHERE ${hosts}
     ), intervals AS (
-      SELECT *, COALESCE("intervalSeconds", ${HEALTH_SAMPLE_INTERVAL_MINUTES * 60}) AS iv,
+      SELECT *, "intervalSeconds" AS iv,
         lead("createdAt", 1, ${to}::timestamp) OVER (PARTITION BY "serverId" ORDER BY "createdAt", id) AS next_at
       FROM samples
     )

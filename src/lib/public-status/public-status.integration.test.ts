@@ -445,8 +445,8 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 			await prisma.metricSnapshot.deleteMany({ where: { serverId } });
 			await prisma.trafficSnapshot.deleteMany({ where: { serverId } });
 			const rows = [];
-			// 60..35 min ago: legacy rows (no interval, no probe), online.
-			for (let m = 60; m >= 35; m -= 5) rows.push({ serverId, cpuUsage: 20, memUsage: 30, diskUsage: 40, isOnline: true, createdAt: minutesAgo(m) });
+			// 60..35 min ago: online at a 5-minute interval, without probes.
+			for (let m = 60; m >= 35; m -= 5) rows.push({ serverId, cpuUsage: 20, memUsage: 30, diskUsage: 40, isOnline: true, createdAt: minutesAgo(m), intervalSeconds: 300 });
 			// 35..15 min ago: nothing (sampler stopped).
 			// 15..5 min ago: offline with failed probes at a recorded 5-minute interval.
 			for (let m = 15; m >= 5; m -= 5) rows.push({ serverId, cpuUsage: 0, memUsage: 0, diskUsage: 0, isOnline: false, createdAt: minutesAgo(m), intervalSeconds: 300, probeStatus: "failed" });
@@ -482,7 +482,7 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		it("coverage is capped per sample and unknown time stays uncovered", async () => {
 			const coverage = await queryCoverage(serverId, minutesAgo(61), now);
 			expect(coverage.samples).toBe(13);
-			// 5 legacy gaps of 5 min + the 35-min-ago row capped at 10 min,
+			// 5 gaps of 5 min + the 35-min-ago row capped at 10 min,
 			// 15→10→5 (10 min), 5-min-ago row capped at 1 min to the next (4 min ago)... ≈ 25+10+10+1+... minutes.
 			expect(coverage.covered).toBeGreaterThan(40 * 60);
 			expect(coverage.covered).toBeLessThan(55 * 60);

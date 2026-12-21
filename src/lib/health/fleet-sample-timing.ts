@@ -1,7 +1,6 @@
 import { rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { sampledServerScope, type ServerHealth } from "@/lib/monitoring";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
 
 type SampleRun = {
   id: string;
@@ -33,8 +32,7 @@ async function failureRuns(session: TeamSession, servers: ServerHealth[]) {
       SELECT MAX(at) FILTER (WHERE prev IS NULL OR extract(epoch FROM at - prev) * 1000 >= cadence * ${MAX_GAP_MS_PER_SECOND}) AS "firstFailure",
         MAX(at) AS "lastFailure", (array_agg(cadence ORDER BY at DESC))[1] AS "intervalSeconds"
       FROM (
-        SELECT "createdAt" AS at, lag("createdAt") OVER (ORDER BY "createdAt", id) AS prev,
-          COALESCE("intervalSeconds", ${HEALTH_SAMPLE_INTERVAL_MINUTES * 60}::int) AS cadence
+        SELECT "createdAt" AS at, lag("createdAt") OVER (ORDER BY "createdAt", id) AS prev, "intervalSeconds" AS cadence
         FROM metric_snapshots
         WHERE "serverId" = s.id AND NOT "isOnline"
           AND "createdAt" > COALESCE(GREATEST(ok."createdAt", l."metricsAt"), '-infinity'::timestamp)

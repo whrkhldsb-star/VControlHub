@@ -155,7 +155,7 @@ export type MetricHistoryPoint = {
   diskUsage: number | null;
   isOnline: boolean;
   createdAt: Date;
-  intervalSeconds: number | null;
+  intervalSeconds: number;
 };
 
 /**

@@ -44,7 +44,7 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
 			].map((row) => ({ name: row.id, host: "127.0.0.1", port: 1, username: "root", tags: [], ...row })),
 		});
 		const sample = (serverId: string, createdAt: Date, cpu: number | null, mem: number | null, disk: number | null, isOnline = true) =>
-			({ serverId, teamId: serverId === server("x") ? otherTeam : team, createdAt, cpuUsage: cpu, memUsage: mem, diskUsage: disk, isOnline });
+			({ serverId, teamId: serverId === server("x") ? otherTeam : team, createdAt, cpuUsage: cpu, memUsage: mem, diskUsage: disk, isOnline, intervalSeconds: 300 });
 		await prisma.metricSnapshot.createMany({
 			data: [
 				sample(server("a"), at(hourA, 5), 10, 20, 30),

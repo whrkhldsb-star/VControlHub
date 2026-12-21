@@ -79,8 +79,8 @@ async function handleHealthRequest(request: Request, session: SessionPayload) {
       history: serialized,
       windowHours: hours ?? 24,
       latestSampleAt: serialized.at(-1)?.t ?? null,
-      // The cadence the newest sample was taken at (rows before the column: 5 min).
-      samplingIntervalSeconds: history.at(-1)?.intervalSeconds ?? 300,
+      // The cadence the newest sample was taken at; a window without samples has none.
+      samplingIntervalSeconds: history.at(-1)?.intervalSeconds ?? null,
     });
   }
 

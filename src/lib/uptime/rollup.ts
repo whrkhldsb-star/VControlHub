@@ -36,12 +36,10 @@ function count(value: bigint | number): number {
  *
  * Minutes come from the real sample times, not from "count × interval": each
  * sample covers the time until the next sample of that server (or the end of
- * the day / now), capped at twice the interval recorded on the row. Rows
- * written before the interval was recorded used the then-fixed
- * HEALTH_SAMPLE_INTERVAL_MINUTES cadence. So a changed sampling interval never
- * re-scales older days, and a stopped sampler leaves uncovered (unknown)
- * time instead of being stretched into availability. The percentage is the
- * online share of the covered time.
+ * the day / now), capped at twice the interval recorded on the row. So a
+ * changed sampling interval never re-scales older days, and a stopped sampler
+ * leaves uncovered (unknown) time instead of being stretched into
+ * availability. The percentage is the online share of the covered time.
  */
 export async function rollupServerUptimeForDay(
   day: Date = new Date(),

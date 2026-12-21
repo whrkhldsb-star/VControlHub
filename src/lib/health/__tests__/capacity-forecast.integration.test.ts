@@ -31,6 +31,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("capacity fo
 			cpuUsage: 20,
 			memUsage: 30,
 			diskUsage: index === SERVERS - 1 ? 96 : 40,
+			intervalSeconds: 60,
 			createdAt: new Date(nowMs - (HOURS * 60 - minute) * 60_000),
 		})));
 		for (let i = 0; i < rows.length; i += 10_000) await prisma.metricSnapshot.createMany({ data: rows.slice(i, i + 10_000) });

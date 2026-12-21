@@ -1144,9 +1144,9 @@ model MetricSnapshot {
   diskUsage       Float? // max disk usage percent across mounts
   isOnline        Boolean  @default(true)
   createdAt       DateTime @default(now())
-  /// Sampler cadence when this row was written. Null on rows written before
-  /// the column existed, when the cadence was a fixed 5 minutes.
-  intervalSeconds Int?
+  /// Sampler cadence this row was taken at: how long the sample speaks for its
+  /// host in uptime coverage, the status board's history and failure runs.
+  intervalSeconds Int
   /// Hub-to-node TCP probe for this sample: "ok", "failed", or null when no
   /// probe ran (a fresh Agent report skips it).
   probeStatus     String?
@@ -1206,7 +1206,8 @@ model AlertRule {
   /// Preferred on-call user IDs (routed first for in-app / ack ownership)
   onCallUserIds     String[]        @default([])
   enabled           Boolean         @default(true)
-  /// Legacy single-rule match stamp (kept for API/UI). Prefer matchState.
+  /// The latest match start in matchState, written with it; null when no
+  /// server is matching. No evaluation decides on it: see matchState.
   lastMatchedAt     DateTime?
   /// Per-server duration match map: { [serverId]: ISO timestamp }.
   /// durationSeconds must be evaluated per host — a global lastMatchedAt
