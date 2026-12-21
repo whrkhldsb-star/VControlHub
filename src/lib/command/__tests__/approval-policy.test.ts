@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideCommandApproval, inferCommandOrigin } from "../approval-policy";
+import { decideCommandApproval } from "../approval-policy";
 import { DEFAULT_APPROVAL_POLICIES, FAIL_CLOSED_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 
 describe("decideCommandApproval", () => {
@@ -76,14 +76,5 @@ describe("decideCommandApproval", () => {
     });
     expect(aiInherit.requiresApproval).toBe(true);
     expect(aiInherit.effectivePolicy).toBe("always");
-  });
-
-  it("infers legacy origins accurately without mislabeling deployments as AI", () => {
-    expect(inferCommandOrigin({ idempotencyKey: "deployment:run_1", initiatedByType: "ASSISTANT" })).toBe("DEPLOYMENT");
-    expect(inferCommandOrigin({ idempotencyKey: "deployment-rollback:rb_1", initiatedByType: "ASSISTANT" })).toBe("DEPLOYMENT_ROLLBACK");
-    expect(inferCommandOrigin({ idempotencyKey: "ai-hosted-action:act_1", initiatedByType: "ASSISTANT" })).toBe("AI_CHAT");
-    expect(inferCommandOrigin({ idempotencyKey: "ai-automation:act_2", initiatedByType: "ASSISTANT" })).toBe("AI_AUTOMATION");
-    expect(inferCommandOrigin({ idempotencyKey: "scheduled-task:st_1", initiatedByType: "USER" })).toBe("SCHEDULED_TASK");
-    expect(inferCommandOrigin({ idempotencyKey: "playbook:pb_1", initiatedByType: "USER" })).toBe("PLAYBOOK");
   });
 });

@@ -10,7 +10,7 @@ import { notifyCommandPending, notifyCommandResult } from "@/lib/notification/se
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { approvalEndpointSelect, approvalReceiptId } from "./approval-identity";
 import {
-  buildPolicyEvidenceV1, decideCommandApproval, inferCommandOrigin,
+  buildPolicyEvidenceV1, decideCommandApproval,
   resolveEffectivePolicyForOrigin, type ApprovalDecisionReason, type CommandDecisionSource,
 } from "./approval-policy";
 import { getScopedApprovalPolicies } from "./approval-policy-settings";
@@ -110,7 +110,6 @@ export async function createCommandRequest(
     return {
       ...existing,
       targets,
-      origin: inferCommandOrigin(existing),
       requiresApproval: existing.status === "PENDING_APPROVAL",
     };
   }

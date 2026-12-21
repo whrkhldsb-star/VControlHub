@@ -54,39 +54,6 @@ export type CommandRequestListOptions = {
   origin?: CommandOrigin;
 };
 
-function originFilterWhere(origin: CommandOrigin): Prisma.CommandRequestWhereInput {
-  switch (origin) {
-    case "DEPLOYMENT":
-      return { OR: [{ origin: "DEPLOYMENT" }, { origin: null, idempotencyKey: { startsWith: "deployment:" } }] };
-    case "DEPLOYMENT_ROLLBACK":
-      return { OR: [{ origin: "DEPLOYMENT_ROLLBACK" }, { origin: null, idempotencyKey: { startsWith: "deployment-rollback:" } }] };
-    case "AI_CHAT":
-      return {
-        OR: [
-          { origin: "AI_CHAT" },
-          { origin: null, idempotencyKey: { startsWith: "ai-hosted-action:" } },
-          { origin: null, idempotencyKey: null, initiatedByType: "ASSISTANT" },
-        ],
-      };
-    case "AI_AUTOMATION":
-      return { OR: [{ origin: "AI_AUTOMATION" }, { origin: null, idempotencyKey: { startsWith: "ai-automation:" } }] };
-    case "SCHEDULED_TASK":
-      return { OR: [{ origin: "SCHEDULED_TASK" }, { origin: null, idempotencyKey: { startsWith: "scheduled-task:" } }] };
-    case "PLAYBOOK":
-      return { OR: [{ origin: "PLAYBOOK" }, { origin: null, idempotencyKey: { startsWith: "playbook:" } }] };
-    case "API":
-      return { OR: [{ origin: "API" }, { origin: null, idempotencyKey: { startsWith: "api:" } }] };
-    case "USER_UI":
-    default:
-      return {
-        OR: [
-          { origin: "USER_UI" },
-          { origin: null, initiatedByType: "USER", idempotencyKey: null },
-        ],
-      };
-  }
-}
-
 export async function listCommandRequestPage(
   session?: CommandSessionScope | null,
   cursor?: string,
@@ -98,7 +65,7 @@ export async function listCommandRequestPage(
   const baseTeamWhere: Prisma.CommandRequestWhereInput = session ? { ...commandRequestTeamWhere(session) } : {};
   const extraClauses: Prisma.CommandRequestWhereInput[] = [];
   if (options?.origin) {
-    extraClauses.push(originFilterWhere(options.origin));
+    extraClauses.push({ origin: options.origin });
   }
   const filter = options?.filter ?? "all";
   if (filter === "my_submissions" && session) {

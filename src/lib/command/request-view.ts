@@ -4,7 +4,7 @@ import type { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { isRecord } from "@/lib/type-guards";
 import { manualRunInitiator } from "./approval-identity";
-import { inferCommandOrigin, isAiCommandOrigin } from "./approval-policy";
+import { isAiCommandOrigin } from "./approval-policy";
 import { sanitizePolicyEvidenceForViewer } from "./policy-evidence";
 import type { CommandConfigReviewPreview } from "./request-config-review";
 import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
@@ -64,7 +64,7 @@ export function mapCommandRequest(
   });
   const logs = request.executionLogs;
   const runInitiatorId = manualRunInitiator(request.idempotencyKey);
-  const origin = inferCommandOrigin(request);
+  const origin = request.origin;
   const riskReasons = Array.isArray(request.riskReasons)
     ? request.riskReasons.filter((reason): reason is string => typeof reason === "string")
     : [];

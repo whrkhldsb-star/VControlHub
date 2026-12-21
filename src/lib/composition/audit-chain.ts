@@ -34,7 +34,6 @@ import {
   serverTeamWhere,
   teamWhere,
 } from "@/lib/auth/team-scope";
-import { inferCommandOrigin } from "@/lib/command/approval-policy";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { sanitizePolicyEvidenceForViewer } from "@/lib/command/policy-evidence";
 import { clampRolloutConcurrency } from "@/lib/command/schema";
@@ -224,7 +223,7 @@ export async function getAuditEvidenceChain(
   const aiOrigin = await projectAuditAction(aiAction, session, request.teamId, visibleServerIds, bodyReadable);
 
   const approvalsVisible = canApprove || (canReadCommands && request.requesterId === session.userId);
-  const origin = inferCommandOrigin(request);
+  const origin = request.origin;
   const riskReasons = Array.isArray(request.riskReasons)
     ? request.riskReasons.filter((r): r is string => typeof r === "string")
     : [];

@@ -6,7 +6,6 @@ import { activeCustomerTeamWhere, isGlobalTeamManager, rawServerScope, seesAllCu
 import { prisma } from "@/lib/db";
 import { canViewerReadCommandBody, isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
-import { inferCommandOrigin } from "@/lib/command/approval-policy";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { summarizeRecentFailures } from "@/lib/operation-task/recent-failures";
 import { FAILED_TASK_WINDOW_MS } from "./attention";
@@ -85,7 +84,7 @@ export async function dashboardCommands(session: TeamSession) {
 		}) : [];
 		const byRequest = new Map(counts.map(row => [row.commandRequestId, row._count._all]));
 		const requests = rows.map(row => {
-			const origin = inferCommandOrigin(row);
+			const origin = row.origin;
 			return {
 				...row,
 				origin,

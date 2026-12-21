@@ -567,28 +567,6 @@ export function decideCommandApproval(input: {
   return { requiresApproval: false, reason: "policy_low_risk", effectivePolicy };
 }
 
-/**
- * Infer a truthful CommandOrigin for legacy CommandRequest rows written before
- * the `origin` column existed (no migration backfill required).
- */
-export function inferCommandOrigin(row: {
-  origin?: CommandOrigin | null;
-  idempotencyKey?: string | null;
-  initiatedByType?: string | null;
-}): CommandOrigin {
-  if (row.origin) return row.origin;
-  const key = row.idempotencyKey ?? "";
-  if (key.startsWith("deployment-rollback:")) return "DEPLOYMENT_ROLLBACK";
-  if (key.startsWith("deployment:")) return "DEPLOYMENT";
-  if (key.startsWith("ai-hosted-action:")) return "AI_CHAT";
-  if (key.startsWith("ai-automation:")) return "AI_AUTOMATION";
-  if (key.startsWith("scheduled-task:")) return "SCHEDULED_TASK";
-  if (key.startsWith("playbook:")) return "PLAYBOOK";
-  if (key.startsWith("api:")) return "API";
-  if (row.initiatedByType === "ASSISTANT") return "AI_CHAT";
-  return "USER_UI";
-}
-
-export function isAiCommandOrigin(origin: CommandOrigin): boolean {
+export function isAiCommandOrigin(origin: CommandOrigin | null): boolean {
   return origin === "AI_CHAT" || origin === "AI_AUTOMATION";
 }

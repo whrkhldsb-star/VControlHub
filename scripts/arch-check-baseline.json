@@ -419,7 +419,7 @@
         "src/lib/alert/service.ts": 673,
         "src/lib/backup/service-runtime.ts": 557,
         "src/lib/command/approval-policy-overrides-service.ts": 579,
-        "src/lib/command/approval-policy.ts": 594,
+        "src/lib/command/approval-policy.ts": 572,
         "src/lib/command/sensitive-paths.ts": 702,
         "src/lib/cost/cloud-billing/service.ts": 542,
         "src/lib/files/content-search.ts": 566,
