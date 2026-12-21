@@ -94,8 +94,9 @@ describe("settings service audit metadata", () => {
 		const older = new Date("2026-06-01T03:04:05Z");
 
 		prismaMock.setting.findMany.mockResolvedValueOnce([
-			{ key: "runtime.commandExecutionTimeoutMs", updatedAt: dbUpdatedAt },
+			{ key: "runtime.commandExecutionTimeoutMs", updatedAt: dbUpdatedAt, updatedBy: "u2" },
 		]);
+		prismaMock.user.findMany.mockResolvedValueOnce([{ id: "u2", username: "alice", displayName: "Alice Admin" }]);
 		prismaMock.auditLog.findMany.mockResolvedValueOnce([
 			{
 				actorId: "u2",
@@ -135,7 +136,7 @@ describe("settings service audit metadata", () => {
 		// The latest save's audit write failed (audit is best effort): naming
 		// the previous editor would attribute their change wrongly.
 		const saved = new Date("2026-06-02T12:00:00Z");
-		prismaMock.setting.findMany.mockResolvedValueOnce([{ key: "platform.name", updatedAt: saved }]);
+		prismaMock.setting.findMany.mockResolvedValueOnce([{ key: "platform.name", updatedAt: saved, updatedBy: null }]);
 		prismaMock.auditLog.findMany.mockResolvedValueOnce([
 			{ actorId: "u-old", createdAt: new Date("2026-06-02T10:00:00Z"), detail: { keys: ["platform.name"] }, actor: { username: "old", displayName: null } },
 		]);
@@ -155,12 +156,12 @@ describe("settings service audit metadata", () => {
 		expect(result["platform.name"]).toEqual({ updatedAt: saved, actorId: "u-new", actorName: "New Editor" });
 	});
 
-	it("for a row from before the writer column, never credits an audit entry written before the change", async () => {
-		// Two seconds before the stored change: the earlier 5-second tolerance credited it.
+	it("credits no audit entry for a row without a writer: the system stored it", async () => {
+		// An entry right after the change is a coincidence: rows from before the writer column got theirs from it once.
 		const saved = new Date("2026-06-02T12:00:00Z");
 		prismaMock.setting.findMany.mockResolvedValueOnce([{ key: "platform.name", updatedAt: saved, updatedBy: null }]);
 		prismaMock.auditLog.findMany.mockResolvedValueOnce([
-			{ actorId: "u-old", createdAt: new Date("2026-06-02T11:59:58Z"), detail: { keys: ["platform.name"] }, actor: { username: "old", displayName: null } },
+			{ actorId: "u-old", createdAt: new Date("2026-06-02T12:00:02Z"), detail: { keys: ["platform.name"] }, actor: { username: "old", displayName: null } },
 		]);
 		const result = await getSettingUpdateMetadata(["platform.name"]);
 		expect(result["platform.name"]).toEqual({ updatedAt: saved, actorId: null, actorName: null });

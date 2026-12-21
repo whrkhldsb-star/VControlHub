@@ -78,11 +78,9 @@ export async function getAllSettings(): Promise<Record<string, string>> {
 }
 
 /**
- * For rows written before the updatedBy column: an audit entry names who made
- * the stored change only if it was written right after it (never before it).
+ * Who last changed each key. A stored row names its writer in `updatedBy` (null: a system write). A key without a
+ * row was never stored or was reset, and the newest audit entry naming it tells who did that.
  */
-const AUDIT_MATCH_WINDOW_MS = 60_000;
-
 export async function getSettingUpdateMetadata(keys: string[]): Promise<Record<string, SettingUpdateMetadata>> {
 	const uniqueKeys = [...new Set(keys)];
 	const result = Object.fromEntries(
@@ -110,13 +108,6 @@ export async function getSettingUpdateMetadata(keys: string[]): Promise<Record<s
 		}),
 	]);
 
-	for (const setting of settings) {
-		result[setting.key]!.updatedAt = setting.updatedAt;
-	}
-
-	// The row names its writer. Only rows written before that column existed
-	// fall back to the audit log, and only to an entry written right after
-	// the stored change: an older entry belongs to an earlier change.
 	const writerIds = [...new Set(settings.map((setting) => setting.updatedBy).filter((id): id is string => Boolean(id)))];
 	const writers = writerIds.length > 0
 		? await prisma.user.findMany({
@@ -125,38 +116,21 @@ export async function getSettingUpdateMetadata(keys: string[]): Promise<Record<s
 		})
 		: [];
 	const writerById = new Map(writers.map((user) => [user.id, user]));
-	const needsAudit = new Map<string, number>();
 	for (const setting of settings) {
-		if (setting.updatedBy) {
-			const writer = writerById.get(setting.updatedBy);
-			result[setting.key] = {
-				updatedAt: setting.updatedAt,
-				actorId: setting.updatedBy,
-				actorName: writer?.displayName || writer?.username || setting.updatedBy,
-			};
-		} else {
-			needsAudit.set(setting.key, setting.updatedAt.getTime());
-		}
+		const writer = setting.updatedBy ? writerById.get(setting.updatedBy) : undefined;
+		result[setting.key] = {
+			updatedAt: setting.updatedAt,
+			actorId: setting.updatedBy,
+			actorName: setting.updatedBy ? writer?.displayName || writer?.username || setting.updatedBy : null,
+		};
 	}
+	const stored = new Set(settings.map((setting) => setting.key));
 	const settled = new Set<string>();
 	for (const log of auditLogs) {
 		for (const key of auditKeys(log.detail)) {
-			if (!result[key] || settled.has(key)) continue;
-			const stored = needsAudit.get(key);
-			if (stored === undefined) {
-				// No row (never stored, or written elsewhere): the newest audit entry tells.
-				if (!settings.some((setting) => setting.key === key)) {
-					settled.add(key);
-					result[key] = { updatedAt: log.createdAt, actorId: log.actorId, actorName: log.actor?.displayName || log.actor?.username || log.actorId || "Unknown user" };
-				}
-				continue;
-			}
-			const written = log.createdAt.getTime();
-			// Entries newer than the window belong to no stored change; keep looking.
-			if (written > stored + AUDIT_MATCH_WINDOW_MS) continue;
+			if (!result[key] || stored.has(key) || settled.has(key)) continue;
 			settled.add(key);
-			if (written < stored) continue; // older than the stored change: not its author
-			result[key] = { updatedAt: new Date(stored), actorId: log.actorId, actorName: log.actor?.displayName || log.actor?.username || log.actorId || "Unknown user" };
+			result[key] = { updatedAt: log.createdAt, actorId: log.actorId, actorName: log.actor?.displayName || log.actor?.username || log.actorId || "Unknown user" };
 		}
 	}
 
