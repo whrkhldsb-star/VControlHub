@@ -50,8 +50,7 @@ export async function scrubTerminalJobPayload(
 }
 
 function finishableClaim(id: string, workerId: string, attempts: number | undefined, now: Date) {
-  const claim = activeJobClaim(id, workerId, attempts);
-  return { ...claim, OR: [{ leaseExpiresAt: { gt: now } }, { leaseExpiresAt: null, attempts: 0 }] };
+  return { ...activeJobClaim(id, workerId, attempts), leaseExpiresAt: { gt: now } };
 }
 
 export async function heartbeatJob(

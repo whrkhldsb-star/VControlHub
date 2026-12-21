@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { prisma } from "@/lib/db";
 import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 import { cancelJob, claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, recoverStaleRunningJobs } from "../service";
-import { defineJob } from "../runner";
+import { defineJob, defineSweep } from "../runner";
 import type { Claim } from "../claim-context";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -106,6 +106,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     expect(await prisma.job.count({ where: { type: prefix, status: "RUNNING" } })).toBe(1);
   });
 
+  // Every claim stamps a lease, and the upgrade gave each RUNNING row of an earlier release an expired one: a RUNNING
+  // row without a lease is work nobody holds, and neither the caps nor a sweep's single attempt wait for it.
+  it.each(["GLOBAL", "PER_USER", "PER_NODE"])("counts only RUNNING jobs that hold a lease against the %s cap", async (scope) => {
+    const existing = scope === "GLOBAL" ? await prisma.job.count({ where: { status: "RUNNING", leaseExpiresAt: { gte: new Date() } } }) : 0;
+    vi.stubEnv(`JOB_MAX_CONCURRENT_${scope}`, String(existing + 1));
+    await prisma.job.update({ where: { id: `${prefix}-0` }, data: { status: "RUNNING", attempts: 1, workerId: "unleased" } });
+    expect(await claim("available-worker")).toMatchObject({ type: prefix, status: "RUNNING", workerId: "available-worker" });
+  });
+
+  it("starts a sweep beside a RUNNING row of its type that holds no lease", async () => {
+    const run = vi.fn(async () => ({ swept: true }));
+    const sweep = defineSweep({ type: `${prefix}-sweep`, title: "sweep", workerId: "sweeper", lockNamespace: `${prefix}-sweep`,
+      intervalMs: 60_000, leaseMs: 30_000, keepLatest: 5, expiredMessage: () => "expired", run });
+    await prisma.job.create({ data: { type: `${prefix}-sweep`, title: "unleased", payload: {}, status: "RUNNING", attempts: 1, maxAttempts: 1 } });
+    try {
+      expect(await sweep.runOnce()).toEqual({ swept: true });
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      await prisma.job.deleteMany({ where: { type: `${prefix}-sweep` } });
+    }
+  });
+
   it("reclaims an expired lease even when its former owner occupied the concurrency slot", async () => {
     vi.stubEnv("JOB_MAX_CONCURRENT_PER_USER", "1");
     vi.stubEnv("JOB_MAX_CONCURRENT_PER_NODE", "1");
@@ -114,8 +136,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     await prisma.job.update({ where: { id: first.id }, data: { leaseExpiresAt: new Date(0), priority: 1 } });
     const reclaimed = await claim("replacement-worker");
     expect(reclaimed).toMatchObject({ id: first.id, attempts: 2, workerId: "replacement-worker" });
-    expect(await heartbeatJob(first.id, "crashed-worker")).toEqual({ count: 0 });
-    expect(await completeJob(first.id, "crashed-worker")).toEqual({ count: 0 });
+    expect(await heartbeatJob(first.id, "crashed-worker", { attempts: first.attempts })).toEqual({ count: 0 });
+    expect(await completeJob(first.id, "crashed-worker", undefined, first.attempts)).toEqual({ count: 0 });
     expect(await completeJob(first.id, "replacement-worker")).toEqual({ count: 1 });
     expect(await completeJob(first.id, "replacement-worker")).toEqual({ count: 0 });
   });
@@ -139,6 +161,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     expect(await failJobTerminal(first.id, workerId, "terminal", { attempts: first.attempts })).toEqual({ count: 0 });
     expect(await completeJob(first.id, workerId, undefined, first.attempts)).toEqual({ count: 0 });
     expect(await completeJob(second.id, workerId, undefined, second.attempts)).toEqual({ count: 1 });
+  });
+
+  it("settles a RUNNING job only under a live lease, whatever its attempt", async () => {
+    // No writer leaves a RUNNING job without a lease, at attempt zero or any other; such a row is nobody's to finish.
+    const unleased = await prisma.job.update({ where: { id: `${prefix}-0` }, data: { status: "RUNNING", workerId: "ticker", attempts: 0 } });
+    expect(await completeJob(unleased.id, "ticker", undefined, 0)).toEqual({ count: 0 });
+    expect(await failJobTerminal(unleased.id, "ticker", "late", { attempts: 0 })).toEqual({ count: 0 });
+    expect(await prisma.job.findUniqueOrThrow({ where: { id: unleased.id } })).toMatchObject({ status: "RUNNING" });
   });
 
   it("recovers an interrupted job once and fences late completion from its old worker", async () => {

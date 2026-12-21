@@ -293,7 +293,7 @@ export function defineSweep<T extends JobResult>(definition: PollOptions & Attem
       if (!jobClaimsAllowed() || deadline.aborted) return;
       const now = new Date();
       const existing = await prisma.job.findFirst({
-        where: { type, status: "RUNNING", OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { gt: now } }] },
+        where: { type, status: "RUNNING", leaseExpiresAt: { gt: now } },
         select: { id: true },
       });
       if (existing) return;

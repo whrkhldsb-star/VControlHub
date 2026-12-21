@@ -98,7 +98,7 @@ describe("durable job service", () => {
   it("stores the same exact counters in a terminal result and its event", async () => {
     mockPrisma.job.updateMany.mockResolvedValue({ count: 1 });
     const result = { files: [{ size: BigInt("9007199254740993") }], delta: BigInt(-7) };
-    await failJobTerminal("job1", "worker-a", "failed", { result });
+    await failJobTerminal("job1", "worker-a", "failed", { attempts: 1, result });
     const stored = { files: [{ size: "9007199254740993" }], delta: -7 };
     expect(mockPrisma.job.updateMany.mock.lastCall![0].data.result).toEqual(stored);
     expect(lastEvent().payload).toEqual(stored);
@@ -127,24 +127,32 @@ describe("durable job service", () => {
   it("extends heartbeat leases and records progress", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
     mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
-    await heartbeatJob("job1", "worker-a", { progress: "50%", leaseMs: 120_000, now });
+    await heartbeatJob("job1", "worker-a", { attempts: 1, progress: "50%", leaseMs: 120_000, now });
     expect(lastEvent()).toMatchObject({ type: "heartbeat", message: "50%" });
 
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith({
-      where: { id: "job1", status: "RUNNING", workerId: "worker-a", attempts: 0, leaseExpiresAt: { gt: now } },
+      where: { id: "job1", status: "RUNNING", workerId: "worker-a", attempts: 1, leaseExpiresAt: { gt: now } },
       data: { workerHeartbeatAt: now, leaseExpiresAt: new Date("2026-06-08T09:02:00Z"), progress: "50%" },
     });
   });
 
+  it("refuses a callback that names no attempt outside its claim's binding, writing nothing", async () => {
+    await expect(heartbeatJob("job1", "worker-a", { progress: "50%" })).rejects.toThrow(/job1.*worker-a/);
+    await expect(completeJob("job1", "worker-a")).rejects.toThrow(/pass the attempt/);
+    mockPrisma.job.findUnique.mockResolvedValueOnce({ attempts: 1, maxAttempts: 3 });
+    await expect(failJob("job1", "worker-a", "retry")).rejects.toThrow(/pass the attempt/);
+    expect(mockPrisma.job.updateMany).not.toHaveBeenCalled();
+  });
+
   it("completes only the worker-owned running job", async () => {
     mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
-    await completeJob("job1", "worker-a", { artifact: "backup.tar.gz" });
+    await completeJob("job1", "worker-a", { artifact: "backup.tar.gz" }, 1);
     expect(lastEvent()).toMatchObject({
       type: "completed", message: encodeStructuredMessage({ code: "jobEventsDialog.message.completed" }), payload: { artifact: "backup.tar.gz" },
     });
 
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "job1", status: "RUNNING", workerId: "worker-a", attempts: 0, OR: expect.any(Array) },
+      where: { id: "job1", status: "RUNNING", workerId: "worker-a", attempts: 1, leaseExpiresAt: { gt: expect.any(Date) } },
       data: expect.objectContaining({ status: "COMPLETED", result: { artifact: "backup.tar.gz" }, leaseExpiresAt: null, progress: "100%" }),
     }));
   });
@@ -160,20 +168,20 @@ describe("durable job service", () => {
     await failJobTerminal(id, workerId, "error", { attempts });
     const claim = { id, status: "RUNNING", workerId, attempts };
     expect(mockPrisma.job.updateMany.mock.calls.map(([query]) => query.where)).toEqual([
-      { ...claim, leaseExpiresAt: { gt: now } }, ...Array(3).fill({ ...claim, OR: [{ leaseExpiresAt: { gt: expect.any(Date) } }, { leaseExpiresAt: null, attempts: 0 }] }),
+      { ...claim, leaseExpiresAt: { gt: now } }, ...Array(3).fill({ ...claim, leaseExpiresAt: { gt: expect.any(Date) } }),
     ]);
   });
 
   it("requeues retryable failures and finalizes exhausted failures", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
     mockPrisma.job.findUnique.mockResolvedValueOnce({ attempts: 1, maxAttempts: 3 });
-    await failJob("job1", "worker-a", "temporary", { retryAfterMs: 10_000, now });
+    await failJob("job1", "worker-a", "temporary", { attempts: 1, retryAfterMs: 10_000, now });
     expect(mockPrisma.job.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "PENDING", availableAt: new Date("2026-06-08T09:00:10Z"), workerId: null }),
     }));
 
     mockPrisma.job.findUnique.mockResolvedValueOnce({ attempts: 3, maxAttempts: 3 });
-    await failJob("job1", "worker-a", "fatal", { now });
+    await failJob("job1", "worker-a", "fatal", { attempts: 3, now });
     expect(mockPrisma.job.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "FAILED", completedAt: now, leaseExpiresAt: null }),
     }));
@@ -223,13 +231,13 @@ describe("durable job service", () => {
   it("terminal-fails a RUNNING job without requeue (business outcomes)", async () => {
     mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
     const result = await failJobTerminal("job-term-1", "worker-1", "playbook step failed", {
-      result: { status: "failed", summary: "step boom" },
+      attempts: 1, result: { status: "failed", summary: "step boom" },
     });
     expect(result).toEqual({ count: 1 });
     expect(lastEvent()).toMatchObject({ type: "failed", message: "playbook step failed" });
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "job-term-1", status: "RUNNING", workerId: "worker-1", attempts: 0, OR: expect.any(Array) },
+        where: { id: "job-term-1", status: "RUNNING", workerId: "worker-1", attempts: 1, leaseExpiresAt: { gt: expect.any(Date) } },
         data: expect.objectContaining({
           status: "FAILED",
           errorMessage: "playbook step failed",

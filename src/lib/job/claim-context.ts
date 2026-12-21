@@ -17,9 +17,9 @@ function jobClaimAttempts(id: string, workerId: string, attempts?: number) {
   if (attempts !== undefined) return attempts;
   const bound = workerClaim.getStore()?.claim;
   if (bound?.id === id && bound.workerId === workerId && Number.isInteger(bound.attempts)) return bound.attempts;
-  // A legacy scheduler creates RUNNING ticks directly (attempt zero). After
-  // even one queue claim, a callback needs the original binding or its token.
-  return 0;
+  // Every claim counts from attempt one and is bound here or handed on: a callback with neither has lost the identity
+  // of the attempt it writes for, and must not guess one.
+  throw new Error(`No claim of job ${id} by ${workerId} is bound here: pass the attempt it was claimed with`);
 }
 
 export function activeJobClaim(id: string, workerId: string, attempts?: number) {
