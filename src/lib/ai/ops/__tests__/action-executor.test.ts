@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { executeAiOpsAction, executeScanAction } from "../action-executor";
 import { pruneAiOpsLogs } from "../retention";
@@ -107,8 +108,13 @@ describe("executeAiOpsAction", () => {
 		expect(mocks.aiOpsLogDeleteMany).not.toHaveBeenCalled();
 	});
 
-	it("requires a new scan for a legacy cleanup without a frozen set", async () => {
-		expect(await executeAiOpsAction(input("cache.purge:stale"), tx, check)).toMatchObject({ executed: false });
+	it("refuses a purge stored without its frozen set, in the request's language, and deletes nothing", async () => {
+		expect(await withApiCopyLocale("en", () => executeAiOpsAction(input("cache.purge:stale"), tx, check))).toMatchObject({
+			executed: false, errorMessage: "This older recommendation has no saved cleanup scope. Run a new scan.",
+		});
+		expect(await withApiCopyLocale("zh", () => executeAiOpsAction(input("cache.purge:stale"), tx, check))).toMatchObject({
+			executed: false, errorMessage: "此旧建议未保存清理范围，请重新扫描。",
+		});
 		expect(mocks.jobDeleteMany).not.toHaveBeenCalled();
 	});
 

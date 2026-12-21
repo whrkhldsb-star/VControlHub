@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { writeAuditLog } from "@/lib/auth/audit-log";
-import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";
@@ -28,11 +28,11 @@ export async function executeAiOpsAction(
 		}, tx);
 		return { ...outcome, executed: true, jobId: job.id, result: `Alert rule evaluation queued (job ${job.id})` };
 	}
+	// A purge deletes only the job ids its scan froze. A recommendation stored without that scope (scans before
+	// 2026-11-21 saved none, and reports are kept by count, indefinitely while scans are off) is refused, never widened
+	// to every stale job.
 	if (!input.cleanup) {
-		const errorMessage = currentCopyLocale() === "zh"
-			? "此旧建议未保存清理范围，请重新扫描。"
-			: "This older recommendation has no saved cleanup scope. Run a new scan.";
-		return { ...outcome, executed: false, errorMessage };
+		return { ...outcome, executed: false, errorMessage: apiCopy("apiCopy.ai.ops.recommendationWithoutCleanupScope") };
 	}
 	await checkLease();
 	const removed = await pruneReviewedJobs(tx, input.cleanup);
