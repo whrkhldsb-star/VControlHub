@@ -217,8 +217,14 @@ export async function listAlertIncidents(options?: {
   }, { isolationLevel: "RepeatableRead" });
 }
 
-/** Only attach the cause to the authorized round. Reopening reuses the incident id.
- * Older manual receipts only carry the id, so discard any predating this opening. */
+/**
+ * Only attach the cause to the authorized round. Reopening reuses the incident id.
+ *
+ * compat(remove by 2027-12-31): manual resolutions recorded before 2026-12-20 name no opening, only the incident, so
+ * one counts for the round it does not predate. Audit rows are evidence and are never rewritten; they leave with the
+ * audit log, which keeps 365 days by default (`retention.auditLogDays`). Where it keeps them longer, such an incident
+ * shows no cause once this arm is gone, never a wrong one.
+ */
 export async function incidentClosureCauses(incidents: Array<{ id: string; status: string; createdAt: Date }>) {
   const closed = incidents.filter(row => row.status === "RESOLVED");
   if (!closed.length) return new Map<string, string>();
