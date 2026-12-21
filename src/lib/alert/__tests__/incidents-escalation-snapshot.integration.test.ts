@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { applyMigrationSql } from "@/test/helpers/migration-sql";
 
 const { webhookMock } = vi.hoisted(() => ({ webhookMock: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
@@ -20,6 +21,7 @@ vi.mock("@/lib/security/webhook-url", async (importOriginal) => ({
 const { buildAlertFingerprint, escalateOverdueAlertIncidents, openOrRefreshAlertIncident } = await import("../incidents");
 
 const RUN = process.env.RUN_DATABASE_INTEGRATION_TESTS === "1";
+const MIGRATION = "20261222020300_alert_incidents_escalated_before_the_window_snapshot";
 
 const delivered = () => ({ ok: true, response: { ok: true, status: 200 } });
 const sentMessages = () => webhookMock.mock.calls.map((call) => JSON.parse(String(call[1].body)).message as string);
@@ -27,7 +29,7 @@ const sentMessages = () => webhookMock.mock.calls.map((call) => JSON.parse(Strin
 describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 	const ruleId = `esc-${randomUUID().slice(0, 8)}`;
 	const fingerprint = buildAlertFingerprint(ruleId, null, "cpu_usage");
-	const fire = (escalationMinutes: number) => openOrRefreshAlertIncident({
+	const fire = () => openOrRefreshAlertIncident({
 		ruleId,
 		ruleName: "Snapshot rule",
 		serverId: null,
@@ -40,7 +42,6 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 		webhookUrl: "https://hooks.example.test/alert",
 		title: "CPU high",
 		message: "cpu high",
-		escalationMinutes,
 	});
 	const incident = () => prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
 	const makeRetryDue = () => prisma.alertIncident.update({ where: { fingerprint }, data: { nextNotifyAt: new Date(Date.now() - 1_000) } });
@@ -66,7 +67,7 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 	});
 
 	it("stores the window at escalation and quotes it on retry after the rule changed", async () => {
-		await fire(15);
+		await fire();
 		expect((await incident()).escalationMinutes).toBeNull();
 
 		// Overdue and unacknowledged; the escalation's webhook delivery fails.
@@ -75,11 +76,11 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 		await expect(escalateOverdueAlertIncidents({ ruleTeamWhere: { id: ruleId } })).resolves.toMatchObject({ escalated: 1 });
 		expect(await incident()).toMatchObject({ level: 2, escalationMinutes: 15, pendingNotifyChannels: ["webhook"] });
 
-		// The rule is edited before the retry; the evaluator passes the new value.
+		// The rule is edited before the retry.
 		await prisma.alertRule.update({ where: { id: ruleId }, data: { escalationMinutes: 60 } });
 		await makeRetryDue();
 		webhookMock.mockClear();
-		await expect(fire(60)).resolves.toMatchObject({ notified: true, level: 2 });
+		await expect(fire()).resolves.toMatchObject({ notified: true, level: 2 });
 		expect(sentMessages()).toEqual(["cpu high — escalated to L2 (no acknowledgement within 15m)"]);
 		expect((await incident()).pendingNotifyChannels).toEqual([]);
 	});
@@ -91,14 +92,21 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 		expect(sentMessages()).toEqual(["cpu high — escalated to L3 (no acknowledgement within 60m)"]);
 	});
 
-	it("falls back to the rule's current window for rows escalated before the column existed", async () => {
-		await prisma.alertIncident.update({
-			where: { fingerprint },
-			data: { escalationMinutes: null, pendingNotifyChannels: ["webhook"], notifyAttempts: 1 },
-		});
+	it("gives an incident escalated before the window was recorded its rule's window, which the retry then quotes", async () => {
+		const escalatedBefore = { escalationMinutes: null, pendingNotifyChannels: ["webhook"], notifyAttempts: 1 };
+		await prisma.alertIncident.update({ where: { fingerprint }, data: escalatedBefore });
+		await prisma.alertRule.update({ where: { id: ruleId }, data: { escalationMinutes: 45 } });
 		await makeRetryDue();
-		await fire(45);
+		await expect(fire()).rejects.toThrow(/records no escalation window/);
+		expect(sentMessages()).toEqual([]);
+
+		await applyMigrationSql(MIGRATION, { alert_incidents: `"ruleId" = '${ruleId}'` });
+		expect(await incident()).toMatchObject({ level: 3, escalationMinutes: 45 });
+		await fire();
 		expect(sentMessages()).toEqual(["cpu high — escalated to L3 (no acknowledgement within 45m)"]);
+		await prisma.alertRule.update({ where: { id: ruleId }, data: { escalationMinutes: 60 } });
+		await applyMigrationSql(MIGRATION, { alert_incidents: `"ruleId" = '${ruleId}'` });
+		expect((await incident()).escalationMinutes).toBe(45);
 	});
 
 	it("clears the snapshot when a resolved incident re-opens", async () => {
@@ -106,7 +114,7 @@ describe.skipIf(!RUN)("alert escalation minutes snapshot (PostgreSQL)", () => {
 			where: { fingerprint },
 			data: { status: "RESOLVED", resolvedAt: new Date(), escalationMinutes: 60, lastNotifiedAt: new Date(Date.now() - 3_600_000) },
 		});
-		await expect(fire(60)).resolves.toMatchObject({ fired: true, level: 1 });
+		await expect(fire()).resolves.toMatchObject({ fired: true, level: 1 });
 		expect(await incident()).toMatchObject({ status: "OPEN", level: 1, escalatedAt: null, escalationMinutes: null });
 	});
 });

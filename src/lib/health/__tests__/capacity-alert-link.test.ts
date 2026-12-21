@@ -177,7 +177,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
           playbookIds: ["pb1"],
           webhookUrl: null,
           onCallUserIds: [],
-          escalationMinutes: 45,
         },
       ],
       { isSilent: () => false },
@@ -189,8 +188,6 @@ describe("evaluateCapacityLinkedAlerts", () => {
       expect.objectContaining({
         ruleId: "rule_cap",
         playbookIds: ["pb1"],
-        // The rule's own delay reaches the escalation (and its retried notice).
-        escalationMinutes: 45,
         serverId: "s1",
         metric: "capacity_disk_days",
         value: 10,

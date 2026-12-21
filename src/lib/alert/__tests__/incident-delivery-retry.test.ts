@@ -195,6 +195,7 @@ describe("alert notification delivery retry", () => {
 			fingerprint: `${fire.ruleId}::${fire.serverId}::${fire.metric}`,
 			status: "OPEN",
 			level: 2,
+			escalationMinutes: 15,
 			title: fire.title,
 			message: fire.message,
 			serverName: fire.serverName,
@@ -209,7 +210,7 @@ describe("alert notification delivery retry", () => {
 		});
 		webhook.mockResolvedValue(webhookUp);
 
-		const later = await openOrRefreshAlertIncident({ ...fire, escalationMinutes: 15 });
+		const later = await openOrRefreshAlertIncident(fire);
 		expect(later).toMatchObject({ fired: false, notified: true, deliveredChannels: ["webhook"], level: 2 });
 		expect(sendEmail).not.toHaveBeenCalled(); // email had received the escalation
 		expect(webhook).toHaveBeenCalledTimes(1);

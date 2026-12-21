@@ -36,7 +36,6 @@ describe.skipIf(!RUN)("alert escalation: silence windows and late retries (Postg
 		webhookUrl: "https://hooks.example.test/alert",
 		title: "CPU high",
 		message: "cpu high",
-		escalationMinutes: 15,
 	});
 	const incident = (ruleId: string) => prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint: buildAlertFingerprint(ruleId, null, "cpu_usage") } });
 	const overdue = (ruleId: string) => prisma.alertIncident.update({

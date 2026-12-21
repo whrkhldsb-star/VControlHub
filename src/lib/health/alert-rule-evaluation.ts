@@ -204,7 +204,6 @@ async function fireServer(pass: RulePass, server: HealthServer, evaluation: Aler
     message,
     teamId: rule.teamId ?? null,
     cooldownMinutes: rule.cooldownMinutes,
-    escalationMinutes: rule.escalationMinutes ?? undefined,
   });
 
   // The opening already queued any remediation. Stamp it even if delivery failed.

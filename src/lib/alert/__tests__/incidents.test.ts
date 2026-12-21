@@ -286,8 +286,6 @@ describe("alert incidents", () => {
       value: 95,
       notifyChannels: ["in_app"],
       onCallUserIds: [],
-      // The rule's CURRENT value — must NOT win over the snapshot.
-      escalationMinutes: 60,
       title: "Alert",
       message: "High CPU",
     });

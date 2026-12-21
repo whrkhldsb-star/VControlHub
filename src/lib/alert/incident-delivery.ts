@@ -35,11 +35,6 @@ export type AlertFireInput = {
    * lastNotifiedAt + cooldown elapses. OPEN/ACKNOWLEDGED still never re-notify.
    */
   cooldownMinutes?: number;
-  /**
-   * The rule's escalation interval, for the copy of an escalation notice that
-   * is re-sent to a channel which failed when the incident was escalated.
-   */
-  escalationMinutes?: number;
 };
 
 export type AlertResolutionInput = {
@@ -260,6 +255,9 @@ export async function retryPendingIncidentDelivery(
   const maxAttempts = await notifyMaxAttempts();
   if (!existing.nextNotifyAt || existing.nextNotifyAt.getTime() > now.getTime() || attempts >= maxAttempts
     || isNowInAlertSilenceWindow(input.silenceWindows ?? [])) return { delivered: [], failed: [], attempted: false };
+  // A re-sent escalation quotes the window that triggered it, which every escalation records.
+  const escalationMinutes = existing.level > 1 ? existing.escalationMinutes : 0;
+  if (escalationMinutes == null) throw new Error(`Alert incident ${existing.id} is escalated but records no escalation window`);
   const claimed = await withSamplingClaim(input.evaluation?.claim, (tx) => tx.alertIncident.updateMany({
     where: { ...round, notifyAttempts: attempts, nextNotifyAt: existing.nextNotifyAt },
     data: { notifyAttempts: attempts + 1, nextNotifyAt: nextNotifyRetryAt(now, attempts + 1) },
@@ -276,9 +274,7 @@ export async function retryPendingIncidentDelivery(
           webhookUrl: input.webhookUrl ?? null,
         },
         level: existing.level,
-        // Quote the snapshot taken at escalation time; only fall back to the
-        // rule's current value for incidents that predate the column.
-        minutes: Math.max(1, existing.escalationMinutes ?? input.escalationMinutes ?? (await getRuntimeSettingNumber("alerts.defaultEscalationMinutes").catch(() => 30))),
+        minutes: escalationMinutes,
       }, pending)
     : await dispatchFiredNotice({ ...input, incidentId: existing.id, round: claimedRound }, pending);
   // Only for the round it sent: an escalation in the meantime replaced the
