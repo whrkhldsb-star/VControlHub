@@ -5,6 +5,7 @@ import { config as appConfig } from "@/lib/config/env";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getSshEnforceHostKeyPin } from "@/lib/settings/cached-flags";
+import { isRecord } from "@/lib/type-guards";
 import {
   assertSshClientOpen,
   buildSshParamsFromServer,
@@ -23,7 +24,18 @@ type PooledSsh = {
 };
 
 const sshPool = new Map<string, { pending: Promise<PooledSsh>; dial: AbortController }>();
-const sshFailureBackoff = new Map<string, { until: number; message: string }>();
+const sshFailureBackoff = new Map<string, { until: number; message: string; level: string | undefined }>();
+
+/**
+ * A pooled dial refused while the pool waits out a failed connection. It keeps that failure's ssh2 level, which is how
+ * callers tell a refused login, a timeout or an unreachable host from other failures, and nothing else of it.
+ */
+class SshReconnectPausedError extends Error {
+  constructor(message: string, readonly level: string | undefined) {
+    super(message);
+    this.name = "SshReconnectPausedError";
+  }
+}
 
 function sshPoolKey(input: SshConnectionParams) {
   return createHash("sha256").update(JSON.stringify({
@@ -48,7 +60,7 @@ async function acquirePooledSsh(rawInput: SshConnectionParams) {
   const key = sshPoolKey(input);
   const backoff = sshFailureBackoff.get(key);
   if (backoff && backoff.until > Date.now()) {
-    throw new Error(t("backend.ssh.reconnectPaused", { message: backoff.message }));
+    throw new SshReconnectPausedError(t("backend.ssh.reconnectPaused", { message: backoff.message }), backoff.level);
   }
   if (backoff) sshFailureBackoff.delete(key);
 
@@ -77,6 +89,7 @@ async function acquirePooledSsh(rawInput: SshConnectionParams) {
         sshFailureBackoff.set(key, {
           until: Date.now() + appConfig.ssh.failureBackoffMs,
           message: error instanceof Error ? error.message : String(error),
+          level: isRecord(error) && typeof error.level === "string" ? error.level : undefined,
         });
       }
       throw error;
