@@ -220,6 +220,9 @@ const reviewedMigrations = new Map([
   ["20261221010100_job_targets_and_detail_links", "e89ebac65aba8be6d859fc8111d3cdb3deec64aa6e7b487309b6693c679f8c56"],
   ["20261221010200_fail_direct_downloads_of_earlier_launchers", "6653c43cd934675c1a8ed0ffe0c6d7137c63f901aff826cb2e96124da0f5a62b"],
   ["20261221010300_command_keys_and_hosted_action_links", "099563a3e48df106fdeb519c7e831ef75e422914d07104de16683a43cebabde5"],
+  ["20261221030000_itsm_receipts_of_prefixed_sender_ids", "1c4d25e7f426cf8b6c52fc6485bfd21440445e571836dead2868c885c90e975d"],
+  ["20261221030100_alert_rule_stamps_without_per_server_state", "bde7237ac1185d3305e6b403b0940dc7afbe61362e672c83b0fed6209c47ad60"],
+  ["20261221030200_metric_samples_before_recorded_intervals", "5c968f075fd88c989d6cbf6a19b81a22d86300ec965dae8a948bfaf97c500742"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {
