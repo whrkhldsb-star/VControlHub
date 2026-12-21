@@ -238,7 +238,8 @@ export function acquireShell(ws: WebSocket, request: ShellRequest) {
 	const { url, locale, userId, serverId, tokenHash, endpointHash, idleTimeoutMs, audit } = request;
 	const keepAlive = SSH_DETACH_TTL_MS > 0 && url.searchParams.get("keepAlive") === "1";
 	const resumeId = keepAlive ? url.searchParams.get("resume") : null;
-	// How much of that shell's output the browser already has (absent: an older client).
+	// How much of that shell's output the browser already has. A client that does not say is sent the output from the
+	// moment the last browser went away (`detachedAt`): the right default for any client that does not know what it shows.
 	const offsetParam = url.searchParams.get("offset");
 	const resumeOffset = offsetParam !== null && /^\d{1,15}$/.test(offsetParam) ? Number(offsetParam) : null;
 	// The socket may have gone while the connection was resolved: then it must neither claim a shell nor be counted
