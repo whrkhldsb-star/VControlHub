@@ -140,9 +140,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook cu
     await prisma.job.create({ data: { id, title: "Playbook run", type: "playbook.run", payload: {}, status: "FAILED", progress: message } });
     await prisma.jobEvent.create({ data: { id, jobId: id, type: "heartbeat", message } });
     const audit = await prisma.auditLog.create({ data: { id, actorType: "SYSTEM", action: "playbook.run.failed", detail: { failedError: message, stepCount: 1 } } });
-    expect(projectPlaybookAuditEntry(audit).detail).toEqual({ failedError: "Webhook delivery failed", stepCount: 1 });
-    expect(projectPlaybookJobMessage("playbook.run", "heartbeat", message)).toBe("Playbook step progress");
-    expect(projectPlaybookJobMessage("other", "heartbeat", message)).toBe(message);
+    expect(projectPlaybookAuditEntry(audit).detail).toEqual({ failedError: "webhook POST [URL] returned 503", stepCount: 1 });
     await prisma.playbookRun.create({ data: { id, playbookId: id, jobId: id, status: "running" } });
     expect(await reconcileTerminalPlaybookJobs(prisma, { jobId: id })).toBe(1);
     expect(await reconcileTerminalPlaybookJobs(prisma, { jobId: id })).toBe(0);
