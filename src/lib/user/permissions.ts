@@ -94,11 +94,11 @@ export async function getUserPermissions(query: z.infer<typeof permissionQuerySc
     teamId && (!query.resource || query.resource === "storageNodes")
       ? readOptionPage({ ...optionsQuery, after: query.storageAfter }, (after, take) => prisma.storageNode.findMany({
         where: { ...scope, ...afterOption(after) }, select: { id: true, name: true, driver: true, basePath: true }, orderBy, take,
-      }), id => prisma.storageNode.findFirst({ where: { id, teamId }, select: { id: true, name: true } })) : emptyPage,
+      })) : emptyPage,
     teamId && (!query.resource || query.resource === "servers")
       ? readOptionPage({ ...optionsQuery, after: query.serverAfter }, (after, take) => prisma.server.findMany({
         where: { ...scope, ...afterOption(after) }, select: { id: true, name: true, operatingSystem: true, teamId: true }, orderBy, take,
-      }), id => prisma.server.findFirst({ where: { id, teamId }, select: { id: true, name: true } })) : emptyPage,
+      })) : emptyPage,
   ]);
   const options = {
     nextCursor: { servers: serverPage.nextCursor, storageNodes: nodes.nextCursor, identityTemplates: templates.nextCursor },

@@ -163,9 +163,7 @@ export async function listApiTokenPage(userId: string, { pageSize, cursor, statu
   const bound = bindingWhere(userId);
   const filtered = tokenStatusWhere(status, now, bound);
   return prisma.$transaction(async tx => {
-    const key = await readPageCursor(cursor, tokenKey, id => tx.apiToken.findFirst({
-      where: { ...owner, id }, select: { id: true, createdAt: true },
-    }));
+    const key = readPageCursor(cursor, tokenKey);
     const boundary = key ? { OR: [{ createdAt: { lt: key.createdAt } }, { createdAt: key.createdAt, id: { lt: key.id } }] } : {};
     const rows = await tx.apiToken.findMany({
       where: { ...owner, AND: [filtered, boundary] }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],

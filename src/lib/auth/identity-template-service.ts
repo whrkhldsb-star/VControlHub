@@ -64,7 +64,7 @@ export function identityTemplateOptions(query: OptionQuery) {
       ] } : {}),
     },
     orderBy: [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }], take, select: TEMPLATE_SELECT,
-  }), id => prisma.identityTemplate.findUnique({ where: { id }, select: { id: true, name: true, isBuiltin: true } }));
+  }));
 }
 
 export async function listIdentityTemplates() {

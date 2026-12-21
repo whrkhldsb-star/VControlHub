@@ -14,11 +14,10 @@ export function afterOption(key?: OptionKey) {
 export async function readOptionPage<T extends OptionKey>(
   query: OptionQuery,
   fetch: (after: OptionKey | undefined, take: number) => Promise<T[]>,
-  legacy: (id: string) => Promise<OptionKey | null>,
 ) {
   const size = query.pageSize ?? 200;
   const items: T[] = [];
-  let after = await readPageCursor(query.after, optionKey, legacy);
+  let after = readPageCursor(query.after, optionKey);
   for (;;) {
     const rows = await fetch(after, size + 1);
     items.push(...rows.slice(0, size));

@@ -9,24 +9,22 @@ export function encodePageCursor(keys: object) {
   return PREFIX + Buffer.from(JSON.stringify(keys)).toString("base64url");
 }
 
-/** A legacy ID can supply its boundary while the scoped source row still exists. */
-export async function readPageCursor<T>(
-  value: string | undefined, schema: z.ZodType<T>, legacy: (id: string) => Promise<T | null>,
-): Promise<T | undefined> {
+/**
+ * The boundary keys of a cursor this module encoded. Anything else (an unreadable value, or the bare row id that pages
+ * of earlier releases sent) is refused: the caller opens the list from its first page again.
+ */
+export function readPageCursor<T>(value: string | undefined, schema: z.ZodType<T>): T | undefined {
   if (value === undefined) return undefined;
-  if (!value.startsWith(PREFIX)) {
-    const row = await legacy(value);
-    if (row) return row;
-  } else {
+  if (value.startsWith(PREFIX)) {
     try {
       const keys: unknown = JSON.parse(Buffer.from(value.slice(PREFIX.length), "base64url").toString("utf8"));
       const parsed = schema.safeParse(keys);
       if (parsed.success && !containsNul(keys)) return parsed.data;
     } catch {
-      // An unreadable or obsolete cursor is a bad query parameter.
+      // Not a cursor of this module: refused below.
     }
   }
-  throw new ValidationError(apiCopy("apiCopy.validation.query.failed"), { field: "cursor" });
+  throw new ValidationError(apiCopy("apiCopy.validation.cursor.invalid"), { field: "cursor" });
 }
 
 /** Seek a descending (createdAt, id) listing even if its previous last row was removed. */
