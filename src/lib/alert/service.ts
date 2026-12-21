@@ -12,7 +12,7 @@ import { PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
 import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCreateData, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-
+import { defaultAlertEscalationMinutes } from "./rule-defaults";
 import { sendAlertEmail } from "@/lib/notification/email";
 import { sendAlertTelegram } from "@/lib/notification/telegram";
 import { createNotification } from "@/lib/notification/service";
@@ -175,7 +175,7 @@ export async function createAlertRule(input: CreateAlertRuleInput, session?: Tea
 	await assertServerIdsInTeam(serverIds, session);
 	await assertOnCallUserIdsInTeam(input.onCallUserIds ?? [], session);
 	const teamId = session ? teamCreateData(session).teamId : null;
-	const data = ruleData(input, teamId ?? null);
+	const data = ruleData({ ...input, escalationMinutes: input.escalationMinutes ?? await defaultAlertEscalationMinutes() }, teamId ?? null);
 	const grant = teamId && session && input.notifyChannels?.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel));
 	const assertRuleLimit = async (db: Pick<Prisma.TransactionClient, "alertRule">) => {
 		const existingCount = await db.alertRule.count({ where: { teamId: teamId ?? null } });
@@ -194,7 +194,7 @@ export async function createAlertRule(input: CreateAlertRuleInput, session?: Tea
 	});
 }
 
-function ruleData(input: CreateAlertRuleInput, teamId: string | null): Prisma.AlertRuleUncheckedCreateInput {
+function ruleData(input: CreateAlertRuleInput & { escalationMinutes: number }, teamId: string | null): Prisma.AlertRuleUncheckedCreateInput {
 	return {
 		name: input.name,
 		metric: input.metric,
@@ -207,7 +207,7 @@ function ruleData(input: CreateAlertRuleInput, teamId: string | null): Prisma.Al
 		playbookIds: [...new Set(input.playbookIds ?? [])],
 		cooldownMinutes: input.cooldownMinutes ?? 30,
 		silenceWindows: input.silenceWindows ?? [],
-		escalationMinutes: input.escalationMinutes ?? 30,
+		escalationMinutes: input.escalationMinutes,
 		onCallUserIds: input.onCallUserIds ?? [],
 		enabled: input.enabled ?? true,
 		teamId,
@@ -566,7 +566,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 	if (await hasDeniedServerReads(session)) return { created: 0, skipped: true as const };
 	const notifyChannels = await resolveDefaultNotifyChannels(session);
 
-	const defaults: CreateAlertRuleInput[] = [
+	const defaults: Array<CreateAlertRuleInput & { escalationMinutes: number }> = [
 		{
 			name: t("backend.alert.starter.offline"),
 			metric: "server_offline",

@@ -31,7 +31,7 @@ describe("CreateRuleForm", () => {
 
 	describe("S4-P2-4: capacity-forecast metrics", () => {
 		it("switches to “at most 14 days” when a capacity metric is chosen, and back for a usage metric", async () => {
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} />);
 			const metric = screen.getByLabelText("监控指标");
 			const operator = () => screen.getByLabelText("比较方式");
 			expect(operator()).toHaveValue("gte");
@@ -57,7 +57,7 @@ describe("CreateRuleForm", () => {
 		});
 
 		it("warns when a capacity rule would fire while plenty of days remain", () => {
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} />);
 			fireEvent.change(screen.getByLabelText("监控指标"), { target: { value: "capacity_cpu_days" } });
 			fireEvent.change(screen.getByLabelText("比较方式"), { target: { value: "gte" } });
 			expect(screen.getByTestId("capacity-operator-warning")).toHaveTextContent("容量预测请改用“小于”或“小于等于”");
@@ -67,7 +67,7 @@ describe("CreateRuleForm", () => {
 
 		it("creates the capacity rule with the direction that alarms", async () => {
 			const onClose = vi.fn();
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={onClose} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={onClose} />);
 			await userEvent.type(screen.getByLabelText("规则名称"), "磁盘将满");
 			fireEvent.change(screen.getByLabelText("监控指标"), { target: { value: "capacity_disk_days" } });
 			await userEvent.click(screen.getByRole("button", { name: "创建规则" }));
@@ -76,22 +76,35 @@ describe("CreateRuleForm", () => {
 		});
 
 		it("keeps what an existing capacity rule says, and warns if it is inverted", () => {
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, metric: "capacity_disk_days", operator: "gte", threshold: 85, notifyChannels: ["in_app"] }} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, metric: "capacity_disk_days", operator: "gte", threshold: 85, notifyChannels: ["in_app"] }} />);
 			expect(screen.getByLabelText("比较方式")).toHaveValue("gte");
 			expect(screen.getByLabelText("阈值（天）")).toHaveValue(85);
 			expect(screen.getByTestId("capacity-operator-warning")).toBeInTheDocument();
 		});
 	});
 
+	it("starts a new rule at the platform's escalation window, and an edited one at its own", async () => {
+		const onClose = vi.fn();
+		const { unmount } = render(<CreateRuleForm defaultEscalationMinutes={45} servers={[]} playbooks={[]} onClose={onClose} />);
+		expect(screen.getByLabelText("升级时限（分钟）")).toHaveValue(45);
+		await userEvent.type(screen.getByLabelText("规则名称"), "CPU");
+		await userEvent.click(screen.getByRole("button", { name: "创建规则" }));
+		await waitFor(() => expect(onClose).toHaveBeenCalled());
+		expect(vi.mocked(api.post).mock.calls[0]?.[1]).toMatchObject({ escalationMinutes: 45 });
+		unmount();
+		render(<CreateRuleForm defaultEscalationMinutes={45} servers={[]} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, escalationMinutes: 20 }} />);
+		expect(screen.getByLabelText("升级时限（分钟）")).toHaveValue(20);
+	});
+
 	describe("platform-only channels (email, Telegram)", () => {
 		it("offers them to a platform administrator", () => {
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} />);
 			expect(screen.getByRole("checkbox", { name: "邮件" })).toBeEnabled();
 			expect(screen.getByRole("checkbox", { name: "Telegram" })).toBeEnabled();
 		});
 
 		it("does not offer a customer channels the server refuses", () => {
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} canUsePlatformChannels={false} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={vi.fn()} canUsePlatformChannels={false} />);
 			expect(screen.queryByRole("checkbox", { name: "邮件" })).not.toBeInTheDocument();
 			expect(screen.queryByRole("checkbox", { name: "Telegram" })).not.toBeInTheDocument();
 			expect(screen.getByRole("checkbox", { name: "站内通知" })).toBeChecked();
@@ -101,7 +114,7 @@ describe("CreateRuleForm", () => {
 
 		it("shows a customer the channel an administrator enabled, and says it cannot be saved with it", async () => {
 			const onClose = vi.fn();
-			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={onClose} canUsePlatformChannels={false} initialRule={rule} />);
+			render(<CreateRuleForm defaultEscalationMinutes={30} servers={[]} playbooks={[]} onClose={onClose} canUsePlatformChannels={false} initialRule={rule} />);
 			const email = screen.getByRole("checkbox", { name: "邮件" });
 			// Not dropped behind the customer's back: it is on the rule, and shown.
 			expect(email).toBeChecked();

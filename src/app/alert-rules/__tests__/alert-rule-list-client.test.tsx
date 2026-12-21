@@ -81,7 +81,7 @@ describe("alert rules client", () => {
 		const user = userEvent.setup();
 		vi.mocked(api.get).mockResolvedValueOnce({ rules: [] });
 
-		render(wrap(<AlertRuleListClient header={header} rules={[]} servers={[]} canManage={true} />));
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[]} servers={[]} canManage={true} />));
 
 		// Prefer toolbar create button when empty-state also has a CTA.
 		const createButtons = screen.getAllByRole("button", { name: "创建告警规则" });
@@ -113,7 +113,7 @@ describe("alert rules client", () => {
 	});
 
 	it("does not render full webhook URLs from serialized rule metadata", () => {
-		render(wrap(<AlertRuleListClient header={header}
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30}
 			rules={[{
 				id: "rule1",
 				name: "Webhook rule",
@@ -140,7 +140,7 @@ describe("alert rules client", () => {
 
 	it("states the condition in words set apart by the layout, with Chinese punctuation", () => {
 		// The parts were joined by spaces kept inside the entries: "当 CPU 使用率 大于等于 90% 持续 300s (全部节点)".
-		render(wrap(<AlertRuleListClient header={header}
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30}
 			rules={[{
 				id: "rule1", name: "Sustained load", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 300,
 				serverIds: ["s1", "s2"], notifyChannels: ["in_app"], webhookConfigured: false,
@@ -161,7 +161,7 @@ describe("alert rules client", () => {
 		// for a missing address, and the form — whose button read "创建规则" — did not say why.
 		const user = userEvent.setup();
 		vi.mocked(api.get).mockResolvedValue({ rules: [] });
-		render(wrap(<AlertRuleListClient header={header}
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30}
 			rules={[{
 				id: "rule1", name: "Webhook rule", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
 				notifyChannels: ["webhook"], webhookConfigured: true, cooldownMinutes: 10, playbookIds: [], escalationMinutes: 30,
@@ -195,7 +195,7 @@ describe("alert rules client", () => {
 	it("surfaces alert rule toggle failures and keeps the rule unchanged", async () => {
 		const user = userEvent.setup();
 
-		render(wrap(<AlertRuleListClient header={header} rules={[{
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[{
 			id: "rule1",
 			name: "CPU overload",
 			metric: "cpu_usage",
@@ -228,7 +228,7 @@ describe("alert rules client", () => {
 		const nativeConfirm = vi.spyOn(window, "confirm");
 		vi.mocked(api.get).mockResolvedValueOnce({ rules: [] });
 
-		render(wrap(<AlertRuleListClient header={header} rules={[{
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[{
 			id: "rule1",
 			name: "Disk full",
 			metric: "disk_usage",
@@ -263,7 +263,7 @@ describe("alert rules client", () => {
 	it("surfaces alert rule delete failures and keeps the rule visible", async () => {
 		const user = userEvent.setup();
 
-		render(wrap(<AlertRuleListClient header={header} rules={[{
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[{
 			id: "rule1",
 			name: "Disk full",
 			metric: "disk_usage",
@@ -304,7 +304,7 @@ describe("alert rules client", () => {
 	it("surfaces immediate alert check failures", async () => {
 		const user = userEvent.setup();
 
-		render(wrap(<AlertRuleListClient header={header} rules={[]} servers={[]} canManage={true} />));
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[]} servers={[]} canManage={true} />));
 
 		await waitFor(() => expect(api.get).toHaveBeenCalled());
 		vi.mocked(api.put).mockImplementationOnce(async () => {
@@ -320,7 +320,7 @@ describe("alert rules client", () => {
 	it("can send a test alert for a configured rule and display delivery results", async () => {
 		const user = userEvent.setup();
 
-		render(wrap(<AlertRuleListClient header={header} rules={[{
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[{
 			id: "rule1",
 			name: "Webhook rule",
 			metric: "cpu_usage",
@@ -357,7 +357,7 @@ describe("alert rules client", () => {
 	it("surfaces alert test-send failures", async () => {
 		const user = userEvent.setup();
 
-		render(wrap(<AlertRuleListClient header={header} rules={[{
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={[{
 			id: "rule1",
 			name: "Webhook rule",
 			metric: "cpu_usage",
@@ -406,7 +406,7 @@ describe("alert rules client", () => {
 			createdAt: "2026-01-01T00:00:00.000Z",
 		}));
 
-		render(wrap(<AlertRuleListClient header={header} rules={manyRules} servers={[]} canManage />));
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} rules={manyRules} servers={[]} canManage />));
 		expect(screen.getByText("Rule #0")).toBeInTheDocument();
 		expect(screen.queryByText("Rule #19")).not.toBeInTheDocument();
 

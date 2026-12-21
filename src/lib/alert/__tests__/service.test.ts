@@ -280,6 +280,17 @@ describe("alert service", () => {
 		});
 	});
 
+	it("starts a new rule at the platform's escalation window unless the request names one", async () => {
+		prismaMock.setting.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) =>
+			where.key === "alerts.defaultEscalationMinutes" ? { value: "45" } : null);
+		prismaMock.alertRule.create.mockResolvedValue({ id: "rule1" });
+		const rule = { name: "CPU", metric: "cpu_usage", operator: "gte", threshold: 90 };
+		await createAlertRule(rule);
+		await createAlertRule({ ...rule, escalationMinutes: 10 });
+		expect(prismaMock.alertRule.create.mock.calls.map(([call]) => call.data.escalationMinutes)).toEqual([45, 10]);
+		prismaMock.setting.findUnique.mockReset();
+	});
+
 	it("installs starter alert rules only when the team-scoped table is empty", async () => {
 		prismaMock.alertRule.count.mockResolvedValueOnce(0);
 		prismaMock.alertRule.create

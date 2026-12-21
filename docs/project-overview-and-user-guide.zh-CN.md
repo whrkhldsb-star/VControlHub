@@ -1789,7 +1789,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | `security.turnstileSecretKey` | 同一 Turnstile 小组件的 Secret Key，加密保存，保存前向 Cloudflare 核对 |
 | `jobs.defaultMaxAttempts` | 入队时未指定次数的后台作业最多执行几次（1–10） |
 | `quickService.healthGateTimeoutMs` | 快捷服务安装或更新后等待容器保持运行且健康检查通过的最长时间（10 秒–10 分钟） |
-| `alerts.defaultEscalationMinutes` | 告警规则没有自己的升级时间时，无人确认多久后升级并通知值班与管理员（1–1440 分钟） |
+| `alerts.defaultEscalationMinutes` | 新建告警规则时预填的升级等待：事件无人确认多久后升级并通知值班与管理员（1–1440 分钟）；每条规则保存自己的值，修改此项不改变已有规则 |
 | `alerts.notifyMaxAttempts` | 同一条告警通知对失败渠道最多投递几次（1–20），间隔递增，最长 1 小时 |
 | `storage.uploadMaxBytes` | 单次上传上限（1 MiB–1 TiB）；环境变量 `STORAGE_UPLOAD_MAX_BYTES` 为未设置时的回退值 |
 | `storage.fileVersionKeep` | 每个文件保留的历史版本数（1–200） |

@@ -24,6 +24,8 @@ type Props = {
 	header?: { eyebrow?: string; title: string; description?: string };
 	rules: AlertRule[];
 	servers: ServerOption[];
+	/** The escalation window a new rule starts with (the platform setting). */
+	defaultEscalationMinutes: number;
 	playbooks?: PlaybookOption[];
 	canManage: boolean;
 	/** Signed in without `notification:manage` but named on call: the incidents of those rules, and nothing else. */
@@ -41,6 +43,7 @@ export function AlertRuleListClient({
 	header,
 	rules: initialRules,
 	servers,
+	defaultEscalationMinutes,
 	playbooks = [],
 	canManage,
 	onCallOnly = false,
@@ -155,6 +158,7 @@ export function AlertRuleListClient({
 							servers={servers}
 							playbooks={playbooks}
 							initialRule={editingRule ?? undefined}
+							defaultEscalationMinutes={defaultEscalationMinutes}
 							canUsePlatformChannels={canUsePlatformChannels}
 							onClose={() => {
 								setShowCreate(false);

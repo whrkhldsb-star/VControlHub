@@ -39,7 +39,7 @@ export type AlertRuleRow = {
 	webhookUrl: string | null;
 	playbookIds: string[] | null;
 	cooldownMinutes: number;
-	escalationMinutes: number | null;
+	escalationMinutes: number;
 	onCallUserIds: string[] | null;
 	silenceWindows: string[] | null;
 	enabled: boolean;
@@ -60,7 +60,7 @@ export function toAlertRuleDto(rule: AlertRuleRow): AlertRuleDto {
 		webhookConfigured: Boolean(rule.webhookUrl),
 		playbookIds: rule.playbookIds ?? [],
 		cooldownMinutes: rule.cooldownMinutes,
-		escalationMinutes: rule.escalationMinutes ?? 30,
+		escalationMinutes: rule.escalationMinutes,
 		onCallUserIds: rule.onCallUserIds ?? [],
 		silenceWindows: rule.silenceWindows ?? [],
 		enabled: rule.enabled,

@@ -16,7 +16,6 @@ import { isNowInAlertSilenceWindow } from "./silence-window";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
 import { checkSamplingClaim, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
-import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { encodeDeliveryIntent, intentKey } from "./delivery-intent";
 import { deliveryState, dispatchEscalationNotice, initialDeliveryState, notifyMaxAttempts } from "./incident-delivery";
@@ -201,7 +200,6 @@ export async function escalateOverdueAlertIncidents(options?: {
   let escalated = 0;
   // Escalations that reached zero channels — the caller/cron can surface this.
   let notifyFailures = 0;
-  const defaultEscalationMinutes = await getRuntimeSettingNumber("alerts.defaultEscalationMinutes").catch(() => 30);
   const maxAttempts = await notifyMaxAttempts();
   const cursor = await scanCursor("escalations", options?.ruleTeamWhere, options?.claim);
   let afterId = cursor.afterId;
@@ -226,7 +224,7 @@ export async function escalateOverdueAlertIncidents(options?: {
       // A silence window promises no in-app notice or webhook: hold the
       // escalation; its anchor is unchanged, so it goes out once the window ends.
       if (isNowInAlertSilenceWindow(incident.rule.silenceWindows ?? [])) continue;
-      const minutes = Math.max(1, incident.rule.escalationMinutes ?? defaultEscalationMinutes);
+      const minutes = Math.max(1, incident.rule.escalationMinutes);
       const anchor = incident.lastNotifiedAt ?? incident.createdAt;
       if (Date.now() - anchor.getTime() < minutes * 60_000) continue;
       if (incident.level >= 3) continue;

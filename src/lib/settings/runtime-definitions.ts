@@ -271,9 +271,9 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     defaultValue: 30,
     min: 1,
     max: 1440,
-    label: "Escalation delay for rules without their own",
+    label: "Escalation delay a new alert rule starts with",
     unit: "minutes",
-    applies: "Takes effect at the next alert evaluation",
+    applies: "For alert rules created from now on; existing rules keep theirs",
     requiresRestart: false,
   },
   "alerts.notifyMaxAttempts": {

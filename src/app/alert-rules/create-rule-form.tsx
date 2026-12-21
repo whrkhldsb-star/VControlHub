@@ -34,11 +34,14 @@ export function CreateRuleForm({
 	playbooks,
 	onClose,
 	initialRule,
+	defaultEscalationMinutes,
 	canUsePlatformChannels = true,
 }: {
 	servers: ServerOption[];
 	playbooks: PlaybookOption[];
 	onClose: () => void;
+	/** The escalation window a new rule starts with (the platform setting). */
+	defaultEscalationMinutes: number;
 	/** Editing an existing rule: the same form, saved through PATCH so incidents keep their rule. */
 	initialRule?: AlertRule;
 	/**
@@ -64,7 +67,7 @@ export function CreateRuleForm({
 	const [selectedServerIds, setSelectedServerIds] = useState<string[]>(initialRule?.serverIds ?? []);
 	const [selectedPlaybookIds, setSelectedPlaybookIds] = useState<string[]>(initialRule?.playbookIds ?? []);
 	const [cooldown, setCooldown] = useState(initialRule?.cooldownMinutes ?? 30);
-	const [escalationMinutes, setEscalationMinutes] = useState(initialRule?.escalationMinutes ?? 30);
+	const [escalationMinutes, setEscalationMinutes] = useState(initialRule?.escalationMinutes ?? defaultEscalationMinutes);
 	const [onCallUserIdsText, setOnCallUserIdsText] = useState((initialRule?.onCallUserIds ?? []).join("\n"));
 	const [silenceWindowsText, setSilenceWindowsText] = useState((initialRule?.silenceWindows ?? []).join("\n"));
 	const [channels, setChannels] = useState<string[]>(initialRule?.notifyChannels ?? ["in_app"]);

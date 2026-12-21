@@ -50,7 +50,7 @@ const applies: Record<RuntimeSettingKey, string> = {
   "storage.contentSearchMaxFileBytes": "settingsClient.runtime.applies.search",
   "jobs.defaultMaxAttempts": "settingsClient.runtime.applies.job",
   "quickService.healthGateTimeoutMs": "settingsClient.runtime.applies.install",
-  "alerts.defaultEscalationMinutes": "settingsClient.runtime.applies.alert",
+  "alerts.defaultEscalationMinutes": "settingsClient.runtime.applies.newAlertRule",
   "alerts.notifyMaxAttempts": "settingsClient.runtime.applies.alert",
   "monitoring.healthSampleIntervalMinutes": "settingsClient.runtime.applies.sampleTimer",
   "monitoring.capacityWindowHours": "settingsClient.runtime.applies.forecast",

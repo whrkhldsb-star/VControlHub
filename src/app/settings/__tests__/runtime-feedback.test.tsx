@@ -14,8 +14,8 @@ import { ChannelTestPanel } from "../settings-section-extras";
 vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
 it.each([
-  ["zh", "30 分钟", "来源：系统默认值", "下次评估告警规则时生效", "1–1440 分钟"],
-  ["en", "30 minutes", "Source: System default", "At the next alert evaluation", "1–1440 minutes"],
+  ["zh", "30 分钟", "来源：系统默认值", "对此后新建的告警规则生效，已有规则不变", "1–1440 分钟"],
+  ["en", "30 minutes", "Source: System default", "For alert rules created from now on; existing rules keep theirs", "1–1440 minutes"],
 ] as const)("renders the runtime value, source, timing and range in %s", (locale, value, source, when, range) => {
   const key = "alerts.defaultEscalationMinutes";
   const summary = resolveRuntimeSettingSummary(key);

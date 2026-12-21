@@ -4,6 +4,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { hasAlertOnCallDuty } from "@/lib/alert/incidents";
 import { ensureDefaultAlertRules, listAlertRules } from "@/lib/alert/service";
+import { defaultAlertEscalationMinutes } from "@/lib/alert/rule-defaults";
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { listServerProfiles } from "@/lib/server/service";
@@ -43,13 +44,14 @@ export default async function AlertRulesPage({ searchParams }: AlertRulesPagePro
 		await withServerActionLocale(() => ensureDefaultAlertRules(session));
 	}
 
-	const [rules, servers, playbooks] = canManage
+	const [rules, servers, playbooks, defaultEscalationMinutes] = canManage
 		? await Promise.all([
 				listAlertRules(session),
 				canReadServers ? listServerProfiles(session) : Promise.resolve([]),
 				canReadPlaybooks ? listPlaybooks(session) : Promise.resolve([]),
+				defaultAlertEscalationMinutes(),
 			])
-		: [[], [], []];
+		: [[], [], [], 0];
 
 	// The same shape the API answers with, so that a list refreshed from the API is the list rendered here.
 	const serialized = rules.map(toAlertRuleDto);
@@ -68,6 +70,7 @@ export default async function AlertRulesPage({ searchParams }: AlertRulesPagePro
 				}}
 				rules={serialized}
 				servers={serverOptions}
+				defaultEscalationMinutes={defaultEscalationMinutes}
 				playbooks={playbookOptions}
 				canManage={canManage}
 				onCallOnly={onCallOnly}

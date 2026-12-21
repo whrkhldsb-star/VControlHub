@@ -89,7 +89,7 @@ export function AlertRuleCard({
 						{rule.cooldownMinutes > 0 ? (
 							<Badge>{t("alertRulesPage.badge.cooldown", { minutes: rule.cooldownMinutes })}</Badge>
 						) : null}
-						<Badge>{t("alertRulesPage.badge.escalation", { minutes: rule.escalationMinutes ?? 30 })}</Badge>
+						<Badge>{t("alertRulesPage.badge.escalation", { minutes: rule.escalationMinutes })}</Badge>
 						{silenceWindows.length > 0 ? (
 							<Badge tone="accent">
 								{t("alertRulesPage.badge.silence", { windows: silenceWindows.join(t("common.listSeparator")) })}
