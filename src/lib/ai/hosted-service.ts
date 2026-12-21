@@ -15,7 +15,8 @@ import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError } from "@/lib/errors";
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
 import { t } from "@/lib/i18n/service-translations";
-import { persistHostedToolOutcome, withHostedToolWrite } from "./hosted-artifacts";
+import { withHostedToolWrite } from "./hosted-artifacts";
+import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import {
   actionDisclosure,
   ASSISTANT_ORIGIN_SELECT,

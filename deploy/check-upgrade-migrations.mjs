@@ -226,6 +226,7 @@ const reviewedMigrations = new Map([
   ["20261221050000_metric_samples_require_interval", "09b418b6af915ce5a0b5cc473071946b5a4f46d9bd5390974c19afdaaea9a900"],
   ["20261221050100_command_requests_before_recorded_origins", "2bc1089f73e58964ee16b4735b8ba74b0a45c5edc6b6f16945c584b38b6434d3"],
   ["20261221050200_file_write_fences_before_recorded_shares", "f617e48dc7d1991d25f43c3b7b75a3ace4cd396b63abae22259e8eb496e988b5"],
+  ["20261222010000_ai_tool_replies_keyed_by_their_card", "c7b8086507acd904901b20a6651a8d44078fdda6114f35b4cb706e444d81f2f2"],
   ["20261222010100_ai_cards_linked_to_a_command_of_another_customer", "326be81708c7ab012286b9b51ec7462d1ea225e11f3865fc5260fa76a7f1db39"],
   ["20261222010200_ai_cards_rejected_before_their_completion_time", "d78f6d06af17d2c970492ba8f471c9ba57d4a64a167fc762a7cbddcb5e9f2542"],
 ]);

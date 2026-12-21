@@ -7,11 +7,11 @@ import { claimPendingHostedAction, withHostedActionMode, type HostedPolicyScope 
 import {
   automationArtifact,
   persistHostedArtifact,
-  persistHostedToolOutcome,
   recordArtifactCreationError,
   storedRecord,
   type ClaimedAction,
 } from "./hosted-artifacts";
+import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import { applyHostedCronChange } from "./hosted-cron";
 import { missingHostedPermission, permissionDeniedMessage, type HostedActionSession } from "./hosted-helpers";
 

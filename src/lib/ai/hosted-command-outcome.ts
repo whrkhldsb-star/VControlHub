@@ -89,23 +89,21 @@ function parseRiskReasons(value: Prisma.JsonValue | null | undefined): string[] 
   return value.filter((item): item is string => typeof item === "string");
 }
 
-async function upsertToolMessage(
-  tx: Prisma.TransactionClient,
+/**
+ * The reply to an action's tool call: one tool message keyed by the action id, written in place. The id is the reply's
+ * only binding to its action (a provider call id is not unique); a page-proposed card has no call and no reply.
+ */
+export async function persistHostedToolOutcome(
   action: { id: string; conversationId: string; toolCallId: string | null },
   outcome: Record<string, unknown>,
+  db: Prisma.TransactionClient,
 ) {
   if (!action.toolCallId) return;
   const content = JSON.stringify({ actionId: action.id, ...outcome });
-  const where = { conversationId: action.conversationId, role: "tool", toolCallId: action.toolCallId };
-  const updated = await tx.aiMessage.updateMany({
-    where: { ...where, id: action.id },
-    data: { content },
-  });
-  if (updated.count) return;
-  await tx.aiMessage.upsert({
+  await db.aiMessage.upsert({
     where: { id: action.id },
     update: { content },
-    create: { ...where, id: action.id, content },
+    create: { id: action.id, conversationId: action.conversationId, role: "tool", toolCallId: action.toolCallId, content },
   });
 }
 
@@ -339,7 +337,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
         },
       });
       if (claimed.count === 0) return false;
-      await upsertToolMessage(tx, action, toolOutcome);
+      await persistHostedToolOutcome(action, toolOutcome, tx);
       return true;
     });
 

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { scheduledAutomationTaskId } from "./automation-service";
 import { SERVERLESS_ACTION_TYPES } from "./hosted-helpers";
+import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
 import { HOSTED_TOOLS } from "./hosted-tools";
 
@@ -119,7 +120,7 @@ export async function persistHostedArtifact(action: HostedActionRef, artifact: H
   await recordHostedOutcome(action, hostedArtifactUpdate(artifact, now), artifact.toolResult);
 }
 
-// A legacy reply may need inserting. Acquire its parent's FK lock before locking the action,
+// The reply may need inserting. Acquire its parent's FK lock before locking the action,
 // in the same order as a clear or cascading conversation deletion.
 export function withHostedToolWrite<T>(actionId: string, write: (tx: Prisma.TransactionClient) => Promise<T>) {
   return prisma.$transaction(async (tx) => {
@@ -146,29 +147,6 @@ async function recordHostedOutcome(
   } catch {
     // Recovery retries just this projection. Never re-run the external operation.
   }
-}
-
-export async function persistHostedToolOutcome(
-  action: HostedActionRef,
-  outcome: Record<string, unknown>,
-  db: Prisma.TransactionClient,
-) {
-  if (!action.toolCallId) return;
-  const content = JSON.stringify({ actionId: action.id, ...outcome });
-  const where = { conversationId: action.conversationId, role: "tool", toolCallId: action.toolCallId };
-  const updated = await db.aiMessage.updateMany({ where: { ...where, id: action.id }, data: { content } });
-  if (updated.count) return;
-  // Keep the original position of pre-upgrade approval messages. Several placeholders can
-  // share a provider call ID, so only the server-written actionId identifies a legacy reply.
-  const legacy = await db.aiMessage.findMany({
-    where, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, content: true, createdAt: true },
-  });
-  const linked = legacy.filter((message) => storedRecord(message.content).actionId === action.id);
-  await db.aiMessage.upsert({
-    where: { id: action.id }, update: { content },
-    create: { ...where, id: action.id, content, createdAt: linked[0]?.createdAt },
-  });
-  if (linked.length) await db.aiMessage.deleteMany({ where: { ...where, id: { in: linked.map((message) => message.id) } } });
 }
 
 async function persistHostedActionFailure(

@@ -217,8 +217,8 @@ describe("config change / rollback outcome projection (frozen shapes)", () => {
 
   function projected() {
     const update = prismaMock.aiHostedAction.updateMany.mock.calls.at(-1)![0] as { data: { result: string } };
-    const message = prismaMock.aiMessage.updateMany.mock.calls.at(-1)![0] as { data: { content: string } };
-    return { result: JSON.parse(update.data.result), toolMessage: JSON.parse(message.data.content) };
+    const message = prismaMock.aiMessage.upsert.mock.calls.at(-1)![0] as { update: { content: string } };
+    return { result: JSON.parse(update.data.result), toolMessage: JSON.parse(message.update.content) };
   }
 
   it("writes result.configChange in its frozen v1 shape and keeps program and content out of the tool message", async () => {
@@ -271,7 +271,7 @@ describe("config change / rollback outcome projection (frozen shapes)", () => {
       v: 1, sourceActionId: "act_src", backupId: BACKUP, restoredSha256: BEFORE, actionId: "act_rb", requestedAt: "2026-11-28T01:02:03.000Z",
     });
     // A page-created rollback has no model tool call to answer.
-    expect(prismaMock.aiMessage.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.aiMessage.upsert).not.toHaveBeenCalled();
   });
 
   it("summarizes canary, halt and skipped targets of a multi-target run for the model and the page", async () => {

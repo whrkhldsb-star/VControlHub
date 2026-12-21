@@ -133,10 +133,10 @@ export function historyDisclosureDependencies(conversation: ConversationForChat,
     const record = parseJsonObject(message.content);
     // A withheld result is replayed as the redaction marker only: it discloses nothing.
     if (isContentFreeRedaction(message.content)) return emptyDisclosureDependencies();
-    const id = actionIds.has(message.id) ? message.id : record && typeof record.actionId === "string" ? record.actionId : null;
-    if (id) {
-      return replayedListing(message.replayActionType ?? "", message.content, id) ??
-        { ...emptyDisclosureDependencies(), actions: [id], knowledgeBases: message.replayKnowledgeBases ?? [] };
+    // A result is bound to its action by its id alone; the history view also binds actions off this page.
+    if (actionIds.has(message.id) || message.replayActionType !== undefined) {
+      return replayedListing(message.replayActionType ?? "", message.content, message.id) ??
+        { ...emptyDisclosureDependencies(), actions: [message.id] };
     }
     if (record?.redacted === true) return { ...emptyDisclosureDependencies(), unbounded: true };
     return { ...emptyDisclosureDependencies(), servers: disclosedServersOfError(message.content) };

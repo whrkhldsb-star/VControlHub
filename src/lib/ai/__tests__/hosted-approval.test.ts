@@ -1033,7 +1033,7 @@ describe("AI hosted action approvals", () => {
 		});
 		prismaMock.server.findMany.mockResolvedValueOnce([serverRow]);
 		scheduledTaskServiceMock.createScheduledTask.mockResolvedValueOnce({ id: "ai-automation:card", scheduleType: "CRON", nextRunAt: null });
-		prismaMock.aiMessage.updateMany.mockRejectedValueOnce(new Error("connection lost"));
+		prismaMock.aiMessage.upsert.mockRejectedValueOnce(new Error("connection lost"));
 
 		await expect(confirmHostedAction("card", actor)).resolves.toBeUndefined();
 		expect(prismaMock.aiHostedAction.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED", completedAt: null }) }));
@@ -1090,7 +1090,7 @@ describe("AI hosted action approvals", () => {
 		expect(prismaMock.scheduledTask.findUnique).toHaveBeenCalledWith(expect.objectContaining({
 			where: { id: "ai-automation:timer" },
 		}));
-		const messages = prismaMock.aiMessage.updateMany.mock.calls.map(([query]) => JSON.parse(query.data.content));
+		const messages = prismaMock.aiMessage.upsert.mock.calls.map(([query]) => JSON.parse(query.update.content));
 		expect(messages).toMatchObject([
 			{ actionId: "ordinary", status: "AWAITING_REVIEW", commandRequestId: "cmd", requiresApproval: true },
 			{ actionId: "playbook", status: "COMPLETED", runId: "run" },
@@ -1126,8 +1126,8 @@ describe("AI hosted action approvals", () => {
 		prismaMock.aiHostedAction.findMany.mockResolvedValueOnce([{ ...action, ...firstUpdate }]);
 		prismaMock.commandRequest.findUnique.mockResolvedValueOnce({ id: "late-command", status: "APPROVED" });
 		await recoverInterruptedHostedActions(new Date("2026-10-20T03:00:00Z"));
-		expect(prismaMock.aiMessage.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-			data: { content: expect.stringContaining('"commandRequestId":"late-command"') },
+		expect(prismaMock.aiMessage.upsert).toHaveBeenLastCalledWith(expect.objectContaining({
+			where: { id: "late" }, update: { content: expect.stringContaining('"commandRequestId":"late-command"') },
 		}));
 		expect(commandServiceMock.createCommandRequest).not.toHaveBeenCalled();
 	});

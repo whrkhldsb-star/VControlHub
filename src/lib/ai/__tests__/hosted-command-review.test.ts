@@ -11,7 +11,7 @@ const { db, enqueue } = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn(), $queryRaw: vi.fn(), $executeRaw: vi.fn(),
     aiHostedAction: { create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
-    aiMessage: { create: vi.fn(), updateMany: vi.fn() },
+    aiMessage: { create: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
     server: { findFirst: vi.fn(), findMany: vi.fn() },
     setting: { findMany: vi.fn(), findUnique: vi.fn() }, approvalPolicyOverride: { findMany: vi.fn() },
     commandRequest: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },

@@ -147,15 +147,9 @@ export function isInterruptedMarkerMessage(message: {
   return !calls || calls === "[]";
 }
 
+/** The action a stored reply answers: its own id, when that is the id of an action on this page. */
 function storedActionIdOf(reply: StoredConversationMessage, actionIds: ReadonlySet<string>): string | null {
-  if (reply.id && actionIds.has(reply.id)) return reply.id;
-  try {
-    const parsed: unknown = JSON.parse(reply.content);
-    const actionId = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).actionId : undefined;
-    return typeof actionId === "string" && actionIds.has(actionId) ? actionId : null;
-  } catch {
-    return null;
-  }
+  return reply.id && actionIds.has(reply.id) ? reply.id : null;
 }
 
 export function buildAiChatMessagePayload(input: {

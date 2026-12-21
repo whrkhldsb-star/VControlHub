@@ -16,11 +16,11 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-command-evidence.ts` | Config risk floors, risk reasons and the text-only audit digest |
 | `hosted-playbook.ts`, `hosted-automation-approval.ts` | Playbook proposals and locked queueing, confirmed schedules and automation tasks |
 | `hosted-safe-actions.ts` | Read-only tool execution, output masking and file pages |
-| `hosted-artifacts.ts` | Card and tool-reply persistence, reconciliation and interrupted-action recovery |
+| `hosted-artifacts.ts` | Card persistence, reconciliation and interrupted-action recovery |
 | `hosted-command-builder.ts` | Tool call → shell command, including the embedded config probe and write programs |
 | `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |
 | `hosted-endpoint.ts`, `hosted-command-review.ts` | Frozen endpoint fingerprints, command content, edits and transactional hand-off |
-| `hosted-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message |
+| `hosted-outcome.ts`, `hosted-command-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message; `persistHostedToolOutcome` writes a card's outcome reply |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
 | `execution-mode.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings, the auto-run decision, per-turn budgets, per-customer/tag policy |
 | `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts` | Provider requests, SSE parsing, the generation lease |
@@ -51,6 +51,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
    - A change to a secret-bearing line is found from nonce-keyed line digests computed on the host (`detectSecretLineChange`; the hub never holds the secret). Such a change needs explicit acknowledgement and never runs unattended (`config-write-policy.ts`).
    - Writes are compare-and-swap against the reviewed digest (`expectedBeforeSha256`, `patchAfterSha256`).
 6. **Disclosure is re-authorized, never remembered.** History replayed to the provider is re-authorized before it is sent, every 5 s while streaming (and retracted on loss), and inside the transaction that persists the reply. An action's output is shown only to viewers with `connect` on every target (`read` for `list_servers` and `query_traffic`; `disclosureCapabilityForAction`). A stream's session can only lose permissions, and plan-only mode is enforced when tools run, not just when they are offered.
+   - A tool reply is bound to its action by its id alone: every writer stores it under the action's id, since a provider call id is not unique. A reply under any other id binds nothing and is withheld, and unless it is a marked error it withholds what follows it.
    - A manual stop stores a marker with the generation's source dependencies. The page may display its in-memory text only for that same marker while it remains visible to the viewer.
    - The audit evidence chain (`../composition/audit-action.ts`) shows the creator a command's instruction, proposal and receipt only as the conversation would: the card's sources and each earlier tool result in the turn, judged by its own action, must be visible. A card the page proposed (a config rollback) shows no turn.
 7. **Tenant scope.** Conversations are scoped to `{ createdBy, teamId: currentTeamId }`, providers to their creator, and decisions to the current customer. Confirming is requester-only.

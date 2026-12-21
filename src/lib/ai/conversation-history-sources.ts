@@ -77,22 +77,9 @@ export function parseUnboundToolError(content: string): ParsedUnboundToolError |
 async function bindHistorySources(id: string, conv: Conversation, before: boolean) {
 	const bindings = new Map<string, Binding>();
 	for (const message of conv.messages) for (const action of message.hostedActions) bindings.set(action.id, { ...action, message });
-	const toolBindings = new Map<string, string>();
+	// A tool result is bound to its action by its id alone (the action id); a provider toolCallId is not unique.
 	const missing = new Set<string>();
-	for (const message of conv.messages) {
-		if (message.role !== "tool") continue;
-		let bindingId = message.id;
-		// Current results use the action id as their primary key. Legacy approval
-		// messages recorded it in the envelope; a provider toolCallId is not unique.
-		if (!bindings.has(bindingId)) {
-			try {
-				const stored = JSON.parse(message.content);
-				if (typeof stored?.actionId === "string") bindingId = stored.actionId;
-			} catch { /* no legacy binding */ }
-		}
-		toolBindings.set(message.id, bindingId);
-		if (!bindings.has(bindingId)) missing.add(bindingId);
-	}
+	for (const message of conv.messages) if (message.role === "tool" && !bindings.has(message.id)) missing.add(message.id);
 	// Each reply records the sources it was generated from; legacy replies recorded none.
 	const envelopes = new Map<string, DisclosureDependencies | null>();
 	for (const message of conv.messages) {
@@ -122,25 +109,24 @@ async function bindHistorySources(id: string, conv: Conversation, before: boolea
 		priorActions = Array.isArray(actionRows) ? actionRows : [];
 		const errorRows = typeof prisma.aiMessage?.findMany === "function"
 			? await prisma.aiMessage.findMany({
-				where: { ...priorWhere, role: "tool", id: { notIn: priorActions.map((action) => action.id) }, NOT: { content: { contains: "\"actionId\"" } } },
+				where: { ...priorWhere, role: "tool", id: { notIn: priorActions.map((action) => action.id) } },
 				select: { id: true, content: true },
 			})
 			: [];
 		priorToolErrors = Array.isArray(errorRows) ? errorRows : [];
 	}
-	return { chronological, envelopes, bindings, toolBindings, priorActions, priorToolErrors, hasLegacyReply };
+	return { chronological, envelopes, bindings, priorActions, priorToolErrors, hasLegacyReply };
 }
 
 type Sources = Awaited<ReturnType<typeof bindHistorySources>>;
 
 async function resolveHistoryGrants(conv: Conversation, session: TeamSession, sources: Sources) {
-	const { bindings, toolBindings, envelopes, priorActions, priorToolErrors } = sources;
+	const { bindings, envelopes, priorActions, priorToolErrors } = sources;
 	const allServerIds = new Set<string>();
 	for (const action of [...bindings.values(), ...priorActions]) for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
 	const unboundToolErrors = new Map<string, ParsedUnboundToolError>();
 	for (const message of conv.messages) {
-		if (message.role !== "tool") continue;
-		if (bindings.has(toolBindings.get(message.id) ?? "")) continue;
+		if (message.role !== "tool" || bindings.has(message.id)) continue;
 		const parsedError = parseUnboundToolError(message.content);
 		if (!parsedError) continue;
 		unboundToolErrors.set(message.id, parsedError);
@@ -161,32 +147,22 @@ async function resolveHistoryGrants(conv: Conversation, session: TeamSession, so
 		? await loadDeletedServerIds(unreadableServerIds).catch(() => new Set<string>())
 		: new Set<string>();
 	const knowledgeIds = new Set<string>();
+	// A knowledge search is judged by the knowledge bases its action's result came from (its reply holds the same hits).
 	for (const action of [...bindings.values(), ...priorActions]) for (const kb of knowledgeBasesOfAction(action) ?? []) knowledgeIds.add(kb);
-	// Legacy tool rows may be the only surviving copy of the hits. Never infer provenance from an empty action result.
-	const toolKnowledge = new Map<string, string[] | null>();
-	for (const message of conv.messages) {
-		if (message.role !== "tool" || bindings.get(toolBindings.get(message.id) ?? "")?.actionType !== "search_knowledge") continue;
-		const bases = knowledgeBasesOfAction({ actionType: "search_knowledge", result: message.content });
-		toolKnowledge.set(message.id, bases);
-		for (const kb of bases ?? []) knowledgeIds.add(kb);
-	}
 	for (const deps of envelopes.values()) for (const kb of deps?.knowledgeBases ?? []) knowledgeIds.add(kb);
 	const rows = [...bindings.values(), ...priorActions];
 	const [visibleKnowledge, origins] = await Promise.all([loadVisibleKnowledgeBases(session, knowledgeIds),
 		evaluateDisclosureDependencies(session, rows.map(cardSourceDependencies), prisma, bindings)]);
 	const hiddenOrigins = new Set(rows.filter((_, i) => !origins[i]).map(row => row.id));
-	return {
-		grants, canReadServers, deletedServers, hiddenOrigins, visibleKnowledge, toolKnowledge,
-		unboundToolErrors, priorErrors,
-	};
+	return { grants, canReadServers, deletedServers, hiddenOrigins, visibleKnowledge, unboundToolErrors, priorErrors };
 }
 
 export async function historyDisclosure(
 	id: string, conv: Conversation, session: TeamSession, before: boolean, replaySources?: Map<string, DisclosureActionRow>,
 ) {
 	const sources = await bindHistorySources(id, conv, before);
-	const { bindings, toolBindings, chronological, envelopes, priorActions, hasLegacyReply } = sources;
-	const { grants, canReadServers, deletedServers, hiddenOrigins, visibleKnowledge, toolKnowledge, unboundToolErrors, priorErrors }
+	const { bindings, chronological, envelopes, priorActions, hasLegacyReply } = sources;
+	const { grants, canReadServers, deletedServers, hiddenOrigins, visibleKnowledge, unboundToolErrors, priorErrors }
 		= await resolveHistoryGrants(conv, session, sources);
 	for (const [id, action] of bindings) replaySources?.set(id, action);
 	function visibility(action: Binding) {
@@ -245,7 +221,7 @@ export async function historyDisclosure(
 	// only to the deletion of its server does not count).
 	const withheldSource = priorActions.some((action) => (!visibility(action).allVisible || !listingFieldsStillVisible(action, session)) && !lostToDeletion(action)) || priorErrors.some((parsedError) => !safeError(parsedError));
 	return {
-		chronological, envelopes, bindings, toolBindings, unboundToolErrors, toolKnowledge, visibleKnowledge,
+		chronological, envelopes, bindings, unboundToolErrors,
 		visibility, lostToDeletion, dependenciesVisible, failsForDeletion, legacyKnowledgeReadable, safeError, withheldSource,
 	};
 }

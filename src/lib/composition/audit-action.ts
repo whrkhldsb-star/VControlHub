@@ -1,7 +1,7 @@
 import { parseUnboundToolError } from "@/lib/ai/conversation-history-sources";
 import {
   actionDisclosure, ASSISTANT_ORIGIN_SELECT, cardSourceDependencies, DISCLOSURE_ACTION_SELECT, emptyDisclosureDependencies,
-  evaluateDisclosureDependencies, knowledgeBasesOfAction, loadServerDisclosureGrants, type DisclosableAction,
+  evaluateDisclosureDependencies, loadServerDisclosureGrants, type DisclosableAction,
 } from "@/lib/ai/hosted-disclosure";
 import { allowsAnyLiveTeamForAction, missingHostedPermission, requiredPermissionForAction } from "@/lib/ai/hosted-helpers";
 import { collectHostedActionServerIds, visibleTrafficSummary } from "@/lib/ai/hosted-snapshot";
@@ -80,35 +80,20 @@ async function visibleHostedActionServers(
 
 type ConversationMessage = { id: string; role: string; content: string; toolCallId: string | null; createdAt: Date };
 
-/** The action a legacy tool reply names in its stored envelope (current replies are keyed by the action id). */
-function envelopeActionId(message: ConversationMessage): string | null {
-  try {
-    const stored: unknown = JSON.parse(message.content);
-    return isRecord(stored) && typeof stored.actionId === "string" ? stored.actionId : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A stored tool reply answers this action: keyed by its id, or a legacy envelope naming it. */
-function answersAction(message: ConversationMessage, actionId: string): boolean {
-  return message.id === actionId || envelopeActionId(message) === actionId;
-}
-
 /**
  * Whether the conversation view (ai/conversation-history) shows this turn's
  * proposal to its creator today: what the card was generated from must be
  * visible, and so must each tool result before it in the turn, judged by its
- * own action (bound by its id or a legacy envelope, with the same call id) and
- * that action's sources. A result no action is bound to withholds what follows
- * unless it is an error that discloses nothing the viewer may not see.
+ * own action (bound by its id, with the same call id) and that action's
+ * sources. A result no action is bound to withholds what follows unless it is
+ * an error that discloses nothing the viewer may not see.
  */
 async function proposalVisible(
   session: SessionPayload,
   action: DisclosableAction & { conversationId: string },
   earlier: ConversationMessage[],
 ): Promise<boolean> {
-  const ids = [...new Set(earlier.flatMap((row) => [row.id, envelopeActionId(row) ?? row.id]))];
+  const ids = earlier.map((row) => row.id);
   const rows = ids.length === 0 ? [] : await prisma.aiHostedAction.findMany({
     where: { conversationId: action.conversationId, id: { in: ids } },
     select: DISCLOSURE_ACTION_SELECT,
@@ -117,7 +102,7 @@ async function proposalVisible(
   const grants = await loadServerDisclosureGrants(session, rows.flatMap((row) => collectHostedActionServerIds(row)));
   const sources = [cardSourceDependencies(action)];
   for (const row of earlier) {
-    const bound = actions.get(row.id) ?? actions.get(envelopeActionId(row) ?? "");
+    const bound = actions.get(row.id);
     if (!bound) {
       const error = parseUnboundToolError(row.content);
       if (error?.kind === "disclosedServers") sources.push({ ...emptyDisclosureDependencies(), servers: error.servers });
@@ -125,9 +110,8 @@ async function proposalVisible(
       continue;
     }
     if (bound.toolCallId !== row.toolCallId || !actionDisclosure(session, grants, bound).allVisible) return false;
-    // A knowledge search is judged by the knowledge bases its stored result came from.
-    const bases = bound.actionType === "search_knowledge" ? knowledgeBasesOfAction({ actionType: bound.actionType, result: row.content }) : [];
-    sources.push(cardSourceDependencies(bound), { ...emptyDisclosureDependencies(), knowledgeBases: bases ?? [], ...(bases === null && { unbounded: true }) });
+    // A knowledge search is judged by the knowledge bases its result came from (part of its action's sources).
+    sources.push(cardSourceDependencies(bound));
   }
   return (await evaluateDisclosureDependencies(session, sources, prisma, actions)).every(Boolean);
 }
@@ -216,7 +200,7 @@ async function actionMessages(
     select: { id: true, role: true, content: true, toolCallId: true, createdAt: true },
   });
   const proposal = rows.find((row) => row.id === action.messageId);
-  const reply = rows.find((row) => row.role === "tool" && row.toolCallId === action.toolCallId && answersAction(row, action.id));
+  const reply = rows.find((row) => row.role === "tool" && row.toolCallId === action.toolCallId && row.id === action.id);
   const earlier = rows.filter((row) => row.role === "tool" && row !== reply && proposal && row.createdAt <= proposal.createdAt);
   // Once the proposal is withheld, so is the reply to its call.
   const shown = Boolean(proposal) && await proposalVisible(session, action, earlier);

@@ -45,7 +45,7 @@ type Disclosure = Awaited<ReturnType<typeof historyDisclosure>>;
 
 function withheldMessages(disclosure: Disclosure, session: TeamSession) {
 	const {
-		chronological, envelopes, bindings, toolBindings, unboundToolErrors, toolKnowledge, visibleKnowledge,
+		chronological, envelopes, bindings, unboundToolErrors,
 		visibility, lostToDeletion, dependenciesVisible, failsForDeletion, legacyKnowledgeReadable, safeError,
 	} = disclosure;
 	let { withheldSource } = disclosure;
@@ -84,15 +84,13 @@ function withheldMessages(disclosure: Disclosure, session: TeamSession) {
 			continue;
 		}
 		if (message.role !== "tool") continue;
-		const action = bindings.get(toolBindings.get(message.id) ?? "");
+		const action = bindings.get(message.id);
 		const unboundError = !withheldCall && !action ? unboundToolErrors.get(message.id) : undefined;
 		// Withheld for the viewer's grants (or an unprovable binding), as opposed to only following a withheld call.
-		const accessHidden = !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible ||
-			(toolKnowledge.has(message.id) && !toolKnowledge.get(message.id)?.every(kb => visibleKnowledge.has(kb)));
+		const accessHidden = !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible;
 		const hideTool = withheldCall || accessHidden;
 		// Hidden for nothing but the deletion of its server: the turn stays withheld, later turns are not tainted.
-		const deletionOnly = Boolean(action && action.toolCallId === message.toolCallId && lostToDeletion(action) &&
-			(!toolKnowledge.has(message.id) || toolKnowledge.get(message.id)?.every(kb => visibleKnowledge.has(kb))));
+		const deletionOnly = Boolean(action && action.toolCallId === message.toolCallId && lostToDeletion(action));
 		if (action) turnActions.add(action.id);
 		if (hideTool) hiddenTools.add(message.id);
 		if (hideTool && !safeError(unboundError)) {
@@ -111,7 +109,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	replaySources?: Map<string, DisclosureActionRow>) {
 	const conv = await loadOwnedConversation(id, session, before);
 	const disclosure = await historyDisclosure(id, conv, session, Boolean(before), replaySources);
-	const { chronological, bindings, toolBindings, visibility, toolKnowledge } = disclosure;
+	const { chronological, bindings, visibility } = disclosure;
 	const { hiddenTools, hiddenAssistants, withheldTools } = withheldMessages(disclosure, session);
 	// The pins the viewer may still see; the stored set keeps scoping execution.
 	const disclosedPinnedServerIds = await disclosablePinnedServerIds(conv.pinnedServerIds ?? [], session);
@@ -122,7 +120,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		messages: chronological.map((message, index) => {
 			const hideTool = message.role === "tool" && hiddenTools.has(message.id);
 			const hideAssistant = message.role === "assistant" && hiddenAssistants.has(message.id);
-			const boundAction = message.role === "tool" && !hideTool ? bindings.get(toolBindings.get(message.id) ?? "") : undefined;
+			const boundAction = message.role === "tool" && !hideTool ? bindings.get(message.id) : undefined;
 			// A call whose action or reply is withheld keeps its id (history pairing) but not its arguments:
 			// its action is bound by this assistant message and the call id, never by the call id alone.
 			let toolCalls = message.toolCalls;
@@ -142,7 +140,6 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			return {
 				...message,
 				replayActionType: boundAction?.actionType,
-				replayKnowledgeBases: boundAction ? toolKnowledge.get(message.id) ?? [] : [],
 				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
 				...(boundAction ? { content: reprojectStoredQueryResult(boundAction.actionType, message.content, session) ?? message.content } : {}),
 				// A withheld reply says that it is withheld, and why: an empty bubble with a Copy button explained nothing.

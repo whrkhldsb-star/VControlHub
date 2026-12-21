@@ -169,26 +169,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hosted chat
     expect((await getConversationById(fresh.id, session)).title).toBe("New conversation");
   });
 
-  it("consolidates legacy placeholders by action ID without changing their position or another call's reply", async () => {
-    const input = await proposal();
-    const [legacy, current] = await Promise.all([createHostedAction(input), createHostedAction(input)]);
-    const original = await prisma.aiMessage.findUniqueOrThrow({ where: { id: legacy.id } });
-    await prisma.aiMessage.delete({ where: { id: legacy.id } });
-    const row = { conversationId: original.conversationId, role: "tool", toolCallId: original.toolCallId, content: original.content };
-    await prisma.aiMessage.createMany({ data: [
-      { ...row, createdAt: original.createdAt }, { ...row, createdAt: new Date(original.createdAt.getTime() + 1) },
-    ] });
-    await rejectHostedAction(legacy.id, session, "cancel");
-    const replies = await prisma.aiMessage.findMany({ where: { conversationId: input.conversationId, role: "tool" } });
-    expect(replies).toHaveLength(2);
-    const migrated = replies.find((reply) => reply.id === legacy.id)!;
-    expect(migrated.createdAt).toEqual(original.createdAt);
-    expect(JSON.parse(migrated.content)).toMatchObject({ actionId: legacy.id, status: "REJECTED" });
-    expect(JSON.parse(replies.find((reply) => reply.id === current.id)!.content)).toMatchObject({
-      actionId: current.id, status: "PENDING_APPROVAL",
-    });
-  });
-
   it("locks the parent first when deletion overlaps a claim", async () => {
     const input = await proposal();
     const card = await createHostedAction(input);

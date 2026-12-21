@@ -113,7 +113,7 @@ describe("sources of assistant replies and cards", () => {
     const action = { ...card("execute_command", { command: "parent-derived" }, { serverId: "node", commandRequestId: "request", errorMessage: "parent-error" }), message: parent };
     db.server.findMany.mockResolvedValue([endpoint("node")]); db.aiHostedAction.findFirst.mockResolvedValue(action);
     db.aiHostedAction.findMany.mockResolvedValue([action]); db.aiMessage.findFirst.mockResolvedValue(parent);
-    conversation([msg("row", "tool", JSON.stringify({ actionId: "action", data: "parent-output" }), { toolCallId: "call" })]);
+    conversation([msg("action", "tool", JSON.stringify({ actionId: "action", data: "parent-output" }), { toolCallId: "call" })]);
     db.knowledgeBase.findMany.mockResolvedValue([{ id: "origin-kb" }]);
     expect((await getPendingActions(viewer))[0]?.params).toContain("parent-derived");
     expect((await getConversationById("conv", viewer)).messages[0]?.content).toContain("parent-output");
