@@ -62,6 +62,13 @@ function normalizeIntegerSetting(
 	return { key, value: String(integer) };
 }
 
+/** A number whose blank or fraction is refused rather than read as 0 or cut short. */
+function normalizeWholeNumberSetting(key: string, value: string, label: string, min: number, max: number) {
+	const text = value.trim();
+	if (!/^\d+$/.test(text)) throw new ValidationError(t("backend.settings.mustBeNumber", { label }));
+	return normalizeIntegerSetting(key, text, label, min, max);
+}
+
 function normalizeBooleanSetting(key: string, value: string) {
 	if (value !== "true" && value !== "false") {
 		throw new ValidationError(t("backend.settings.mustBeBoolean", { key }));
@@ -101,6 +108,10 @@ function normalizeSettingValue(key: string, value: string) {
 			return normalizeBooleanSetting(key, value);
 		case "smtp.port":
 			return normalizeIntegerSetting(key, value || "587", t("backend.settings.label.smtpPort"), 1, 65_535);
+		case "offsite.dailyWindowHour":
+			return normalizeWholeNumberSetting(key, value, t("backend.settings.label.offsiteDailyWindowHour"), 0, 23);
+		case "offsite.retentionDays":
+			return normalizeWholeNumberSetting(key, value, t("backend.settings.label.offsiteRetentionDays"), 1, 3650);
 		case "smtp.from": {
 			const trimmed = value.trim();
 			if (trimmed && !isSettingsEmail(trimmed)) {
@@ -288,7 +299,7 @@ export async function PATCH(request: Request) {
 		const offsiteEntries = entries.filter((entry) => entry.key.startsWith("offsite."));
 		if (offsiteEntries.length > 0) {
 			try {
-				const config = parseConfigFromMap(Object.fromEntries(offsiteEntries.map((entry) => [entry.key, entry.value])), true);
+				const config = parseConfigFromMap(Object.fromEntries(offsiteEntries.map((entry) => [entry.key, entry.value])));
 				for (const entry of offsiteEntries) {
 					if (OFFSITE_SETTING_KEYS.some((key) => key === entry.key)) {
 						entry.value = String(config[entry.key.slice(8) as keyof typeof config]);

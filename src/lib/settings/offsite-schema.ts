@@ -37,14 +37,10 @@ export const OFFSITE_SETTING_KEYS = OffsiteConfigSchema.keyof().options.map(offs
 
 const storedBoolean = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
-export function parseConfigFromMap(settings: Record<string, string>, explicit = false): OffsiteConfig {
+export function parseConfigFromMap(settings: Record<string, string>): OffsiteConfig {
 	const value = (key: typeof OFFSITE_SETTING_KEYS[number]) => settings[key] ?? SETTING_DEFAULTS[key];
-	// Older forms stored a blank for "use default". New explicit inputs must
-	// be whole numbers before they can replace a policy.
-	const integer = (key: "offsite.dailyWindowHour" | "offsite.retentionDays") => {
-		const raw = value(key).trim();
-		return offsiteInteger.safeParse(!explicit && raw === "" ? SETTING_DEFAULTS[key] : raw).data;
-	};
+	// A whole number, stored or about to be: a blank is not a policy.
+	const integer = (key: "offsite.dailyWindowHour" | "offsite.retentionDays") => offsiteInteger.safeParse(value(key).trim()).data;
 	return OffsiteConfigSchema.parse({
 		enabled: storedBoolean.safeParse(value("offsite.enabled")).data,
 		provider: value("offsite.provider"),

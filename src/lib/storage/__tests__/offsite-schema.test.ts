@@ -68,12 +68,12 @@ describe("parseConfigFromMap", () => {
 		expect(config.pathPrefix).toBe("vcontrolhub-backups/");
 	});
 
-	it("reads an emptied retention or window field as its default instead of 0", () => {
-		// The settings form calls an empty box "the default" and sent "" to the server, which stored it; Number("") is
-		// 0, so the retention failed validation (every use of the off-site config threw) and the window moved to 00:00.
-		const config = parseConfigFromMap({ "offsite.retentionDays": "", "offsite.dailyWindowHour": " " });
-		expect(config.retentionDays).toBe(30);
-		expect(config.dailyWindowHour).toBe(3);
+	it("refuses a blank retention or window instead of reading it as 0", () => {
+		// Number("") is 0: a retention of 0 days, a window at 00:00. Forms of earlier releases stored a blank for the
+		// default; the release migration removed those rows, so an unset field reads as its default.
+		expect(() => parseConfigFromMap({ "offsite.retentionDays": "" })).toThrow();
+		expect(() => parseConfigFromMap({ "offsite.dailyWindowHour": " " })).toThrow();
+		expect(parseConfigFromMap({})).toMatchObject({ retentionDays: 30, dailyWindowHour: 3 });
 	});
 
 	it("drops whitespace pasted around the secret key", () => {
