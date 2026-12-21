@@ -51,8 +51,7 @@ export async function latestVerifiedOffsiteCopy(destination: string, prefix: str
   for await (const row of storedReceipts()) {
     const receipt = receiptSchema.parse(JSON.parse(row.value));
     if (receipt.destination !== destination || !receipt.key.startsWith(prefix)) continue;
-    // Earlier unversioned uploads saved the modification time only after a matching HEAD.
-    const verified = receipt.verifiedAt ?? (!receipt.versionId && receipt.etag && receipt.modifiedAt ? receipt.uploadedAt : null);
+    const verified = receipt.verifiedAt;
     if (verified && (!latest || Date.parse(verified) > latest.getTime())) latest = new Date(verified);
   }
   return latest;
