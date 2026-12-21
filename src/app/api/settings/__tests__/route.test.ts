@@ -99,6 +99,8 @@ describe("/api/settings audit coverage", () => {
     for (const bad of ["", "nope", "12.3", "0", "3651"]) {
       expect((await patch({ "offsite.retentionDays": bad, "platform.name": "changed" })).status).toBe(400);
     }
+    const refused = await patch({ "offsite.dailyWindowHour": "24", "offsite.retentionDays": "12.3" });
+    expect((await refused.json()).details).toEqual(["Offsite daily push window (hour) must be between 0 and 23", "Offsite retention days must be a number"]);
     expect((await patch({ "offsite.enabled": "off" })).status).toBe(400);
     expect(mocks.setManySettings).not.toHaveBeenCalled();
     expect((await patch({ "offsite.retentionDays": " 0365 ", "offsite.pathPrefix": "archive", "offsite.enabled": "1" })).status).toBe(200);
