@@ -11,7 +11,7 @@ import { prisma } from "@/lib/db";
 import { claimNextJob } from "@/lib/job/service";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
-import { admitLegacyMediaScan, enqueueMediaScan, executeMediaScan, mediaScanStatus, runMediaScanWorkerOnce } from "../scan-job";
+import { enqueueMediaScan, executeMediaScan, mediaScanStatus, runMediaScanWorkerOnce } from "../scan-job";
 import * as media from "../service";
 
 const auth = vi.hoisted(() => ({ session: null as TeamSession | null }));
@@ -59,11 +59,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable med
     await expect(mediaScanStatus(inB, requests[0]!.id)).rejects.toMatchObject({ status: 404 });
     await expect(mediaScanStatus(customer, requests[0]!.id)).rejects.toMatchObject({ status: 404 });
     await expect(enqueueMediaScan(customer, other, null)).rejects.toMatchObject({ status: 404 });
-    await expect(admitLegacyMediaScan()).rejects.toMatchObject({ status: 409 });
     await prisma.job.deleteMany({ where: mine });
-    const release = await admitLegacyMediaScan();
-    try { await expect(enqueueMediaScan(all, null, null)).rejects.toMatchObject({ status: 409 }); }
-    finally { await release(); }
     const global = await enqueueMediaScan(all, null, null);
     expect((await mediaScanStatus(all))?.id).toBe(global.id);
     expect(await mediaScanStatus(inA)).toBeNull();

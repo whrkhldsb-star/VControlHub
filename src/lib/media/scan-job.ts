@@ -5,13 +5,12 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
 import { writeAuditLog } from "@/lib/auth/audit-log";
-import { lockForTransaction, tryAcquireAdvisoryLock, tryLockForTransactionShared } from "@/lib/concurrency/advisory-lock";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
-import { hasActiveJob } from "@/lib/job/active-job";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob, executeClaimedJob } from "@/lib/job/runner";
@@ -24,8 +23,6 @@ import { MEDIA_SCAN_JOB_TYPE as TYPE } from "./job-type";
 
 export { MEDIA_SCAN_JOB_TYPE } from "./job-type";
 const ACTIVE = ["PENDING", "RUNNING"] satisfies Job["status"][];
-// compat(remove by 2027-03-31): synchronous scan callers from before durable scan requests share this global session lock.
-const LEGACY_FENCE = "legacy-request";
 const LEASE_MS = computeLeaseMs("media-scan");
 const WORKER_ID = `${hostname()}:media-scan:${process.pid}`;
 const logger = createLogger("media-scan");
@@ -88,7 +85,6 @@ export async function enqueueMediaScan(session: TeamSession, nodeId: string | nu
       const prior = await tx.job.findFirst({ where: { ...same, events: { some: { type: "media.scan.request", message: requestKey } } } });
       if (prior) return statusOf(prior);
     }
-    if (!await tryLockForTransactionShared(tx, TYPE, LEGACY_FENCE)) throw conflict();
     const active = { type: TYPE, status: { in: ACTIVE } };
     const existing = await tx.job.findFirst({ where: { ...active, ...same } });
     if (!existing) {
@@ -106,17 +102,6 @@ export async function enqueueMediaScan(session: TeamSession, nodeId: string | nu
     if (requestKey) await tx.jobEvent.create({ data: { jobId: job.id, type: "media.scan.request", message: requestKey } });
     return statusOf(job);
   });
-}
-
-/** Legacy callers run synchronously and have no durable scope row. Hold one global session lock
- * through that request; durable admission checks its shared counterpart before it commits. */
-export async function admitLegacyMediaScan() {
-  const release = await tryAcquireAdvisoryLock(TYPE, LEGACY_FENCE);
-  if (!release) throw conflict();
-  try {
-    if (await hasActiveJob(TYPE)) throw conflict();
-    return release;
-  } catch (error) { await release(); throw error; }
 }
 
 /** Reclaim resumes the first uncommitted node or media page. Media writes and their checkpoint

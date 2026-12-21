@@ -77,11 +77,9 @@ describe("S3-6: the media scan writes a page at once", () => {
 		expect(db.mediaItem.updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: "m_moved" }, data: { relativePath: "videos/b.mp4" } });
 	});
 
-	it("follows a durable job's named stages while preserving the legacy split requests", () => {
+	it("follows a durable job's named stages", () => {
 		const button = text("src/app/media/media-scan-button.tsx");
 		expect(button).toContain('"/api/media?job=1"');
 		for (const stage of ["indexing", "scanning"]) expect(button).toContain(`mediaScanButton.stage.${stage}`);
-		expect(text("src/app/api/media/route.ts")).toContain('if (search.get("scan") === "0") {');
-		expect(text("src/app/api/media/route.ts")).toContain('search.get("index") !== "0"');
 	});
 });

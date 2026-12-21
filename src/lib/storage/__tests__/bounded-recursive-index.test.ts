@@ -169,7 +169,7 @@ describe("S3-P1-6 folders are indexed with their subfolders, within bounds, and 
   });
 
   it("the scan route, the search page and folder shares all go through the bounded indexer and say when it is partial", () => {
-    expect(source("src/app/api/media/route.ts")).toContain("scanMediaFromFileEntries(session.userId, session, { indexFolders })");
+    expect(source("src/lib/media/scan-job.ts")).toContain("createRecursiveIndexBudget(");
     expect(source("src/app/media/media-scan-button.tsx")).toContain("mediaScanButton.partialLimit");
     expect(source("src/app/files/unified-file-search.tsx")).toContain("<IndexCoverageNotice");
     const action = source("src/app/api/files/reindex/route.ts");
