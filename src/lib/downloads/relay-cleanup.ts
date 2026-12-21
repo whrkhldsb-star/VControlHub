@@ -16,7 +16,7 @@ import { indexDownloadedFileEntry } from "./helpers";
 import { shellQuote } from "@/lib/shell-quote";
 import { resolveTaskDrive } from "./destination";
 import { getDownloadTargetRelativePath, resolveDownloadTargetPath } from "./target-path";
-import { parseTransferManifest, relayCleanupConfirmed, relayMetadataGid, RELAY_PAUSE_MS } from "./transfer-manifest";
+import { parseTransferManifest, relayCleanupConfirmed, relayMetadataGid } from "./transfer-manifest";
 import { t } from "@/lib/i18n/service-translations";
 
 /** Terminal rows are the durable cleanup queue. The receipt is committed last, after all side effects. */
@@ -142,8 +142,7 @@ export async function sweepTerminalRelays() {
     UPDATE download_tasks SET status = 'FAILED', "updatedAt" = ${DB_UTC_NOW}, "errorMessage" = ${t("backend.downloads.relayPausedTooLong")}
     WHERE status = 'PENDING' AND "aria2Gid" IS NOT NULL AND
       CASE WHEN jsonb_typeof("transferManifest"->'pausedUntil') = 'number'
-        THEN ("transferManifest"->>'pausedUntil')::numeric <= ${now}
-        ELSE "updatedAt" < ${new Date(now - RELAY_PAUSE_MS)} END`;
+        THEN ("transferManifest"->>'pausedUntil')::numeric <= ${now} ELSE true END`;
   await prisma.$executeRaw`
     UPDATE download_tasks d SET status = 'FAILED', "updatedAt" = ${DB_UTC_NOW}, "errorMessage" = ${t("backend.downloads.reconcile.relayInterrupted")}
     WHERE status = 'RUNNING' AND (d."relayMode" OR d."aria2Gid" IS NOT NULL)

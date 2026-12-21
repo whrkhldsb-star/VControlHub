@@ -2,7 +2,7 @@
  * Download execution strategies — aria2 relay and direct download.
  */
 
-import { updateClaimedDownload, type DownloadClaim } from "./claim";
+import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { prepareTrackerEgress } from "./tracker-egress";
 import { relayContentStatus } from "./relay-status";
@@ -24,7 +24,7 @@ import type { StorageWriteCapacity } from "@/lib/storage/access-control";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { randomBytes } from "node:crypto";
 import {
-  relayState, relayMetadataGid,
+  relayState, relayMetadataGid, relayPausedUntil,
   hashTransferFile, parseTransferManifest, type TransferManifest,
 } from "./transfer-manifest";
 import { pinHttpSourceForAria2, resolveDownloadRedirects } from "@/lib/downloads/redirect-chain";
@@ -97,12 +97,28 @@ async function startRelayDownload(run: RelayRun, reservedGid: string, reservatio
  catch { throw new RelayLaunchUnconfirmed(); }
  run.ownedGid = run.gid;
  if (run.gid !== reservedGid) throw new Error("Aria2 did not honor the reserved gid");
+ return recordRelayLaunch(run, reservedGid, reservation.deadline ?? Date.now() + 7200_000);
+}
 
- const recorded = await run.update({
-  where: { id: run.taskId, aria2Gid: reservedGid, status: { in: ["RUNNING", "PENDING"] } },
-  data: { aria2Gid: run.gid, transferManifest: { phase: "dispatched", deadline: reservation.deadline ?? Date.now() + 7200_000 }, progress: t("backend.downloads.progress.relayInProgress") },
+/**
+ * Record that aria2 accepted the launch. The user can pause the reserved gid as soon as aria2 knows it, before this
+ * write: the task is PENDING again then and stays paused, with the deadline and progress text its pause wrote.
+ */
+async function recordRelayLaunch(run: RelayRun, reservedGid: string, deadline: number) {
+ run.signal?.throwIfAborted();
+ return prisma.$transaction(async tx => {
+  await lockDownloadClaim(tx, run.claim);
+  run.signal?.throwIfAborted();
+  const [row] = await tx.$queryRaw<{ status: string; transferManifest: unknown }[]>`
+   SELECT status, "transferManifest" FROM download_tasks
+   WHERE id = ${run.taskId} AND "aria2Gid" = ${reservedGid} AND status IN ('RUNNING', 'PENDING') FOR UPDATE`;
+  if (!row) return false;
+  const launched = { phase: "dispatched", deadline };
+  await tx.downloadTask.update({ where: { id: run.taskId }, data: row.status === "PENDING"
+   ? { transferManifest: { ...relayState(row.transferManifest), ...launched, pausedUntil: relayPausedUntil(row.transferManifest) } }
+   : { transferManifest: launched, progress: t("backend.downloads.progress.relayInProgress") } });
+  return true;
  });
- return recorded.count > 0;
 }
 
 type RelayTaskRow = { status: string; aria2Gid: string | null; transferManifest: unknown } | null;

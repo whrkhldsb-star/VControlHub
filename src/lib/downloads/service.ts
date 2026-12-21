@@ -13,7 +13,6 @@ import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
 import { canAccessDownloadTask, taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
 import { getDownloadTargetRelativePath } from "./target-path";
-import { parseTransferManifest, relayPauseDeadline, relayPauseReceipt } from "./transfer-manifest";
 
 const RECENT_DOWNLOADS_SHOWN = 8;
 const RECENT_DOWNLOADS_SCAN = 50;
@@ -140,7 +139,6 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     completedBytes?: string | null;
     totalBytes?: string | null;
     downloadSpeed?: string | null;
-    transferManifest?: ReturnType<typeof relayPauseReceipt>;
   };
   const aria2FieldByTaskId = new Map<string, Aria2LiveFields>();
   // Rows that changed while aria2 was asked (cancelled, say): shown as stored.
@@ -164,11 +162,6 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
             if (a.status === "error" || a.status === "removed") {
               terminalUpdate.status = "FAILED";
               terminalUpdate.errorMessage = t("apiDownloads.aria2ErrorWithStatus", locale, { status: a.status });
-            }
-            // Legacy pauses use the last write time for their deadline. Save it
-            // before this progress write advances updatedAt.
-            if (task.status === "PENDING" && !terminalUpdate.status && !parseTransferManifest(task.transferManifest)) {
-              terminalUpdate.transferManifest = relayPauseReceipt(task.transferManifest, relayPauseDeadline(task));
             }
             return prisma.downloadTask
               .updateMany({ where: { id: taskId, status: task.status, aria2Gid: gid, updatedAt: task.updatedAt }, data: terminalUpdate })

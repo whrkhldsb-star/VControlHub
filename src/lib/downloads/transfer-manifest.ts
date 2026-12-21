@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { z } from "zod";
 
+import { isRecord } from "@/lib/type-guards";
 import { isPlainDownloadName } from "./file-name";
 
 const memberPath = z.string().min(1).refine((value) => value.split("/").every(isPlainDownloadName));
@@ -33,10 +34,15 @@ export const downloadHistoryRemovable: Prisma.DownloadTaskWhereInput = {
 };
 
 export const RELAY_PAUSE_MS = 24 * 3600_000;
-export function relayPauseDeadline(task: { transferManifest: unknown; updatedAt: Date }) {
-  const receipt = task.transferManifest;
-  if (receipt && typeof receipt === "object" && "pausedUntil" in receipt && typeof receipt.pausedUntil === "number") return receipt.pausedUntil;
-  return task.updatedAt.getTime() + RELAY_PAUSE_MS;
+/** When a paused relay is given up: every pause records it (`relayPauseReceipt`). */
+export function relayPausedUntil(receipt: unknown): number | undefined {
+  return isRecord(receipt) && typeof receipt.pausedUntil === "number" ? receipt.pausedUntil : undefined;
+}
+
+/** A pause is over at its recorded deadline. A paused row without one has no time left (the sweep reads it so too). */
+export function relayPauseOver(receipt: unknown, now = Date.now()) {
+  const until = relayPausedUntil(receipt);
+  return until === undefined || until <= now;
 }
 
 export function relayMetadataGid(value: unknown): string | undefined {

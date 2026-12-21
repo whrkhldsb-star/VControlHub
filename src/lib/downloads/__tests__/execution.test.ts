@@ -15,6 +15,9 @@ const prismaMock = {
     updateMany: vi.fn(),
     update: vi.fn(),
   },
+  // The relay launch record locks the task row it updates.
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(async (body: (tx: unknown) => unknown) => body(prismaMock)),
 };
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 
@@ -99,6 +102,7 @@ beforeEach(() => {
   prismaMock.downloadTask.findUnique.mockResolvedValue({ teamId: "team-1" });
   prismaMock.downloadTask.updateMany.mockResolvedValue({ count: 1 });
   prismaMock.downloadTask.update.mockResolvedValue({});
+  prismaMock.$queryRaw.mockResolvedValue([{ status: "RUNNING", transferManifest: { phase: "reserved" } }]);
   fsMock.readdir.mockResolvedValue([]);
 });
 

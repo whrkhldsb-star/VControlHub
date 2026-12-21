@@ -20,7 +20,7 @@ import { notifyLogger, type DownloadServer } from "./execution-context";
 import { relayCapacityProblem, cleanupTemp } from "./relay-publication";
 import { relayContentStatus } from "./relay-status";
 import type { prepareTrackerEgress } from "./tracker-egress";
-import { relayMetadataGid, relayPauseDeadline, relayState, type TransferManifest } from "./transfer-manifest";
+import { relayMetadataGid, relayPauseOver, relayState, type TransferManifest } from "./transfer-manifest";
 
 /** One relay execution: its inputs and the aria2 identity it follows while it runs. */
 export type RelayRun = {
@@ -73,7 +73,7 @@ type PollStep = "next" | "stop" | RelayCompletion;
 
 /** Paused by the user (the row went back to PENDING): give up on a task left paused too long. */
 async function checkPausedRelay(run: RelayRun, current: { transferManifest: unknown; updatedAt: Date }): Promise<"next" | "stop"> {
-  if (relayPauseDeadline(current) > Date.now()) return "next";
+  if (!relayPauseOver(current.transferManifest)) return "next";
   const expired = await run.update({ where: { id: run.taskId, status: "PENDING", updatedAt: current.updatedAt }, data: { status: "FAILED", errorMessage: t("backend.downloads.relayPausedTooLong") } });
   if (!expired.count) return "next";
   await removeRelayGid(run.gid);

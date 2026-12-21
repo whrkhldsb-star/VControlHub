@@ -18,7 +18,7 @@ import { isMagnetLink, mapAria2RelayStatus, buildProgressText } from "./helpers"
 import { directProgress, probeDirectDownloadRemote } from "./reconcile";
 import { relayContentStatus } from "./relay-status";
 import { requireDownloadTask, taskDownloadAccess } from "./route-helpers";
-import { RELAY_PAUSE_MS, parseTransferManifest, relayMetadataGid, relayPauseDeadline, relayState, relayPauseReceipt } from "./transfer-manifest";
+import { RELAY_PAUSE_MS, parseTransferManifest, relayMetadataGid, relayPauseOver, relayState, relayPauseReceipt } from "./transfer-manifest";
 
 export const patchDownloadSchema = z.object({
   taskId: z.string().optional(),
@@ -131,7 +131,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   }
 
   if (action === "resume" && task.aria2Gid) {
-    if (task.status === "PENDING" && relayPauseDeadline(task) <= Date.now()) return currentOutcome(true);
+    if (task.status === "PENDING" && relayPauseOver(task.transferManifest)) return currentOutcome(true);
     const attempt = await captureDownloadAttempt(task);
     try {
       await unpauseDownload(task.aria2Gid);
@@ -181,8 +181,9 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
         : buildProgressText(st);
       const newStatus = mapAria2RelayStatus(st.status);
       const status = task.status === "PENDING" && newStatus !== "FAILED" ? task.status : newStatus;
-      const pauseReceipt = status === "PENDING" && !parseTransferManifest(task.transferManifest)
-        ? relayPauseReceipt(task.transferManifest, task.status === "PENDING" ? relayPauseDeadline(task) : Date.now() + RELAY_PAUSE_MS)
+      // A running task that aria2 reports paused starts its pause here; a paused one keeps the deadline it has.
+      const pauseReceipt = task.status === "RUNNING" && status === "PENDING" && !parseTransferManifest(task.transferManifest)
+        ? relayPauseReceipt(task.transferManifest, Date.now() + RELAY_PAUSE_MS)
         : undefined;
       const changed = await prisma.downloadTask.updateMany({
         where: relaySnapshot,
