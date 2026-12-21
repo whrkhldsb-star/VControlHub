@@ -205,6 +205,14 @@ describe("share link service", () => {
     await expect(resolveShareToken("abc", "wrong")).rejects.toThrow();
   });
 
+  it("does not open a protected share for a grant that names the share but no password", async () => {
+    const { hashSharePassword } = await import("../service");
+    const { SharePasswordRequiredError } = await import("../download-accounting");
+    mockPrisma.shareLink.findUnique.mockResolvedValue({ id: "share1", createdBy: "owner", storageNode: { driver: "LOCAL" }, tokenHash: "x", expiresAt: null, revokedAt: null, maxDownloads: null, accessCount: 0, passwordHash: await hashSharePassword("s3cret"), permissionLevel: "download" });
+    await expect(resolveShareToken("abc", undefined, undefined, { authorizedShareId: "share1" })).rejects.toBeInstanceOf(SharePasswordRequiredError);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it("allows password-protected shares with correct password", async () => {
     const { hashSharePassword } = await import("../service");
     mockPrisma.shareLink.findUnique.mockResolvedValue({ id: "share1", createdBy: "owner", storageNode: { driver: "LOCAL" }, tokenHash: "x", expiresAt: null, revokedAt: null, maxDownloads: null, accessCount: 0, passwordHash: await hashSharePassword("s3cret") });
@@ -308,13 +316,15 @@ describe("share link service", () => {
 
   it("redacts path and directory for password-locked peek without password", async () => {
     const { peekShareToken, hashSharePassword } = await import("../service");
+    const { sharePasswordFingerprint } = await import("../download-ticket");
+    const passwordHash = await hashSharePassword("s3cret");
     mockPrisma.shareLink.findUnique.mockResolvedValue({
       id: "share-locked",
       createdBy: "owner",
       tokenHash: "x",
       expiresAt: null,
       revokedAt: null,
-      passwordHash: await hashSharePassword("s3cret"),
+      passwordHash,
       permissionLevel: "download",
       entryType: "DIRECTORY",
       name: "Secret folder",
@@ -328,9 +338,12 @@ describe("share link service", () => {
     expect((result as { locked?: boolean }).locked).toBe(true);
     expect(result.path).toBe("");
     expect(result.storageNode?.name).not.toBe("prod-node");
-    const wrongTicket = await peekShareToken("abc", { authorizedShareId: "different-share" });
+    const authorizedPasswordFingerprint = sharePasswordFingerprint(passwordHash);
+    const wrongTicket = await peekShareToken("abc", { authorizedShareId: "different-share", authorizedPasswordFingerprint });
     expect(wrongTicket.locked).toBe(true);
-    const validTicket = await peekShareToken("abc", { authorizedShareId: "share-locked" });
+    // A ticket for this share names the password it was issued for; without that it opens nothing.
+    expect((await peekShareToken("abc", { authorizedShareId: "share-locked" })).locked).toBe(true);
+    const validTicket = await peekShareToken("abc", { authorizedShareId: "share-locked", authorizedPasswordFingerprint });
     expect(validTicket.locked).toBe(false);
     expect(validTicket.storageNode?.name).toBe("prod-node");
   });

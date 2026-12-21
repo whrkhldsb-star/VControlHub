@@ -286,7 +286,7 @@ describe("share token file route", () => {
       // The download limit is judged by the route, which knows whether this browser was already counted.
       // allowPreview: only an inline request may open a preview-only link; this is a download. The
       // ticket also names the password it was issued for.
-      expect.objectContaining({ authorizedShareId: "share-password", authorizedPasswordFingerprint: null, claimDownload: false, ignoreDownloadLimit: true, allowPreview: false }),
+      expect.objectContaining({ authorizedShareId: "share-password", authorizedPasswordFingerprint: expect.any(String), claimDownload: false, ignoreDownloadLimit: true, allowPreview: false }),
     );
   });
 
@@ -351,7 +351,7 @@ describe("share token file route", () => {
       storageNode: { id: "node_1", driver: "LOCAL", basePath: tempRoot },
       entryType: "FILE", path: "report.txt", name: "report.txt",
     } as never);
-    const ticket = createShareDownloadTicket({ shareId: "share-renew", tokenHash: hashShareToken(token) });
+    const ticket = createShareDownloadTicket({ shareId: "share-renew", tokenHash: hashShareToken(token), passwordHash: null });
     const response = await route.GET(new Request(`https://local/api/share/${token}`, {
       headers: { cookie: `vcontrolhub_share_download_ticket=${encodeURIComponent(ticket)}` },
     }), { params: Promise.resolve({ token }) });

@@ -70,17 +70,16 @@ type TicketGrant = {
   /** The share an unlock ticket names (readShareDownloadTicket). */
   authorizedShareId?: string | null;
   /**
-   * The fingerprint of the password the ticket was issued for. Given (null for an older ticket), a protected
-   * share accepts the ticket only for its current password: changing the password ends every unlock.
+   * The fingerprint of the password the ticket was issued for. A protected share accepts the ticket only for its
+   * current password: changing the password ends every unlock.
    */
-  authorizedPasswordFingerprint?: string | null;
+  authorizedPasswordFingerprint?: string;
 };
 
 /** Whether an unlock ticket opens this share. */
 function ticketOpensShare(share: { id: string; passwordHash: string | null }, grant?: TicketGrant | null) {
   if (!grant?.authorizedShareId || grant.authorizedShareId !== share.id) return false;
-  if (grant.authorizedPasswordFingerprint === undefined || !share.passwordHash) return true;
-  return grant.authorizedPasswordFingerprint === sharePasswordFingerprint(share.passwordHash);
+  return !share.passwordHash || grant.authorizedPasswordFingerprint === sharePasswordFingerprint(share.passwordHash);
 }
 
 export async function resolveShareToken(

@@ -102,8 +102,6 @@ describe("S3-5: share links can be edited, and dead ones deleted", () => {
     const grant = readShareDownloadTicket(ticket, "h");
     expect(grant).toEqual({ shareId: "s1", passwordFingerprint: sharePasswordFingerprint("scrypt:aa:bb") });
     expect(grant?.passwordFingerprint).not.toBe(sharePasswordFingerprint("scrypt:cc:dd"));
-    // A ticket from before fingerprints carries none.
-    expect(readShareDownloadTicket(createShareDownloadTicket({ shareId: "s1", tokenHash: "h" }), "h")?.passwordFingerprint).toBeNull();
   });
 
   it("changes an active link only, within the caller's customer and ownership", async () => {

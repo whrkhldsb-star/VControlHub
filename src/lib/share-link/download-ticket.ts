@@ -25,15 +25,18 @@ const VIEW_PASS_TTL_MS = 6 * 60 * 60 * 1000;
 /** Files one pass remembers: the most recently counted ones of a shared folder. */
 const VIEW_PASS_MAX_PATHS = 24;
 
-type ShareDownloadTicketPayload = {
+type SignedSharePayload = {
   shareId: string;
   tokenHash: string;
   exp: number;
-  /** Fingerprint of the password the ticket was issued for (sharePasswordFingerprint); absent in older tickets. */
-  pw?: string;
 };
 
-type ShareViewPassPayload = ShareDownloadTicketPayload & {
+type ShareDownloadTicketPayload = SignedSharePayload & {
+  /** Fingerprint of the password the ticket was issued for (sharePasswordFingerprint). */
+  pw: string;
+};
+
+type ShareViewPassPayload = SignedSharePayload & {
   /** Hashes of the paths this browser was counted for. */
   paths: string[];
 };
@@ -80,33 +83,34 @@ export function sharePasswordFingerprint(passwordHash: string | null | undefined
 }
 
 /** Create a short-lived, token-bound proof of successful password verification. */
-export function createShareDownloadTicket(input: { shareId: string; tokenHash: string; passwordHash?: string | null }): string {
+export function createShareDownloadTicket(input: { shareId: string; tokenHash: string; passwordHash: string | null }): string {
   const payload: ShareDownloadTicketPayload = {
     shareId: input.shareId,
     tokenHash: input.tokenHash,
     exp: Date.now() + DOWNLOAD_TICKET_TTL_MS,
-    ...(input.passwordHash !== undefined ? { pw: sharePasswordFingerprint(input.passwordHash) } : {}),
+    pw: sharePasswordFingerprint(input.passwordHash),
   };
   return writeSigned(payload);
 }
 
 /**
  * The grant of an unexpired ticket bound to this URL token: the share, and the fingerprint of the password
- * it was issued for (null in a ticket from before fingerprints, which a protected share no longer accepts).
+ * it was issued for. A ticket that names no password is no ticket.
  */
-export function readShareDownloadTicket(ticket: string, tokenHash: string): { shareId: string; passwordFingerprint: string | null } | null {
+export function readShareDownloadTicket(ticket: string, tokenHash: string): { shareId: string; passwordFingerprint: string } | null {
   const payload = readSigned<ShareDownloadTicketPayload>(ticket);
   if (
     !payload ||
     typeof payload.shareId !== "string" ||
     typeof payload.tokenHash !== "string" ||
     typeof payload.exp !== "number" ||
+    typeof payload.pw !== "string" ||
     payload.exp <= Date.now() ||
     payload.tokenHash !== tokenHash
   ) {
     return null;
   }
-  return { shareId: payload.shareId, passwordFingerprint: typeof payload.pw === "string" ? payload.pw : null };
+  return { shareId: payload.shareId, passwordFingerprint: payload.pw };
 }
 
 export const SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS = Math.ceil(DOWNLOAD_TICKET_TTL_MS / 1000);
