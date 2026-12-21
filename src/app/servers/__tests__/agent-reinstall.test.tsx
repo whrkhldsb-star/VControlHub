@@ -6,6 +6,8 @@ import { WindowsAgentInstallPanel } from "../windows-agent-install-panel";
 
 const state = vi.hoisted(() => ({ response: {} }));
 vi.mock("../use-server-form", () => ({ useServerForm: () => [state.response, vi.fn()] }));
+// The script Agent's controls, whatever native build the hub pins: windows-agent-choices.test.tsx covers that choice.
+vi.mock("@/lib/server/agent/native-release-pin", () => ({ NATIVE_AGENT_PIN: null }));
 
 describe("script Agent installation controls", () => {
   it("shows the actual loopback destination, credential risk and first connection before issuing a command", () => {
