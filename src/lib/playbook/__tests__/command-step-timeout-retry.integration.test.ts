@@ -141,7 +141,8 @@ describe.runIf(runIntegration)("a timed-out command step issues its command agai
     };
     const { result, first } = await run();
     expect(first).toMatchObject({ status: "CANCELLED", cancellationSource: "OPERATOR" });
-    expect(first.executionLogs.map(log => log.summary)).toEqual([expect.stringContaining(`requested by ${id};`)]);
+    // One cancellation journal line: the operator's, whose win the source records.
+    expect(first.executionLogs.map(log => log.summary)).toEqual([expect.stringContaining("requestsPage.log.cancelling")]);
     expect(harness.created).toHaveLength(1);
     expect(result).toMatchObject({ status: "failed", summaryCode: "command_cancelled", error: expect.stringMatching(/was cancelled; not retrying/) });
   }, 30_000);

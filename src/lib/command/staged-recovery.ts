@@ -9,6 +9,7 @@
 import type { CommandHaltReason, CommandRequestStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { readAgentDispatchDenial } from "@/lib/ssh/agent-dispatch-denial";
+import { commandLog } from "./execution-log-messages";
 import { enqueueCommandExecutionJob } from "./execution-queue";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import { CommandContentChangedError } from "./reviewed-content";
@@ -303,7 +304,7 @@ async function settleQueuedTargets(pass: RecoveryPass, freshTargets: FreshTarget
  */
 async function continueWithFreshEpoch(pass: RecoveryPass, remainingApprovedIds: string[]): Promise<boolean> {
   const { tx, request, now } = pass;
-  const summary = `Stale executor ${request.workerId ?? "unknown"} fenced at epoch ${pass.nextEpoch}; resuming ${remainingApprovedIds.length} queued target(s).`;
+  const summary = commandLog("requestsPage.log.resuming", { count: remainingApprovedIds.length });
   try {
     await enqueueCommandExecutionJob({ commandRequestId: request.id, executionEpoch: pass.nextEpoch, summary }, tx);
     await tx.executionLog.create({ data: { commandRequestId: request.id, serverId: null, summary } });
@@ -343,7 +344,9 @@ async function settleRecoveredRequest(pass: RecoveryPass) {
     data: {
       commandRequestId: request.id,
       serverId: null,
-      summary: `Stale RUNNING command recovered at epoch ${pass.nextEpoch} (previous executor ${request.workerId ?? "unknown"}): settled as ${finalStatus}${haltReason ? ` (${haltReason})` : ""}.`,
+      summary: haltReason
+        ? commandLog("requestsPage.log.recoveredHalt", { status: finalStatus, reason: haltReason })
+        : commandLog("requestsPage.log.recovered", { status: finalStatus }),
     },
   });
 }

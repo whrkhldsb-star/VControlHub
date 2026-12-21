@@ -871,14 +871,7 @@ describe("command service execution flow", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           commandRequestId: "req_queued_1",
-          summary: expect.stringContaining("re-claimed"),
-        }),
-      }),
-    );
-    expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          summary: expect.stringMatching(/maintenance worker .+re-claimed/),
+          summary: commandLog("requestsPage.log.requeued"),
         }),
       }),
     );
@@ -1182,7 +1175,7 @@ describe("command service execution flow", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           commandRequestId: "req_cancel_race",
-          summary: expect.stringContaining("already terminal"),
+          summary: expect.stringContaining("requestsPage.log.terminal"),
         }),
       }),
     );
@@ -1719,12 +1712,7 @@ describe("command service execution flow", () => {
     expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         commandRequestId: "req_stale_1",
-        summary: expect.stringContaining("Stale RUNNING command"),
-      }),
-    }));
-    expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        summary: expect.stringContaining("worker-lost-1"),
+        summary: expect.stringContaining("requestsPage.log.lost"),
       }),
     }));
   });
@@ -1753,12 +1741,7 @@ describe("command service execution flow", () => {
     expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         commandRequestId: "req_stale_done",
-        summary: expect.stringContaining("automatically archived as COMPLETED"),
-      }),
-    }));
-    expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        summary: expect.stringContaining("worker-archived-1"),
+        summary: commandLog("requestsPage.log.archived", { status: "COMPLETED" }),
       }),
     }));
   });
@@ -1793,7 +1776,7 @@ describe("command service execution flow", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           commandRequestId: "req_stale_cancel_race",
-          summary: expect.stringContaining("Stale RUNNING command"),
+          summary: expect.stringContaining("requestsPage.log.lost"),
         }),
       }),
     );
@@ -1915,7 +1898,7 @@ describe("command service execution flow", () => {
         data: expect.objectContaining({
           commandRequestId: "req_skip_cancel",
           serverId: "srv_skip",
-          summary: expect.stringContaining("already terminal"),
+          summary: expect.stringContaining("requestsPage.log.terminal"),
         }),
       }),
     );

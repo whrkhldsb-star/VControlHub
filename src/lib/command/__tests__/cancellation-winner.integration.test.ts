@@ -21,6 +21,7 @@ vi.mock("@/lib/db", async original => {
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: vi.fn(async () => {}) }));
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
+import { commandLog } from "../execution-log-messages";
 import { readCommandReissue } from "../reissue";
 import { cancelCommandRequest } from "../request-cancellation";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -99,7 +100,7 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
     const after = await prisma.commandRequest.findUniqueOrThrow({ where: { id: row.id }, include: { targets: true, executionLogs: true } });
     expect(after).toMatchObject({ status: "CANCELLING", cancellationSource: winners[0], targets: [{ status: "CANCELLING" }] });
     // The loser wrote nothing: one journal line, the winner's.
-    expect(after.executionLogs.map(log => log.summary)).toEqual([journalLine(winners[0] === "TIMEOUT" ? TIMEOUT_ACTOR : id)]);
+    expect(after.executionLogs.map(log => log.summary)).toEqual([commandLog("requestsPage.log.cancelling", { count: 0 })]);
   });
 
   it("[ARCH-3] keeps the timeout's win when the journal line after the commit is never written", async () => {

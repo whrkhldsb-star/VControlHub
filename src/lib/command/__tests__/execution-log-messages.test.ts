@@ -13,25 +13,26 @@ const visible = { commandRequestId: "request", serverId: "server" };
 
 describe("visible execution log summaries", () => {
   it("uses localized status and halt labels in recovery records and handles a single completed target", () => {
-    const recovered = "Stale RUNNING command recovered at epoch 2 (previous executor worker-1): settled as FAILED (OUTCOME_UNKNOWN).";
+    const recovered = encodeStructuredMessage({ code: "requestsPage.log.recoveredHalt", params: { status: "FAILED", reason: "OUTCOME_UNKNOWN" } });
     expect(localizeCommandLog(recovered, "zh")).toContain("失败（远程结果未知）");
-    expect(localizeCommandLog("Background SSH execution completed 1/1 targets.", "en")).toContain("1/1 target.");
+    expect(localizeCommandLog(encodeStructuredMessage({ code: "requestsPage.log.all", params: { completed: 1, total: 1 } }), "en")).toContain("1/1 target.");
   });
 
-  it("renders stored events and historical sentences in the viewer's language without rewriting raw output", async () => {
+  it("renders stored events in the viewer's language and shows any other text as stored", async () => {
     locale.mockResolvedValue("zh");
     findTargets.mockResolvedValue([visible]);
-    const summary = "Command completed on 北京钥匙机 (127.0.0.1:22) with exit code 0.";
+    const summary = encodeStructuredMessage({ code: "requestsPage.log.completed", params: { target: "北京钥匙机 (127.0.0.1:22)", exitCode: "0" } });
+    const sentence = "Background SSH execution completed 1/1 targets.";
     const executionLogs = [
-      { ...visible, summary, stdout: summary },
-      { ...visible, summary: "Approved endpoint deploy@127.0.0.1:22" },
-      { serverId: null, summary: "Background SSH execution completed 1/1 targets." },
+      { ...visible, summary, stdout: sentence },
+      { ...visible, summary: encodeStructuredMessage({ code: "requestsPage.log.endpoint", params: { endpoint: "deploy@127.0.0.1:22" } }) },
+      { serverId: null, summary: sentence },
     ];
     const [row] = await withVisibleCommandLogs([{ ...request, executionLogs }]);
     expect(row?.executionLogs).toMatchObject([
-      { summary: "北京钥匙机 (127.0.0.1:22) 上的命令执行成功，退出码 0。", stdout: summary },
+      { summary: "北京钥匙机 (127.0.0.1:22) 上的命令执行成功，退出码 0。", stdout: sentence },
       { summary: "已批准连接 deploy@127.0.0.1:22" },
-      { summary: "后台 SSH 执行成功（1/1 台）。" },
+      { summary: sentence },
     ]);
     expect(executionLogs[0]!.summary).toBe(summary);
   });

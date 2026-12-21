@@ -6,6 +6,7 @@ import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import { commandLog } from "./execution-log-messages";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import type { CommandSessionScope } from "./request-submission";
@@ -130,7 +131,7 @@ export async function cancelCommandRequest(input: CancelCommandInput) {
       data: {
         commandRequestId,
         serverId: null,
-        summary: `Command cancellation requested by ${input.actorId}; signalled ${killedCount} local transports; awaiting executor acknowledgement for running targets.`,
+        summary: commandLog("requestsPage.log.cancelling", { count: killedCount }),
       },
     });
   } catch (error) {

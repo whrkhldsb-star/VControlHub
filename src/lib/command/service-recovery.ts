@@ -4,11 +4,8 @@ import { COMMAND_EXECUTION_JOB_TYPE } from "./execution-queue";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import { t } from "@/lib/i18n/service-translations";
-import {
-  COMMAND_WORKER_ID,
-  enqueueApprovedCommandExecution,
-  getCommandRuntimeConfigValues,
-} from "./service-execution";
+import { commandLog } from "./execution-log-messages";
+import { enqueueApprovedCommandExecution, getCommandRuntimeConfigValues } from "./service-execution";
 import { recoverWithFreshEpoch, stillStale, type RecoveryResult, type StaleRequest } from "./staged-recovery";
 
 // Bound the per-request recovery fan-out so a 50-stale-request sweep
@@ -164,15 +161,8 @@ async function archiveSettledRequest(request: StaleRequest, targetStatuses: stri
   if (claimed.count === 0) {
     return { recovered: false, terminalized: false };
   }
-  const archiveHeartbeatDetail = request.workerHeartbeatAt
-    ? `, last heartbeat ${request.workerHeartbeatAt.toISOString()}`
-    : ", no worker heartbeat record";
   await prisma.executionLog.create({
-    data: {
-      commandRequestId: request.id,
-      serverId: null,
-      summary: `Stale RUNNING command detected: background executor ${request.workerId ?? "unknown"}${archiveHeartbeatDetail}; automatically archived as ${nextStatus} based on target status.`,
-    },
+    data: { commandRequestId: request.id, serverId: null, summary: commandLog("requestsPage.log.archived", { status: nextStatus }) },
   });
   return { recovered: true, terminalized: true };
 }
@@ -203,15 +193,8 @@ async function failStaleRequest(request: StaleRequest, now: Date, maskedStderr: 
         outcomeUnknown: true,
       },
     });
-    const heartbeatDetail = request.workerHeartbeatAt
-      ? `, last heartbeat ${request.workerHeartbeatAt.toISOString()}`
-      : ", no worker heartbeat record";
     await tx.executionLog.create({
-      data: {
-        commandRequestId: request.id,
-        serverId: null,
-        summary: `Stale RUNNING command detected: background executor ${request.workerId ?? "unknown"}${heartbeatDetail}, likely lost during service restart; automatically recovered to FAILED to avoid the task center being stuck long-term.`,
-      },
+      data: { commandRequestId: request.id, serverId: null, summary: commandLog("requestsPage.log.lost") },
     });
     return true;
   });
@@ -276,10 +259,7 @@ export async function recoverQueuedApprovedCommandRequests(limit = 20) {
     const chunk = queuedRequests.slice(i, i + RECOVER_QUEUED_CONCURRENCY);
     const outcomes = await Promise.all(
       chunk.map((request) =>
-        enqueueApprovedCommandExecution(
-          request.id,
-          `Approved but not-yet-running command detected: maintenance worker ${COMMAND_WORKER_ID} has re-claimed it and placed it in the background SSH execution queue.`,
-        ),
+        enqueueApprovedCommandExecution(request.id, commandLog("requestsPage.log.requeued")),
       ),
     );
     for (const claimed of outcomes) if (claimed) enqueued += 1;

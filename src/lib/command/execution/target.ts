@@ -103,7 +103,7 @@ export async function executeTarget(
       data: {
         commandRequestId,
         serverId: target.server.id,
-        summary: `Skipped SSH for ${target.server.name} (${target.server.host}:${target.server.port}): target/request already terminal (${live?.status ?? "missing"} / ${live?.commandRequest.status ?? "missing"}).`,
+        summary: commandLog("requestsPage.log.terminal", { target: `${target.server.name} (${target.server.host}:${target.server.port})` }),
       },
     });
     return false;
