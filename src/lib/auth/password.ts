@@ -1,6 +1,6 @@
 // Bcrypt runs on the libuv pool. Versioned SHA-256 prehashing preserves the
 // complete UTF-8 password without bcrypt's 72-byte truncation. Base64 is
-// NUL-free and below that limit; legacy $2a/$2b hashes still verify unchanged.
+// NUL-free and below that limit.
 import { createHash } from "node:crypto";
 import bcrypt from "bcrypt";
 
@@ -27,5 +27,7 @@ export async function verifyPassword(password: string, passwordHash: string): Pr
   if (passwordHash.startsWith(PREFIX)) {
     return bcrypt.compare(prehash(password), passwordHash.slice(PREFIX.length));
   }
+  // compat(remove by 2027-06-30): bare $2a/$2b hashes, stored before the prehash (2026-10-31), verify unchanged until
+  // a sign-in rewrites them (an account with a second factor keeps one until its next password change).
   return bcrypt.compare(password, passwordHash);
 }

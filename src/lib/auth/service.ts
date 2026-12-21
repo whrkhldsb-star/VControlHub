@@ -131,6 +131,7 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  return null;
  }
 
+ // compat(remove by 2027-06-30): rewrite a bare bcrypt hash stored before the prehash (2026-10-31).
  // Upgrade only the credential we proved. A concurrent reset/disable wins;
  // never mint a session bound to a newer password we have not verified.
  // Sessions are bound to the hash, so the rewrite signs the account out
