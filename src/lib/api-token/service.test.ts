@@ -190,7 +190,7 @@ describe("api token service", () => {
   it("grants only scopes this build still issues, whatever the stored row says", async () => {
     mockPrisma.apiToken.findUnique.mockResolvedValueOnce({
       id: "t-legacy", createdBy: "u1", teamId: "team_1",
-      scopes: ["read", "server:write", "command:execute", "image:write", "*"],
+      scopes: ["read", "server:write", "command:approve", "image:write", "*"],
       revokedAt: null, expiresAt: null, lastUsedAt: new Date(), creator: { id: "u1", status: "ACTIVE" },
     });
     await expect(verifyApiToken("whr_legacy")).resolves.toMatchObject({ scopes: ["read", "image:write"] });

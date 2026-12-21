@@ -2,9 +2,15 @@ import { createHash } from "node:crypto";
 import type { Permission } from "./rbac";
 import { prisma } from "@/lib/db";
 
+// The command and task scopes serve the MCP endpoint for outside AI agents (src/lib/mcp): the bearer route policy
+// opens no other state-changing route to a token, so a command scope cannot submit or cancel anything elsewhere.
 export const ALLOWED_API_TOKEN_SCOPES = [
   "read",
   "server:read",
+  "command:read",
+  "command:create",
+  "command:execute",
+  "task:read",
   "storage:read",
   "storage:write",
   "storage:delete",

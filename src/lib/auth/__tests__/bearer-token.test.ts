@@ -13,7 +13,9 @@ vi.mock("@/lib/auth/owner-session", async (original) => ({
 	loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession,
 }));
 
-const { authenticateBearerForPermissions, verifiedBearerTokenId } = await import("../bearer-token");
+const {
+	authenticateBearerForOperations, authenticateBearerForPermissions, bearerSessionForOperation, verifiedBearerTokenId,
+} = await import("../bearer-token");
 
 const owner = { userId: "u_owner", username: "owner", roles: ["admin"], mustChangePassword: false, currentTeamId: null };
 const request = (method: string, path = "/api/tickets/t1") =>
@@ -65,5 +67,62 @@ describe("authenticateBearerForPermissions", () => {
 		// Reads stay open on every API route.
 		mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["image:read"], tokenId: "tok_1", teamId: null });
 		expect(await authenticateBearerForPermissions(request("GET", "/api/images/list"), ["image:read"])).not.toBeInstanceOf(Response);
+	});
+});
+
+describe("a token on the MCP endpoint, which takes every operation as a POST", () => {
+	const mcpRequest = (path = "/api/mcp") => request("POST", path);
+	const endpointPermissions = ["server:read", "command:read", "command:create", "command:execute", "task:read", "team:manage"] as const;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.loadApiTokenOwnerSession.mockResolvedValue(owner);
+	});
+
+	it("keeps the read permissions a POST would drop, granting only what the token and its owner both hold", async () => {
+		mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["server:read", "command:create", "image:write"], tokenId: "tok_1", teamId: "team_1" });
+		mocks.loadApiTokenOwnerSession.mockResolvedValue({ ...owner, roles: [], currentTeamId: "team_1", permissions: ["server:read", "command:read", "command:create"] });
+		const result = await authenticateBearerForOperations(mcpRequest(), [...endpointPermissions]);
+		if (!result || result instanceof Response) throw new Error("Expected a token session");
+		// command:read: the owner holds it, the token does not. command:execute: neither. team:manage: platform-only.
+		expect(result.session.permissions).toEqual(["server:read", "command:create"]);
+		expect(result.session.roles).toEqual([]);
+		expect(result.session.currentTeamId).toBe("team_1");
+		expect(verifiedBearerTokenId(result.session)).toBe("tok_1");
+	});
+
+	it("refuses a token that grants none of the endpoint's permissions", async () => {
+		mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["image:write"], tokenId: "tok_1", teamId: null });
+		const result = await authenticateBearerForOperations(mcpRequest(), [...endpointPermissions]);
+		expect((result as Response).status).toBe(403);
+	});
+
+	it("refuses the multi-operation authenticator on a path the bearer policy does not open to a token's POST", async () => {
+		mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["command:create"], tokenId: "tok_1", teamId: null });
+		const result = await authenticateBearerForOperations(mcpRequest("/api/commands"), ["command:create"]);
+		expect((result as Response).status).toBe(403);
+		expect(mocks.verifyApiToken).not.toHaveBeenCalled();
+		// The REST authenticator keeps refusing a read permission on the endpoint's POST.
+		mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["server:read"], tokenId: "tok_1", teamId: null });
+		expect(((await authenticateBearerForPermissions(mcpRequest(), ["server:read"])) as Response).status).toBe(403);
+	});
+
+	it("narrows the session to one operation as the REST route for it would, and never lets a read permission write", async () => {
+		mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["read", "command:create"], tokenId: "tok_1", teamId: null });
+		const result = await authenticateBearerForOperations(mcpRequest(), [...endpointPermissions]);
+		if (!result || result instanceof Response) throw new Error("Expected a token session");
+		const read = bearerSessionForOperation(result.session, { required: ["command:read"], optional: ["server:read", "command:approve"], readOnly: true });
+		expect(read?.permissions).toEqual(["command:read", "server:read"]);
+		expect(verifiedBearerTokenId(read!)).toBe("tok_1");
+		const submit = bearerSessionForOperation(result.session, { required: ["command:create"], optional: ["command:execute"], readOnly: false });
+		expect(submit?.permissions).toEqual(["command:create"]);
+		// A write operation that names a read permission as its requirement is refused, as on a REST POST.
+		expect(bearerSessionForOperation(result.session, { required: ["command:read"], readOnly: false })).toBeNull();
+		expect(bearerSessionForOperation(result.session, { required: ["task:read", "command:execute"], readOnly: false })).toBeNull();
+	});
+
+	it("narrows nothing that is not a token's session", () => {
+		const cookieSession = { ...owner, roles: [], permissions: ["command:create"] } as Parameters<typeof bearerSessionForOperation>[0];
+		expect(bearerSessionForOperation(cookieSession, { required: ["command:create"], readOnly: false })).toBeNull();
 	});
 });

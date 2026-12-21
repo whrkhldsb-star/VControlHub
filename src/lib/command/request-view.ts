@@ -11,7 +11,7 @@ import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
 import type { CommandRiskLevel } from "./risk-classifier";
 import { clampRolloutConcurrency } from "./schema";
 
-const approvalReasons = ["policy_always", "denylisted_command", "risk_high", "requested", "no_execute_permission", "schedule", "assistant_review"] as const;
+const approvalReasons = ["policy_always", "denylisted_command", "risk_high", "requested", "no_execute_permission", "schedule", "assistant_review", "risk_acknowledgement"] as const;
 export type CommandApprovalReason = typeof approvalReasons[number] | "unknown";
 
 export function deriveApprovalReason(input: {

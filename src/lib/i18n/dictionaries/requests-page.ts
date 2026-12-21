@@ -226,6 +226,7 @@ export const zh: Record<string, string> = {
 	"requestsPage.approvalReason.no_execute_permission": "提交者没有直接执行命令的权限",
 	"requestsPage.approvalReason.schedule": "该自动化任务设置为每次执行都需审批",
 	"requestsPage.approvalReason.assistant_review": "AI 助手在对话确认后将命令提交复核",
+	"requestsPage.approvalReason.risk_acknowledgement": "经 API 令牌（例如外部 AI 代理）提交的严重风险或黑名单命令，须由人确认风险后批准",
 	"requestsPage.approvalReason.unknown": "这条申请未记录具体的送审原因。",
 };
 
@@ -441,5 +442,6 @@ export const en: Record<string, string> = {
 	"requestsPage.approvalReason.no_execute_permission": "The requester lacked permission to run commands directly",
 	"requestsPage.approvalReason.schedule": "This automation requires approval for every run",
 	"requestsPage.approvalReason.assistant_review": "The AI assistant submitted this command for review after confirmation in chat",
+	"requestsPage.approvalReason.risk_acknowledgement": "A critical-risk or denylisted command sent with an API token (for example by an outside AI agent) needs a person to acknowledge the risk",
 	"requestsPage.approvalReason.unknown": "The reason for review was not recorded for this request.",
 };

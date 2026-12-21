@@ -54,15 +54,101 @@ export function hasBearerAuthorization(request: Request): boolean {
 	return /^Bearer\s+/i.test(request.headers.get("authorization") ?? "");
 }
 
+type VerifiedBearer = { tokenId: string; scopes: string[]; owner: SessionPayload };
+export type BearerAuthentication = { session: SessionPayload; scopes: string[]; tokenId: string };
+/** What one operation asks of a token: any one of `required`, plus whichever of `optional` it also grants. */
+export type BearerOperation = { required: Permission[]; optional?: Permission[]; readOnly: boolean };
+
+/** Whether the token and its owner's current permissions both grant `permission`: never a platform-only one. */
+function tokenGrants({ scopes, owner }: VerifiedBearer, permission: Permission): boolean {
+	return !PLATFORM_ONLY_PERMISSIONS.has(permission) &&
+		tokenAllowsPermission(scopes, permission) &&
+		sessionHasPermission(owner, permission);
+}
+
+/**
+ * The permissions one operation may use of those `grants`, or null when it grants none of the required ones.
+ * A read permission never authorises a state-changing operation made with a token. Some handlers that write (a
+ * ticket comment, cancelling one's own file job) accept a read permission for signed-in users, and the proxy's
+ * "tokens are GET-only" rule only checks that a session cookie looks plausible, which a script can fake. Without
+ * this, a leaked default read-only token could post and cancel as its owner.
+ */
+function operationPermissions(grants: (permission: Permission) => boolean, operation: BearerOperation): Permission[] | null {
+	const required = [...new Set(operation.required)].filter(
+		(permission) => (operation.readOnly || !permission.endsWith(":read")) && grants(permission),
+	);
+	if (required.length === 0) return null;
+	const optional = [...new Set(operation.optional ?? [])].filter(grants);
+	return [...new Set([...required, ...optional])];
+}
+
+/** The owner's session cut down to `permissions`, known as the token's (see {@link verifiedBearerTokenId}). */
+function tokenSession(owner: SessionPayload, tokenId: string, permissions: Permission[]): SessionPayload {
+	const session: SessionPayload = { ...owner, roles: [], permissions };
+	verifiedBearerIds.set(session, tokenId);
+	return session;
+}
+
 export async function authenticateBearerForPermissions(
 	request: Request,
 	requiredPermissions: Permission[],
 	optionalPermissions: Permission[] = [],
-): Promise<
-	| { session: SessionPayload; scopes: string[]; tokenId: string }
-	| Response
-	| null
-> {
+): Promise<BearerAuthentication | Response | null> {
+	const bearer = await verifyBearerOwner(request);
+	if (!bearer || bearer instanceof Response) return bearer;
+	const permissions = operationPermissions((permission) => tokenGrants(bearer, permission), {
+		required: requiredPermissions,
+		optional: optionalPermissions,
+		readOnly: SAFE_TOKEN_METHODS.has(request.method.toUpperCase()),
+	});
+	if (!permissions) {
+		return Response.json(
+			{ error: t("api.auth.invalidToken") },
+			{ status: 403 },
+		);
+	}
+	return { session: tokenSession(bearer.owner, bearer.tokenId, permissions), scopes: bearer.scopes, tokenId: bearer.tokenId };
+}
+
+/**
+ * A token on an endpoint that takes several operations in one request method: the MCP endpoint, whose every call is
+ * a POST. Its session holds each of `permissions` that the token's scopes and its owner's current permissions both
+ * grant, platform-only ones excluded, under the token's customer. Unlike {@link authenticateBearerForPermissions} it
+ * keeps read permissions on a POST, because the endpoint decides per operation: it must narrow the session with
+ * {@link bearerSessionForOperation} before an operation acts. 403 when the token grants none of them.
+ */
+export async function authenticateBearerForOperations(
+	request: Request,
+	permissions: Permission[],
+): Promise<BearerAuthentication | Response | null> {
+	const bearer = await verifyBearerOwner(request);
+	if (!bearer || bearer instanceof Response) return bearer;
+	const granted = [...new Set(permissions)].filter((permission) => tokenGrants(bearer, permission));
+	if (granted.length === 0) {
+		return Response.json(
+			{ error: t("api.auth.invalidToken") },
+			{ status: 403 },
+		);
+	}
+	return { session: tokenSession(bearer.owner, bearer.tokenId, granted), scopes: bearer.scopes, tokenId: bearer.tokenId };
+}
+
+/**
+ * The session one operation of {@link authenticateBearerForOperations} may act with: what
+ * {@link authenticateBearerForPermissions} grants a route with the same required and optional permissions, with
+ * `readOnly` in place of the request method. Null when the session is not a token's or holds no required permission.
+ * The narrowed session is still known as the token's ({@link verifiedBearerTokenId}).
+ */
+export function bearerSessionForOperation(session: SessionPayload, operation: BearerOperation): SessionPayload | null {
+	const tokenId = verifiedBearerIds.get(session);
+	if (!tokenId) return null;
+	const held = new Set(session.permissions ?? []);
+	const permissions = operationPermissions((permission) => held.has(permission), operation);
+	return permissions ? tokenSession(session, tokenId, permissions) : null;
+}
+
+/** The token behind a request and its owner's live session under the token's customer, or why there is none. */
+async function verifyBearerOwner(request: Request): Promise<VerifiedBearer | Response | null> {
 	if (!hasBearerAuthorization(request)) return null;
 	// The proxy's bearer policy, enforced again here: the proxy lets a request through on a plausible-looking
 	// session cookie and a matching CSRF pair, both of which a script can fake, so a token presented to a route
@@ -90,45 +176,14 @@ export async function authenticateBearerForPermissions(
 		);
 	}
 
-	const ownerSession = await loadApiTokenOwnerSession(verified.userId, verified.teamId);
-	if (!ownerSession) {
+	const owner = await loadApiTokenOwnerSession(verified.userId, verified.teamId);
+	if (!owner) {
 		return Response.json(
 			{ error: t("api.auth.invalidToken") },
 			{ status: 401 },
 		);
 	}
-	// A read permission never authorises a state-changing request made with a token. Some handlers that write
-	// (a ticket comment, cancelling one's own file job) accept a read permission for signed-in users, and the
-	// proxy's "tokens are GET-only" rule only checks that a session cookie looks plausible, which a script can fake.
-	// Without this, a leaked default read-only token could post and cancel as its owner.
-	const readOnlyRequest = SAFE_TOKEN_METHODS.has(request.method.toUpperCase());
-	const grantedRequired = [...new Set(requiredPermissions)].filter(
-		(permission) =>
-			!PLATFORM_ONLY_PERMISSIONS.has(permission) &&
-			(readOnlyRequest || !permission.endsWith(":read")) &&
-			tokenAllowsPermission(verified.scopes, permission) &&
-			sessionHasPermission(ownerSession, permission),
-	);
-	if (grantedRequired.length === 0) {
-		return Response.json(
-			{ error: t("api.auth.invalidToken") },
-			{ status: 403 },
-		);
-	}
-	const grantedOptional = [...new Set(optionalPermissions)].filter(
-		(permission) =>
-			!PLATFORM_ONLY_PERMISSIONS.has(permission) &&
-			tokenAllowsPermission(verified.scopes, permission) &&
-			sessionHasPermission(ownerSession, permission),
-	);
-	const grantedPermissions = [...new Set([...grantedRequired, ...grantedOptional])];
-	const session: SessionPayload = { ...ownerSession, roles: [], permissions: grantedPermissions };
-	verifiedBearerIds.set(session, verified.tokenId);
-	return {
-		session,
-		scopes: verified.scopes,
-		tokenId: verified.tokenId,
-	};
+	return { tokenId: verified.tokenId, scopes: verified.scopes, owner };
 }
 
 /**

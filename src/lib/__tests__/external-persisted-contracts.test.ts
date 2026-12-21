@@ -63,6 +63,7 @@ describe("external and persisted contracts", () => {
           "/api/downloads DELETE,GET,PATCH,POST",
           "/api/itsm/inbound/[connectionId] POST",
           "/api/login POST",
+          "/api/mcp DELETE,GET,POST",
           "/api/servers/[id]/sftp/upload POST",
           "/api/share/[token] GET,HEAD,POST",
           "/api/share/[token]/files GET,HEAD",

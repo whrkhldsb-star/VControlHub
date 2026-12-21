@@ -14,4 +14,19 @@ describe("Round 14 full-system audit regressions", () => {
 		expect(canRouteValidateBearerToken("/api/backups", "POST")).toBe(false);
 		expect(canRouteValidateBearerToken("/api/system/export", "POST")).toBe(false);
 	});
+
+	it("takes a token on a POST to the MCP endpoint and still refuses it on every other command write", () => {
+		expect(canRouteValidateBearerToken("/api/mcp", "POST")).toBe(true);
+
+		// The command routes the endpoint reuses stay closed to tokens for writing: only the MCP tools may submit.
+		expect(canRouteValidateBearerToken("/api/commands", "POST")).toBe(false);
+		expect(canRouteValidateBearerToken("/api/commands", "PATCH")).toBe(false);
+		expect(canRouteValidateBearerToken("/api/commands/preview", "POST")).toBe(false);
+		expect(canRouteValidateBearerToken("/api/commands/review", "POST")).toBe(false);
+		// Neither a look-alike path nor another method of the endpoint itself.
+		expect(canRouteValidateBearerToken("/api/mcp/tools", "POST")).toBe(false);
+		expect(canRouteValidateBearerToken("/api/mcpx", "POST")).toBe(false);
+		expect(canRouteValidateBearerToken("/api/mcp", "DELETE")).toBe(false);
+		expect(canRouteValidateBearerToken("/api/mcp", "PUT")).toBe(false);
+	});
 });

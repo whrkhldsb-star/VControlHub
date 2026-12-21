@@ -139,6 +139,10 @@ describe("P2: output previews are masked before the tail is cut", () => {
     expect(text).toContain("CROSS JOIN LATERAL");
     expect(text).toMatch(/reverse\(left\(v\.txt/);
     expect(values).toContain(1024 + 2048);
-    expect(tails.get("t1")).toEqual({ stdout: " tail of the previous line\nuseful output", stderr: "[REDACTED PRIVATE KEY]\nerr" });
+    expect(tails.get("t1")).toEqual({
+      stdout: " tail of the previous line\nuseful output", stderr: "[REDACTED PRIVATE KEY]\nerr",
+      // A window SQL cut says so: the stored output began before it.
+      stdoutTruncated: true, stderrTruncated: true,
+    });
   });
 });

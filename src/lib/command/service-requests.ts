@@ -207,14 +207,30 @@ export async function getCommandRequestForViewer(session: CommandSessionScope, i
   }, { isGlobalAdmin: isGlobalTeamManager(session), configChangePreview, commandHidden: !bodyReadable });
 }
 
+/** How much of each output stream a detail read returns: the newest characters. */
+export type CommandOutputTailLimits = { stdout: number; stderr: number };
+
+const DETAIL_TAIL_LIMITS: CommandOutputTailLimits = { stdout: COMMAND_DETAIL_OUTPUT_TAIL_CHARS, stderr: COMMAND_DETAIL_OUTPUT_TAIL_CHARS };
+
+/** The last `limit` characters of a masked tail, and whether anything before them was left out. */
+function streamTail(text: string | null | undefined, truncated: boolean | undefined, limit: number) {
+  const over = (text?.length ?? 0) > limit;
+  return { text: maskCommandOutput(over ? text!.slice(-limit) : text ?? null, limit), truncated: truncated === true || over };
+}
+
 /**
  * Safe API serializer for GET /api/commands/[id] and /commands?fromRequestId=:
  * - Enforces commandRequestTeamWhere + canReadCommandBody against the text's owner (resolveCommandBodyOwners: the
  *   deployment author for a rollback someone else started), not merely the requester.
  * - Masks `command: ""` + `commandHidden: true` and omits logs/outputs for non-owner, non-approver viewers.
- * - Enriches authorized viewers with bounded, secret-masked per-target stdout/stderr + exitCode.
+ * - Enriches authorized viewers with bounded, secret-masked per-target stdout/stderr + exitCode, saying when the
+ *   stored output was longer than what is returned.
  */
-export async function getCommandRequestDetailForViewer(session: CommandSessionScope, id: string) {
+export async function getCommandRequestDetailForViewer(
+  session: CommandSessionScope,
+  id: string,
+  limits: CommandOutputTailLimits = DETAIL_TAIL_LIMITS,
+) {
   const request = await getCommandRequestForViewer(session, id);
   if (!request) return null;
   const canReadServers = sessionHasPermission(session, "server:read");
@@ -230,34 +246,43 @@ export async function getCommandRequestDetailForViewer(session: CommandSessionSc
       targets: request.targets.map((target) => ({
         ...target,
         exitCode: null as number | null,
+        startedAt: null as string | null,
         stdout: null as string | null,
         stderr: null as string | null,
+        stdoutTruncated: false,
+        stderrTruncated: false,
       })),
     };
   }
 
   const targetIds = request.targets.map((target) => target.id);
-  const [tails, exitCodeRows] = canReadServers && targetIds.length > 0
+  const [tails, targetRows] = canReadServers && targetIds.length > 0
     ? await Promise.all([
-        fetchTargetOutputTails(targetIds, session, COMMAND_DETAIL_OUTPUT_TAIL_CHARS),
+        fetchTargetOutputTails(targetIds, session, Math.max(limits.stdout, limits.stderr)),
         prisma.commandTarget.findMany({
           where: { id: { in: targetIds } },
-          select: { id: true, exitCode: true },
+          select: { id: true, exitCode: true, startedAt: true },
         }),
       ])
     : [new Map(), []];
-  const exitCodeById = new Map(exitCodeRows.map((row) => [row.id, row.exitCode]));
+  const rowById = new Map(targetRows.map((row) => [row.id, row]));
 
   return {
     ...request,
     commandHidden: false,
     targets: request.targets.map((target) => {
       const tail = tails.get(target.id);
+      const row = rowById.get(target.id);
+      const stdout = streamTail(tail?.stdout, tail?.stdoutTruncated, limits.stdout);
+      const stderr = streamTail(tail?.stderr, tail?.stderrTruncated, limits.stderr);
       return {
         ...target,
-        exitCode: exitCodeById.get(target.id) ?? null,
-        stdout: canReadServers ? maskCommandOutput(tail?.stdout ?? null, COMMAND_DETAIL_OUTPUT_TAIL_CHARS) : null,
-        stderr: canReadServers ? maskCommandOutput(tail?.stderr ?? null, COMMAND_DETAIL_OUTPUT_TAIL_CHARS) : null,
+        exitCode: row?.exitCode ?? null,
+        startedAt: row?.startedAt?.toISOString() ?? null,
+        stdout: canReadServers ? stdout.text : null,
+        stderr: canReadServers ? stderr.text : null,
+        stdoutTruncated: canReadServers && stdout.truncated,
+        stderrTruncated: canReadServers && stderr.truncated,
       };
     }),
   };

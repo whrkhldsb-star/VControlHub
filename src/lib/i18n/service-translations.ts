@@ -21,6 +21,7 @@ import { zh as operationTasksZh, en as operationTasksEn } from "./dictionaries/o
 import { zh as storageHardeningZh, en as storageHardeningEn } from "./dictionaries/storage-hardening-api";
 import { zh as sshHardeningZh, en as sshHardeningEn } from "./dictionaries/ssh-hardening-api";
 import { zh as opsHardeningZh, en as opsHardeningEn } from "./dictionaries/ops-hardening-api";
+import { zh as mcpApiZh, en as mcpApiEn } from "./dictionaries/mcp-api";
 import { zh as publicStatusApiZh, en as publicStatusApiEn } from "./dictionaries/public-status-api";
 import { zh as storedSentencesZh, en as storedSentencesEn } from "./dictionaries/stored-sentences";
 import { type Locale } from "./core";
@@ -50,7 +51,7 @@ const zh: Record<string, string> = {
 	...serversFileProxyApiZh, ...serversReloadApiZh, ...shareTokenApiZh,
 	...vpsBackupApiZh,
 	...storageHardeningZh, ...sshHardeningZh, ...opsHardeningZh, ...publicStatusApiZh, ...storedSentencesZh,
-	...apiCopyZh,
+	...mcpApiZh, ...apiCopyZh,
 };
 
 const en: Record<string, string> = {
@@ -62,7 +63,7 @@ const en: Record<string, string> = {
 	...serversFileProxyApiEn, ...serversReloadApiEn, ...shareTokenApiEn,
 	...vpsBackupApiEn,
 	...storageHardeningEn, ...sshHardeningEn, ...opsHardeningEn, ...publicStatusApiEn, ...storedSentencesEn,
-	...apiCopyEn,
+	...mcpApiEn, ...apiCopyEn,
 };
 
 export const serviceTranslations: Record<Locale, Record<string, string>> = { zh, en };

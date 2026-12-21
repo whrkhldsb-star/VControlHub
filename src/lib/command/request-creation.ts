@@ -21,6 +21,7 @@ import {
 } from "./request-submission";
 import { mayReviewCommandRequest, maySelfReviewCommands } from "./review-scope";
 import { matchesCommandReview, verifyLockedCommandContent } from "./reviewed-content";
+import { commandRiskAckKind } from "./risk-ack";
 import { classifyCommandRiskForTargets, isHighOrCriticalRisk } from "./risk-classifier";
 import { clampRolloutConcurrency, createCommandSchema, type CreateCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
@@ -147,7 +148,7 @@ export async function createCommandRequest(
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
-  let approvalReason: ApprovalDecisionReason | "schedule" | "assistant_review" | null = null;
+  let approvalReason: ApprovalDecisionReason | "schedule" | "assistant_review" | "risk_acknowledgement" | null = null;
   // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
   const standingApproval = (reason: typeof approvalReason) => ({
     requiresApproval: reason !== null, decisionSource: reason ? null : "STANDING_APPROVAL" as const, approvalReason: reason,
@@ -257,8 +258,10 @@ export async function createCommandRequest(
       submitterMayExecute,
       requestedReview: payload.approvalRequired === true,
     });
-    requiresApproval = decision.requiresApproval;
-    approvalReason = decision.reason;
+    const awaitsAcknowledgement = !decision.requiresApproval && internalOptions?.withoutRiskAcknowledgement === true &&
+      commandRiskAckKind({ riskLevel: assessment.level, command: payload.command }, targetServers.map((server) => server.operatingSystem)) !== null;
+    requiresApproval = decision.requiresApproval || awaitsAcknowledgement;
+    approvalReason = awaitsAcknowledgement ? "risk_acknowledgement" : decision.reason;
     if (approvalReason === "requested" && origin === "AI_AUTOMATION") approvalReason = "schedule";
     if (approvalReason === "requested" && origin === "AI_CHAT") approvalReason = "assistant_review";
     if (!requiresApproval) {

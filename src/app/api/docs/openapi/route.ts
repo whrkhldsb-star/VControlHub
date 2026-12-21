@@ -82,6 +82,10 @@ function operationAuth(route: CatalogRoute, method: string, path: string, groups
   if (path === "/status" || path.startsWith("/status/")) {
     return { security: [], label: tr("openapiSpec.generated.public") };
   }
+  // A token only, never a session: each JSON-RPC tool checks the scopes of the REST route it stands for.
+  if (path === "/mcp") {
+    return { security: method === "POST" ? [bearer] : [], label: tr("openapiSpec.generated.mcp") };
+  }
   if (route.guardMode === "public" || route.guardMode === "login") {
     return { security: [], label: tr("openapiSpec.generated.routeCredential") };
   }

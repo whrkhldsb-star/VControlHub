@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-20T20:38:36.037Z",
+  "generatedAt": "2026-12-21T13:10:19.905Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 229,
+    "apiRoutes": 230,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -4460,6 +4460,27 @@
       },
       "methodPermissionGroups": {
         "POST": []
+      }
+    },
+    {
+      "path": "/api/mcp",
+      "file": "src/app/api/mcp/route.ts",
+      "methods": [
+        "DELETE",
+        "GET",
+        "POST"
+      ],
+      "guardMode": "bearer",
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [],
+        "POST": [],
+        "DELETE": []
+      },
+      "methodPermissionGroups": {
+        "GET": [],
+        "POST": [],
+        "DELETE": []
       }
     },
     {

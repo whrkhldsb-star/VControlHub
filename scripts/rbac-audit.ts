@@ -424,6 +424,8 @@ export const INTENTIONALLY_PUBLIC: Readonly<Record<string, readonly string[]>> =
   "/api/docs/openapi": ["GET"],
   "/api/itsm/inbound/[connectionId]": ["POST"],
   "/api/login": ["POST"],
+  // Authenticates its own API token and holds each tool to its REST route's permissions (src/lib/mcp/DOMAIN.md).
+  "/api/mcp": ["DELETE", "GET", "POST"],
   "/api/monitoring/web-vitals": ["POST"],
   "/api/notifications": ["DELETE", "GET", "PATCH"],
   "/api/preferences": ["GET", "PUT"],

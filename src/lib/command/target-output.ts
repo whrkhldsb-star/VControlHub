@@ -31,7 +31,13 @@ const TAIL_WINDOW_CONTEXT_CHARS = 2_048;
  */
 const KEY_MARKER_LOOKAHEAD_CHARS = 128;
 
-export type OutputTail = { stdout: string | null; stderr: string | null };
+export type OutputTail = {
+  stdout: string | null;
+  stderr: string | null;
+  /** The stored stream holds more than the tail: its beginning was left out. */
+  stdoutTruncated?: boolean;
+  stderrTruncated?: boolean;
+};
 
 export type OutputTailSessionScope = {
   userId: string;
@@ -176,6 +182,9 @@ export async function fetchTargetOutputTails(
       tails.set(row.id, {
         stdout: maskedTailFromWindow(row.stdout, row.stdout_cut === true, row.stdout_inside_key === true, maxChars),
         stderr: maskedTailFromWindow(row.stderr, row.stderr_cut === true, row.stderr_inside_key === true, maxChars),
+        // Cut in SQL, or an uncut window that still holds more than the tail.
+        stdoutTruncated: row.stdout_cut === true || (row.stdout?.length ?? 0) > maxChars,
+        stderrTruncated: row.stderr_cut === true || (row.stderr?.length ?? 0) > maxChars,
       });
     }
   } catch {

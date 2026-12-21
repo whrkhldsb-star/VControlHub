@@ -3,9 +3,11 @@
  *
  * Shared by the proxy (which lets such requests through without a session cookie or CSRF token) and by the
  * route-level bearer authenticator. Tokens may read (GET/HEAD/OPTIONS) any API route, but on a state-changing
- * request they are accepted only by WebDAV and the single-shot image upload. The proxy alone could not hold
- * that line: it only checks that a session cookie looks plausible and that the CSRF double-submit pair
- * matches, both of which a script can fake, so the route-level authenticator must refuse the token too.
+ * request they are accepted only by WebDAV, the single-shot image upload and the MCP endpoint for outside AI
+ * agents, which takes every call as a POST and holds each of its tools to that tool's own permissions. The proxy
+ * alone could not hold that line: it only checks that a session cookie looks plausible and that the CSRF
+ * double-submit pair matches, both of which a script can fake, so the route-level authenticator must refuse the
+ * token too.
  *
  * Keep this module free of imports: the proxy bundles it.
  */
@@ -16,6 +18,7 @@ const BEARER_TOKEN_API_BYPASS: ReadonlyArray<{ method: string; pattern: RegExp }
   { method: "GET", pattern: /^\/api\/health$/ },
   { method: "GET", pattern: /^\/api\/images\/list$/ },
   { method: "POST", pattern: /^\/api\/images\/upload$/ },
+  { method: "POST", pattern: /^\/api\/mcp$/ },
 ];
 
 /** Whether a route accepts an API token for this method (and so may be reached without a session cookie). */
