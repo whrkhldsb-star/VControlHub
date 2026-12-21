@@ -18,6 +18,7 @@ import { Plus } from "@/components/icons";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { isAgentToken, McpScopeChoice, McpSetup } from "./mcp-token-setup";
 
 export type SafeApiToken = {
   id: string;
@@ -43,6 +44,8 @@ type Props = {
   pageSize: number;
   allowedScopes: readonly string[];
   currentCustomerName: string | null;
+  /** The hub's public origin, for the MCP endpoint an agent connects to (see WebDavSetupPanel). */
+  publicOrigin?: { origin: string; source: "configured" | "request" };
 };
 
 type Translate = (k: string, vars?: Record<string, string | number>) => string;
@@ -184,6 +187,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
 
       <div className="space-y-2">
         <div className="ui-label">{t("apiTokensPage.create.scopesLabel")}</div>
+        <McpScopeChoice allowedScopes={allowedScopes} selectedScopes={selectedScopes} onChange={setSelectedScopes} />
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {allowedScopes.map((scope) => (
             <CheckboxField key={scope} aria-label={scope} checked={selectedScopes.includes(scope)} onChange={() => toggleScope(scope)} label={<span className="font-mono text-xs">{scope}</span>} hint={scopeLabel(t, scope)} className={`rounded-xl border px-3 py-2 transition ${selectedScopes.includes(scope) ? "border-[var(--accent-border)] bg-[var(--accent-bg)]" : "border-[var(--border)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)]"}`} />
@@ -211,7 +215,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
   );
 }
 
-export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName }: Props) {
+export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName, publicOrigin }: Props) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState<TokenQuery | null>(null);
   const status = query?.status ?? "all";
@@ -354,6 +358,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
             </p>
           ) : null}
           <TokenUsageExample scopes={createdScopes} allowed={allowedScopes} />
+          {isAgentToken(createdScopes) ? <McpSetup origin={publicOrigin?.origin ?? ""} originSource={publicOrigin?.source ?? "request"} /> : null}
         </section>
       )}
 
