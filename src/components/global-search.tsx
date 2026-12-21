@@ -12,7 +12,7 @@ import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { ModalShell } from "@/components/modal-shell";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
-import { isImeComposition } from "@/lib/ui/keyboard";
+import { isImeComposition, isInsideKeyOwner } from "@/lib/ui/keyboard";
 import { useOptionalTheme } from "@/lib/theme/use-theme";
 import { toggleSidebarCollapsed, useRecentPages } from "@/lib/ui/shell-preferences";
 import { cn } from "@/lib/ui/cn";
@@ -34,18 +34,6 @@ function searchIcon(href: string) {
 type DynamicSearchResponse = {
 	results?: SearchItem[];
 };
-
-/**
- * Where ⌘K / Ctrl+K belongs to what has the focus: in a shell it cuts the rest of the line (readline), an
- * editor uses it to start a chord, and a remote desktop passes it to the remote machine. The palette opened
- * on top of all three and swallowed the key.
- */
-export const PALETTE_SHORTCUT_IGNORE_SELECTOR = ".xterm, .cm-editor, .monaco-editor, [data-rdp-panel], [data-shortcuts-ignore]";
-
-export function isPaletteShortcutSuppressed(target: EventTarget | null): boolean {
-	return typeof Element !== "undefined" && target instanceof Element && target.closest(PALETTE_SHORTCUT_IGNORE_SELECTOR) !== null;
-}
-
 
 /** Search alias — shared contract lives in filter-by-href-permissions. */
 const filterItemsByPermissions = filterByHrefPermissions;
@@ -217,8 +205,9 @@ export function GlobalSearch({
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-				// The terminal, an editor or a remote desktop keeps its own Ctrl+K (see PALETTE_SHORTCUT_IGNORE_SELECTOR).
-				if (!open && isPaletteShortcutSuppressed(e.target)) return;
+				// In a shell Ctrl+K cuts the rest of the line, an editor starts a chord with it and a remote desktop passes it to
+				// the remote machine: the palette opened on top of all three and swallowed the key (see KEY_OWNER_SELECTOR).
+				if (!open && isInsideKeyOwner(e.target)) return;
 				e.preventDefault();
 				if (open) {
 					closeSearch();

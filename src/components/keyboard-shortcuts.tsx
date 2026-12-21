@@ -8,6 +8,7 @@ import { filterByHrefPermissions } from "@/lib/auth/filter-by-href-permissions";
 import type { Permission } from "@/lib/auth/rbac";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { isInsideKeyOwner } from "@/lib/ui/keyboard";
 import { toggleSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { useModifierKey } from "@/lib/ui/use-modifier-key";
 import { Dialog } from "./ui/dialog";
@@ -28,11 +29,11 @@ export const GO_TO_SHORTCUTS: Array<{ key: string; href: string }> = [
 	{ key: ",", href: "/settings" },
 ];
 
-/** Typing in a field, an editor or the terminal never triggers shortcuts. */
+/** Typing in a field, an editor, the terminal or a remote desktop never triggers shortcuts. */
 export function isEditableTarget(target: EventTarget | null) {
 	if (!(target instanceof HTMLElement)) return false;
 	if (target.isContentEditable) return true;
-	if (target.closest("[data-shortcuts-ignore], .xterm, .cm-editor, .monaco-editor")) return true;
+	if (isInsideKeyOwner(target)) return true;
 	const tag = target.tagName;
 	return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }

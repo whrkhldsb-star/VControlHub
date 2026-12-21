@@ -44,7 +44,8 @@ vi.mock("@/components/language-toggle", () => ({ LanguageToggle: () => null }));
 vi.mock("@/components/customer-switcher", () => ({ CustomerSwitcher: () => null }));
 vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => null }));
 vi.mock("@/components/change-password-modal", () => ({ ChangePasswordModal: () => null }));
-import { GlobalSearch, isPaletteShortcutSuppressed, PALETTE_SHORTCUT_IGNORE_SELECTOR } from "@/components/global-search";
+import { GlobalSearch } from "@/components/global-search";
+import { isInsideKeyOwner, KEY_OWNER_SELECTOR } from "@/lib/ui/keyboard";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 beforeEach(() => {
@@ -65,11 +66,11 @@ describe("S5-P2-1: Ctrl/Cmd+K belongs to the terminal, the editor and the remote
 		].join("");
 		document.body.appendChild(host);
 		try {
-			for (const id of ["term", "cm", "monaco", "rdp", "ignored"]) expect(isPaletteShortcutSuppressed(document.getElementById(id)), id).toBe(true);
-			expect(isPaletteShortcutSuppressed(document.getElementById("field"))).toBe(false);
-			expect(isPaletteShortcutSuppressed(document.body)).toBe(false);
-			expect(isPaletteShortcutSuppressed(null)).toBe(false);
-			expect(PALETTE_SHORTCUT_IGNORE_SELECTOR).toContain("[data-rdp-panel]");
+			for (const id of ["term", "cm", "monaco", "rdp", "ignored"]) expect(isInsideKeyOwner(document.getElementById(id)), id).toBe(true);
+			expect(isInsideKeyOwner(document.getElementById("field"))).toBe(false);
+			expect(isInsideKeyOwner(document.body)).toBe(false);
+			expect(isInsideKeyOwner(null)).toBe(false);
+			expect(KEY_OWNER_SELECTOR).toContain("[data-rdp-panel]");
 		} finally {
 			host.remove();
 		}
