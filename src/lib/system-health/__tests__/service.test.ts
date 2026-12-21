@@ -52,6 +52,10 @@ describe("system health service", () => {
     ]);
     const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
     expect(checks.find(row => row.id === "notification-settings")).toMatchObject({ status: "healthy", params: { count: 2 } });
+    // Only the keys the transports read: no other prefix names a channel.
+    expect(mockPrisma.setting.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: [{ key: { startsWith: "smtp." } }, { key: { startsWith: "telegram." } }] },
+    }));
   });
 
   it("distinguishes a failed inventory read and ignores unconfigured notification defaults", async () => {

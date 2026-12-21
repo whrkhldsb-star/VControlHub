@@ -157,15 +157,8 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
 
   const settings = await prisma.setting
     .findMany({
-      where: {
-        OR: [
-          // Historical / alternate prefix (if any rows were written this way)
-          { key: { startsWith: "notification." } },
-          // Real channel keys used by Settings UI + email/telegram delivery
-          { key: { startsWith: "smtp." } },
-          { key: { startsWith: "telegram." } },
-        ],
-      },
+      // The channel keys the settings page and email/Telegram delivery use.
+      where: { OR: [{ key: { startsWith: "smtp." } }, { key: { startsWith: "telegram." } }] },
       take: 100,
     })
     .catch(() => []);
