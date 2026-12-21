@@ -2,19 +2,21 @@ import { NextResponse } from "next/server";
 
 import { config } from "@/lib/config/env";
 import { AGENT_POLL_LIMIT, withRateLimit } from "@/lib/http/rate-limit-presets";
-import { authenticateServerAgent, buildWindowsAgentInstaller } from "@/lib/server/agent-service";
+import { authenticateServerAgent, buildNativeWindowsAgentInstaller, buildWindowsAgentInstaller } from "@/lib/server/agent-service";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/agent/v1/bootstrap — authenticated installer download for the
- * Windows agent. The Bearer token doubles as the install credential (the same
- * secret the installed agent keeps polling with), so no session is involved.
- * The operator pastes the one-liner produced by prepareWindowsAgentInstall
- * into an elevated PowerShell on the Windows machine, which fetches this
- * script. APP_BASE_URL (not the request Host header) defines the poll
- * endpoint embedded in the agent so reverse-proxy schemes cannot downgrade it.
+ * GET /api/agent/v1/bootstrap — authenticated installer download for a Windows
+ * agent. The Bearer token doubles as the install credential (the same secret
+ * the installed agent keeps polling with), so no session is involved. The
+ * operator pastes the one-liner from the server page into an elevated
+ * PowerShell on the Windows machine, which fetches this script: the native
+ * installer for a unified credential, the script agent's installer for the
+ * credential of a script install. APP_BASE_URL (not the request Host header)
+ * defines the poll endpoint embedded in the agent so reverse-proxy schemes
+ * cannot downgrade it.
  */
 // guardMode: bearer
 export async function GET(request: Request) {
@@ -32,19 +34,22 @@ export async function GET(request: Request) {
     );
   }
   const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const agent = /^vca_[^_]+_unified-/.test(token) ? null : await authenticateServerAgent(token);
+  const agent = await authenticateServerAgent(token);
   if (!agent) return jsonResponse({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
   if (agent.operatingSystem !== "WINDOWS") {
     return jsonResponse({ error: "Bootstrap is only available for Windows agents" }, { status: 404 }); // api-copy-audit: allow -- stable machine protocol
   }
   const hubUrl = config.app.baseUrl;
   if (!hubUrl) return jsonResponse({ error: "Agent hub URL is not configured" }, { status: 503 }); // api-copy-audit: allow -- stable machine protocol
-  const installer = buildWindowsAgentInstaller(hubUrl, token);
+  const installer = /^vca_[^_]+_unified-/.test(token) ? buildNativeWindowsAgentInstaller(hubUrl) : buildWindowsAgentInstaller(hubUrl, token);
+  if (installer === null) {
+    return jsonResponse({ error: "No native Agent build is pinned for an HTTPS hub" }, { status: 503 }); // api-copy-audit: allow -- stable machine protocol
+  }
   return new NextResponse(installer, {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
-      // The installer embeds the live agent Bearer token; never allow HTTP caches to retain it.
+      // The script installer embeds the live agent Bearer token; never allow HTTP caches to retain an installer.
       "Cache-Control": "no-store",
     },
   });

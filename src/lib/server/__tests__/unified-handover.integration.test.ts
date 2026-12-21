@@ -72,7 +72,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Age
       const installer = await bootstrap(new Request(hub + "/api/agent/v1/bootstrap", {
         headers: { authorization: "Bearer " + candidate },
       }));
-      expect(installer.status).toBe(401);
+      // The credential is valid, but no native build is pinned: never the script installer instead.
+      expect(installer.status).toBe(503);
     }
     expect(await slot()).toMatchObject({ purpose: "unified" });
     expect(JSON.stringify((await slot())!.payload)).not.toContain(candidate);

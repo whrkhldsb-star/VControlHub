@@ -9,6 +9,7 @@ export { buildAgentPython } from "./agent/python";
 export { buildAgentPowerShell } from "./agent/powershell";
 export { AGENT_TOKEN_PLACEHOLDER, agentSelfUpdateFor } from "./agent/self-update";
 export { buildWindowsAgentInstaller, prepareWindowsAgentInstall } from "./agent/windows-install";
+export { buildNativeWindowsAgentInstaller, prepareNativeWindowsAgentInstall } from "./agent/native-windows-install";
 export { installServerAgent, installServerAgentUnderLock } from "./agent/linux-install";
 export { prepareUnifiedAgentInstall } from "./agent/unified-install";
 export { buildUnifiedAgentConfig } from "./agent/unified-config";

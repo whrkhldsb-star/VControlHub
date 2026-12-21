@@ -4,6 +4,7 @@ const bootstrapMocks = vi.hoisted(() => ({
   withRateLimit: vi.fn(async () => ({ allowed: true, retryAfterMs: 0 })),
   authenticateServerAgent: vi.fn(async () => ({ id: "srv-win-1", operatingSystem: "WINDOWS" })),
   buildWindowsAgentInstaller: vi.fn((hubUrl: string, token: string) => `# installer ${hubUrl} ${token}`),
+  buildNativeWindowsAgentInstaller: vi.fn(),
 }));
 
 vi.mock("@/lib/http/rate-limit-presets", () => ({
@@ -14,6 +15,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 vi.mock("@/lib/server/agent-service", () => ({
   authenticateServerAgent: bootstrapMocks.authenticateServerAgent,
   buildWindowsAgentInstaller: bootstrapMocks.buildWindowsAgentInstaller,
+  buildNativeWindowsAgentInstaller: bootstrapMocks.buildNativeWindowsAgentInstaller,
 }));
 
 vi.mock("@/lib/config/env", () => ({
