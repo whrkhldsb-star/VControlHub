@@ -30,14 +30,12 @@ class PermanentBackupJobError extends Error {}
 
 // Defined beside the record helpers: the stale-record sweep there checks this job's lease.
 export { BACKUP_CREATE_JOB_TYPE };
-export const BACKUP_RESTORE_JOB_TYPE = "backup.restore";
 export const BACKUP_RETENTION_JOB_TYPE = "backup.retention";
 export const BACKUP_DRILL_JOB_TYPE = "backup.drill";
 export const BACKUP_OFFSITE_SYNC_JOB_TYPE = "backup.offsite-sync";
 
 const BACKUP_JOB_TYPES = [
   BACKUP_CREATE_JOB_TYPE,
-  BACKUP_RESTORE_JOB_TYPE,
   BACKUP_RETENTION_JOB_TYPE,
   BACKUP_DRILL_JOB_TYPE,
   BACKUP_OFFSITE_SYNC_JOB_TYPE,
@@ -278,9 +276,6 @@ async function dispatch(context: JobContext) {
   switch (job.type) {
     case BACKUP_CREATE_JOB_TYPE:
       return createBackup(context);
-    case BACKUP_RESTORE_JOB_TYPE:
-      // Restore is offline only. Permanently reject jobs queued by older installations.
-      return { terminalError: t("backend.backup.offlineRestoreRequired") };
     case BACKUP_RETENTION_JOB_TYPE:
       return runRetention(context);
     case BACKUP_OFFSITE_SYNC_JOB_TYPE:

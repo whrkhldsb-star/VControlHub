@@ -78,7 +78,6 @@ const {
   BACKUP_CREATE_JOB_TYPE,
   BACKUP_OFFSITE_SYNC_JOB_TYPE,
   BACKUP_RETENTION_JOB_TYPE,
-  BACKUP_RESTORE_JOB_TYPE,
 } = await import("../job-worker");
 
 describe("backup job worker create path", () => {
@@ -102,27 +101,12 @@ describe("backup job worker create path", () => {
       expect(mocks.claimNextJob).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(mocks.claimNextJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        types: ["backup.create", "backup.restore", "backup.retention", "backup.drill", "backup.offsite-sync"],
+        types: ["backup.create", "backup.retention", "backup.drill", "backup.offsite-sync"],
       }));
     } finally {
       stopBackupJobWorkerForTests();
       vi.useRealTimers();
     }
-  });
-
-  it("fails a restore job queued by an older version terminally: restore is offline only", async () => {
-    mocks.claimNextJob.mockResolvedValueOnce({
-      id: "job_restore", attempts: 1,
-      type: BACKUP_RESTORE_JOB_TYPE,
-      payload: { backupId: "bak_1", confirm: "RESTORE", component: "all" },
-    });
-
-    expect(await runBackupJobWorkerOnce()).toBe(true);
-    expect(mocks.failJobTerminal).toHaveBeenCalledWith("job_restore", expect.any(String), expect.stringContaining("恢复只能离线执行"), { attempts: 1 });
-    expect(mocks.failJob).not.toHaveBeenCalled();
-    expect(mocks.completeJob).not.toHaveBeenCalled();
-    expect(mocks.runExistingBackupRecord).not.toHaveBeenCalled();
-    expect(mocks.drillBackupRecord).not.toHaveBeenCalled();
   });
 
   it("queues the retention of a schedule made in the all-customers view, which has no customer", async () => {

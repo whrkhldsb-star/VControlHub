@@ -5,7 +5,6 @@ import { MEDIA_SCAN_JOB_TYPE } from "@/lib/media/job-type";
 export const KNOWN_JOB_TYPES: ReadonlySet<string> = new Set([
   MEDIA_SCAN_JOB_TYPE,
   "backup.create",
-  "backup.restore",
   "backup.retention",
   "backup.drill",
   "backup.offsite-sync",
@@ -50,7 +49,6 @@ export const MAINTENANCE_PRUNE_COMPLETED_TYPES = [
   "storage.sftp-stale-inventory",
   "sftp.stale-inventory",
   "backup.create",
-  "backup.restore",
   "backup.retention",
   "backup.drill",
   "backup.offsite-sync",

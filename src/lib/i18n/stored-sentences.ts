@@ -103,6 +103,7 @@ const STORED_KEYS = [
 	"backend.scheduled-task.manualRetryDispatched",
 	"backend.scheduled-task.manualRetryMissingTargetOrCreator",
 	"backend.backup.scheduleSkippedNoCreator",
+	"backend.backup.offlineRestoreRequired",
 	"backend.job.executorHeartbeatExpiredRequeued",
 	"backend.job.executorHeartbeatExpiredAttemptsExhausted",
 	"backend.job.parentDurableJobAttemptsExhausted",

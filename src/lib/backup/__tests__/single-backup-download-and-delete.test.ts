@@ -110,7 +110,7 @@ describe("S4-10: one backup can be downloaded or deleted", () => {
 	it("waits for the same jobs the worker runs against a backup", async () => {
 		const worker = await import("../job-worker");
 		expect([...JOBS_READING_A_BACKUP].sort()).toEqual(
-			[worker.BACKUP_DRILL_JOB_TYPE, worker.BACKUP_RESTORE_JOB_TYPE, worker.BACKUP_OFFSITE_SYNC_JOB_TYPE].sort(),
+			[worker.BACKUP_DRILL_JOB_TYPE, worker.BACKUP_OFFSITE_SYNC_JOB_TYPE].sort(),
 		);
 	});
 

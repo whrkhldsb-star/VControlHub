@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 
 // The offsite uploader holds a session lock in this same namespace while using the file.
 const ARTIFACT = "platform-backup-artifact";
-export const JOBS_READING_A_BACKUP = ["backup.drill", "backup.restore", "backup.offsite-sync"];
+export const JOBS_READING_A_BACKUP = ["backup.drill", "backup.offsite-sync"];
 
 export function lockBackupReaderAdmission(tx: Parameters<typeof lockForTransaction>[0], id: string) {
 	return lockForTransaction(tx, ARTIFACT, id);

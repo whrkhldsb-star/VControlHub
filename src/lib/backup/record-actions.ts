@@ -31,7 +31,7 @@ type BackupSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 export const DELETABLE_BACKUP_STATUSES = ["COMPLETED", "FAILED", "VOIDED", "PRUNING"] as const;
 
 /**
- * Jobs that read a backup's file while they run (job-worker.ts: BACKUP_DRILL_JOB_TYPE, BACKUP_RESTORE_JOB_TYPE,
+ * Jobs that read a backup's file while they run (job-worker.ts: BACKUP_DRILL_JOB_TYPE,
  * BACKUP_OFFSITE_SYNC_JOB_TYPE; a test keeps the two lists equal): a deletion waits until none is pending or
  * running. Named here rather than imported, so this module does not load the worker.
  */

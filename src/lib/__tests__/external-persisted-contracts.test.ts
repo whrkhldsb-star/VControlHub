@@ -321,7 +321,6 @@ describe("external and persisted contracts", () => {
         "backup.create",
         "backup.drill",
         "backup.offsite-sync",
-        "backup.restore",
         "backup.retention",
         "command.execution",
         "command.maintenance",
