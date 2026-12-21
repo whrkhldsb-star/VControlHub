@@ -26,26 +26,12 @@ export function budgetAlertActionUrl(budgetId: string, periodStart: string, stag
 	return stage === "exhausted" ? `${base}&stage=exhausted` : base;
 }
 
-/**
- * Which inbox notices may stand in for a missing receipt: those sent after the budget was last written.
- *
- * A notice carries the budget and the period in its link, not the limit or threshold it was sent for. An edit
- * of those clears the period's receipts ({@link resetBudgetDeliveries}) so the budget alerts again, and the
- * notices of the old condition are still in the inbox under the same link: counted as deliveries, they undid
- * the reset in the very next check (and in the installer's backfill). Strictly after: a notice written in the
- * same millisecond as the edit is taken for the older one, which costs at most one repeated alert.
- *
- * Any edit moves `updatedAt`, a rename included. That matters only where no receipt exists (a pre-ledger
- * release delivered the notice): there the price of a rename is again one repeated alert, never a missed one.
- * The migration 20261213020000_backfill_cost_budget_alert_deliveries applies the same rule once.
- */
-export function legacyBudgetNoticeCutoff(budgetUpdatedAt: Date): { gt: Date } {
-	return { gt: budgetUpdatedAt };
-}
-
 // The ledger is a Prisma model (CostBudgetAlertDelivery) created by the migration
-// 20261210120000_add_cost_budget_alert_deliveries, and the receipts earlier releases kept only
-// as inbox notices are adopted by 20261213020000_backfill_cost_budget_alert_deliveries.
+// 20261210120000_add_cost_budget_alert_deliveries. The receipts earlier releases kept only as inbox
+// notices became ledger rows once, in 20261213020000_backfill_cost_budget_alert_deliveries: only
+// notices sent after the budget was last written, since an edit of what the budget alerts on clears
+// the period's receipts and the notices of the old condition must not restore them. Since then the
+// ledger alone records a delivery; an inbox notice never stands in for a receipt.
 // Creating the table here is only the fallback for a database the migrations have not reached,
 // with the migration's exact DDL (FK-less, see the model), so every database ends up with one
 // shape. Ordinary checks need only DML.

@@ -267,8 +267,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 			await prisma.$executeRawUnsafe(statement);
 		}
 		await prisma.notification.delete({ where: { id: legacy.id } });
-		// A previous-version process can still deliver during a rolling upgrade.
-		await prisma.notification.create({ data: { ...previous, userId: ids[1]! } });
 		const push = vi.spyOn(notifications, "announceStoredNotifications").mockResolvedValue(undefined);
 		// This database can also have platform administrators created by other suites.
 		const fixtureUsers = new Set(ids);
@@ -278,7 +276,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("cost ledger
 			const concurrent = await Promise.all([checkBudgetAlerts(effectiveDate, session), checkBudgetAlerts(effectiveDate, session)]);
 			const announced = push.mock.calls.flatMap(([page]) => page);
 			expect(concurrent.reduce((sum, result) => sum + result.notificationsSent, 0)).toBe(announced.length);
-			expect(announced.map(row => row.userId).filter(id => fixtureUsers.has(id)).sort()).toEqual(ids.slice(2));
+			expect(announced.map(row => row.userId).filter(id => fixtureUsers.has(id)).sort()).toEqual(ids.slice(1));
 			expect((await inbox()).map(row => row.userId)).toEqual(ids.slice(1));
 			await prisma.notification.deleteMany({ where });
 			expect((await checkBudgetAlerts(effectiveDate, session)).duplicatesSkipped).toBeGreaterThanOrEqual(ids.length);

@@ -34,14 +34,8 @@ beforeEach(() => {
 	mocks.warn.mockClear();
 });
 
-describe("FR2-P2-2: which inbox notices may stand in for a budget alert receipt", () => {
-	it("takes only notices sent after the budget was last written", async () => {
-		const { legacyBudgetNoticeCutoff } = await import("@/lib/cost/budget-deliveries");
-		const editedAt = new Date("2026-06-12T08:00:00.000Z");
-		expect(legacyBudgetNoticeCutoff(editedAt)).toEqual({ gt: editedAt });
-	});
-
-	it("applies the same rule to the one-time backfill migration, for both stages", () => {
+describe("FR2-P2-2: which inbox notices the backfill migration adopts as budget alert receipts", () => {
+	it("takes only notices sent after the budget was last written, for both stages", () => {
 		const migration = repoFile(BACKFILL_MIGRATION);
 		// One per stage: the warning and the over-limit notice.
 		expect(migration.match(/AND n\."createdAt" > b\."updatedAt"/g)).toHaveLength(2);
@@ -142,14 +136,16 @@ describe.skipIf(!DATABASE)("FR2-P2-2 on PostgreSQL: an edited budget alerts agai
 		expect(await check()).toEqual({ told: ["a:costBudgetAlert", "b:costBudgetAlert"], status: "threshold" });
 		expect(await inbox()).toBe(6);
 
-		// What the adoption is for still works: a release without the ledger delivers after the last edit
-		// (a rolling upgrade). That notice counts, and its reader is not told twice.
+		// A release before the ledger told one manager after the last edit, and kept only that notice. The
+		// upgrade's backfill migration turns it into a receipt, so its reader is not told twice.
 		const edited = await budgets.updateCostBudget(budget.id, { alertThresholdPercent: 60 }, session);
 		await prisma.notification.create({ data: {
 			teamId, userId: managers[0]!, type: "system", title: "legacy", message: "legacy",
 			actionUrl: deliveries.budgetAlertActionUrl(budget.id, periodStart, "threshold"),
 			createdAt: new Date(new Date(edited.updatedAt).getTime() + 1000),
 		} });
+		for (const statement of backfillStatements()) await prisma.$executeRawUnsafe(statement);
+		expect(await receipts()).toBe(1);
 		expect(await check()).toEqual({ told: ["b:costBudgetAlert"], status: "threshold" });
 		expect(await receipts()).toBe(2);
 

@@ -179,39 +179,28 @@ describe("cost budget service", () => {
 		});
 
 		it("alerts again after an edit although the notices of the old limit are still in the inbox (FR2-P2-2)", async () => {
-			// The inbox answers as the database does: only the rows the query's own cutoff lets through.
-			const inbox = [
-				{ userId: "admin-1", createdAt: new Date("2026-06-10T10:00:00.000Z") },
-				{ userId: "admin-2", createdAt: new Date("2026-06-10T10:00:00.000Z") },
-			];
-			prismaMock.notification.findMany.mockImplementation(async ({ where }) => inbox
-				.filter((row) => where.userId.in.includes(row.userId) && row.createdAt > where.createdAt.gt)
-				.map((row) => ({ userId: row.userId })));
 			// Edited on the 12th (the edit cleared the receipts: the fresh ledger of this test). Both managers
-			// were told on the 10th about the budget as it was, under the same link. Those notices used to be
-			// adopted as deliveries in the very next check, which put back what the edit had just cleared.
+			// were told on the 10th about the budget as it was, under the same link.
+			prismaMock.notification.findMany.mockResolvedValue([{ userId: "admin-1" }, { userId: "admin-2" }]);
 			const edited = { ...budgetRow, limitAmount: decimal("90.00"), updatedAt: new Date("2026-06-12T08:00:00.000Z") };
 			prismaMock.costBudget.findMany.mockResolvedValue([edited]);
 
 			const result = await checkBudgetAlerts(new Date("2026-06-12T10:00:00.000Z"));
 			expect(result).toMatchObject({ triggered: 1, notificationsSent: 2, duplicatesSkipped: 0 });
 			expect(sentCodes()).toEqual(["admin-1:costBudgetAlert", "admin-2:costBudgetAlert"]);
-			expect(prismaMock.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({
-				where: expect.objectContaining({ actionUrl: "/cost-summary?budget=budget-1&periodStart=2026-06-01", createdAt: { gt: edited.updatedAt } }),
-			}));
 		});
 
-		it("still adopts a notice a pre-ledger process sent after the budget's last edit", async () => {
+		it("decides by the receipt alone: a notice in the inbox without one does not count as delivered", async () => {
+			// Notices of releases before the ledger became receipts in its backfill migration. Read at check time
+			// as well, a notice sent after the last edit hid the alert from its reader although no receipt said so.
 			const edited = { ...budgetRow, updatedAt: new Date("2026-06-12T08:00:00.000Z") };
 			prismaMock.costBudget.findMany.mockResolvedValue([edited]);
-			const inbox = [{ userId: "admin-1", createdAt: new Date("2026-06-12T09:00:00.000Z") }];
-			prismaMock.notification.findMany.mockImplementation(async ({ where }) => inbox
-				.filter((row) => where.userId.in.includes(row.userId) && row.createdAt > where.createdAt.gt)
-				.map((row) => ({ userId: row.userId })));
+			prismaMock.notification.findMany.mockResolvedValue([{ userId: "admin-1" }]);
 
 			const result = await checkBudgetAlerts(new Date("2026-06-12T10:00:00.000Z"));
-			expect(result).toMatchObject({ notificationsSent: 1, duplicatesSkipped: 1 });
-			expect(sentCodes()).toEqual(["admin-2:costBudgetAlert"]);
+			expect(result).toMatchObject({ notificationsSent: 2, duplicatesSkipped: 0 });
+			expect(sentCodes()).toEqual(["admin-1:costBudgetAlert", "admin-2:costBudgetAlert"]);
+			expect(prismaMock.notification.findMany).not.toHaveBeenCalled();
 		});
 
 		it("clears from the earlier period start when the period itself changes", async () => {
@@ -254,12 +243,11 @@ describe("cost budget service", () => {
 		}
 	});
 
-	it("walks all managers by stable id, adopting existing inbox deliveries on upgrade", async () => {
+	it("walks all managers by stable id", async () => {
 		const first = Array.from({ length: 1000 }, (_, i) => ({ id: String(i).padStart(4, "0") }));
 		prismaMock.user.findMany.mockResolvedValueOnce(first).mockResolvedValueOnce([{ id: "1000" }]);
-		prismaMock.notification.findMany.mockResolvedValueOnce([{ userId: "0000" }]);
 		const result = await checkBudgetAlerts(new Date("2026-06-01"));
-		expect(result).toMatchObject({ notificationsSent: 1000, duplicatesSkipped: 1 });
+		expect(result).toMatchObject({ notificationsSent: 1001, duplicatesSkipped: 0 });
 		expect(prismaMock.user.findMany.mock.calls[1]?.[0]).toMatchObject({ where: { id: { gt: "0999" } }, orderBy: { id: "asc" } });
 		expect(announceMock.mock.lastCall?.[0]).toMatchObject([{ userId: "1000" }]);
 	});
