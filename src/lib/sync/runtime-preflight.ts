@@ -49,7 +49,9 @@ export async function assertSyncSourceUsable(input: {
 	createMissingSource: boolean;
 	confined: boolean;
 }) {
-	// Jobs saved before the same check existed at creation are stopped here too.
+	// Saving a job refuses this target too. The run checks again at the point of deletion because it acts on whatever
+	// the stored job holds, saved before that check existed or brought in by an import: emptying a system directory is
+	// not recoverable.
 	if (input.deleteOrphans && isProtectedDeleteTarget(input.targetPath)) {
 		throw new Error(`Refusing to delete everything in ${input.targetPath} that the source does not hold: it is a system directory.`);
 	}

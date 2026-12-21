@@ -69,7 +69,8 @@ export function buildRsyncCommand(input: RsyncCommandInput): string {
 	const { transport, envSetup } = buildSshTransport(input, assertUnquotedTransportPath);
 	const address = buildRsyncTargetAddress(input.targetUser, input.targetHost);
 	// `--` ends the options, and a relative source gets "./": otherwise a path that begins with "-" is an option and one
-	// holding "host:" is another machine (jobs stored before the path check existed could still carry such a value).
+	// holding "host:" is another machine. Saving a job checks its paths too; the command guards itself at the point of
+	// use because it runs whatever the stored job holds (saved before that check existed, or imported).
 	const source = syncSourceDirectory(input.sourcePath);
 	const sourceArg = input.confined ? "./" : shellQuote(source === "/" ? "/" : `${source.startsWith("/") ? source : `./${source}`}/`);
 	// Only the guarded publication removes or replaces live entries. rsync always receives

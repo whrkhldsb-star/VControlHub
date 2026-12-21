@@ -105,8 +105,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   };
 
   const requestRun = async (job: SyncJobRow) => {
-    // Two-way jobs never delete, whatever an older row has stored.
-    if (job.deleteOrphans && job.syncType.toUpperCase() !== "BIDIRECTIONAL") {
+    if (job.deleteOrphans) {
       await run(job.id, async () => {
         const preview = await api.post<MirrorPreview>(`/api/sync-jobs/${job.id}/run?preview=1`);
         setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, preview.targetPath), preview });
@@ -134,7 +133,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
       targetPath: job.targetPath,
       schedule: job.schedule || "manual",
       compress: Boolean(job.compress),
-      deleteOrphans: job.syncType !== "BIDIRECTIONAL" && job.deleteOrphans,
+      deleteOrphans: job.deleteOrphans,
       job,
     });
   };
