@@ -107,8 +107,9 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
     const stopped = await request("RUNNING");
     fault.model = "ExecutionLog";
     try {
-      await expect(cancelCommandRequest({ commandRequestId: timedOut.id, actorId: TIMEOUT_ACTOR, source: "TIMEOUT" })).rejects.toThrow("injected");
-      await expect(cancelCommandRequest({ commandRequestId: stopped.id, actorId: id, session })).rejects.toThrow("injected");
+      // The journal is for people: its failed write is logged, and the committed cancellation still answers.
+      await expect(cancelCommandRequest({ commandRequestId: timedOut.id, actorId: TIMEOUT_ACTOR, source: "TIMEOUT" })).resolves.toMatchObject({ status: "CANCELLING" });
+      await expect(cancelCommandRequest({ commandRequestId: stopped.id, actorId: id, session })).resolves.toMatchObject({ status: "CANCELLING" });
     } finally { fault.model = ""; }
     expect(await prisma.commandRequest.findUniqueOrThrow({ where: { id: timedOut.id }, include: { executionLogs: true } }))
       .toMatchObject({ status: "CANCELLING", cancellationSource: "TIMEOUT", executionLogs: [] });
