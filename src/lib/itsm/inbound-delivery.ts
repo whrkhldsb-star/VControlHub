@@ -208,10 +208,12 @@ export async function deliverInboundEvent(delivery: Delivery) {
     if (claim) {
       // Keep the claim row (and any applied marker) so the sender's retry is
       // processed — and does not repeat a side effect that already happened.
-      await prisma.itsmEvent.updateMany({
-        where: { id: claim.id, status: { in: ["pending", "error"] } },
-        data: { status: "error", errorMessage: message.slice(0, 2000) },
-      }).catch((recordError) => logger.error("failed to record inbound event failure", recordError, { connectionId: row.id }));
+      // A delivery without a sender ID is never retried on its row: the failure
+      // is final, and retention ages it from now.
+      await prisma.$executeRaw`UPDATE itsm_events SET status = 'error', "errorMessage" = ${message.slice(0, 2000)},
+        payload = CASE WHEN "externalId" IS NULL THEN payload || jsonb_build_object('terminalAtMs', ${Date.now()}::bigint) ELSE payload END
+        WHERE id = ${claim.id} AND status IN ('pending', 'error')`
+        .catch((recordError) => logger.error("failed to record inbound event failure", recordError, { connectionId: row.id }));
     } else if (!(err instanceof ConflictError)) {
       await recordEvent({
         connectionId: row.id,

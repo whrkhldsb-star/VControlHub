@@ -31,7 +31,6 @@ type Pruner = {
 	days: number;
 	/** IDs of up to `take` prunable rows older than `before`, oldest first. */
 	find: (before: Date, take: number) => Promise<Array<{ id: string }>>;
-	prepare?: (now: Date) => Promise<unknown>;
 	remove: (ids: string[], before: Date) => Promise<{ count: number; error?: string }>;
 };
 
@@ -49,21 +48,6 @@ function itsmPruner(days: number, rejected: boolean): Pruner {
 		}),
 		remove: (ids, before) => prisma.itsmEvent.deleteMany({ where: { ...where(before), id: { in: ids } } }),
 	};
-}
-
-// Older rows have no terminal timestamp. Start their clock at first observation
-// instead of guessing from createdAt. Bound the upgrade work on each sweep.
-function dateLegacyTerminalEvents(now: Date) {
-	return prisma.$executeRaw`
-		WITH legacy AS (
-			SELECT id FROM itsm_events WHERE
-				(status IN ('ok', 'ignored') OR (status = 'error' AND "externalId" IS NULL))
-				AND jsonb_typeof(payload) = 'object' AND NOT (payload ? 'terminalAtMs')
-			ORDER BY "createdAt", id LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
-		)
-		UPDATE itsm_events e SET payload = jsonb_set(e.payload, '{terminalAtMs}', to_jsonb(${now.getTime()}::bigint))
-		FROM legacy WHERE e.id = legacy.id
-	`;
 }
 
 function mediaUploadPruner(days: number, recoveryRequired: boolean): Pruner {
@@ -126,7 +110,7 @@ export const LOG_RETENTION_TABLES = {
 		}),
 		remove: (ids) => prisma.syncLog.deleteMany({ where: { id: { in: ids } } }),
 	},
-	itsmEvent: { ...itsmPruner(90, false), prepare: dateLegacyTerminalEvents },
+	itsmEvent: itsmPruner(90, false),
 	itsmRejectedEvent: itsmPruner(7, true),
 	shareAccessLog: {
 		days: 180,
@@ -165,7 +149,6 @@ export async function pruneLogTables(options: { now?: Date; overrideDays?: numbe
 		const before = new Date(now.getTime() - days * DAY_MS);
 		let deleted = 0;
 		try {
-			await pruner.prepare?.(now);
 			for (let batch = 0; batch < MAX_BATCHES_PER_TABLE; batch++) {
 				const rows = await pruner.find(before, BATCH_SIZE);
 				if (rows.length === 0) break;

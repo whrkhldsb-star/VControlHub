@@ -151,6 +151,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM inboun
     expect(await prisma.ticketEscalation.count({ where: { ticketId: target.id } })).toBe(1);
   });
 
+  it("times a failed delivery without a sender ID for retention, and keeps one with a sender ID open for its retry", async () => {
+    const started = new Date();
+    // An acknowledgement may come without a sender ID; this one names a ticket the connection cannot see.
+    const failing = { ticketId: `${prefix}-missing` };
+    await expect(deliver(failing)).rejects.toMatchObject({ status: 404 });
+    await expect(deliver({ ...failing, id: `${prefix}-retried` })).rejects.toMatchObject({ status: 404 });
+    const failed = await prisma.itsmEvent.findMany({ where: { connectionId, status: "error", createdAt: { gte: started } } });
+    const anonymous = failed.find(row => row.externalId === null)!;
+    const retried = failed.find(row => row.externalId === `${prefix}-retried`)!;
+    expect(anonymous.payload).toEqual({ sourceConnectionId: connectionId, terminalAtMs: expect.any(Number) });
+    expect((anonymous.payload as { terminalAtMs: number }).terminalAtMs).toBeGreaterThanOrEqual(started.getTime());
+    expect(retried.payload).toEqual({ sourceConnectionId: connectionId });
+    // Retention finds the final failure once its time is old enough; the sender's retry keeps the other.
+    const { LOG_RETENTION_TABLES } = await import("@/lib/data-retention/log-retention");
+    const prunable = (await LOG_RETENTION_TABLES.itsmEvent.find(new Date(Date.now() + 1000), 2000)).map(({ id }) => id);
+    expect(prunable).toContain(anonymous.id);
+    expect(prunable).not.toContain(retried.id);
+  });
+
   it("keeps distinct long sender IDs and maps both critical and an unrecognized priority", async () => {
     const sender = "s".repeat(256);
     const first = await deliver({ externalId: sender + "1", title: "first", priority: "critical" });

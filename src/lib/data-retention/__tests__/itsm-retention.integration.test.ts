@@ -20,11 +20,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM termin
 		await prisma.$disconnect();
 	});
 
-	it("protects retries, newly completed events and legacy rows with unknown completion times", async () => {
+	it("protects retries, newly completed events and events without a recorded completion time", async () => {
 		const rows = [
 			{ id: "expired", status: "ok", payload: { terminalAtMs: +old } },
 			{ id: "raced", status: "ignored", payload: { terminalAtMs: +old } },
-			{ id: "legacy", status: "ok", payload: { applied: true } },
+			{ id: "untimed", status: "ok", payload: { applied: true } },
 			{ id: "pending", status: "pending", payload: { terminalAtMs: +old } },
 			{ id: "error", status: "error", externalId: "retry-key", payload: { terminalAtMs: +old } },
 			{ id: "recent", status: "ok", payload: { terminalAtMs: +now } },
@@ -32,12 +32,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ITSM termin
 		await prisma.itsmEvent.createMany({ data: rows.map((row) => ({
 			...row, id: prefix + row.id, createdAt: old, direction: "inbound", eventType: "ticket",
 		})) });
-		await pruner.prepare(now);
 		const candidates = (await pruner.find(cutoff, 2000)).map(({ id }) => id).filter((id) => id.startsWith(prefix));
 		expect(candidates.sort()).toEqual([prefix + "expired", prefix + "raced"]);
 		await prisma.itsmEvent.update({ where: { id: prefix + "raced" }, data: { status: "pending" } });
 		expect(await pruner.remove(candidates, cutoff)).toEqual({ count: 1 });
-		expect((await prisma.itsmEvent.findUniqueOrThrow({ where: { id: prefix + "legacy" } })).payload).toEqual({ applied: true, terminalAtMs: +now });
+		expect((await prisma.itsmEvent.findUniqueOrThrow({ where: { id: prefix + "untimed" } })).payload).toEqual({ applied: true });
 		expect(await prisma.itsmEvent.count({ where: { id: { startsWith: prefix } } })).toBe(5);
 	});
 });
