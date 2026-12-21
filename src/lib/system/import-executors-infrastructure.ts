@@ -227,7 +227,7 @@ export function alignStorageNodeCustomer(node: ExportFile["tables"]["storageNode
   if (!usesLocalStorageRoot(node.driver) || !node.teamId || !teamId) return { ...node, teamId };
   const invalidRoot = () => new ValidationError(t("backend.system.importLocalRootConflict", { id: node.id }));
   if (!normalizeStorageEntryName(node.teamId).ok || !normalizeStorageEntryName(teamId).ok) throw invalidRoot();
-  // Older packages have no source STORAGE_ROOT. Recognise the local configuration
+  // A package written before the source STORAGE_ROOT was exported carries none. Recognise the local configuration
   // and the shipped relative/production layouts, including unexpanded deployment placeholders.
   const imported = portableCustomerPath(node.basePath);
   const sourceRoots = [tenantStorageBasePath(node.teamId), tenantStorageBasePath(node.teamId, "storage"),

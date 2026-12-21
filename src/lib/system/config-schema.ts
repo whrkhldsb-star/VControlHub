@@ -72,7 +72,7 @@ const userExportSchema = z.object({
   twoFactorEnabled: z.boolean(),
   // twoFactorSecret: null in standard mode, actual secret in full mode
   twoFactorSecret: z.string().nullable(),
-  /** Hashed 2FA recovery codes, full mode only (optional for older packages). */
+  /** Hashed 2FA recovery codes, full mode only; absent in packages written before they were exported. */
   twoFactorRecoveryCodes: z.unknown().nullable().optional(),
   preferences: z.unknown().nullable(),
   createdAt: z.string(),
@@ -190,7 +190,7 @@ const userServerAccessExportSchema = z.object({
 
 const storageNodeExportSchema = z.object({
   teamId: z.string().nullable().optional(),
-  // Older packages predate this hint and are recognized by their shipped layouts.
+  // Absent in packages written before this hint: their nodes are recognised by the layouts those releases shipped.
   generatedCustomerRoot: z.literal(true).optional(),
 
   id: z.string(),
@@ -258,7 +258,7 @@ const quickServiceSchema = z.object({
   volumesJson: z.string().optional(),
   status: z.string(),
   createdAt: z.string(),
-  // Multi-instance target (optional for older export packages)
+  // Multi-instance target: absent in packages written before it.
   instanceKey: z.string().optional(),
   serverId: z.string().nullable().optional(),
 });
@@ -390,7 +390,7 @@ const snapshotSchema = z.object({
   /** team id when exportScope=team */
   exportTeamId: z.string().nullable().optional(),
   tables: z.object({
-    // Added after schemaVersion 1 shipped: absent in older packages.
+    // Added after schemaVersion 1 shipped. Packages are files kept outside the hub: one written before must still import.
     teams: z.array(teamExportSchema).optional().default([]),
     identityTemplates: z.array(identityTemplateExportSchema).optional().default([]),
     teamMembers: z.array(teamMemberExportSchema).optional().default([]),
@@ -457,7 +457,7 @@ export const exportFileSchema = snapshotSchema.extend({
     playbooks: importPlaybooksSchema,
     users: z.array(userExportSchema.extend({
       status: z.enum(["ACTIVE", "DISABLED", "PENDING_PASSWORD_RESET"]),
-      // v1 snapshots can contain names saved before the single-line account rule.
+      // A package written before the single-line account rule can carry such a name: its breaks become spaces.
       displayName: z.string().transform(name => /[\p{Cc}\u2028\u2029]/u.test(name)
         ? name.replace(/[\s\p{Cc}]+/gu, " ").trim() : name).pipe(userDisplayNameSchema).nullable(),
     })),

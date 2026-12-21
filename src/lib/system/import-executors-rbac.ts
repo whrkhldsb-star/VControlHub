@@ -263,14 +263,14 @@ export async function importUsers(
           // A redacted restore cannot vouch for the existing password. In
           // particular, it must not unrestrict an administrator-issued temporary one.
           mustChangePassword: needsReset || r.mustChangePassword || ((!r.passwordHash || r.passwordHash === current.passwordHash) && current.mustChangePassword),
-          // Full mode's null means explicitly cleared, not redacted. Old
-          // packages without a mode retain their historical null semantics.
+          // Full mode's null means explicitly cleared, not redacted. A package
+          // written before the mode was recorded keeps the null semantics it was written with.
           ...(restoresFactor ? {
             twoFactorEnabled: r.twoFactorEnabled && Boolean(r.twoFactorSecret),
             twoFactorSecret: importedFactorSeed(r),
           } : {}),
-          // Recovery codes belong to that enrollment. A legacy package which
-          // replaces the seed but predates recovery codes must retire the old set.
+          // Recovery codes belong to that enrollment. A package written before recovery
+          // codes were exported, which replaces the seed, must retire the old set.
           ...(restoresFactor || suppliesRecoveryCodes ? {
             twoFactorRecoveryCodes: suppliesRecoveryCodes && (!restoresFactor || (r.twoFactorEnabled && r.twoFactorSecret))
               ? r.twoFactorRecoveryCodes as Prisma.InputJsonValue : Prisma.DbNull,
