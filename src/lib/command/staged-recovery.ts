@@ -217,9 +217,9 @@ async function reconcileActiveTarget(pass: RecoveryPass, target: FreshTarget, re
     return;
   }
 
-  // RUNNING target with no Agent job and no explicit SSH marker: if a legacy
-  // target already marked `outcomeUnknown` without an Agent receipt, treat it
-  // as conservatively unknown instead of requeuing.
+  // RUNNING target with no Agent job and no explicit SSH marker, already marked `outcomeUnknown`: settled Agent jobs
+  // are pruned after 30 days and removed with their server while the target keeps the mark, and requeuing would run
+  // a command whose outcome is unknown a second time. It stays unknown.
   if (target.outcomeUnknown) {
     await markTargetUnknown(pass, target.id, "OUTCOME_UNKNOWN");
     return;

@@ -240,7 +240,8 @@ export async function reserveNextEligibleTargets(
     }
 
     const candidatesToStart: string[] = [];
-    // Support legacy/test rows that were already stamped RUNNING before executeTargets began.
+    // Targets already stamped RUNNING without dispatch evidence: a reservation commits the stamp before the transport
+    // dispatch, so a crash between the two leaves such a target, and this pass dispatches it (as the canary path does).
     for (const target of preReservedLegacyRunning) {
       if (candidatesToStart.length >= capacity) break;
       candidatesToStart.push(target.id);
