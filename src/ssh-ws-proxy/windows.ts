@@ -17,11 +17,11 @@ export async function resolveWindowsTerminal(srv: WindowsTerminalServer, connect
 		select: { host: true, port: true, username: true, hostKeySha256: true },
 	});
 	if (!sftpNode || !srv.password || !sftpNode.username) return null;
-	const pin = sftpNode.hostKeySha256 ?? srv.hostKeySha256;
-	if (!pin || (srv.hostKeySha256 && srv.hostKeySha256 !== pin) ||
+	// The profile records the pin it verified on the server; the drive, when it holds one, must name the same key.
+	const pin = srv.hostKeySha256;
+	if (!pin || (sftpNode.hostKeySha256 && sftpNode.hostKeySha256 !== pin) ||
 		(sftpNode.host != null && sftpNode.host.toLowerCase() !== srv.host.toLowerCase())) return null;
 	// The second lookup verifies the parent and the binding as one snapshot before decrypting.
-	// Legacy OpenSSH profiles store their only verified pin on the bound drive.
 	const bound = await prisma.server.findFirst({
 		where: {
 			id: srv.id,

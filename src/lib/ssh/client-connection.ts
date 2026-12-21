@@ -100,7 +100,8 @@ export function createSshConfig(input: SshConnectionParams): ConnectConfig {
    input.onHostKeySha256?.(`SHA256:${actualStandard ?? actualHex}`);
    if (expectedHostKey) {
     // ssh2 supplies a hex digest, while OpenSSH/cloud consoles use the
-    // standard unpadded Base64 SHA256 fingerprint. Keep legacy hex pins valid.
+    // standard unpadded Base64 SHA256 fingerprint. The server form takes the
+    // fingerprint as free text, so a pin may be written either way.
     return expectedHostKey === (actualStandard ?? actualHex) || expectedHostKey.toLowerCase() === actualHex.toLowerCase();
    }
    // No pinned key — if enforceHostKeyPin is set, reject to force

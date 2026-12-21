@@ -41,7 +41,7 @@ const baseServer = {
   operatingSystem: "WINDOWS",
   connectionType: "PASSWORD",
   password: "enc-sftp-pass",
-  hostKeySha256: null,
+  hostKeySha256: "pin-sha",
   teamId: null,
   sshKey: null,
 };
@@ -70,6 +70,18 @@ describe("ssh-ws-proxy Windows terminal resolution", () => {
     expect(mocks.storageNodeFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { serverId: "win" } }),
     );
+  });
+
+  it("refuses a profile whose only pin is on its drive (the upgrade copies it to the server)", async () => {
+    mocks.serverFindFirst.mockResolvedValue({ ...baseServer, hostKeySha256: null });
+    mocks.storageNodeFindUnique.mockResolvedValue({ port: 2222, username: "sftp-user", hostKeySha256: "pin-sha" });
+    expect(await resolveServerConnection("win", session() as never)).toBeNull();
+  });
+
+  it("refuses a drive that names another key than the server", async () => {
+    mocks.serverFindFirst.mockResolvedValue(baseServer);
+    mocks.storageNodeFindUnique.mockResolvedValue({ port: 2222, username: "sftp-user", hostKeySha256: "other-sha" });
+    expect(await resolveServerConnection("win", session() as never)).toBeNull();
   });
 
   it("rejects silently when no cloud-storage binding exists", async () => {
