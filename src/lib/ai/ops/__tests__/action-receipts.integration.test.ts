@@ -110,11 +110,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
     expect((await getAiOpsLog(logId))!.actions).toEqual(before);
   });
 
-  it("skips old and new lease-loss diagnostics on takeover and closes orphaned running logs", async () => {
+  it("skips a lease-loss diagnostic on takeover and closes orphaned running logs", async () => {
     const jobId = prefix + "-diagnostic";
     const fields = { jobId, triggerType: "scheduled", mode: "autonomous" };
     await prisma.aiOpsLog.createMany({ data: [
-      { ...fields, id: jobId + "-old", status: "warning", completedAt: new Date(), errorMessage: SCAN_LEASE_LOST },
       { ...fields, id: jobId + "-new", status: "skipped", completedAt: new Date(), errorMessage: SCAN_LEASE_LOST },
       { ...fields, id: jobId + "-orphan", status: "running" },
     ] });

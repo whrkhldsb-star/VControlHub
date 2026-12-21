@@ -183,11 +183,9 @@ export async function getAiOpsLog(id: string, session?: SessionPayload): Promise
 	return record;
 }
 
-// Pre-upgrade workers wrote this diagnostic as a completed warning.
 export const SCAN_LEASE_LOST = "The scan lost its job lease";
-export const acknowledgeableScan = {
-	status: { in: ["ok", "warning"] }, OR: [{ errorMessage: null }, { errorMessage: { not: SCAN_LEASE_LOST } }],
-};
+/** A completed scan: only such a report acknowledges its job (one that lost its lease is recorded as skipped). */
+export const acknowledgeableScan = { status: { in: ["ok", "warning"] } };
 
 export async function findCompletedScanForJob(jobId: string) {
 	const row = await prisma.aiOpsLog.findFirst({
