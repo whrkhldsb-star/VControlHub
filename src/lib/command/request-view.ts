@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { isRecord } from "@/lib/type-guards";
 import { manualRunInitiator } from "./approval-identity";
 import { isAiCommandOrigin } from "./approval-policy";
-import { sanitizePolicyEvidenceForViewer } from "./policy-evidence";
+import { readCommandApiToken, sanitizePolicyEvidenceForViewer } from "./policy-evidence";
 import type { CommandConfigReviewPreview } from "./request-config-review";
 import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
 import type { CommandRiskLevel } from "./risk-classifier";
@@ -123,6 +123,7 @@ export function mapCommandRequest(
     createdAt: request.createdAt?.toISOString?.() ?? request.createdAt,
     updatedAt: request.updatedAt?.toISOString?.() ?? request.updatedAt,
     requester: request.requester,
+    apiToken: readCommandApiToken(request.policyEvidence),
     approvals: request.approvals.map(
       (
         a: Record<string, unknown> & {

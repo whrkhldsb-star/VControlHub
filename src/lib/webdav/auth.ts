@@ -8,7 +8,9 @@ import type { Permission } from "@/lib/auth/rbac";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { loadApiTokenOwnerSession } from "@/lib/auth/owner-session";
 import { verifyApiToken } from "@/lib/auth/api-token-verification";
+import { noteRefusedApiToken } from "@/lib/auth/bearer-token-refusals";
 import { AuthError } from "@/lib/errors";
+import { getClientIp } from "@/lib/rate-limit";
 
 export type WebDavAuth = {
   session: SessionPayload;
@@ -48,9 +50,9 @@ async function authFromToken(
   token: string,
   needed: "read" | "write" | "delete",
   refusal: string,
-  method: string,
+  { method, clientIp }: { method: string; clientIp: string },
 ): Promise<WebDavAuth | null> {
-  const result = await verifyApiToken(token);
+  const result = await verifyApiToken(token, (refused) => noteRefusedApiToken(refused, clientIp));
   if (!result) throw new UnknownWebDavTokenError(refusal);
   if (!webDavTokenAllows(result.scopes, needed)) return null;
   const session = await loadApiTokenOwnerSession(result.userId, result.teamId);
@@ -83,11 +85,12 @@ export async function authenticateWebDavRequest(
 ): Promise<WebDavAuth> {
   const needed = webDavScopeForMethod(method);
   const header = request.headers.get("authorization") ?? "";
+  const from = { method, clientIp: getClientIp(request) };
 
   if (header.startsWith("Bearer ")) {
     const token = header.slice(7).trim();
     const refusal = apiCopy("apiCopy.invalid.or.insufficient.webdav.token.2632f324");
-    const auth = token ? await authFromToken(token, needed, refusal, method) : null;
+    const auth = token ? await authFromToken(token, needed, refusal, from) : null;
     if (!auth) throw new AuthError(refusal);
     return auth;
   }
@@ -99,7 +102,7 @@ export async function authenticateWebDavRequest(
       const colon = decoded.indexOf(":");
       const password = colon >= 0 ? decoded.slice(colon + 1) : decoded;
       const refusal = apiCopy("apiCopy.invalid.or.insufficient.webdav.credentials.fda12ceb");
-      const auth = password ? await authFromToken(password.trim(), needed, refusal, method) : null;
+      const auth = password ? await authFromToken(password.trim(), needed, refusal, from) : null;
       if (!auth) throw new AuthError(refusal);
       return auth;
     } catch (error) {

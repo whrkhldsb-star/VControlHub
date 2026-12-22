@@ -35,6 +35,8 @@ export const zh: Record<string, string> = {
 	"audit.detailKey.containerId": "容器 ID",
 	"audit.detailKey.containerName": "容器名称",
 	"audit.detailKey.tokenId": "令牌 ID",
+	"audit.detailKey.tokenName": "令牌名称",
+	"audit.detailKey.refusal": "拒绝原因",
 	"audit.detailKey.tokenPrefix": "令牌前缀",
 	"audit.detailKey.tokenSuffix": "令牌后缀",
 	"audit.detailKey.teamId": "客户 ID",
@@ -122,6 +124,9 @@ export const zh: Record<string, string> = {
 	"audit.change.value.operation.recheck": "重新检查设置",
 	"audit.change.value.operation.switch_to_agent": "改为 Agent 管理",
 	"audit.change.value.operation.resolve_unknown_outcome_agent_jobs": "释放结果未知的 Agent 任务",
+	"audit.change.value.refusal.revoked": "令牌已撤销",
+	"audit.change.value.refusal.expired": "令牌已过期",
+	"audit.change.value.refusal.owner_disabled": "令牌所属账号已停用",
 };
 
 export const en: Record<string, string> = {
@@ -161,6 +166,8 @@ export const en: Record<string, string> = {
 	"audit.detailKey.containerId": "Container ID",
 	"audit.detailKey.containerName": "Container name",
 	"audit.detailKey.tokenId": "Token ID",
+	"audit.detailKey.tokenName": "Token name",
+	"audit.detailKey.refusal": "Refused because",
 	"audit.detailKey.tokenPrefix": "Token prefix",
 	"audit.detailKey.tokenSuffix": "Token suffix",
 	"audit.detailKey.teamId": "Customer ID",
@@ -248,4 +255,7 @@ export const en: Record<string, string> = {
 	"audit.change.value.operation.recheck": "Recheck the setup",
 	"audit.change.value.operation.switch_to_agent": "Switch to Agent management",
 	"audit.change.value.operation.resolve_unknown_outcome_agent_jobs": "Release Agent jobs with unknown outcomes",
+	"audit.change.value.refusal.revoked": "the token was revoked",
+	"audit.change.value.refusal.expired": "the token has expired",
+	"audit.change.value.refusal.owner_disabled": "the account that owns the token is disabled",
 };

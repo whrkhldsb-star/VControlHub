@@ -109,6 +109,6 @@ export function describeAuditDetailValue({ action, t }: AuditDetailReader, key: 
 		const fields = value.map((field) => auditFieldLabel(String(field), t)).join(t("common.listSeparator"));
 		return t("audit.change.submittedOnly", { fields });
 	}
-	if (key === "operation" && typeof value === "string") return describeValue(key, value, t);
+	if ((key === "operation" || key === "refusal") && typeof value === "string") return describeValue(key, value, t);
 	return formatAuditDetailValue(value);
 }

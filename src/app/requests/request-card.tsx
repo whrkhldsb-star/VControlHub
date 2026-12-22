@@ -121,7 +121,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 												) : null}
 											</p>
 										) : null}
-										<p className="mt-1 text-xs text-[var(--text-muted)]">{t("requestsPage.card.requester", locale)}{request.requester.displayName || request.requester.username}</p>
+										<p className="mt-1 text-xs text-[var(--text-muted)]" data-requester>{t("requestsPage.card.requester", locale)}{request.requester.displayName || request.requester.username}{request.apiToken && <> · {t("requestsPage.card.viaToken", locale, { name: request.apiToken.name, hint: request.apiToken.hint })}</>}</p>
 										{request.decisionSource ? (
 											<p className="mt-1 text-xs text-[var(--text-muted)]" data-decision-source={request.decisionSource}>
 												{t("requestsPage.card.decisionSource", locale, { source: translated(`requestsPage.decisionSource.${request.decisionSource}`, request.decisionSource) })}

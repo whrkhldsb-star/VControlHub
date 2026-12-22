@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { CommandOrigin, Prisma } from "@prisma/client";
+import { verifiedBearerToken } from "@/lib/auth/bearer-token";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { commandRequestTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
@@ -150,7 +151,11 @@ export async function createCommandRequest(
     fresh: true,
   });
   const policies = policyResolution.policies;
-  const policyEvidence = { ...buildPolicyEvidenceV1(policyResolution, origin), ...(reviewedCommand && { reviewedCommand }) };
+  // Filed with an API token: which one, as its page showed it then, so a later rename or revocation changes nothing.
+  const apiToken = session ? verifiedBearerToken(session) : null;
+  const policyEvidence = {
+    ...buildPolicyEvidenceV1(policyResolution, origin), ...(reviewedCommand && { reviewedCommand }), ...(apiToken && { apiToken }),
+  };
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;

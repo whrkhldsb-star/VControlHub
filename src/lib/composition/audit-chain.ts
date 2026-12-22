@@ -35,7 +35,7 @@ import {
   teamWhere,
 } from "@/lib/auth/team-scope";
 import { maskCommandOutput } from "@/lib/command/output-masker";
-import { sanitizePolicyEvidenceForViewer } from "@/lib/command/policy-evidence";
+import { readCommandApiToken, sanitizePolicyEvidenceForViewer } from "@/lib/command/policy-evidence";
 import { clampRolloutConcurrency } from "@/lib/command/schema";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
 import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "@/lib/command/visibility";
@@ -258,6 +258,7 @@ export async function getAuditEvidenceChain(
       haltReason: request.haltReason ?? null,
       haltedAt: request.haltedAt?.toISOString() ?? null,
       requester: request.requester,
+      apiToken: readCommandApiToken(request.policyEvidence),
       createdAt: request.createdAt.toISOString(),
       updatedAt: request.updatedAt.toISOString(),
     },

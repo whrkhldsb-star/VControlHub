@@ -9,7 +9,7 @@
  */
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { bearerSessionForOperation, verifiedBearerTokenId } from "@/lib/auth/bearer-token";
+import { bearerSessionForOperation, verifiedBearerToken } from "@/lib/auth/bearer-token";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH, createCommandSchema } from "@/lib/command/schema";
 import { cancelCommandRequest, createCommandRequest, listCommandTargetOptions } from "@/lib/command/service";
@@ -24,6 +24,12 @@ const MAX_TARGETS = 50;
 const DEFAULT_RUN_WAIT_SECONDS = 30;
 
 const serverReference = z.string().trim().min(1).max(200);
+
+/** The token a call came with, named as its page shows it: the audit entry must say which agent acted. */
+function tokenAuditDetail(session: object): Record<string, string> {
+  const token = verifiedBearerToken(session);
+  return token ? { tokenId: token.id, tokenName: token.name, tokenPrefix: token.tokenPrefix, tokenSuffix: token.tokenSuffix } : {};
+}
 const waitSeconds = z.number().int().min(0).max(MAX_WAIT_SECONDS);
 
 /**
@@ -106,7 +112,7 @@ const runCommand = defineTool({
       targetCount: parsed.data.serverIds.length,
       requiresApproval: Boolean(command.requiresApproval),
       submissionMode: parsed.data.submissionMode,
-      tokenId: verifiedBearerTokenId(session),
+      ...tokenAuditDetail(session),
     }, undefined, session.currentTeamId);
 
     const reader = bearerSessionForOperation(context.tokenSession, READ_COMMAND_ACCESS);
@@ -171,7 +177,7 @@ const cancelCommand = defineTool({
     await auditUserAction(session.userId, "command.cancel", {
       commandRequestId: command.id,
       status: command.status,
-      tokenId: verifiedBearerTokenId(session),
+      ...tokenAuditDetail(session),
     }, undefined, session.currentTeamId);
     return { id: command.id, status: command.status, url: context.links.commandRequest(command.id) };
   },

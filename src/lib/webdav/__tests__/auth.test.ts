@@ -13,9 +13,11 @@ const mocks = vi.hoisted(() => ({
   verifyApiToken: vi.fn(),
   loadApiTokenOwnerSession: vi.fn(),
   sessionHasPermission: vi.fn(),
+  noteRefusedApiToken: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/api-token-verification", () => ({ verifyApiToken: mocks.verifyApiToken }));
+vi.mock("@/lib/auth/bearer-token-refusals", () => ({ noteRefusedApiToken: mocks.noteRefusedApiToken }));
 vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession }));
 vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: mocks.sessionHasPermission,
@@ -100,7 +102,7 @@ describe("authenticateWebDavRequest", () => {
       "PUT",
     );
 
-    expect(mocks.verifyApiToken).toHaveBeenCalledWith("vch_secret_token");
+    expect(mocks.verifyApiToken).toHaveBeenCalledWith("vch_secret_token", expect.any(Function));
     expect(auth.session).toMatchObject({ currentTeamId: "team_a", roles: [], permissions: ["storage:read", "storage:write"] });
     expect(mocks.loadApiTokenOwnerSession).toHaveBeenCalledWith("u1", "team_a");
     expect(auth.tokenId).toBe("tok_1");
@@ -116,7 +118,7 @@ describe("authenticateWebDavRequest", () => {
 
     // The username is a display field for WebDAV clients; only the password is a
     // credential, so a caller cannot select whose session they act as.
-    expect(mocks.verifyApiToken).toHaveBeenCalledWith("vch_secret_token");
+    expect(mocks.verifyApiToken).toHaveBeenCalledWith("vch_secret_token", expect.any(Function));
     expect(auth.session).toMatchObject({ currentTeamId: "team_a", roles: [], permissions: ["storage:read", "storage:write"] });
   });
 
@@ -125,7 +127,16 @@ describe("authenticateWebDavRequest", () => {
 
     await authenticateWebDavRequest(request({ authorization: `Basic ${encoded}` }), "GET");
 
-    expect(mocks.verifyApiToken).toHaveBeenCalledWith("vch:with:colons");
+    expect(mocks.verifyApiToken).toHaveBeenCalledWith("vch:with:colons", expect.any(Function));
+  });
+
+  // A media player keeps its drive credentials long after the token behind them was withdrawn.
+  it("records a withdrawn token a drive still presents, with where it came from", async () => {
+    const refused = { tokenId: "tok_1", name: "drive", reason: "revoked" };
+    mocks.verifyApiToken.mockImplementationOnce(async (_token: string, onRefused: (token: unknown) => void) => { onRefused(refused); return null; });
+    const encoded = Buffer.from("alice:vch_withdrawn").toString("base64");
+    await expect(authenticateWebDavRequest(request({ authorization: `Basic ${encoded}` }), "GET")).rejects.toBeInstanceOf(UnknownWebDavTokenError);
+    expect(mocks.noteRefusedApiToken).toHaveBeenCalledExactlyOnceWith(refused, expect.any(String));
   });
 
   // Only a token that does not exist counts towards refusing the client; a real token that may not do what

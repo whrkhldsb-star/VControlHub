@@ -11,6 +11,7 @@ import { tokenAllowsPermission, verifyApiToken } from "./api-token-verification"
 import { loadApiTokenOwnerSession } from "./owner-session";
 import { sessionHasPermission } from "./authorization";
 import { canRouteValidateBearerToken } from "./bearer-route-policy";
+import { noteRefusedApiToken } from "./bearer-token-refusals";
 import { PLATFORM_ONLY_PERMISSIONS } from "./identity-templates";
 import type { Permission } from "./rbac";
 import type { SessionPayload } from "./session";
@@ -32,12 +33,20 @@ export type BearerTokenResult = {
 	session: SessionPayload;
 };
 
+/** The token a session was made from: its id, and what the token page shows of it (its name, prefix and suffix). */
+export type BearerTokenIdentity = { id: string; name: string; tokenPrefix: string; tokenSuffix: string };
+
 // A queued operation may need to revalidate the exact credential after the
 // request ends. Keep its database id out of serialized session objects.
-const verifiedBearerIds = new WeakMap<object, string>();
+const verifiedBearerTokens = new WeakMap<object, BearerTokenIdentity>();
 
 export function verifiedBearerTokenId(session: object): string | null {
-	return verifiedBearerIds.get(session) ?? null;
+	return verifiedBearerTokens.get(session)?.id ?? null;
+}
+
+/** The token behind a token session, as it was when the request presented it: a later rename does not change it. */
+export function verifiedBearerToken(session: object): BearerTokenIdentity | null {
+	return verifiedBearerTokens.get(session) ?? null;
 }
 
 const SAFE_TOKEN_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -54,7 +63,7 @@ export function hasBearerAuthorization(request: Request): boolean {
 	return /^Bearer\s+/i.test(request.headers.get("authorization") ?? "");
 }
 
-type VerifiedBearer = { tokenId: string; scopes: string[]; owner: SessionPayload };
+type VerifiedBearer = { token: BearerTokenIdentity; scopes: string[]; owner: SessionPayload };
 export type BearerAuthentication = { session: SessionPayload; scopes: string[]; tokenId: string };
 /** What one operation asks of a token: any one of `required`, plus whichever of `optional` it also grants. */
 export type BearerOperation = { required: Permission[]; optional?: Permission[]; readOnly: boolean };
@@ -83,9 +92,9 @@ function operationPermissions(grants: (permission: Permission) => boolean, opera
 }
 
 /** The owner's session cut down to `permissions`, known as the token's (see {@link verifiedBearerTokenId}). */
-function tokenSession(owner: SessionPayload, tokenId: string, permissions: Permission[]): SessionPayload {
+function tokenSession(owner: SessionPayload, token: BearerTokenIdentity, permissions: Permission[]): SessionPayload {
 	const session: SessionPayload = { ...owner, roles: [], permissions };
-	verifiedBearerIds.set(session, tokenId);
+	verifiedBearerTokens.set(session, token);
 	return session;
 }
 
@@ -107,7 +116,7 @@ export async function authenticateBearerForPermissions(
 			{ status: 403 },
 		);
 	}
-	return { session: tokenSession(bearer.owner, bearer.tokenId, permissions), scopes: bearer.scopes, tokenId: bearer.tokenId };
+	return { session: tokenSession(bearer.owner, bearer.token, permissions), scopes: bearer.scopes, tokenId: bearer.token.id };
 }
 
 /**
@@ -130,7 +139,7 @@ export async function authenticateBearerForOperations(
 			{ status: 403 },
 		);
 	}
-	return { session: tokenSession(bearer.owner, bearer.tokenId, granted), scopes: bearer.scopes, tokenId: bearer.tokenId };
+	return { session: tokenSession(bearer.owner, bearer.token, granted), scopes: bearer.scopes, tokenId: bearer.token.id };
 }
 
 /**
@@ -140,11 +149,11 @@ export async function authenticateBearerForOperations(
  * The narrowed session is still known as the token's ({@link verifiedBearerTokenId}).
  */
 export function bearerSessionForOperation(session: SessionPayload, operation: BearerOperation): SessionPayload | null {
-	const tokenId = verifiedBearerIds.get(session);
-	if (!tokenId) return null;
+	const token = verifiedBearerTokens.get(session);
+	if (!token) return null;
 	const held = new Set(session.permissions ?? []);
 	const permissions = operationPermissions((permission) => held.has(permission), operation);
-	return permissions ? tokenSession(session, tokenId, permissions) : null;
+	return permissions ? tokenSession(session, token, permissions) : null;
 }
 
 /** The token behind a request and its owner's live session under the token's customer, or why there is none. */
@@ -167,7 +176,7 @@ async function verifyBearerOwner(request: Request): Promise<VerifiedBearer | Res
 	if (refused.blocked) return rateLimitResponse(Math.max(1000, refused.retryAfterMs));
 	const authHeader = request.headers.get("authorization") ?? "";
 	const token = authHeader.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
-	const verified = token ? await verifyApiToken(token) : null;
+	const verified = token ? await verifyApiToken(token, (refused) => noteRefusedApiToken(refused, clientIp)) : null;
 	if (!verified) {
 		await recordUnknownCredentialAsync(UNKNOWN_TOKEN_SCOPE, clientIp);
 		return Response.json(
@@ -183,7 +192,8 @@ async function verifyBearerOwner(request: Request): Promise<VerifiedBearer | Res
 			{ status: 401 },
 		);
 	}
-	return { tokenId: verified.tokenId, scopes: verified.scopes, owner };
+	const identity = { id: verified.tokenId, name: verified.name, tokenPrefix: verified.tokenPrefix, tokenSuffix: verified.tokenSuffix };
+	return { token: identity, scopes: verified.scopes, owner };
 }
 
 /**

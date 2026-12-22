@@ -162,7 +162,7 @@ export function AuditChainDrawer({
 							<KeyValueList
 								columns={2}
 								items={[
-									{ label: t("audit.chain.field.requester"), value: actorLabel(chain.commandRequest.requester) },
+									{ label: t("audit.chain.field.requester"), value: [actorLabel(chain.commandRequest.requester), chain.commandRequest.apiToken && t("requestsPage.card.viaToken", { ...chain.commandRequest.apiToken })].filter(Boolean).join(" · ") },
 									{ label: t("audit.chain.field.createdAt"), value: formatDateTime(chain.commandRequest.createdAt, locale) },
 									...(chain.commandRequest.decisionSource
 										? [{ label: t("audit.chain.field.decisionSource"), value: chain.commandRequest.decisionSource, mono: true }]

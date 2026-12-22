@@ -2454,7 +2454,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 </tbody>
 </table></div>
-<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。两种系统使用同一套风险分级（见 <a href="#automation">11.1</a>）：重启服务、安装软件和修改配置等日常操作不需要额外确认，严重风险命令一律等待人工批准。代理提交的命令在审批中心显示来源“API”，审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。</p>
+<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。两种系统使用同一套风险分级（见 <a href="#automation">11.1</a>）：重启服务、安装软件和修改配置等日常操作不需要额外确认，严重风险命令一律等待人工批准。代理提交的命令在审批中心显示来源“API”，申请人后面注明“经令牌 &lt;名称&gt;（&lt;前缀&gt;…&lt;后缀&gt;）”，命令详情和证据链同样如此，Token 之后改名或撤销也不变；审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID、名称和前后缀；已撤销、已过期或所属账号已停用的 Token 仍被使用时，记一条“已失效的令牌仍在使用”（令牌名称、前后缀、拒绝原因和来源地址，每个 Token 每小时最多一条），请求照常返回 401；不属于任何 Token 的乱写字符串不记录。命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。</p>
 <p><strong>撤销</strong>：在 <code>/api-tokens</code> 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。</p>
 <h3 id="section-18-4">18.4 API 文档与接口</h3>
 <p>入口：<code>/api-docs</code>；OpenAPI 输出有 <code>/api/docs/openapi</code> 和 <code>/api/docs/openapi.json</code>。搜索支持完整路径（如 <code>/api/storage/nodes</code>）和去掉 <code>/api</code> 的路径。每项列出认证方式、所需账号权限和适用的 Token 范围，∧ 表示同时满足，∨ 表示任选其一。</p>

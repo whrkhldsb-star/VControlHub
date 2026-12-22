@@ -44,6 +44,9 @@ type CommandDetailPayload = {
   stopOnFailure?: boolean;
   haltReason?: string | null;
   haltedAt?: string | null;
+  requester?: { username: string; displayName: string | null } | null;
+  /** The API token it was filed with: its name and the hint the token page shows. */
+  apiToken?: { name: string; hint: string } | null;
   targets: CommandTargetDetail[];
 };
 
@@ -264,6 +267,12 @@ export function CommandDetailDialog({
                 <Badge tone="warning">{t("operationTasksPage.commandDialog.rolloutStopOnFailure")}</Badge>
               ) : null}
             </div>
+            {detail.requester ? (
+              <p className="text-xs text-[var(--text-muted)]" data-requester>
+                {t("requestsPage.card.requester")}{detail.requester.displayName || detail.requester.username}
+                {detail.apiToken ? <> · {t("requestsPage.card.viaToken", { name: detail.apiToken.name, hint: detail.apiToken.hint })}</> : null}
+              </p>
+            ) : null}
             {detail.haltReason ? (
               <Notice tone="warning" compact>
                 {t("operationTasksPage.commandDialog.halted", { reason: t(`requestsPage.halt.${detail.haltReason}`) })}

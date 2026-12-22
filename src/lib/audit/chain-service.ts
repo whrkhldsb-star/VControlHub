@@ -44,6 +44,8 @@ export type AuditEvidenceChainDTO = {
     haltReason: CommandHaltReason | null;
     haltedAt: string | null;
     requester: { id: string; username: string; displayName: string | null };
+    /** The API token the request was filed with: its name and the hint its page shows (always set by the service). */
+    apiToken?: { name: string; hint: string } | null;
     createdAt: string;
     updatedAt: string;
   };

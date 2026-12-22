@@ -109,6 +109,17 @@ export function parsePolicyEvidenceV1(raw: unknown): PolicyEvidenceV1 | null {
   };
 }
 
+/** The API token a request was filed with, as its token page shows it: its name and hint, never its id. */
+export type CommandApiToken = { name: string; hint: string };
+
+export function readCommandApiToken(raw: unknown): CommandApiToken | null {
+  const token = isRecord(raw) ? raw.apiToken : null;
+  if (!isRecord(token) || typeof token.name !== "string" || typeof token.tokenPrefix !== "string" || typeof token.tokenSuffix !== "string") {
+    return null;
+  }
+  return { name: token.name, hint: `${token.tokenPrefix}…${token.tokenSuffix}` };
+}
+
 /**
  * Redact admin-only `policyTags` names and out-of-scope server IDs before
  * returning `policyEvidence` to a non-admin viewer.
