@@ -189,7 +189,8 @@ describe("S1-P2-1 / S1-P2-2 continuing after an aborted stream, and after confir
     expect(client).toMatch(/if \(action === "confirm"\) resetAutoBudgetRef\.current\(\);/);
     expect(client).toMatch(/resetAutoBudgetRef\.current = resetAutoBudget;/);
     expect(client).toMatch(/window\.addEventListener\("beforeunload", warn\)/);
-    expect(client).toMatch(/onNewConv=\{\(\) =>\s*leaveGuarded\(/);
+    // An open conversation without a question is gone on with; every other one is left through the guard.
+    expect(client).toMatch(/onNewConv=\{\(\) => \{\s*if \(unused\)[^\n]+\s*else leaveGuarded\(/);
     expect(client.match(/leaveGuarded\(\(\) => requestSettingsAction\(/g)).toHaveLength(2);
     for (const key of ["title", "streaming", "running", "stay", "confirm"]) {
       expect(aiZh[`aiPage.leave.${key}`], key).toBeTruthy();
