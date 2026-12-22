@@ -4,19 +4,12 @@ import { test as base, expect, type Browser, type BrowserContext, type Page } fr
 import { hashPassword } from "../../src/lib/auth/password";
 import { prisma } from "../../src/lib/db";
 import { installDirectSession } from "./direct-session";
+import { waitForHydration } from "./hydration";
 import { childPath, privateRoots } from "./test-database";
 
 export { expect, prisma };
 type Roots = Awaited<ReturnType<typeof privateRoots>>;
 type Cleanup = () => Promise<unknown>;
-
-/** A click on the server's markup is lost until React has taken it over, so a page counts as open only then. */
-async function hydrated(page: Page) {
-	await page.waitForFunction(() => {
-		const controls = [...document.querySelectorAll("main button, main input, main select, main a")];
-		return controls.length > 0 && controls.every(control => Object.keys(control).some(key => key.startsWith("__reactProps$")));
-	}, undefined, { timeout: 10_000 }).catch(() => undefined);
-}
 
 export class LocalJourney {
 	readonly key = `lab-${randomUUID()}`;
@@ -74,10 +67,7 @@ export class LocalJourney {
 		this.contexts.push(context);
 		expect(await context.cookies()).toEqual([]);
 		context.on("page", page => {
-			for (const open of ["goto", "reload"] as const) {
-				const navigate = page[open].bind(page) as (...args: unknown[]) => ReturnType<Page["goto"]>;
-				page[open] = async (...args: unknown[]) => { const response = await navigate(...args); await hydrated(page); return response; };
-			}
+			waitForHydration(page);
 			page.on("pageerror", e => this.errors.push(e.message));
 			page.on("response", r => { if (r.status() >= 500 && r.url().startsWith(this.baseURL + "/")) this.errors.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`); });
 		});

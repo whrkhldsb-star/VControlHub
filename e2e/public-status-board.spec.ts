@@ -13,9 +13,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
-import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type TestInfo } from "@playwright/test";
 
 import { installDirectSession } from "./helpers/direct-session";
+import { waitForHydration } from "./helpers/hydration";
 import { isolatedConnectionString } from "./helpers/isolated-account";
 
 test.describe.configure({ mode: "serial" });
@@ -66,8 +67,14 @@ async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = tru
 	await page.screenshot({ path: join(shotDir(testInfo), `${testInfo.project.name}-${name}.png`), fullPage });
 }
 
+async function newContext(browser: Browser, options: BrowserContextOptions = {}): Promise<BrowserContext> {
+	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, ...options });
+	context.on("page", waitForHydration);
+	return context;
+}
+
 async function visitor(browser: Browser, locale: "zh" | "en" = "en", theme: "dark" | "light" = "dark"): Promise<BrowserContext> {
-	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+	const context = await newContext(browser);
 	const url = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3000");
 	await context.addCookies([
 		{ name: "vps-locale", value: locale, domain: url.hostname, path: "/" },
@@ -343,7 +350,7 @@ test("guessed, hidden and unpublished ids are a plain 404 in pages and API", asy
 
 test("administrator publishes and revokes a node; the visitor view follows at once", async ({ browser }, testInfo) => {
 	test.setTimeout(120_000);
-	const admin = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+	const admin = await newContext(browser);
 	await installDirectSession(admin);
 	const page = await admin.newPage();
 	// Signed in: / stays the dashboard, /status adds the internal section.
@@ -412,7 +419,7 @@ test("a closed board: root goes to sign-in and the public API reveals nothing", 
 		await context.close();
 
 		// Administrators can still preview through the same projection.
-		const admin = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+		const admin = await newContext(browser);
 		await installDirectSession(admin);
 		const adminPage = await admin.newPage();
 		await adminPage.goto(`/status?preview=1&q=${prefix}`);
@@ -448,7 +455,7 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
 }
 
 test("theme toggle and reduced motion on the public board", async ({ browser }) => {
-	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, reducedMotion: "reduce" });
+	const context = await newContext(browser, { reducedMotion: "reduce" });
 	const page = await context.newPage();
 	await page.goto(`/status?q=${prefix}`);
 	const before = await page.evaluate(() => document.documentElement.classList.contains("light"));
