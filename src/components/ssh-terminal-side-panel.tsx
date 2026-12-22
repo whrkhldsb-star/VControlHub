@@ -38,6 +38,7 @@ export function SshTerminalSidePanel({
 	serverId,
 	operatingSystem = "LINUX",
 	connected = true,
+	touch = false,
 	t,
 	favoriteCommands,
 	newFavorite,
@@ -61,6 +62,8 @@ export function SshTerminalSidePanel({
 	serverId: string;
 	operatingSystem?: SshTerminalOperatingSystem;
 	connected?: boolean;
+	/** A touch screen: the key row under the terminal has the everyday keys and the text sheet. */
+	touch?: boolean;
 	t: TFn;
 	favoriteCommands: string[];
 	newFavorite: string;
@@ -89,63 +92,6 @@ export function SshTerminalSidePanel({
 	return (
 		<div className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:ml-3 lg:max-h-none lg:w-56">
 			<TerminalDraft key={serverId} os={operatingSystem} connected={connected} t={t} send={sendCommand} />
-			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
-				<h4 className="ui-title-caption mb-2">
-					{t("sshTerminalModal.fontSizeTitle")}
-				</h4>
-				<div className="flex items-center gap-1.5">
-					<ActionButton variant="outline"
-						onClick={() => onFontSizeChange(fontSize - 1)}
-						disabled={fontSize <= MIN_SSH_TERMINAL_FONT_SIZE}
-						aria-label={t("sshTerminalModal.fontSizeDecrease")}
-						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
-					>
-						A−
-					</ActionButton>
-					<output className="min-w-0 flex-1 text-center font-mono text-[13px] tabular-nums text-[var(--text-secondary)]" aria-live="polite">
-						{fontSize} px
-					</output>
-					<ActionButton variant="outline"
-						onClick={() => onFontSizeChange(fontSize + 1)}
-						disabled={fontSize >= MAX_SSH_TERMINAL_FONT_SIZE}
-						aria-label={t("sshTerminalModal.fontSizeIncrease")}
-						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
-					>
-						A+
-					</ActionButton>
-				</div>
-			</section>
-			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
-				<h4 className="ui-title-caption mb-2">
-					{t("sshTerminalModal.keepAliveTitle")}
-				</h4>
-				<label className="flex min-h-11 cursor-pointer items-start gap-2 text-[13px] text-[var(--text-secondary)]">
-					<input
-						type="checkbox"
-						checked={keepAlive}
-						onChange={(event) => onKeepAliveChange(event.target.checked)}
-						className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
-					/>
-					<span>
-						<span className="block text-[var(--text-primary)]">{t("sshTerminalModal.keepAliveLabel")}</span>
-						<span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">
-							{t("sshTerminalModal.keepAliveHint", { minutes: keepAliveMinutes ?? 10 })}
-						</span>
-					</span>
-				</label>
-			</section>
-			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
-				<h4 className="ui-title-caption mb-2">
-					{t("sshTerminalModal.terminalStateTitle")}
-				</h4>
-				{onResetTerminal && (
-					<ActionButton variant="outline" onClick={onResetTerminal} data-tone="cyan" className="min-h-11 w-full !text-[13px]">
-						{t("sshTerminalModal.resetTerminal")}
-					</ActionButton>
-				)}
-				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("sshTerminalModal.resetTerminalHint")}</p>
-				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("sshTerminalModal.copyHint")}</p>
-			</section>
 			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
 				<h4 className="ui-title-caption mb-2">
 					{t("sshTerminalModal.favoritesTitle")}
@@ -287,6 +233,64 @@ export function SshTerminalSidePanel({
 						</ActionButton>
 					))}
 				</div>
+			</section>
+			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
+				<h4 className="ui-title-caption mb-2">
+					{t("sshTerminalModal.fontSizeTitle")}
+				</h4>
+				<div className="flex items-center gap-1.5">
+					<ActionButton variant="outline"
+						onClick={() => onFontSizeChange(fontSize - 1)}
+						disabled={fontSize <= MIN_SSH_TERMINAL_FONT_SIZE}
+						aria-label={t("sshTerminalModal.fontSizeDecrease")}
+						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
+					>
+						A−
+					</ActionButton>
+					<output className="min-w-0 flex-1 text-center font-mono text-[13px] tabular-nums text-[var(--text-secondary)]" aria-live="polite">
+						{fontSize} px
+					</output>
+					<ActionButton variant="outline"
+						onClick={() => onFontSizeChange(fontSize + 1)}
+						disabled={fontSize >= MAX_SSH_TERMINAL_FONT_SIZE}
+						aria-label={t("sshTerminalModal.fontSizeIncrease")}
+						data-tone="cyan" className="min-h-11 min-w-11 shrink-0 !px-2 !py-1 !text-[13px]"
+					>
+						A+
+					</ActionButton>
+				</div>
+			</section>
+			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
+				<h4 className="ui-title-caption mb-2">
+					{t("sshTerminalModal.keepAliveTitle")}
+				</h4>
+				<label className="flex min-h-11 cursor-pointer items-start gap-2 text-[13px] text-[var(--text-secondary)]">
+					<input
+						type="checkbox"
+						checked={keepAlive}
+						onChange={(event) => onKeepAliveChange(event.target.checked)}
+						className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+					/>
+					<span>
+						<span className="block text-[var(--text-primary)]">{t("sshTerminalModal.keepAliveLabel")}</span>
+						<span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">
+							{t("sshTerminalModal.keepAliveHint", { minutes: keepAliveMinutes ?? 10 })}
+						</span>
+					</span>
+				</label>
+			</section>
+			<section data-inset className="light:border-[var(--border)] light:bg-[var(--surface)] p-3">
+				<h4 className="ui-title-caption mb-2">
+					{t("sshTerminalModal.terminalStateTitle")}
+				</h4>
+				{onResetTerminal && (
+					<ActionButton variant="outline" onClick={onResetTerminal} data-tone="cyan" className="min-h-11 w-full !text-[13px]">
+						{t("sshTerminalModal.resetTerminal")}
+					</ActionButton>
+				)}
+				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("sshTerminalModal.resetTerminalHint")}</p>
+				{/* Selecting with Shift or Ctrl+C needs a keyboard and a mouse; a touch screen takes text from the sheet. */}
+				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t(touch ? "sshTerminalModal.copyHintTouch" : "sshTerminalModal.copyHint")}</p>
 			</section>
 		</div>
 	);

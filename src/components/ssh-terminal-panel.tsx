@@ -10,7 +10,10 @@ import { resetTerminalModes } from "@/components/ssh-terminal-modes";
 import { installSshTerminalIme } from "@/components/ssh-terminal-ime";
 import { installSshTerminalTouchScroll } from "@/components/ssh-terminal-touch-scroll";
 import { installSshTerminalContextMenuCopy } from "@/components/ssh-terminal-context-menu";
-import { parseQuickKeyPresets, quickKeyPresetsToEntries, serializeQuickKeyPresets, type QuickKeyPreset } from "@/components/ssh-quick-keys";
+import { SshTerminalKeyRow, useCtrlLatch } from "@/components/ssh-terminal-key-row";
+import { readTerminalText, SshTerminalTextSheet } from "@/components/ssh-terminal-text-sheet";
+import { useTerminalShortcuts } from "@/components/ssh-terminal-shortcuts";
+import { isTouchScreen } from "@/lib/ui/pointer";
 import {
 	SSH_TERMINAL_FONT_SIZE_KEY,
 	clampSshTerminalFontSize,
@@ -25,7 +28,7 @@ import {
 	readSshTerminalKeepAlive,
 } from "@/components/ssh-terminal-keep-alive";
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { SshFileManager } from "@/components/ssh-file-manager";
@@ -37,36 +40,6 @@ import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snaps
 import { AlertTriangle } from "@/components/icons";
 import { cn } from "@/lib/ui/cn";
 export type { TerminalStatus } from "@/components/ssh-terminal-types";
-
-/**
- * Commands that carry or prompt for a secret are not kept in the visible
- * history: password changes, `su`, inline `-p`/`--password`, env assignments of
- * keys/tokens, URLs with embedded credentials, Authorization headers.
- */
-const SENSITIVE_COMMAND_PATTERN = /(^|[\s;&|(])(sudo\s+(?:-\S+\s+)*)?(passwd|chpasswd|su|sshpass|htpasswd|mysqladmin\s+password)(\s|$)|(^|\s)(-p\S+|--password(=|\s)|-P\s|--token(=|\s)|--secret(=|\s))|\b(PASS(WORD)?|TOKEN|SECRET|API_KEY|PRIVATE_KEY|AWS_[A-Z_]*KEY)\s*=|:\/\/[^\s/@]+:[^\s/@]+@|Authorization:\s*\S+/i;
-export function favoriteCommandsKey(userId: string | undefined, teamId: string | undefined) {
-	return userId && teamId !== undefined ? `ssh-favorite-commands:${JSON.stringify([userId, teamId])}` : null;
-}
-const QUICK_KEY_PRESETS_KEY = "ssh-quick-key-presets";
-
-function currentFavoriteKey() {
-	if (typeof document === "undefined") return null;
-	const { preferencesUser, preferencesTeam } = document.documentElement.dataset;
-	return favoriteCommandsKey(preferencesUser, preferencesTeam);
-}
-
-function readQuickKeyPresets(storage: Storage): string | null {
-	return storage.getItem(QUICK_KEY_PRESETS_KEY);
-}
-
-function parseFavoriteCommands(raw: string | null): string[] {
-	try {
-		const parsed: unknown = raw ? JSON.parse(raw) : [];
-		return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : [];
-	} catch {
-		return [];
-	}
-}
 
 /* ------------------------------------------------------------------ */
 /* SshTerminalPanel — single-tab terminal logic (extracted from modal) */
@@ -139,24 +112,15 @@ export function SshTerminalPanel({
 	const [clipboardError, setClipboardError] = useState(false);
 	const [showSidePanel, setShowSidePanel] = useState(false);
 	const [showFileManager, setShowFileManager] = useState(false);
+	const [showSearch, setShowSearch] = useState(false);
 	const [terminalSearch, setTerminalSearch] = useState("");
-	const [commandHistory, setCommandHistory] = useState<string[]>([]);
-	const clearCommandHistory = useCallback(() => setCommandHistory([]), []);
-	const favoriteKey = currentFavoriteKey();
-	useEffect(() => {
-		// Origin-wide entries cannot be attributed to any account. Do not migrate them.
-		try { window.localStorage.removeItem("ssh-favorite-commands"); } catch { /* Storage may be disabled. */ }
-	}, [favoriteKey]);
-	const readFavorites = useCallback((storage: Storage) => favoriteKey && currentFavoriteKey() === favoriteKey ? storage.getItem(favoriteKey) : null, [favoriteKey]);
-	const storedFavoriteCommands = useBrowserStorageSnapshot(favoriteKey ?? "", readFavorites, null);
-	const favoriteCommands = useMemo(() => parseFavoriteCommands(storedFavoriteCommands), [storedFavoriteCommands]);
-	const [newFavorite, setNewFavorite] = useState("");
-	const storedQuickKeyPresets = useBrowserStorageSnapshot(QUICK_KEY_PRESETS_KEY, readQuickKeyPresets, null);
-	const quickKeyPresets = useMemo(() => parseQuickKeyPresets(storedQuickKeyPresets), [storedQuickKeyPresets]);
-	const customQuickKeys = useMemo(
-		() => (quickKeyPresets ? quickKeyPresetsToEntries(quickKeyPresets) : null),
-		[quickKeyPresets],
-	);
+	const shortcuts = useTerminalShortcuts();
+	// A touch screen gets the key row under the terminal and the text sheet; a mouse selects in the terminal.
+	const [touch] = useState(isTouchScreen);
+	const ctrl = useCtrlLatch();
+	const ctrlApplyRef = useRef(ctrl.apply);
+	useEffect(() => { ctrlApplyRef.current = ctrl.apply; }, [ctrl.apply]);
+	const [terminalText, setTerminalText] = useState<string | null>(null);
 
 	const storedFontSize = useBrowserStorageSnapshot(SSH_TERMINAL_FONT_SIZE_KEY, readSshTerminalFontSize, null);
 	const fontSize = parseSshTerminalFontSize(storedFontSize);
@@ -285,7 +249,8 @@ export function SshTerminalPanel({
 			});
 
 			term.onData((data: string) => {
-				if (!connectionRef.current?.send(data)) return;
+				// Ctrl latched in the key row turns the next typed character into its control code.
+				if (!connectionRef.current?.send(ctrlApplyRef.current(data))) return;
 				setInputError("");
 			});
 
@@ -410,41 +375,10 @@ export function SshTerminalPanel({
 		writeLocalStorageValue(SSH_TERMINAL_FONT_SIZE_KEY, String(clampSshTerminalFontSize(size)));
 	};
 
-	const saveFavorites = (items: string[]) => {
-		if (favoriteKey && currentFavoriteKey() === favoriteKey) writeLocalStorageValue(favoriteKey, JSON.stringify(items));
-	};
-
-	const addFavorite = () => {
-		const cmd = newFavorite.trim();
-		if (!cmd || favoriteCommands.includes(cmd)) return;
-		const next = [...favoriteCommands, cmd];
-		saveFavorites(next);
-		setNewFavorite("");
-	};
-
-	const removeFavorite = (cmd: string) => {
-		const next = favoriteCommands.filter((c) => c !== cmd);
-		saveFavorites(next);
-	};
-
-	const addQuickKeyPreset = (preset: QuickKeyPreset) => {
-		const current = quickKeyPresets ?? [];
-		if (current.some((p) => p.label === preset.label)) return;
-		const next = [...current, preset];
-		writeLocalStorageValue(QUICK_KEY_PRESETS_KEY, serializeQuickKeyPresets(next));
-	};
-
-	const resetQuickKeyPresets = () => {
-		writeLocalStorageValue(QUICK_KEY_PRESETS_KEY, serializeQuickKeyPresets([]));
-	};
-
 	const sendCommand = (cmd: string): boolean => {
 		if (!connectionRef.current?.send(cmd + "\r")) return false;
 		setInputError("");
-		// Only commands explicitly sent from the panel enter its history. Raw PTY input can be a password.
-		if (cmd.trim() && !cmd.startsWith(" ") && !SENSITIVE_COMMAND_PATTERN.test(cmd)) {
-			setCommandHistory((prev) => [cmd, ...prev.filter((item) => item !== cmd)].slice(0, 50));
-		}
+		shortcuts.rememberCommand(cmd);
 		return true;
 	};
 
@@ -460,9 +394,11 @@ export function SshTerminalPanel({
 		else { searchAddonRef.current.findNext(query); }
 	};
 
+	/** Clearing the search also folds the bar away: it opens from the toolbar's search button. */
 	const clearTerminalSearch = () => {
 		setTerminalSearch("");
 		searchAddonRef.current?.clearDecorations();
+		setShowSearch(false);
 	};
 
 	// Closing on purpose ends the shell; leaving or reloading the page keeps it
@@ -512,7 +448,9 @@ export function SshTerminalPanel({
 				t={t}
 				showSidePanel={showSidePanel}
 				showFileManager={showFileManager}
+				showSearch={showSearch}
 				fullscreen={fullscreen}
+				onToggleSearch={() => (showSearch ? clearTerminalSearch() : setShowSearch(true))}
 				onToggleSidePanel={() => setShowSidePanel(!showSidePanel)}
 				onToggleFileManager={() => setShowFileManager(!showFileManager)}
 				onToggleFullscreen={onToggleFullscreen}
@@ -554,8 +492,8 @@ export function SshTerminalPanel({
 				)}
 			>
 				<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-					{/* Full screen gives the search bar's rows to the terminal. */}
-					{!fullscreen && (
+					{/* Folded until asked for: its row belongs to the terminal. Full screen keeps every row for the terminal. */}
+					{showSearch && !fullscreen && (
 						<SshTerminalSearchBar
 							serverId={serverId}
 							t={t}
@@ -597,6 +535,15 @@ export function SshTerminalPanel({
 							</p>
 						)}
 					</div>
+					{touch && (
+						<SshTerminalKeyRow
+							t={t}
+							ctrl={ctrl}
+							onSend={sendKeys}
+							applicationCursor={() => terminalRef.current?.modes.applicationCursorKeysMode ?? false}
+							onShowText={() => setTerminalText(terminalRef.current ? readTerminalText(terminalRef.current) : "")}
+						/>
+					)}
 				</div>
 				{showFileManager && (
 				<SshFileManager serverId={serverId} visible={showFileManager} />
@@ -606,19 +553,20 @@ export function SshTerminalPanel({
 						serverId={serverId}
 						operatingSystem={operatingSystem}
 						connected={status === "connected"}
+						touch={touch}
 						t={t}
-						favoriteCommands={favoriteCommands}
-						newFavorite={newFavorite}
-						setNewFavorite={setNewFavorite}
-						addFavorite={addFavorite}
-						removeFavorite={removeFavorite}
-						commandHistory={commandHistory}
-						onClearHistory={clearCommandHistory}
+						favoriteCommands={shortcuts.favoriteCommands}
+						newFavorite={shortcuts.newFavorite}
+						setNewFavorite={shortcuts.setNewFavorite}
+						addFavorite={shortcuts.addFavorite}
+						removeFavorite={shortcuts.removeFavorite}
+						commandHistory={shortcuts.commandHistory}
+						onClearHistory={shortcuts.clearCommandHistory}
 						sendCommand={sendCommand}
 						sendKeys={sendKeys}
-						customQuickKeys={customQuickKeys}
-						onAddQuickKey={addQuickKeyPreset}
-						onResetQuickKeys={resetQuickKeyPresets}
+						customQuickKeys={shortcuts.customQuickKeys}
+						onAddQuickKey={shortcuts.addQuickKeyPreset}
+						onResetQuickKeys={shortcuts.resetQuickKeyPresets}
 						fontSize={fontSize}
 						onFontSizeChange={changeFontSize}
 						keepAlive={keepAlive}
@@ -628,6 +576,7 @@ export function SshTerminalPanel({
 					/>
 				)}
 			</div>
+			<SshTerminalTextSheet t={t} text={terminalText} onClose={() => setTerminalText(null)} />
 		</div>
 	);
 }

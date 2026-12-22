@@ -9,6 +9,7 @@ import type { TerminalStatus } from "@/components/ssh-terminal-types";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ModifierStates } from "@/lib/rdp/sticky-modifiers";
 import { cn } from "@/lib/ui/cn";
+import { isTouchScreen } from "@/lib/ui/pointer";
 import { startDesktopSession, type DesktopControls, type Phase } from "./remote-desktop/session";
 
 /** How long the long-press ring stays on screen. */
@@ -34,10 +35,6 @@ function formatElapsed(seconds: number) {
 	const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
 	const pad = (n: number) => String(n).padStart(2, "0");
 	return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-}
-
-function isTouchScreen() {
-	return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 }
 
 function storedInputMethod(): RemoteDesktopInputMethod {

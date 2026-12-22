@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 import type { TerminalStatus } from "@/components/ssh-terminal-types";
 import { ActionButton } from "@/components/action-button";
-import { ArrowDown, ArrowUp, ClipboardList, Folder, Hand, Keyboard, Languages, Maximize2, Minimize2, Monitor, MousePointer, Server, X } from "@/components/icons";
+import { ArrowDown, ArrowUp, ClipboardList, Folder, Hand, Keyboard, Languages, Maximize2, Minimize2, Monitor, MousePointer, Search, Server, X } from "@/components/icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -39,7 +39,9 @@ export function SshTerminalToolbar({
 	t,
 	showSidePanel,
 	showFileManager,
+	showSearch = false,
 	fullscreen = false,
+	onToggleSearch,
 	onToggleSidePanel,
 	onToggleFileManager,
 	onToggleFullscreen,
@@ -52,8 +54,12 @@ export function SshTerminalToolbar({
 	t: TFn;
 	showSidePanel: boolean;
 	showFileManager: boolean;
+	/** The search bar is open under the toolbar. */
+	showSearch?: boolean;
 	/** Full screen: the whole viewport is the terminal, so the bar shrinks to a strip. */
 	fullscreen?: boolean;
+	/** Absent when the host offers no search (full screen has none). */
+	onToggleSearch?: () => void;
 	onToggleSidePanel: () => void;
 	onToggleFileManager: () => void;
 	/** Absent when the host cannot go full screen (no toggle is shown). */
@@ -103,18 +109,32 @@ export function SshTerminalToolbar({
 	}
 
 	return (
-		<div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-4 py-2">
-			<div className="flex items-center gap-2">
-				<Server size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-				<span className="text-sm font-medium text-[var(--text-primary)]">
+		// One row on a phone: the tab above already names the server, so the row keeps the host, the state and icons.
+		<div className="flex items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-3 py-1.5 sm:flex-wrap sm:px-4 sm:py-2">
+			<div className="flex min-w-0 flex-1 items-center gap-2">
+				<Server size={15} className="shrink-0 text-[var(--text-muted)] max-sm:hidden" aria-hidden="true" />
+				<span className="truncate text-sm font-medium text-[var(--text-primary)] max-sm:hidden">
 					{serverName}
 				</span>
-				<span className="text-xs text-[var(--text-secondary)]">{host}</span>
+				<span className="truncate text-xs text-[var(--text-secondary)]">{host}</span>
 			</div>
-			<div className="ml-auto flex flex-wrap items-center gap-2">
+			<div className="flex shrink-0 items-center gap-1.5 sm:ml-auto sm:flex-wrap sm:gap-2">
 				<StatusBadge tone={statusTone} size="md" role="status" aria-live="polite">
 					{statusLabel}
 				</StatusBadge>
+				{onToggleSearch && (
+					<button
+						type="button"
+						onClick={onToggleSearch}
+						aria-expanded={showSearch}
+						aria-label={t("sshTerminalModal.searchLabel")}
+						title={t("sshTerminalModal.searchLabel")}
+						data-testid="ssh-terminal-search-toggle"
+						className={cn(chipBase, chipIcon, showSearch ? chipActive : chipIdle)}
+					>
+						<Search size={14} aria-hidden="true" />
+					</button>
+				)}
 				{/* Phones get icon-only chips so the row stays one line and the terminal keeps its height. */}
 				<button
 					type="button"
@@ -152,11 +172,12 @@ export function SshTerminalToolbar({
 					</button>
 				)}
 				{reconnectButton}
+				{/* A phone closes with the tab's own button above; this one would push the row onto a second line. */}
 				<button
 					type="button"
 					onClick={onClose}
 					aria-label={t("sshTerminalModal.ariaClose")}
-					className={`${chipBase} ${chipIdle}`}
+					className={cn(chipBase, chipIdle, "max-sm:hidden")}
 				>
 					{t("sshTerminalModal.close")}
 				</button>

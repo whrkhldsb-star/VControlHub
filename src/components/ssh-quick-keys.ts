@@ -1,9 +1,10 @@
 /**
  * User-composable quick-key presets for the SSH terminal side panel.
  *
- * Mobile keyboards cannot type control sequences (Ctrl+C, Shift+Tab, …), so
- * the panel offers on-screen stand-ins. Beyond the fixed defaults users can
- * compose their own modifier+key combinations; presets persist in
+ * Mobile keyboards cannot type control sequences. The everyday ones (Esc, Tab,
+ * Ctrl, Ctrl+C, Ctrl+D, the arrows) stand in the key row under the terminal on
+ * a touch screen; the panel offers the rarer ones. Beyond the fixed defaults
+ * users can compose their own modifier+key combinations; presets persist in
  * localStorage next to the favorite commands.
  */
 
@@ -42,20 +43,16 @@ export type QuickKeySequence = {
 	modifiers: KeyModifier[];
 };
 
-/** The fixed baseline shown before the user customizes anything. */
+/** The panel's fixed baseline: the keys the key row leaves out, shown before the user customizes anything. */
 export const DEFAULT_QUICK_KEY_PRESETS: ReadonlyArray<{ label: string; data: string }> = [
-	{ label: "Ctrl+C", data: "\u0003" },
-	{ label: "Ctrl+D", data: "\u0004" },
 	{ label: "Ctrl+Z", data: "\u001a" },
-	{ label: "Tab", data: "\t" },
 	{ label: "Ctrl+L", data: "\u000c" },
+	{ label: "Ctrl+R", data: "\u0012" },
 	{ label: "Ctrl+U", data: "\u0015" },
 	{ label: "Ctrl+W", data: "\u0017" },
-	{ label: "Esc", data: "\u001b" },
-	{ label: "↑", data: "\u001b[A" },
-	{ label: "↓", data: "\u001b[B" },
-	{ label: "←", data: "\u001b[D" },
-	{ label: "→", data: "\u001b[C" },
+	{ label: "Ctrl+A", data: "\u0001" },
+	{ label: "Ctrl+E", data: "\u0005" },
+	{ label: "Shift+Tab", data: "\u001b[Z" },
 ];
 
 /** Control-code mapping for Ctrl+letter (Ctrl+A = 0x01 … Ctrl+Z = 0x1a). */
@@ -203,7 +200,7 @@ export function quickKeyPresetsToEntries(
 ): ReadonlyArray<{ label: string; data: string }> {
 	if (!presets) return DEFAULT_QUICK_KEY_PRESETS;
 	// Custom combos extend the baseline rather than replace it: adding one
-	// shortcut must not take Ctrl+C and the arrow keys away.
+	// shortcut must not take the defaults away.
 	const entries: { label: string; data: string }[] = [...DEFAULT_QUICK_KEY_PRESETS];
 	const seen = new Set(entries.map((entry) => entry.label));
 	for (const preset of presets) {

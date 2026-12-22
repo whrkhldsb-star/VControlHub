@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { X } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
@@ -197,16 +197,21 @@ export function TerminalPanels({
 type TabBarProps = Pick<SshTerminalManagerProps, "tabs" | "activeTabIndex" | "onTabSelect"> & {
 	compact: boolean;
 	requestCloseTab: (index: number) => void;
+	/** The workbench's own controls (fold, close all), at the row's end beside the tabs. */
+	actions?: ReactNode;
 };
 
-export function TerminalTabBar({ tabs, activeTabIndex, onTabSelect, compact, requestCloseTab }: TabBarProps) {
+export function TerminalTabBar({ tabs, activeTabIndex, onTabSelect, compact, requestCloseTab, actions }: TabBarProps) {
 	const { t } = useI18n();
 	return (
 		<div
 			className={cn(
-				"flex shrink-0 items-stretch gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] light:border-[var(--border)] bg-[var(--surface-subtle)] light:bg-[var(--surface)] px-2",
+				"flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] light:border-[var(--border)] bg-[var(--surface-subtle)] light:bg-[var(--surface)] px-2",
 				compact ? "py-0.5" : "py-1",
 			)}
+		>
+		<div
+			className="flex min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
 			role="tablist"
 			aria-label={t("sshTerminalManager.title")}
 			data-testid={compact ? "ssh-terminal-fullscreen-tabs" : undefined}
@@ -280,6 +285,8 @@ export function TerminalTabBar({ tabs, activeTabIndex, onTabSelect, compact, req
 					</div>
 				);
 			})}
+		</div>
+		{actions}
 		</div>
 	);
 }

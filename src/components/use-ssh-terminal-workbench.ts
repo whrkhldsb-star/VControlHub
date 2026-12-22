@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { useVisualViewportBox } from "@/components/ssh-terminal-viewport";
+import { useVisualViewportBox, type ViewportBox } from "@/components/ssh-terminal-viewport";
 import type { SshTerminalManagerProps } from "./ssh-terminal-tabs";
 
 function useWorkbenchFullscreen() {
@@ -94,16 +94,31 @@ function useWorkbenchHeight(fullscreen: boolean) {
 		return () => window.removeEventListener("resize", handleViewportResize);
 	}, []);
 
-	// Full screen sizes the box to the visible area: on a phone that is what
-	// remains above the on-screen keyboard, and the box is moved down to where
-	// the visual viewport sits when the browser has scrolled the page.
-	const fullscreenStyle = fullscreen && viewportBox
-		? {
-			height: `${viewportBox.height}px`,
-			transform: viewportBox.offsetTop > 0 ? `translateY(${viewportBox.offsetTop}px)` : undefined,
-		}
-		: { height: !fullscreen && mobileHeight ? `${mobileHeight}px` : undefined };
-	return { fullscreenStyle, handleMobileDragStart, handleMobileDragMove, handleMobileDragEnd };
+	return { fullscreenStyle: workbenchBox(fullscreen, viewportBox, mobileHeight), handleMobileDragStart, handleMobileDragMove, handleMobileDragEnd };
+}
+
+/**
+ * Full screen, and every phone, size the box to the visible area: on a phone that is what remains above the
+ * on-screen keyboard, so the key row under the terminal sits on the keyboard and the terminal shrinks instead
+ * of hiding its prompt behind the keys. Full screen is moved down to where the visual viewport sits when the
+ * browser has scrolled the page; a phone's box, anchored at the foot of the layout viewport, is lifted to the
+ * foot of the visible area.
+ */
+export function workbenchBox(
+	fullscreen: boolean,
+	viewportBox: ViewportBox | null,
+	mobileHeight: number | null,
+	layout: { width: number; height: number } = typeof window === "undefined" ? { width: 0, height: 0 } : { width: window.innerWidth, height: window.innerHeight },
+): { height?: string; transform?: string } {
+	if (fullscreen && viewportBox) {
+		return { height: `${viewportBox.height}px`, transform: viewportBox.offsetTop > 0 ? `translateY(${viewportBox.offsetTop}px)` : undefined };
+	}
+	if (!fullscreen && viewportBox && layout.width > 0 && layout.width < 640) {
+		const height = Math.min(mobileHeight ?? viewportBox.height, viewportBox.height);
+		const lift = layout.height - (viewportBox.offsetTop + viewportBox.height);
+		return { height: `${height}px`, transform: lift > 0 ? `translateY(-${lift}px)` : undefined };
+	}
+	return { height: !fullscreen && mobileHeight ? `${mobileHeight}px` : undefined };
 }
 
 function useWorkbenchKeys(

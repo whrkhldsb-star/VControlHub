@@ -274,6 +274,14 @@ banner is not in that sum, and it pushes the page's foot off the screen.
 - **Phones** — four tabs (dashboard, servers, tasks, files) and "More", which
   opens the full navigation drawer: pinned pages first, then every group by
   name with only the current page's group open.
+- **Something folded that stays** (the terminal workbench's pill) waits under
+  the top bar at the right on phones and tablets and in the top bar's empty
+  middle on wide screens (`TERMINAL_PILL_DOCK`): never over the tab bar, the
+  assistant's message box or the upload panel, which hold the foot of the screen.
+- **Keys for a touch screen** (the terminal's key row) are `ui-kbd` key caps at
+  touch size (`data-size="key"`, 44 px; `aria-pressed` for a latched modifier).
+  They keep the focus where it was (the mouse-down default is prevented) and
+  act on click, so sliding the row sideways presses nothing.
 
 ## Interaction rules
 

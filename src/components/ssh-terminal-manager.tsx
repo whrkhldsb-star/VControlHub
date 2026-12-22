@@ -9,6 +9,7 @@ import {
 	TerminalCloseDialogs, TerminalPanels, TerminalTabBar, useTerminalSessions, type SshTerminalManagerProps,
 } from "./ssh-terminal-tabs";
 import { useTerminalWorkbench } from "./use-ssh-terminal-workbench";
+import { TERMINAL_PILL_DOCK, TerminalPill } from "./ssh-terminal-pill";
 
 export { closingEndsLiveShell, type SshTerminalManagerProps, type SshTerminalTab } from "./ssh-terminal-tabs";
 
@@ -24,35 +25,45 @@ export function SshTerminalManager(props: SshTerminalManagerProps) {
 
 	if (tabs.length === 0) return null;
 	const connectedCount = tabs.filter((tab) => tab.status === "connected").length;
+	const controls = (
+		<>
+			<button
+				type="button"
+				onClick={() => setMinimized(true)}
+				aria-label={t("sshTerminalManager.minimize")}
+				className="min-h-9 min-w-9 rounded-lg border border-[var(--border-subtle)] light:border-[var(--border)] bg-[var(--surface-subtle)] light:bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)] light:text-[var(--text-muted)] transition hover:bg-[var(--surface-elevated)] light:hover:bg-[var(--surface-hover)]/50"
+				title={t("sshTerminalManager.minimize")}
+				data-testid="ssh-terminal-minimize"
+			>
+				▬
+			</button>
+			<ActionButton variant="secondary"
+				onClick={sessions.requestCloseAll}
+				aria-label={t("sshTerminalModal.ariaClose")}
+				title={t("sshTerminalModal.close")}
+				size="sm"
+				square
+			>
+				<X size={16} aria-hidden />
+			</ActionButton>
+		</>
+	);
 	return (
 		<div
 			className={cn(
-				"pointer-events-none fixed inset-0 z-[var(--z-modal)] flex justify-end",
-				// The minimized pill keeps its corner even while full screen is on.
-				fullscreen && !minimized ? "items-start" : "items-end sm:inset-x-4 sm:inset-y-auto sm:bottom-4",
+				minimized
+					? TERMINAL_PILL_DOCK
+					: cn("pointer-events-none fixed inset-0 z-[var(--z-modal)] flex justify-end", fullscreen ? "items-start" : "items-end sm:inset-x-4 sm:inset-y-auto sm:bottom-4"),
 			)}
 			data-fullscreen={fullscreen && !minimized ? "true" : undefined}
 		>
 			{/* Minimized pill — sessions stay mounted below, only chrome swaps */}
 			{minimized && (
-				<button
-					type="button"
-					onClick={() => setMinimized(false)}
-					className="pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--border-subtle)] light:border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs text-[var(--text-primary)] shadow-2xl transition hover:bg-[var(--surface-elevated)] light:hover:bg-[var(--surface-hover)]"
-					aria-label={t("sshTerminalManager.title")}
-					data-testid="ssh-terminal-minimized-pill"
-				>
-					<span className="flex h-2 w-2 rounded-full bg-[var(--success)]" aria-hidden />
-					<span className="font-medium">
-						{t("sshTerminalManager.tabCount", { count: tabs.length })}
-					</span>
-					{connectedCount > 0 && (
-						<span className="text-[var(--success)]">
-							{connectedCount} ●
-						</span>
-					)}
-					<span className="text-[var(--text-muted)]">⤢ {t("sshTerminalManager.expand")}</span>
-				</button>
+				<TerminalPill
+					label={t("sshTerminalManager.tabCount", { count: tabs.length })}
+					live={connectedCount > 0}
+					onOpen={() => setMinimized(false)}
+				/>
 			)}
 
 			{/* Expanded workbench — hidden via CSS when minimized so panels never unmount */}
@@ -97,41 +108,9 @@ export function SshTerminalManager(props: SshTerminalManagerProps) {
 						<span className="h-1 w-12 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
 					</div>
 				)}
-				{/* Title bar + tab bar + controls; full screen keeps only the panel's strip */}
-				{!fullscreen && (
-					<div className="flex items-center justify-between border-b border-[var(--border-subtle)] light:border-[var(--border)] px-4 py-2.5">
-						<div className="flex items-center gap-2">
-							<h3 id="ssh-terminal-manager-title" className="ui-title-group">
-								{t("sshTerminalManager.title")}
-							</h3>
-							<span className="rounded-full bg-[var(--surface-subtle)] light:bg-[var(--surface-hover)] px-2 py-0.5 text-xs text-[var(--text-secondary)]">
-								{t("sshTerminalManager.tabCount", { count: tabs.length })}
-							</span>
-						</div>
-						<div className="flex items-center gap-1">
-							<button
-								type="button"
-								onClick={() => setMinimized(true)}
-								aria-label={t("sshTerminalManager.minimize")}
-								className="min-h-9 min-w-9 rounded-lg border border-[var(--border-subtle)] light:border-[var(--border)] bg-[var(--surface-subtle)] light:bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)] light:text-[var(--text-muted)] transition hover:bg-[var(--surface-elevated)] light:hover:bg-[var(--surface-hover)]/50"
-								title={t("sshTerminalManager.minimize")}
-								data-testid="ssh-terminal-minimize"
-							>
-								▬
-							</button>
-							<ActionButton variant="secondary"
-								onClick={sessions.requestCloseAll}
-								aria-label={t("sshTerminalModal.ariaClose")}
-								title={t("sshTerminalModal.close")}
-								size="sm"
-								square
-							>
-								<X size={16} aria-hidden />
-							</ActionButton>
-						</div>
-					</div>
-				)}
-
+				{/* The tabs and the workbench's controls share one row: on a phone only this row and the terminal's own
+				    toolbar stand above the terminal. Full screen keeps only the panel's strip. */}
+				<h3 id="ssh-terminal-manager-title" className="sr-only">{t("sshTerminalManager.title")}</h3>
 				{(!fullscreen || tabs.length > 1) && (
 					<TerminalTabBar
 						tabs={tabs}
@@ -139,6 +118,7 @@ export function SshTerminalManager(props: SshTerminalManagerProps) {
 						compact={fullscreen}
 						onTabSelect={onTabSelect}
 						requestCloseTab={sessions.requestCloseTab}
+						actions={fullscreen ? undefined : <div className="ml-auto flex shrink-0 items-center gap-1 pl-1">{controls}</div>}
 					/>
 				)}
 				<TerminalPanels

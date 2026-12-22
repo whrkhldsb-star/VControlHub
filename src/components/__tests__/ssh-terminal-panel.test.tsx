@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { SshTerminalPanel } from "../ssh-terminal-panel";
 import { encodeBase64 } from "../ssh-terminal-codec";
@@ -34,7 +34,7 @@ vi.mock("@xterm/xterm", () => ({
 		buffer = {
 			active: { type: "normal", cursorY: 0, viewportY: 10, length: 100, getLine: () => ({ translateToString: () => "" }) },
 		};
-		modes = { mouseTrackingMode: "none" };
+		modes = { mouseTrackingMode: "none", applicationCursorKeysMode: false };
 		options: { fontSize?: number } = {};
 		scrollLines = vi.fn();
 		constructor(options: { fontSize?: number } = {}) {
@@ -53,7 +53,8 @@ vi.mock("@xterm/xterm", () => ({
 		clearSelection() {}
 		write() {}
 		focus() {}
-		onData() {}
+		dataHandler?: (data: string) => void;
+		onData(handler: (data: string) => void) { this.dataHandler = handler; }
 		dispose() {}
 	},
 }));
@@ -258,10 +259,16 @@ describe("SshTerminalPanel", () => {
 		expect(onClose).toHaveBeenCalled();
 	});
 
-	it("renders the terminal search bar with placeholder", () => {
+	it("keeps the search folded into its button until it is asked for, and folds it again on clear", async () => {
+		const { userEvent } = require("@testing-library/user-event");
+		const user = userEvent.setup();
 		render(<SshTerminalPanel {...defaultProps} />);
 
+		expect(screen.queryByPlaceholderText("搜索终端输出…")).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "搜索终端输出" }));
 		expect(screen.getByPlaceholderText("搜索终端输出…")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "清除" }));
+		expect(screen.queryByPlaceholderText("搜索终端输出…")).not.toBeInTheDocument();
 	});
 
 	it("offers full screen only when the host provides it", () => {
@@ -393,11 +400,13 @@ describe("SshTerminalPanel", () => {
 			socket.onmessage?.({ data: JSON.stringify({ type: "connected" }) });
 		});
 
-		await user.click(screen.getByRole("button", { name: "Ctrl+C" }));
-		expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: encodeBase64("\u0003") }));
+		// The everyday keys are in the touch key row; the panel keeps the rarer ones.
+		expect(screen.queryByRole("button", { name: "Ctrl+C" })).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Ctrl+L" }));
+		expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: encodeBase64("\u000c") }));
 
-		await user.click(screen.getByRole("button", { name: "↑" }));
-		expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: encodeBase64("\u001b[A") }));
+		await user.click(screen.getByRole("button", { name: "Shift+Tab" }));
+		expect(send).toHaveBeenCalledWith(JSON.stringify({ type: "input", data: encodeBase64("\u001b[Z") }));
 
 		// Raw keys must never carry a trailing Enter like quick commands do.
 		const sendCalls = send.mock.calls as unknown as [string][];
@@ -502,3 +511,98 @@ describe("SshTerminalPanel", () => {
 	});
 });
 
+
+describe("SshTerminalPanel on a touch screen", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		MockWebSocket.instances = [];
+		terminalInstances().length = 0;
+		vi.stubGlobal("WebSocket", MockWebSocket);
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: query.includes("coarse"), media: query,
+			addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+		}));
+	});
+
+	async function connected() {
+		render(<SshTerminalPanel {...defaultProps} />);
+		await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+		const socket = MockWebSocket.instances[0]!;
+		const send = vi.spyOn(socket, "send");
+		connectSocket(socket);
+		const term = terminalInstances()[0] as unknown as MockTerm & { dataHandler?: (data: string) => void; modes: { applicationCursorKeysMode: boolean } };
+		const sent = (data: string) => JSON.stringify({ type: "input", data: encodeBase64(data) });
+		return { send, term, sent };
+	}
+
+	it("[F-03] keeps the everyday keys under the terminal and sends them without taking the focus", async () => {
+		const { send, sent } = await connected();
+		const row = screen.getByTestId("ssh-terminal-key-row");
+		const esc = within(row).getByRole("button", { name: "Esc" });
+		// A press that took the focus would lower the phone's keyboard.
+		expect(fireEvent.mouseDown(esc)).toBe(false);
+		fireEvent.click(within(row).getByRole("button", { name: "Ctrl+C" }));
+		expect(send).toHaveBeenLastCalledWith(sent("\u0003"));
+		fireEvent.click(within(row).getByRole("button", { name: "Tab" }));
+		expect(send).toHaveBeenLastCalledWith(sent("\t"));
+		fireEvent.click(within(row).getByRole("button", { name: "竖线" }));
+		expect(send).toHaveBeenLastCalledWith(sent("|"));
+	});
+
+	it("[F-03] holds Ctrl for the next key, from the row or from the phone's keyboard", async () => {
+		const { send, term, sent } = await connected();
+		const ctrl = screen.getByRole("button", { name: "Ctrl" });
+		fireEvent.click(ctrl);
+		expect(ctrl).toHaveAttribute("aria-pressed", "true");
+		act(() => term.dataHandler!("r"));
+		expect(send).toHaveBeenLastCalledWith(sent("\u0012"));
+		expect(ctrl).toHaveAttribute("aria-pressed", "false");
+		act(() => term.dataHandler!("r"));
+		expect(send).toHaveBeenLastCalledWith(sent("r"));
+
+		fireEvent.click(ctrl);
+		fireEvent.click(screen.getByRole("button", { name: "左方向键" }));
+		expect(send).toHaveBeenLastCalledWith(sent("\u001b[1;5D"));
+	});
+
+	it("[F-03] sends the arrows a full-screen program asked for", async () => {
+		const { send, term, sent } = await connected();
+		fireEvent.click(screen.getByRole("button", { name: "上方向键" }));
+		expect(send).toHaveBeenLastCalledWith(sent("\u001b[A"));
+		term.modes.applicationCursorKeysMode = true;
+		fireEvent.click(screen.getByRole("button", { name: "上方向键" }));
+		expect(send).toHaveBeenLastCalledWith(sent("\u001bOA"));
+	});
+
+	it("[F-04] shows the output as text a phone can select, with copy everything on top", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		try {
+			const { term } = await connected();
+			const rows = [
+				{ text: "$ journalctl -u app", isWrapped: false },
+				{ text: "Dec 22 error: disk ", isWrapped: false },
+				{ text: "full", isWrapped: true },
+				{ text: "", isWrapped: false },
+			];
+			(term as unknown as { buffer: unknown }).buffer = {
+				active: { type: "normal", viewportY: 0, length: rows.length, getLine: (y: number) => rows[y] && { isWrapped: rows[y]!.isWrapped, translateToString: (trim: boolean) => (trim ? rows[y]!.text.trimEnd() : rows[y]!.text) } },
+			};
+			fireEvent.click(screen.getByRole("button", { name: "复制文本" }));
+			const sheet = await screen.findByTestId("ssh-terminal-text-sheet");
+			expect(within(sheet).getByTestId("ssh-terminal-text").textContent).toBe("$ journalctl -u app\nDec 22 error: disk full");
+			fireEvent.click(within(sheet).getByRole("button", { name: "复制全部" }));
+			await waitFor(() => expect(writeText).toHaveBeenCalledWith("$ journalctl -u app\nDec 22 error: disk full"));
+			expect(await within(sheet).findByRole("button", { name: "已复制" })).toBeInTheDocument();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("[F-04] explains copying with the sheet, not with keys and a mouse it does not have", async () => {
+		await connected();
+		fireEvent.click(screen.getByRole("button", { name: "命令面板" }));
+		expect(screen.queryByText(/Ctrl\+Shift\+C/)).not.toBeInTheDocument();
+		expect(screen.getByText(/点按键行末尾的“复制文本”/)).toBeInTheDocument();
+	});
+});
