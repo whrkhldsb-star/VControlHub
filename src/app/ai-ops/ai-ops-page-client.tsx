@@ -385,7 +385,7 @@ export function AiOpsPageClient({
 					data-ai-ops-paused=""
 					title={t("aiOpsPage.paused.title")}
 					action={canManage && ownsProvider && editingProvider === storedProvider.id
-						? { label: t("aiOpsPage.settings.reauthorize"), onClick: () => void saveSettings(true), disabled: savingSettings }
+						? { label: t("aiOpsPage.paused.approve"), onClick: () => void saveSettings(true), disabled: savingSettings }
 						: undefined}
 				>
 					{t(`aiOpsPage.paused.${!storedProvider.available ? "gone" : ownsProvider ? "own" : "other"}`, { name: storedProvider.name ?? storedProvider.id })}

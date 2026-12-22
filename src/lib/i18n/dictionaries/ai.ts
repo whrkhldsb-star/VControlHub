@@ -3,6 +3,7 @@ export const zh: Record<string, string> = {
 	// sidebar (ai-sidebar.tsx)
 	"aiPage.sidebarTitle": "AI 助手",
 	"aiPage.newConversation": "新对话",
+	"aiPage.untitledConversation": "未命名对话",
 	"aiPage.emptyConversations": "暂无对话，点击新建开始",
 	"aiPage.providerManagement": "提供商管理",
 	"aiPage.collapseSidebar": "收起侧栏",
@@ -544,6 +545,7 @@ export const en: Record<string, string> = {
 	// sidebar
 	"aiPage.sidebarTitle": "AI assistant",
 	"aiPage.newConversation": "New chat",
+	"aiPage.untitledConversation": "Untitled chat",
 	"aiPage.emptyConversations": "No conversations yet — click to start a new one",
 	"aiPage.providerManagement": "Provider management",
 	"aiPage.collapseSidebar": "Collapse sidebar",

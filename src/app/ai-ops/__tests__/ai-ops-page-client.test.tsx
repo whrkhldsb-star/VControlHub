@@ -492,7 +492,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 			api.patch.mockResolvedValue({ mode: "recommendation", providerId: "prov-mine", scanScheduleHour: 3 });
 			show({ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x", available: true, approved: false });
 			expect(notice()).toHaveTextContent("“My OpenAI”需要重新授权");
-			await userEvent.click(within(notice()!).getByRole("button", { name: "重新授权此 AI 提供方" }));
+			await userEvent.click(within(notice()!).getByRole("button", { name: "重新授权" }));
 			await waitFor(() => expect(notice()).toBeNull());
 			expect(api.patch).toHaveBeenCalledWith("/api/ai/ops/settings", expect.objectContaining({ providerId: "prov-mine", reauthorizeProvider: true }));
 		});
@@ -500,7 +500,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 		it("keeps saying so when the approval fails", async () => {
 			api.patch.mockRejectedValue(new Error("offline"));
 			show({ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x", available: true, approved: false });
-			await userEvent.click(within(notice()!).getByRole("button", { name: "重新授权此 AI 提供方" }));
+			await userEvent.click(within(notice()!).getByRole("button", { name: "重新授权" }));
 			await waitFor(() => expect(addToast).toHaveBeenCalledWith("error", expect.stringContaining("保存设置失败")));
 			expect(notice()).not.toBeNull();
 		});

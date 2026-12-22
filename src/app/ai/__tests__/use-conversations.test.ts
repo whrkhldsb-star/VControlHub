@@ -59,7 +59,7 @@ describe("useConversations", () => {
     const { result } = renderHookWithI18n(() => useConversations({
       initialConversations: [{ ...fixture("c1"), title: "New conversation" }, { ...fixture("c2"), title: "新对话" }, fixture("c3")],
     }), { locale: "en" });
-    expect(result.current.conversations.map(({ title, untitled }) => [title, untitled])).toEqual([["New chat", true], ["New chat", true], ["Conv c3", undefined]]);
+    expect(result.current.conversations.map(({ title, untitled }) => [title, untitled])).toEqual([["Untitled chat", true], ["Untitled chat", true], ["Conv c3", undefined]]);
   });
 
   it("setActiveConvId updates the active id and triggers a messages fetch", async () => {

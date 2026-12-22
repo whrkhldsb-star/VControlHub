@@ -52,7 +52,7 @@ export function useConversations({
     initialConversations,
   );
   const conversations = useMemo(
-    () => stored.map((conv) => isUntitledConversation(conv.title) ? { ...conv, title: t("aiPage.newConversation"), untitled: true } : conv),
+    () => stored.map((conv) => isUntitledConversation(conv.title) ? { ...conv, title: t("aiPage.untitledConversation"), untitled: true } : conv),
     [stored, t],
   );
   const [activeConvId, setActiveConvId] = useState<string | null>(initialActiveConvId);

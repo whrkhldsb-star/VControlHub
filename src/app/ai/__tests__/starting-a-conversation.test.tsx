@@ -53,12 +53,12 @@ describe("New conversation while one is open", () => {
 		const user = userEvent.setup();
 		serve([conv], messages);
 		render(<AiClient initialProviders={[provider]} initialConversations={[conv]} capabilities={capabilities} />);
-		await user.click(screen.getByRole("button", { name: conv.title === "New conversation" ? /^新对话$/ : conv.title, pressed: false }));
+		await user.click(screen.getByRole("button", { name: conv.title === "New conversation" ? "未命名对话" : conv.title }));
 		await screen.findByRole("textbox", { name: "消息输入" });
 		await waitFor(() => expect(api.get).toHaveBeenCalledWith(`/api/ai/conversations/${conv.id}`));
 		return user;
 	};
-	const start = () => screen.getAllByRole("button", { name: "新对话" }).find((button) => !button.hasAttribute("aria-pressed"))!;
+	const start = () => screen.getByRole("button", { name: "新对话" });
 
 	it("goes on with the open one while nothing was asked in it", async () => {
 		const user = await open(conversation({}));
