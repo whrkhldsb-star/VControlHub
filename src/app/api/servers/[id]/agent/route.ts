@@ -18,7 +18,7 @@ export async function POST(request: Request, context: ServerContext) {
     enforceExpectedTeam: true,
     rateLimit: GENERAL_WRITE_LIMIT,
     bodySchema: z.discriminatedUnion("operation", [
-      z.object({ operation: z.enum(["reinstall", "install-command", "native-install-command"]) }),
+      z.object({ operation: z.enum(["reinstall", "install-command", "native-install-command", "update-native-agent"]) }),
       z.object({ operation: z.literal("unified-config"), update: agentUpdateSource.optional() }),
       // Write fences left by an unmounted or replaced share. The first call answers 409 with their count and
       // digest; the second confirms that the old file Agent stopped, with that digest.
@@ -67,6 +67,12 @@ export async function POST(request: Request, context: ServerContext) {
       return jsonResponse({ success: tr("serversPage.action.agentCommandIssued"), installCommand, expiresAt }, {
         headers: { "Cache-Control": "private, no-store" },
       });
+    }
+
+    if (body.operation === "update-native-agent") {
+      const { updateNativeWindowsAgent } = await import("@/lib/server/agent-service");
+      await updateNativeWindowsAgent(serverId, session);
+      return jsonResponse({ success: tr("serversPage.windows.updateStarted") });
     }
 
     if (body.operation === "install-command") {

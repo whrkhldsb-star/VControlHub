@@ -77,6 +77,7 @@ describe("Windows Agent choices", () => {
 		expect(folded).toHaveTextContent("重新安装 Agent");
 		expect(folded).toHaveTextContent("获取原生 Agent 安装命令");
 		expect(container).not.toHaveTextContent("提供更新的");
+		expect(screen.queryByRole("button", { name: /^更新到/ })).toBeNull();
 		await act(async () => { fireEvent.click(screen.getByText("获取原生 Agent 安装命令")); });
 		await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "签发新命令" })); });
 		expect((await screen.findByText("native line")).closest("details")).toBeNull();
@@ -84,14 +85,28 @@ describe("Windows Agent choices", () => {
 
 	it.each([
 		["offline", { agentVersion: "vch-agent/9.8.7", agentOnline: false }, false],
-		["older than the pinned build", { agentVersion: "vch-agent/9.8.6", agentOnline: true }, true],
+		["offline and older than the pinned build", { agentVersion: "vch-agent/9.8.6", agentOnline: false }, true],
 		["the script Agent", { agentVersion: "1.5.7", agentOnline: true }, false],
 	])("shows them at once when the Agent is %s", (_case, props, older) => {
 		const { container } = panel(props);
 		expect(container.querySelector("details")).toBeNull();
 		expect(screen.getByRole("button", { name: "获取原生 Agent 安装命令" })).toBeInTheDocument();
+		// Only a connected Agent can fetch its successor.
+		expect(screen.queryByRole("button", { name: /^更新到/ })).toBeNull();
 		if (older) expect(container).toHaveTextContent("这个 Hub 提供更新的 vch-agent/9.8.7");
 		else expect(container).not.toHaveTextContent("提供更新的");
+	});
+
+	it("updates a connected older native Agent with one click and says what happens next", async () => {
+		mocks.post.mockRejectedValueOnce(new Error("更新没有开始")).mockResolvedValueOnce({ success: "正在替换" });
+		const { container } = panel({ agentVersion: "vch-agent/9.8.6", agentOnline: true });
+		const click = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "更新到 vch-agent/9.8.7" })); });
+		await click();
+		expect(await screen.findByRole("alert")).toHaveTextContent("更新没有开始");
+		await click();
+		expect(mocks.post).toHaveBeenLastCalledWith("/api/servers/win/agent", { operation: "update-native-agent" }, expect.anything());
+		expect(await screen.findByText("正在替换")).toBeInTheDocument();
+		expect(container.querySelector("details")).not.toHaveAttribute("open");
 	});
 
 	it("says the native program is not published yet and offers the script Agent as before", () => {

@@ -44,6 +44,7 @@ export function WindowsAgentInstallPanel({
 }) {
   const { t, locale } = useI18n();
   const [state, formAction] = useServerForm("install-command");
+  const [update, updateAction] = useServerForm("update-native-agent");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
   const expiresAt = state?.expiresAt;
@@ -145,8 +146,8 @@ export function WindowsAgentInstallPanel({
       </div>
     ) : null}
   </>;
-  // A connected Agent of the build this hub installs needs nothing: how to install one stays folded away.
-  const settled = agentOnline && !nativeOutdated && isNativeAgentVersion(agentVersion) && offers.length > 0 && !state?.installCommand && !expired;
+  // A connected native Agent needs no install command, and updates itself: how to install one stays folded away.
+  const settled = agentOnline && isNativeAgentVersion(agentVersion) && offers.length > 0 && !state?.installCommand && !expired;
 
   return (
     <div data-inset className="mt-4 space-y-2 p-3">
@@ -169,8 +170,15 @@ export function WindowsAgentInstallPanel({
       ) : null}
 
       {nativeOutdated && canManageServers ? (
-        <p className="text-xs text-[var(--warning)]">{t("serversPage.windows.nativeOutdated", { latest: release?.version ?? "" })}</p>
+        <form action={updateAction} className="space-y-1.5 text-xs leading-5">
+          <input type="hidden" name="serverId" value={serverId} />
+          <p className="text-[var(--warning)]">{t("serversPage.windows.nativeOutdated", { latest: release?.version ?? "" })}</p>
+          {/* The connected Agent fetches and checks its successor itself. One that is not connected needs the install command. */}
+          {agentOnline ? <SubmitButton size="sm" pendingLabel={t("serversPage.windows.updating")}>{t("serversPage.windows.update", { latest: release?.version ?? "" })}</SubmitButton> : null}
+          {update?.error ? <p role="alert" className="text-[var(--danger)]">{update.error}</p> : null}
+        </form>
       ) : null}
+      {update?.success ? <p role="status" className="text-xs text-[var(--success)]">{update.success}</p> : null}
 
       {agentLastError ? (
         <p className="break-words text-xs text-[var(--text-muted)]">

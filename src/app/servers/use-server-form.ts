@@ -36,7 +36,7 @@ export type ServerActionState = {
 };
 
 type Operation = "create" | "update" | "recheck" | "switch-to-agent" | "ssh-key" | "toggle" | "batch-disable" | "delete"
-  | "host-key" | "direct-gateway" | "reinstall" | "install-command";
+  | "host-key" | "direct-gateway" | "reinstall" | "install-command" | "update-native-agent";
 
 const failureCopy: Record<Operation, string> = {
   create: "serversPage.action.createFailed",
@@ -51,6 +51,7 @@ const failureCopy: Record<Operation, string> = {
   "direct-gateway": "serversPage.action.directGatewayFailed",
   reinstall: "serversPage.agent.reinstallFailed",
   "install-command": "serversPage.action.agentCommandFailed",
+  "update-native-agent": "serversPage.windows.updateFailed",
 };
 
 function send(operation: Operation, data: FormData, currentTeamId?: string | null) {
@@ -97,6 +98,7 @@ function send(operation: Operation, data: FormData, currentTeamId?: string | nul
         }),
       });
     case "reinstall":
+    case "update-native-agent":
       return api.post<ServerActionState>(`${url}/agent`, { operation }, options);
     case "install-command":
       // The Windows panel offers the native and the script Agent; its form names the one to install.

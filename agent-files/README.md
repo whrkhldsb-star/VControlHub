@@ -29,6 +29,8 @@ Windows 服务器详情中的“获取原生 Agent 安装命令”生成一行 P
 
 发布工作流为 `v*` 标签发布 `vch-agent-*` 和 `vch-agent.sha256` 之后，维护者运行 `node scripts/pin-native-agent-release.mjs <标签>`。脚本只从该 Release 下载（经 HTTPS 跟随 GitHub 到其文件存储的跳转），按 `vch-agent.sha256` 核对两个 Windows 程序，写入它们的文件名、大小和 SHA-256 并打印。固定值为空时，Hub 不生成原生安装命令，网站只提供脚本 Agent。
 
+之后的更新不需要登录目标机：Hub 固定了更新的版本后，在线原生 Agent 的节点详情提供“更新到 …”按钮（`src/lib/server/agent/native-update.ts`）。当前 Agent 先在普通任务里下载并校验新程序，再启动一次性的 SYSTEM 任务 `VCH-AgentUpdate`。该任务和安装程序一样等 Hub 确认交回领取的任务，然后只替换 `vch-agent.exe`，`agent.json` 保持不变；新程序没有持续运行时换回旧程序。启用了下述签名更新的 Agent 由它自己更新，按钮会拒绝。
+
 ## vch-agent 签名更新
 
 在 v2 配置中加入以下 `update` 对象可启用自动更新。省略该对象或设置 `enabled: false` 即可关闭。将示例中的密钥 ID 和公钥替换成离线生成的值，配置和状态目录只允许服务账户访问。
