@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { expect, test as base, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { startScriptedSshServer } from "./helpers/scripted-ssh-server";
 import { GuacParser, instruction } from "../src/lib/rdp/protocol";
 import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
+import { expect, test as base } from "./helpers/test";
 
 const test = base.extend<{ prefix: string }>({ prefix: async ({ context }, runFixture) => {
   // Own the fixture in the existing isolated E2E workspace, never a real VPS.

@@ -1,10 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { Client } from "pg";
 
 import { installDirectSession } from "./helpers/direct-session";
 import { startFreezableTcpProxy } from "./helpers/freezable-tcp-proxy";
 import { countTerminalReports, startScriptedSshServer } from "./helpers/scripted-ssh-server";
 import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
+import { expect, test } from "./helpers/test";
 
 /**
  * Real-browser check that a terminal survives the connection failures that

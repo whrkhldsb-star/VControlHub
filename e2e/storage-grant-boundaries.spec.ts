@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
 import { prisma } from "../src/lib/db";
 import { installDirectSession } from "./helpers/direct-session";
 import { applyCustomerMembership } from "@/lib/user";
 import { childPath, privateRoots } from "./helpers/test-database";
+import { expect, test } from "./helpers/test";
 
 test("keeps listings, copies, moves and images within what a user was granted", async ({ browser, baseURL }) => {
   test.setTimeout(120000);

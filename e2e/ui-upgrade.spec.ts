@@ -1,9 +1,10 @@
-import { expect, test, type Request } from "@playwright/test";
+import type { Request } from "@playwright/test";
 import { Client } from "pg";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { installDirectSession } from "./helpers/direct-session";
 import { isolatedConnectionString } from "./helpers/isolated-account";
+import { expect, test } from "./helpers/test";
 
 const nodeRequire = createRequire(`${process.cwd()}/package.json`);
 const fixturePrefix = `e2e-ui-upgrade-${randomUUID()}-`;

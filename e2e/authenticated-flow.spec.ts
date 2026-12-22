@@ -1,7 +1,8 @@
-import { expect, test, type Page, type Response } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
+import { expect, test } from "./helpers/test";
 
 /**
  * Authenticated golden-path smoke.

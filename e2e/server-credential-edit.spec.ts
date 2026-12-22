@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { isLocalHostLiteral } from "../src/lib/server/service-internals";
-import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import { utils } from "ssh2";
 import { installDirectSession } from "./helpers/direct-session";
 import { startScriptedSshServer } from "./helpers/scripted-ssh-server";
 import { decryptServerPassword, encryptServerPassword, encryptSshPrivateKey } from "../src/lib/ssh/ssh-key-crypto";
+import { expect, test } from "./helpers/test";
 
 /**
  * A Linux node's login can be changed from its edit form: the username, the

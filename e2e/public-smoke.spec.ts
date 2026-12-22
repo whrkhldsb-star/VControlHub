@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
 import { getAppSlug } from "@/lib/settings/app-identity";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
+import { expect, test } from "./helpers/test";
 
 test.describe("public smoke routes", () => {
 	test("an invalid session returns to login without a server-rendering error", async ({ page, context, baseURL }) => {

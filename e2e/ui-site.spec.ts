@@ -1,7 +1,8 @@
-import { expect, test, type Request } from "@playwright/test";
+import type { Request } from "@playwright/test";
 import { createRequire } from "node:module";
 import catalog from "../src/generated/route-catalog.json";
 import { installDirectSession } from "./helpers/direct-session";
+import { expect, test } from "./helpers/test";
 
 const require = createRequire(`${process.cwd()}/package.json`);
 // Aliases and dynamic details are exercised by the product workflow suite.

@@ -1,10 +1,11 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
+import { expect, test } from "./helpers/test";
 
 const USER = process.env.E2E_USER ?? "admin";
 const PASS = process.env.E2E_PASS ?? "admin123";

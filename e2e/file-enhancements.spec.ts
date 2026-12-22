@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { withFileFixture } from "./helpers/file-fixture";
+import { expect, test } from "./helpers/test";
 
 // The throttling fixture must intercept requests before the PWA service worker.
 test.use({ serviceWorkers: "block" });

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { expect, test } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { isolatedConnectionString } from "./helpers/isolated-account";
+import { expect, test } from "./helpers/test";
 
 test("server inventory searches beyond 500 nodes and restores URL pagination", async ({ page, context }) => {
   test.setTimeout(120_000);

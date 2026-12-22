@@ -1,7 +1,8 @@
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import axe from "axe-core";
 import { installDirectSession } from "./helpers/direct-session";
+import { expect, test as base } from "./helpers/test";
 
 const test = base.extend({ serviceWorkers: "block" });
 const viewports = [

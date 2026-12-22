@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import { Client } from "ssh2";
 import { loginWithCredentials } from "./helpers/login";
+import { expect, test } from "./helpers/test";
 
 const enabled = process.env.E2E_LIVE_ACCEPTANCE === "1";
 const user = process.env.E2E_USER ?? "admin";

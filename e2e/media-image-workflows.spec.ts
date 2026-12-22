@@ -2,13 +2,14 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { fixtureNames } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import type { ImageItem } from "../src/app/image-bed/image-bed-types";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
 import { startMediaScan, waitForMediaScan } from "./helpers/media-scan";
+import { expect, test } from "./helpers/test";
 
 const USER = process.env.E2E_USER ?? "admin";
 const PASS = process.env.E2E_PASS ?? "admin123";

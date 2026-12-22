@@ -1,7 +1,8 @@
-import { expect, test, type Page, type Response } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 import catalog from "../src/generated/route-catalog.json";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
+import { expect, test } from "./helpers/test";
 
 const TEST_USER = process.env.E2E_USER ?? "admin";
 const TEST_PASS = process.env.E2E_PASS ?? "admin123";

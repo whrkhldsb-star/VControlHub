@@ -1,10 +1,11 @@
-import { expect, test, type Page, type Response as PlaywrightResponse } from "@playwright/test";
+import type { Page, Response as PlaywrightResponse } from "@playwright/test";
 import { generate as generateTotp } from "otplib";
 import { setTimeout as delay } from "node:timers/promises";
 import { installDirectSession } from "./helpers/direct-session";
 import { restoreIsolatedAccountCustomer } from "./helpers/isolated-account";
 import { loginWithCredentials } from "./helpers/login";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
+import { expect, test } from "./helpers/test";
 
 const USER = process.env.E2E_USER ?? "admin";
 const PASS = process.env.E2E_PASS ?? "admin123";

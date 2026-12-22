@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { Client } from "pg";
-import { devices, expect, test, type Browser, type BrowserContextOptions, type CDPSession, type Locator, type Page } from "@playwright/test";
+import { devices, type Browser, type BrowserContextOptions, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { GuacParser, instruction } from "../src/lib/rdp/protocol";
+import { expect, test } from "./helpers/test";
 
 test.use({ serviceWorkers: "block" });
 

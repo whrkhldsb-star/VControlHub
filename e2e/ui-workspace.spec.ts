@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { expect, test as base } from "@playwright/test";
 import axe from "axe-core";
 import { installDirectSession } from "./helpers/direct-session";
+import { expect, test as base } from "./helpers/test";
 
 // Browsers and retries share one account. Keep cleanup in fixture teardown so
 // Playwright gives it a fresh timeout even if a browser action stalls.

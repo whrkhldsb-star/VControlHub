@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
-import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { hashPassword } from "../../src/lib/auth/password";
 import { prisma } from "../../src/lib/db";
 import { installDirectSession } from "./direct-session";
-import { waitForHydration } from "./hydration";
+import { expect, test as base } from "./test";
 import { childPath, privateRoots } from "./test-database";
 
 export { expect, prisma };
@@ -67,7 +67,6 @@ export class LocalJourney {
 		this.contexts.push(context);
 		expect(await context.cookies()).toEqual([]);
 		context.on("page", page => {
-			waitForHydration(page);
 			page.on("pageerror", e => this.errors.push(e.message));
 			page.on("response", r => { if (r.status() >= 500 && r.url().startsWith(this.baseURL + "/")) this.errors.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`); });
 		});

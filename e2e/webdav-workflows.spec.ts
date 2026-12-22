@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
+import { expect, test } from "./helpers/test";
 
 test("WebDAV file lifecycle enforces token scopes over real HTTP methods", async ({ page, context }) => {
 	test.setTimeout(60_000);

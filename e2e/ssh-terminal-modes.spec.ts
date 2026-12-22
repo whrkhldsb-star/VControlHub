@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { Client } from "pg";
 
 import { installDirectSession } from "./helpers/direct-session";
 import { countTerminalReports, startScriptedSshServer, type ScriptedShell } from "./helpers/scripted-ssh-server";
 import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
+import { expect, test } from "./helpers/test";
 
 /**
  * Real-browser check of the terminal modes a program leaves behind (opt-in

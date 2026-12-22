@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { buildSync } from "esbuild";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import type { Terminal } from "@xterm/xterm";
+import { expect, test } from "./helpers/test";
 
 /**
  * The real xterm and the real connection controller in a browser, with a fake

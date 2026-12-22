@@ -120,6 +120,17 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: ["e2e/**/*.ts"],
+    ignores: ["e2e/helpers/test.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{
+        name: "@playwright/test",
+        importNames: ["test"],
+        message: "Import test from e2e/helpers/test.ts: its pages count as open only once they react.",
+      }] }],
+    },
+  },
+  {
     plugins: {
       "react-hooks": reactHooks,
     },

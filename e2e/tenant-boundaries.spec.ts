@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type BrowserContext } from "@playwright/test";
+import type { APIRequestContext, BrowserContext } from "@playwright/test";
 import { prisma } from "../src/lib/db";
 import { installDirectSession } from "./helpers/direct-session";
 import { isDedicatedE2eDatabase } from "./helpers/isolated-account";
+import { expect, test } from "./helpers/test";
 
 test("live API permissions follow customer selection, membership moves and role changes", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);

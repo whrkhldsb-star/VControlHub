@@ -1,7 +1,8 @@
-import { expect, test, type Request } from "@playwright/test";
+import type { Request } from "@playwright/test";
 import catalog from "../src/generated/route-catalog.json";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
+import { expect, test } from "./helpers/test";
 
 test("phone and tablet menus preserve focus, navigation and scroll after desktop resize", async ({ page }, testInfo) => {
 	test.setTimeout(60_000);

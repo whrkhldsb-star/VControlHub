@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { expect, test } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { expect, test } from "./helpers/test";
 
 // Opt-in production canary: no real credentials, account changes or remote connections.
 test("Windows/Linux create controls and isolated inventory filters", async ({ page, context }, testInfo) => {

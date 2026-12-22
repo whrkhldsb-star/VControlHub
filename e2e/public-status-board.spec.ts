@@ -13,11 +13,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type TestInfo } from "@playwright/test";
+import type { Browser, BrowserContext, BrowserContextOptions, Page, TestInfo } from "@playwright/test";
 
 import { installDirectSession } from "./helpers/direct-session";
-import { waitForHydration } from "./helpers/hydration";
 import { isolatedConnectionString } from "./helpers/isolated-account";
+import { expect, test } from "./helpers/test";
 
 test.describe.configure({ mode: "serial" });
 
@@ -67,10 +67,8 @@ async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = tru
 	await page.screenshot({ path: join(shotDir(testInfo), `${testInfo.project.name}-${name}.png`), fullPage });
 }
 
-async function newContext(browser: Browser, options: BrowserContextOptions = {}): Promise<BrowserContext> {
-	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, ...options });
-	context.on("page", waitForHydration);
-	return context;
+function newContext(browser: Browser, options: BrowserContextOptions = {}): Promise<BrowserContext> {
+	return browser.newContext({ baseURL: test.info().project.use.baseURL, ...options });
 }
 
 async function visitor(browser: Browser, locale: "zh" | "en" = "en", theme: "dark" | "light" = "dark"): Promise<BrowserContext> {

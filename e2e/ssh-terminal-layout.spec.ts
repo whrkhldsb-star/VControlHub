@@ -1,10 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 
 import { installDirectSession } from "./helpers/direct-session";
 import { startFakeSshServer } from "./helpers/fake-ssh-server";
 import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
+import { expect, test } from "./helpers/test";
 
 /**
  * Real-browser layout check for the SSH terminal (opt-in: needs the custom
