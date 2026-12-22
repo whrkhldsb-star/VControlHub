@@ -111,6 +111,7 @@ export function useVpsStatusView() {
 		fetchHealth: async () => {
 			await Promise.all([fetchHealth(), expandedServer && fetchHistory(expandedServer)]);
 		},
+		namedServer,
 		expandedServer,
 		setExpandedServer,
 		filter,

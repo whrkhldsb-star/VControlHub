@@ -8,6 +8,8 @@
  * (`vps-preferences.autoRefreshInterval`) — no local toggle.
  */
 
+import { useEffect, useRef } from "react";
+
 import { CapacityForecastPanel } from "@/app/health/capacity-forecast-panel";
 import { FleetResourceSummary, SummaryCard } from "@/app/health/health-dashboard-parts";
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -33,6 +35,7 @@ export function VpsStatusClient({ serverCount, isPlatformAdmin = false, canReadS
 		isRefreshing,
 		refreshIntervalSeconds,
 		fetchHealth,
+		namedServer,
 		expandedServer,
 		filter,
 		setFilter,
@@ -43,6 +46,12 @@ export function VpsStatusClient({ serverCount, isPlatformAdmin = false, canReadS
 		loading,
 		intervalLabel,
 	} = useVpsStatusView();
+	const nodes = useRef<HTMLDivElement>(null);
+	const arrived = overview !== null;
+	useEffect(() => {
+		// The server a link names stands first among the nodes: past the page's head and its totals.
+		if (arrived && namedServer) nodes.current?.scrollIntoView?.({ block: "start" });
+	}, [arrived, namedServer]);
 
 	if (!overview && loadError) {
 		return (
@@ -142,7 +151,7 @@ export function VpsStatusClient({ serverCount, isPlatformAdmin = false, canReadS
 				) : viewMode === "table" ? (
 					<VpsStatusTable servers={filteredServers} locale={locale} t={t} />
 				) : (
-					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+					<div ref={nodes} className="grid scroll-mt-20 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
 						{filteredServers.map((server) => (
 							<VpsNodeCard
 								key={server.serverId}
