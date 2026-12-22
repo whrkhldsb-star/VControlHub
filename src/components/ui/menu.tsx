@@ -319,6 +319,8 @@ export function AnchoredMenu({
 				left: position?.left ?? 0,
 				visibility: position ? "visible" : "hidden",
 				maxHeight: `calc(100dvh - ${VIEWPORT_MARGIN * 2}px)`,
+				// A menu opened from inside a dialog (a server's details) must stand above that dialog, not behind it.
+				zIndex: anchor instanceof HTMLElement && anchor.closest("[data-modal-panel]") ? "calc(var(--z-modal) + 1)" : undefined,
 			}}
 			className={cn("overflow-y-auto", panelClassName)}
 		>

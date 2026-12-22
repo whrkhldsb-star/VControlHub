@@ -100,7 +100,7 @@ describe("VpsBackupSection", () => {
 
     expect(screen.getByRole("button", { name: "Save schedule" })).toBeInTheDocument();
     expect(screen.getByLabelText("Cron expression")).toHaveValue("0 3 * * *");
-    expect(screen.getAllByLabelText("Custom paths (one per line, only for custom type)")[1]).toHaveValue("/srv/app");
+    expect(screen.getAllByLabelText("Paths to back up (one per line, for “Custom paths”)")[1]).toHaveValue("/srv/app");
     const days = screen.getByLabelText("Retention days");
     fireEvent.change(days, { target: { value: "366" } });
     expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();

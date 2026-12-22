@@ -35,6 +35,12 @@ async function openNodeDetails(page: Page, serverName: string): Promise<Locator>
 	return dialog;
 }
 
+/** A server's profile changes stand in the "⋯" menu of its details; the menu opens in a portal above the dialog. */
+async function chooseFromServerMenu(details: Locator, name: RegExp) {
+	await details.getByRole("button", { name: /的更多操作|More actions for/ }).first().click({ timeout: 3_000 });
+	await details.page().getByRole("menuitem", { name }).click({ timeout: 3_000 });
+}
+
 async function openEditForm(context: BrowserContext, serverName: string): Promise<Locator> {
 	// A credential save refreshes the current route. A fresh tab reads the saved
 	// login without competing with a refresh still completing in the previous tab.
@@ -42,7 +48,7 @@ async function openEditForm(context: BrowserContext, serverName: string): Promis
 	const dialog = await openNodeDetails(await context.newPage(), serverName);
 	const form = dialog.getByRole("form", { name: /编辑 VPS 节点|Edit VPS node/i });
 	await expect(async () => {
-		if (!(await form.isVisible())) await dialog.getByRole("button", { name: /编辑节点|Edit node/i }).click({ timeout: 3_000 });
+		if (!(await form.isVisible())) await chooseFromServerMenu(dialog, /编辑节点|Edit node/i);
 		await expect(form).toBeVisible({ timeout: 2_000 });
 	}).toPass({ timeout: 20_000 });
 	return form;
@@ -163,6 +169,7 @@ test("copies a server name with consecutive spaces and confirms deletion", async
 		await installDirectSession(context);
 		const page = await context.newPage();
 		const details = await openNodeDetails(page, SERVER_ID);
+		await chooseFromServerMenu(details, /删除节点|Delete node/i);
 		await details.getByRole("button", { name: /删除节点|Delete node/i }).click();
 		const confirm = details.locator('input[name="confirmName"]');
 		await expect(confirm).toBeVisible();

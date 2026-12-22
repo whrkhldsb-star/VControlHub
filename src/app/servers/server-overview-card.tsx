@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui-primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { ServerConnectionAction } from "./server-connection-action";
 import { directGatewayModeLabel, serverConnectionLabel } from "./server-labels";
+import { directCommandHref } from "@/lib/ui/deep-links";
 import type {
   ServerOverviewDetailsServer,
 } from "./server-overview-details";
@@ -37,6 +38,8 @@ type ServerOverviewCardProps = {
   openDetails?: boolean;
   canManageServers: boolean;
   canUseSshTerminal: boolean;
+  /** The viewer may start commands: the details offer "Run a command" on this server. */
+  canLaunchCommands?: boolean;
 };
 
 export function ServerOverviewCard({
@@ -44,6 +47,7 @@ export function ServerOverviewCard({
   openDetails = false,
   canManageServers,
   canUseSshTerminal,
+  canLaunchCommands = false,
 }: ServerOverviewCardProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(openDetails);
@@ -270,6 +274,7 @@ export function ServerOverviewCard({
                       detailsId={detailsId}
                       diagnosticRun={diagnosticRun}
                       onRunRealtimeDiagnostics={runRealtimeDiagnostics}
+                      commandHref={canLaunchCommands ? directCommandHref({ serverId: server.id }) : undefined}
                     />
                   ) : (
                     <ServerOverviewDetails
@@ -282,6 +287,7 @@ export function ServerOverviewCard({
                       detailsId={detailsId}
                       diagnosticRun={diagnosticRun}
                       onRunRealtimeDiagnostics={runRealtimeDiagnostics}
+                      commandHref={canLaunchCommands ? directCommandHref({ serverId: server.id }) : undefined}
                     />
                   )}
             </Dialog>,

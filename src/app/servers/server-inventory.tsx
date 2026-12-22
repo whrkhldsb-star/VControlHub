@@ -12,8 +12,8 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ServerOverviewCard } from "./server-overview-card";
 import type { InventoryQuery, ServerInventoryData } from "@/lib/server/inventory";
 
-export function ServerInventory({ inventory, canManageServers, canUseSshTerminal }: {
-  inventory: ServerInventoryData; canManageServers: boolean; canUseSshTerminal: boolean;
+export function ServerInventory({ inventory, canManageServers, canUseSshTerminal, canLaunchCommands = false }: {
+  inventory: ServerInventoryData; canManageServers: boolean; canUseSshTerminal: boolean; canLaunchCommands?: boolean;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -65,7 +65,7 @@ export function ServerInventory({ inventory, canManageServers, canUseSshTerminal
     </Toolbar>}
     <section aria-label={t("serversPage.overview.aria")} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {servers.map((server) => <ServerOverviewCard key={inventory.serverId === server.id ? `details-${server.id}` : server.id} server={server} openDetails={inventory.serverId === server.id}
-        canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} />)}
+        canManageServers={canManageServers} canUseSshTerminal={canUseSshTerminal} canLaunchCommands={canLaunchCommands} />)}
       {servers.length === 0 && <div className="col-span-full"><EmptyState title={filtered ? t("serversPage.inventory.noResults") : undefined} action={filtered && <ActionButton variant="secondary" onClick={clear}>{t("serversPage.inventory.clear")}</ActionButton>} text={filtered ? undefined : t(stats.total ? "serversPage.inventory.noResults" : canManageServers ? "serversPage.overview.empty" : "serversPage.readEmpty")} /></div>}
     </section>
     {stats.total > 0 && <Pagination page={query.page} pageSize={pageSize} totalItems={stats.matching} loading={pending} onPageChange={(page) => navigate({ page })} />}

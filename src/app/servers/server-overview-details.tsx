@@ -25,6 +25,8 @@ import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
 import { DirectGatewayAdviceList, DirectGatewayHealthyDetail, InfoRow, OsDialectSection } from "./server-overview-detail-sections";
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { Disclosure } from "@/components/ui/disclosure";
+import { ServerCardDirectGatewayForm } from "./server-card-actions-direct-gateway";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { commandStatusLine, serverConnectionLabel, serverConnectionSummary, serverEnabledLabel } from "./server-labels";
@@ -120,6 +122,8 @@ export type ServerOverviewDetailsProps = {
 		| { status: "success"; summary: string; checkedAt: string }
 		| { status: "error"; message: string; checkedAt: string };
 	onRunRealtimeDiagnostics: () => void;
+	/** Where "Run a command" on this server leads; absent when the viewer may not start commands. */
+	commandHref?: string;
 };
 
 export function ServerOverviewDetails({
@@ -132,6 +136,7 @@ export function ServerOverviewDetails({
 	detailsId,
 	diagnosticRun,
 	onRunRealtimeDiagnostics,
+	commandHref,
 }: ServerOverviewDetailsProps) {
 	const { t, locale } = useI18n();
 	const directGatewayAdvice = getDirectGatewayRepairAdvice(t, {
@@ -208,6 +213,8 @@ export function ServerOverviewDetails({
 		},
 	];
 
+	const canEditProfile = canManageServers && !server.profileLocked;
+	const filesHref = server.storageNode ? `/files?nodeId=${encodeURIComponent(server.storageNode.id)}` : server.fileDrives?.[0] ? `/files?nodeId=${encodeURIComponent(server.fileDrives[0].id)}` : null;
 	return (
 		<div
 			id={detailsId}
@@ -216,245 +223,201 @@ export function ServerOverviewDetails({
 			className="space-y-3"
 		>
 			{server.enabled && server.onboardingStatus === "NEEDS_ATTENTION" && (
-				<ServerSetupStatus server={server} canRepair={canManageServers && !server.profileLocked} />
+				<ServerSetupStatus server={server} canRepair={canEditProfile} />
 			)}
-			<section data-inset className="p-3">
-				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.section.connectionStatus")}</h3>
-				<div className="grid gap-2 text-sm">
-					<InfoRow label={t("serverOverviewDetails.connectionType")} value={serverConnectionLabel(server, t)} />
-					<InfoRow label={t("serverOverviewDetails.username")} value={server.username} />
-					<InfoRow label={t("serverOverviewDetails.address")} value={`${server.host}:${server.port}`} />
-					<InfoRow label={t("serverOverviewDetails.nodeStatus")} value={serverEnabledLabel(server.enabled, t)} />
-					<InfoRow
-						label={t("serverOverviewDetails.sshKey")}
-						value={server.sshKey ? server.sshKey.name : t("serverOverviewDetails.notConfigured")}
-					/>
-				</div>
-				<p
-					data-tone="cyan"
-					data-inset className="mt-3 p-2 text-xs leading-5 text-[var(--text-muted)]"
-				>
-					{t("serverOverviewDetails.banner.description")}
-				</p>
-				{server.sshKey?.fingerprint ? (
-					<p className="mt-2 truncate text-xs text-[var(--text-muted)]" title={server.sshKey.fingerprint}>
-						{t("serverOverviewDetails.fingerprint", { fingerprint: server.sshKey.fingerprint })}
-					</p>
-				) : null}
-				{(server.tags ?? []).length > 0 ? (
-					<div className="mt-3 flex flex-wrap gap-1.5">
-						{(server.tags ?? []).map((tag) => (
-							<Badge key={tag}>
-								#{tag}
-							</Badge>
-						))}
-					</div>
-				) : null}
-			</section>
+			{/* What one comes for first: open it, run a command, change it (behind "⋯"). */}
+			{canManageServers || canUseSshTerminal || commandHref ? (
+				<ServerCardActions
+					closeGuard={closeGuard}
+					onSshConnect={onConnect}
+					serverId={server.id}
+					serverName={server.name}
+					host={server.host}
+					port={server.port}
+					enabled={server.enabled}
+					canManageServers={canManageServers}
+					profileLocked={server.profileLocked}
+					canTransfer={server.canTransfer}
+					teamId={server.teamId}
+					canUseSshTerminal={canUseSshTerminal && server.hasSshCredential !== false}
+					commandHref={commandHref}
+					terminalSize="sm"
+					terminalBlock={false}
+					username={server.username}
+					connectionType={server.connectionType}
+					sshKeyId={server.sshKeyId}
+					managementMode={server.managementMode}
+					hasSshCredential={server.hasSshCredential}
+					description={server.description}
+					tags={server.tags}
+					policyTags={server.policyTags}
+					// Platform administrators only (the inventory hides policy tags from everyone else).
+					canEditPolicyTags={server.canTransfer === true}
+					costAutoSync={server.costAutoSync}
+					costMonthlyAmount={server.costMonthlyAmount}
+					costCurrency={server.costCurrency}
+					costProvider={server.costProvider}
+					costLastSyncedAt={server.costLastSyncedAt}
+					billing={server.billing}
+					storagePath={server.storageNode?.basePath ?? null}
+					storageNodeId={server.storageNode?.id ?? null}
+					syncTargetAuth={server.syncTargetAuth}
+				/>
+			) : null}
 
 			<section data-inset className="p-3">
-				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.section.operationsResources")}</h3>
-				<div className="space-y-2 text-sm">
-					<InfoRow
-						label={t("serverOverviewDetails.relatedStorage")}
-						value={
-							server.storageNode
-								? `${server.storageNode.name} · ${server.storageNode.basePath}`
-								: server.fileDrives?.length ? "Agent" : t("serverOverviewDetails.unbound")
-						}
-					/>
-					{server.fileDrives?.map((drive) => <Link key={drive.id} href={`/files?nodeId=${encodeURIComponent(drive.id)}`} className="block text-sm underline">
-						Agent · {drive.name}
-					</Link>)}
-					<InfoRow label={t("serverOverviewDetails.directMode")} value={directLabel} />
-					<InfoRow label={t("serverOverviewDetails.totalCommandTargets")} value={String(server.targetCount)} />
-					<InfoRow label={t("serverOverviewDetails.connectionSummary")} value={serverConnectionSummary(server, t)} />
-					<ServerBillingRows billing={server.billing} />
+				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.section.state")}</h3>
+				<div className="grid gap-2 text-sm">
+					<InfoRow label={t("serverOverviewDetails.address")} value={`${server.username}@${server.host}:${server.port}`} />
+					<InfoRow label={t("serverOverviewDetails.connectionType")} value={serverConnectionLabel(server, t)} />
 					<InfoRow
 						label={t("serversPage.management.title")}
 						value={server.managementMode === "AGENT"
 							? `${t("serversPage.management.agent")} · ${server.agent?.online ? t("serversPage.management.online") : t(server.hasSshCredential === false ? "serversPage.management.offlineAgentOnly" : "serversPage.management.offlineWithSsh")}`
 							: t("serversPage.management.direct")}
 					/>
-					{server.managementMode === "AGENT" ? (
-						<>
-							<InfoRow label={t("serversPage.agent.version")} value={server.agent?.version ?? "—"} />
-							<InfoRow
-								label={t("serversPage.agent.lastSeen")}
-								value={server.agent?.lastSeenAt ? formatDateTime(new Date(server.agent.lastSeenAt), locale) : t("serversPage.agent.never")}
-							/>
-						</>
-					) : null}
-					{(["metrics", "command", "storage", ...(server.managementMode === "AGENT" ? ["fileRead", "fileWrite"] as const : [])] as const).map((key) => {
-						const observation = server.capabilities?.[key];
-						return <InfoRow key={key} label={t(`serverOverviewDetails.success.${key}`)} value={observation ? `${observation.channel} · ${formatDateTime(new Date(observation.at), locale)}` : t("serverOverviewDetails.noEvidence")} />;
-					})}
-					{server.managementMode === "AGENT" && server.agent?.lastError ? <InfoRow label={t("serversPage.management.lastError")} value={server.agent.lastError} /> : null}
-					{server.enabled && server.managementMode === "AGENT" && canManageServers && !server.profileLocked && server.hasSshCredential !== false ? (
-						<ServerAgentReinstall serverId={server.id} version={server.agent?.version ?? null} />
-					) : null}
-					{server.operatingSystem !== "WINDOWS" ? (
-						<OsDialectSection
-							serverId={server.id}
-							osDialect={server.osDialect}
-							osInfo={server.osInfo}
-						/>
-					) : null}
-					</div>
-					{/* VPS Remote Backup — POSIX shell presets, Linux nodes only */}
-					{server.operatingSystem !== "WINDOWS" ? (
-					<div className="mt-4">
-						<div className="mb-2 text-xs font-semibold text-[var(--text-muted)]">
-							{t("vpsBackup.sectionTitle")}
-						</div>
-						<VpsBackupSection
-							serverId={server.id}
-							serverName={server.name}
-							canManage={canManageServers}
-						/>
-					</div>
-					) : null}
-				{canManageServers || canUseSshTerminal ? (
-					<div className="mt-3">
-						<ServerCardActions
-							closeGuard={closeGuard}
-							onSshConnect={onConnect}
-							serverId={server.id}
-							serverName={server.name}
-							host={server.host}
-							port={server.port}
-							enabled={server.enabled}
-							canManageServers={canManageServers}
-							profileLocked={server.profileLocked}
-							canTransfer={server.canTransfer}
-							teamId={server.teamId}
-							canUseSshTerminal={canUseSshTerminal && server.hasSshCredential !== false}
-							username={server.username}
-							connectionType={server.connectionType}
-							sshKeyId={server.sshKeyId}
-							managementMode={server.managementMode}
-							hasSshCredential={server.hasSshCredential}
-							description={server.description}
-							tags={server.tags}
-							policyTags={server.policyTags}
-							// Platform administrators only (the inventory hides policy tags from everyone else).
-							canEditPolicyTags={server.canTransfer === true}
-							costAutoSync={server.costAutoSync}
-							costMonthlyAmount={server.costMonthlyAmount}
-							costCurrency={server.costCurrency}
-							costProvider={server.costProvider}
-							costLastSyncedAt={server.costLastSyncedAt}
-							billing={server.billing}
-							storagePath={server.storageNode?.basePath ?? null}
-							storageNodeId={server.storageNode?.id ?? null}
-							syncTargetAuth={server.syncTargetAuth}
-							directGateway={server.directGateway ?? undefined}
-						/>
+					<InfoRow label={t("serverOverviewDetails.nodeStatus")} value={serverEnabledLabel(server.enabled, t)} />
+				</div>
+				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("serverOverviewDetails.enabledMeaning")}</p>
+				<div className="mt-3 flex flex-wrap items-center gap-2">
+					<ActionButton size="sm" variant="secondary"
+						onClick={onRunRealtimeDiagnostics}
+						loading={diagnosticRun.status === "loading"}
+						disabled={diagnosticRun.status === "loading" || !server.enabled}>
+						{diagnosticRun.status === "loading" ? t("serverOverviewDetails.diagnosing") : t("serverOverviewDetails.runRealtimeDiagnostics")}
+					</ActionButton>
+				</div>
+				{diagnosticRun.status === "success" ? (
+					<Notice tone="success" compact className="mt-3">
+						{t("serverOverviewDetails.diagnosticSuccess", { summary: diagnosticRun.summary, checkedAt: diagnosticRun.checkedAt })}
+					</Notice>
+				) : null}
+				{diagnosticRun.status === "error" ? (
+					<Notice tone="danger" compact className="mt-3">
+						{t("serverOverviewDetails.diagnosticFailure", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt })}
+					</Notice>
+				) : null}
+				<nav aria-label={t("serverOverviewDetails.linksLabel", { name: server.name })} className="mt-3 flex flex-wrap gap-2">
+					<ButtonLink size="sm" variant="ghost" href="/vps-status">{t("serverOverviewDetails.link.metrics")}</ButtonLink>
+					{filesHref ? <ButtonLink size="sm" variant="ghost" href={filesHref}>{t("serverOverviewDetails.link.files")}</ButtonLink> : null}
+					<ButtonLink size="sm" variant="ghost" href="/docker">{t("serverOverviewDetails.link.docker")}</ButtonLink>
+					<ButtonLink size="sm" variant="ghost" href={`/operation-tasks?q=${encodeURIComponent(server.name)}`}>{t("serverOverviewDetails.link.commands")}</ButtonLink>
+				</nav>
+				{(server.tags ?? []).length > 0 ? (
+					<div className="mt-3 flex flex-wrap gap-1.5">
+						{(server.tags ?? []).map((tag) => <Badge key={tag}>#{tag}</Badge>)}
 					</div>
 				) : null}
 			</section>
 
-			<section data-inset className="p-3">
-				<div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-					<div>
-						<h3 className="ui-title-group">{t("serverOverviewDetails.diagnosticsNext")}</h3>
-						<p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-							{t("serverOverviewDetails.diagnosticsDescription")}
-						</p>
-					</div>
-					{/* A JSON endpoint, not a page: `external` keeps the router from
-					    prefetching it as a route (which answers 400 in the console). */}
-					<ButtonLink
-						size="sm"
-						variant="outline"
-						href={`/api/servers/monitor?serverId=${encodeURIComponent(server.id)}`}
-						external
-						className="shrink-0"
-					>
-						{t("serverOverviewDetails.viewMonitorJson")}
-					</ButtonLink>
-				</div>
-				<div data-inset className="mt-3 p-3">
-					<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-						<div>
-							<div className="text-xs font-medium text-[var(--text-primary)]">{t("serverOverviewDetails.realtimeProbe")}</div>
-							<p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-								{t("serverOverviewDetails.realtimeProbeDescription")}
-							</p>
-						</div>
-						<ActionButton size="sm" variant="success"
-							onClick={onRunRealtimeDiagnostics}
-							disabled={diagnosticRun.status === "loading" || !server.enabled} className="inline-flex shrink-0 items-center justify-center">
-							{diagnosticRun.status === "loading" ? t("serverOverviewDetails.diagnosing") : t("serverOverviewDetails.runRealtimeDiagnostics")}
-						</ActionButton>
-					</div>
-					{diagnosticRun.status === "success" ? (
-						<Notice tone="success" compact className="mt-3">
-							{t("serverOverviewDetails.diagnosticSuccess", { summary: diagnosticRun.summary, checkedAt: diagnosticRun.checkedAt })}
-						</Notice>
-					) : null}
-					{diagnosticRun.status === "error" ? (
-						<Notice tone="danger" compact>
-							{t("serverOverviewDetails.diagnosticFailure", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt })}
-						</Notice>
-					) : null}
-				</div>
-				<div className="mt-3 grid gap-2 sm:grid-cols-2">
-					{diagnosticItems.map((item) => (
-						<div
-							key={item.label}
-						 data-inset className="p-3"
-						>
-							<div className="flex items-center justify-between gap-2">
-								<span className="text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
-								<StatusBadge tone={item.tone}>
-									{item.status}
-								</StatusBadge>
-							</div>
-							<div className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
-								{item.detail}
-							</div>
-							{item.href ? (
-								<Link
-									href={item.href}
-									className="mt-2 inline-flex text-xs font-medium text-[var(--text-secondary)] underline-offset-4 hover:underline"
-								>
-									{t("serverOverviewDetails.openRelatedEntry")}
-								</Link>
-							) : null}
-						</div>
-					))}
-				</div>
-			</section>
+			{/* VPS remote backup: POSIX shell presets, Linux nodes only. */}
+			{server.operatingSystem !== "WINDOWS" ? (
+				<Disclosure title={t("vpsBackup.sectionTitle")}>
+					<VpsBackupSection serverId={server.id} serverName={server.name} canManage={canManageServers} />
+				</Disclosure>
+			) : null}
 
-			<section data-inset className="p-3">
-				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.latestCommands")}</h3>
-				{server.latestCommands.length === 0 ? (
-					<p className="text-xs text-[var(--text-muted)]">{t("serverOverviewDetails.noCommandRecords")}</p>
-				) : (
-					<div className="space-y-2">
-						{server.latestCommands.map((command) => (
-							<div
-								key={command.id}
-							 data-tile className="p-3"
-							>
+			<Disclosure title={t("serverOverviewDetails.section.direct")} description={directLabel}>
+				<div className="space-y-3">
+					<div className="text-xs leading-5 text-[var(--text-muted)]">
+						{directGatewayHealthy ? (
+							<DirectGatewayHealthyDetail t={t} statusLabel={directLabel} publicUrl={server.directGateway?.publicUrl ?? null} />
+						) : (
+							<DirectGatewayAdviceList t={t} advice={directGatewayAdvice} />
+						)}
+					</div>
+					{canEditProfile && server.directGateway ? (
+						<ServerCardDirectGatewayForm serverId={server.id} directGateway={server.directGateway} operatingSystem={server.operatingSystem} />
+					) : null}
+				</div>
+			</Disclosure>
+
+			{server.billing ? (
+				<Disclosure title={t("serverOverviewDetails.section.cost")}>
+					<div className="grid gap-2 text-sm"><ServerBillingRows billing={server.billing} /></div>
+				</Disclosure>
+			) : null}
+
+			<Disclosure title={t("serverOverviewDetails.section.diagnosis")}>
+				<div className="space-y-3">
+					<div className="space-y-2 text-sm">
+						<InfoRow label={t("serverOverviewDetails.sshKey")} value={server.sshKey ? server.sshKey.name : t("serverOverviewDetails.notConfigured")} />
+						{server.sshKey?.fingerprint ? (
+							<p className="truncate text-xs text-[var(--text-muted)]" title={server.sshKey.fingerprint}>
+								{t("serverOverviewDetails.fingerprint", { fingerprint: server.sshKey.fingerprint })}
+							</p>
+						) : null}
+						<InfoRow
+							label={t("serverOverviewDetails.relatedStorage")}
+							value={server.storageNode ? `${server.storageNode.name} · ${server.storageNode.basePath}` : server.fileDrives?.length ? "Agent" : t("serverOverviewDetails.unbound")}
+						/>
+						{server.fileDrives?.map((drive) => <Link key={drive.id} href={`/files?nodeId=${encodeURIComponent(drive.id)}`} className="block text-sm underline">
+							Agent · {drive.name}
+						</Link>)}
+						<InfoRow label={t("serverOverviewDetails.totalCommandTargets")} value={String(server.targetCount)} />
+						<InfoRow label={t("serverOverviewDetails.connectionSummary")} value={serverConnectionSummary(server, t)} />
+						{server.managementMode === "AGENT" ? (
+							<>
+								<InfoRow label={t("serversPage.agent.version")} value={server.agent?.version ?? "—"} />
+								<InfoRow
+									label={t("serversPage.agent.lastSeen")}
+									value={server.agent?.lastSeenAt ? formatDateTime(new Date(server.agent.lastSeenAt), locale) : t("serversPage.agent.never")}
+								/>
+							</>
+						) : null}
+						{(["metrics", "command", "storage", ...(server.managementMode === "AGENT" ? ["fileRead", "fileWrite"] as const : [])] as const).map((key) => {
+							const observation = server.capabilities?.[key];
+							return <InfoRow key={key} label={t(`serverOverviewDetails.success.${key}`)} value={observation ? `${observation.channel} · ${formatDateTime(new Date(observation.at), locale)}` : t("serverOverviewDetails.noEvidence")} />;
+						})}
+						{server.managementMode === "AGENT" && server.agent?.lastError ? <InfoRow label={t("serversPage.management.lastError")} value={server.agent.lastError} /> : null}
+						{server.enabled && server.managementMode === "AGENT" && canEditProfile && server.hasSshCredential !== false ? (
+							<ServerAgentReinstall serverId={server.id} version={server.agent?.version ?? null} />
+						) : null}
+						{server.operatingSystem !== "WINDOWS" ? (
+							<OsDialectSection serverId={server.id} osDialect={server.osDialect} osInfo={server.osInfo} />
+						) : null}
+					</div>
+					<div className="grid gap-2 sm:grid-cols-2">
+						{diagnosticItems.map((item) => (
+							<div key={item.label} data-inset className="p-3">
 								<div className="flex items-center justify-between gap-2">
-									<span className="truncate text-sm font-medium text-[var(--text-primary)]">
-										{command.title}
-									</span>
-									<span className="shrink-0 text-xs text-[var(--text-muted)]">
-										{command.initiatedByType === "ASSISTANT" ? t("serverOverviewDetails.assistant") : t("serverOverviewDetails.user")}
-									</span>
+									<span className="text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
+									<StatusBadge tone={item.tone}>{item.status}</StatusBadge>
 								</div>
-								<div className="mt-1 text-xs text-[var(--text-muted)]">
-									{commandStatusLine(command.requestStatus, command.targetStatus, t)}
-									<ExecutionEvidence target={command} translate={t} />
-								</div>
+								<div className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{item.detail}</div>
+								{item.href ? (
+									<Link href={item.href} className="mt-2 inline-flex text-xs font-medium text-[var(--text-secondary)] underline-offset-4 hover:underline">
+										{t("serverOverviewDetails.openRelatedEntry")}
+									</Link>
+								) : null}
 							</div>
 						))}
 					</div>
-				)}
-			</section>
+					<div>
+						<h4 className="ui-title-caption mb-2">{t("serverOverviewDetails.latestCommands")}</h4>
+						{server.latestCommands.length === 0 ? (
+							<p className="text-xs text-[var(--text-muted)]">{t("serverOverviewDetails.noCommandRecords")}</p>
+						) : (
+							<div className="space-y-2">
+								{server.latestCommands.map((command) => (
+									<div key={command.id} data-tile className="p-3">
+										<div className="flex items-center justify-between gap-2">
+											<span className="truncate text-sm font-medium text-[var(--text-primary)]">{command.title}</span>
+											<span className="shrink-0 text-xs text-[var(--text-muted)]">
+												{command.initiatedByType === "ASSISTANT" ? t("serverOverviewDetails.assistant") : t("serverOverviewDetails.user")}
+											</span>
+										</div>
+										<div className="mt-1 text-xs text-[var(--text-muted)]">
+											{commandStatusLine(command.requestStatus, command.targetStatus, t)}
+											<ExecutionEvidence target={command} translate={t} />
+										</div>
+									</div>
+								))}
+							</div>
+						)}
+					</div>
+				</div>
+			</Disclosure>
 		</div>
 	);
 }

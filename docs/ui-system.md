@@ -202,7 +202,8 @@ Field labels use `UI_LABEL` (= `ui-label`).
   credential), and are never the standing one. Leave out what the row does
   not offer (`false`), keep a disabled item with its reason (`note`), and
   mark a running request `busy`. The menu opens in a portal and above its
-  button when the screen or the phone's tab bar leaves no room below.
+  button when the screen or the phone's tab bar leaves no room below; opened
+  inside a dialog (a server's details), it stands above the dialog.
   `RowActionsMenu` is the "⋯" button alone.
 
 ### Forms and data

@@ -17,9 +17,16 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock }),
 }));
 
+// The states a test pushes are, in order, the toggle, delete, update and direct-gateway forms': each re-render reads the same ones.
 vi.mock("../use-server-form", () => ({
-  useServerForm: () => [actionStateOverrides.shift() ?? {}, vi.fn()],
+  useServerForm: (kind: "toggle" | "delete" | "update" | "direct-gateway") => [actionStateOverrides[{ toggle: 0, delete: 1, update: 2, "direct-gateway": 3 }[kind]] ?? {}, vi.fn()],
 }));
+
+/** The profile's changes stand in the server's "⋯" menu. */
+async function chooseFromMenu(name: string, user = userEvent.setup()) {
+  await user.click(screen.getByRole("button", { name: /的更多操作|More actions for/ }));
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
 
 vi.mock("@/components/submit-button", () => ({
   SubmitButton: ({
@@ -247,6 +254,7 @@ describe("server direct gateway controls", () => {
       />,
     );
 
+    await chooseFromMenu("删除节点", user);
     await user.click(screen.getByRole("button", { name: "取消" }));
 
     expect(refreshMock).toHaveBeenCalledTimes(1);
@@ -270,6 +278,7 @@ describe("server direct gateway controls", () => {
       />,
     );
 
+    await chooseFromMenu("删除节点");
     // The inline confirm is a labelled group, not a false modal (a11y fix:
     // it has no focus trap/overlay, so role="alertdialog"+aria-modal was wrong).
     expect(screen.getByRole("group", { name: "确认删除“prod”？" })).toBeInTheDocument();
@@ -279,7 +288,7 @@ describe("server direct gateway controls", () => {
     expect(screen.getByText(/删除成功后节点会从 VPS 列表移除/)).toBeInTheDocument();
   });
 
-  it("renders destructive-delete confirmation in English when locale is en", () => {
+  it("renders destructive-delete confirmation in English when locale is en", async () => {
     actionStateOverrides.push(
       { error: undefined, success: undefined, relatedStorageCount: undefined },
       { error: undefined, success: undefined, relatedStorageCount: 2 },
@@ -298,6 +307,7 @@ describe("server direct gateway controls", () => {
       { locale: "en" },
     );
 
+    await chooseFromMenu("Delete node");
     expect(
       screen.getByRole("group", { name: "Delete “prod”?" }),
     ).toBeInTheDocument();
@@ -313,7 +323,7 @@ describe("server direct gateway controls", () => {
     const closeGuard = createRef<(action: () => void) => void>();
     render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={22}
       enabled canManageServers canUseSshTerminal operatingSystem={operatingSystem} onSshConnect={close} closeGuard={closeGuard} />);
-    await user.click(screen.getByRole("button", { name: "编辑节点" }));
+    await chooseFromMenu("编辑节点", user);
     await user.type(screen.getByLabelText("节点名称"), "-draft");
     act(() => closeGuard.current?.(close));
     await user.click(screen.getByRole("button", { name: "继续编辑" }));
@@ -332,7 +342,7 @@ describe("server direct gateway controls", () => {
     const user = userEvent.setup();
     render(<ServerCardActions serverId="srv_1" serverName="node" host="198.51.100.45" port={3389}
       enabled canManageServers canUseSshTerminal operatingSystem="WINDOWS" storageNodeId="masked" storagePath="" />);
-    await user.click(screen.getByRole("button", { name: "编辑节点" }));
+    await chooseFromMenu("编辑节点", user);
     expect(document.querySelector('[name="windowsSftpEnabled"]')).not.toBeChecked();
     expect(document.querySelector('[name="windowsSftpUsername"]')).toBeNull();
   });
@@ -367,7 +377,7 @@ describe("server direct gateway controls", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "编辑节点" }));
+    await chooseFromMenu("编辑节点", user);
 
     expect(
       screen.getByRole("form", { name: "编辑 VPS 节点" }),
@@ -452,5 +462,29 @@ describe("server direct gateway controls", () => {
     expect(
       screen.getByRole("button", { name: "确认指纹并启用" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a server's actions in its details", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    actionStateOverrides.length = 0;
+  });
+
+  it("[F-06] stands in one row: open it, run a command, and the profile's changes behind ⋯ with the dangerous ones last", async () => {
+    const user = userEvent.setup();
+    render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22} enabled canManageServers canTransfer
+      canUseSshTerminal commandHref="/commands?serverId=srv_1" />);
+    expect(screen.getByRole("link", { name: "运行命令" })).toHaveAttribute("href", "/commands?serverId=srv_1");
+    // Nothing destructive stands open before it is chosen.
+    expect(screen.queryByRole("button", { name: "删除节点" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "停用节点" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /的更多操作/ }));
+    const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    expect(items).toEqual(["编辑节点", "重新验证主机指纹", "转移到其他客户", "停用节点", "删除节点"]);
+    await user.click(screen.getByRole("menuitem", { name: "停用节点" }));
+    // Disabling still takes its own press, beside a way back.
+    expect(screen.getByRole("button", { name: "停用节点" })).toHaveAttribute("type", "submit");
+    expect(screen.getByRole("button", { name: "取消" })).toBeInTheDocument();
   });
 });

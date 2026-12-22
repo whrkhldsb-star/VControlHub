@@ -5,6 +5,8 @@ import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ServerCardActions } from "./server-card-actions";
+import { ServerCardDirectGatewayForm } from "./server-card-actions-direct-gateway";
+import { Disclosure } from "@/components/ui/disclosure";
 import type { ServerOverviewDetailsProps, ServerOverviewDetailsServer } from "./server-overview-details";
 import { WindowsAgentInstallPanel } from "./windows-agent-install-panel";
 
@@ -19,6 +21,7 @@ export function WindowsServerDetails({
 	detailsId,
 	diagnosticRun,
 	onRunRealtimeDiagnostics,
+	commandHref,
 }: {
 	onConnect?: () => void;
 	closeGuard?: ServerOverviewDetailsProps["closeGuard"];
@@ -28,6 +31,7 @@ export function WindowsServerDetails({
 	detailsId: string;
 	diagnosticRun: DiagnosticRun;
 	onRunRealtimeDiagnostics: () => void;
+	commandHref?: string;
 }) {
 	const { t } = useI18n();
 	const agentMode = server.managementMode === "AGENT";
@@ -132,9 +136,14 @@ export function WindowsServerDetails({
 							storageNodeId={server.storageNode?.id ?? null}
 							windowsSftpPort={server.storageNode?.port ?? undefined}
 							windowsSftpUsername={server.storageNode?.username ?? ""}
-							directGateway={server.directGateway ?? undefined}
+							commandHref={commandHref}
 						/>
 					</div>
+				) : null}
+				{canManageServers && !server.profileLocked && server.directGateway && server.storageNode ? (
+					<Disclosure title={t("serverOverviewDetails.section.direct")} className="mt-3">
+						<ServerCardDirectGatewayForm serverId={server.id} directGateway={server.directGateway} operatingSystem="WINDOWS" />
+					</Disclosure>
 				) : null}
 			</section>
 		</div>

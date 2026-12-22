@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { useRouter } from "next/navigation";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -42,8 +42,12 @@ export function transferBlocked(preview: TransferPreview | null): boolean {
 	return Boolean(preview && (preview.blockers.length > 0 || preview.sshKeyBound || preview.gatewayActive));
 }
 
+/** Opened from the server's "⋯" menu: the menu item calls `open`, which loads the customers and checks what blocks the move. */
+export type TransferFormHandle = { open(): void };
+
 /** Platform administrators move a server, with its storage and history, to another customer. */
-export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: {
+export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamId }: {
+	ref?: Ref<TransferFormHandle>;
 	serverId: string;
 	serverName: string;
 	currentTeamId: string | null;
@@ -78,6 +82,8 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 			setChecking(false);
 		}
 	}
+
+	useImperativeHandle(ref, () => ({ open: () => void open() }));
 
 	async function open() {
 		setCredentialsRotated(false);
@@ -121,8 +127,9 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 		}
 	}
 
+	// Opened from a menu (a ref), the form appears once it has loaded; on its own it offers its opener.
 	if (!customers) {
-		return (
+		return ref ? null : (
 			<ActionButton variant="ghost" className="w-full" onClick={() => void open()} disabled={busy}>
 				{t("serverCardActions.transfer.open")}
 			</ActionButton>

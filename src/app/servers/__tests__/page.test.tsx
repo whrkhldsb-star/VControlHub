@@ -248,19 +248,17 @@ describe("ServersPage", () => {
     expect(
       await screen.findByRole("region", { name: "hk-prod-1 的详情" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("连接状态")).toBeInTheDocument();
-    expect(screen.getByText(/状态徽章表示 VControlHub 是否允许该 VPS 接收操作/)).toBeInTheDocument();
-    expect(screen.getByText(/直连访问异常/)).toBeInTheDocument();
-    expect(screen.getByText("诊断下一步")).toBeInTheDocument();
-    expect(screen.getByText(/节点“启用”只表示允许接收操作/)).toBeInTheDocument();
+    // [F-06] What one comes for first: the state, said once, with the way to this server's pages; the rest folded.
+    expect(await screen.findByText("状态与最近测量")).toBeInTheDocument();
+    expect(screen.getAllByText(/“启用”只表示/)).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "命令记录" })).toHaveAttribute("href", "/operation-tasks?q=hk-prod-1");
+    expect(screen.getByRole("link", { name: "文件" })).toHaveAttribute("href", "/files?nodeId=node_1");
+    expect(screen.queryByRole("link", { name: "查看实时监控 JSON" })).toBeNull();
+    for (const title of ["VPS 远程备份", "直连访问", "诊断"]) expect(screen.getByText(title, { selector: "summary *" })).toBeInTheDocument();
     expect(screen.getByText("SSH 交互连接")).toBeInTheDocument();
     expect(screen.getByText("SFTP / 文件管理")).toBeInTheDocument();
     expect(screen.getByText("Agent 文件直连")).toBeInTheDocument();
     expect(screen.getByText("命令审批队列")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "查看实时监控 JSON" })).toHaveAttribute(
-      "href",
-      "/api/servers/monitor?serverId=srv_1",
-    );
     expect(screen.getAllByRole("link", { name: "打开相关入口" })[0]).toHaveAttribute(
       "href",
       "/files?nodeId=node_1",
@@ -328,7 +326,7 @@ describe("ServersPage", () => {
     await user.click(screen.getByRole("button", { name: "运行实时探测" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("失败：连接失败: timeout");
-    expect(screen.getByText("诊断下一步")).toBeInTheDocument();
+    expect(screen.getByText("状态与最近测量")).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 
