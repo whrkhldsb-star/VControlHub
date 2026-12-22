@@ -3,6 +3,7 @@
 import { isLocalOllamaEndpoint, providerOrigin, requiresExplicitDefaultModel, resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
 import { CheckboxField, Chip, CONTROL_CLASS, FormField, Input } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { useRef, useState } from "react";
 import type { ProviderFormState } from "./ai-provider-panel";
 import { COMMON_BASE_URLS, PROVIDER_PRESETS, PROVIDER_TYPES } from "./ai-types";
 
@@ -16,12 +17,21 @@ export function AiProviderFields({ form, onChange, editing = false, originalType
 }) {
   const { t } = useI18n();
   const prefix = editing ? "ai-provider-edit" : "ai-provider";
+  // A key typed for a saved provider is meant for its address: when the address is left pointing at another origin,
+  // the key goes, and the field says why. Only then: a new provider's key is typed for the address the form shows,
+  // and while an address is being typed its origin changes with every character.
+  const originAtFocus = useRef<string | null>(null);
+  const [keyCleared, setKeyCleared] = useState(false);
+  const leaveForOtherOrigin = (nextOrigin: string | null, before: string | null) => {
+    if (!editing || !form.apiKey || nextOrigin === before) return {};
+    setKeyCleared(true);
+    return { apiKey: "" };
+  };
 
   const applyPreset = (preset: (typeof PROVIDER_PRESETS)[number]) => {
     onChange({
       name: preset.name,
       type: preset.type,
-      apiKey: "",
       baseUrl: preset.baseUrl,
       defaultModel: preset.models[0] ?? "",
       availableModels: preset.models.join(","),
@@ -77,21 +87,32 @@ export function AiProviderFields({ form, onChange, editing = false, originalType
       <Input id={`${prefix}-name`} required value={form.name} onChange={(e) => onChange({ name: e.target.value })} placeholder={t("aiPage.providerNamePlaceholder")} />
     </FormField>
     <FormField label={t("aiPage.typeLabel")} htmlFor={`${prefix}-type`}>
-      <select id={`${prefix}-type`} data-input className={CONTROL_CLASS} value={form.type} onChange={(e) => onChange({
-        type: e.target.value, apiKey: "", baseUrl: COMMON_BASE_URLS[e.target.value] || form.baseUrl, availableModels: "", defaultModel: "",
-      })}>
+      <select id={`${prefix}-type`} data-input className={CONTROL_CLASS} value={form.type} onChange={(e) => {
+        const type = e.target.value;
+        const baseUrl = COMMON_BASE_URLS[type] || form.baseUrl;
+        onChange({
+          type, baseUrl, availableModels: "", defaultModel: "",
+          ...leaveForOtherOrigin(providerOrigin(baseUrl, type), providerOrigin(form.baseUrl, form.type)),
+        });
+      }}>
         {Object.entries(PROVIDER_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
     </FormField>
-    <FormField label="API Key" htmlFor={`${prefix}-key`} className="sm:col-span-2">
-      <Input id={`${prefix}-key`} type="password" autoComplete="off" required={keyRequired && !isLocalOllamaEndpoint(form.baseUrl, form.type)} value={form.apiKey} onChange={(e) => onChange({ apiKey: e.target.value })} placeholder={keyRequired ? "sk-..." : t("aiPage.apiKeyPlaceholder")} className="font-mono" />
-    </FormField>
     <FormField label="Base URL" htmlFor={`${prefix}-base-url`} className="sm:col-span-2">
-      <Input id={`${prefix}-base-url`} value={form.baseUrl} onChange={(e) => {
-        const baseUrl = e.target.value;
-        const origin = providerOrigin(baseUrl, form.type);
-        onChange({ baseUrl, ...(!origin || origin !== providerOrigin(form.baseUrl, form.type) ? { apiKey: "" } : {}) });
-      }} placeholder={resolveDefaultProviderBaseUrl(form.type)} />
+      <Input id={`${prefix}-base-url`} value={form.baseUrl}
+        onFocus={() => { originAtFocus.current = providerOrigin(form.baseUrl, form.type); }}
+        onChange={(e) => onChange({ baseUrl: e.target.value })}
+        onBlur={() => {
+          const cleared = leaveForOtherOrigin(providerOrigin(form.baseUrl, form.type), originAtFocus.current);
+          if (cleared.apiKey !== undefined) onChange(cleared);
+        }}
+        placeholder={resolveDefaultProviderBaseUrl(form.type)} />
+    </FormField>
+    <FormField label="API Key" htmlFor={`${prefix}-key`} className="sm:col-span-2"
+      hint={keyCleared && !form.apiKey ? t("aiPage.keyClearedForNewAddress") : undefined}>
+      <Input id={`${prefix}-key`} type="password" autoComplete="off" required={keyRequired && !isLocalOllamaEndpoint(form.baseUrl, form.type)} value={form.apiKey}
+        onChange={(e) => { setKeyCleared(false); onChange({ apiKey: e.target.value }); }}
+        placeholder={keyRequired ? "sk-..." : t("aiPage.apiKeyPlaceholder")} className="font-mono" />
     </FormField>
     <FormField label={t("aiPage.defaultModelLabel")} htmlFor={`${prefix}-default-model`} className="sm:col-span-2">
       {models.length > 0 ? <select id={`${prefix}-default-model`} data-input className={CONTROL_CLASS} value={form.defaultModel} onChange={(e) => onChange({ defaultModel: e.target.value })}>

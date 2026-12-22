@@ -151,7 +151,9 @@ test("populated provider forms stay usable at narrow widths and short heights", 
       await page.goto("/ai");
       await page.getByRole("button", { name: /^(提供商管理|Provider management)$/ }).click();
       const dialog = page.getByRole("dialog", { name: /AI.*(提供商管理|provider management)/ });
-      await dialog.getByRole("button", { name: new RegExp(`(?:编辑|Edit) ${name}$`) }).click();
+      // A provider row offers editing on the row, beside its "⋯" menu (named after the provider).
+      const row = dialog.getByRole("button", { name: new RegExp(`^(?:${name} 的更多操作|More actions for ${name})$`) }).locator("xpath=..");
+      await row.getByRole("button", { name: /^(?:编辑|Edit)$/ }).click();
       await dialog.getByLabel(/^(名称|Name)$/).fill("Dense dialog fixture with a long provider name for repeated operations");
       for (const viewport of viewports) {
         await page.setViewportSize(viewport);

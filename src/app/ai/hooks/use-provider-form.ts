@@ -51,6 +51,8 @@ export function useProviderForm({
       });
       await refreshProviders();
       setProvForm({ ...DEFAULT_PROV_FORM });
+      // The form empties and the provider joins the list above it, out of view on a phone: say it worked.
+      addToast("success", t("aiPage.providerAdded", { name: provForm.name.trim() }));
     } catch (error) {
       // Provider creation failed: the server's reason (an address it may not call, a name in use) or the plain label.
       addToast("error", getErrorMessage(error, t("aiPage.addProviderFailed")));

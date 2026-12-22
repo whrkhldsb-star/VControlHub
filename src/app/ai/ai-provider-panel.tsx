@@ -8,8 +8,8 @@ import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { Badge, IconButton, Notice } from "@/components/ui-primitives";
-import { Pencil, Trash2 } from "@/components/icons";
+import { Badge, Notice } from "@/components/ui-primitives";
+import { RowActions } from "@/components/row-actions-menu";
 import { AiProviderFields } from "./ai-provider-fields";
 import { modelsForEditing, parseStoredModels } from "./provider-models";
 
@@ -170,6 +170,23 @@ export function AiProviderPanel({
     }
   };
 
+  /** Make default, disable or enable: one change to one provider, said by toast like every row action without a dialog. */
+  const changeProvider = async (provider: Provider, change: { isDefault: true } | { enabled: boolean }, said: string) => {
+    if (mutationRef.current) return;
+    mutationRef.current = true;
+    setSaving(true);
+    try {
+      await api.patch(`/api/ai/providers/${provider.id}`, change);
+      addToast("success", t(said, { name: provider.name }));
+      onRefreshProviders();
+    } catch (e: unknown) {
+      addToast("error", getErrorMessage(e, t("aiPage.providerUpdateFailed")));
+    } finally {
+      mutationRef.current = false;
+      setSaving(false);
+    }
+  };
+
   const startEditing = (provider: Provider) => {
     probeRef.current?.abort();
     probeRef.current = null;
@@ -251,42 +268,31 @@ export function AiProviderPanel({
                     {/* A provider on its type's default endpoint stores no base URL: the line began with a stray separator. */}
                     <p className="mt-1 truncate text-xs leading-5 text-[var(--text-muted)]">{[p.baseUrl, p.defaultModel].filter((part) => Boolean(part?.trim())).join(" · ")}</p>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0 max-sm:justify-end">
-                    <ActionButton
-                      size="sm"
-                      variant={p.enabled ? "warning" : "success"}
-                      onClick={async () => {
-                        if (mutationRef.current) return;
-                        mutationRef.current = true;
-                        setSaving(true);
-                        try {
-                          await api.patch(`/api/ai/providers/${p.id}`, { enabled: !p.enabled });
-                          onRefreshProviders();
-                        } catch (e: unknown) {
-                          addToast("error", getErrorMessage(e, t("aiPage.providerUpdateFailed")));
-                        } finally {
-                          mutationRef.current = false;
-                          setSaving(false);
-                        }
-                      }}
-                    >
-                      {p.enabled ? t("aiPage.disableAction") : t("aiPage.enableAction")}
-                    </ActionButton>
-                    <IconButton
-                      onClick={() => startEditing(p)}
-                      tone="accent"
-                      label={t("aiPage.editProviderAria", { name: p.name })}
-                    >
-                      <Pencil size={16} aria-hidden />
-                    </IconButton>
-                    <IconButton
-                      onClick={() => onDeleteProvider(p.id)}
-                      tone="danger"
-                      label={t("aiPage.deleteProviderAria2", { name: p.name })}
-                    >
-                      <Trash2 size={16} aria-hidden />
-                    </IconButton>
-                  </div>
+                  {/* Editing stands on the row; making it the default, disabling and deleting are in its menu. */}
+                  <RowActions
+                    name={p.name}
+                    className="max-sm:ml-auto"
+                    primary={{ label: t("common.edit"), onSelect: () => startEditing(p), disabled: busy }}
+                    items={[
+                      !p.isDefault && p.enabled && {
+                        label: t("aiPage.makeDefaultAction"),
+                        onSelect: () => void changeProvider(p, { isDefault: true }, "aiPage.providerMadeDefault"),
+                        disabled: busy,
+                      },
+                      !p.enabled && {
+                        label: t("aiPage.enableAction"),
+                        onSelect: () => void changeProvider(p, { enabled: true }, "aiPage.providerEnabled"),
+                        disabled: busy,
+                      },
+                      p.enabled && {
+                        label: t("aiPage.disableAction"),
+                        onSelect: () => void changeProvider(p, { enabled: false }, "aiPage.providerDisabled"),
+                        disabled: busy,
+                        danger: true,
+                      },
+                      { label: t("common.delete"), onSelect: () => onDeleteProvider(p.id), disabled: busy, danger: true },
+                    ]}
+                  />
                 </div>
               ))}
             </div>

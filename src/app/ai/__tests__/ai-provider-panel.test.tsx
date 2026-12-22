@@ -7,6 +7,7 @@ import { AiProviderPanel } from "../ai-provider-panel";
 import { useProviderForm } from "../hooks/use-provider-form";
 import { DEFAULT_PROV_FORM } from "../ai-types";
 import { api } from "@/lib/http/api-client";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 
@@ -73,7 +74,7 @@ describe("AiProviderPanel", () => {
     render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
       onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
       onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     await userEvent.click(screen.getByRole("button", { name: /获取模型清单/ }));
     expect(screen.getByLabelText("默认模型")).toHaveValue("available");
     await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -86,7 +87,7 @@ describe("AiProviderPanel", () => {
     render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
       onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
       onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     await userEvent.click(screen.getByRole("button", { name: /获取模型清单/ }));
 
     const notice = await screen.findByRole("alert");
@@ -125,23 +126,78 @@ describe("AiProviderPanel", () => {
     expect(update(DEFAULT_PROV_FORM).baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta/openai");
   });
 
-  it("clears the typed credential on an origin or preset change and requires the new destination's key", async () => {
+  it("[F-17] keeps a new provider's key whatever is chosen or typed around it, with the address above the key", async () => {
     const user = userEvent.setup();
-    const setProvForm = vi.fn();
-    render(<AiProviderPanel show providers={[providerFixture]} provForm={{ ...DEFAULT_PROV_FORM, apiKey: "old" }}
-      onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
-      onRefreshProviders={vi.fn()} setProvForm={setProvForm} />);
+    function Panel() {
+      const { provForm, setProvForm, handleCreateProvider } = useProviderForm({ refreshProviders: vi.fn(), addToast: addToastMock });
+      return <AiProviderPanel show providers={[]} provForm={provForm} setProvForm={setProvForm}
+        onClose={vi.fn()} onCreateProvider={handleCreateProvider} onDeleteProvider={vi.fn()} onRefreshProviders={vi.fn()} />;
+    }
+    render(<Panel />);
+    const endpoint = screen.getByLabelText("Base URL");
+    const key = screen.getByLabelText("API Key");
+    // The form is filled from the top: the address comes before the key.
+    expect(endpoint.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.type(screen.getByLabelText("名称"), "Relay");
+    await user.type(key, "sk-relay-key-1");
+    await user.clear(endpoint);
+    await user.type(endpoint, "http://127.0.0.1:44080/v1");
+    await user.tab();
+    expect(key).toHaveValue("sk-relay-key-1");
     await user.click(screen.getByRole("button", { name: "Anthropic" }));
-    expect(setProvForm.mock.calls.at(-1)?.[0]({ ...DEFAULT_PROV_FORM, apiKey: "old" }).apiKey).toBe("");
-    await user.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await user.selectOptions(screen.getByLabelText("类型"), "OPENAI_COMPATIBLE");
+    expect(key).toHaveValue("sk-relay-key-1");
+  });
+
+  it("[F-17] clears a saved provider's typed key only when its address is left on another origin, and says so", async () => {
+    const user = userEvent.setup();
+    render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
+      onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
+      onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "编辑" }));
     const key = screen.getByLabelText(/API Key/);
     const endpoint = screen.getByLabelText("Base URL");
     await user.type(key, "private");
-    fireEvent.change(endpoint, { target: { value: "https://api.openai.com/v2" } });
+    await user.clear(endpoint);
+    await user.type(endpoint, "https://api.openai.com/v2");
+    await user.tab();
     expect(key).toHaveValue("private");
-    fireEvent.change(endpoint, { target: { value: "https://new.example/v1" } });
+    // While typing, the origin passes through many values: nothing is cleared until the field is left.
+    await user.clear(endpoint);
+    await user.type(endpoint, "https://new.example/v1");
+    expect(key).toHaveValue("private");
+    await user.tab();
     expect(key).toHaveValue("");
     expect(key).toBeRequired();
+    expect(key).toHaveAccessibleDescription("地址已改到另一个服务，之前填写的 Key 已清空：请填写新地址的 API Key。");
+    await user.type(key, "new-key");
+    expect(screen.queryByText(/之前填写的 Key 已清空/)).not.toBeInTheDocument();
+  });
+
+  it("[F-17] offers each provider's actions by the rule for list rows and says what each did", async () => {
+    const user = userEvent.setup();
+    const onRefreshProviders = vi.fn();
+    const onDeleteProvider = vi.fn();
+    vi.mocked(api.patch).mockResolvedValue({});
+    const second = { ...providerFixture, id: "provider-2", name: "Relay", isDefault: false };
+    render(<AiProviderPanel show providers={[providerFixture, second]} provForm={DEFAULT_PROV_FORM}
+      onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={onDeleteProvider}
+      onRefreshProviders={onRefreshProviders} setProvForm={vi.fn()} />);
+    expect(screen.getAllByRole("button", { name: "编辑" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: MORE_ACTIONS })).toHaveLength(2);
+    const relay = screen.getByRole("button", { name: "Relay 的更多操作" }).closest("[data-row-actions]")!.parentElement as HTMLElement;
+    await user.click(await openRowMenuItem(user, "设为默认", relay));
+    expect(api.patch).toHaveBeenLastCalledWith("/api/ai/providers/provider-2", { isDefault: true });
+    await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "“Relay”已设为默认提供商"));
+    expect(onRefreshProviders).toHaveBeenCalled();
+    // The default one is not offered as a default again; disabling and deleting are its dangerous actions.
+    await user.click(screen.getByRole("button", { name: "OpenAI 的更多操作" }));
+    expect(screen.queryByRole("menuitem", { name: "设为默认" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "禁用" }));
+    expect(api.patch).toHaveBeenLastCalledWith("/api/ai/providers/provider-1", { enabled: false });
+    await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "已禁用“OpenAI”"));
+    await user.click(await openRowMenuItem(user, "删除", relay));
+    expect(onDeleteProvider).toHaveBeenCalledWith("provider-2");
   });
 
   it("rotates a key without resubmitting a model list refreshed while editing", async () => {
@@ -153,7 +209,7 @@ describe("AiProviderPanel", () => {
       onRefreshProviders: vi.fn(), setProvForm: vi.fn(),
     };
     const { rerender } = render(<AiProviderPanel {...props} />);
-    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     rerender(<AiProviderPanel {...props} providers={[{ ...provider, availableModels: '["new-model"]' }]} />);
     await userEvent.type(screen.getByLabelText("API Key"), "replacement");
     await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -167,7 +223,7 @@ describe("AiProviderPanel", () => {
     render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
       onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
       onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     await userEvent.selectOptions(screen.getByLabelText("类型"), "ANTHROPIC");
     await userEvent.type(screen.getByLabelText("API Key"), "new-key");
     await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
@@ -185,7 +241,7 @@ describe("AiProviderPanel", () => {
     render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
       onClose={onClose} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
       onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     const save = screen.getByRole("button", { name: "保存修改" });
     await userEvent.click(save);
     await userEvent.click(save);
@@ -215,7 +271,7 @@ describe("AiProviderPanel", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "禁用" }));
+    await user.click(await openRowMenuItem(user, "禁用"));
 
     await waitFor(() => {
       expect(addToastMock).toHaveBeenCalledWith("error", "Provider update failed");
@@ -295,7 +351,7 @@ describe("AiProviderPanel", () => {
 
     const promptSpy = vi.spyOn(window, "prompt");
 
-    await user.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+    await user.click(screen.getByRole("button", { name: "编辑" }));
 
     expect(promptSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "编辑提供商" })).toBeInTheDocument();

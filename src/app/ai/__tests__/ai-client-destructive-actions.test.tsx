@@ -227,7 +227,8 @@ describe("AiClient destructive actions", () => {
     render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
 
     await user.click(screen.getByRole("button", { name: "提供商管理" }));
-    await user.click(screen.getByRole("button", { name: "删除提供商 OpenAI" }));
+    // Deleting is the provider row's dangerous action, in its menu.
+    await user.click(await openRowMenuItem(user, "删除", screen.getByRole("dialog", { name: "AI 提供商管理" })));
 
     expect(confirmSpy).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "删除提供商" });

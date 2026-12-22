@@ -29,7 +29,8 @@ describe("useProviderForm", () => {
 		expect(body).toMatchObject({ name: "OpenAI", baseUrl: "https://api.example.com/v1", availableModels: ["gpt-a", "gpt-b"] });
 		expect(refreshProviders).toHaveBeenCalledOnce();
 		expect(result.current.provForm.name).toBe("");
-		expect(addToast).not.toHaveBeenCalled();
+		// [F-17] The new provider joins a list out of view on a phone: the toast says it was added.
+		expect(addToast).toHaveBeenCalledWith("success", "aiPage.providerAdded");
 	});
 
 	it("says why the provider was refused in the server's words and keeps what was typed", async () => {
