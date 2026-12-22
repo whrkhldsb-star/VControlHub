@@ -67,6 +67,22 @@ func TestProcMonitorSample(t *testing.T) {
 	}
 }
 
+func TestWindowsProductName(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		build uint32
+		want  string
+	}{
+		{"Windows 10 Pro", 26100, "Windows 11 Pro"},
+		{"Windows 10 Pro", 19045, "Windows 10 Pro"},
+		{"Windows Server 2025 Datacenter", 26100, "Windows Server 2025 Datacenter"},
+	} {
+		if got := windowsProduct(test.name, test.build); got != test.want {
+			t.Errorf("%s, build %d: %s", test.name, test.build, got)
+		}
+	}
+}
+
 func TestSkipRemoteAndUserspaceMounts(t *testing.T) {
 	for _, kind := range []string{"nfs", "nfs4", "cifs", "smb3", "smbfs", "fuse", "fuse.sshfs", "fuse.rclone", "fuseblk", "autofs", "sshfs", "glusterfs", "ceph", "lustre", "9p", "davfs", "tmpfs"} {
 		if !skipMount(kind) {

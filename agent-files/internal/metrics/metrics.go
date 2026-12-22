@@ -51,6 +51,14 @@ func clean(v string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// Windows 11 still calls itself Windows 10 in the registry. The build number tells.
+func windowsProduct(name string, build uint32) string {
+	if edition, found := strings.CutPrefix(name, "Windows 10"); found && build >= 22000 {
+		return "Windows 11" + edition
+	}
+	return name
+}
+
 // Avoid statfs on remote and userspace mounts. A blocked syscall can outlive
 // the collection deadline and prevent subsequent metrics samples.
 func skipMount(kind string) bool {

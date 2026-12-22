@@ -118,7 +118,7 @@ func sample(ctx context.Context) (report, error) {
 	r.uptime = windows.DurationSinceBoot()
 	v := windows.RtlGetVersion()
 	r.kernel = fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
-	r.osName = regString(`SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "ProductName")
+	r.osName = windowsProduct(regString(`SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "ProductName"), v.BuildNumber)
 	r.cpu = regString(`HARDWARE\DESCRIPTION\System\CentralProcessor\0`, "ProcessorNameString")
 	const bios = `HARDWARE\DESCRIPTION\System\BIOS`
 	r.virt = virtualization(regString(bios, "SystemManufacturer") + " " + regString(bios, "SystemProductName"))
