@@ -7,8 +7,7 @@ import { installDirectSession } from "./helpers/direct-session";
 import { applyCustomerMembership } from "@/lib/user";
 import { childPath, privateRoots } from "./helpers/test-database";
 
-test("audit remediation HTTP blocks metadata leaks, admits COPY, enforces MOVE quota and revokes transferred images", async ({ browser, baseURL }) => {
-  test.skip(process.env.AUDIT_REMEDIATION_ISOLATED !== "1", "Requires the dedicated audit-remediation database and app");
+test("keeps listings, copies, moves and images within what a user was granted", async ({ browser, baseURL }) => {
   test.setTimeout(120000);
   const roots = await privateRoots();
   const id = `boundary-${randomUUID()}`;
