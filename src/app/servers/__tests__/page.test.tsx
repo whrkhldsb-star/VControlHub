@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -146,6 +146,9 @@ afterEach(() => {
 
 import ServersPage from "../page";
 
+// The details load their code when they are opened: a busy machine takes longer over it than one second.
+configure({ asyncUtilTimeout: 5_000 });
+
 function renderPage(ui: React.ReactElement) {
   return render(<ToastProvider>{ui}</ToastProvider>);
 }
@@ -175,8 +178,7 @@ describe("ServersPage", () => {
     expect(screen.queryByRole("button", { name: "编辑配置" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /查看详情/ }));
     const dialog = await screen.findByRole("dialog", { name: "win-node" });
-    // The first details of this file load their code first.
-    const details = await screen.findByRole("region", { name: "win-node 的详情" }, { timeout: 10_000 });
+    const details = await screen.findByRole("region", { name: "win-node 的详情" });
     expect(dialog).toHaveTextContent("RDP 直连");
     expect(dialog).not.toHaveTextContent("SSH 直连");
     // [G-06] In the order of a Linux server's: the actions first, then the state, then what is folded away.
