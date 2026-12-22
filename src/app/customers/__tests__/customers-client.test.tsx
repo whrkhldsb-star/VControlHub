@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ import { gateFromRoles } from "@/lib/auth/session-gate";
 import { isScopeSwitchReleasing, registerActiveWork, resetActiveWorkRegistryForTests } from "@/lib/forms/active-work-guard";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { CustomersClient, type Customer } from "../customers-client";
+import { MORE_ACTIONS } from "@/test/row-actions";
 
 /** A platform administrator working in Acme: may manage customers and users. */
 const adminGate = gateFromRoles(["admin"], undefined, "team_a");
@@ -30,6 +31,12 @@ const acme: Customer = {
 };
 const gone: Customer = { ...acme, id: "team_old", slug: "old", name: "Old Co", deletedAt: "2026-10-05T00:00:00.000Z" };
 
+/** An item of the page's only row menu, once the list has loaded. */
+async function rowAction(user: UserEvent, name: string | RegExp) {
+	await user.click(await screen.findByRole("button", { name: MORE_ACTIONS }));
+	return screen.findByRole("menuitem", { name });
+}
+
 describe("CustomersClient", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -47,7 +54,7 @@ describe("CustomersClient", () => {
 	it("deletes a customer only after its name is typed", async () => {
 		const user = userEvent.setup();
 		render();
-		await user.click(await screen.findByRole("button", { name: "删除客户" }));
+		await user.click(await rowAction(user, "删除客户"));
 		const dialog = await screen.findByRole("dialog");
 		const confirm = within(dialog).getByRole("button", { name: "删除客户" });
 		expect(confirm).toBeDisabled();
@@ -120,7 +127,7 @@ describe("CustomersClient", () => {
 	it("edits a customer in the form it was made with, sending only what changed", async () => {
 		const user = userEvent.setup();
 		render();
-		await user.click(await screen.findByRole("button", { name: "编辑" }));
+		await user.click(await rowAction(user, "编辑"));
 
 		expect(screen.getByRole("heading", { name: "编辑客户：Acme" })).toBeInTheDocument();
 		expect(screen.getByLabelText("客户名称")).toHaveValue("Acme");
@@ -128,14 +135,15 @@ describe("CustomersClient", () => {
 		expect(screen.getByLabelText("标识")).toBeDisabled();
 		expect(screen.getByText("标识在客户创建后不能修改。")).toBeInTheDocument();
 		// While the form is open, the list's edit waits for it.
-		expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
+		expect(await rowAction(user, "编辑")).toHaveAttribute("aria-disabled", "true");
+		await user.keyboard("{Escape}");
 
 		// Saved without a change: closes without asking the server.
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 		expect(screen.queryByLabelText("客户名称")).not.toBeInTheDocument();
 		expect(api.patch).not.toHaveBeenCalled();
 
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await rowAction(user, "编辑"));
 		await user.type(screen.getByLabelText("客户名称"), " Corp");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/teams/team_a", { name: "Acme Corp" }));
@@ -147,7 +155,7 @@ describe("CustomersClient", () => {
 		vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
 		vi.mocked(api.delete).mockRejectedValueOnce(new Error("客户仍有运行中的任务"));
 		render();
-		await user.click(await screen.findByRole("button", { name: "删除客户" }));
+		await user.click(await rowAction(user, "删除客户"));
 		const dialog = await screen.findByRole("dialog");
 		// Enter in the name field confirms, as the button does.
 		await user.type(within(dialog).getByLabelText("输入客户名称“Acme”以确认"), "Acme{Enter}");
@@ -164,7 +172,7 @@ describe("CustomersClient", () => {
 			releasingDuringDelete = isScopeSwitchReleasing();
 		});
 		render();
-		await user.click(await screen.findByRole("button", { name: "删除客户" }));
+		await user.click(await rowAction(user, "删除客户"));
 		const dialog = await screen.findByRole("dialog");
 		expect(within(dialog).getByText("这是你当前所在的客户")).toBeInTheDocument();
 		expect(within(dialog).getByText(/2 个进行中的上传/)).toBeInTheDocument();
@@ -180,7 +188,7 @@ describe("CustomersClient", () => {
 		const user = userEvent.setup();
 		const upload = registerActiveWork("upload", 1);
 		render(gateFromRoles(["admin"], undefined, "team_other"));
-		await user.click(await screen.findByRole("button", { name: "删除客户" }));
+		await user.click(await rowAction(user, "删除客户"));
 		expect(within(await screen.findByRole("dialog")).queryByText("这是你当前所在的客户")).not.toBeInTheDocument();
 		upload();
 	});

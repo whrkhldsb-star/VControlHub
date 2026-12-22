@@ -6,6 +6,7 @@ import { useCallback, useState, useSyncExternalStore, type FormEvent } from "rea
 import { useRouter } from "next/navigation";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { RowActions } from "@/components/row-actions-menu";
 import { Plus } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow, PageHeader, SurfacePanel } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
@@ -329,12 +330,15 @@ export function CustomersClient() {
 								<span className="text-[var(--text-muted)]">{t("customersPage.createdAt", { date: formatDate(customer.createdAt, locale) })}</span>
 							</div>
 						</div>
-						<div className="flex shrink-0 flex-wrap gap-2">
-							{/* While a form is open, the list's edit waits for it. */}
-							<ActionButton size="sm" variant="secondary" onClick={() => openEdit(customer)} disabled={form !== null}>{t("common.edit")}</ActionButton>
-							<ActionButton size="sm" variant="outline" onClick={() => setMembersOf(customer)}>{t("customersPage.action.members")}</ActionButton>
-							<ActionButton size="sm" variant="danger" onClick={() => openDelete(customer)}>{t("customersPage.action.delete")}</ActionButton>
-						</div>
+						<RowActions
+							name={customer.name}
+							primary={{ label: t("customersPage.action.members"), onSelect: () => setMembersOf(customer) }}
+							items={[
+								// While a form is open, the list's edit waits for it.
+								{ label: t("common.edit"), onSelect: () => openEdit(customer), disabled: form !== null },
+								{ label: t("customersPage.action.delete"), onSelect: () => openDelete(customer), danger: true },
+							]}
+						/>
 					</ListRow>
 				))}
 				{matching.length > size && <Pagination page={current} pageSize={size} totalItems={matching.length} onPageChange={setPage} />}

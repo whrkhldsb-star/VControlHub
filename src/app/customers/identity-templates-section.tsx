@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
+import { RowActions } from "@/components/row-actions-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Plus } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
@@ -167,17 +168,17 @@ export function IdentityTemplatesSection({ membershipRevision = 0 }: { membershi
 								{t("identityTemplatesPage.summary", { permissions: normalizeIdentityPermissions(template.permissions).length, members: template._count.members })}
 							</p>
 						</div>
-						<div className="flex shrink-0 gap-2">
-							<ActionButton size="sm" variant="outline" onClick={() => open(template)}>
-								{template.isBuiltin ? t("identityTemplatesPage.view") : t("identityTemplatesPage.edit")}
-							</ActionButton>
-							{!template.isBuiltin && (
-								<ActionButton size="sm" variant="danger" disabled={busy || template._count.members > 0} onClick={() => { setError(null); setPendingDelete(template); }}
-									title={template._count.members > 0 ? t("identityTemplatesPage.inUse") : undefined}>
-									{t("identityTemplatesPage.delete")}
-								</ActionButton>
-							)}
-						</div>
+						<RowActions
+							name={identityTemplateName(template, t)}
+							primary={{ label: template.isBuiltin ? t("identityTemplatesPage.view") : t("identityTemplatesPage.edit"), onSelect: () => open(template) }}
+							items={[!template.isBuiltin && {
+								label: t("identityTemplatesPage.delete"),
+								onSelect: () => { setError(null); setPendingDelete(template); },
+								disabled: busy || template._count.members > 0,
+								note: template._count.members > 0 ? t("identityTemplatesPage.inUse") : undefined,
+								danger: true,
+							}]}
+						/>
 					</ListRow>
 				))}
 			</ListPanel>
