@@ -325,7 +325,9 @@ export function UnifiedSettingsPageClient({
           />
         }
       >
-        <select className={`${UI_INPUT} lg:hidden`} aria-label={t("settingsClient.categoryNav")}
+        {/* A phone shows the sections one after another under the tab strip: a third chooser above them only
+            repeated the tab and the tab's description. */}
+        <select className={`${UI_INPUT} hidden sm:block lg:hidden`} aria-label={t("settingsClient.categoryNav")}
           value={sideItems.some((item) => item.id === activeSection) ? activeSection : sideItems[0]?.id}
           onChange={(event) => handleSectionSelect(event.target.value)}>
           {sideItems.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}

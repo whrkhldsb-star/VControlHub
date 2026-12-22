@@ -118,6 +118,37 @@ describe("UI Primitives", () => {
     }
   });
 
+  it("names the current tab only in the strip, and fades the strip at the edge where more tabs follow", async () => {
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    try {
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 200 });
+      Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => 520 });
+      const { I18nProvider } = await import("@/lib/i18n/provider");
+      render(
+        <I18nProvider initialLocale="en">
+          <SegmentedTabs ariaLabel="Sections" value="a" onChange={vi.fn()} items={[{ id: "a", label: "General" }, { id: "b", label: "Advanced" }]} />
+        </I18nProvider>,
+      );
+      // One "General": the tab. The heading that repeated it above the strip is gone.
+      expect(screen.getAllByText("General")).toHaveLength(1);
+      const strip = screen.getByRole("tablist", { name: "Sections" });
+      const frame = strip.parentElement!;
+      expect(frame).toHaveAttribute("data-tab-fade", "end");
+      Object.defineProperty(strip, "scrollLeft", { configurable: true, value: 160 });
+      fireEvent.scroll(strip);
+      expect(frame).toHaveAttribute("data-tab-fade", "both");
+      Object.defineProperty(strip, "scrollLeft", { configurable: true, value: 320 });
+      fireEvent.scroll(strip);
+      expect(frame).toHaveAttribute("data-tab-fade", "start");
+    } finally {
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      if (scrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollWidth);
+      else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
   it("recovers a failed lazy panel load via retryPanel without losing parent props", async () => {
     const { retryPanel } = await import("../lazy-panel");
     const { I18nProvider } = await import("@/lib/i18n/provider");
