@@ -17,6 +17,12 @@ type Report = {
   logs: Array<{ id: string; action: string; ip: string | null; userAgent: string | null; accessedAt: string; share: { name: string | null; path: string } }>;
 };
 
+/** The figures of one link, in the order of the columns. */
+const COUNTS = ["total", "view", "download", "passwordAttempt"] as const;
+
+/** On a phone a row is a small block: its cells have neither the padding nor the line of a table. */
+const PLAIN_CELL = "max-sm:!border-0 max-sm:!p-0";
+
 export function ShareAccessReport() {
   const { t, locale } = useI18n();
   const [days, setDays] = useState("30");
@@ -80,7 +86,7 @@ export function ShareAccessReport() {
         <Notice tone="danger" className="my-5" action={{ label: t("common.retry"), onClick: () => void access.refresh() }}>{error}</Notice>
       ) : report ? (
         <div className="py-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
             {totals.map(([key, value]) => (
               <div key={key} className="min-w-0 border-l border-[var(--border)] pl-3">
                 <p className="text-xs text-[var(--text-muted)]">{t(`sharesPage.report.${key}`)}</p>
@@ -89,28 +95,28 @@ export function ShareAccessReport() {
             ))}
           </div>
 
+          {/* Columns from a tablet on; on a phone each link and each visit is a line of its own with its figures under it. */}
           <div role="region" aria-label={t("sharesPage.report.share")} tabIndex={0} className="mt-5 overflow-x-auto">
             <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                  <th scope="col" className="pb-2">{t("sharesPage.report.share")}</th>
-                  <th scope="col">{t("sharesPage.report.total")}</th>
-                  <th scope="col">{t("sharesPage.report.view")}</th>
-                  <th scope="col">{t("sharesPage.report.download")}</th>
-                  <th scope="col">{t("sharesPage.report.passwordAttempt")}</th>
+              <thead className="max-sm:sr-only">
+                <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
+                  <th scope="col" className="pb-2 text-left font-medium">{t("sharesPage.report.share")}</th>
+                  {COUNTS.map((key) => <th key={key} scope="col" className="w-24 pb-2 text-right font-medium">{t(`sharesPage.report.${key}`)}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {report.byShare.slice(0, 20).map((row) => (
-                  <tr key={row.shareId} className="border-b border-[var(--border-subtle)]">
-                    <td className="py-2 pr-4">
-                      <span className="font-medium">{row.name}</span>
-                      <span className="ml-2 text-xs text-[var(--text-muted)]">/{row.path}</span>
+                  <tr key={row.shareId} className="border-b border-[var(--border-subtle)] max-sm:grid max-sm:grid-cols-4 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:py-3">
+                    <td className={cn("py-2 pr-4 max-sm:col-span-4 max-sm:min-w-0", PLAIN_CELL)}>
+                      <span className="line-clamp-2 break-words font-medium" title={row.name}>{row.name}</span>
+                      {row.path !== row.name ? <span className="block break-all text-xs text-[var(--text-muted)] max-sm:truncate" title={row.path}>/{row.path}</span> : null}
                     </td>
-                    <td>{row.total}</td>
-                    <td>{row.view}</td>
-                    <td>{row.download}</td>
-                    <td>{row.passwordAttempt}</td>
+                    {COUNTS.map((key) => (
+                      <td key={key} className={cn("text-right tabular-nums max-sm:text-left", PLAIN_CELL)}>
+                        <span className="block text-xs text-[var(--text-muted)] sm:hidden">{t(`sharesPage.report.${key}`)}</span>
+                        {row[key]}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -122,23 +128,23 @@ export function ShareAccessReport() {
             <div role="region" aria-label={t("sharesPage.report.recent")} tabIndex={0} className="mt-6 overflow-x-auto">
               <h3 className="ui-title-group mb-2">{t("sharesPage.report.recent")}</h3>
               <table className="w-full text-xs">
-                <thead>
+                <thead className="max-sm:sr-only">
                   <tr className="border-b border-[var(--border)] text-left text-[var(--text-muted)]">
-                    <th scope="col" className="pb-2">{t("sharesPage.accessLogs.time")}</th>
-                    <th scope="col">{t("sharesPage.report.share")}</th>
-                    <th scope="col">{t("sharesPage.accessLogs.action")}</th>
-                    <th scope="col">{t("sharesPage.accessLogs.ip")}</th>
-                    <th scope="col">{t("sharesPage.report.userAgent")}</th>
+                    <th scope="col" className="pb-2 font-medium">{t("sharesPage.report.share")}</th>
+                    <th scope="col" className="pb-2 font-medium">{t("sharesPage.accessLogs.action")}</th>
+                    <th scope="col" className="pb-2 font-medium">{t("sharesPage.accessLogs.ip")}</th>
+                    <th scope="col" className="pb-2 font-medium">{t("sharesPage.report.userAgent")}</th>
+                    <th scope="col" className="pb-2 text-right font-medium">{t("sharesPage.accessLogs.time")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.logs.slice(0, 50).map((log) => (
-                    <tr key={log.id} className="border-b border-[var(--border-subtle)]">
-                      <td className="whitespace-nowrap py-2 pr-3">{formatDateTime(log.accessedAt, locale)}</td>
-                      <td className="pr-3">{log.share.name || log.share.path}</td>
-                      <td className="pr-3">{t(`sharesPage.accessLogs.action.${log.action}`)}</td>
-                      <td className="pr-3">{log.ip || "-"}</td>
-                      <td className="max-w-72 truncate" title={log.userAgent || ""}>{log.userAgent || "-"}</td>
+                    <tr key={log.id} className="border-b border-[var(--border-subtle)] max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-0.5 max-sm:py-2.5">
+                      <td className={cn("max-w-80 truncate py-2 pr-3 text-[var(--text-primary)]", PLAIN_CELL)} title={log.share.path}>{log.share.name || log.share.path}</td>
+                      <td className={cn("pr-3 max-sm:text-right", PLAIN_CELL)}>{t(`sharesPage.accessLogs.action.${log.action}`)}</td>
+                      <td className={cn("pr-3 font-mono text-[var(--text-muted)]", PLAIN_CELL)}>{log.ip || "-"}</td>
+                      <td className="max-w-72 truncate pr-3 text-[var(--text-muted)] max-sm:hidden" title={log.userAgent || ""}>{log.userAgent || "-"}</td>
+                      <td className={cn("whitespace-nowrap text-right text-[var(--text-muted)]", PLAIN_CELL)}>{formatDateTime(log.accessedAt, locale)}</td>
                     </tr>
                   ))}
                 </tbody>
