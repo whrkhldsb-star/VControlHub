@@ -18,7 +18,7 @@ export type ApprovalPolicySnapshot = {
 export const DEFAULT_APPROVAL_POLICIES = Object.freeze<ApprovalPolicySnapshot>({
   commandApprovalPolicy: "never",
   aiCommandApprovalPolicy: "high_risk",
-  deployApprovalPolicy: "always",
+  deployApprovalPolicy: "high_risk",
   commandSelfReview: "platform_admins",
   aiMaxAutomationMode: "full_auto",
   aiFullAutoAllowCritical: true,
