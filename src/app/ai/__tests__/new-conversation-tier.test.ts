@@ -26,4 +26,10 @@ describe("the tier of a new conversation", () => {
 		await act(async () => { await result.current.handleNewConv(options); });
 		expect(post).toHaveBeenCalledWith("/api/ai/conversations", { providerId: "p1", model: "m", hostingEnabled: true, automationMode });
 	});
+
+	it("asks for no server tools when the account cannot use them", async () => {
+		const { result } = renderHook(() => useAiSendActions(props({ serverToolsByDefault: false, startingTier: "AUTO" })));
+		await act(async () => { await result.current.handleNewConv(); });
+		expect(post).toHaveBeenCalledWith("/api/ai/conversations", { providerId: "p1", model: "m", hostingEnabled: false });
+	});
 });

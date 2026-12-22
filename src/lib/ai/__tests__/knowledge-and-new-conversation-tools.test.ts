@@ -140,10 +140,6 @@ describe("S1-P2-10 a new conversation starts with the server tools on for an acc
   });
 
   it("asks for them from the page for an account with server:ssh", () => {
-    const hook = readFileSync(path.resolve(process.cwd(), "src/app/ai/hooks/use-ai-send-actions.ts"), "utf8");
-    // Manual (ASSISTED) unless the quick start chose Auto.
-    expect(hook).toMatch(/const automationMode = options\?\.automationMode \?\? "ASSISTED";/);
-    expect(hook).toMatch(/serverToolsByDefault\s*\? \{ hostingEnabled: true, automationMode \}/);
     expect(readFileSync(path.resolve(process.cwd(), "src/app/ai/page.tsx"), "utf8")).toMatch(/canUseServerTools: sessionHasPermission\(session, "server:ssh"\)/);
   });
 });
