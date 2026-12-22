@@ -8,8 +8,8 @@ import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
 export const backupExecutor = { type: BACKUP_CREATE_JOB_TYPE, payloadKey: "backupId" };
 
-export function findBackupExecutor(tx: Prisma.TransactionClient, record: JobDetail) {
-  return findDetailExecutor(tx, record, backupExecutor);
+export function findBackupExecutor(tx: Prisma.TransactionClient, record: JobDetail, eligibility?: Prisma.JobWhereInput) {
+  return findDetailExecutor(tx, record, backupExecutor, eligibility);
 }
 
 export async function enqueueBackupExecutor(

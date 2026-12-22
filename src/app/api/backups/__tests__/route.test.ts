@@ -11,7 +11,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-const tx = vi.hoisted(() => ({ backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })) } }));
+const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(), backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })), findFirst: vi.fn(async () => null) } }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: (work: (db: unknown) => unknown) => work(tx) } }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/backup/service", () => ({

@@ -155,17 +155,20 @@ export async function POST(request: Request) {
 
     const tr = await serverT();
     const title = tr("backupsPage.action.jobTitle", { type: tr(`backupsPage.action.typeLabel.${parsed.data.type}`) });
-    const { backup, jobId } = await enqueueBackupCreation(parsed.data, session.userId, title);
-    publishOperationTasksUpdated({ source: "backup", ownerUserId: session.userId, teamId: null });
-    publishOperationTasksUpdated({ source: "job", ownerUserId: session.userId, teamId: null });
-    await auditUserAction(session.userId, "backup.create", {
-      backupId: backup.id,
-      jobId,
-      async: true,
-    }, undefined, null);
+    const { backup, jobId, deduped } = await enqueueBackupCreation(parsed.data, session.userId, title);
+    if (!deduped) {
+      publishOperationTasksUpdated({ source: "backup", ownerUserId: session.userId, teamId: null });
+      publishOperationTasksUpdated({ source: "job", ownerUserId: session.userId, teamId: null });
+      await auditUserAction(session.userId, "backup.create", {
+        backupId: backup.id,
+        jobId,
+        async: true,
+      }, undefined, null);
+    }
     if ((request.headers.get("accept") || "").includes("text/html")) {
       return NextResponse.redirect(new URL("/backups", request.url), { status: 303 });
     }
-    return jsonResponse({ backup, jobId, taskId: `job:${jobId}` }, { status: 202 });
+    // The same backup still waiting: 200 with it, not a second 202.
+    return jsonResponse({ backup, jobId, taskId: `job:${jobId}`, deduped }, { status: deduped ? 200 : 202 });
   });
 }

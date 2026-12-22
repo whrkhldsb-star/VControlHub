@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -19,6 +19,8 @@ export function RetentionButton() {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  // Busy from the first click: a second click in the same frame still sees the old `pending`.
+  const inFlight = useRef(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [olderThanDays, setOlderThanDays] = useState(30);
@@ -27,7 +29,8 @@ export function RetentionButton() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || preview?.total === 0) return;
+    if (inFlight.current || preview?.total === 0) return;
+    inFlight.current = true;
     setPending(true);
     setTaskId(null);
     setError(null);
@@ -44,6 +47,7 @@ export function RetentionButton() {
     } catch (submitError) {
       setError(getErrorMessage(submitError, t("backupsPage.retention.error")));
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   };

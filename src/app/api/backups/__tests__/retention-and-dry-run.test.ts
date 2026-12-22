@@ -24,6 +24,9 @@ vi.mock("@/lib/backup/service", () => ({
 	previewPlatformRetention: mocks.previewPlatformRetention,
 }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
+// The enqueue holds a transaction lock and looks for the same run still waiting.
+const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(), job: { findFirst: vi.fn(async () => null as { id: string } | null) } }));
+vi.mock("@/lib/db", () => ({ prisma: { $transaction: (work: (db: unknown) => unknown) => work(tx) } }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/storage/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOffsiteDryRun }));
 
@@ -114,7 +117,7 @@ describe("backup retention + offsite dry-run routes", () => {
 			const json = await res.json();
 
 			expect(res.status).toBe(202);
-			expect(json).toEqual({ jobId: "job_1", taskId: "job:job_1" });
+			expect(json).toEqual({ jobId: "job_1", taskId: "job:job_1", deduped: false });
 			expect(mocks.guardCalls[0]).toMatchObject({
 				permission: "backup:create",
 				rateLimit: { maxRequests: 30, windowMs: 60_000 },
@@ -133,7 +136,7 @@ describe("backup retention + offsite dry-run routes", () => {
 				createdBy: "u_1",
 				teamId: null,
 				maxAttempts: 1,
-			});
+			}, tx);
 		});
 
 		it("passes a null teamId through rather than inventing one, as a cleanup of the platform's own backups", async () => {
@@ -145,15 +148,24 @@ describe("backup retention + offsite dry-run routes", () => {
 			await retention.POST(post(RETENTION_URL, {}));
 
 			expect(mocks.enqueueJob).toHaveBeenCalledWith(
-				expect.objectContaining({ payload: { teamId: null, platformScope: true }, teamId: null }),
+				expect.objectContaining({ payload: { teamId: null, platformScope: true }, teamId: null }), tx,
 			);
 		});
 
 		it("never retries a prune", async () => {
 			await retention.POST(post(RETENTION_URL, {}));
 			expect(mocks.enqueueJob).toHaveBeenCalledWith(
-				expect.objectContaining({ maxAttempts: 1 }),
+				expect.objectContaining({ maxAttempts: 1 }), tx,
 			);
+		});
+
+		it("[P2-3] answers the same run still waiting with that run, and does not audit a second enqueue", async () => {
+			tx.job.findFirst.mockResolvedValueOnce({ id: "job_waiting" });
+			const res = await retention.POST(post(RETENTION_URL, { olderThanDays: 7 }));
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ jobId: "job_waiting", taskId: "job:job_waiting", deduped: true });
+			expect(mocks.enqueueJob).not.toHaveBeenCalled();
+			expect(mocks.auditUserAction).not.toHaveBeenCalled();
 		});
 
 		it("audits the enqueue with the requested policy", async () => {

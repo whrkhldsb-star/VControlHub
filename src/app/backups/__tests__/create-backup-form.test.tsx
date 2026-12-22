@@ -88,3 +88,25 @@ describe("CreateBackupForm: a queued backup is said to be queued", () => {
 		expect(screen.queryByTestId("backup-queued-notice")).not.toBeInTheDocument();
 	});
 });
+
+describe("CreateBackupForm: a double click", () => {
+	beforeEach(() => {
+		post.mockReset();
+		refresh.mockReset();
+	});
+
+	it("[P2-3] sends one request: the button is busy from the first click on", async () => {
+		let answer!: (value: unknown) => void;
+		post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+		renderWithI18n(<CreateBackupForm />);
+		const button = screen.getByRole("button", { name: "创建并执行" });
+		await act(async () => {
+			fireEvent.click(button);
+			fireEvent.click(button);
+		});
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+		expect(post).toHaveBeenCalledTimes(1);
+		expect(screen.getByRole("button", { name: "执行中…" })).toBeDisabled();
+		await act(async () => { answer({ taskId: "job:1" }); });
+	});
+});

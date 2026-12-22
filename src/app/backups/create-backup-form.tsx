@@ -1,7 +1,8 @@
 "use client";
 
 import { redirectForSession } from "@/app/account/password/redirect-for-session";
-import { startTransition, useState } from "react";
+import { startTransition, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
@@ -19,6 +20,17 @@ type BackupState = { success?: boolean; taskId?: string; error?: string };
 const backupTypeSelectId ="create-backup-type";
 const backupNoteInputId ="create-backup-note";
 
+/** State set inside a form action shows only once the action ends: the form's own status is busy at once. */
+function SubmitButton() {
+  const { t } = useI18n();
+  const { pending } = useFormStatus();
+  return (
+    <ActionButton type="submit" variant="primary" disabled={pending}>
+      {pending ? t("common.executing") : t("common.createAndExecute")}
+    </ActionButton>
+  );
+}
+
 export function CreateBackupForm({ canReadTasks = true }: {
   /** The task centre is linked only for an account that may open it. */
   canReadTasks?: boolean;
@@ -28,9 +40,13 @@ export function CreateBackupForm({ canReadTasks = true }: {
   const router = useRouter();
   const [state, setState] = useState<BackupState>({});
   const [pending, setPending] = useState(false);
+  // Busy from the first click: a second click in the same frame still sees the old `pending`.
+  const inFlight = useRef(false);
   const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));
 
   async function submit(data: FormData) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(true);
     try {
       const { taskId } = await api.post<{ taskId: string }>("/api/backups", Object.fromEntries(data));
@@ -44,6 +60,7 @@ export function CreateBackupForm({ canReadTasks = true }: {
         : getErrorMessage(error, t("backupsPage.action.enqueueFailed"));
       startTransition(() => setState({ error: message }));
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }
@@ -62,9 +79,7 @@ export function CreateBackupForm({ canReadTasks = true }: {
         <label htmlFor={backupNoteInputId} className="ui-label">{t("common.backupNote")}</label>
         <input id={backupNoteInputId} name="note" maxLength={500} placeholder={t("common.backupNotePlaceholder")} className={UI_INPUT} />
       </div>
-      <ActionButton type="submit" variant="primary" disabled={pending}>
-        {pending ? t("common.executing") : t("common.createAndExecute")}
-      </ActionButton>
+      <SubmitButton />
       {state.error && <p className="md:col-span-3 text-xs text-[var(--danger)]">{state.error}</p>}
       {state.success && !pending && (
         <Notice tone="success" compact className="md:col-span-3" data-testid="backup-queued-notice">

@@ -40,7 +40,8 @@ describe("POST /api/backups", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.backupRecordUpdateMany.mockResolvedValue({ count: 1 });
-    mocks.tx.backupRecord = { updateMany: mocks.backupRecordUpdateMany };
+    mocks.tx.backupRecord = { updateMany: mocks.backupRecordUpdateMany, findFirst: vi.fn(async () => null) };
+    mocks.tx.$executeRaw = vi.fn();
     mocks.transaction.mockImplementation(callback => callback(mocks.tx));
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", currentTeamId: "team_a", roles: ["admin"] } });
     mocks.createBackupRecord.mockResolvedValue({ id: "bak1", type: "FULL", status: "PENDING", teamId: null, jobId: null, updatedAt: new Date("2026-01-01T00:00:00Z") });
