@@ -16,6 +16,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **A fresh installation reports an alert once.** Two sets of starter rules, one of the platform and one of the first customer, watched the same servers.
 - **"Update to …" pressed twice updates a native Agent once.** The second press queued the same update again, and the two could remove each other's files.
 - **The native Windows Agent of 0.2.1 is pinned (2026-12-22).** Server pages of Windows servers offer it for a first install, and "Update to vch-agent/0.2.1" to servers whose native Agent is connected.
+- **Switches in the settings say what they do.** A switch among other fields showed its name twice and left its explanation out.
 
 ## [0.2.1] - 2026-12-22
 

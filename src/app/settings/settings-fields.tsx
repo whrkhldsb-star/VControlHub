@@ -57,19 +57,8 @@ export function FieldRenderer({
   savedValue,
   error,
 }: FieldRendererProps) {
-  const { t } = useI18n();
   if (field.type === "switch") {
-    return (
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm text-[var(--text-secondary)]">{t(field.labelKey)}</span>
-        <SwitchField
-          label={t(field.labelKey)}
-          riskLevel={field.riskLevel}
-          value={value === "true"}
-          onChange={(v) => onChange(v ? "true" : "false")}
-        />
-      </div>
-    );
+    return <SwitchTile field={field} value={value} disabled={disabled} helperText={helperText} onChange={onChange} error={error} />;
   }
   if (field.type === "select") {
     return (
@@ -258,7 +247,7 @@ export function SelectField({
       {error && <FieldError id={errorId}>{error}</FieldError>}
       {showHighRiskWarning && <HighRiskBlurWarning id={warningId} />}
       {helperText && (
-        <p id={helperId} className="text-xs text-[var(--text-primary)]">
+        <p id={helperId} className="text-xs leading-5 text-[var(--text-muted)]">
           {helperText}
         </p>
       )}
@@ -457,23 +446,38 @@ export function TextAreaField({
   );
 }
 
-export function SwitchField({
-  label,
-  riskLevel,
-  value,
-  onChange,
-}: {
-  label: string;
-  riskLevel?: "low" | "medium" | "high";
-  value: boolean;
-  onChange: (v: boolean) => void;
-}) {
+/** A switch among a section's fields: a tile like theirs, with what it does under it. */
+function SwitchTile({ field, value, disabled, helperText, onChange, error }: Pick<CommonProps, "field" | "value" | "disabled" | "helperText" | "onChange" | "error">) {
+  const { t } = useI18n();
+  const helperId = useId();
+  const errorId = useId();
+  const label = t(field.labelKey);
+  return (
+    <div data-inset="" data-form-field className={`space-y-1.5 p-3.5 ${disabled ? "opacity-70" : ""}`}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+          {label}
+          <FieldRiskBadge level={field.riskLevel} />
+        </span>
+        <Switch
+          label={label}
+          checked={value === "true"}
+          disabled={disabled}
+          onCheckedChange={(next) => onChange(next ? "true" : "false")}
+          aria-describedby={[helperText ? helperId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}
+        />
+      </div>
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+      {helperText && <p id={helperId} className="text-xs leading-5 text-[var(--text-muted)]">{helperText}</p>}
+    </div>
+  );
+}
+
+/** The switch in a section's head, which turns the whole section on. */
+export function SwitchField({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="flex items-center gap-1.5 text-sm text-[var(--text-secondary)]">
-        {label}
-        <FieldRiskBadge level={riskLevel} />
-      </span>
+      <span className="text-sm text-[var(--text-secondary)]">{label}</span>
       <Switch label={label} checked={value} onCheckedChange={onChange} />
     </div>
   );
