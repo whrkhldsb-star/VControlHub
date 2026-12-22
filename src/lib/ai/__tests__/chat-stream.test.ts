@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { consumeProviderChatStream } from "../chat-stream";
+import { consumeProviderChatStream, ProviderStreamClosedError } from "../chat-stream";
 
 const encoder = new TextEncoder();
 
@@ -172,7 +172,8 @@ describe("consumeProviderChatStream", () => {
     });
 
     expect(result.content).toBe("partial");
-    expect(result.readError).toBe(upstreamError);
+    expect(result.readError).toBeInstanceOf(ProviderStreamClosedError);
+    expect((result.readError as Error).cause).toBe(upstreamError);
   });
 
   it("cancels a provider stream that never finishes", async () => {

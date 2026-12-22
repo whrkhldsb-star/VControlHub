@@ -1,6 +1,19 @@
+import { isAbortError } from "@/lib/errors/adapters";
 import type { AiToolCall } from "./chat-message-payload";
 
 type ProviderType = "ANTHROPIC" | string;
+
+/**
+ * The provider's connection broke off while its answer was read: the body failed under the reader, or ended before
+ * the answer was complete. Node names the failure by version and transport (`terminated`, `fetch failed`,
+ * `ECONNRESET`, `other side closed`, `socket hang up`); it is kept as the cause. What was read stays.
+ */
+export class ProviderStreamClosedError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ProviderStreamClosedError";
+  }
+}
 
 export type ChatStreamEvent =
   { type: "content"; content: string } | { type: "reasoning"; content: string };
@@ -337,7 +350,11 @@ export async function consumeProviderChatStream(input: {
   let readError: unknown;
   try {
     while (!finished && !cancelRequested) {
-      const { done, value } = await reader.read();
+      // Cancelling resolves a pending read: a read that fails is the connection breaking, unless the request was aborted.
+      const { done, value } = await reader.read().catch((error: unknown) => {
+        if (isAbortError(error) || input.signal?.aborted) throw error;
+        throw new ProviderStreamClosedError("AI provider connection closed while the answer was read", { cause: error });
+      });
       if (cancelRequested) break;
       // Any read resolution is forward progress: re-arm the idle watchdog.
       resetIdleTimer();
@@ -385,7 +402,7 @@ export async function consumeProviderChatStream(input: {
   // was cut off (a gateway closing early): the partial answer must not be
   // reported as a completed one.
   if (reachedEof && !finished && !sawFinishReason && !readError && !cancelRequested) {
-    readError = new Error("AI provider stream ended before the response was complete");
+    readError = new ProviderStreamClosedError("AI provider stream ended before the response was complete");
   }
   if (input.signal?.aborted && !readError) {
     readError = input.signal.reason ?? new DOMException("The operation was aborted", "AbortError");

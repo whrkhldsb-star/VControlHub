@@ -4,7 +4,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { createStreamDisclosure, HostedStreamAccessError } from "./chat-disclosure";
 import { finishChatGeneration, withChatGeneration } from "./chat-generation";
 import { sanitizeToolCallsForProvider } from "./chat-message-payload";
-import { consumeProviderChatStream } from "./chat-stream";
+import { consumeProviderChatStream, ProviderStreamClosedError } from "./chat-stream";
 import { createChatToolLoop } from "./chat-tool-loop";
 import {
   chatLogger,
@@ -21,6 +21,15 @@ const SSE_KEEPALIVE_TICK_MS = 2_500;
 
 function encodeSse(payload: unknown): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+/**
+ * What the person reads when the provider's answer could not be read to its end. A connection the provider closed
+ * midway says so in their language, and that what arrived is above: Node's own word for it ("terminated") said nothing.
+ */
+export function streamReadErrorText(error: unknown, partial: boolean, locale: Locale): string {
+  if (error instanceof ProviderStreamClosedError) return t(partial ? "apiAiChat.providerClosedMidway" : "apiAiChat.providerClosedBeforeAnswer", locale);
+  return getErrorMessage(error, t("apiAiChat.streamErrorFallback", locale));
 }
 
 function isConversationDeletedDuringStream(error: unknown): boolean {
@@ -127,13 +136,7 @@ export function createStreamingResponse(input: ChatStreamInput): Response {
           return;
         }
         const streamError = result.readError
-          ? {
-              type: "error",
-              error: getErrorMessage(
-                result.readError,
-                t("apiAiChat.streamErrorFallback", input.locale),
-              ),
-            }
+          ? { type: "error", error: streamReadErrorText(result.readError, Boolean(result.content || result.reasoning), input.locale) }
           : null;
         if (streamError && !protectedInputs) send(streamError);
 
