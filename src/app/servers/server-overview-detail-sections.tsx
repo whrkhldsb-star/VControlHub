@@ -11,9 +11,9 @@ import { Badge } from "@/components/ui-primitives";
 
 export function InfoRow({ label, value }: { label: string; value: string }) {
 	return (
-		<div className="flex items-baseline gap-3">
+		<div className="flex min-w-0 items-baseline gap-3">
 			<span className="w-[88px] shrink-0 text-xs text-[var(--text-muted)]">{label}</span>
-			<span className="truncate text-sm text-[var(--text-primary)]">{value}</span>
+			<span className="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{value}</span>
 		</div>
 	);
 }

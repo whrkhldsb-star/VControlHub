@@ -150,7 +150,7 @@ export function WindowsAgentInstallPanel({
   const settled = agentOnline && isNativeAgentVersion(agentVersion) && offers.length > 0 && !state?.installCommand && !expired;
 
   return (
-    <div data-inset className="mt-4 space-y-2 p-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--text-primary)]">{t("serversPage.windows.agentStatus")}</span>
         <StatusBadge role="status" tone={agentOnline ? "success" : "warning"}>

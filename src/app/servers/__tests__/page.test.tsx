@@ -175,7 +175,8 @@ describe("ServersPage", () => {
     expect(screen.queryByRole("button", { name: "编辑配置" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /查看详情/ }));
     const dialog = await screen.findByRole("dialog", { name: "win-node" });
-    const details = await screen.findByRole("region", { name: "win-node 的详情" });
+    // The first details of this file load their code first.
+    const details = await screen.findByRole("region", { name: "win-node 的详情" }, { timeout: 10_000 });
     expect(dialog).toHaveTextContent("RDP 直连");
     expect(dialog).not.toHaveTextContent("SSH 直连");
     // [G-06] In the order of a Linux server's: the actions first, then the state, then what is folded away.

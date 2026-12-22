@@ -15,11 +15,12 @@ import type { ServerOverviewDetailsProps, ServerOverviewDetailsServer } from "./
 export function ServerStateSection({ server, diagnosticRun, onRunRealtimeDiagnostics }: Pick<ServerOverviewDetailsProps, "server" | "diagnosticRun" | "onRunRealtimeDiagnostics">) {
 	const { t } = useI18n();
 	const windows = server.operatingSystem === "WINDOWS";
-	// Without SSH there is nothing to fall back on while a Windows server's Agent is away.
-	const offline = windows || server.hasSshCredential === false ? "serversPage.management.offlineAgentOnly" : "serversPage.management.offlineWithSsh";
-	const channel = server.managementMode === "AGENT"
-		? `${t("serversPage.management.agent")} · ${t(server.agent?.online ? "serversPage.management.online" : offline)}`
-		: t(windows ? "serversPage.management.directWindows" : "serversPage.management.direct");
+	const online = Boolean(server.agent?.online);
+	const channel = server.managementMode !== "AGENT"
+		? t(windows ? "serversPage.management.directWindows" : "serversPage.management.direct")
+		: windows
+			? t(online ? "serversPage.windows.agentConnected" : "serversPage.windows.agentNotConnected")
+			: `${t("serversPage.management.agent")} · ${t(online ? "serversPage.management.online" : server.hasSshCredential === false ? "serversPage.management.offlineAgentOnly" : "serversPage.management.offlineWithSsh")}`;
 	const drives = [
 		...(server.storageNode ? [{ id: server.storageNode.id, name: server.storageNode.name }] : []),
 		...(server.fileDrives ?? []),
