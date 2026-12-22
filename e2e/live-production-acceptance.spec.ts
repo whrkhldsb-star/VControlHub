@@ -764,12 +764,13 @@ test.describe("live production acceptance", () => {
           new URL(response.url()).pathname === "/api/deployments" &&
           response.request().method() === "POST",
       );
+      // Judged by its risk: an ordinary command runs at once, and only a platform that asks for more makes it wait.
       await templateCard
-        .getByRole("button", { name: /提交部署|Submit deployment/i })
+        .getByRole("button", { name: /^(立即执行|Run now|提交审批|Submit for approval)$/i })
         .click();
-      expect((await deploymentResponse).status()).toBe(201);
-
-      await approveCommand(`Deployment: ${templateName}`);
+      const launched = await deploymentResponse;
+      expect(launched.status()).toBe(201);
+      if (((await launched.json()) as { deployment: { status: string } }).deployment.status === "PENDING") await approveCommand(`Deployment: ${templateName}`);
       await expect
         .poll(() => markerState(deployMarker), {
           timeout: 120_000,
@@ -794,9 +795,9 @@ test.describe("live production acceptance", () => {
         .getByRole("button", { name: /^(确认回滚|Roll back)$/i })
         .first()
         .click();
-      expect((await rollbackResponse).status()).toBe(201);
-
-      await approveCommand(`Rollback deployment: ${templateName}`);
+      const rolledBack = await rollbackResponse;
+      expect(rolledBack.status()).toBe(201);
+      if (((await rolledBack.json()) as { rollback: { status: string } }).rollback.status === "PENDING") await approveCommand(`Rollback deployment: ${templateName}`);
       await expect
         .poll(() => markerState(deployMarker), {
           timeout: 120_000,

@@ -452,7 +452,9 @@ test("customer create, select, delete and restore lifecycle", async ({ page }) =
 		const createdBody = await created.text();
 		expect(created.status(), `customer create failed: ${createdBody}`).toBe(200);
 		createdId = (JSON.parse(createdBody) as { team: { id: string } }).team.id;
-		const row = page.locator("li, [data-row], div").filter({ hasText: marker }).filter({ has: page.getByRole("button", { name: /删除客户|Delete customer/i }) }).last();
+		// The row's own action is "Accounts"; the others are in its menu.
+		const rowMenu = / 的更多操作$|^More actions for /;
+		const row = page.locator("li, [data-row], div").filter({ hasText: marker }).filter({ has: page.getByRole("button", { name: rowMenu }) }).last();
 		await expect(row).toBeVisible();
 
 		// The sidebar selector lists the new customer; selecting it scopes the session.
@@ -465,7 +467,11 @@ test("customer create, select, delete and restore lifecycle", async ({ page }) =
 		// row that is being replaced and open nothing. Click until the dialog for this customer is open.
 		const dialog = page.getByRole("dialog");
 		await expect(async () => {
-			if (!(await dialog.isVisible())) await row.getByRole("button", { name: /删除客户|Delete customer/i }).click();
+			if (!(await dialog.isVisible())) {
+				const remove = page.getByRole("menuitem", { name: /删除客户|Delete customer/i });
+				if (!(await remove.isVisible())) await row.getByRole("button", { name: rowMenu }).click({ timeout: 2_000 });
+				await remove.click({ timeout: 2_000 });
+			}
 			await expect(dialog).toContainText(marker, { timeout: 2_000 });
 		}).toPass({ timeout: 30_000 });
 		const confirm = dialog.getByRole("button", { name: /删除客户|Delete customer/i });

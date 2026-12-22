@@ -117,7 +117,7 @@ test("command template create and delete without deployment", async ({ page }) =
 	await page.getByRole("button", { name: /^创建模板$|^Create template$/i }).click();
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
 	const card = page.getByText(marker, { exact: true }).locator("xpath=ancestor::*[self::article or @data-card][1]");
-	await card.getByRole("button", { name: /删除|Delete/i }).click();
+	await chooseRowAction(page, card, /^(?:删除|Delete)$/);
 	await confirmInDialog(page, /删除命令模板|Delete command template/i, /^(确认删除|Delete)$/i);
 	await expect(page.getByText(marker, { exact: true })).toBeHidden();
 });
