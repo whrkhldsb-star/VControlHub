@@ -37,15 +37,19 @@ const WEB_ADDRESS = /\bhttps?:\/\/[^\s'"`;|<>()]+/gi;
 
 /**
  * Paths under the pseudo-filesystems that hold no secret: devices with nothing to read or overwrite (`</dev/null`,
- * `if=/dev/zero`, `--device /dev/dri`), the names of disks, kernel attributes, and what `ps` shows of a process.
+ * `if=/dev/zero`, `--device /dev/dri`), a port to knock at (`> /dev/tcp/host/22`), the names of disks, kernel attributes,
+ * and what `ps` shows of a process.
  */
 const PLAIN_SYSTEM_PATHS =
-  /\/dev\/(?:null|zero|full|u?random|std(?:in|out|err)|tty\w*|pts\/\d+|net\/tun|kvm|fuse|dri(?:\/\w+)?|snd(?:\/\w+)?|video\d+|nvidia[\w-]*|kfd)(?![\w./-])|\/dev\/disk(?:\/by-[a-z]+)?\/?(?![\w./-])|\/sys(?:\/(?!\.\.)[\w.:@*-]+)*\/?|\/proc\/(?:self|\d+)\/(?:status|stat|statm|limits|io|cmdline|comm|sched|cgroup|mounts|mountinfo|net\/\w+|oom_\w+|task|fd)\/?(?![\w./-])/g;
+  /\/dev\/(?:tcp|udp)\/[^\s"';|&<>()]+|\/dev\/(?:null|zero|full|u?random|std(?:in|out|err)|tty\w*|pts\/\d+|net\/tun|kvm|fuse|dri(?:\/\w+)?|snd(?:\/\w+)?|video\d+|nvidia[\w-]*|kfd)(?![\w./-])|\/dev\/disk(?:\/by-[a-z]+)?\/?(?![\w./-])|\/sys(?:\/(?!\.\.)[\w.:@*-]+)*\/?|\/proc\/(?:self|\d+)\/(?:status|stat|statm|limits|io|cmdline|comm|sched|cgroup|mounts|mountinfo|net\/\w+|oom_\w+|task|fd)\/?(?![\w./-])/g;
 
 /** What stands beside the keys of SSH and may be read by anybody: public keys, known hosts and the client's settings. */
 const PUBLIC_SSH_FILES = /[\\/](?:\.ssh[\\/](?:[\w.@-]+\.pub|known_hosts(?:\.old)?|config)|ssh[\\/]ssh_host_\w+_key\.pub)(?![\w./\\-])/gi;
-/** Who may sign in is no secret either; adding somebody is another matter. */
-const READS_AUTHORIZED_KEYS = /(?:^|[;&|\n(]|-(?:c|Command)\s+["'])[ \t]*(?:sudo\s+)?(?:cat|head|tail|wc|grep|less|Get-Content|type)\s[^;&|\n<>$\x60]*authorized_keys["']?(?=\s*(?:$|[;&|\n)"']|2>))/gi;
+/** Who may sign in or act as root is no secret either; changing that is another matter. */
+const READING_STATEMENT =
+  /(?:^|[;&|\n(]|-(?:c|Command)\s+["'])[ \t]*(?:sudo\s+)?(?:cat|head|tail|wc|[ef]?grep|less|awk|cut|nl|Get-Content|type)\s(?:[^;&|\n<>$\x60'"]|'[^'\n]*'|"[^"\n$\x60]*")*/gi;
+const LISTS_WHO_MAY = /^["']?(?:\S*authorized_keys|\/etc\/sudoers(?:\.d(?:\/[^\s"']*)?)?)["']?$/;
+const withoutListsOfWho = (statement: string) => statement.replace(/'[^'\n]*'|"[^"\n]*"|[^\s'"]+/g, (part) => LISTS_WHO_MAY.test(part) ? " " : part);
 
 /** Tools that look after a disk are given its device, and print none of its contents. */
 const DISK_CARE =
@@ -105,7 +109,7 @@ function withoutMereNames(command: string): string {
   const text = command
     .replace(WEB_ADDRESS, " ")
     .replace(PUBLIC_SSH_FILES, " ")
-    .replace(READS_AUTHORIZED_KEYS, (part) => part.replace(/\S*authorized_keys["']?/g, " "))
+    .replace(READING_STATEMENT, withoutListsOfWho)
     .replace(PLAIN_SYSTEM_PATHS, " ")
     // An ordinary folder in memory.
     .replace(/\/dev\/shm\b/g, "/tmp")
