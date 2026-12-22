@@ -20,6 +20,7 @@ import Link from "next/link";
 import { type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { ServerCardActions } from "./server-card-actions";
 import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
@@ -402,7 +403,7 @@ export function ServerOverviewDetails({
 								{server.latestCommands.map((command) => (
 									<div key={command.id} data-tile className="p-3">
 										<div className="flex items-center justify-between gap-2">
-											<span className="truncate text-sm font-medium text-[var(--text-primary)]">{command.title}</span>
+											<span className="truncate text-sm font-medium text-[var(--text-primary)]">{localizeRequestTitle(command.title, t)}</span>
 											<span className="shrink-0 text-xs text-[var(--text-muted)]">
 												{command.initiatedByType === "ASSISTANT" ? t("serverOverviewDetails.assistant") : t("serverOverviewDetails.user")}
 											</span>

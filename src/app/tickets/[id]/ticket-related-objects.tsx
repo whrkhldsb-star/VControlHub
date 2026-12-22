@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ActionButton } from "@/components/action-button";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { linkTargetId, TicketLinkPicker, type TicketLinkCandidate } from "./ticket-link-picker";
@@ -45,7 +46,7 @@ export function TicketRelatedObjects({
           <div className="font-medium text-[var(--text-primary)]">{t("ticketsDetail.relatedCommand")}</div>
           {timeline?.related.command ? (
             <div className="mt-1 space-y-1 text-[var(--text-secondary)]">
-              <div>{timeline.related.command.title} · {getDomainStatusLabel(t, timeline.related.command.status)}</div>
+              <div>{localizeRequestTitle(timeline.related.command.title, t)} · {getDomainStatusLabel(t, timeline.related.command.status)}</div>
               <code className="block break-all text-xs opacity-80">{timeline.related.command.command}</code>
               {/* Durable deep link to the approvals page so older completed commands resolve directly. */}
               <Link href={commandRequestHref(timeline.related.command.id)} className="text-[var(--accent)] underline-offset-2 hover:underline">

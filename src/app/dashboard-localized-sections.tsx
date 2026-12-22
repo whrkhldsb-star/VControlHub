@@ -17,6 +17,7 @@ import { Badge as TagBadge } from "@/components/ui-primitives";
 import { announcementLevelLabel, announcementLevelTone } from "@/lib/announcement/level";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { ButtonLink } from "@/components/action-button";
 import { markdownExcerpt } from "@/lib/markdown/render-markdown";
 
@@ -286,7 +287,7 @@ export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { r
           <article key={request.id} className="px-4 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <h3 className="ui-title-group truncate">{request.titleHidden ? t("dashboard.command-hidden") : request.title}</h3>
+                <h3 className="ui-title-group truncate">{request.titleHidden ? t("dashboard.command-hidden") : localizeRequestTitle(request.title, t)}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   {request.requester.displayName || request.requester.username}
                   {request.isAssistantInitiated ? ` · ${assistant}` : ` · ${user}`}

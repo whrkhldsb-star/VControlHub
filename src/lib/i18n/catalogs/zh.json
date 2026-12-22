@@ -3368,6 +3368,7 @@
   "common.requestTitle.rollback": "回滚部署：{name}",
   "common.requestTitle.scheduleRetry": "定时任务重试：{name}",
   "common.requestTitle.automation": "AI 自动化：{name}",
+  "common.requestTitle.playbookStep": "Playbook 步骤：{name}",
   "common.requestTitle.schedule": "定时任务：{name}",
   "common.requestFailed": "请求失败",
   "common.requestFailedStatus": "请求失败（HTTP {status}）",

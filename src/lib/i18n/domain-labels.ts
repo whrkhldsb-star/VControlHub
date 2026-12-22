@@ -1,4 +1,5 @@
 import type { TFn as Translator } from "./core";
+import { localizeRequestTitle } from "./request-title";
 
 const STATUS_KEYS: Record<string, string> = {
   PENDING: "common.status.pending",
@@ -111,7 +112,7 @@ export function getOperationTaskTitle(t: Translator, task: { source: string; tas
     const type = task.taskType ?? task.title.match(/^(\w+) backup$/)?.[1];
     return type ? getBackupTypeLabel(t, type) : task.title;
   }
-  return task.source === "job" ? getJobTitleLabel(t, task.title) : task.title;
+  return task.source === "job" ? getJobTitleLabel(t, task.title) : localizeRequestTitle(task.title, t);
 }
 
 const STORAGE_DRIVER_KEYS: Record<string, string> = {

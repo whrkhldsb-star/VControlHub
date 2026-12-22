@@ -3368,6 +3368,7 @@
   "common.requestTitle.rollback": "Rollback deployment: {name}",
   "common.requestTitle.scheduleRetry": "Scheduled task retry: {name}",
   "common.requestTitle.automation": "AI automation: {name}",
+  "common.requestTitle.playbookStep": "Playbook step: {name}",
   "common.requestTitle.schedule": "Scheduled task: {name}",
   "common.requestFailed": "Request failed",
   "common.requestFailedStatus": "Request failed (HTTP {status})",
