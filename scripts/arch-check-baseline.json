@@ -441,7 +441,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 126,
+      "value": 125,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -475,7 +475,6 @@
         "src/app/files/files-browser-spa.tsx": 1,
         "src/app/files/preview/use-text-preview-controller.ts": 1,
         "src/app/files/recycle-bin-section-client.tsx": 1,
-        "src/app/health/capacity-forecast-panel.tsx": 1,
         "src/app/image-bed/image-bed-page-client.tsx": 1,
         "src/app/image-bed/use-image-bed-actions.ts": 1,
         "src/app/itsm/itsm-page-client.tsx": 1,

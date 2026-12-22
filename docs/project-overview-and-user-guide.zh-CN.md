@@ -798,7 +798,9 @@ LOCAL 和满足远端工具条件的 SFTP 目录可下载动态生成的 `tar.gz
 - Basic：用户名可按客户端要求填写，密码填写平台 API Token。
 - 读取需要 `storage:read`；写入增加 `storage:write`；删除增加 `storage:delete`，同时受用户和路径授权限制。
 
-已实现的方法包括 OPTIONS、PROPFIND、GET、PUT、DELETE、MKCOL、MOVE、COPY 等入口。当前只声明 DAV class 1 范围，不提供完整锁／解锁及 DAV class 2 兼容承诺；目录 COPY 等高级行为要按实际限制使用。
+已实现的方法包括 OPTIONS、PROPFIND、GET、PUT、DELETE、MKCOL、MOVE、COPY 等入口。当前只声明 DAV class 1 范围，不提供完整锁／解锁及 DAV class 2 兼容承诺。COPY 只能复制文件；复制文件夹返回 422，请在文件管理中复制文件夹，或在客户端逐个复制其中的文件。
+
+通过 WebDAV 删除（DELETE）的文件和文件夹进入回收站，和在文件管理中删除完全一样：索引标记为已删除，指向它们的分享链接被撤销，字节留在存储上，在彻底删除之前可以在回收站恢复，并且仍计入配额和占用空间。用 rclone sync、WinSCP 或访达挂载后误删、或同步任务带删除，都可以在回收站里找回；需要腾出空间时请到回收站彻底删除。客户端删除后立刻写入同名文件或文件夹时，回收站里的旧对象会自动让出位置（见[第 6 章](#files)“回收站”一节）。带 `If-Match`／`If-None-Match` 的删除在删除的路径锁内核对版本，不符时返回 412。
 
 必须使用项目自定义 Node Web 服务及能转发这些方法的反向代理。普通 `next start`、只验证登录页，或代理层拦截 DAV 方法，都不足以证明 WebDAV 客户端可用。
 

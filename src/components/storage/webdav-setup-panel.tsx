@@ -134,6 +134,7 @@ export function WebDavSetupPanel({ nodes, origin, originSource = "request", canM
         <li>{t("filesPage.webdav.authBasic")}</li>
         <li>{t("filesPage.webdav.scopes")}</li>
         <li>{t("filesPage.webdav.methods")}</li>
+        <li>{t("filesPage.webdav.deletes")}</li>
       </ul>
       {canManageTokens && (
         <Link href="/api-tokens" className="inline-flex min-h-11 items-center text-[var(--accent)] underline-offset-2 hover:underline">

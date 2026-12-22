@@ -57,17 +57,17 @@ async function authorizeDeleteDescendants(
   }
 }
 
-export async function executeDeleteFile(
-  session: SessionPayload,
-  formData: FormData,
-  locale?: Locale,
-  options: {
-    lockWaitMs?: number;
-    attempt?: Pick<JobContext, "claim" | "signal">;
-    replacement?: LockedMove & { verifySource: Awaited<ReturnType<typeof captureMoveSource>> };
-  } = {},
-): Promise<DeleteFileResult> {
+type DeleteFileOptions = {
+  lockWaitMs?: number;
+  attempt?: Pick<JobContext, "claim" | "signal">;
+  replacement?: LockedMove & { verifySource: Awaited<ReturnType<typeof captureMoveSource>> };
+  /** Runs under the path locks once the entry is read again, before anything changes: a WebDAV If-Match. */
+  beforeDelete?: () => Promise<void>;
+};
 
+export async function executeDeleteFile(
+  session: SessionPayload, formData: FormData, locale?: Locale, options: DeleteFileOptions = {},
+): Promise<DeleteFileResult> {
   const t = await serviceT(locale);
   let release: (() => Promise<void>) | null = null;
   let unlockPath: (() => Promise<void>) | undefined;
@@ -141,6 +141,7 @@ export async function executeDeleteFile(
     if (!deleteAccess.allowed) {
       return { error: storageAccessDeniedCopy(deleteAccess.reason, locale) } satisfies DeleteFileResult;
     }
+    await options.beforeDelete?.();
 
     const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
     const descendants = entry.entryType === "DIRECTORY"

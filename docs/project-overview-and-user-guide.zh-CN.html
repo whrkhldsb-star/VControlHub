@@ -1410,7 +1410,8 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <li>Basic：用户名可按客户端要求填写，密码填写平台 API Token。</li>
 <li>读取需要 <code>storage:read</code>；写入增加 <code>storage:write</code>；删除增加 <code>storage:delete</code>，同时受用户和路径授权限制。</li>
 </ul>
-<p>已实现的方法包括 OPTIONS、PROPFIND、GET、PUT、DELETE、MKCOL、MOVE、COPY 等入口。当前只声明 DAV class 1 范围，不提供完整锁／解锁及 DAV class 2 兼容承诺；目录 COPY 等高级行为要按实际限制使用。</p>
+<p>已实现的方法包括 OPTIONS、PROPFIND、GET、PUT、DELETE、MKCOL、MOVE、COPY 等入口。当前只声明 DAV class 1 范围，不提供完整锁／解锁及 DAV class 2 兼容承诺。COPY 只能复制文件；复制文件夹返回 422，请在文件管理中复制文件夹，或在客户端逐个复制其中的文件。</p>
+<p>通过 WebDAV 删除（DELETE）的文件和文件夹进入回收站，和在文件管理中删除完全一样：索引标记为已删除，指向它们的分享链接被撤销，字节留在存储上，在彻底删除之前可以在回收站恢复，并且仍计入配额和占用空间。用 rclone sync、WinSCP 或访达挂载后误删、或同步任务带删除，都可以在回收站里找回；需要腾出空间时请到回收站彻底删除。客户端删除后立刻写入同名文件或文件夹时，回收站里的旧对象会自动让出位置（见<a href="#files">第 6 章</a>“回收站”一节）。带 <code>If-Match</code>／<code>If-None-Match</code> 的删除在删除的路径锁内核对版本，不符时返回 412。</p>
 <p>必须使用项目自定义 Node Web 服务及能转发这些方法的反向代理。普通 <code>next start</code>、只验证登录页，或代理层拦截 DAV 方法，都不足以证明 WebDAV 客户端可用。</p>
 <p>同一来源地址累计出示 60 次不存在（或已过期、已吊销）的 Token 后（中间停顿 15 分钟以上则重新计数），这个地址的带凭据请求会被拒绝 5 分钟（429），不论访问哪个路径；有效 Token 权限不够时不计入，未带凭据、等待客户端补发登录信息的请求也不计入。每个路径另有每分钟 1,200 次的请求上限。</p>
 <h3 id="section-7-6">7.6 双向与镜像文件同步</h3>

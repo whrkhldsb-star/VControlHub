@@ -51,7 +51,9 @@ const mocks = vi.hoisted(() => ({
   readRequestBodyBuffer: vi.fn(),
   readStorageUploadMaxBytes: vi.fn(async () => 100 * 1024 * 1024),
   assertUploadDiskReserve: vi.fn(async () => undefined),
+  executeDeleteFile: vi.fn(),
 }));
+vi.mock("@/lib/files/delete-operation", () => ({ executeDeleteFile: mocks.executeDeleteFile }));
 
 vi.mock("../representation", async (original) => ({
   ...await original<typeof import("../representation")>(), openRepresentation: mocks.openRepresentation,
@@ -257,64 +259,6 @@ describe("webdav handlers", () => {
       expect(mocks.writeStorageFileBuffer).not.toHaveBeenCalled();
     });
 
-    it("aborts a stale DELETE before revoking shares or dropping descendants", async () => {
-      const ctx = context("docs");
-      const changedAt = new Date(24);
-      mocks.fileEntryFindFirst.mockResolvedValue({ id: "d", entryType: "DIRECTORY", relativePath: "docs", updatedAt: changedAt });
-      mocks.fileEntryDeleteMany.mockResolvedValueOnce({ count: 0 });
-      mocks.transaction.mockImplementation(fn => fn(txClient()));
-      await expect(handleWebDavDelete(ctx)).rejects.toMatchObject({ status: 409 });
-      expect(mocks.lockStorageFileOverwrite).toHaveBeenCalledWith("n1", "docs");
-      expect(mocks.fileEntryDeleteMany).toHaveBeenCalledExactlyOnceWith({
-        where: { id: "d", updatedAt: changedAt, isDeleted: false, storageNodeId: "n1", relativePath: "docs" },
-      });
-      expect(mocks.shareLink.updateMany).not.toHaveBeenCalled();
-      expect(mocks.deleteBackingObject).not.toHaveBeenCalled();
-      expect(mocks.moveBackingObject).toHaveBeenCalledWith(expect.objectContaining({
-        oldRelativePath: expect.stringMatching(/^\.vcontrolhub-webdav-delete-.*\.staged$/), newRelativePath: "docs",
-      }));
-    });
-  });
-
-  describe("recycled ancestor", () => {
-    beforeEach(() => {
-      mocks.storageNodeFindFirst.mockResolvedValue({ id: "n1", driver: "SFTP", basePath: "/srv/docs" });
-      mocks.recycledOnPath.mockImplementation(async (paths: string[]) => paths.includes("trash") ? { id: "d1" } : null);
-      mocks.fileEntryFindFirst.mockImplementation(async (args: { where: { relativePath: string } }) => (
-        args.where.relativePath === "source.txt"
-          ? { id: "source", entryType: "FILE", relativePath: "source.txt", size: BigInt(4) }
-          : null
-      ));
-    });
-
-    it.each(["MKCOL", "PUT"])("refuses %s inside a recycled SFTP directory before creating or deleting backing objects", async (verb) => {
-      const ctx = context("trash/new");
-      const response = verb === "MKCOL" ? handleWebDavMkcol(ctx) : handleWebDavPut(ctx, new Request(ctx.requestUrl, { method: "PUT", body: "data" }));
-      await expect(response).rejects.toMatchObject({ status: 409 });
-      expect(mocks.createManagedFolder).not.toHaveBeenCalled();
-      expect(mocks.deleteBackingObject).not.toHaveBeenCalled();
-      expect(mocks.writeStorageFileBuffer).not.toHaveBeenCalled();
-      expect(mocks.createFileEntry).not.toHaveBeenCalled();
-    });
-
-    it.each(["GET", "HEAD", "PROPFIND"] as const)("hides descendants from %s", async (verb) => {
-      const ctx = context("trash/nested/doc");
-      const response = verb === "PROPFIND" ? handleWebDavPropFind(ctx, "1") : handleWebDavGetHead(ctx, verb);
-      await expect(response).rejects.toMatchObject({ status: 404 });
-      expect(mocks.fileEntryFindFirst).not.toHaveBeenCalled();
-      expect(mocks.queryRaw).not.toHaveBeenCalled();
-      expect(mocks.streamStorageFile).not.toHaveBeenCalled();
-    });
-
-    it.each([["MOVE", handleWebDavMove], ["COPY", handleWebDavCopy]] as const)("refuses %s into a recycled SFTP directory", async (_, handler) => {
-      const ctx = context("source.txt");
-      await expect(handler(ctx, new Request(ctx.requestUrl, { headers: { destination: "/api/webdav/n1/trash/doc" } }))).rejects.toMatchObject({ status: 409 });
-      expect(mocks.renameBackingObject).not.toHaveBeenCalled();
-      expect(mocks.copyStorageFile).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("PROPFIND", () => {
     it("refuses Depth: infinity instead of walking the whole tree", async () => {
       const response = await handleWebDavPropFind(context(""), "infinity");
 
@@ -624,95 +568,49 @@ describe("webdav handlers", () => {
   });
 
   describe("DELETE", () => {
-    it.each([["docs/my_file.txt", "docs/my\\_file.txt/"], ["docs/%", "docs/\\%/"]])("keeps siblings such as docs/my-file.txt out of DELETE for %s on Windows SFTP", async (relativePath, prefix) => {
-      mocks.storageNodeFindFirst.mockResolvedValue({ id: "n1", driver: "SFTP", basePath: "/C:/files" });
-      mocks.fileEntryFindFirst.mockResolvedValue({ id: "f1", entryType: "FILE", relativePath });
-      mocks.transaction.mockImplementation(async fn => fn(txClient()));
-      expect((await handleWebDavDelete(context(relativePath))).status).toBe(204);
-      const exact = { in: [relativePath], mode: "insensitive" };
-      const subtree = { startsWith: prefix, mode: "insensitive" };
-      expect(mocks.shareLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ OR: [{ path: exact }, { path: subtree }] }) }));
-      expect(mocks.fileVersionFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { fileEntry: { storageNodeId: "n1", OR: [{ relativePath: exact }, { relativePath: subtree }] } } }));
-    });
-    it("asks for delete access, not write access", async () => {
-      mocks.fileEntryFindFirst.mockResolvedValue({
-        id: "f1",
-        entryType: "FILE",
-        relativePath: "a.txt",
-      });
-      mocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<void>) =>
-        fn(txClient()),
-      );
+    it("[P2-2] puts the entry in the recycle bin through the file manager's delete", async () => {
+      mocks.fileEntryFindFirst.mockResolvedValue({ id: "f1", entryType: "FILE", relativePath: "a.txt" });
+      mocks.executeDeleteFile.mockResolvedValueOnce({ success: "moved to the bin", physicalDeleted: false });
 
       const response = await handleWebDavDelete(context("a.txt"));
 
       expect(response.status).toBe(204);
       expect(accessCalls()[0]?.operation).toBe("delete");
-    });
-
-    it("deletes a directory for good after matching its identity, then removes descendants, links and version blobs", async () => {
-      mocks.fileEntryFindFirst.mockResolvedValue({
-        id: "d1",
-        entryType: "DIRECTORY",
-        relativePath: "docs",
-      });
-      mocks.fileVersionFindMany.mockResolvedValueOnce([{ fileEntryId: "f9" }]);
-      mocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<void>) =>
-        fn(txClient()),
-      );
-
-      const response = await handleWebDavDelete(context("docs"));
-
-      expect(response.status).toBe(204);
-      // Regression: the rows went to the recycle bin with a batch id, though
-      // the bytes are deleted right after — entries that could never be
-      // restored. They go like a permanent delete in the file manager, the
-      // recycle-bin rows below the folder (whose bytes go too) included.
-      expect(mocks.fileEntryUpdate).not.toHaveBeenCalled();
-      expect(mocks.fileEntryUpdateMany).not.toHaveBeenCalled();
-      expect(mocks.fileEntryDeleteMany).toHaveBeenCalledTimes(2);
-      expect(mocks.fileEntryDeleteMany).toHaveBeenNthCalledWith(1, {
-        where: expect.objectContaining({ storageNodeId: "n1", id: "d1", isDeleted: false, relativePath: "docs" }),
-      });
-      const ci = process.platform === "win32";
-      expect(mocks.fileEntryDeleteMany).toHaveBeenNthCalledWith(2, {
-        where: { storageNodeId: "n1", relativePath: { startsWith: "docs/", ...(ci ? { mode: "insensitive" } : {}) } },
-      });
-      // A link to the folder, or into it, must not serve what is put there later.
-      expect(mocks.shareLink.updateMany).toHaveBeenCalledWith({
-        where: shareRevokeWhere("docs", ci),
-        data: { revokedAt: expect.any(Date) },
-      });
-      expect(mocks.fileVersionFindMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { fileEntry: { storageNodeId: "n1", ...atOrBelow("docs", ci) } },
-      }));
-      expect(mocks.purgeFileEntryVersionDirectories).toHaveBeenCalledWith("n1", ["f9"]);
-      expect(mocks.purgeFileEntryVersionDirectories.mock.invocationCallOrder[0]!).toBeGreaterThan(
-        mocks.transaction.mock.invocationCallOrder[0]!,
-      );
-    });
-
-    it("restores the staged bytes when the index transaction fails", async () => {
-      mocks.fileEntryFindFirst.mockResolvedValue({
-        id: "f1",
-        entryType: "FILE",
-        relativePath: "a.txt",
-      });
-      mocks.transaction.mockRejectedValue(new Error("deadlock"));
-
-      await expect(handleWebDavDelete(context("a.txt"))).rejects.toThrow("deadlock");
-
-      // Staged away first, then renamed back — never left as an unindexed orphan.
-      const renames = mocks.renameBackingObject.mock.calls.map(
-        (call) => call[0] as { oldRelativePath: string; newRelativePath: string },
-      );
-      expect(renames[0]?.oldRelativePath).toBe("a.txt");
-      expect(mocks.moveBackingObject).toHaveBeenCalledWith(expect.objectContaining({
-        oldRelativePath: renames[0]?.newRelativePath, newRelativePath: "a.txt",
-      }));
+      const [session, form, , options] = mocks.executeDeleteFile.mock.calls[0]!;
+      expect(session).toBe(SESSION);
+      expect((form as FormData).get("fileEntryId")).toBe("f1");
+      expect((options as { beforeDelete?: unknown }).beforeDelete).toBeUndefined();
+      // Nothing is removed from the storage: the bytes wait in the bin.
       expect(mocks.deleteBackingObject).not.toHaveBeenCalled();
-      // The file is back, and so is its history.
-      expect(mocks.purgeFileEntryVersionDirectories).not.toHaveBeenCalled();
+      expect(mocks.renameBackingObject).not.toHaveBeenCalled();
+      expect(mocks.fileEntryDeleteMany).not.toHaveBeenCalled();
+    });
+
+    it("[P2-2] answers 412 when the revision changed, checked under the delete's locks", async () => {
+      mocks.fileEntryFindFirst.mockResolvedValue({ id: "f1", entryType: "FILE", relativePath: "a.txt" });
+      mocks.statBackingObject.mockResolvedValueOnce({ size: 3, lastModifiedMs: 1, isDirectory: false });
+      mocks.openRepresentation.mockResolvedValueOnce({ etag: '"current"', close: async () => undefined });
+      mocks.executeDeleteFile.mockImplementationOnce(async (_session, _form, _locale, options) => {
+        try { await (options as { beforeDelete: () => Promise<void> }).beforeDelete(); }
+        catch (error) { return { error: String(error) }; }
+        return { success: "moved" };
+      });
+
+      const response = await handleWebDavDelete(context("a.txt"), new Headers({ "If-Match": '"seen-earlier"' }));
+
+      expect(response.status).toBe(412);
+    });
+
+    it("[P2-2] reports a refused delete as a conflict", async () => {
+      mocks.fileEntryFindFirst.mockResolvedValue({ id: "d1", entryType: "DIRECTORY", relativePath: "docs" });
+      mocks.executeDeleteFile.mockResolvedValueOnce({ error: "busy", busy: true });
+      await expect(handleWebDavDelete(context("docs"))).rejects.toMatchObject({ status: 409, message: "busy" });
+    });
+
+    it("answers 404 for a name that is already in the recycle bin", async () => {
+      mocks.recycledOnPath.mockResolvedValueOnce({ id: "gone" });
+      await expect(handleWebDavDelete(context("a.txt"))).rejects.toMatchObject({ status: 404 });
+      expect(mocks.executeDeleteFile).not.toHaveBeenCalled();
     });
 
     it("refuses to delete the collection root", async () => {

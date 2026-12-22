@@ -108,7 +108,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
     expect(partial.status).toBe(206);
     expect(await partial.text()).toBe("cond");
     expect((await handleWebDavDelete(target, new Headers({ "If-Match": current }))).status).toBe(204);
-    expect(existsSync(join(root, "sync.txt"))).toBe(false);
+    // In the recycle bin: gone for the client, the bytes still there to be restored.
+    expect((await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: prefix, relativePath: "sync.txt" } })).isDeleted).toBe(true);
+    expect(read("sync.txt")).toBe("second");
+    expect(await status(handleWebDavGetHead(target, "HEAD"))).toBe(404);
   });
 
   it("reports physical creation and replacement when the index is stale", async () => {
@@ -256,10 +259,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
     expect(await prisma.fileEntry.count({ where: { storageNodeId: prefix, isDeleted: true } })).toBe(0);
   });
 
-  it("DELETE of a directory removes it for good: its rows (recycle-bin ones too), bytes and links", async () => {
+  it("[P2-2] DELETE puts a directory in the recycle bin with what is inside, and a client can write the name again", async () => {
     await dir("docs");
     await file("docs/live.txt", "live");
-    await file("docs/recycled.txt", "recycled bytes", true);
     await file("other.txt", "untouched");
     const share = (path: string) =>
       prisma.shareLink.create({ data: { tokenHash: `${prefix}-${randomUUID()}`, storageNodeId: prefix, path, entryType: "FILE" } });
@@ -268,17 +270,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
 
     expect(await status(handleWebDavDelete(ctx("docs")))).toBe(204);
 
-    expect(existsSync(join(root, "docs"))).toBe(false);
-    // They used to go to the recycle bin, where nothing could restore them.
-    const rows = await prisma.fileEntry.findMany({ where: { storageNodeId: prefix }, select: { relativePath: true } });
-    expect(rows.map((row) => row.relativePath)).toEqual(["other.txt"]);
+    // As a delete in the file manager: the rows go to the bin in one batch, the bytes stay, links inside are revoked.
+    const binned = await prisma.fileEntry.findMany({ where: { storageNodeId: prefix, isDeleted: true }, select: { relativePath: true, deleteBatchId: true }, orderBy: { relativePath: "asc" } });
+    expect(binned.map(row => row.relativePath)).toEqual(["docs", "docs/live.txt"]);
+    expect(new Set(binned.map(row => row.deleteBatchId)).size).toBe(1);
+    expect(read("docs/live.txt")).toBe("live");
     expect((await prisma.shareLink.findUniqueOrThrow({ where: { id: inside.id } })).revokedAt).not.toBeNull();
     expect((await prisma.shareLink.findUniqueOrThrow({ where: { id: outside.id } })).revokedAt).toBeNull();
-    // Nothing is left on disk beside the untouched file (the staged copy is gone too).
-    expect(readdirSync(root)).toEqual(["other.txt"]);
+    expect(await status(handleWebDavPropFind(ctx("docs"), "0"))).toBe(404);
+    expect(await status(handleWebDavDelete(ctx("docs")))).toBe(404);
+
+    // A sync client that deletes and recreates a folder: the recycled one steps aside, contents and all.
+    const folder = await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: prefix, relativePath: "docs" } });
+    const put = new Request(`${origin}/x`, { method: "PUT", body: "new bytes", headers: { "content-type": "text/plain", "content-length": "9" } });
+    expect(await status(handleWebDavPut(ctx("docs"), put))).toBe(201);
+    expect(read("docs")).toBe("new bytes");
+    expect(read(`.vcontrolhub-recycled-${folder.id}/live.txt`)).toBe("live");
+    expect(readdirSync(root).sort()).toEqual([`.vcontrolhub-recycled-${folder.id}`, "docs", "other.txt"]);
+    const listing = await (await handleWebDavPropFind(ctx(""), "1")).text();
+    expect(listing).not.toContain("vcontrolhub-recycled");
   });
 
-  it("COPY onto a recycle-bin file refuses and keeps the recycled bytes", async () => {
+  it("COPY onto a recycle-bin file whose delete recorded no version refuses and keeps the recycled bytes", async () => {
     await file("a.txt", "source bytes");
     await file("b.txt", "recycled bytes", true);
     const code = await status(handleWebDavCopy(ctx("a.txt"), request("COPY", "b.txt")));
@@ -286,7 +299,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("WebDAV MOVE
     expect(code).toBe(409);
   });
 
-  it("PUT over a recycle-bin file refuses and preserves its bytes and delete batch", async () => {
+  it("PUT over a recycle-bin file whose delete recorded no version refuses and preserves its bytes and delete batch", async () => {
     const recycled = await file("b.txt", "recycled bytes", true);
     const put = new Request(`${origin}/x`, { method: "PUT", body: "uploaded bytes", headers: { "content-type": "text/plain", "content-length": "14" } });
     expect(await status(handleWebDavPut(ctx("b.txt"), put))).toBe(409);
