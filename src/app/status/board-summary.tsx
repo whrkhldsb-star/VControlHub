@@ -141,11 +141,12 @@ export function BoardSummary({ summary, metrics, nowMs, refreshedAt, generatedAt
 					<span className="font-mono tabular-nums">{placeCount}</span>
 					{flags.length ? (
 						<span
-							className="ml-2 text-base font-normal tracking-wider"
+							data-country-flag
+							className="ml-2 inline-flex flex-wrap items-center gap-1 text-base font-normal leading-none"
 							title={countries.map((country) => `${countryName(country.name, locale)} ${country.online}/${country.total}`).join("\n")}
 						>
-							{flags.slice(0, 8).join("")}
-							{flags.length > 8 ? <span className="ml-1 text-xs text-[var(--text-muted)]">+{flags.length - 8}</span> : null}
+							{flags.slice(0, 8).map((flag) => <span key={flag}>{flag}</span>)}
+							{flags.length > 8 ? <span className="font-sans text-xs text-[var(--text-muted)]">+{flags.length - 8}</span> : null}
 						</span>
 					) : null}
 				</Tile>

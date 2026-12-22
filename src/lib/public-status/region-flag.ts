@@ -1,8 +1,8 @@
 /**
  * Country codes for the status board: an optional ISO 3166-1 alpha-2 code per
- * public node, shown as its flag (regional-indicator emoji). Platforms
- * without flag glyphs (Windows) render the two letters instead, which still
- * reads as the country.
+ * public node, shown as its flag (regional-indicator emoji). The page brings the
+ * glyphs (`[data-country-flag]` in globals.css): Windows has none and would show
+ * the two letters.
  */
 const REGIONAL_INDICATOR_A = 0x1f1e6;
 

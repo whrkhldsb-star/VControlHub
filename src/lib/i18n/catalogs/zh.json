@@ -7375,7 +7375,7 @@
   "publicStatus.previewNotice": "访客预览：以下内容与访客看到的完全相同（同一份公开数据）。展示页关闭时只有平台管理员能看到预览。",
   "publicStatus.announcement": "公告",
   "publicStatus.closedWhileViewing": "展示页已关闭或该内容已撤销公开，页面停止更新。",
-  "publicStatus.refreshFailed": "更新失败（网络断开或服务暂不可用），当前显示的是 {age} 获取的数据。",
+  "publicStatus.refreshFailed": "更新失败（网络断开或服务暂不可用），当前显示的是 {age}获取的数据。",
   "publicStatus.retryIn": "{seconds} 秒后自动重试。",
   "publicStatus.retry": "重试",
   "publicStatus.refreshing": "正在刷新…",

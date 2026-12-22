@@ -4,6 +4,16 @@
 @source "../";
 @custom-variant light (&:where(.light, .light *));
 
+/* Country flags (data-country-flag). Windows has no glyphs for them and shows two letters instead, so the page brings its
+   own, the same picture on every device; fetched only where a flag is shown. Graphics: Twemoji, CC BY 4.0
+   (fonts/country-flags.LICENSE.md). */
+@font-face {
+	font-family: "Country Flags";
+	src: url("./fonts/country-flags.woff2") format("woff2");
+	font-display: swap;
+	unicode-range: U+1F1E6-1F1FF;
+}
+
 @theme inline {
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);
@@ -464,6 +474,7 @@
 	[data-app-sidebar] [data-nav-scroll] { scrollbar-width: none; }
 	[data-app-sidebar] [data-nav-scroll]:hover { scrollbar-width: thin; }
 	[data-ai-workspace] { background: var(--background); }
+	[data-country-flag] { font-family: "Country Flags", var(--app-font-sans); }
 	/* A page that fills the screen (the AI workspace) marks its root `data-fills-screen`. The shell is then exactly
 	   the viewport and <main> a column, so the page gets the height the top bar, any announcement banners and the
 	   phone's tab bar leave, whatever they measure: only the page's own panes scroll, never the document. */

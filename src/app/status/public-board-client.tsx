@@ -179,7 +179,7 @@ function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdra
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<span>
 							{t("publicStatus.refreshFailed", { age: formatAge(new Date(polling.refreshedAt).toISOString(), nowMs, locale) })}
-							{polling.nextAttemptAt ? ` ${t("publicStatus.retryIn", { seconds: Math.max(1, Math.round((polling.nextAttemptAt - nowMs) / 1000)) })}` : ""}
+							{polling.nextAttemptAt ? `${locale === "en" ? " " : ""}${t("publicStatus.retryIn", { seconds: Math.max(1, Math.round((polling.nextAttemptAt - nowMs) / 1000)) })}` : ""}
 						</span>
 						<ActionButton size="xs" variant="outline" onClick={polling.refresh} loading={polling.loading}>{t("publicStatus.retry")}</ActionButton>
 					</div>

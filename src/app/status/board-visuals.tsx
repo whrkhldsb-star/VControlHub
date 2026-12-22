@@ -29,7 +29,7 @@ export function CountryFlag({ code, locale, className }: { code: string | null |
 	if (!flag || !code) return null;
 	const name = countryName(code.toUpperCase(), locale);
 	return (
-		<span role="img" aria-label={name} title={name} className={cn("inline-block shrink-0 leading-none", className)}>
+		<span role="img" aria-label={name} title={name} data-country-flag className={cn("inline-block shrink-0 leading-none", className)}>
 			{flag}
 		</span>
 	);
