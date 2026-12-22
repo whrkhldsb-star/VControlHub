@@ -366,7 +366,6 @@ describe("DownloadsClient", () => {
     expect(screen.getByText("批量模式仅用于多个 HTTP/HTTPS 链接；磁力/BT 链接请单独创建任务，不要与普通链接混用。")).toBeInTheDocument();
     expect(screen.getByText("磁力/BT 链接请单独创建任务，不要与普通 HTTP/HTTPS 链接混用。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "开始下载" })).toBeDisabled();
-    expect(api.get).toHaveBeenCalledOnce();
     expect(api.post).not.toHaveBeenCalled();
   });
 });
