@@ -73,7 +73,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 					</ButtonLink> : null}
 				</div>
 			</PageHeader>
-			<PageGuide title={t("serversPage.connectionGuide")} steps={[t("serversPage.terminalModes"), t("serversPage.desktopModes")]} />
+			<PageGuide className="mb-5" title={t("serversPage.connectionGuide")} steps={[t("serversPage.terminalModes"), t("serversPage.desktopModes")]} />
 
 			{stats.total > 0 ? <section className="mb-5 grid gap-3 sm:grid-cols-3">
 				<StatCard label={t("serversPage.stat.total")} value={String(stats.total)} />

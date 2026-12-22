@@ -119,7 +119,8 @@ export function AppTopbar({ appName }: { appName: string }) {
 			<Link
 				href="/dashboard"
 				aria-label={t("shell.nav.home")}
-				className="shrink-0 rounded-lg lg:hidden"
+				// A phone has room for the page's name or the brand, and its bottom bar leads to the dashboard as well.
+				className="shrink-0 rounded-lg max-sm:hidden lg:hidden"
 			>
 				<BrandTile size={28} />
 			</Link>
@@ -144,7 +145,7 @@ export function AppTopbar({ appName }: { appName: string }) {
 						const hiddenOnPhone = Boolean(crumb.group) && !last;
 						const separatorHiddenOnPhone = Boolean(crumbs[index - 1]?.group);
 						return (
-							<li key={`${index}-${crumb.label}`} className={cn("flex min-w-0 items-center gap-1", hiddenOnPhone && "max-sm:hidden", !last && "shrink-[2]")}>
+							<li key={`${index}-${crumb.label}`} className={cn("flex min-w-0 items-center gap-1", hiddenOnPhone && "max-sm:hidden", !last && "shrink-[2] max-sm:shrink-[20]")}>
 								{index > 0 ? <IconChevronRight size={13} className={cn("shrink-0 text-[var(--text-disabled)]", separatorHiddenOnPhone && "max-sm:hidden")} /> : null}
 								{crumb.href && !last ? (
 									<Link href={crumb.href} className="truncate text-[var(--text-muted)] transition hover:text-[var(--text-primary)]">
@@ -177,7 +178,7 @@ export function AppTopbar({ appName }: { appName: string }) {
 					aria-label={scopeLabel}
 					title={scopeLabel}
 					className={cn(
-						"h-8 max-w-[9rem] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:max-w-[12rem]",
+						"h-8 max-w-[5.75rem] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:max-w-[12rem]",
 						collapsed ? "flex" : "flex lg:hidden",
 					)}
 				>

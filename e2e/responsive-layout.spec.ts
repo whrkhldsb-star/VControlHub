@@ -87,11 +87,16 @@ for (const width of [390, 768, 1440]) {
 						timeout: 30_000,
 						message: `${path} finite requests should settle before measuring layout`,
 					}).toEqual([]);
-					const dimensions = await page.evaluate(() => ({
-						width: document.documentElement.clientWidth,
-						scroll: document.documentElement.scrollWidth,
-					}));
+					const dimensions = await page.evaluate(() => {
+						const name = document.querySelector("[data-topbar] [aria-current=page]");
+						return {
+							width: document.documentElement.clientWidth,
+							scroll: document.documentElement.scrollWidth,
+							cutName: name && name.clientWidth < Math.min(name.scrollWidth, 48) ? `${name.textContent}: ${name.clientWidth}px` : null,
+						};
+					});
 					expect.soft(dimensions.scroll - dimensions.width, `${path} horizontal overflow at ${width}px`).toBeLessThanOrEqual(1);
+					expect.soft(dimensions.cutName, `${path} the top bar names the page at ${width}px`).toBeNull();
 					if (["/", "/files", "/shares", "/settings", "/audit", "/servers"].includes(path)) {
 						await page.screenshot({ path: testInfo.outputPath(`${path.slice(1) || "dashboard"}-${width}.png`) });
 					}

@@ -84,8 +84,8 @@ export function DashboardSetupChecklist({ items }: Props) {
 	};
 
 	const done = items.length - pending;
-	const links = (group: SetupChecklistItem[]) => <ul className="grid gap-px border-t border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-5">
-		{group.map(item => <li key={item.id} className="bg-[var(--surface)]">
+	const links = (group: SetupChecklistItem[]) => <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-px border-t border-[var(--border-subtle)]">
+		{group.map(item => <li key={item.id} className="outline outline-1 outline-[var(--border-subtle)]">
 			<Link href={item.href} className="group flex h-full items-start gap-2.5 px-4 py-3 text-sm hover:bg-[var(--surface-hover)]">
 				<span aria-hidden className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full ${item.done ? "bg-[var(--color-success-action)] text-white" : "border border-[var(--border-strong)]"}`}>
 					{item.done && <Check size={11} strokeWidth={3} />}</span>

@@ -27,7 +27,7 @@ export default async function FilesSyncPage() {
         description={t("filesPage.subPage.syncDesc", locale)}
       />
       <FilesSubpageNav recycleBinCount={pagination.totalItems} />
-      <PageGuide title={t("filesPage.syncJobs.guide", locale)} steps={[t("filesPage.syncJobs.desc", locale), t("filesPage.syncJobs.guideStep2", locale)]} />
+      <PageGuide className="mb-5" title={t("filesPage.syncJobs.guide", locale)} steps={[t("filesPage.syncJobs.desc", locale), t("filesPage.syncJobs.guideStep2", locale)]} />
       <SurfacePanel>
         <BidirectionalSyncPanel
           canManage={canManage}
