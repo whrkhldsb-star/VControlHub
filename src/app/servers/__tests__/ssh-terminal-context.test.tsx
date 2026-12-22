@@ -107,3 +107,88 @@ describe("SshTerminalProvider", () => {
 		expect(workbench()).toHaveAttribute("data-open-seq", "4");
 	});
 });
+
+describe("SshTerminalProvider after a reload", () => {
+	const key = 'vch-terminal-tabs:["user-1","team-1"]';
+	function remember(savedAt: number, tabs = [{ id: "srv_a-1", serverId: "srv_a", serverName: "Alpha", host: "10.0.0.1:22" }]) {
+		window.sessionStorage.setItem(key, JSON.stringify({ savedAt, tabs }));
+	}
+	function signIn() {
+		document.documentElement.dataset.preferencesUser = "user-1";
+		document.documentElement.dataset.preferencesTeam = "team-1";
+	}
+	function signOut() {
+		delete document.documentElement.dataset.preferencesUser;
+		delete document.documentElement.dataset.preferencesTeam;
+		window.sessionStorage.clear();
+		window.localStorage.clear();
+	}
+
+	it("[F-05] brings the sessions back as a pill that takes them up again when opened", () => {
+		signIn();
+		try {
+			remember(Date.now() - 60_000);
+			render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
+			const pill = screen.getByTestId("ssh-terminal-minimized-pill");
+			expect(pill).toHaveTextContent("sshTerminalManager.resumeCount");
+			// The shells are not taken up behind the user's back: no workbench (and no connection) until opened.
+			expect(screen.queryByTestId("workbench")).toBeNull();
+			// A second reload before the pill is opened still finds them.
+			expect(window.sessionStorage.getItem(key)).toContain("srv_a");
+			act(() => { fireEvent.click(pill); });
+			expect(workbench()).toHaveAttribute("data-tabs", "ssh:srv_a");
+			expect(workbench()).toHaveAttribute("data-minimized", "false");
+		} finally {
+			signOut();
+		}
+	});
+
+	it("[F-05] offers nothing once the gateway no longer keeps the shells, and lets the pill go when that time comes", () => {
+		signIn();
+		vi.useFakeTimers();
+		try {
+			remember(Date.now() - 11 * 60_000);
+			const { unmount } = render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
+			expect(screen.queryByTestId("ssh-terminal-minimized-pill")).toBeNull();
+			expect(window.sessionStorage.getItem(key)).toBeNull();
+			unmount();
+
+			remember(Date.now() - 9 * 60_000);
+			render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
+			expect(screen.getByTestId("ssh-terminal-minimized-pill")).toBeInTheDocument();
+			act(() => { vi.advanceTimersByTime(61_000); });
+			expect(screen.queryByTestId("ssh-terminal-minimized-pill")).toBeNull();
+			expect(window.sessionStorage.getItem(key)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+			signOut();
+		}
+	});
+
+	it("[F-05] remembers the open terminals for this account and customer, and only while the shells are kept", () => {
+		signIn();
+		try {
+			render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
+			click("open-alpha");
+			click("desktop-beta");
+			const stored = JSON.parse(window.sessionStorage.getItem(key)!);
+			expect(stored.tabs).toEqual([expect.objectContaining({ serverId: "srv_a", serverName: "Alpha", host: "10.0.0.1:22" })]);
+			click("close-first");
+			expect(window.sessionStorage.getItem(key)).toBeNull();
+		} finally {
+			signOut();
+		}
+	});
+
+	it("[F-05] does not offer the sessions again when the shells end with the page", () => {
+		signIn();
+		window.localStorage.setItem("ssh-terminal-keep-alive", "0");
+		try {
+			remember(Date.now() - 60_000);
+			render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
+			expect(screen.queryByTestId("ssh-terminal-minimized-pill")).toBeNull();
+		} finally {
+			signOut();
+		}
+	});
+});

@@ -7363,7 +7363,7 @@
   "sshTerminalManager.tabCount": "{count} {count|tab|tabs}",
   "sshTerminalManager.closeTab": "Close {serverName} tab",
   "sshTerminalManager.minimize": "Minimize",
-  "sshTerminalManager.expand": "Expand",
+  "sshTerminalManager.resumeCount": "Resume {count} {count|session|sessions}",
   "sshTerminalManager.resizeHandle": "Drag to resize the SSH terminal",
   "sshTerminalManager.closeAllTitle": "Close all terminal sessions?",
   "sshTerminalManager.closeAllDescription": "This disconnects {count} SSH {count|session|sessions} (including running processes and scrollback) and cannot be undone.",

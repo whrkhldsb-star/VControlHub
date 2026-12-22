@@ -1,11 +1,16 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { SshTerminalTab } from "@/components/ssh-terminal-manager";
 import { PanelLoading, retryPanel } from "@/components/lazy-panel";
 import type { SshTerminalOperatingSystem, TerminalStatus } from "@/components/ssh-terminal-types";
 import { registerActiveWork } from "@/lib/forms/active-work-guard";
+import { TERMINAL_PILL_DOCK, TerminalPill } from "@/components/ssh-terminal-pill";
+import { parseSshTerminalKeepAlive, readSshTerminalKeepAlive } from "@/components/ssh-terminal-keep-alive";
+import { useI18n } from "@/lib/i18n/use-locale";
+import { randomId } from "@/lib/ui/random-id";
+import { forgetTerminalTabs, loadTerminalTabs, saveTerminalTabs, stampTerminalTabs, terminalTabsKey } from "./terminal-tab-memory";
 
 const loadManager = () => import("@/components/ssh-terminal-manager").then(module => module.SshTerminalManager);
 const SshTerminalManager = dynamic(() => loadManager().catch(() => retryPanel(loadManager)), { loading: PanelLoading });
@@ -46,8 +51,6 @@ export function useOptionalSshTerminal() {
 	return useContext(SshTerminalContext);
 }
 
-let tabNonce = 0;
-
 export type TerminalState = {
 	tabs: SshTerminalTab[];
 	activeTabIndex: number;
@@ -55,6 +58,11 @@ export type TerminalState = {
 	minimized: boolean;
 	/** Counts open requests, so one for the tab that is already active is still seen by the workbench. */
 	openSeq: number;
+	/**
+	 * Tabs a reloaded page found in its memory, shown as a pill until it is opened (their shells are taken up
+	 * again then, not before) or until the gateway no longer keeps them (this time, ms).
+	 */
+	dormantUntil: number | null;
 };
 
 export type TerminalAction =
@@ -74,9 +82,12 @@ export type TerminalAction =
 	| { type: "close"; index: number }
 	| { type: "closeAll" }
 	| { type: "select"; index: number }
-	| { type: "status"; tabId: string; status: TerminalStatus };
+	| { type: "status"; tabId: string; status: TerminalStatus }
+	| { type: "restore"; tabs: SshTerminalTab[]; until: number }
+	| { type: "resume" }
+	| { type: "forget" };
 
-export const INITIAL_TERMINAL_STATE: TerminalState = { tabs: [], activeTabIndex: 0, minimized: false, openSeq: 0 };
+export const INITIAL_TERMINAL_STATE: TerminalState = { tabs: [], activeTabIndex: 0, minimized: false, openSeq: 0, dormantUntil: null };
 
 export function terminalReducer(state: TerminalState, action: TerminalAction): TerminalState {
 	switch (action.type) {
@@ -85,7 +96,7 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
 		case "open": {
 			// Opening always shows the workbench and counts as a request: with the workbench folded (or the tab
 			// already active) returning the same state made the click do nothing visible.
-			const shown = { minimized: false, openSeq: state.openSeq + 1 };
+			const shown = { minimized: false, openSeq: state.openSeq + 1, dormantUntil: null };
 			const sameServer = state.tabs.filter((t) => t.serverId === action.server.serverId && (t.kind ?? "ssh") === action.kind);
 			// The default is one tab per server (a second click focuses it). "New session" opens another shell of an
 			// SSH server beside it; a remote desktop stays one per server (Windows would hand the same session over).
@@ -95,7 +106,8 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
 				return { ...state, ...shown, activeTabIndex: existingIdx };
 			}
 			const newTab: SshTerminalTab = {
-				id: `${action.kind === "rdp" ? "rdp-" : ""}${action.server.serverId}-${++tabNonce}`,
+				// Unique across reloads too: a tab's resumable shell is kept under its id.
+				id: `${action.kind === "rdp" ? "rdp-" : ""}${action.server.serverId}-${randomId()}`,
 				kind: action.kind,
 				serverId: action.server.serverId,
 				serverName: action.server.serverName,
@@ -119,7 +131,7 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
 			if (index < 0 || index >= state.tabs.length) return state;
 			const next = state.tabs.filter((_, i) => i !== index);
 			if (next.length === 0) {
-				return { ...state, tabs: [], activeTabIndex: 0, minimized: false };
+				return { ...state, tabs: [], activeTabIndex: 0, minimized: false, dormantUntil: null };
 			}
 			let activeTabIndex = state.activeTabIndex;
 			if (index < state.activeTabIndex) activeTabIndex = state.activeTabIndex - 1;
@@ -129,7 +141,16 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
 			return { ...state, tabs: next, activeTabIndex };
 		}
 		case "closeAll":
-			return { ...state, tabs: [], activeTabIndex: 0, minimized: false };
+			return { ...state, tabs: [], activeTabIndex: 0, minimized: false, dormantUntil: null };
+		case "restore":
+			// A tab opened meanwhile is the user's choice: the memory of the previous page gives way to it.
+			return state.tabs.length > 0 || action.tabs.length === 0
+				? state
+				: { ...state, tabs: action.tabs, activeTabIndex: 0, minimized: true, dormantUntil: action.until };
+		case "resume":
+			return state.dormantUntil === null ? state : { ...state, minimized: false, dormantUntil: null, openSeq: state.openSeq + 1 };
+		case "forget":
+			return state.dormantUntil === null ? state : { ...state, tabs: [], activeTabIndex: 0, minimized: false, dormantUntil: null };
 		case "select": {
 			if (action.index < 0 || action.index >= state.tabs.length) return state;
 			if (action.index === state.activeTabIndex) return state;
@@ -156,11 +177,15 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
 
 export function SshTerminalProvider({ children }: { children: ReactNode }) {
 	const [state, dispatch] = useReducer(terminalReducer, INITIAL_TERMINAL_STATE);
+	const { t } = useI18n();
+	useTerminalTabMemory(state, dispatch);
 
+	// Tabs waiting behind the pill hold no live shell yet: leaving the page loses nothing.
+	const liveTabs = state.dormantUntil === null ? state.tabs.length : 0;
 	useEffect(() => {
-		if (state.tabs.length === 0) return;
-		return registerActiveWork("terminal", state.tabs.length);
-	}, [state.tabs.length]);
+		if (liveTabs === 0) return;
+		return registerActiveWork("terminal", liveTabs);
+	}, [liveTabs]);
 
 	const openTerminal = useCallback((server: {
 		serverId: string;
@@ -201,7 +226,16 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 	return (
 		<SshTerminalContext.Provider value={value}>
 			{children}
-			{state.tabs.length > 0 && (
+			{state.dormantUntil !== null && state.tabs.length > 0 && (
+				<div className={TERMINAL_PILL_DOCK}>
+					<TerminalPill
+						label={t("sshTerminalManager.resumeCount", { count: state.tabs.length })}
+						live={false}
+						onOpen={() => dispatch({ type: "resume" })}
+					/>
+				</div>
+			)}
+			{state.dormantUntil === null && state.tabs.length > 0 && (
 				<SshTerminalManager
 					tabs={state.tabs}
 					activeTabIndex={Math.min(state.activeTabIndex, state.tabs.length - 1)}
@@ -216,4 +250,53 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 			)}
 		</SshTerminalContext.Provider>
 	);
+}
+
+/**
+ * The open terminals outlive a reload: they are remembered for this account and customer, come back folded as
+ * a pill that says they can be taken up again, and are forgotten once the gateway no longer keeps their shells.
+ * With "keep the session" turned off the shells end with the page, so nothing is offered.
+ */
+function useTerminalTabMemory(state: TerminalState, dispatch: (action: TerminalAction) => void) {
+	useEffect(() => {
+		const key = terminalTabsKey();
+		if (!key) return;
+		const storage = window.sessionStorage;
+		const keepAlive = parseSshTerminalKeepAlive(safeRead(() => readSshTerminalKeepAlive(window.localStorage)));
+		const remembered = keepAlive ? loadTerminalTabs(storage, key, Date.now()) : null;
+		if (!keepAlive) forgetTerminalTabs(storage, key);
+		if (remembered) dispatch({ type: "restore", tabs: remembered.tabs, until: remembered.expiresAt });
+		const stamp = () => stampTerminalTabs(storage, key, Date.now());
+		const hidden = () => { if (document.visibilityState === "hidden") stamp(); };
+		window.addEventListener("pagehide", stamp);
+		document.addEventListener("visibilitychange", hidden);
+		return () => {
+			window.removeEventListener("pagehide", stamp);
+			document.removeEventListener("visibilitychange", hidden);
+		};
+	}, [dispatch]);
+
+	// Restored tabs keep the record as the previous page left it; live tabs write theirs. A page that has not
+	// had a tab yet leaves the record alone: it is what the restore above reads.
+	const hadTabs = useRef(false);
+	useEffect(() => {
+		if (state.dormantUntil !== null || (state.tabs.length === 0 && !hadTabs.current)) return;
+		hadTabs.current = state.tabs.length > 0;
+		const key = terminalTabsKey();
+		if (key) saveTerminalTabs(window.sessionStorage, key, state.tabs, Date.now());
+	}, [state.tabs, state.dormantUntil]);
+
+	useEffect(() => {
+		if (state.dormantUntil === null) return;
+		const timer = window.setTimeout(() => {
+			const key = terminalTabsKey();
+			if (key) forgetTerminalTabs(window.sessionStorage, key);
+			dispatch({ type: "forget" });
+		}, Math.max(0, state.dormantUntil - Date.now()));
+		return () => window.clearTimeout(timer);
+	}, [state.dormantUntil, dispatch]);
+}
+
+function safeRead(read: () => string | null): string | null {
+	try { return read(); } catch { return null; }
 }

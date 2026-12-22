@@ -7363,7 +7363,7 @@
   "sshTerminalManager.tabCount": "{count} 个标签",
   "sshTerminalManager.closeTab": "关闭 {serverName} 标签",
   "sshTerminalManager.minimize": "最小化",
-  "sshTerminalManager.expand": "展开",
+  "sshTerminalManager.resumeCount": "{count} 个会话可接回",
   "sshTerminalManager.resizeHandle": "拖动调整 SSH 终端高度",
   "sshTerminalManager.closeAllTitle": "关闭全部终端会话？",
   "sshTerminalManager.closeAllDescription": "即将断开 {count} 个 SSH 会话（包括正在运行的进程与回滚内容），且无法恢复。",
