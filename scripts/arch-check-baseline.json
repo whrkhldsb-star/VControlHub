@@ -408,7 +408,7 @@
       "value": 29,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 504,
-        "src/components/ssh-terminal-panel.tsx": 633,
+        "src/components/ssh-terminal-panel.tsx": 582,
         "src/components/ui-primitives.tsx": 690,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 562,
@@ -427,7 +427,7 @@
         "src/lib/public-status/projection.ts": 511,
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
         "src/lib/server/direct-gateway.ts": 633,
-        "src/lib/server/service-internals.ts": 562,
+        "src/lib/server/service-internals.ts": 561,
         "src/lib/ssh/sftp-service.ts": 523,
         "src/lib/storage/file-versions.ts": 546,
         "src/lib/storage/offsite/s3-client.ts": 567,

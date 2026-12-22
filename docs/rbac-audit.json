@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T17:34:41.466Z",
+  "generatedAt": "2026-12-22T22:31:18.601Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
@@ -654,19 +654,19 @@
         },
         {
           "path": "src/app/api/backup-schedules/route.ts",
-          "line": 30
+          "line": 44
         },
         {
           "path": "src/app/api/backup-schedules/route.ts",
-          "line": 30
+          "line": 44
         },
         {
           "path": "src/app/api/backup-schedules/route.ts",
-          "line": 55
+          "line": 69
         },
         {
           "path": "src/app/api/backup-schedules/route.ts",
-          "line": 55
+          "line": 69
         },
         {
           "path": "src/app/api/backups/[id]/retry/route.ts",
@@ -710,11 +710,11 @@
         },
         {
           "path": "src/app/api/backups/retention/route.ts",
-          "line": 39
+          "line": 38
         },
         {
           "path": "src/app/api/backups/retention/route.ts",
-          "line": 39
+          "line": 38
         },
         {
           "path": "src/app/api/backups/route.ts",
@@ -751,11 +751,11 @@
       "files": [
         {
           "path": "src/app/api/backup-schedules/route.ts",
-          "line": 19
+          "line": 21
         },
         {
           "path": "src/app/api/backup-schedules/route.ts",
-          "line": 19
+          "line": 21
         },
         {
           "path": "src/app/api/backups/migration/route.ts",
@@ -775,11 +775,11 @@
         },
         {
           "path": "src/app/api/backups/retention/route.ts",
-          "line": 21
+          "line": 20
         },
         {
           "path": "src/app/api/backups/retention/route.ts",
-          "line": 21
+          "line": 20
         },
         {
           "path": "src/app/api/backups/route.ts",
@@ -1269,7 +1269,7 @@
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 55
+          "line": 60
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -1444,7 +1444,7 @@
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 23
+          "line": 24
         },
         {
           "path": "src/app/dashboard-content.tsx",
@@ -2826,7 +2826,7 @@
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 21
+          "line": 22
         },
         {
           "path": "src/app/cost-summary/page.tsx",
@@ -3139,7 +3139,7 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 18
+          "line": 22
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
@@ -3301,7 +3301,7 @@
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 54
+          "line": 59
         },
         {
           "path": "src/app/servers/actions-form-options.ts",
@@ -3467,7 +3467,7 @@
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 24
+          "line": 25
         },
         {
           "path": "src/app/snippets/page.tsx",
@@ -3543,7 +3543,7 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 18
+          "line": 22
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
@@ -3674,7 +3674,7 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 18
+          "line": 22
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
@@ -3964,7 +3964,7 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 18
+          "line": 22
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
@@ -4199,11 +4199,11 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 18
+          "line": 22
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 18
+          "line": 22
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
@@ -4290,7 +4290,7 @@
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 55
+          "line": 60
         },
         {
           "path": "src/app/dashboard-content.tsx",
