@@ -69,6 +69,31 @@ describe("Windows Agent choices", () => {
 		expect(choices(container)).toEqual(["native"]);
 	});
 
+	it("folds the install instructions away while the pinned native Agent is online, and shows a command it issued", async () => {
+		mocks.post.mockResolvedValueOnce(issued("native line"));
+		const { container } = panel({ agentVersion: "vch-agent/9.8.7", agentOnline: true });
+		const folded = container.querySelector("details")!;
+		expect(folded).not.toHaveAttribute("open");
+		expect(folded).toHaveTextContent("重新安装 Agent");
+		expect(folded).toHaveTextContent("获取原生 Agent 安装命令");
+		expect(container).not.toHaveTextContent("提供更新的");
+		await act(async () => { fireEvent.click(screen.getByText("获取原生 Agent 安装命令")); });
+		await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "签发新命令" })); });
+		expect((await screen.findByText("native line")).closest("details")).toBeNull();
+	});
+
+	it.each([
+		["offline", { agentVersion: "vch-agent/9.8.7", agentOnline: false }, false],
+		["older than the pinned build", { agentVersion: "vch-agent/9.8.6", agentOnline: true }, true],
+		["the script Agent", { agentVersion: "1.5.7", agentOnline: true }, false],
+	])("shows them at once when the Agent is %s", (_case, props, older) => {
+		const { container } = panel(props);
+		expect(container.querySelector("details")).toBeNull();
+		expect(screen.getByRole("button", { name: "获取原生 Agent 安装命令" })).toBeInTheDocument();
+		if (older) expect(container).toHaveTextContent("这个 Hub 提供更新的 vch-agent/9.8.7");
+		else expect(container).not.toHaveTextContent("提供更新的");
+	});
+
 	it("says the native program is not published yet and offers the script Agent as before", () => {
 		mocks.pin = null;
 		const { container } = panel();

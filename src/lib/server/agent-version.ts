@@ -28,6 +28,11 @@ export function isNativeAgentVersion(version: string | null | undefined): boolea
   return version?.startsWith("vch-agent/") ?? false;
 }
 
+/** A native Agent older than the build this hub pins. Nothing replaces it by itself: its server page says so. */
+export function isNativeAgentOutdated(version: string | null | undefined, pinned: string | null | undefined): boolean {
+  return !!version && !!pinned && isNativeAgentVersion(version) && version.localeCompare(pinned, "en", { numeric: true }) < 0;
+}
+
 export function isAgentOutdated(version: string | null | undefined, platform: AgentPlatform = "linux"): boolean {
   return !!version && isScriptAgentVersion(version) && version.localeCompare(currentAgentVersion(platform), "en", { numeric: true }) < 0;
 }

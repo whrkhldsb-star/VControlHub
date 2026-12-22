@@ -8,7 +8,7 @@ vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 
 import { buildAgentPowerShell, buildAgentPython } from "../agent-service";
-import { AGENT_VERSION, WINDOWS_AGENT_VERSION, currentAgentVersion, isAgentOutdated } from "../agent-version";
+import { AGENT_VERSION, WINDOWS_AGENT_VERSION, currentAgentVersion, isAgentOutdated, isNativeAgentOutdated } from "../agent-version";
 
 const HUB = "https://hub.example.com";
 const TOKEN = "vca_fingerprint_token";
@@ -41,6 +41,18 @@ describe("Agent versions", () => {
 	it.each(["2.0.0-dev", "2.0.0", "3.1.0", "0.1.0", "vch-agent/1.0.0", "vch-agent/1.5.0", "vch-agent/2.0.0", "1.5.10"])("never offers a script downgrade to %s", version => {
 		expect(isAgentOutdated(version)).toBe(false);
 		expect(isAgentOutdated(version, "windows")).toBe(false);
+	});
+
+	it.each([
+		["vch-agent/0.2.0", "vch-agent/0.2.1", true],
+		["vch-agent/0.9.0", "vch-agent/0.10.0", true],
+		["vch-agent/0.2.1", "vch-agent/0.2.1", false],
+		["vch-agent/0.3.0", "vch-agent/0.2.1", false],
+		["1.5.6", "vch-agent/0.2.1", false],
+		["vch-agent/0.2.0", null, false],
+		[null, "vch-agent/0.2.1", false],
+	])("native build %s while %s is pinned: outdated %s", (version, pinned, outdated) => {
+		expect(isNativeAgentOutdated(version, pinned)).toBe(outdated);
 	});
 
 	it("a Linux release does not ask Windows nodes to install again", () => {

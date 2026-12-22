@@ -8,10 +8,11 @@ import { SubmitButton } from "@/components/submit-button";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { nativeWindowsAgentRelease } from "@/lib/server/agent/native-release";
-import { WINDOWS_AGENT_VERSION, isAgentOutdated, isNativeAgentVersion, isScriptAgentVersion } from "@/lib/server/agent-version";
+import { WINDOWS_AGENT_VERSION, isAgentOutdated, isNativeAgentOutdated, isNativeAgentVersion, isScriptAgentVersion } from "@/lib/server/agent-version";
 import { useServerForm } from "./use-server-form";
 
 import { ActionButton } from "@/components/action-button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { Copy } from "@/components/icons";
 import { copyText } from "@/lib/ui/clipboard";
@@ -57,6 +58,7 @@ export function WindowsAgentInstallPanel({
   const confirmedRef = useRef(false);
   const release = nativeWindowsAgentRelease();
   const outdated = isAgentOutdated(agentVersion, "windows");
+  const nativeOutdated = isNativeAgentOutdated(agentVersion, release?.version);
   const offers: Installer[] = canManageServers ? [
     ...(release ? ["native" as const] : []),
     ...(!agentVersion || isScriptAgentVersion(agentVersion) ? ["script" as const] : []),
@@ -87,6 +89,65 @@ export function WindowsAgentInstallPanel({
     </form>
   );
 
+  const installation = <>
+    {offers.length > 0 && <div className="space-y-2 text-xs leading-5">
+      {hub && <p className="break-all">{t("serversPage.windows.hubDestination", { origin: hub.origin })}</p>}
+      {(!hub || hub.local || !hub.origin.startsWith("https://")) && <Notice tone="warning" compact>
+        {hub?.local && <p>{t("serversPage.windows.hubLocal")}</p>}
+        <p>{t("serversPage.windows.hubConfiguration")}</p>
+      </Notice>}
+      {!release && canManageServers ? <p className="text-[var(--text-muted)]">{t("serversPage.windows.nativeUnpublished")}</p> : null}
+      <p>{t("serversPage.windows.commandSecret")}</p>
+      <p className="text-[var(--text-muted)]">{t("serversPage.windows.firstConnection")}</p>
+    </div>}
+    {expired && <p role="status" className="text-xs text-[var(--warning)]">{t("serversPage.windows.commandExpired")}</p>}
+    {state?.installCommand && !expired && canManageServers ? (
+      <div className="space-y-2">
+        <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
+        <p className="text-xs font-medium text-[var(--text-primary)]">{t("serversPage.windows.installCommandTitle")}</p>
+        <p className="text-xs leading-5 text-[var(--text-muted)]">{t("serversPage.windows.installCommandHint")}</p>
+        <code data-inset="" data-agent-install-command className="block max-h-32 overflow-y-auto break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
+          {state.installCommand}
+        </code>
+        <ActionButton
+          size="sm"
+          variant="secondary"
+          icon={<Copy aria-hidden />}
+          onClick={() => {
+            if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
+              setExpiredAt(expiresAt);
+              return;
+            }
+            void copyText(state.installCommand ?? "").then((copied) => {
+              setCopyState(copied ? "copied" : "failed");
+              if (copied) window.setTimeout(() => setCopyState("idle"), 2000);
+            });
+          }}
+        >
+          {copyState === "copied" ? t("serversPage.windows.installCommandCopied") : t("serversPage.windows.copyCommand")}
+        </ActionButton>
+        {copyState === "failed" ? <p role="alert" className="text-xs text-[var(--danger)]">{t("serversPage.windows.copyFailed")}</p> : null}
+      </div>
+    ) : offers.length > 0 ? (
+      <div className="space-y-2">
+        {agentOnline ? <p className="text-xs text-[var(--warning)]">{t("serversPage.windows.reissueWarning")}</p> : null}
+        {release ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {offers.map(installer => (
+              <div key={installer} data-tile data-agent-installer={installer} className="space-y-2 p-3 text-xs leading-5">
+                <p className="font-medium text-[var(--text-primary)]">{t(installer === "native" ? "serversPage.windows.nativeChoice" : "serversPage.windows.scriptChoice")}</p>
+                <p className="text-[var(--text-muted)]">{installer === "native" ? t("serversPage.windows.nativeChoiceHint", { version: release.version }) : t("serversPage.windows.scriptChoiceHint")}</p>
+                {installForm(installer)}
+              </div>
+            ))}
+          </div>
+        ) : installForm("script")}
+      </div>
+    ) : null}
+  </>;
+  // A connected Agent of the build this hub installs needs nothing: how to install one stays folded away.
+  const settled = agentOnline && !nativeOutdated && isNativeAgentVersion(agentVersion) && offers.length > 0 && !state?.installCommand && !expired;
+
   return (
     <div data-inset className="mt-4 space-y-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -107,6 +168,10 @@ export function WindowsAgentInstallPanel({
         </p>
       ) : null}
 
+      {nativeOutdated && canManageServers ? (
+        <p className="text-xs text-[var(--warning)]">{t("serversPage.windows.nativeOutdated", { latest: release?.version ?? "" })}</p>
+      ) : null}
+
       {agentLastError ? (
         <p className="break-words text-xs text-[var(--text-muted)]">
           {t("serversPage.windows.agentLastError")}{t("common.colon")}{agentLastError}
@@ -121,60 +186,7 @@ export function WindowsAgentInstallPanel({
         <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
       ) : null}
 
-      {offers.length > 0 && <div className="space-y-2 text-xs leading-5">
-        {hub && <p className="break-all">{t("serversPage.windows.hubDestination", { origin: hub.origin })}</p>}
-        {(!hub || hub.local || !hub.origin.startsWith("https://")) && <Notice tone="warning" compact>
-          {hub?.local && <p>{t("serversPage.windows.hubLocal")}</p>}
-          <p>{t("serversPage.windows.hubConfiguration")}</p>
-        </Notice>}
-        {!release && canManageServers ? <p className="text-[var(--text-muted)]">{t("serversPage.windows.nativeUnpublished")}</p> : null}
-        <p>{t("serversPage.windows.commandSecret")}</p>
-        <p className="text-[var(--text-muted)]">{t("serversPage.windows.firstConnection")}</p>
-      </div>}
-      {expired && <p role="status" className="text-xs text-[var(--warning)]">{t("serversPage.windows.commandExpired")}</p>}
-      {state?.installCommand && !expired && canManageServers ? (
-        <div className="space-y-2">
-          <p role="status" className="text-xs text-[var(--success)]">{state.success}</p>
-          <p className="text-xs font-medium text-[var(--text-primary)]">{t("serversPage.windows.installCommandTitle")}</p>
-          <p className="text-xs leading-5 text-[var(--text-muted)]">{t("serversPage.windows.installCommandHint")}</p>
-          <code data-inset="" data-agent-install-command className="block max-h-32 overflow-y-auto break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
-            {state.installCommand}
-          </code>
-          <ActionButton
-            size="sm"
-            variant="secondary"
-            icon={<Copy aria-hidden />}
-            onClick={() => {
-              if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
-                setExpiredAt(expiresAt);
-                return;
-              }
-              void copyText(state.installCommand ?? "").then((copied) => {
-                setCopyState(copied ? "copied" : "failed");
-                if (copied) window.setTimeout(() => setCopyState("idle"), 2000);
-              });
-            }}
-          >
-            {copyState === "copied" ? t("serversPage.windows.installCommandCopied") : t("serversPage.windows.copyCommand")}
-          </ActionButton>
-          {copyState === "failed" ? <p role="alert" className="text-xs text-[var(--danger)]">{t("serversPage.windows.copyFailed")}</p> : null}
-        </div>
-      ) : offers.length > 0 ? (
-        <div className="space-y-2">
-          {agentOnline ? <p className="text-xs text-[var(--warning)]">{t("serversPage.windows.reissueWarning")}</p> : null}
-          {release ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {offers.map(installer => (
-                <div key={installer} data-tile data-agent-installer={installer} className="space-y-2 p-3 text-xs leading-5">
-                  <p className="font-medium text-[var(--text-primary)]">{t(installer === "native" ? "serversPage.windows.nativeChoice" : "serversPage.windows.scriptChoice")}</p>
-                  <p className="text-[var(--text-muted)]">{installer === "native" ? t("serversPage.windows.nativeChoiceHint", { version: release.version }) : t("serversPage.windows.scriptChoiceHint")}</p>
-                  {installForm(installer)}
-                </div>
-              ))}
-            </div>
-          ) : installForm("script")}
-        </div>
-      ) : null}
+      {settled ? <Disclosure variant="inset" title={t("serversPage.windows.reinstall")}><div className="space-y-2">{installation}</div></Disclosure> : installation}
       <ConfirmDialog
         open={confirming !== null}
         title={t("serversPage.windows.reissueConfirmTitle")}
