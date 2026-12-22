@@ -2,30 +2,34 @@
 
 import { useState } from "react";
 import { copyText } from "@/lib/ui/clipboard";
-import { useRouter } from "next/navigation";
 
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ServerActionState } from "./use-server-form";
 import { ActionButton } from "@/components/action-button";
+import { InlineLoading } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
 type Props = {
   serverId: string;
   serverName: string;
+  /** What refers to the server is being looked up. */
+  looking: boolean;
   deleteAction: (formData: FormData) => void | Promise<void>;
   deleteState: ServerActionState;
+  onCancel: () => void;
 };
 
 export function ServerCardDeleteForm({
   serverId,
   serverName,
+  looking,
   deleteAction,
   deleteState,
+  onCancel,
 }: Props) {
   const { t } = useI18n();
-  const router = useRouter();
   const [copied, setCopied] = useState<boolean | null>(null);
   const isConfirming =
     deleteState.relatedStorageCount !== undefined &&
@@ -86,24 +90,12 @@ export function ServerCardDeleteForm({
             >
               {t("common.confirmDelete")}
             </SubmitButton>
-            <ActionButton variant="secondary"
-              onClick={() => router.refresh()}
-
-              className="flex-1"
-            >
-              {t("serverCardActions.delete.cancel")}
+            <ActionButton variant="secondary" onClick={onCancel} className="flex-1">
+              {t("common.cancel")}
             </ActionButton>
           </div>
         </div>
-      ) : (
-        <SubmitButton
-          pendingLabel={t("serverCardActions.delete.pendingLookup")}
-          variant="danger"
-          className="w-full"
-        >
-          {t("serverCardActions.delete.confirm")}
-        </SubmitButton>
-      )}
+      ) : looking ? <InlineLoading label={t("serverCardActions.delete.pendingLookup")} /> : null}
       {deleteState.error ? (
         <div role="alert" className="text-xs text-[var(--danger)]">
           {deleteState.error}

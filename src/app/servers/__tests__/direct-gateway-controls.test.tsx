@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { renderWithI18n as render, renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
@@ -8,9 +8,11 @@ import { ServerCreateForm } from "../server-create-form";
 import { ServerCardActions } from "../server-card-actions";
 import { ServerCardEditForm } from "../server-card-edit-form";
 
-const { refreshMock, actionStateOverrides } = vi.hoisted(() => ({
+const { refreshMock, actionStateOverrides, sent } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   actionStateOverrides: [] as unknown[],
+  /** What was sent, as [form, fields]. */
+  sent: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -19,7 +21,8 @@ vi.mock("next/navigation", () => ({
 
 // The states a test pushes are, in order, the toggle, delete, update and direct-gateway forms': each re-render reads the same ones.
 vi.mock("../use-server-form", () => ({
-  useServerForm: (kind: "toggle" | "delete" | "update" | "direct-gateway") => [actionStateOverrides[{ toggle: 0, delete: 1, update: 2, "direct-gateway": 3 }[kind]] ?? {}, vi.fn()],
+  useServerForm: (kind: "toggle" | "delete" | "update" | "direct-gateway") => [actionStateOverrides[{ toggle: 0, delete: 1, update: 2, "direct-gateway": 3 }[kind]] ?? {},
+    async (data: FormData) => { sent(kind, Object.fromEntries(data)); }, vi.fn()],
 }));
 
 /** The profile's changes stand in the server's "⋯" menu. */
@@ -235,7 +238,7 @@ describe("server direct gateway controls", () => {
     expect(screen.queryByText(/已启用目标服务器直连/)).not.toBeInTheDocument();
   });
 
-  it("cancels delete confirmation by refreshing current route instead of reloading the whole page", async () => {
+  it("looks the server's references up as soon as deleting is chosen, and closes on cancel", async () => {
     const user = userEvent.setup();
     actionStateOverrides.push(
       { error: undefined, success: undefined, relatedStorageCount: undefined },
@@ -255,9 +258,11 @@ describe("server direct gateway controls", () => {
     );
 
     await chooseFromMenu("删除节点", user);
-    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(sent.mock.calls).toEqual([["delete", { serverId: "srv_1" }]]);
+    await user.click(within(screen.getByRole("group", { name: "确认删除“prod”？" })).getByRole("button", { name: "取消" }));
 
-    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: "确认删除“prod”？" })).toBeNull();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("requires typed VPS name confirmation before destructive delete", async () => {
@@ -482,9 +487,31 @@ describe("a server's actions in its details", () => {
     await user.click(screen.getByRole("button", { name: /的更多操作/ }));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(items).toEqual(["编辑节点", "重新验证主机指纹", "转移到其他客户", "停用节点", "删除节点"]);
-    await user.click(screen.getByRole("menuitem", { name: "停用节点" }));
-    // Disabling still takes its own press, beside a way back.
-    expect(screen.getByRole("button", { name: "停用节点" })).toHaveAttribute("type", "submit");
-    expect(screen.getByRole("button", { name: "取消" })).toBeInTheDocument();
+  });
+
+  it("[G-08] asks before it disables, and says what stops", async () => {
+    const user = userEvent.setup();
+    render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22} enabled canManageServers />);
+    await chooseFromMenu("停用节点", user);
+    const dialog = screen.getByRole("dialog", { name: "停用“prod”？" });
+    expect(dialog).toHaveTextContent("资料会保留，可以随时再启用。");
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(sent).not.toHaveBeenCalled();
+    await chooseFromMenu("停用节点", user);
+    await user.click(within(screen.getByRole("dialog", { name: "停用“prod”？" })).getByRole("button", { name: "停用节点" }));
+    expect(sent.mock.calls).toEqual([["toggle", { serverId: "srv_1", enabled: "false" }]]);
+    expect(screen.queryByRole("dialog", { name: "停用“prod”？" })).toBeNull();
+  });
+
+  it("[G-08] enables with the menu's press alone and leaves no opposite button in its place", async () => {
+    const user = userEvent.setup();
+    actionStateOverrides.push({ success: "节点状态已更新。" });
+    const props = { serverId: "srv_1", serverName: "prod", host: "203.0.113.10", port: 22, canManageServers: true };
+    const { rerender } = render(<ServerCardActions {...props} enabled={false} />);
+    await chooseFromMenu("启用节点", user);
+    expect(sent.mock.calls).toEqual([["toggle", { serverId: "srv_1", enabled: "true" }]]);
+    rerender(<ServerCardActions {...props} enabled />);
+    expect(screen.getByText("节点状态已更新。")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /停用节点|启用节点/ })).toBeNull();
   });
 });

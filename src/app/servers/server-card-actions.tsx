@@ -6,6 +6,7 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SubmitButton } from "@/components/submit-button";
 import { useI18n } from "@/lib/i18n/use-locale";
 
+import { useProfileChanges } from "./use-profile-changes";
 import { useServerForm, type ServerActionState } from "./use-server-form";
 import { ServerCardDirectGatewayForm, type ServerCardDirectGateway } from "./server-card-actions-direct-gateway";
 import { ServerCardTransferForm, type TransferFormHandle } from "./server-card-transfer-form";
@@ -15,7 +16,8 @@ import { HostKeyComparison, ServerHostKeyReverify } from "./server-host-key-reve
 import { useSshTerminal } from "./ssh-terminal-context";
 import { ActionButton, ButtonLink, type ButtonSize } from "@/components/action-button";
 import { RowActions } from "@/components/row-actions-menu";
-import { Notice } from "@/components/ui-primitives";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { ServerConnectionAction } from "./server-connection-action";
 import type { ServerBillingDto } from "@/lib/server/billing-form";
 import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
@@ -72,9 +74,6 @@ type ServerCardActionsProps = {
 	commandHref?: string;
 };
 
-/** The profile change a details view has open under its action row, chosen from the "⋯" menu. */
-type ProfileSection = "edit" | "toggle" | "hostKey" | "delete" | null;
-
 function useProfileEditor(editState: ServerActionState) {
 	const [showEdit, setShowEdit] = useState(false);
 	const [dirty, setDirty] = useState(false);
@@ -126,8 +125,6 @@ export function ServerCardActions({
 	commandHref,
 }: ServerCardActionsProps) {
 	const { t } = useI18n();
-	const [toggleState, toggleAction] = useServerForm("toggle");
-	const [deleteState, deleteAction] = useServerForm("delete");
 	const [editState, editAction] = useServerForm("update");
 	const { showEdit, setShowEdit, setDirty, requestDiscard, requestAction, discardDialog } = useProfileEditor(editState);
 	useImperativeHandle(closeGuard, () => requestAction, [requestAction]);
@@ -135,15 +132,9 @@ export function ServerCardActions({
 	// Another shell on the same server, once one is open (the terminal button focuses the open tab).
 	const terminalOpen = terminal.hasTerminal?.(serverId) ?? false;
 	const canEditProfile = canManageServers && !profileLocked;
-	const [section, setSection] = useState<ProfileSection>(null);
 	const transferForm = useRef<TransferFormHandle>(null);
-	// A section stays open while its form still has something to say (a host key to confirm, a refusal, a result).
-	const toggleOpen = section === "toggle" || Boolean(toggleState.hostKeySha256 || toggleState.error || toggleState.success);
-	const choose = (next: Exclude<ProfileSection, null>) => {
-		if (showEdit && next !== "edit") return requestDiscard();
-		if (next === "edit") setShowEdit(true);
-		setSection(next);
-	};
+	const changes = useProfileChanges({ serverId, editing: showEdit, openEditor: () => setShowEdit(true), requestDiscard });
+	const { section, toggleState } = changes;
 
 	const requestConnect = (open: () => void) => requestAction(() => {
 		onSshConnect?.();
@@ -188,12 +179,14 @@ export function ServerCardActions({
 					name={serverName}
 					className="ml-auto"
 					items={[
-						canEditProfile && { label: t("serverCardActions.edit.toggleShow"), onSelect: () => choose("edit") },
+						canEditProfile && { label: t("serverCardActions.edit.toggleShow"), onSelect: () => changes.choose("edit") },
 						canEditProfile && !LOCAL_HOSTS.has(host.toLowerCase()) && (operatingSystem !== "WINDOWS" || Boolean(storageNodeId))
-							&& { label: t("serversPage.hostKey.reverify"), onSelect: () => choose("hostKey") },
-						canTransfer && { label: t("serverCardActions.transfer.open"), onSelect: () => { setSection(null); transferForm.current?.open(); } },
-						canEditProfile && { label: t(enabled ? "serverCardActions.toggle.disable" : "serverCardActions.toggle.enable"), onSelect: () => choose("toggle"), danger: enabled },
-						canEditProfile && { label: t("serverCardActions.delete.confirm"), onSelect: () => choose("delete"), danger: true },
+							&& { label: t("serversPage.hostKey.reverify"), onSelect: () => changes.choose("hostKey") },
+						canTransfer && { label: t("serverCardActions.transfer.open"), onSelect: () => { changes.close(); transferForm.current?.open(); } },
+						canEditProfile && (enabled
+							? { label: t("serverCardActions.toggle.disable"), onSelect: changes.askToDisable, danger: true }
+							: { label: t("serverCardActions.toggle.enable"), onSelect: changes.enable }),
+						canEditProfile && { label: t("serverCardActions.delete.confirm"), onSelect: changes.askToDelete, danger: true },
 					]}
 				/>
 			</div>
@@ -244,9 +237,21 @@ export function ServerCardActions({
 				<ActionButton variant="secondary" className="w-full" onClick={requestDiscard}>{t("serverCardActions.edit.toggleHide")}</ActionButton>
 			) : null}
 
-			{canEditProfile && toggleOpen ? (
-				<ProfileToggleForm serverId={serverId} enabled={enabled} state={toggleState} action={toggleAction} onCancel={() => setSection(null)} />
+			{canEditProfile && (section === "toggle" || toggleState.hostKeySha256) ? (
+				changes.working ? <InlineLoading label={t("serverCardActions.toggle.enabling")} />
+					: !enabled && toggleState.hostKeySha256 ? <EnableHostKeyForm serverId={serverId} state={toggleState} action={changes.toggleAction} onCancel={changes.close} />
+						: toggleState.error ? <Notice tone="danger" compact>{toggleState.error}</Notice>
+							: toggleState.success ? <Notice tone="success" compact>{toggleState.success}</Notice> : null
 			) : null}
+			<ConfirmDialog
+				open={changes.confirmingDisable}
+				title={t("serverCardActions.toggle.disableTitle", { name: serverName })}
+				description={t("serverCardActions.toggle.disableDesc")}
+				cancelLabel={t("common.cancel")}
+				confirmLabel={t("serverCardActions.toggle.disable")}
+				onCancel={changes.close}
+				onConfirm={changes.disable}
+			/>
 
 			{/* A reinstalled VPS presents a new host key: this is the way to trust it again. */}
 			{canEditProfile && section === "hostKey" ? <ServerHostKeyReverify serverId={serverId} /> : null}
@@ -260,51 +265,43 @@ export function ServerCardActions({
 				<ServerCardDeleteForm
 					serverId={serverId}
 					serverName={serverName}
-					deleteAction={deleteAction}
-					deleteState={deleteState}
+					looking={changes.working}
+					deleteAction={changes.deleteAction}
+					deleteState={changes.deleteState}
+					onCancel={changes.close}
 				/>
 			) : null}
 		</div>
 	);
 }
 
-/** Disabling or enabling, opened from the menu: its own press beside a way back, and the host key to confirm first. */
-function ProfileToggleForm({ serverId, enabled, state, action, onCancel }: {
+/** Enabling met a host key nobody confirmed yet, or another one than before: it is compared and accepted first. */
+function EnableHostKeyForm({ serverId, state, action, onCancel }: {
 	serverId: string;
-	enabled: boolean;
 	state: ServerActionState;
 	action: (formData: FormData) => void;
 	onCancel: () => void;
 }) {
 	const { t } = useI18n();
+	const changed = Boolean(state.previousHostKeySha256);
 	return (
 		<form action={action} className="space-y-2">
-			<input type="hidden" name="enabled" value={String(!enabled)} />
+			<input type="hidden" name="enabled" value="true" />
 			<input type="hidden" name="serverId" value={serverId} />
-			{!enabled && state.hostKeySha256 ? (
-				<Notice tone="warning" role="group" compact>
-					<p className="font-medium text-[var(--text-primary)]">{t(state.previousHostKeySha256 ? "serversPage.hostKey.changedTitle" : "serverCardActions.toggle.hostKeyTitle")}</p>
-					<p className="mb-2">{t(state.previousHostKeySha256 ? "serversPage.hostKey.changedDesc" : "serverCardActions.toggle.hostKeyDesc")}</p>
-					<HostKeyComparison previous={state.previousHostKeySha256} current={state.hostKeySha256} />
-					<input type="hidden" name="approvedHostKeySha256" value={state.hostKeySha256} />
-					<label className="flex items-start gap-2 text-[var(--text-primary)]">
-						<input type="checkbox" required className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />
-						<span>{t("serverCardActions.toggle.hostKeyConfirm")}</span>
-					</label>
-				</Notice>
-			) : null}
+			<input type="hidden" name="approvedHostKeySha256" value={state.hostKeySha256} />
+			<Notice tone="warning" role="group" compact>
+				<p className="font-medium text-[var(--text-primary)]">{t(changed ? "serversPage.hostKey.changedTitle" : "serverCardActions.toggle.hostKeyTitle")}</p>
+				<p className="mb-2">{t(changed ? "serversPage.hostKey.changedDesc" : "serverCardActions.toggle.hostKeyDesc")}</p>
+				<HostKeyComparison previous={state.previousHostKeySha256} current={state.hostKeySha256!} />
+				<label className="flex items-start gap-2 text-[var(--text-primary)]">
+					<input type="checkbox" required className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />
+					<span>{t("serverCardActions.toggle.hostKeyConfirm")}</span>
+				</label>
+			</Notice>
 			<div className="flex gap-2">
-				<SubmitButton pendingLabel={t("serverCardActions.toggle.pending")} variant={enabled ? "danger" : "secondary"} className="flex-1">
-					{!enabled && state.hostKeySha256
-						? t("serverCardActions.toggle.confirmAndEnable")
-						: enabled
-							? t("serverCardActions.toggle.disable")
-							: t("serverCardActions.toggle.enable")}
-				</SubmitButton>
+				<SubmitButton pendingLabel={t("serverCardActions.toggle.enabling")} variant="primary" className="flex-1">{t("serverCardActions.toggle.confirmAndEnable")}</SubmitButton>
 				<ActionButton variant="secondary" className="flex-1" onClick={onCancel}>{t("common.cancel")}</ActionButton>
 			</div>
-			{state.error && !state.hostKeySha256 ? <Notice tone="danger" compact>{state.error}</Notice> : null}
-			{state.success ? <Notice tone="success" compact>{state.success}</Notice> : null}
 		</form>
 	);
 }

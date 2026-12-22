@@ -170,7 +170,6 @@ test("copies a server name with consecutive spaces and confirms deletion", async
 		const page = await context.newPage();
 		const details = await openNodeDetails(page, SERVER_ID);
 		await chooseFromServerMenu(details, /删除节点|Delete node/i);
-		await details.getByRole("button", { name: /删除节点|Delete node/i }).click();
 		const confirm = details.locator('input[name="confirmName"]');
 		await expect(confirm).toBeVisible();
 		expect(await details.locator(`label[for="delete-confirm-name-${SERVER_ID}"]`).innerText()).toContain(spacedName);

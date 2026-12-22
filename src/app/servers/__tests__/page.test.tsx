@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -175,11 +175,17 @@ describe("ServersPage", () => {
     expect(screen.queryByRole("button", { name: "编辑配置" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /查看详情/ }));
     const dialog = await screen.findByRole("dialog", { name: "win-node" });
-    expect(await screen.findByRole("region", { name: "win-node 的详情" })).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("连接状态");
+    const details = await screen.findByRole("region", { name: "win-node 的详情" });
     expect(dialog).toHaveTextContent("RDP 直连");
     expect(dialog).not.toHaveTextContent("SSH 直连");
-    expect(dialog).toHaveTextContent("操作资源");
+    // [G-06] In the order of a Linux server's: the actions first, then the state, then what is folded away.
+    const row = within(details).getByRole("button", { name: /远程桌面/ });
+    const state = within(details).getByText("状态与最近测量");
+    expect(within(details).getByRole("button", { name: /win-node 的更多操作/ })).toBeInTheDocument();
+    expect(row.compareDocumentPosition(state)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(details).getByRole("link", { name: "命令记录" })).toHaveAttribute("href", "/operation-tasks?q=win-node");
+    expect(within(details).queryByRole("link", { name: "Docker" })).toBeNull();
+    expect(within(details).getByText("诊断", { selector: "summary *" })).toBeInTheDocument();
   });
 
   it("renders managed server cards and management form", async () => {

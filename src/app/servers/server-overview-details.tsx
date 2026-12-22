@@ -1,8 +1,8 @@
 /**
  * Real `ServerOverviewDetails` component.
  *
- * The expanded "查看详情" panel (connection & status,
- * operations & resources, diagnostic items, latest commands) only
+ * The expanded "查看详情" panel (actions, state, and backups, direct
+ * access, cost and diagnosis folded away) only
  * renders when the user clicks the toggle. Routing it through
  * `next/dynamic` defers that chunk's `ServerCardActions` import
  * graph (and its server-action / form wiring) until that
@@ -20,24 +20,21 @@ import Link from "next/link";
 import { type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { localizeRequestTitle } from "@/lib/i18n/request-title";
-import { dockerHref, folderHref } from "@/lib/ui/deep-links";
+import { folderHref } from "@/lib/ui/deep-links";
 import { ServerCardActions } from "./server-card-actions";
 import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
 import { DirectGatewayAdviceList, DirectGatewayHealthyDetail, InfoRow, OsDialectSection } from "./server-overview-detail-sections";
-import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ServerCardDirectGatewayForm } from "./server-card-actions-direct-gateway";
 import { StatusBadge } from "@/components/status-badge";
-import { Badge, Notice } from "@/components/ui-primitives";
-import { commandStatusLine, serverConnectionLabel, serverConnectionSummary, serverEnabledLabel } from "./server-labels";
+import { serverConnectionLabel, serverConnectionSummary } from "./server-labels";
 import type { ServerBillingDto } from "@/lib/server/billing-form";
 import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { ServerBillingRows } from "./server-billing-rows";
 import { ServerAgentReinstall } from "./server-agent-reinstall";
 import { ServerSetupStatus } from "./server-setup-status";
-import { ExecutionEvidence } from "@/components/execution-evidence";
+import { ServerLatestCommands, ServerStateSection } from "./server-state-section";
 import { formatDateTime } from "@/lib/datetime/format";
 
 export type ServerOverviewDetailsServer = {
@@ -216,7 +213,6 @@ export function ServerOverviewDetails({
 	];
 
 	const canEditProfile = canManageServers && !server.profileLocked;
-	const filesHref = server.storageNode ? folderHref(server.storageNode.id) : server.fileDrives?.[0] ? folderHref(server.fileDrives[0].id) : null;
 	return (
 		<div
 			id={detailsId}
@@ -267,50 +263,7 @@ export function ServerOverviewDetails({
 				/>
 			) : null}
 
-			<section data-inset className="p-3">
-				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.section.state")}</h3>
-				<div className="grid gap-2 text-sm">
-					<InfoRow label={t("serverOverviewDetails.address")} value={`${server.username}@${server.host}:${server.port}`} />
-					<InfoRow label={t("serverOverviewDetails.connectionType")} value={serverConnectionLabel(server, t)} />
-					<InfoRow
-						label={t("serversPage.management.title")}
-						value={server.managementMode === "AGENT"
-							? `${t("serversPage.management.agent")} · ${server.agent?.online ? t("serversPage.management.online") : t(server.hasSshCredential === false ? "serversPage.management.offlineAgentOnly" : "serversPage.management.offlineWithSsh")}`
-							: t("serversPage.management.direct")}
-					/>
-					<InfoRow label={t("serverOverviewDetails.nodeStatus")} value={serverEnabledLabel(server.enabled, t)} />
-				</div>
-				<p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{t("serverOverviewDetails.enabledMeaning")}</p>
-				<div className="mt-3 flex flex-wrap items-center gap-2">
-					<ActionButton size="sm" variant="secondary"
-						onClick={onRunRealtimeDiagnostics}
-						loading={diagnosticRun.status === "loading"}
-						disabled={diagnosticRun.status === "loading" || !server.enabled}>
-						{diagnosticRun.status === "loading" ? t("serverOverviewDetails.diagnosing") : t("serverOverviewDetails.runRealtimeDiagnostics")}
-					</ActionButton>
-				</div>
-				{diagnosticRun.status === "success" ? (
-					<Notice tone="success" compact className="mt-3">
-						{t("serverOverviewDetails.diagnosticSuccess", { summary: diagnosticRun.summary, checkedAt: diagnosticRun.checkedAt })}
-					</Notice>
-				) : null}
-				{diagnosticRun.status === "error" ? (
-					<Notice tone="danger" compact className="mt-3">
-						{t("serverOverviewDetails.diagnosticFailure", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt })}
-					</Notice>
-				) : null}
-				<nav aria-label={t("serverOverviewDetails.linksLabel", { name: server.name })} className="mt-3 flex flex-wrap gap-2">
-					<ButtonLink size="sm" variant="ghost" href="/vps-status">{t("serverOverviewDetails.link.metrics")}</ButtonLink>
-					{filesHref ? <ButtonLink size="sm" variant="ghost" href={filesHref}>{t("serverOverviewDetails.link.files")}</ButtonLink> : null}
-					<ButtonLink size="sm" variant="ghost" href={dockerHref(server.id)}>{t("serverOverviewDetails.link.docker")}</ButtonLink>
-					<ButtonLink size="sm" variant="ghost" href={`/operation-tasks?q=${encodeURIComponent(server.name)}`}>{t("serverOverviewDetails.link.commands")}</ButtonLink>
-				</nav>
-				{(server.tags ?? []).length > 0 ? (
-					<div className="mt-3 flex flex-wrap gap-1.5">
-						{(server.tags ?? []).map((tag) => <Badge key={tag}>#{tag}</Badge>)}
-					</div>
-				) : null}
-			</section>
+			<ServerStateSection server={server} diagnosticRun={diagnosticRun} onRunRealtimeDiagnostics={onRunRealtimeDiagnostics} />
 
 			{/* VPS remote backup: POSIX shell presets, Linux nodes only. */}
 			{server.operatingSystem !== "WINDOWS" ? (
@@ -395,29 +348,7 @@ export function ServerOverviewDetails({
 							</div>
 						))}
 					</div>
-					<div>
-						<h4 className="ui-title-caption mb-2">{t("serverOverviewDetails.latestCommands")}</h4>
-						{server.latestCommands.length === 0 ? (
-							<p className="text-xs text-[var(--text-muted)]">{t("serverOverviewDetails.noCommandRecords")}</p>
-						) : (
-							<div className="space-y-2">
-								{server.latestCommands.map((command) => (
-									<div key={command.id} data-tile className="p-3">
-										<div className="flex items-center justify-between gap-2">
-											<span className="truncate text-sm font-medium text-[var(--text-primary)]">{localizeRequestTitle(command.title, t)}</span>
-											<span className="shrink-0 text-xs text-[var(--text-muted)]">
-												{command.initiatedByType === "ASSISTANT" ? t("serverOverviewDetails.assistant") : t("serverOverviewDetails.user")}
-											</span>
-										</div>
-										<div className="mt-1 text-xs text-[var(--text-muted)]">
-											{commandStatusLine(command.requestStatus, command.targetStatus, t)}
-											<ExecutionEvidence target={command} translate={t} />
-										</div>
-									</div>
-								))}
-							</div>
-						)}
-					</div>
+					<ServerLatestCommands commands={server.latestCommands} />
 				</div>
 			</Disclosure>
 		</div>
