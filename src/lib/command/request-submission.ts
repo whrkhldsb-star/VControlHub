@@ -162,10 +162,10 @@ export type CreateCommandInternalOptions = {
   reviewedCommand?: CommandReview;
   viaToken?: boolean;
   /**
-   * The submitter cannot give a risk acknowledgement (an outside agent using a person's API token): a command whose
-   * approval takes one (critical risk, denylisted) waits for a reviewer even where the policy would run it directly.
+   * An outside agent files it with a person's API token and cannot answer for that person: a command of high or critical
+   * risk, which the website asks its user about, waits for a reviewer even where the policy would run it directly.
    */
-  withoutRiskAcknowledgement?: boolean;
+  filedByAgent?: boolean;
   /** Explicit caller `command:execute` status for session-less internal callers (e.g. deployments/rollbacks). */
   submitterMayExecute?: boolean;
   /**

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { CommandOrigin, Prisma } from "@prisma/client";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { commandRequestTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
@@ -8,6 +8,7 @@ import { BusinessError, ConflictError, ForbiddenError, ValidationError } from "@
 import { t } from "@/lib/i18n/service-translations";
 import { notifyCommandPending, notifyCommandResult } from "@/lib/notification/service";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
+import type { SelfReviewPolicy } from "@/lib/settings/command-policy";
 import { approvalEndpointSelect, approvalReceiptId } from "./approval-identity";
 import {
   buildPolicyEvidenceV1, decideCommandApproval,
@@ -21,7 +22,6 @@ import {
 } from "./request-submission";
 import { mayReviewCommandRequest, maySelfReviewCommands } from "./review-scope";
 import { matchesCommandReview, verifyLockedCommandContent } from "./reviewed-content";
-import { commandRiskAckKind } from "./risk-ack";
 import { classifyCommandRiskForTargets, isHighOrCriticalRisk } from "./risk-classifier";
 import { clampRolloutConcurrency, createCommandSchema, type CreateCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
@@ -29,12 +29,14 @@ import { losesLinesOnWindows } from "./windows-command-line";
 
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
-// Only a reviewer's decision is an approval. An automatic mode or the requester's confirmation is named as such; a
-// release by policy, a standing approval or a playbook's exemption had no decision at all and reads as submitted.
-function releaseNotice(source: CommandDecisionSource | null) {
-  if (source === "REVIEWER" || source === "SELF_REVIEW") return "approved" as const;
-  if (source === "AI_MODE_AUTO" || source === "AI_MODE_FULL_AUTO") return "autoSubmitted" as const;
-  return source === "REQUESTER_CONFIRMED" ? "confirmed" as const : "submitted" as const;
+/** Nobody was looking when it was filed: an agent, the AI or a schedule did it in somebody's name. */
+const FILED_IN_ABSENCE: ReadonlySet<CommandOrigin> = new Set(["API", "AI_AUTOMATION", "SCHEDULED_TASK"]);
+
+/** Tells the reviewers that a request waits, and the person it was filed for in their absence, if they may release it. */
+async function announcePending(request: { id: string; title: string; teamId: string | null; requesterId: string }, origin: CommandOrigin, selfReview: SelfReviewPolicy) {
+  const owner = FILED_IN_ABSENCE.has(origin) ? await loadJobOwnerSession(request.requesterId, request.teamId) : null;
+  await notifyCommandPending(request.requesterId, request.title, request.teamId, request.id,
+    owner !== null && mayReviewCommandRequest(owner, request.requesterId, null, selfReview));
 }
 
 export async function createCommandRequest(
@@ -262,10 +264,9 @@ export async function createCommandRequest(
       submitterMayExecute,
       requestedReview: payload.approvalRequired === true,
     });
-    const awaitsAcknowledgement = !decision.requiresApproval && internalOptions?.withoutRiskAcknowledgement === true &&
-      commandRiskAckKind({ riskLevel: assessment.level, command: payload.command }, targetServers.map((server) => server.operatingSystem)) !== null;
-    requiresApproval = decision.requiresApproval || awaitsAcknowledgement;
-    approvalReason = awaitsAcknowledgement ? "risk_acknowledgement" : decision.reason;
+    const awaitsPerson = !decision.requiresApproval && internalOptions?.filedByAgent === true && isHighOrCriticalRisk(assessment.level);
+    requiresApproval = decision.requiresApproval || awaitsPerson;
+    approvalReason = awaitsPerson ? "risk_acknowledgement" : decision.reason;
     if (approvalReason === "requested" && origin === "AI_AUTOMATION") approvalReason = "schedule";
     if (approvalReason === "requested" && origin === "AI_CHAT") approvalReason = "assistant_review";
     if (!requiresApproval) {
@@ -396,11 +397,10 @@ export async function createCommandRequest(
       });
     });
 
-    // A failed review can already have settled the request and notified the requester.
-    if (enqueued !== false) notifyCommandResult(payload.requesterId, payload.title, releaseNotice(decisionSource), commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
+    // Somebody else's approval is news to the requester. A failed review can already have settled the request and told them.
+    if (enqueued !== false && decisionSource === "REVIEWER") notifyCommandResult(payload.requesterId, payload.title, "approved", commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
   } else if (!internalOptions?.skipPendingNotification?.()) {
-    // Notify admins about pending command approval
-    notifyCommandPending(payload.requesterId, payload.title, commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandPending failed", { error: err instanceof Error ? err.message : String(err) }); });
+    announcePending(commandRequest, origin, policies.commandSelfReview).catch((err) => { commandLogger.warn("notifyCommandPending failed", { error: err instanceof Error ? err.message : String(err) }); });
   }
 
   return {

@@ -98,7 +98,7 @@ describe("MCP command tools", () => {
 		});
 		// What POST /api/commands grants a token: command:create, plus command:execute when held. Nothing else.
 		expect(session).toMatchObject({ userId: "u_owner", currentTeamId: "team_1", roles: [], permissions: ["command:create", "command:execute"] });
-		expect([source, recordCreation, options]).toEqual(["api", undefined, { viaToken: true, withoutRiskAcknowledgement: true }]);
+		expect([source, recordCreation, options]).toEqual(["api", undefined, { viaToken: true, filedByAgent: true }]);
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_owner", "command.submit", {
 			commandRequestId: "cmd1", title: "Command from an AI agent (MCP)", status: "APPROVED", targetCount: 1,
 			requiresApproval: false, submissionMode: "user", tokenId: "tok_1",

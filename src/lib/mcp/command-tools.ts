@@ -4,8 +4,8 @@
  * A command is filed exactly as POST /api/commands files it: the same schema, `createCommandRequest(…, "api")`
  * (approval policy, risk classification, protected paths, customer scope, disabled and unreachable servers), the
  * same `command.submit` audit entry and the same command budget. Two differences only ever hold a command back: a
- * token without `command:execute` files it for approval where the website refuses it, and a critical-risk or
- * denylisted command always waits for a person, because an agent cannot acknowledge a risk for its owner.
+ * token without `command:execute` files it for approval where the website refuses it, and a command of high or
+ * critical risk always waits for a person, because an agent cannot answer for its owner.
  */
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -58,8 +58,8 @@ const runCommand = defineTool({
     "filed as a command request exactly as the website files one: the owner's approval policy, risk classification,",
     "protected paths and customer scope apply. It runs at once only when this token holds the command:execute scope and",
     "the policy lets the owner run it directly; otherwise it waits for a person to approve it in the website. A command",
-    "classified critical-risk or denylisted (destructive, or piping remote code into a shell) always waits for approval,",
-    "because only a person can acknowledge that risk. Linux servers run the command with the login shell (bash where",
+    "classified high-risk or critical-risk (hard to undo, cutting off access, reading secrets, or running code nobody has",
+    "read) always waits for approval, because only a person can answer for it. Linux servers run the command with the login shell (bash where",
     "present), as an SSH session would. Windows servers run it through the VControlHub Agent with cmd.exe, so wrap",
     "PowerShell as: powershell -NoProfile -Command \"...\", all on one line (statements separated by semicolons), since",
     "nothing after a line break would run there. Returns the request id, status, waitingForApproval,",
@@ -97,7 +97,7 @@ const runCommand = defineTool({
     });
     if (!parsed.success) throw new ValidationError(zodIssueDetails(parsed.error).summary);
     // Without command:execute the service files it for approval (no_execute_permission); the website refuses instead.
-    const command = await createCommandRequest(parsed.data, session, "api", undefined, { viaToken: true, withoutRiskAcknowledgement: true });
+    const command = await createCommandRequest(parsed.data, session, "api", undefined, { viaToken: true, filedByAgent: true });
     await auditUserAction(session.userId, "command.submit", {
       commandRequestId: command.id,
       // Audit readers need not be allowed to read the command: a title that repeats it is not copied here.

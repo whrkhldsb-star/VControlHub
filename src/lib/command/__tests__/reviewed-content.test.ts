@@ -138,7 +138,7 @@ describe("durable reviewed content", () => {
     await expect(enqueueApprovedCommandExecution(request.id, "resume")).resolves.toBe(false);
     expect(db.commandRequest.updateMany.mock.calls[1]![0].where).toEqual({ id: request.id, status: "APPROVED" });
     expect(db.commandRequest.updateMany.mock.lastCall![0].data.status).toBe("FAILED");
-    expect(notify).toHaveBeenCalledWith("operator", "Inspect", "failed", "team", request.id);
+    expect(notify).toHaveBeenCalledWith("operator", "Inspect", "failed", "team", request.id, false);
     expect(project).toHaveBeenCalledExactlyOnceWith(request.id);
     expect(enqueue).not.toHaveBeenCalled();
   });

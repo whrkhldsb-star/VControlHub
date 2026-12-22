@@ -193,11 +193,13 @@ export async function deleteNotification(notificationId: string, session: TeamSe
 
 /* ── Helpers: create notifications for specific events ────── */
 
+/** `requesterToo`: an agent or a schedule filed it in the requester's name, and the requester may release it. */
 export async function notifyCommandPending(
 	requesterId: string,
 	_commandTitle: string,
 	teamId?: string | null,
 	commandRequestId?: string | null,
+	requesterToo = false,
 ) {
 	// Approvers: platform administrators plus this customer's accounts allowed
 	// to approve. A null-team (legacy) request only reaches administrators.
@@ -209,7 +211,7 @@ export async function notifyCommandPending(
 	const actionUrl = commandRequestId ? `/requests?requestId=${encodeURIComponent(commandRequestId)}` : "/requests";
 	await Promise.all(
 		admins
-			.filter((a) => a.id !== requesterId)
+			.filter((a) => requesterToo || a.id !== requesterId)
 			.map((admin) =>
 				createNotification({
 					userId: admin.id,
@@ -223,22 +225,20 @@ export async function notifyCommandPending(
 }
 
 /**
- * `approved` is a person's approval. A request released without one says how it was released instead:
- * `autoSubmitted` by an automatic mode, `confirmed` by its requester, `submitted` by policy, a standing approval or
- * a playbook, where nobody decided anything.
+ * What became of a command, for the person it was filed for. `approved` and `rejected` are somebody else's decision; a
+ * command nobody else had to release is told of once, by its result. `automatic`: the AI ran it by itself, and the
+ * result says so.
  */
 export async function notifyCommandResult(
 	requesterId: string,
 	_commandTitle: string,
-	status: "approved" | "autoSubmitted" | "confirmed" | "submitted" | "rejected" | "completed" | "failed" | "cancelled",
+	status: "approved" | "rejected" | "completed" | "failed" | "cancelled",
 	teamId?: string | null,
 	commandRequestId?: string | null,
+	automatic = false,
 ) {
 	const typeMap = {
 		approved: "command_approved" as NotificationType,
-		autoSubmitted: "command_approved" as NotificationType,
-		confirmed: "command_approved" as NotificationType,
-		submitted: "command_approved" as NotificationType,
 		rejected: "command_rejected" as NotificationType,
 		completed: "command_completed" as NotificationType,
 		failed: "command_failed" as NotificationType,
@@ -247,12 +247,9 @@ export async function notifyCommandResult(
 	};
 	const codeMap = {
 		approved: "commandApproved",
-		autoSubmitted: "commandAutoSubmitted",
-		confirmed: "commandConfirmed",
-		submitted: "commandSubmitted",
 		rejected: "commandRejected",
-		completed: "commandCompleted",
-		failed: "commandFailed",
+		completed: automatic ? "commandAutoCompleted" : "commandCompleted",
+		failed: automatic ? "commandAutoFailed" : "commandFailed",
 		cancelled: "commandCancelled",
 	} as const;
 	const actionUrl = commandRequestId ? `/requests?requestId=${encodeURIComponent(commandRequestId)}` : "/requests";

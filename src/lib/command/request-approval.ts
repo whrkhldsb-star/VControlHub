@@ -199,8 +199,8 @@ export async function reviewCommandRequest(
   });
 
   if (payload.approved) {
-    // Notify requester: command approved
-    notifyCommandResult(request.requesterId, request.title, "approved", request.teamId, request.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
+    // What the requester decided is no news to them.
+    if (!isSelfReview) notifyCommandResult(request.requesterId, request.title, "approved", request.teamId, request.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
 
     // The approval is committed; a failed enqueue is retried by the
     // maintenance worker, so it must not report the approval as failed.
@@ -219,8 +219,7 @@ export async function reviewCommandRequest(
     });
   }
 
-  // Notify requester: command rejected
-  notifyCommandResult(request.requesterId, request.title, "rejected", request.teamId, request.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
+  if (!isSelfReview) notifyCommandResult(request.requesterId, request.title, "rejected", request.teamId, request.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
   await reportCommandOutcome(payload.commandRequestId);
 
   // Return post-CAS row (same as approve path). The pre-tx `request` snapshot

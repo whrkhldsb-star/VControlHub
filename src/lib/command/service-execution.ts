@@ -190,13 +190,14 @@ async function settleCommandRequest(
             title: request.title,
             requesterId: request.requesterId,
             teamId: request.teamId,
+            automatic: request.decisionSource === "AI_MODE_AUTO" || request.decisionSource === "AI_MODE_FULL_AUTO",
           }
         : undefined,
     };
   });
 
   if (result.event) {
-    const { status, completedCount, totalCount, skippedCount, haltReason, title, requesterId, teamId } = result.event;
+    const { status, completedCount, totalCount, skippedCount, haltReason, title, requesterId, teamId, automatic } = result.event;
     const counts = { completed: completedCount, total: totalCount };
     const summary = status === "CANCELLED" ? commandLog("requestsPage.log.stoppedByOperator")
       : status === "COMPLETED" ? commandLog("requestsPage.log.all", counts)
@@ -218,7 +219,7 @@ async function settleCommandRequest(
       teamId,
       ownerUserId: requesterId,
     });
-    notifyCommandResult(requesterId, title, outcome, teamId, commandRequestId).catch(error =>
+    notifyCommandResult(requesterId, title, outcome, teamId, commandRequestId, automatic).catch(error =>
       cmdExecLogger.warn("notifyCommandResult failed", { error: String(error), commandRequestId }));
     void reportCommandOutcome(commandRequestId);
   }

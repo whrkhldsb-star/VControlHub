@@ -39,8 +39,8 @@ describe("the AI operations (MCP) choice on the API token page", () => {
 		expect(screen.getByLabelText("read")).not.toBeChecked();
 		expect(screen.getByLabelText("command:execute")).not.toBeChecked();
 
-		const execute = screen.getByRole("checkbox", { name: "Let the agent run commands without approval (command:execute)" });
-		expect(screen.getByText(/Critical-risk and denylisted commands still wait until a person acknowledges the risk/)).toBeInTheDocument();
+		const execute = screen.getByRole("checkbox", { name: "Let the agent run everyday commands directly (command:execute)" });
+		expect(screen.getByText(/High-risk and critical-risk commands .* still wait until a person approves them/)).toBeInTheDocument();
 		fireEvent.click(execute);
 		expect(screen.getByLabelText("command:execute")).toBeChecked();
 		expect(effective()).toContain("Run commands directly where the approval policy allows");

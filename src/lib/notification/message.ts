@@ -12,12 +12,15 @@ export type NotificationParams = Record<string, string | number>;
 export type NotificationMessageCode =
 	| "commandPending"
 	| "commandApproved"
+	// compat(remove by 2027-06-30): stored by releases up to 0.2.1, which announced a command's release besides its result.
 	| "commandAutoSubmitted"
 	| "commandConfirmed"
 	| "commandSubmitted"
 	| "commandRejected"
 	| "commandCompleted"
 	| "commandFailed"
+	| "commandAutoCompleted"
+	| "commandAutoFailed"
 	| "commandCancelled"
 	| "downloadCompleted"
 	| "downloadFailed"

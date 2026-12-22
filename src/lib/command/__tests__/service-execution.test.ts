@@ -109,7 +109,20 @@ describe("executeAndFinalizeCommand", () => {
       data: { status: "CANCELLED", workerId: null, workerHeartbeatAt: null },
     });
     expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
-    expect(mocks.notifyCommandResult).toHaveBeenCalledWith("user-1", "Check uptime", "cancelled", "team-1", "req-1");
+    expect(mocks.notifyCommandResult).toHaveBeenCalledWith("user-1", "Check uptime", "cancelled", "team-1", "req-1", false);
+  });
+
+  it.each([["AI_MODE_AUTO", true], ["AI_MODE_FULL_AUTO", true], ["REQUESTER_CONFIRMED", false]])("tells whether the AI ran the command by itself (%s)", async (decisionSource, automatic) => {
+    const request = { id: "req-1", status: "RUNNING", title: "Check uptime", requesterId: "user-1", teamId: "team-1", decisionSource, targets: [{ status: "COMPLETED" }] };
+    mocks.prisma.commandRequest.findUnique.mockResolvedValue(request);
+    mocks.prisma.commandRequest.findUniqueOrThrow.mockResolvedValue({ ...request, status: "COMPLETED" });
+    mocks.prisma.commandTarget.findMany.mockResolvedValue([]);
+    mocks.prisma.executionLog.create.mockResolvedValue({});
+    mocks.prisma.commandRequest.updateMany.mockResolvedValue({ count: 1 });
+
+    await executeAndFinalizeCommand("req-1");
+
+    expect(mocks.notifyCommandResult).toHaveBeenLastCalledWith("user-1", "Check uptime", "completed", "team-1", "req-1", automatic);
   });
 
   it("stops the request heartbeat before the terminal status, so a slow post-settlement log is not a lost lease", async ({ onTestFinished }) => {
@@ -732,7 +745,7 @@ describe("markCommandExecutionFailed", () => {
       "WARNING",
       "team-1",
     );
-    expect(mocks.notifyCommandResult).toHaveBeenCalledWith("user-1", "Restart nginx", "failed", "team-1", "req-1");
+    expect(mocks.notifyCommandResult).toHaveBeenCalledWith("user-1", "Restart nginx", "failed", "team-1", "req-1", false);
   });
 
   it("preserves completion when the final status read had failed after every result was saved", async () => {

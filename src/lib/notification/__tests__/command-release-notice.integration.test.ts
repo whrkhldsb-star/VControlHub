@@ -12,7 +12,7 @@ vi.mock("@/lib/notification/publisher", () => ({ pushUnreadCount: vi.fn(), pushN
 
 const en = (key: string, vars?: Record<string, string | number>) => browserT(key, "en", vars);
 
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a released command request is announced (PostgreSQL)", () => {
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a command is announced to the person it was filed for (PostgreSQL)", () => {
 	const userId = `release-${randomUUID()}`;
 	const session = { userId, currentTeamId: userId, roles: [], permissions: ["command:read" as const] };
 	const title = (release: string) => `${release} · AI 助手：执行命令`;
@@ -40,10 +40,36 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a relea
 		await prisma.$disconnect();
 	});
 
+	it("says of a result that the AI ran the command by itself, in the list, the push and English", async () => {
+		const stored = [
+			await notifyCommandResult(userId, "", "completed", userId, `${userId}-0`, true),
+			await notifyCommandResult(userId, "", "failed", userId, `${userId}-0`, true),
+			await notifyCommandResult(userId, "", "completed", userId, `${userId}-1`),
+		];
+		expect(stored.map(row => [row.type, row.messageCode])).toEqual([
+			["command_completed", "commandAutoCompleted"], ["command_failed", "commandAutoFailed"], ["command_completed", "commandCompleted"],
+		]);
+		const listed = new Map((await listUserNotifications(session)).map(row => [row.id, row]));
+		expect(stored.map(row => listed.get(row.id)!).map(row => [row.title, row.message])).toEqual([
+			["AI 自动执行的命令已完成", "AI 自动执行了命令“自动执行 · AI 助手：执行命令”，没有经过人工审批，执行成功。"],
+			["AI 自动执行的命令失败", "AI 自动执行了命令“自动执行 · AI 助手：执行命令”，没有经过人工审批，执行失败。"],
+			["命令执行完成", "命令“本人确认 · AI 助手：执行命令”执行成功。"],
+		]);
+		expect(await getVisibleNotificationForPush(userId, stored[0]!.id)).toMatchObject({ messageCode: "commandAutoCompleted" });
+		expect(localizeNotification(listed.get(stored[0]!.id)!, en).message)
+			.toBe("The AI ran command “自动执行 · AI 助手：执行命令” by itself, without a person's approval. It succeeded.");
+	});
+
+	/** As releases up to 0.2.1 stored them: how a command was released, besides its result. */
+	const storedRelease = (messageCode: string, index: number) => prisma.notification.create({ data: {
+		userId, teamId: userId, type: "command_approved", title: "x", message: "x", messageCode,
+		messageParams: { requestId: `${userId}-${index}` }, actionUrl: `/requests?requestId=${userId}-${index}`,
+	} });
+
 	it("[U6-15] says an automatic release, a requester's confirmation and a reviewer's approval apart, in the list, the push and English", async () => {
 		const stored = [
-			await notifyCommandResult(userId, "", "autoSubmitted", userId, `${userId}-0`),
-			await notifyCommandResult(userId, "", "confirmed", userId, `${userId}-1`),
+			await storedRelease("commandAutoSubmitted", 0),
+			await storedRelease("commandConfirmed", 1),
 			await notifyCommandResult(userId, "", "approved", userId, `${userId}-2`),
 		];
 		expect(stored.map(row => [row.type, row.messageCode])).toEqual([
@@ -66,8 +92,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("how a relea
 	});
 
 	it("says a release nobody decided on was submitted, in the list, the push and English", async () => {
-		const row = await notifyCommandResult(userId, "", "submitted", userId, `${userId}-3`);
-		expect([row.type, row.messageCode]).toEqual(["command_approved", "commandSubmitted"]);
+		const row = await storedRelease("commandSubmitted", 3);
 		const shown = (await listUserNotifications(session)).find(listed => listed.id === row.id)!;
 		expect([shown.title, shown.message]).toEqual(["命令已提交", "命令“策略放行 · AI 助手：执行命令”已提交，即将执行。"]);
 		expect(await getVisibleNotificationForPush(userId, row.id)).toMatchObject({ title: "命令已提交", messageCode: "commandSubmitted" });

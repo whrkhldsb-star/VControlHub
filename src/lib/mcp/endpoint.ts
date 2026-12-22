@@ -28,7 +28,7 @@ const SERVER_INFO = { name: "vcontrolhub", title: "VControlHub", version: "1.0.0
 const INSTRUCTIONS = [
   "VControlHub manages its owner's Linux and Windows servers. Start with list_servers, then get_server_status for one",
   "server. Commands go through the owner's change control: run_command runs a command at once only when this token may",
-  "execute commands and the owner's approval policy allows it; otherwise, and always for critical-risk or denylisted",
+  "execute commands and the owner's approval policy allows it; otherwise, and always for high-risk and critical-risk",
   "commands, it returns a request that waits for a person, with the URL to send the owner to. Read output with",
   "get_command_result and recent activity with list_recent_tasks.",
 ].join(" ");
