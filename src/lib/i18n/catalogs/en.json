@@ -3108,7 +3108,7 @@
   "commandsPage.riskReason.infrastructure_deletion": "Deletes cluster resources or whole infrastructure.",
   "commandsPage.riskReason.obfuscated_flag_or_binary": "Hides the name of the program it runs.",
   "commandsPage.riskReason.recursive_deletion": "Deletes a whole directory and everything in it.",
-  "commandsPage.riskReason.sensitive_path": "Touches a file that holds passwords or keys.",
+  "commandsPage.riskReason.sensitive_path": "Reads a password or key, or copies or rewrites a file that holds one.",
   "commandsPage.riskReason.system_directory_change": "Moves a system directory or changes permissions throughout it.",
   "commandsPage.riskReason.clock_mutation": "Changes the system time.",
   "commandsPage.riskReason.command_chaining": "Combines several commands, uses command substitution or runs in the background.",

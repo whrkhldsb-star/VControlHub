@@ -19,9 +19,9 @@ import { CHANGE_RULES } from "./change-rules";
 import { commandText } from "./command-text";
 import { CRITICAL_DENYLIST_RULES, IRREVERSIBLE_RULES } from "./irreversible-rules";
 import { classifySingleSegment } from "./posix-segment-risk";
-import { parseShellChain } from "./posix-shell";
+import { parseShellChain, withoutHereDocuments } from "./posix-shell";
 import { maxRiskLevel, type CommandRiskLevel } from "./risk-level";
-import { commandMentionsSensitivePath, isSensitiveRemotePath } from "./sensitive-paths";
+import { readsSecret } from "./secret-reads";
 import { isPowerShellReadProgram } from "./windows-powershell-read";
 import { hasWindowsChainOrPipe, isSafeWindowsReadOnlyCommand } from "./windows-read-only";
 
@@ -66,53 +66,11 @@ function hasCommandSubstitutionOrChain(command: string): boolean {
 /** Quoted text and escaped characters of a POSIX command: an operator in there is text. */
 const QUOTED = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g;
 
-/**
- * Paths under the pseudo-filesystems that hold no secret: devices with nothing to read or overwrite (`</dev/null`,
- * `if=/dev/zero`), the names of disks, kernel attributes, and what `ps` shows of a process.
- */
-const PLAIN_SYSTEM_PATHS =
-  /\/dev\/(?:null|zero|full|u?random|std(?:in|out|err)|tty)(?![\w./-])|\/dev\/disk(?:\/by-[a-z]+)?\/?(?![\w./-])|\/sys(?:\/(?!\.\.)[\w.:@*-]+)*\/?|\/proc\/(?:self|\d+)\/(?:status|stat|statm|limits|io|cmdline|comm|sched|cgroup|mounts|mountinfo|net\/\w+|oom_\w+|task|fd)\/?(?![\w./-])/g;
-/** What another host serves is no file of this one. */
-const WEB_ADDRESS = /\bhttps?:\/\/[^\s'"`;|<>()]+/gi;
-/** Tools that look after a disk are given its device, and print none of its contents. */
-const DISK_CARE =
-  /(?:^|[\s;&|(/])(?:fdisk|sfdisk|gdisk|parted|lsblk|blkid|smartctl|hdparm|mount|umount|findmnt|df|swapon|swapoff|growpart|resize2fs|xfs_growfs|e2fsck|fsck(?:\.\w+)?|tune2fs|pvresize|vgextend|lvextend|lvresize|nvme|udevadm|iostat)\s[^;&|\n]*/g;
-/** The addresses where a cloud host hands out its own credentials. */
-const CLOUD_CREDENTIALS = /(?:169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200)\S*(?:credential|token|identity|user-?data)/i;
-
-function readsSecret(command: string, operatingSystem: string): boolean {
-  if (CLOUD_CREDENTIALS.test(command)) return true;
-  const text = command.replace(WEB_ADDRESS, " ").replace(PLAIN_SYSTEM_PATHS, " ").replace(DISK_CARE, (part) => part.replace(/\/dev\/[\w/-]+/g, " "));
-  if (commandMentionsSensitivePath(text, operatingSystem)) return true;
-  // `cd /etc && cat shadow` names the file in two parts.
-  const entered = /(?:^|[;&|\n("])[ \t]*(?:cd|pushd|Set-Location)\s+(?:\/d\s+)?["']?([^\s"';&|]+)["']?([\s\S]*)/i.exec(text);
-  return entered !== null &&
-    entered[2]!.split(/[\s;&|'"]+/).some((name) => /^[^-/\\]/.test(name) && isSensitiveRemotePath(`${entered[1]}/${name}`, operatingSystem));
-}
-
 /** What a command does besides reading: the text the rules look at, and the reasons that go with it. */
 type Work = { acting: string; reasons: string[] };
 
 /** A stage that hands on the text it is given, changed or not, and runs none of it. */
 const RESHAPES_TEXT = /^\s*(?:sudo\s+)?(?:sed|[gm]?awk|less|more|gzip)\s/;
-
-/** The lines of a here-document are what its command is fed, not commands of their own. */
-function withoutHereDocuments(command: string): { commands: string; documents: string[] } {
-  const lines = command.split("\n");
-  const lastLine = new Map(lines.map((line, index) => [line.trim(), index]));
-  const commands: string[] = [];
-  const documents: string[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    commands.push(lines[i]!);
-    for (const [, , delimiter] of lines[i]!.matchAll(/(?<!<)<<-?\s*(["']?)([\w.-]+)\1/g)) {
-      if ((lastLine.get(delimiter!) ?? -1) <= i) break;
-      const end = lines.findIndex((line, index) => index > i && line.trim() === delimiter);
-      documents.push(...lines.slice(i + 1, end));
-      i = end;
-    }
-  }
-  return { commands: commands.join("\n"), documents };
-}
 
 function posixWork(command: string): Work {
   const { commands, documents } = withoutHereDocuments(command);

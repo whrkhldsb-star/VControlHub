@@ -144,7 +144,8 @@ export function classifySingleSegment(segment: string): { level: CommandRiskLeve
 
   const [name, ...rest] = tokens.slice(idx);
   if (!name) return result("medium", "empty_or_unparseable");
-  if ((name.hasUnquotedGlob || name.hasUnquotedBrace) && WILDCARD_NAME.test(name.value)) return result("high", "obfuscated_flag_or_binary");
+  // `*)` and `[Yy]*)` are the patterns of a case.
+  if ((name.hasUnquotedGlob || name.hasUnquotedBrace) && WILDCARD_NAME.test(name.value) && !name.value.endsWith(")")) return result("high", "obfuscated_flag_or_binary");
   // Only a bare name or a program in a system directory is what it is called: `/tmp/cat` may be a renamed shell.
   if (name.value.includes("/") && !/^\/(?:usr\/)?s?bin\/[^/]+$/.test(name.value)) return result("medium", "unknown_binary");
   const bin = name.value.replace(/^.*\//, "");

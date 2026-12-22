@@ -272,3 +272,24 @@ export function extractUnquotedShellWords(command: string) {
   finishWord();
   return words;
 }
+
+/** The lines of a here-document are what its command is fed, not commands of their own. The shell still runs the
+ * substitutions in those it expands (`<<EOF`, not `<<'EOF'`). */
+export function withoutHereDocuments(command: string): { commands: string; documents: string[]; expanded: string[] } {
+  const lines = command.split("\n");
+  const lastLine = new Map(lines.map((line, index) => [line.trim(), index]));
+  const commands: string[] = [];
+  const documents: string[] = [];
+  const expanded: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    commands.push(lines[i]!);
+    for (const [, quote, delimiter] of lines[i]!.matchAll(/(?<!<)<<-?\s*(["']?)([\w.-]+)\1/g)) {
+      if ((lastLine.get(delimiter!) ?? -1) <= i) break;
+      const end = lines.findIndex((line, index) => index > i && line.trim() === delimiter);
+      documents.push(...lines.slice(i + 1, end));
+      if (!quote) expanded.push(...lines.slice(i + 1, end));
+      i = end;
+    }
+  }
+  return { commands: commands.join("\n"), documents, expanded };
+}

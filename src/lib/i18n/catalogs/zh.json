@@ -3108,7 +3108,7 @@
   "commandsPage.riskReason.infrastructure_deletion": "删除集群资源或整套基础设施。",
   "commandsPage.riskReason.obfuscated_flag_or_binary": "隐藏了要运行的程序名称。",
   "commandsPage.riskReason.recursive_deletion": "删除整个目录及其中的所有内容。",
-  "commandsPage.riskReason.sensitive_path": "涉及保存密码或密钥的文件。",
+  "commandsPage.riskReason.sensitive_path": "读取密码或密钥，或者复制、改写保存它们的文件。",
   "commandsPage.riskReason.system_directory_change": "移动系统目录，或递归更改其权限。",
   "commandsPage.riskReason.clock_mutation": "更改系统时间。",
   "commandsPage.riskReason.command_chaining": "包含多条命令、命令替换或后台任务。",

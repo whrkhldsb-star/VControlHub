@@ -215,8 +215,9 @@ function hasSensitiveSegment(segments: string[], checkShortNames = false): boole
 }
 
 function isSensitiveFileName(name: string): boolean {
-  // The template a project commits next to its real .env.
-  if (/^\.env\.(?:example|sample|template|dist)$/i.test(name)) return false;
+  // The template a project commits next to its real .env, and the certificates a server shows to everybody. A plain
+  // `cert.pem` often carries its private key as well.
+  if (/^\.env\.(?:example|sample|template|dist)$|^(?:.*[-_.])?(?:(?:full)?chain|ca|cacert|ca-bundle|dhparams?)\d*\.pem$/i.test(name)) return false;
   return SENSITIVE_FILE_NAMES.test(name) || SSH_HOST_PRIVATE_KEY_NAME.test(name);
 }
 
@@ -364,6 +365,8 @@ export function isSensitiveRemotePath(rawPath: string, operatingSystem = "LINUX"
 
   const segments = collapsePathSegments(trimmed.split("/"));
   const normalized = `/${segments.join("/")}`;
+  // Certbot keeps the key of a certificate in a file of its own.
+  if (/^\/etc\/letsencrypt\/(?:live|archive)\/[^/]+\/cert\d*\.pem$/.test(normalized)) return false;
   // A single word is a file name at most: `dev` in `ip addr add … dev eth0` is no directory.
   if (trimmed.includes("/") && (PSEUDO_FILESYSTEM_ROOTS.test(normalized) || SENSITIVE_SYSTEM_PATHS.test(normalized))) return true;
   if (hasSensitiveSegment(segments, windowsOs)) return true;

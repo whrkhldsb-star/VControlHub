@@ -15,16 +15,16 @@ describe("shell quoting in sensitive path assessments", () => {
   });
 
   it.each([
-    "cat '/etc/shadow'", "cat /etc/'sh'adow", "cat /etc/shado?", "ls **",
+    "cat '/etc/shadow'", "cat /etc/'sh'adow", "cat /etc/shado?", "cat **",
     "cat '/etc/shado?' /etc/shado?", "cat --file='/etc/shado?' --file=/etc/'shado'?",
     "cat '/etc/'{shadow,gshadow}",
-    "find /etc -iname 'shado?'", "rg --glob='*.pe?' text", "rg -g'*.pe?' text",
+    "find /etc -iname 'shado?' -exec cat {} +", "rg --glob='*.pe?' text", "rg -g'*.pe?' text",
   ])("still checks literal paths and active expansion, even after an identical quoted word: %s", command => {
     expect(classifyCommandRisk(command).reasons).toContain("high.sensitive_path");
   });
 
   it("retains conservative wildcard checks for Windows cmdlets", () => {
-    expect(classifyCommandRisk("Get-ChildItem '**'", "WINDOWS").sensitivePath).toBe(true);
+    expect(classifyCommandRisk("Get-Content '**'", "WINDOWS").sensitivePath).toBe(true);
   });
 });
 
