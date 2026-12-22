@@ -159,7 +159,7 @@ export function AiChatHeader({
             aria-expanded={modelMenuOpen}
             aria-haspopup="listbox"
             title={t("aiPage.quickSwitchModelTitle")}
-            className="flex min-w-0 max-w-full items-center gap-1 text-xs text-[var(--text-muted)] transition enabled:hover:text-[var(--accent)] disabled:cursor-default"
+            className="flex min-w-0 max-w-full items-center gap-1 text-xs text-[var(--text-muted)] transition enabled:hover:text-[var(--accent)] disabled:cursor-default max-sm:min-h-8"
           >
             <span className="truncate">
               {t("aiPage.modelCaps", { provider: activeProvider?.name || t("aiPage.unknown"), model: activeConv.model })}

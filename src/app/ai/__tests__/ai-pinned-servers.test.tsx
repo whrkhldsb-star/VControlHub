@@ -25,6 +25,12 @@ describe("AiPinnedServers", () => {
 		expect(onChange).toHaveBeenCalledWith(["srv-1"]);
 	});
 
+	it("gives the unpin button a whole fingertip on a phone, apart from the name, and keeps the desktop size", () => {
+		render(<AiPinnedServers servers={servers} pinnedIds={["srv-1"]} canEdit onChange={vi.fn()} />);
+		// Removing the last pin turns Auto back to Manual: on a phone it was a 20 px target touching the name.
+		expect(screen.getByRole("button", { name: "取消固定 web-1" })).toHaveClass("h-5", "w-5", "max-sm:h-8", "max-sm:w-8", "max-sm:ml-1");
+	});
+
 	it("pins a server picked from the searchable list", () => {
 		const onChange = vi.fn();
 		render(<AiPinnedServers servers={servers} pinnedIds={["srv-1"]} canEdit onChange={onChange} />);

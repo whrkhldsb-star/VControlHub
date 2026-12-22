@@ -125,12 +125,13 @@ export function AiMessageBody({
         )}
       {!hasToolOnlyContent && !withheld && (
         <div className="mt-1.5 flex items-center gap-3">
-          <AiCopyButton text={msg.content} ariaLabel={t("aiPage.copyAria")} {...copyLabels} label={t("aiPage.copy")} />
+          {/* A phone gets taller targets here; a desktop keeps its dense line. */}
+          <AiCopyButton text={msg.content} ariaLabel={t("aiPage.copyAria")} {...copyLabels} label={t("aiPage.copy")} className="max-sm:min-h-8" />
           {(showRegenerate || showRetry) && (
             <button
               type="button"
               onClick={showRetry ? () => onRetry?.(msg.id) : onRegenerate}
-              className="flex items-center gap-1 text-xs text-[var(--text-muted)] transition hover:text-[var(--accent)]"
+              className="flex items-center gap-1 text-xs text-[var(--text-muted)] transition hover:text-[var(--accent)] max-sm:min-h-8"
             >
               <svg className="h-3 w-3" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />

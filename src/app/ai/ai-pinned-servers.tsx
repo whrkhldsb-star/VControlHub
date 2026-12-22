@@ -100,7 +100,8 @@ export function AiPinnedServers({
 								onClick={() => onChange(pinnedIds.filter((pinned) => pinned !== id))}
 								aria-label={t("aiPage.pins.remove", { name })}
 								title={t("aiPage.pins.remove", { name })}
-								className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-[var(--surface-hover)]"
+								// A phone gets a whole fingertip, apart from the name: removing the last pin turns Auto back to Manual.
+								className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-[var(--surface-hover)] max-sm:ml-1 max-sm:h-8 max-sm:w-8"
 							>
 								<X size={11} aria-hidden />
 							</button>

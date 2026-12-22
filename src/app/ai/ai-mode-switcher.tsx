@@ -158,7 +158,7 @@ export function AiModeSwitcher({
 				aria-label={t("aiPage.mode.infoToggle")}
 				title={t("aiPage.mode.infoToggle")}
 				onClick={() => setInfoOpen((open) => !open)}
-				className="inline-flex h-7 w-7 shrink-0 items-center justify-center text-[var(--text-muted)] transition hover:text-[var(--text-primary)] sm:hidden"
+				className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-[var(--text-muted)] transition hover:text-[var(--text-primary)] sm:hidden"
 			>
 				<Info size={14} aria-hidden />
 			</button>
