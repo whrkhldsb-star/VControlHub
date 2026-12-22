@@ -21,7 +21,7 @@ export function PermanentDeleteButton({
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
-  const { state, submit, pending } = useRecycleForm("delete", onRefresh);
+  const { error, submit, pending } = useRecycleForm("delete", onRefresh);
 
   if (!confirming) {
     return (
@@ -53,12 +53,7 @@ export function PermanentDeleteButton({
         disabled={pending}>
         {t("common.cancel")}
       </ActionButton>
-      {state.error ? (
-        <span className="text-xs text-[var(--danger)]">{state.error}</span>
-      ) : null}
-      {state.success ? (
-        <span className="text-xs text-[var(--success)]">{state.success}</span>
-      ) : null}
+      {error ? <span role="alert" className="text-xs text-[var(--danger)]">{error}</span> : null}
     </form>
   );
 }

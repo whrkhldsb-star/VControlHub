@@ -4,6 +4,7 @@
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { folderHref } from "@/lib/ui/deep-links";
 import { ServerCardActions } from "./server-card-actions";
 import { ServerCardDirectGatewayForm } from "./server-card-actions-direct-gateway";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -67,11 +68,11 @@ export function WindowsServerDetails({
 			<section data-inset className="p-3">
 				<h3 className="ui-title-group mb-3">{t("serverOverviewDetails.section.operationsResources")}</h3>
 				<p className="text-xs leading-5 text-[var(--text-muted)]">{t(agentMode ? "serversPage.windows.agentCapabilities" : "serversPage.windows.capabilities")}</p>
-				{server.storageNode ? <ButtonLink size="sm" variant="secondary" href={`/files?nodeId=${encodeURIComponent(server.storageNode.id)}`} className="mt-3">
+				{server.storageNode ? <ButtonLink size="sm" variant="secondary" href={folderHref(server.storageNode.id)} className="mt-3">
 					{t("serversPage.windows.openCloudStorage")} · {server.storageNode.basePath}
 				</ButtonLink> : null}
 				{server.fileDrives?.map(drive => (
-					<ButtonLink key={drive.id} size="sm" variant="secondary" href={`/files?nodeId=${encodeURIComponent(drive.id)}`} className="mt-3">
+					<ButtonLink key={drive.id} size="sm" variant="secondary" href={folderHref(drive.id)} className="mt-3">
 						{t("serversPage.windows.openCloudStorage")} · {drive.name}
 					</ButtonLink>
 				))}

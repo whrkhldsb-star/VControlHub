@@ -103,6 +103,7 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
       success: returned?.renamed
         ? t("storagePage.action.fileRestoredBeside", { name, newName: returned.name })
         : t("storagePage.action.fileRestored", { name: entry.name }),
+      restored: { storageNodeId: entry.storageNodeId, relativePath: entry.relativePath },
     };
   } catch (error) {
     return {

@@ -21,7 +21,7 @@ import { type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
-import { dockerHref } from "@/lib/ui/deep-links";
+import { dockerHref, folderHref } from "@/lib/ui/deep-links";
 import { ServerCardActions } from "./server-card-actions";
 import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
@@ -182,7 +182,7 @@ export function ServerOverviewDetails({
 				? t("serverOverviewDetails.sftpDetail", { name: server.storageNode.name, path: server.storageNode.basePath })
 				: t("serverOverviewDetails.sftpUnboundDetail"),
 			href: server.storageNode
-				? `/files?nodeId=${encodeURIComponent(server.storageNode.id)}`
+				? folderHref(server.storageNode.id)
 				: null,
 		},
 		{
@@ -216,7 +216,7 @@ export function ServerOverviewDetails({
 	];
 
 	const canEditProfile = canManageServers && !server.profileLocked;
-	const filesHref = server.storageNode ? `/files?nodeId=${encodeURIComponent(server.storageNode.id)}` : server.fileDrives?.[0] ? `/files?nodeId=${encodeURIComponent(server.fileDrives[0].id)}` : null;
+	const filesHref = server.storageNode ? folderHref(server.storageNode.id) : server.fileDrives?.[0] ? folderHref(server.fileDrives[0].id) : null;
 	return (
 		<div
 			id={detailsId}
@@ -353,7 +353,7 @@ export function ServerOverviewDetails({
 							label={t("serverOverviewDetails.relatedStorage")}
 							value={server.storageNode ? `${server.storageNode.name} · ${server.storageNode.basePath}` : server.fileDrives?.length ? "Agent" : t("serverOverviewDetails.unbound")}
 						/>
-						{server.fileDrives?.map((drive) => <Link key={drive.id} href={`/files?nodeId=${encodeURIComponent(drive.id)}`} className="block text-sm underline">
+						{server.fileDrives?.map((drive) => <Link key={drive.id} href={folderHref(drive.id)} className="block text-sm underline">
 							Agent · {drive.name}
 						</Link>)}
 						<InfoRow label={t("serverOverviewDetails.totalCommandTargets")} value={String(server.targetCount)} />

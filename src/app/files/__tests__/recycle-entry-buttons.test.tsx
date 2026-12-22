@@ -14,7 +14,7 @@ beforeEach(() => { vi.resetAllMocks(); });
 
 it("submits the displayed version and refreshes only after a successful restore", async () => {
   const onRefresh = vi.fn();
-  mocks.post.mockRejectedValueOnce(new Error("Version changed")).mockResolvedValueOnce({ success: "Restored" });
+  mocks.post.mockRejectedValueOnce(new Error("Version changed")).mockResolvedValueOnce({ success: "a.txt restored as a (2).txt", restored: { storageNodeId: "node 1", relativePath: "docs/a (2).txt" } });
   renderWithI18n(<RestoreButton fileEntryId="entry" {...version} onRefresh={onRefresh} />, { locale: "en" });
   const restore = screen.getByRole("button", { name: "Restore" });
   await act(async () => { fireEvent.click(restore); });
@@ -23,6 +23,10 @@ it("submits the displayed version and refreshes only after a successful restore"
   await act(async () => { fireEvent.click(restore); });
   expect(mocks.post).toHaveBeenCalledWith("/api/files/recycle-bin/entry", version, { expectedTeamId: "customer" });
   expect(onRefresh).toHaveBeenCalledOnce();
+  // The row is gone with the refresh: the answer stands apart from it and leads to the file.
+  expect(screen.queryByText("Version changed")).not.toBeInTheDocument();
+  expect(screen.getByText("a.txt restored as a (2).txt")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open its folder" })).toHaveAttribute("href", "/files?nodeId=node%201&path=docs");
   expect(mocks.refresh).not.toHaveBeenCalled();
 });
 

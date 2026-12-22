@@ -7,6 +7,8 @@ import { useSessionGate } from "@/lib/auth/session-context";
 import { api } from "@/lib/http/api-client";
 import { thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { folderHref } from "@/lib/ui/deep-links";
+import { useToast } from "@/components/toast-provider";
 
 /** One round of emptying the recycle bin. */
 export type EmptyRecycleBinState = {
@@ -19,7 +21,7 @@ export type EmptyRecycleBinState = {
   cursor: string | null;
 };
 
-type EntryState = { success?: string; error?: string };
+type EntryState = { success?: string; error?: string; restored?: { storageNodeId: string; relativePath: string } };
 
 export function mutateRecycledEntry(action: "restore" | "delete", form: FormData, expectedTeamId?: string | null) {
   const { fileEntryId, ...version } = Object.fromEntries(form);
@@ -33,24 +35,36 @@ export function useRecycleForm(action: "restore" | "delete", onRefresh?: () => v
   const { t } = useI18n();
   const router = useRouter();
   const { currentTeamId } = useSessionGate();
-  const [state, setState] = useState<EntryState>({});
+  const { addToast } = useToast();
+  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function submit(form: FormData) {
     setPending(true);
     try {
       const result = await mutateRecycledEntry(action, form, currentTeamId);
-      setState(result);
+      setError(null);
+      // The row leaves the list with the answer, so the answer stands apart from it, with the way to the file.
+      if (result.success) {
+        const { restored } = result;
+        addToast("success", result.success, {
+          duration: 8_000,
+          action: restored && {
+            label: t("recycleBinSection.openFolder"),
+            href: folderHref(restored.storageNodeId, restored.relativePath.split("/").slice(0, -1).join("/")),
+          },
+        });
+      }
       if (onRefresh) onRefresh();
       else router.refresh();
     } catch (error) {
       if (redirectForSession(error, router)) return;
       const fallback = t(action === "restore" ? "storagePage.action.fileRestoreFailed" : "storagePage.action.filePermanentlyDeleteFailed");
-      setState({ error: thrownActionMessage(error, t, fallback) });
+      setError(thrownActionMessage(error, t, fallback));
     } finally {
       setPending(false);
     }
   }
 
-  return { state, submit, pending };
+  return { error, submit, pending };
 }

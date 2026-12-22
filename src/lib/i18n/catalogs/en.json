@@ -5899,6 +5899,7 @@
   "recycleBinSection.bulk.progress": "Working {done}/{total}",
   "recycleBinSection.bulk.confirmDelete": "Permanently delete the {count} selected {count|item|items}? This cannot be undone.",
   "recycleBinSection.bulk.restored": "Restored {count} {count|item|items}",
+  "recycleBinSection.openFolder": "Open its folder",
   "recycleBinSection.bulk.deleted": "Permanently deleted {count} {count|item|items}",
   "recycleBinSection.bulk.failures": "{count} {count|item|items} could not be processed",
   "recycleBinSection.contains": "{count} {count|item|items} inside, restored or deleted with the folder",

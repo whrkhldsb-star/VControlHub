@@ -27,6 +27,11 @@ export function directCommandHref(options?: {
 	return query ? `/commands?${query}` : "/commands";
 }
 
+/** The file manager on this storage node, in this folder (its root when left out). */
+export function folderHref(nodeId: string, folder?: string): string {
+	return `/files?nodeId=${encodeURIComponent(nodeId)}${folder ? `&path=${encodeURIComponent(folder)}` : ""}`;
+}
+
 /** The containers page with this server chosen. */
 export function dockerHref(serverId: string): string {
 	return `/docker?server=${encodeURIComponent(serverId)}`;

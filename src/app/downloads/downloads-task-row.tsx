@@ -12,6 +12,7 @@ import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/translations";
 import { Badge, Notice, ProgressBar } from "@/components/ui-primitives";
 import { File, Folder, HardDrive, ImageIcon, Music2, RefreshCw, Server, User, Video } from "@/components/icons";
+import { folderHref } from "@/lib/ui/deep-links";
 
 const statusBadge: Record<string, StatusTone> = {
 	PENDING: "warning",
@@ -106,7 +107,7 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 					if (base && (rel === base || rel.startsWith(`${base}/`))) {
 						rel = rel.slice(base.length).replace(/^\/+/, "");
 					}
-					const href = `/files?nodeId=${encodeURIComponent(node.id)}${rel ? `&path=${encodeURIComponent(rel)}` : ""}`;
+					const href = folderHref(node.id, rel);
 					return (
 						<ButtonLink href={href} size="sm" variant="outline" icon={<Folder aria-hidden />} title={t("downloadsPage.action.openFolderTitle")}>
 							{t("downloadsPage.action.openFolder")}

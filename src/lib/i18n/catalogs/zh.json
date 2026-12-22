@@ -5899,6 +5899,7 @@
   "recycleBinSection.bulk.progress": "处理中 {done}/{total}",
   "recycleBinSection.bulk.confirmDelete": "永久删除选中的 {count} 项？此操作不可恢复。",
   "recycleBinSection.bulk.restored": "已恢复 {count} 项",
+  "recycleBinSection.openFolder": "打开所在文件夹",
   "recycleBinSection.bulk.deleted": "已永久删除 {count} 项",
   "recycleBinSection.bulk.failures": "{count} 项未处理成功",
   "recycleBinSection.contains": "含 {count} 项，随文件夹一并恢复或删除",

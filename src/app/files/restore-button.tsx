@@ -17,7 +17,7 @@ export function RestoreButton({
   onRefresh?: () => void;
 }) {
   const { t } = useI18n();
-  const { state, submit, pending } = useRecycleForm("restore", onRefresh);
+  const { error, submit, pending } = useRecycleForm("restore", onRefresh);
 
   return (
     <form action={submit} className="inline-flex items-center gap-3">
@@ -30,12 +30,7 @@ export function RestoreButton({
         aria-busy={pending || undefined}>
         {pending ? t("common.restoring") : t("common.restore")}
       </ActionButton>
-      {state.error ? (
-        <span className="text-xs text-[var(--danger)]">{state.error}</span>
-      ) : null}
-      {state.success ? (
-        <span className="text-xs text-[var(--success)]">{state.success}</span>
-      ) : null}
+      {error ? <span role="alert" className="text-xs text-[var(--danger)]">{error}</span> : null}
     </form>
   );
 }
