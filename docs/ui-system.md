@@ -115,6 +115,8 @@ checks the token file; `npm run ui:check` runs axe on every component state.
   `<h2>`), `variant="inset"` inside a card or row. Native `<details>`, so it
   works in server components; no "(click to expand)" in labels — the chevron
   says it.
+  A small fold inside a text or a row may be a bare `<details>`: `globals.css`
+  gives its summary the same chevron.
 
 ### Type scale
 
