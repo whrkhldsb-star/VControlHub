@@ -59,7 +59,7 @@ const DISK_CARE =
 
 /** Options and variables that tell a program which credential to sign in with. */
 const CREDENTIAL_OPTIONS =
-  /(?<=\s)--(?:env-file|kubeconfig|key|cert|cacert|identity-file|password-file|private-key|client-key|client-certificate|certificate-authority|defaults-file|defaults-extra-file|ssl-key|ssl-cert|ssl-ca|tlskey|tlscert|tlscacert|(?:key|cert|ca|fullchain)-file)(?:=|\s+)\S+|\b(?:KUBECONFIG|PGPASSFILE|DOCKER_CONFIG|GOOGLE_APPLICATION_CREDENTIALS|AWS_SHARED_CREDENTIALS_FILE|AWS_CONFIG_FILE)=\S+/g;
+  /(?<=\s)--(?:env-file|kubeconfig|key|cert|cacert|identity-file|password-file|private-key|client-key|client-certificate|certificate-authority|defaults-file|defaults-extra-file|ssl-key|ssl-cert|ssl-ca|tlskey|tlscert|tlscacert|(?:key|cert|ca|fullchain)-file)(?:=|\s+)\S+|(?<=\s)--config(?:=|\s+)\S*rclone\.conf\b|\b(?:KUBECONFIG|PGPASSFILE|DOCKER_CONFIG|GOOGLE_APPLICATION_CREDENTIALS|AWS_SHARED_CREDENTIALS_FILE|AWS_CONFIG_FILE)=\S+/g;
 /** What a search looks for and what `sed` puts in its place is text, not a file. */
 const PATTERN_ARGUMENTS =
   /(['"])(?:(?<=(?:^|[\s;&|(])(?:[efz]?grep|rg)\s(?:-\S+\s+){0,8}['"])|(?=s[^\w\s\\])(?<=(?:^|[\s;&|(])sed\s(?:-\S+\s+){0,8}['"]))(?:[^'"\n$\x60]|\$(?!\())*\1/g;
@@ -100,6 +100,22 @@ function goesToAnotherProgram(rest: string): boolean {
   return false;
 }
 
+/**
+ * What these list or act on by its name is no file: services, processes, tasks, firewall rules, features, packages, events.
+ * With the filters behind them (`Get-Service | Where-Object { $_.Name -like '*ssh*' }`), whose patterns are names as well.
+ */
+const HANDLES_BY_NAME = new RegExp(
+  String.raw`(?:^|[;&|\n({=]|-(?:c|Command)\s+["'])[ \t]*` +
+  String.raw`(?:(?:Get|Start|Stop|Restart|Set|Suspend|Resume|Wait|Enable|Disable|Unregister|Install|Uninstall|Add|Remove|Update|Find)-` +
+  String.raw`(?:Service|Process|ScheduledTask|ScheduledTaskInfo|Net\w+|Windows(?:Feature|Capability|OptionalFeature)|EventLog|WinEvent|(?:Cim|Wmi)(?:Instance|Object)|` +
+  String.raw`Package|AppxPackage|HotFix|Module|InstalledModule|Command|Local(?:User|Group|GroupMember)|SmbShare|Printer|PnpDevice|Disk|Volume|Counter|Website|WebAppPool|VM)|` +
+  String.raw`winget|choco|scoop|tasklist|taskkill|sc(?:\.exe)?\s+query)\b[^|;{}\n]*(?:\|\s*(?:Where-Object|where|\?)(?=[\s{])(?:\s*\{[^{}\n]*\}|[^|;{}\n]*))*`,
+  "gi",
+);
+/** A pattern of a name: with a dot, a slash or a colon it could be a file after all. */
+const withoutNamePatterns = (statement: string) =>
+  statement.replace(/(['"])[^'"\n]*\1|[^\s'"|;{}()]+/g, (part) => (/[*?]/.test(part) && !/[\\/:.]/.test(part) ? " " : part));
+
 /** Loads a file of variables into the session, which shows them only when it is asked to. */
 const LOADS_VARIABLES = statementOf(String.raw`source|\.`, "(");
 const PRINTS_VARIABLES =
@@ -119,6 +135,7 @@ function withoutMereNames(command: string): string {
     .replace(SSH_CLIENT, (part) => part.replace(/\s-i\s+\S+/g, " "))
     .replace(CREDENTIAL_OPTIONS, " ")
     .replace(PATTERN_ARGUMENTS, " ")
+    .replace(HANDLES_BY_NAME, withoutNamePatterns)
     .replace(LOOKS_AT_FILE, passes)
     .replace(PRINTS_NAMES, passes);
   return PRINTS_VARIABLES.test(command) ? text : text.replace(LOADS_VARIABLES, " ; ");

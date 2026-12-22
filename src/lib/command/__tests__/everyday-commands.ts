@@ -3,6 +3,7 @@ export const powershell = (program: string) => `powershell -NoProfile -Command "
 
 /** What people and assistants run on servers all day. None of it is hard to undo, so none of it may ask anybody. */
 export const EVERYDAY_LINUX = [
+  "ls -la ~/.claude", "cat ~/.codex/config.toml", "cat ~/.claude/settings.json", "rclone --config /etc/app/rclone.conf sync /srv/data backup:data", "cat /opt/app/hosts.yml",
   "if [ -f /etc/nginx/nginx.conf ]; then echo yes; else echo no; fi",
   "[[ -d /srv/app ]] || mkdir -p /srv/app",
   "for i in {1..5}; do curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:3000/health; sleep 1; done",
@@ -254,6 +255,14 @@ export const EVERYDAY_LINUX = [
 ];
 
 export const EVERYDAY_WINDOWS = [
+  // The names of services, processes, tasks and packages are no files, whatever they look like.
+  powershell("Get-Service *ssh*"), powershell("Get-Service *sql*"), powershell("Get-Process *mysql*"), powershell("Restart-Service *sql*"), powershell("$s=Get-Service *sql*; $s | Format-Table"),
+  powershell("Get-Service | Where-Object { $_.DisplayName -like '*SSH*' }"), powershell("Get-Process | Where-Object { $_.ProcessName -like '*ssh*' } | Select-Object Id,CPU"),
+  powershell("Get-NetFirewallRule -DisplayName '*SSH*' | Format-Table"), powershell("Get-WindowsFeature *sql*"), powershell("winget list *ssh*"),
+  powershell("Get-EventLog Application -Newest 50 | Where-Object { $_.Source -like '*SQL*' }"),
+  powershell("Get-CimInstance Win32_Service | Where-Object { $_.PathName -like '*mysql*' } | Select-Object Name,PathName"),
+  // A script that sets something first is no pattern as a whole.
+  powershell("$ErrorActionPreference='SilentlyContinue'; Get-ChildItem 'C:\\Users\\Admin\\app' -Recurse -File -Include *.toml,*.json,*.db | ForEach-Object { '{0,10} {1}' -f $_.Length, $_.FullName }"),
   powershell("Get-ChildItem C:\\logs | Where-Object { $_.Length -gt 1MB } | Select-Object Name,Length"), powershell("Get-Process | Sort-Object CPU -Descending | Select-Object -First 5"),
   powershell("if (Test-Path C:\\x) { 'yes' } else { 'no' }"), powershell("Get-Service | Where-Object { $_.Status -eq 'Stopped' } | Start-Service"),
   powershell("1..3 | ForEach-Object { Test-Connection 1.1.1.1 -Count 1 }"), powershell("$s = Get-Service Spooler; if ($s.Status -ne 'Running') { Start-Service Spooler }"),

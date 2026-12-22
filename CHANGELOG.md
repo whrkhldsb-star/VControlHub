@@ -6,6 +6,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 - **The traffic page shows every server at once.** It opened an SSH session to each server on every refresh: one server that did not answer held the whole list back for twelve seconds, the first view read 0 B/s everywhere, and Windows servers had no figures. It now reads the samples the hub takes anyway: the current rate, this month's traffic, the share of a monthly allowance and the time of the sample, the busiest server first and the totals on top. `GET /api/traffic/servers` is new; `/api/traffic/summary` describes the hub's own interfaces only.
 - **A server's traffic is that of its network card.** On a Windows server that runs a VPN or proxy client, the client's tunnel was taken for the card, and only what went through it was counted.
+- **Fewer false alarms on Windows, and more sign-in stores known.** Looking up a service, process, scheduled task, firewall rule or package by a pattern (`Get-Service *ssh*`, `winget list *sql*`) asked for confirmation because the pattern could be a secret file's name, and so did a script that set a variable before it listed files. Reading what Claude Code, Codex, the GitHub command line, rclone, Composer, Chrome, Edge and Firefox sign in with asks now.
 
 ## [0.2.2] - 2026-12-22
 

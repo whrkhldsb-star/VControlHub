@@ -21,6 +21,11 @@ export const SENSITIVE_PATH_SEGMENTS = new Set([
   ".config/gcloud",
   ".azure",
   "run/secrets",
+  // Where command-line tools and browsers keep what they sign in with.
+  ".codex/auth.json",
+  "gh/hosts.yml",
+  "composer/auth.json",
+  "network/cookies",
 ]);
 
 /** Files that hold secrets or shell history. */
@@ -228,11 +233,14 @@ function hasSensitiveSegment(segments: string[], checkShortNames = false): boole
   );
 }
 
+/** What Claude Code, rclone, Chromium and Firefox sign in with. Named in full only: `*.json` and `*.conf` are everyday patterns. */
+const SIGN_IN_STORE = /^(?:\.credentials\.json|rclone\.conf|login data|logins\.json|key4\.db)$/i;
+
 function isSensitiveFileName(name: string): boolean {
   // The template a project commits next to its real .env, and the certificates a server shows to everybody. A plain
   // `cert.pem` often carries its private key as well.
   if (/^\.env\.(?:example|sample|template|dist)$|^(?:.*[-_.])?(?:(?:full)?chain|ca|cacert|ca-bundle|dhparams?)\d*\.pem$/i.test(name)) return false;
-  return SENSITIVE_FILE_NAMES.test(name) || SSH_HOST_PRIVATE_KEY_NAME.test(name);
+  return SENSITIVE_FILE_NAMES.test(name) || SSH_HOST_PRIVATE_KEY_NAME.test(name) || SIGN_IN_STORE.test(name);
 }
 
 function collapsePathSegments(segments: string[]): string[] {
@@ -432,6 +440,9 @@ function checkRawChunkForSensitivePath(chunk: string, operatingSystem: string): 
   return false;
 }
 
+/** A quoted path with a space in it, which a split at spaces takes apart (`'C:\Users\me\User Data\Login Dat?'`). */
+const QUOTED_PATH_WITH_SPACE = /(['"])((?:[a-z]:|\\|\.{1,2}[\\/]|~|%\w+%|\$env:)[^'"\n;|{}\s]*\s[^'"\n;|{}]*)\1/gi;
+
 /**
  * Scan arbitrary shell command text for embedded references to sensitive paths,
  * including POSIX-quoted/escaped variants and wildcard globs (`/etc/shado?`,
@@ -448,9 +459,11 @@ export function commandMentionsSensitivePath(command: string, operatingSystem = 
   // PowerShell cmdlets can interpret wildcards even when the argument is quoted.
   const windows = operatingSystem.toUpperCase() === "WINDOWS";
   if (windows) {
-    for (const chunk of seenRaw) {
+    const spaced = Array.from(command.matchAll(QUOTED_PATH_WITH_SPACE), (match) => match[2]!);
+    if (spaced.some((path) => isSensitiveRemotePath(path, operatingSystem))) return true;
+    for (const chunk of [...seenRaw, ...spaced]) {
       if (!/[*?[]/.test(chunk)) continue;
-      if (windowsGlobCandidates(chunk).some(globCouldMatchSensitivePath)) return true;
+      if (windowsGlobCandidates(chunk.replace(/^[({@]+|[)},;]+$/g, "")).some(globCouldMatchSensitivePath)) return true;
     }
   }
   // 2. Check POSIX-unquoted words (catches `/etc/'sh'adow`, `/etc/sh\adow`, `flag=/etc/shadow`, and glob patterns)
@@ -466,6 +479,9 @@ export function commandMentionsSensitivePath(command: string, operatingSystem = 
         seenLiterals.add(cleaned);
         if (isSensitiveRemotePath(cleaned, operatingSystem)) return true;
       }
+      // A quoted word on Windows can be a whole script (`-Command "$s=Get-Service *sql*; …"`), which is no pattern; the
+      // words and paths in it were looked at above.
+      if (windows && /[\s;|{}]/.test(cleaned)) continue;
       if (hasUnquotedGlobOrBrace || windows || programPattern) {
         const pattern = windows || programPattern ? cleaned : shellPattern.slice(offset).trim().replace(/[),;]+$/, "");
         if (seenGlobs.has(pattern)) continue;

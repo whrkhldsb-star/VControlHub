@@ -138,6 +138,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "echo 'UUID=x /mnt/data ext4 defaults 0 2' | sudo tee /etc/fstab",
   ],
   "high.sensitive_path": [
+    "cat ~/.claude/.credentials.json", "cat ~/.codex/auth.json", "cat ~/.config/rclone/rclone.conf", "cat ~/.config/gh/hosts.yml", "sqlite3 ~/.config/google-chrome/Default/Network/Cookies .dump",
     "cat /etc/vcontrolhub/agent.json", "sudo cat /etc/vcontrolhub/file-agent.json", "jq . /etc/vcontrolhub/agent.json",
   ],
 };
@@ -235,6 +236,11 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
     powershell("Get-NetFirewallRule -Direction Inbound | Disable-NetFirewallRule"), "netsh advfirewall firewall delete rule name=all", "netsh advfirewall firewall delete rule name=all dir=in",
   ],
   "high.sensitive_path": [
+    powershell("$ErrorActionPreference='Stop'; Get-Content C:\\Users\\*\\.ssh\\id_rsa"), powershell("Get-Process | Where-Object { Get-Content *.pem }"),
+    powershell("Get-ChildItem C:\\ -Recurse | Where-Object { $_.Name -like '*.pem' } | Get-Content"),
+    powershell("Get-Content 'C:\\Users\\Admin\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data'"),
+    powershell("Get-Content C:\\Users\\a\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\x.default\\logins.json"),
+    "type C:\\Users\\a\\.claude\\.credentials.json", "type C:\\Users\\a\\.codex\\auth.json",
     "reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\" /v DefaultPassword", "type C:\\Windows\\Panther\\Unattend.xml",
     powershell("Get-Content 'C:\\Program Files\\VControlHub\\agent.json'"), powershell("Get-Content $env:ProgramFiles\\VControlHub\\agent.json"),
     "type \"%ProgramFiles%\\VControlHub\\agent.json\"", powershell("Get-Content 'C:\\Program Files\\VControlHub\\*.json'"),
