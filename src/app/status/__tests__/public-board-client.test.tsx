@@ -83,7 +83,7 @@ describe("PublicBoardClient", () => {
 		renderBoard(board([node("aaaaaaaaaaaa", "Tokyo 1")]));
 		expect(screen.getByRole("heading", { level: 1, name: "Example Status" })).toBeInTheDocument();
 		expect(screen.getByText("Maintenance on Saturday")).toBeInTheDocument();
-		expect(screen.getByText(/Platform status: operational/)).toBeInTheDocument();
+		expect(screen.getByText(/Management platform: operational/)).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Tokyo 1" })).toHaveAttribute("href", "/status/nodes/aaaaaaaaaaaa");
 		expect(screen.getAllByText(/1\.50 MiB\/s/).length).toBeGreaterThan(0);
 		// Traffic/latency/uptime were not published: no labels for them on the card.
