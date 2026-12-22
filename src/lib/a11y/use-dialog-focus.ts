@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import { openLayer } from "./layers";
 
 const FOCUSABLE_SELECTOR = [
 	"a[href]",
@@ -65,6 +66,7 @@ export function useDialogFocus<TElement extends HTMLElement>({
 			document.body.style.overflow = "hidden";
 		}
 		dialogStack.push(stackId);
+		const layer = openLayer();
 		const isTopDialog = () => dialogStack.at(-1) === stackId;
 
 		const activeElement = document.activeElement;
@@ -84,6 +86,8 @@ export function useDialogFocus<TElement extends HTMLElement>({
 			if (!dialog) return;
 
 			if (event.key === "Escape") {
+				// A menu open over the dialog takes the key; the next press is the dialog's.
+				if (!layer.isTop()) return;
 				event.preventDefault();
 				if (closeLockedRef.current) return;
 				onCloseRef.current();
@@ -120,6 +124,7 @@ export function useDialogFocus<TElement extends HTMLElement>({
 		return () => {
 			window.clearTimeout(focusTimer);
 			window.removeEventListener("keydown", handleKeyDown, true);
+			layer.close();
 			const wasTopDialog = isTopDialog();
 			const index = dialogStack.indexOf(stackId);
 			if (index >= 0) dialogStack.splice(index, 1);

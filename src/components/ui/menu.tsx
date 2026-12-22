@@ -31,6 +31,7 @@ import {
 	type RefObject,
 } from "react";
 
+import { openLayer } from "@/lib/a11y/layers";
 import { cn } from "@/lib/ui/cn";
 import { ActionButton, type ActionButtonVariant, type ButtonSize } from "../action-button";
 import { Check } from "../icons";
@@ -39,7 +40,9 @@ import { IconChevronDown } from "../nav-icons";
 /**
  * Close a floating panel on outside pointer-down or Escape. Clicks inside a
  * modal opened from the panel (rendered in a body portal) do not count as
- * outside, and Escape is left to that modal.
+ * outside, and Escape is left to that modal. A modal the panel was opened in
+ * lies beneath it: a click elsewhere in it closes the panel, and Escape closes
+ * the panel first.
  */
 export function useDismiss({
 	open,
@@ -57,16 +60,20 @@ export function useDismiss({
 
 	useEffect(() => {
 		if (!open) return;
+		const layer = openLayer();
+		const beneath = new Set(document.querySelectorAll("[data-modal-overlay]"));
 		const onPointerDown = (event: PointerEvent) => {
 			const target = event.target;
 			if (!(target instanceof Node)) return;
-			if (target instanceof Element && target.closest("[data-modal-overlay]")) return;
+			const modal = target instanceof Element ? target.closest("[data-modal-overlay]") : null;
+			if (modal && !beneath.has(modal)) return;
 			if (latest.current.refs.some((ref) => ref.current?.contains(target))) return;
 			latest.current.onDismiss("outside");
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			if (document.querySelector("[data-modal-overlay]")) return;
+			if (event.key !== "Escape" || !layer.isTop()) return;
+			// Handled: the page's own Escape (leave full screen, drop a selection) waits for the next press.
+			event.preventDefault();
 			latest.current.onDismiss("escape");
 		};
 		document.addEventListener("pointerdown", onPointerDown);
@@ -74,6 +81,7 @@ export function useDismiss({
 		return () => {
 			document.removeEventListener("pointerdown", onPointerDown);
 			document.removeEventListener("keydown", onKeyDown);
+			layer.close();
 		};
 	}, [open]);
 }

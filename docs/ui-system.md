@@ -193,7 +193,9 @@ Field labels use `UI_LABEL` (= `ui-label`).
   radio item and shows a tick — never a "✓" in its label.
 - **`useDismiss`** — the same outside-click / Escape behaviour for custom
   popovers (account menu, notifications, model switcher). Style their panel
-  with `data-popover` and rows with `data-menu-item`.
+  with `data-popover` and rows with `data-menu-item`. Dialogs and these panels share one
+  stack (`src/lib/a11y/layers.ts`): Escape closes the one opened last, so a menu in a dialog closes before the
+  dialog, and a press elsewhere in that dialog closes the menu only.
 - **`RowActions`** (`row-actions-menu.tsx`) — the actions of a list row, the
   same on every list and every screen: at most one stands on the row
   (`primary`: what one most often wants — open the output, run now, mark as

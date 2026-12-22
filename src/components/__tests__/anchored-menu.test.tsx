@@ -2,6 +2,7 @@ import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ModalShell } from "../modal-shell";
 import { AnchoredMenu, MenuItem, type MenuAnchor } from "../ui/menu";
 
 function setViewport(width: number, height: number) {
@@ -155,6 +156,63 @@ describe("AnchoredMenu", () => {
 		render(<Harness anchor={{ x: 10, y: 10 }} />);
 		fireEvent.pointerDown(screen.getByText("outside"));
 		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+	});
+
+	it("opened in a dialog, it takes Escape and a press beside it, and the dialog stays until it is meant", () => {
+		setViewport(1000, 800);
+		mockPanelSize(180, 120);
+		const closeDialog = vi.fn();
+		function Details() {
+			const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+			return (
+				<ModalShell open onClose={closeDialog} label="Server details">
+					<p>details</p>
+					<button type="button" onClick={(event) => setAnchor(event.currentTarget)}>More</button>
+					<AnchoredMenu anchor={anchor} label="Actions" onClose={() => setAnchor(null)}>
+						<MenuItem onSelect={() => undefined}>Disable</MenuItem>
+					</AnchoredMenu>
+				</ModalShell>
+			);
+		}
+		render(<Details />);
+		const more = screen.getByRole("button", { name: "More" });
+
+		fireEvent.click(more);
+		fireEvent.keyDown(screen.getByRole("menuitem", { name: "Disable" }), { key: "Escape" });
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		expect(closeDialog).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(more);
+
+		fireEvent.click(more);
+		fireEvent.pointerDown(screen.getByText("details"));
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		expect(closeDialog).not.toHaveBeenCalled();
+
+		fireEvent.keyDown(more, { key: "Escape" });
+		expect(closeDialog).toHaveBeenCalledOnce();
+	});
+
+	it("leaves Escape and presses to a dialog opened over it", () => {
+		setViewport(1000, 800);
+		mockPanelSize(180, 120);
+		const closeDialog = vi.fn();
+		function Panel({ confirming }: { confirming: boolean }) {
+			const [anchor, setAnchor] = useState<MenuAnchor | null>({ x: 10, y: 10 });
+			return (
+				<>
+					<AnchoredMenu anchor={anchor} label="Actions" onClose={() => setAnchor(null)}>
+						<MenuItem onSelect={() => undefined}>Clear all</MenuItem>
+					</AnchoredMenu>
+					{confirming ? <ModalShell open onClose={closeDialog} label="Clear all?"><p>sure</p></ModalShell> : null}
+				</>
+			);
+		}
+		const { rerender } = render(<Panel confirming={false} />);
+		rerender(<Panel confirming />);
+		fireEvent.pointerDown(screen.getByText("sure"));
+		fireEvent.keyDown(screen.getByText("sure"), { key: "Escape" });
+		expect(closeDialog).toHaveBeenCalledOnce();
+		expect(screen.getByRole("menu", { name: "Actions", hidden: true })).toBeInTheDocument();
 	});
 
 	it("ignores a queued scroll after opening on a button, then closes when the button moves", () => {
