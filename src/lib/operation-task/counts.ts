@@ -2,6 +2,7 @@ import { CommandRequestStatus, type Prisma } from "@prisma/client";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { COMMAND_EXECUTION_JOB_TYPE } from "@/lib/command/execution-queue";
 import { prisma } from "@/lib/db";
 import { jobVisibilityWhere } from "@/lib/job/visibility";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
@@ -25,6 +26,16 @@ export const FOLDABLE_COMPLETED_JOB_TYPES = new Set(["alert.evaluate"]);
  * rollback attempts have no row of their own here.
  */
 export const NOT_A_DEPLOYMENT_COMMAND: Prisma.CommandRequestWhereInput = { deploymentRuns: { none: {} } };
+
+/**
+ * A command is one task too. The job that executes a request is how it runs: listed beside it, every command showed
+ * twice, once as "Execute command <id>" without servers or link, and counted twice. For a reader who sees commands
+ * the job is left to its command's row, which shows the same status, executor and last heartbeat. A reader without
+ * command:read keeps the job row: it is the only one they have. A job whose request retention removed goes with it.
+ */
+export function commandJobsLeftToTheirCommand(session: TeamSession): Prisma.JobWhereInput {
+  return !session || sessionHasPermission(session, "command:read") ? { type: { not: COMMAND_EXECUTION_JOB_TYPE } } : {};
+}
 
 const RAW_STATUS_GROUPS: Array<[OperationTaskStatus, readonly string[]]> = [
   ["running", ["RUNNING", "PRUNING", "CANCELLING", "ACTIVE", "IN_PROGRESS", "APPROVED"]],
@@ -84,7 +95,7 @@ export function visibleSourceWhere(session: TeamSession, scopedWhere: (ownerFiel
   const commands = scopedWhere("requesterId");
   return {
     owner,
-    jobs: { AND: [jobs, { type: { not: "archive-extraction-intent" } }] },
+    jobs: { AND: [jobs, { type: { not: "archive-extraction-intent" } }, commandJobsLeftToTheirCommand(session)] },
     jobLinks: jobDetailSelection(session, owner),
     // Counted once, as its deployment (see NOT_A_DEPLOYMENT_COMMAND).
     commands: canReadDeployments ? { AND: [commands, NOT_A_DEPLOYMENT_COMMAND] } : commands,

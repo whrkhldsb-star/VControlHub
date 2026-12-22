@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { jobVisibilityWhere } from "@/lib/job/visibility";
 import { detailVisibility, jobDetailSelection, jobDetailStatusConditions, jobSearch, jobStatusOverrides } from "./detail-visibility";
 import {
+  commandJobsLeftToTheirCommand,
   computeUnfilteredOperationTaskCounts,
   deploymentStatusWhere,
   evaluateDownloadTargetsReadable,
@@ -239,7 +240,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     : null;
 
   const [jobs, commandRows, downloads, syncJobs, backups, deployments, unfilteredCounts] = await Promise.all([
-    fetchSource(jobsWhere, jobStatusWhere, readJobsWhere, readJobs),
+    // Listed once, as its command.
+    fetchSource({ AND: [jobsWhere, commandJobsLeftToTheirCommand(session)] }, jobStatusWhere, readJobsWhere, readJobs),
     fetchSource("requesterId", (statuses) => rawStatusWhere(statuses, Object.values(CommandRequestStatus), false), readCommands, (where) =>
       prisma.commandRequest.findMany({ where, take: limit, orderBy: { createdAt: "desc" }, include: commandTaskInclude(session) })),
     fetchSource("createdBy", statuses => rawStatusWhere(statuses, Object.values(DownloadTaskStatus), false), readDownloadsWhere, where =>
