@@ -151,6 +151,13 @@ describe("BackupsPage", () => {
     get.mockRestore();
   });
 
+  it("says once for the list which records can be restored or voided, not under every unfinished record", async () => {
+    await act(async () => { render(await BackupsPage({})); });
+    // Two unfinished records (pending, failed): each sentence stands once, under the list's title.
+    expect(screen.getAllByText("只有已完成的备份可以恢复。")).toHaveLength(1);
+    expect(screen.getAllByText("将历史等待中或失败记录标记为已作废，不删除备份审计记录。")).toHaveLength(1);
+  });
+
   it("shows backup commands that match each recorded backup type", async () => {
     await act(async () => { render(await BackupsPage({})); });
 
@@ -214,7 +221,8 @@ describe("BackupsPage", () => {
     expect(screen.getAllByRole("button", { name: "恢复" })).toHaveLength(5);
     expect(screen.getAllByRole("button", { name: "标记作废" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "重试备份" })).toBeInTheDocument();
-    expect(screen.getAllByText("将历史等待中或失败记录标记为已作废，不删除备份审计记录。")).toHaveLength(2);
+    // Said once above the list (see the test before this one), not under each of the two records.
+    expect(screen.getAllByText("将历史等待中或失败记录标记为已作废，不删除备份审计记录。")).toHaveLength(1);
   });
 
   it("says which local storage directories its backups do not hold", async () => {

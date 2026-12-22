@@ -21,7 +21,13 @@ it("keeps the catalog browsable while SSH blocks installation and links to that 
 	expect(await screen.findByText("目录应用 · 1")).toBeVisible();
 	expect(screen.getByText("SSH 连接失败")).toBeVisible();
 	expect(screen.getByRole("link", { name: "去节点诊断" })).toHaveAttribute("href", "/servers?serverId=srv1");
-	expect(screen.getAllByRole("link", { name: "安装已暂停，查看原因" })[0]).toHaveAttribute("href", "#docker-status");
-	expect(screen.queryByRole("button", { name: "一键安装" })).not.toBeInTheDocument();
+	// The reason stands once, above the catalog; every card's install button waits, disabled and described by it.
+	expect(screen.getAllByText("SSH 连接失败")).toHaveLength(1);
+	const installs = screen.getAllByRole("button", { name: "一键安装" });
+	expect(installs.length).toBeGreaterThan(0);
+	for (const install of installs) {
+		expect(install).toBeDisabled();
+		expect(install).toHaveAccessibleDescription(/SSH 连接失败/);
+	}
 	expect(screen.queryByText(/可安装 ·/)).not.toBeInTheDocument();
 });

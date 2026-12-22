@@ -5543,7 +5543,6 @@
   "qsPage.summaryError": "异常",
   "qsPage.summaryAvailable": "可安装",
   "qsPage.summaryCatalog": "目录应用",
-  "qsPage.installBlocked": "安装已暂停，查看原因",
   "qsPage.runningOverview": "运行概览",
   "qsPage.runningOnlineCount": "{count} 个服务在线",
   "qsPage.noRunningServicesYet": "还没有运行中的服务",

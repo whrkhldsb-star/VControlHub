@@ -5543,7 +5543,6 @@
   "qsPage.summaryError": "Error",
   "qsPage.summaryAvailable": "Available",
   "qsPage.summaryCatalog": "Catalog apps",
-  "qsPage.installBlocked": "Installs paused · See why",
   "qsPage.runningOverview": "Running overview",
   "qsPage.runningOnlineCount": "{count} {count|service|services} online",
   "qsPage.noRunningServicesYet": "No running services yet.",

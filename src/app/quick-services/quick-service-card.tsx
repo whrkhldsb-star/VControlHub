@@ -169,13 +169,13 @@ export function ServiceCard({
 
 			{/* Actions */}
 			<div className="mt-auto flex min-h-9 flex-wrap items-center gap-2 pt-1">
-				{tab !== "installed" && item.status === "available" && (installBlocked ? (
-					<ButtonLink size="sm" variant="outline" href="#docker-status">{t("qsPage.installBlocked")}</ButtonLink>
-				) : (
-					<ActionButton size="sm" variant="outline" onClick={onInstall} disabled={busy}>
+				{/* While installing is blocked the button waits, disabled: the reason stands once above the catalog. */}
+				{tab !== "installed" && item.status === "available" && (
+					<ActionButton size="sm" variant="outline" onClick={onInstall} disabled={busy || installBlocked}
+						aria-describedby={installBlocked ? "docker-status" : undefined}>
 						{busy ? t("qsPage.installingLabel") : t("qsPage.installNow")}
 					</ActionButton>
-				))}
+				)}
 				{tab !== "installed" && item.status !== "available" && onManage && (
 					<ActionButton size="sm" variant="secondary" onClick={onManage} aria-label={t("qsPage.manageInstalledAria", { name: item.name })}>
 						{t("qsPage.manageInstalled")}

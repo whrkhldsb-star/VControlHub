@@ -69,6 +69,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 	const offsiteFailures = summary.failureSummary.find(item => item.category === "offsite")?.count ?? 0;
 	const running = t("backupsPage.summary.inProgress", { count: summary.runningRecords });
 	const backups = records.slice(0, pageSize);
+	const unfinished = backups.some((b) => b.status !== "COMPLETED");
 	const drills = await latestBackupDrills(canRestore ? backups.map(b => b.id) : []);
 	const drilling = Array.from(drills.values()).some(drill => isActiveBackupStatus(drill.status));
 	return (
@@ -200,7 +201,12 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 
 			<ListPanel
 				title={t("backupsPage.records.title")}
-				description={t("backupsPage.records.count", { count: backups.length })}
+				description={<>
+					<p>{t("backupsPage.records.count", { count: backups.length })}</p>
+					{/* Said once for the list, not under every record it concerns. */}
+					{unfinished && canRestore ? <p>{t("backupsPage.records.restoreHint")}</p> : null}
+					{unfinished && canCreate ? <p>{t("backupsPage.records.voidHint")}</p> : null}
+				</>}
 				count={summary.totalRecords}
 				empty={backups.length === 0 ? <EmptyState title={t("backupsPage.records.empty")} text={t("backupsPage.records.emptyHint")} /> : undefined}
 			>
@@ -242,12 +248,8 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 									{canCreate && DELETABLE_BACKUP_STATUSES.some((status) => status === b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
 								</div>
 							) : null}
-							{b.status !== "COMPLETED" && (canRestore || canCreate) ? (
-								<p className="mt-2 flex flex-wrap gap-x-2 text-xs text-[var(--text-muted)]">
-									{b.status === "VOIDED" ? <span>{t("backupsPage.records.voidedLabel")}</span> : null}
-									{canRestore ? <span>{t("backupsPage.records.restoreHint")}</span> : null}
-									{canCreate ? <span>{t("backupsPage.records.voidHint")}</span> : null}
-								</p>
+							{b.status === "VOIDED" && (canRestore || canCreate) ? (
+								<p className="mt-2 text-xs text-[var(--text-muted)]">{t("backupsPage.records.voidedLabel")}</p>
 							) : null}
 							{canRestore ? (() => {
 								const resolvedBackupPath = (() => {
