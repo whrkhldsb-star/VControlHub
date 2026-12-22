@@ -259,7 +259,7 @@ describe("S5-P2-10: step summaries are codes the page words itself", () => {
     }
     const t = (key: string, vars?: Record<string, string | number>) => (playbookCopyZh[key] ?? key).replace("{id}", String(vars?.id ?? ""));
     expect(stepSummaryText(t, { stepId: "restart", status: "ok", summary: "command request cmd-9 completed", summaryCode: "command_completed", commandRequestId: "cmd-9" }))
-      .toBe("命令请求 cmd-9 执行完成");
+      .toBe("命令执行完成");
     expect(stepSummaryText(t, { stepId: "restart", status: "ok", summary: "webhook step x POST example.test: HTTP 200" })).toBe("webhook step x POST example.test: HTTP 200");
   });
 });

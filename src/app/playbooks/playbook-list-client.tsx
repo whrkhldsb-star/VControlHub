@@ -115,7 +115,7 @@ export function PlaybookListClient({
   const refresh = useCallback(async () => router.refresh(), [router]);
 
   const { startRunPolling, clearRunPolling } = usePlaybookRunPolling(refreshRuns);
-  const { busyAction, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete } =
+  const { busyAction, startedRuns, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete } =
     usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRunPolling, refreshRuns, refresh, setPendingDelete });
 
   const requestCancelRun = useCallback((playbook: SerializedPlaybook, run: RunSummary) => {
@@ -255,6 +255,7 @@ export function PlaybookListClient({
               <PlaybookCard
                 playbook={playbook}
                 runs={runsByPlaybook[playbook.id]}
+                openRunId={startedRuns[playbook.id]}
                 canRun={canRun}
                 canManage={canManage}
                 canReadCommands={canReadCommands}

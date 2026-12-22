@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
-import { runSource, statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
+import { failedStepLine, runSource, statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
 import type { SerializedPlaybook } from "./playbook-types";
 import { ActionButton } from "@/components/action-button";
 import { RowActions } from "@/components/row-actions-menu";
@@ -30,6 +30,8 @@ type PlaybookRunHistoryProps = {
   /** The run whose stop request is in flight. */
   cancellingRunId?: string | null;
   onCancelRun?: (run: RunSummary) => void;
+  /** A run this page just started: the history opens to show how it went. */
+  openRunId?: string;
 };
 
 function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t" | "canReadCommands"> & { run: RunSummary }) {
@@ -75,16 +77,18 @@ function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t"
   );
 }
 
-export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = false, cancellingRunId = null, onCancelRun }: PlaybookRunHistoryProps) {
+export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = false, cancellingRunId = null, onCancelRun, openRunId }: PlaybookRunHistoryProps) {
   const { locale } = useI18n();
   return (
-    <Disclosure variant="inset" className="mt-3" title={t("playbooksPage.runHistory", { count: runs.length })}>
+    // A run started here opens the history (a dry run changed nothing else on the card to say it had run).
+    <Disclosure key={openRunId ?? "history"} defaultOpen={Boolean(openRunId)} variant="inset" className="mt-3" title={t("playbooksPage.runHistory", { count: runs.length })}>
       <div className="space-y-2">
         {runs.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)]">{t("playbooksPage.runHistory.empty")}</p>
         ) : (
           runs.map((r) => {
             const source = runSource(r.triggerContext);
+            const failedAt = failedStepLine(t, r);
             return (
               <div key={r.id} className="space-y-1 text-xs text-[var(--text-secondary)]">
                 <div className="flex flex-wrap items-center gap-2">
@@ -95,13 +99,15 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
                   <span className="text-[var(--text-muted)]">{formatDateTime(r.startedAt, locale)}
                     {r.completedAt && ` → ${formatDateTime(r.completedAt, locale)}`}
                   </span>
-                  {r.errorMessage && <span className="truncate text-[var(--danger)]">{r.errorMessage}</span>}
+                  {failedAt ? <span className="text-[var(--danger)]">{failedAt}</span>
+                    : r.errorMessage && <span className="truncate text-[var(--danger)]">{r.errorMessage}</span>}
                   {canRun && onCancelRun && isActiveRunStatus(r.status) && (
                     <ActionButton size="xs" variant="danger" onClick={() => onCancelRun(r)} disabled={cancellingRunId === r.id}>
                       {cancellingRunId === r.id ? t("playbooksPage.action.stopping") : t("playbooksPage.action.stopRun")}
                     </ActionButton>
                   )}
                 </div>
+                {failedAt && r.failure?.stderr && <p className="select-text font-mono text-[var(--danger)] [overflow-wrap:anywhere]">{r.failure.stderr}</p>}
                 <RunSteps run={r} t={t} canReadCommands={canReadCommands} />
               </div>
             );
@@ -127,11 +133,14 @@ type PlaybookCardProps = {
   /** A form is open: finish or cancel it before editing another playbook. */
   editDisabled?: boolean;
   onDelete: (playbook: SerializedPlaybook) => void;
+  /** A run this page just started for this playbook. */
+  openRunId?: string;
 };
 
 export const PlaybookCard = memo(function PlaybookCard({
   playbook,
   runs,
+  openRunId,
   canRun,
   canManage,
   canReadCommands = false,
@@ -206,6 +215,7 @@ export const PlaybookCard = memo(function PlaybookCard({
             canRun={canRun}
             cancellingRunId={cancellingRunId}
             onCancelRun={onCancelRun ? (run) => onCancelRun(playbook, run) : undefined}
+            openRunId={openRunId}
           />
         </div>
         {/* Running stands on the card; the dry run, changes, the owner claim and deleting are in its menu. */}

@@ -106,7 +106,7 @@ describe("PlaybookListClient run feedback", () => {
 
 		await user.click(await openRowMenuItem(user, /Dry-run 演练/));
 
-		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "Dry-run 完成（2/2 步规划成功）"));
+		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "演练完成：2/2 步已规划，没有执行任何命令"));
 		expect(api.post).toHaveBeenCalledWith("/api/playbooks/pb_1/dry-run");
 	});
 	it("surfaces failed dry-run status as an error toast instead of success", async () => {
@@ -371,6 +371,31 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		expect(screen.getByText("echo beijing [REDACTED]")).toBeVisible();
 	});
 
+	it("[F-16] says which step failed, how, and the error's first line on the failed run's own line", async () => {
+		const user = userEvent.setup();
+		const failed: RunSummary = {
+			...liveRun({ status: "failed", summaryCode: "command_failed", commandRequestId: "cmd_2", error: "command request cmd_2 ended with FAILED" }, "2026-01-01T00:00:00.000Z"),
+			id: "run_failed", status: "failed", errorMessage: "command request cmd_2 ended with FAILED",
+			stepPlan: [{ stepId: "z", name: "检查", targets: ["主节点"] }, { stepId: "a", name: "重启应用", targets: ["主节点"] }],
+			failure: { stepId: "a", serverName: "主节点", exitCode: 3, stderr: "Job for app.service failed because the control process exited with error code." },
+		};
+		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [failed] }} servers={testServers} canManage canRun canReadCommands />, { locale: "zh" });
+		await user.click(screen.getByText("最近 1 次运行"));
+		expect(screen.getByText("第 2 步“重启应用”失败：退出码 3")).toBeInTheDocument();
+		expect(screen.getByText("Job for app.service failed because the control process exited with error code.")).toBeInTheDocument();
+		expect(screen.queryByText(/ended with FAILED|cmd_2/)).not.toBeInTheDocument();
+	});
+
+	it("[F-16] opens the run history on a dry run started here and says how it went", async () => {
+		const user = userEvent.setup();
+		const planned: RunSummary = { ...liveRun({ status: "dry_run", summaryCode: "dry_run" }), id: "run_dry", status: "completed", dryRun: true };
+		vi.mocked(api.post).mockResolvedValue({ run: planned });
+		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [] }} servers={testServers} canManage canRun canReadCommands />, { locale: "zh" });
+		await user.click(await openRowMenuItem(user, /演练/));
+		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "演练完成：1/1 步已规划，没有执行任何命令"));
+		expect(screen.getByText("演练：已规划，未执行")).toBeVisible();
+	});
+
 	it("S1-P2-12 / S5-P2-10: stops a running run after confirmation, words step results itself and links their command", async () => {
 		const user = userEvent.setup();
 		const running = liveRun(
@@ -384,8 +409,9 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 			{ locale: "zh" },
 		);
 		await user.click(screen.getByText("最近 1 次运行"));
-		// The reader's language, not the worker's "command request cmd_1 ended with FAILED".
-		expect(screen.getByText(/命令请求 cmd_1 执行失败/)).toBeInTheDocument();
+		// The reader's language, not the worker's "command request cmd_1 ended with FAILED", and no request id: the link has it.
+		expect(screen.getByText("命令执行失败")).toBeInTheDocument();
+		expect(screen.queryByText(/cmd_1/)).not.toBeInTheDocument();
 		expect(screen.queryByText(/ended with FAILED/)).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /查看步骤 确认节点 的命令与输出/ })).toHaveAttribute("href", "/requests?requestId=cmd_1");
 

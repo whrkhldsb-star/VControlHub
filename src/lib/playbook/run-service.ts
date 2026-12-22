@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { firstRunFailures } from "@/lib/scheduled-task/run-failures";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { liveCustomerRowsWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -71,7 +72,15 @@ async function projectRuns(rows: RawPlaybookRun[], session?: TeamSession): Promi
     session && projectTriggerContexts(rows.map(row => row.triggerContext), session),
     projectRunSteps(rows, showCommands, session),
   ]);
-  return rows.map((row, index) => narrowPlaybookRun(row, contexts ? contexts[index] : row.triggerContext, showCommands, plans[index]!));
+  const runs = rows.map((row, index) => narrowPlaybookRun(row, contexts ? contexts[index] : row.triggerContext, showCommands, plans[index]!));
+  const failedStep = (run: PlaybookRunRecord) => run.status === "failed" ? run.stepResults.find((step) => step.status === "failed" && step.commandRequestId) : undefined;
+  const ids = runs.flatMap((run) => failedStep(run)?.commandRequestId ?? []);
+  const failures = session && ids.length ? await firstRunFailures(ids, session) : new Map();
+  return runs.map((run) => {
+    const step = failedStep(run);
+    const failure = step ? failures.get(step.commandRequestId!) : undefined;
+    return failure ? { ...run, failure: { stepId: step!.stepId, serverName: failure.serverName, exitCode: failure.exitCode, stderr: failure.stderr } } : run;
+  });
 }
 
 export async function getPlaybookRun(id: string, session: TeamSession): Promise<PlaybookRunRecord | null> {

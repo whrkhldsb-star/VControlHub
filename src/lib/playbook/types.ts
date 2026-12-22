@@ -183,6 +183,11 @@ export type PlaybookRunRecord = {
   stepPlan: PlaybookRunStep[];
   stepResults: PlaybookStepResult[];
   errorMessage: string | null;
+  /**
+   * Why a failed run stopped, from its failed command step's first failed target: what the run's line says ("step 2
+   * “Restart the app” failed: exit code 3") with the error's first line, masked. Absent where the reader may not see it.
+   */
+  failure?: { stepId: string; serverName: string; exitCode: number | null; stderr: string | null };
   startedAt: Date | null;
   completedAt: Date | null;
   createdById: string | null;

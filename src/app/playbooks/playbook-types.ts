@@ -55,6 +55,21 @@ export function stepSummaryText(t: Translate, step: RunStepSummary): string {
 	return step.summary || step.error || "";
 }
 
+/**
+ * Where a failed run stopped, as its line says it: "第 2 步“重启应用”失败：退出码 3". Null when no step of the run
+ * failed (the run's own error is shown instead).
+ */
+export function failedStepLine(t: Translate, run: Pick<PlaybookRunDto, "stepResults" | "stepPlan" | "failure">): string | null {
+	const failed = run.stepResults.find((step) => step.status === "failed");
+	const index = failed ? (run.stepPlan ?? []).findIndex((step) => step.stepId === failed.stepId) : -1;
+	if (!failed || index < 0) return null;
+	const name = run.stepPlan[index]!.name || t("playbooksPage.runHistory.unnamed", { number: index + 1 });
+	const code = run.failure?.stepId === failed.stepId ? run.failure.exitCode : null;
+	return code === null || code === undefined
+		? t("playbooksPage.runHistory.stepFailed", { number: index + 1, name })
+		: t("playbooksPage.runHistory.stepFailedExit", { number: index + 1, name, code });
+}
+
 export function isActiveRunStatus(status: string): boolean {
 	return status === "queued" || status === "running";
 }

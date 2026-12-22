@@ -23,6 +23,8 @@ export function usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRu
   // A refused deletion is said in its dialog; every other action answers with a toast, where the click was.
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  // The run each playbook last started from this page: its card opens the history on it.
+  const [startedRuns, setStartedRuns] = useState<Record<string, string>>({});
 
   const handleTrigger = useCallback(
     async (id: string, kind: "run" | "dry-run") => {
@@ -31,6 +33,7 @@ export function usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRu
       try {
         const result = await api.post<{ run: RunSummary }>(`/api/playbooks/${id}/${kind}`);
         const run = result.run;
+        setStartedRuns((prev) => ({ ...prev, [id]: run.id }));
         setRunsByPlaybook((prev) => ({
           ...prev,
           [id]: [run, ...(prev[id] ?? [])].slice(0, 5),
@@ -149,5 +152,5 @@ export function usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRu
     [refresh, setPendingDelete, t, addToast],
   );
 
-  return { busyAction, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete };
+  return { busyAction, startedRuns, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete };
 }
