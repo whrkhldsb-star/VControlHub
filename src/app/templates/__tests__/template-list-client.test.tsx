@@ -5,6 +5,7 @@ import { ToastProvider } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { TemplateListClient } from "../template-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 import { isTouchTarget } from "@/test/ui-assertions";
 
 const loadTargets = vi.hoisted(() => vi.fn());
@@ -42,6 +43,18 @@ function renderClient() {
 	);
 }
 
+/** What the server says a launch will do; `launch` answers the launch itself. */
+const ORDINARY = { riskLevel: "medium", riskReasons: ["medium.default"], denylisted: false, requiresApproval: false, reason: "policy_low_risk", canSelfApprove: false, requiresRiskAck: false, targetCount: 1 };
+function answerLaunch(preview: object, ...launches: Array<() => Promise<unknown>>) {
+	vi.mocked(api.post).mockImplementation(async (url) => (url === "/api/deployments/preview" ? { preview } : launches.shift()?.()));
+}
+const launches = () => vi.mocked(api.post).mock.calls.filter(([url]) => url === "/api/deployments");
+async function fillLaunch(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(screen.getByRole("button", { name: "一键下发" }));
+	await user.type(screen.getByLabelText("变量 project_dir"), "/srv/app");
+	await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
+}
+
 describe("TemplateListClient", () => {
 	beforeEach(() => {
 		window.history.replaceState({}, "", "/templates");
@@ -63,7 +76,7 @@ describe("TemplateListClient", () => {
 
 		renderClient();
 
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 
 		expect(nativeConfirm).not.toHaveBeenCalled();
 		expect(screen.getByRole("dialog", { name: "删除命令模板" })).toHaveTextContent("Docker Compose 更新");
@@ -73,7 +86,7 @@ describe("TemplateListClient", () => {
 		expect(screen.queryByRole("dialog", { name: "删除命令模板" })).not.toBeInTheDocument();
 		expect(api.delete).not.toHaveBeenCalled();
 
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
 		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/command-templates?id=tmpl_1"));
@@ -85,7 +98,7 @@ describe("TemplateListClient", () => {
 
 		renderClient();
 
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
 		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/command-templates?id=tmpl_1"));
@@ -103,7 +116,7 @@ describe("TemplateListClient", () => {
 		vi.mocked(api.delete).mockResolvedValueOnce(undefined);
 		vi.mocked(api.get).mockRejectedValueOnce(new Error("连接已断开"));
 		renderClient();
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
 		expect(await screen.findByText("模板已删除")).toBeInTheDocument();
@@ -135,7 +148,7 @@ describe("TemplateListClient", () => {
 		await user.click(screen.getByRole("button", { name: "一键下发" }));
 		// A disabled button over an empty row of targets said nothing.
 		expect(await screen.findByText("没有可下发的已启用服务器")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "提交部署" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "立即执行" })).toBeDisabled();
 	});
 
 	it("requires all template variables before submitting a deployment", async () => {
@@ -146,35 +159,72 @@ describe("TemplateListClient", () => {
 		await user.click(screen.getByRole("button", { name: "一键下发" }));
 		expect(screen.getByLabelText("变量 project_dir")).toBeInTheDocument();
 		await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
-		await user.click(screen.getByRole("button", { name: "提交部署" }));
-
-		expect(await screen.findByText("请填写变量 project_dir 后再提交部署")).toBeInTheDocument();
+		// The placeholder still stands in the command above: there is nothing to send yet.
+		expect(screen.getByTestId("template-deploy-preview")).toHaveTextContent("{{project_dir}}");
+		expect(screen.getByRole("button", { name: "立即执行" })).toBeDisabled();
 		expect(api.post).not.toHaveBeenCalled();
+	});
+
+	it("says under the form which value is refused, before anything is sent", async () => {
+		const user = userEvent.setup();
+		vi.mocked(api.post).mockRejectedValue(new Error("变量 project_dir 必须是绝对路径（以 / 开头），不能包含 .. 或换行"));
+		renderClient();
+		await fillLaunch(user);
+		expect(await screen.findByText(/变量 project_dir 必须是绝对路径/)).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "立即执行" })).toBeDisabled();
+		expect(launches()).toHaveLength(0);
+	});
+
+	it("asks once before a launch of high risk, then sends it with the launcher's own approval", async () => {
+		const user = userEvent.setup();
+		answerLaunch({ ...ORDINARY, riskLevel: "high", riskReasons: ["high.recursive_delete"], requiresApproval: true, reason: "risk_high", canSelfApprove: true, requiresRiskAck: true },
+			() => Promise.resolve({ deployment: { id: "dep_1", status: "RUNNING", commandRequestId: "cmd_1" } }));
+		renderClient();
+		await fillLaunch(user);
+		expect(await screen.findByText(/再确认一次/)).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "立即执行" }));
+		expect(launches()).toHaveLength(0);
+		const dialog = screen.getByRole("dialog", { name: "执行“Docker Compose 更新”？" });
+		await user.click(within(dialog).getByRole("button", { name: "确认并立即执行" }));
+		await waitFor(() => expect(launches()).toHaveLength(1));
+		expect(launches()[0]![1]).toMatchObject({ autoApprove: true, acknowledgeRisk: true });
+		expect(await screen.findByText("已开始执行")).toBeInTheDocument();
+	});
+
+	it("says that it will wait, and leads to the request, where somebody else has to approve", async () => {
+		const user = userEvent.setup();
+		answerLaunch({ ...ORDINARY, requiresApproval: true, reason: "no_execute_permission" }, () => Promise.resolve({ deployment: { id: "dep_1", status: "PENDING", commandRequestId: "cmd_1" } }));
+		renderClient();
+		await fillLaunch(user);
+		expect(await screen.findByText("提交后要等审批人批准才执行。")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "提交审批" }));
+		await waitFor(() => expect(launches()).toHaveLength(1));
+		expect(launches()[0]![1]).not.toHaveProperty("autoApprove");
+		const said = (await screen.findByText("已提交，等待审批后执行")).closest('[role="status"]') as HTMLElement;
+		expect(within(said).getByRole("link", { name: "查看申请" })).toHaveAttribute("href", "/requests?requestId=cmd_1");
 	});
 
 	it.each(["FAILED", "CANCELLED", "REJECTED"])("keeps the draft and renews the key after a %s receipt", async status => {
 		const user = userEvent.setup();
-		vi.mocked(api.post).mockRejectedValueOnce(new Error("部署服务不可用"));
+		answerLaunch(ORDINARY, () => Promise.reject(new Error("部署服务不可用")), () => Promise.resolve({ deployment: { status } }), () => Promise.resolve({ deployment: { status: "PENDING" } }));
 
 		renderClient();
 
-		await user.click(screen.getByRole("button", { name: "一键下发" }));
-		await user.type(screen.getByLabelText("变量 project_dir"), "/srv/app");
-		await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
-		await user.click(screen.getByRole("button", { name: "提交部署" }));
+		await fillLaunch(user);
+		const send = async () => { await waitFor(() => expect(screen.getByRole("button", { name: "立即执行" })).toBeEnabled()); await user.click(screen.getByRole("button", { name: "立即执行" })); };
+		await send();
 
 		expect(await screen.findByText("部署服务不可用")).toBeInTheDocument();
 		expect(screen.getByLabelText("变量 project_dir")).toHaveValue("/srv/app");
 		expect(screen.getByRole("checkbox", { name: /生产 VPS/ })).toBeChecked();
-		await waitFor(() => expect(screen.getByRole("button", { name: "提交部署" })).toBeEnabled());
-		const key = () => vi.mocked(api.post).mock.calls.at(-1)?.[2]?.headers;
+		const key = () => launches().at(-1)?.[2]?.headers;
 		const first = key();
-		vi.mocked(api.post).mockResolvedValueOnce({ deployment: { status } });
-		await user.click(screen.getByRole("button", { name: "提交部署" }));
+		await send();
+		await waitFor(() => expect(launches()).toHaveLength(2));
 		expect(key()).toEqual(first);
 		expect(screen.getByLabelText("变量 project_dir")).toHaveValue("/srv/app");
-		vi.mocked(api.post).mockResolvedValueOnce({ deployment: { status: "PENDING" } });
-		await user.click(screen.getByRole("button", { name: "提交部署" }));
+		await send();
+		await waitFor(() => expect(launches()).toHaveLength(3));
 		expect(key()).not.toEqual(first);
 	});
 
@@ -218,12 +268,13 @@ describe("TemplateListClient", () => {
 
 		renderClient();
 
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(screen.getByRole("heading", { name: "编辑命令模板：Docker Compose 更新" })).toBeInTheDocument();
 		expect(screen.getByLabelText("模板名称")).toHaveValue("Docker Compose 更新");
 		expect(screen.getByLabelText("命令内容")).toHaveValue("cd {{project_dir}} && docker compose up -d");
 		expect(screen.getByLabelText("标签（逗号分隔）")).toHaveValue("deploy");
-		expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
+		expect(await openRowMenuItem(user, /^编辑/)).toHaveAttribute("aria-disabled", "true");
+		await user.keyboard("{Escape}");
 
 		await user.clear(screen.getByLabelText("描述"));
 		await user.type(screen.getByLabelText("标签（逗号分隔）"), ", docker");
@@ -241,14 +292,14 @@ describe("TemplateListClient", () => {
 
 	it("submits template launches through deployment runs", async () => {
 		const user = userEvent.setup();
-		vi.mocked(api.post).mockResolvedValueOnce({ id: "deploy_1" });
+		answerLaunch(ORDINARY, () => Promise.resolve({ deployment: { id: "deploy_1", status: "RUNNING", commandRequestId: "cmd_1" } }));
 
 		renderClient();
 
-		await user.click(screen.getByRole("button", { name: "一键下发" }));
-		await user.type(screen.getByLabelText("变量 project_dir"), "/srv/app");
-		await user.click(await screen.findByRole("checkbox", { name: /生产 VPS/ }));
-		await user.click(screen.getByRole("button", { name: "提交部署" }));
+		await fillLaunch(user);
+		// Ordinary work: said beforehand, and no question after the button.
+		expect(await screen.findByText("点击后立即执行。")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "立即执行" }));
 
 		await waitFor(() =>
 			expect(api.post).toHaveBeenCalledWith(
@@ -262,12 +313,26 @@ describe("TemplateListClient", () => {
 				{ headers: { "Idempotency-Key": expect.any(String) } },
 			),
 		);
-		const said = (await screen.findByText("部署已提交，可在部署记录中查看进度")).closest('[role="status"]') as HTMLElement;
-		// The link goes to the deployment records, and says so: it was labelled "前往审批中心".
-		expect(within(said).getByRole("link", { name: "查看部署记录" })).toHaveAttribute("href", "/deployments");
+		const said = (await screen.findByText("已开始执行")).closest('[role="status"]') as HTMLElement;
+		expect(within(said).getByRole("link", { name: "查看进度" })).toHaveAttribute("href", "/deployments?deploymentId=deploy_1");
 		// Sent: the panel folds away, so that a second press does not send it again.
-		await waitFor(() => expect(screen.queryByRole("button", { name: "提交部署" })).not.toBeInTheDocument());
+		await waitFor(() => expect(screen.queryByRole("button", { name: "立即执行" })).not.toBeInTheDocument());
 		expect(screen.getByRole("button", { name: "一键下发" })).toBeInTheDocument();
+	});
+
+	it("shows the six most used tags, and the rest on request", async () => {
+		const user = userEvent.setup();
+		const templates = ["docker", "docker", "docker", "nginx", "nginx", "logs", "disk", "mail", "cron", "backup", "ssl"].map((tag, index) => ({ ...baseTemplate, id: `t${index}`, name: `T${index}`, tags: [tag] }));
+		render(<ToastProvider><TemplateListClient templates={templates} canCreate={false} /></ToastProvider>);
+		const tags = () => screen.getAllByRole("button", { name: /^#/ }).map((chip) => chip.textContent);
+		expect(tags()).toHaveLength(6);
+		expect(tags().slice(0, 2)).toEqual(["#docker", "#nginx"]);
+		await user.click(screen.getByRole("button", { name: "还有 2 个" }));
+		expect(tags()).toHaveLength(8);
+		await user.click(screen.getByRole("button", { name: "#ssl" }));
+		await user.click(screen.getByRole("button", { name: "收起" }));
+		// The chosen tag stays in sight.
+		expect(tags()).toContain("#ssl");
 	});
 
 	describe("touch targets (TR-022 R19 mobile)", () => {
@@ -288,11 +353,11 @@ describe("TemplateListClient", () => {
 			};
 		}
 
-		it("renders the card delete button with at least 44px height/width", () => {
+		it("renders the card's menu button with at least 44px height/width", () => {
 			const restore = mockHeightsBySelector({ "min-h-11": 44 });
 			try {
 				renderClient();
-				const btn = screen.getByRole("button", { name: "删除" });
+				const btn = screen.getByRole("button", { name: MORE_ACTIONS });
 				const rect = btn.getBoundingClientRect();
 				expect(rect.height).toBeGreaterThanOrEqual(44);
 				expect(rect.width).toBeGreaterThanOrEqual(44);
@@ -318,7 +383,7 @@ describe("TemplateListClient", () => {
 				const actor = userEvent.setup();
 				renderClient();
 				await actor.click(screen.getByRole("button", { name: "一键下发" }));
-				expect(screen.getByRole("button", { name: "提交部署" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				expect(screen.getByRole("button", { name: "立即执行" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 				expect(screen.getByRole("button", { name: "取消" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 			} finally {
 				restore();
@@ -343,7 +408,7 @@ describe("TemplateListClient", () => {
 			try {
 				const actor = userEvent.setup();
 				renderClient();
-				await actor.click(screen.getByRole("button", { name: "删除" }));
+				await actor.click(await openRowMenuItem(actor, "删除"));
 				const dialog = await screen.findByRole("dialog", { name: "删除命令模板" });
 				expect(within(dialog).getByRole("button", { name: "确认删除" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 				expect(within(dialog).getByRole("button", { name: "取消" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);

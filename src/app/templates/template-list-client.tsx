@@ -15,11 +15,14 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { Locale } from "@/lib/i18n/translations";
 
 import { TemplateForm } from "./template-form";
-import { DeployButton } from "./template-deploy-button";
+import { DeployButton, type LaunchApproval } from "./template-deploy-button";
+import { TemplateTagFilter } from "./template-tag-filter";
 import type { Template } from "./template-types";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
-import { Badge, Chip, Notice } from "@/components/ui-primitives";
+import { Badge, Notice } from "@/components/ui-primitives";
+import { RowActions } from "@/components/row-actions-menu";
+import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { Plus } from "@/components/icons";
@@ -89,7 +92,6 @@ export function TemplateListClient({
 
 	const closeDeleteDialog = useCallback(() => setTemplatePendingDelete(null), []);
 
-	const allTags = [...new Set(templates.flatMap((item) => item.tags))].sort();
 	const needle = searchQuery.trim().toLowerCase();
 	const filtered = templates.filter((item) => {
 		if (filterTag && !item.tags.includes(filterTag)) return false;
@@ -136,25 +138,18 @@ export function TemplateListClient({
 	);
 
 	const handleDeploy = useCallback(
-		async (template: Template, serverIds: string[], vars: Record<string, string>): Promise<boolean> => {
-			const missingVariable = template.variables.find((name) => !vars[name]?.trim());
-			if (missingVariable) {
-				addToast(
-					"error",
-					t("templatesPage.toast.missingVar", { name: missingVariable }),
-				);
-				return false;
-			}
+		async (template: Template, serverIds: string[], vars: Record<string, string>, approval: LaunchApproval): Promise<boolean> => {
 			const submitted = await runDeploy(template.id, async () => {
 				const request = {
 					templateId: template.id,
 					serverIds,
 					variables: vars,
+					...approval,
 					reason: t("templatesPage.deployReason", { name: template.name }),
 				};
 				const body = JSON.stringify(request);
 				if (lastDeploy.current?.body !== body) lastDeploy.current = { body, key: randomId() };
-				const result = await api.post<{ deployment?: { status?: string } }>("/api/deployments", request, {
+				const result = await api.post<{ deployment?: { id?: string; status?: string; commandRequestId?: string | null } }>("/api/deployments", request, {
 					headers: { "Idempotency-Key": lastDeploy.current.key },
 				});
 				lastDeploy.current = null;
@@ -162,18 +157,14 @@ export function TemplateListClient({
 					addToast("error", t("templatesPage.toast.submitFailed"));
 					return false;
 				}
-				// Template deployments route through the approval chain — surface
-				// where to go instead of leaving the user to guess.
-				addToast(
-					"success",
-					t("templatesPage.toast.submitted"),
-					canReadDeployments
-						? {
-							duration: 8000,
-							action: { label: t("templatesPage.toast.viewDeployments"), href: "/deployments" },
-						}
-						: { duration: 8000 },
-				);
+				// Whether it runs or waits for somebody, and the way to it.
+				const { id, status, commandRequestId } = result.deployment ?? {};
+				const waits = status === "PENDING";
+				addToast(waits ? "info" : "success", t(waits ? "templatesPage.toast.waiting" : "templatesPage.toast.started"), {
+					duration: 8000,
+					action: waits && commandRequestId ? { label: t("templatesPage.toast.viewRequest"), href: commandRequestHref(commandRequestId) }
+						: canReadDeployments && id ? { label: t("templatesPage.toast.viewProgress"), href: deploymentRunHref(id) } : undefined,
+				});
 				return true;
 			}, { fallback: t("templatesPage.toast.submitFailed"), onError: (message) => addToast("error", message) });
 			return submitted ?? false;
@@ -245,28 +236,7 @@ export function TemplateListClient({
 						placeholder={t("templatesPage.searchPlaceholder")}
 						className={cn(UI_INPUT, "w-full sm:w-64")}
 					/>
-					{allTags.length > 0 && (
-						<div className="flex flex-wrap items-center gap-1.5">
-							<span className="text-xs text-[var(--text-muted)]">
-								{t("templatesPage.filter.label")}
-							</span>
-							<Chip
-								selected={!filterTag}
-								onClick={() => setFilterTag(null)}
-							>
-								{t("templatesPage.filter.all")}
-							</Chip>
-							{allTags.map((tag) => (
-								<Chip
-									key={tag}
-									selected={filterTag === tag}
-									onClick={() => setFilterTag(filterTag === tag ? null : tag)}
-								>
-									#{tag}
-								</Chip>
-							))}
-						</div>
-					)}
+					<TemplateTagFilter templates={templates} selected={filterTag} onSelect={setFilterTag} />
 				</Toolbar>
 			)}
 
@@ -403,19 +373,16 @@ export function TemplateListClient({
 										/>
 									)}
 									{/* Offered only where the server accepts it: another author's template is not this reader's to change. */}
-									{canCreate && !tmpl.isBuiltin && tmpl.canEdit !== false && (
-										<ActionButton size="sm" variant="outline"
-											onClick={() => { setEditing(tmpl); setShowCreate(true); }}
-											disabled={showCreate}
-											title={showCreate ? t("templatesPage.edit.busy") : undefined}>
-											{t("templatesPage.edit.action")}
-										</ActionButton>
-									)}
-									{canCreate && !tmpl.isBuiltin && tmpl.canEdit !== false && (
-										<ActionButton size="sm" variant="danger" onClick={() => setTemplatePendingDelete(tmpl)}>
-											{t("templatesPage.delete.action")}
-										</ActionButton>
-									)}
+									{canCreate && !tmpl.isBuiltin && tmpl.canEdit !== false ? (
+										<RowActions
+											name={tmpl.name}
+											className="ml-auto"
+											items={[
+												{ label: t("templatesPage.edit.action"), onSelect: () => { setEditing(tmpl); setShowCreate(true); }, disabled: showCreate, note: showCreate ? t("templatesPage.edit.busy") : undefined },
+												{ label: t("templatesPage.delete.action"), onSelect: () => setTemplatePendingDelete(tmpl), danger: true },
+											]}
+										/>
+									) : null}
 								</div>
 							</div>
 						</article>

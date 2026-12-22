@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -67,6 +67,7 @@ describe("S5-P2-2: templates say when a command is withheld and who may change t
 	it("shows the rendered command and selects only runnable targets on the filtered page", async () => {
 		const user = userEvent.setup();
 		const onDeploy = vi.fn(async () => true);
+		vi.stubGlobal("fetch", vi.fn(async () => Response.json({ preview: { riskLevel: "medium", riskReasons: [], denylisted: false, requiresApproval: false, reason: "policy_low_risk", canSelfApprove: false, requiresRiskAck: false, targetCount: 3 } })));
 		render(createElement(DeployButton, { template: deployable, onDeploy, loading: false }), { locale: "en" });
 		await user.click(screen.getByRole("button", { name: "Deploy" }));
 		await user.type(screen.getByLabelText("Variable service"), "nginx");
@@ -79,8 +80,10 @@ describe("S5-P2-2: templates say when a command is withheld and who may change t
 		expect(screen.getByRole("checkbox", { name: /db-3/ })).toBeDisabled();
 		await user.click(screen.getByRole("button", { name: "Select this page" }));
 		expect(screen.getByText("3 selected · 4 matching nodes")).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Submit deployment" }));
-		expect(onDeploy).toHaveBeenCalledWith(deployable, ["srv_0", "srv_1", "srv_2"], { service: "nginx" });
+		await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
+		await user.click(screen.getByRole("button", { name: "Run now" }));
+		expect(onDeploy).toHaveBeenCalledWith(deployable, ["srv_0", "srv_1", "srv_2"], { service: "nginx" }, {});
+		vi.unstubAllGlobals();
 	});
 
 	it("says a missing permission, not an empty fleet, when the reader cannot list servers", async () => {
