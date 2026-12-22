@@ -33,7 +33,6 @@ const ADVICE: AdviceDefinition[] = [
 	{ id: "runtime", issueKey: "descriptionWarning", covers: (id) => id === "runtime-directories" || id.startsWith("dir-") },
 	{ id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },
 	{ id: "notifications", issueKey: "description", href: "/settings#smtp", covers: (id) => id === "notification-settings" },
-	{ id: "git", issueKey: "descriptionWarning", covers: (id) => id === "git-sync" },
 ];
 
 /** Advice for the checks that are not healthy, worst first; empty when all pass. */

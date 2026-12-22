@@ -179,48 +179,37 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     messageCode: configured.length > 0 ? "healthy" : "warning",
   });
 
-  // Full hashes on both sides: `rev-parse --short` lengthens its output as the
-  // repository grows (8+ chars), so comparing it with a 7-char slice of the
-  // remote hash reported "differs" for identical commits.
-  const [gitHeadFull, remoteLine] = await Promise.all([
-    safeExecFile("git", ["-C", projectRoot, "rev-parse", "HEAD"]),
+  // For information: an install that is older than the newest commit works as it should, and one without Git
+  // (a container image) has no commit to compare. Full hashes on both sides, because `rev-parse --short`
+  // lengthens its output as the repository grows.
+  const [headLine, remoteLine] = await Promise.all([
+    safeExecFile("git", gitArgs(projectRoot, "rev-parse", "HEAD")),
     readRemoteMainCached(projectRoot),
   ]);
-  const gitHeadRaw = gitHeadFull?.trim() || null;
-  const gitRemoteRaw = remoteLine?.split(/\s+/)[0]?.trim() || null;
-  const gitHead = gitHeadRaw ? gitHeadRaw.slice(0, 7) : null;
-  const gitRemoteHead = gitRemoteRaw ? gitRemoteRaw.slice(0, 7) : null;
-  if (gitHead && gitHeadRaw) {
-    const gitHealthy =
-      !gitRemoteRaw || gitRemoteRaw.startsWith(gitHeadRaw) || gitHeadRaw.startsWith(gitRemoteRaw);
-    checks.push({
-      id: "git-sync",
-      label: "GitHub sync status",
-      status: gitHealthy ? "healthy" : "warning",
-      message: gitRemoteHead
-        ? gitHealthy
-          ? `Local commit ${gitHead} matches origin/main`
-          : `Local ${gitHead} does not match origin/main ${gitRemoteHead}`
-        : `Current commit ${gitHead}; remote status cannot be confirmed`,
-      params: gitRemoteHead
-        ? gitHealthy
-          ? { head: gitHead }
-          : { head: gitHead, remote: gitRemoteHead }
-        : { head: gitHead },
-      messageCode: gitRemoteHead ? (gitHealthy ? "synced" : "differs") : "no-remote",
-    });
-  } else {
-    checks.push({
-      id: "git-sync",
-      label: "GitHub sync status",
-      status: "warning",
-      message: "Current directory is not a recognizable Git repository or HEAD cannot be read",
-      messageCode: "no-git",
-    });
-  }
+  const head = headLine?.trim() ?? "";
+  const remote = remoteLine?.split(/\s+/)[0]?.trim() ?? "";
+  const latest = remote !== "" && (remote.startsWith(head) || head.startsWith(remote));
+  const params = { head: head.slice(0, 7), ...(remote && !latest ? { remote: remote.slice(0, 7) } : {}) };
+  checks.push({
+    id: "installed-version",
+    label: "Installed version",
+    status: "healthy",
+    ...(!head ? { message: "The install directory is not a Git repository, so its commit is unknown", messageCode: "no-git" }
+      : !remote ? { message: `Commit ${params.head}; origin/main cannot be queried right now`, messageCode: "no-remote", params }
+      : latest ? { message: `Commit ${params.head}, the newest on origin/main`, messageCode: "latest", params }
+      : { message: `Commit ${params.head}; origin/main is at ${params.remote}`, messageCode: "differs", params }),
+  });
   }
 
   return { generatedAt: new Date().toISOString(), summary: summarizeSystemHealth(checks), checks };
+}
+
+/**
+ * The installer leaves the program directory to root while the site runs under an account of its own, and Git
+ * answers nothing about another account's repository unless told that it is safe. The site's own directory is.
+ */
+function gitArgs(projectRoot: string, ...args: string[]) {
+  return ["-c", "safe.directory=*", "-C", projectRoot, ...args];
 }
 
 /**
@@ -241,7 +230,7 @@ function readRemoteMainCached(projectRoot: string): Promise<string | null> {
   if (remoteMainCache && remoteMainCache.projectRoot === projectRoot && now - remoteMainCache.at < REMOTE_MAIN_CACHE_MS) {
     return remoteMainCache.value;
   }
-  const value = safeExecFile("git", ["-C", projectRoot, "ls-remote", "origin", "refs/heads/main"]).then((line) => {
+  const value = safeExecFile("git", gitArgs(projectRoot, "ls-remote", "origin", "refs/heads/main")).then((line) => {
     // A failed lookup is not worth caching for ten minutes: the next request retries.
     if (!line) remoteMainCache = null;
     return line;

@@ -116,7 +116,7 @@ export const zh: Record<string, string> = {
 	"healthPage.repair.services.descriptionCritical": "优先确认 Next.js、SSH WebSocket 与 Caddy 是否都在运行。",
 	"healthPage.repair.services.action": "验证 {units}",
 
-	// Repair: git
+	// Repair: resources and notifications
 	"healthPage.repair.inventory.label": "纳管资源",
 	"healthPage.repair.inventory.description": "还没有可用的 VPS 或存储节点，或读取它们时出错；纳管后才能使用终端、文件和监控。",
 	"healthPage.repair.inventory.action": "在 VPS 管理中添加节点，在文件管理中添加存储节点",
@@ -124,9 +124,6 @@ export const zh: Record<string, string> = {
 	"healthPage.repair.notifications.description": "站内通知可用。邮件和 Telegram 尚未配置。若规则也未启用 Webhook，离开控制台后将收不到告警提醒。",
 	"healthPage.repair.notifications.action": "在设置中配置邮件或 Telegram，或为告警规则设置 Webhook",
 	"healthPage.repair.allHealthy": "所有自检项均正常，无需处理。",
-	"healthPage.repair.git.label": "核对 GitHub 同步",
-	"healthPage.repair.git.descriptionWarning": "本地与远端可能不同步，建议确认最近推送是否完成。",
-	"healthPage.repair.git.action": "比对本地 HEAD 与 origin/main",
 
 
 	// System health check labels (rendered via healthPage.check.{id}.label)
@@ -141,7 +138,7 @@ export const zh: Record<string, string> = {
 	"healthPage.check.caddy-service.label": "Caddy 反代服务",
 	"healthPage.check.env-database-url.label": "数据库环境变量",
 	"healthPage.check.notification-settings.label": "通知渠道配置",
-	"healthPage.check.git-sync.label": "GitHub 同步状态",
+	"healthPage.check.installed-version.label": "已安装版本",
 
 	// System health check messages (rendered via healthPage.check.{id}.message.{messageCode})
 	"healthPage.check.database.message.healthy": "数据库可查询",
@@ -171,10 +168,10 @@ export const zh: Record<string, string> = {
 	"healthPage.check.env-database-url.message.critical": "DATABASE_URL 未配置或仍是占位符",
 	"healthPage.check.notification-settings.message.healthy": "已保存 {count} 项通知渠道配置",
 	"healthPage.check.notification-settings.message.warning": "站内通知可用。邮件和 Telegram 尚未配置。Webhook 按告警规则配置。",
-	"healthPage.check.git-sync.message.synced": "本地提交 {head} 与 origin/main 一致",
-	"healthPage.check.git-sync.message.differs": "本地 {head} 与 origin/main {remote} 不一致",
-	"healthPage.check.git-sync.message.no-remote": "当前提交 {head}，远端状态暂不可确认",
-	"healthPage.check.git-sync.message.no-git": "当前目录不是可识别的 Git 仓库或无法读取 HEAD",
+	"healthPage.check.installed-version.message.latest": "提交 {head}，已是 origin/main 的最新提交",
+	"healthPage.check.installed-version.message.differs": "提交 {head}；origin/main 的最新提交是 {remote}，可在需要时升级",
+	"healthPage.check.installed-version.message.no-remote": "提交 {head}；暂时无法查询 origin/main",
+	"healthPage.check.installed-version.message.no-git": "安装目录不是 Git 仓库，无法得知提交",
 	"healthPage.activeIncidentsAria": "重要公告",
 	"healthPage.incident.started": "开始：{time}",
 	"healthPage.incident.expectedEnd": "预计结束：{time}",
@@ -290,7 +287,7 @@ export const en: Record<string, string> = {
 	"healthPage.repair.services.descriptionCritical": "First confirm Next.js, SSH WebSocket, and Caddy are all running.",
 	"healthPage.repair.services.action": "Verify {units}",
 
-	// Repair: git
+	// Repair: resources and notifications
 	"healthPage.repair.inventory.label": "Add resources",
 	"healthPage.repair.inventory.description": "No servers or storage nodes are available yet, or they could not be read. Terminals, files and monitoring need them.",
 	"healthPage.repair.inventory.action": "Add a server under Servers and a storage node under Files",
@@ -298,9 +295,6 @@ export const en: Record<string, string> = {
 	"healthPage.repair.notifications.description": "In-app notifications are available. Email and Telegram are unconfigured. Without a webhook on the rule, alerts can only be seen in the console.",
 	"healthPage.repair.notifications.action": "Configure email or Telegram in Settings, or a webhook on the alert rule",
 	"healthPage.repair.allHealthy": "Every self-check passes. Nothing to fix.",
-	"healthPage.repair.git.label": "Check GitHub sync",
-	"healthPage.repair.git.descriptionWarning": "Local and remote refs may differ; confirm the latest push completed.",
-	"healthPage.repair.git.action": "Compare local HEAD with origin/main",
 
 	// Repair: audit
 
@@ -316,7 +310,7 @@ export const en: Record<string, string> = {
 	"healthPage.check.caddy-service.label": "Caddy reverse proxy service",
 	"healthPage.check.env-database-url.label": "Database environment variable",
 	"healthPage.check.notification-settings.label": "Notification channel configuration",
-	"healthPage.check.git-sync.label": "GitHub sync status",
+	"healthPage.check.installed-version.label": "Installed version",
 
 	// System health check messages
 	"healthPage.check.database.message.healthy": "Database is queryable",
@@ -346,10 +340,10 @@ export const en: Record<string, string> = {
 	"healthPage.check.env-database-url.message.critical": "DATABASE_URL is missing or still a placeholder",
 	"healthPage.check.notification-settings.message.healthy": "Saved {count} notification channel {count|setting|settings}",
 	"healthPage.check.notification-settings.message.warning": "In-app notifications are available. Email and Telegram are unconfigured. Webhooks are configured per rule.",
-	"healthPage.check.git-sync.message.synced": "Local commit {head} matches origin/main",
-	"healthPage.check.git-sync.message.differs": "Local {head} differs from origin/main {remote}",
-	"healthPage.check.git-sync.message.no-remote": "Current commit {head}; remote status is temporarily unavailable",
-	"healthPage.check.git-sync.message.no-git": "Current directory is not a recognized Git repository or HEAD cannot be read",
+	"healthPage.check.installed-version.message.latest": "Commit {head}, the newest on origin/main",
+	"healthPage.check.installed-version.message.differs": "Commit {head}; origin/main is at {remote}. Upgrade when it suits you",
+	"healthPage.check.installed-version.message.no-remote": "Commit {head}; origin/main cannot be queried right now",
+	"healthPage.check.installed-version.message.no-git": "The install directory is not a Git repository, so its commit is unknown",
 	"healthPage.activeIncidentsAria": "Important announcements",
 	"healthPage.incident.started": "Started: {time}",
 	"healthPage.incident.expectedEnd": "Expected end: {time}",

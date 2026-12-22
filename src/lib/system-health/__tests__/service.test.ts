@@ -41,7 +41,7 @@ describe("system health service", () => {
     expect(result.checks.length).toBeGreaterThan(4);
     expect(result.checks.some((check) => check.id === "database")).toBe(true);
     expect(result.checks.some((check) => check.id === "runtime-directories")).toBe(true);
-    expect(result.checks.some((check) => check.id === "git-sync")).toBe(true);
+    expect(result.checks.some((check) => check.id === "installed-version")).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/postgres:\/\/[^\s]+:[^\s]+@/i);
   });
 
@@ -66,30 +66,23 @@ describe("system health service", () => {
     expect(checks.find(row => row.id === "notification-settings")?.status).toBe("warning");
   });
 
-  it("reports git-sync healthy when the local HEAD and origin/main are the same commit at different hash lengths", async () => {
-    const full = "b27f9b90536ebf3449c280e9fa3e4ec6944c9675";
+  it.each([
+    ["the newest commit", "b27f9b90536ebf3449c280e9fa3e4ec6944c9675", "b27f9b90536ebf3449c280e9fa3e4ec6944c9675\trefs/heads/main", "latest", { head: "b27f9b9" }],
+    ["one older than origin/main", "b27f9b90536ebf3449c280e9fa3e4ec6944c9675", "3a66eff0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/heads/main", "differs", { head: "b27f9b9", remote: "3a66eff" }],
+    ["one while GitHub is out of reach", "b27f9b90536ebf3449c280e9fa3e4ec6944c9675", null, "no-remote", { head: "b27f9b9" }],
+    ["no repository at all", null, null, "no-git", undefined],
+  ])("names the installed version without calling it a problem: %s", async (_case, head, remote, messageCode, params) => {
     mockExecFile.mockImplementation((file: string, args: string[], _options: unknown, cb: ExecFileCallback) => {
-      if (file === "git" && args.includes("rev-parse")) { cb(null, `${full}\n`, ""); return; }
-      if (file === "git" && args.includes("ls-remote")) { cb(null, `${full}\trefs/heads/main\n`, ""); return; }
-      cb(null, "", "");
+      const line = args.includes("rev-parse") ? head : args.includes("ls-remote") ? remote : "";
+      if (file === "git" && line === null) { cb(Object.assign(new Error("exit 128"), { code: 128 }), "", ""); return; }
+      cb(null, file === "git" ? `${line}\n` : "", "");
     });
-    const result = await collectSystemHealthChecks({ projectRoot: process.cwd() });
-    const git = result.checks.find((check) => check.id === "git-sync");
-    expect(git?.status).toBe("healthy");
-    expect(git?.messageCode).toBe("synced");
-    expect(git?.params).toEqual({ head: "b27f9b9" });
-  });
-
-  it("reports git-sync warning only when origin/main is a different commit", async () => {
-    mockExecFile.mockImplementation((file: string, args: string[], _options: unknown, cb: ExecFileCallback) => {
-      if (file === "git" && args.includes("rev-parse")) { cb(null, "b27f9b90536ebf3449c280e9fa3e4ec6944c9675\n", ""); return; }
-      if (file === "git" && args.includes("ls-remote")) { cb(null, "3a66eff0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/heads/main\n", ""); return; }
-      cb(null, "", "");
-    });
-    const result = await collectSystemHealthChecks({ projectRoot: process.cwd() });
-    const git = result.checks.find((check) => check.id === "git-sync");
-    expect(git?.status).toBe("warning");
-    expect(git?.params).toEqual({ head: "b27f9b9", remote: "3a66eff" });
+    const { checks } = await collectSystemHealthChecks({ projectRoot: "/opt/console" });
+    const version = checks.find((check) => check.id === "installed-version");
+    expect(version).toMatchObject({ status: "healthy", messageCode });
+    expect(version?.params).toEqual(params);
+    // The program directory belongs to root, not to the account the site runs under: Git has to be told it is safe.
+    expect(mockExecFile).toHaveBeenCalledWith("git", ["-c", "safe.directory=*", "-C", "/opt/console", "rev-parse", "HEAD"], expect.any(Object), expect.any(Function));
   });
 
   it("scopes inventory counts to the caller's team for non-admins", async () => {
@@ -128,7 +121,7 @@ describe("system health service", () => {
     expect(ids).toContain("server-inventory");
     expect(ids).toContain("runtime-directories");
     // …but control-plane fingerprinting is withheld.
-    expect(ids).not.toContain("git-sync");
+    expect(ids).not.toContain("installed-version");
     expect(ids).not.toContain("env-database-url");
     expect(ids).not.toContain("next-service");
     expect(ids).not.toContain("notification-settings");
@@ -143,7 +136,7 @@ describe("system health service", () => {
     });
 
     const ids = result.checks.map((check) => check.id);
-    expect(ids).toContain("git-sync");
+    expect(ids).toContain("installed-version");
     expect(ids).toContain("env-database-url");
     expect(ids).toContain("next-service");
   });
@@ -213,19 +206,5 @@ describe("system health service", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  it("marks git sync as warning when origin/main differs from local head", async () => {
-    mockExecFile.mockImplementation((file: string, args: string[], _options: unknown, cb: ExecFileCallback) => {
-      if (file === "git" && args.includes("rev-parse")) { cb(null, "abc123\n", ""); return; }
-      if (file === "git" && args.includes("ls-remote")) { cb(null, "def456789012\trefs/heads/main\n", ""); return; }
-      cb(null, "", "");
-    });
-
-    const result = await collectSystemHealthChecks({ projectRoot: process.cwd() });
-    const gitSync = result.checks.find((check) => check.id === "git-sync");
-
-    expect(gitSync?.status).toBe("warning");
-    expect(gitSync?.message).toContain("Local abc123 does not match origin/main def4567");
   });
 });

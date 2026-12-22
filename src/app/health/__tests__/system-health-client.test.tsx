@@ -24,12 +24,11 @@ const systemHealth = {
 			messageCode: "healthy",
 		},
 		{
-			id: "git-sync",
-			label: "GitHub 同步状态",
+			id: "notification-settings",
+			label: "通知渠道配置",
 			status: "warning" as const,
-			message: "本地与远端不一致",
-			params: { head: "abc", remote: "def" },
-			messageCode: "differs",
+			message: "Notification channels can be configured in system settings",
+			messageCode: "warning",
 		},
 	],
 };
@@ -81,7 +80,7 @@ describe("SystemHealthClient (split health surface)", () => {
 
 	it("refreshes the system report manually while leaving fleet polling on the VPS surface", async () => {
 		renderSystem();
-		expect(await screen.findByText("GitHub 同步状态")).toBeInTheDocument();
+		expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
 		const refresh = screen.getByRole("button", { name: "刷新" });
 		await waitFor(() => expect(refresh).toBeEnabled());
 		vi.mocked(api.get).mockClear();
@@ -121,14 +120,14 @@ describe("SystemHealthClient (split health surface)", () => {
 		window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 60 }));
 		const setIntervalSpy = vi.spyOn(window, "setInterval");
 		renderSystem();
-		expect(await screen.findByText("GitHub 同步状态")).toBeInTheDocument();
+		expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
 		expect(setIntervalSpy).not.toHaveBeenCalledWith(expect.any(Function), 60_000);
 		expect(setIntervalSpy).not.toHaveBeenCalledWith(expect.any(Function), 30_000);
 	});
 
 	it("keeps fleet navigation and manual refresh in the shared wrapping toolbar", async () => {
 		renderSystem();
-		expect(await screen.findByText("GitHub 同步状态")).toBeInTheDocument();
+		expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
 		const auditLink = screen.getByRole("link", { name: /审计|Audit/i });
 		const headerRow = auditLink.parentElement as HTMLElement;
 		const headerTokens = headerRow.className.split(/\s+/);
@@ -157,12 +156,11 @@ describe("SystemHealthClient (split health surface)", () => {
 								messageCode: "healthy",
 							},
 							{
-								id: "git-sync",
-								label: "GitHub 同步状态",
+								id: "notification-settings",
+								label: "通知渠道配置",
 								status: "warning",
-								message: "当前提交 abc123，远端状态暂不可确认",
-								params: { head: "abc123" },
-								messageCode: "no-remote",
+								message: "Notification channels can be configured in system settings",
+								messageCode: "warning",
 							},
 						],
 					}}
@@ -178,7 +176,7 @@ describe("SystemHealthClient (split health surface)", () => {
 
 	it("does not render per-VPS fleet hostnames on the system surface", async () => {
 		renderSystem();
-		expect(await screen.findByText("GitHub 同步状态")).toBeInTheDocument();
+		expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
 		expect(screen.queryByText("HK Prod")).not.toBeInTheDocument();
 		expect(screen.queryByText("节点总数")).not.toBeInTheDocument();
 	});
@@ -186,12 +184,12 @@ describe("SystemHealthClient (split health surface)", () => {
 	it("lists the checks that found a problem first, worst first, each group in its own order", () => {
 		const checks = [
 			{ id: "db", status: "healthy" },
-			{ id: "github", status: "warning" },
+			{ id: "channels", status: "warning" },
 			{ id: "dirs", status: "healthy" },
 			{ id: "disk", status: "critical" },
 			{ id: "next", status: "warning" },
 		];
-		expect(checksByUrgency(checks).map((check) => check.id)).toEqual(["disk", "github", "next", "db", "dirs"]);
-		expect(checks.map((check) => check.id)).toEqual(["db", "github", "dirs", "disk", "next"]);
+		expect(checksByUrgency(checks).map((check) => check.id)).toEqual(["disk", "channels", "next", "db", "dirs"]);
+		expect(checks.map((check) => check.id)).toEqual(["db", "channels", "dirs", "disk", "next"]);
 	});
 });

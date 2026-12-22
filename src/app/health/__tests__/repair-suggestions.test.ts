@@ -26,19 +26,19 @@ describe("repairSuggestions", () => {
 			{ id: "dir-logs", status: "healthy" },
 			{ id: "runtime-directories", status: "healthy" },
 			{ id: "notification-settings", status: "warning" },
-			{ id: "git-sync", status: "warning" },
+			{ id: "server-inventory", status: "warning" },
 		]), t);
-		expect(advice.map((item) => item.id)).toEqual(["notifications", "git"]);
-		expect(advice[0]).toMatchObject({ status: "warning", href: "/settings#smtp", description: "healthPage.repair.notifications.description" });
+		expect(advice.map((item) => item.id)).toEqual(["inventory", "notifications"]);
+		expect(advice[1]).toMatchObject({ status: "warning", href: "/settings#smtp", description: "healthPage.repair.notifications.description" });
 	});
 
 	it("lists critical advice first and takes the worst status of the covered checks", () => {
 		const advice = repairSuggestions(report([
-			{ id: "git-sync", status: "warning" },
+			{ id: "dir-logs", status: "warning" },
 			{ id: "worker-service", status: "warning" },
 			{ id: "caddy-service", status: "critical" },
 		]), t);
-		expect(advice.map((item) => [item.id, item.status])).toEqual([["services", "critical"], ["git", "warning"]]);
+		expect(advice.map((item) => [item.id, item.status])).toEqual([["services", "critical"], ["runtime", "warning"]]);
 	});
 });
 
