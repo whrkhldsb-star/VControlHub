@@ -89,6 +89,7 @@ export const zh: Record<string, string> = {
 	"storagePage.action.filePermanentlyDeleteFailed": "永久删除文件条目失败",
 
 	"storagePage.action.fileRestored": "已恢复 {name}",
+	"storagePage.action.fileRestoredBeside": "已恢复 {name}，原位置已有同名文件，所以恢复为 {newName}",
 	"storagePage.action.filePermanentlyDeleted": "已永久删除 {name}",
 
 	"storagePage.action.fileRenamed": "已重命名为 {name}",
@@ -254,6 +255,7 @@ export const en: Record<string, string> = {
 	"storagePage.action.filePermanentlyDeleteFailed": "Failed to permanently delete file entry",
 
 	"storagePage.action.fileRestored": "{name} restored",
+	"storagePage.action.fileRestoredBeside": "{name} restored as {newName}: something of that name is in its old place",
 	"storagePage.action.filePermanentlyDeleted": "{name} permanently deleted",
 
 	"storagePage.action.fileRenamed": "Renamed to {name}",

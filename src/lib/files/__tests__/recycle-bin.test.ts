@@ -52,7 +52,7 @@ beforeEach(() => {
   });
   mocks.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
     where.id.in.map((id) => ({
-      id, name: id, entryType: id === "old-photos" ? "DIRECTORY" : "FILE", deleteBatchId: "batch-1", updatedAt: deletedAt, storageNode: { name: "本机存储" },
+      id, name: id, relativePath: id, entryType: id === "old-photos" ? "DIRECTORY" : "FILE", deleteBatchId: "batch-1", updatedAt: deletedAt, storageNode: { name: "本机存储" },
     })));
   mocks.transaction.mockImplementation((callback) =>
     callback({ $queryRaw: mocks.queryRaw, fileEntry: { findMany: mocks.findMany } }),
@@ -103,7 +103,7 @@ describe("Recycle bin pagination", () => {
     expect(result.pagination).toEqual({ page: 25, pageSize: 50, totalItems: 1208, totalPages: 25 });
     // Each row says where it came from and when it was deleted.
     expect(result.entries).toEqual([
-      { id: "last-deleted-file", name: "last-deleted-file", entryType: "FILE", deleteBatchId: "batch-1", deletedAt, storageNodeName: "本机存储" },
+      { id: "last-deleted-file", name: "last-deleted-file", relativePath: "last-deleted-file", entryType: "FILE", deleteBatchId: "batch-1", deletedAt, storageNodeName: "本机存储" },
     ]);
   });
   it("lists a deleted folder once, with the number of items that went with it (S3-P2-1)", async () => {

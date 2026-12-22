@@ -78,7 +78,6 @@ export async function handleWebDavCopy(
     );
   }
   await requireAccess(ctx.session, ctx.storageNodeId, destPath, "write");
-  await assertNotRecycled(ctx.storageNodeId, destPath, "write");
   const parent = parentRelativePath(destPath);
   const staged = [parent, WEBDAV_STAGE_PREFIX + randomUUID() + ".staged"].filter(Boolean).join("/");
   let copyAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
@@ -88,7 +87,8 @@ export async function handleWebDavCopy(
     let size: number;
     try {
       await assertNotRecycled(ctx.storageNodeId, ctx.relativePath);
-      await assertNotRecycled(ctx.storageNodeId, destPath, "write");
+      // A file or folder of that name in the recycle bin steps aside; one in a recycled folder above refuses.
+      await assertNotRecycled(ctx.storageNodeId, destPath, "create", node.driver, caseInsensitive);
       if (request.headers.get("overwrite")?.toUpperCase() === "F" &&
           (await findEntry(ctx.storageNodeId, destPath, caseInsensitive) || await statBackingObject({ storageNode: node, relativePath: destPath }))) {
         throw new BusinessError(t("backend.webdav.destinationExistsAndOverwriteIsF"), undefined, 412);
@@ -107,7 +107,7 @@ export async function handleWebDavCopy(
     if (!copyAccess.allowed) {
       throw new BusinessError(storageAccessDeniedCopy(copyAccess.reason));
     }
-    await assertNotRecycled(ctx.storageNodeId, destPath, "write");
+    await assertNotRecycled(ctx.storageNodeId, destPath, "create", node.driver, caseInsensitive, copyAccess.assertHeld);
     return await performWebDavCopy({ ctx, request, entry, node, destPath, staged, size });
   } finally {
     if (stagedCopy) await deleteBackingObject({ storageNode: node, relativePath: staged, isDirectory: false, tolerateMissing: true })

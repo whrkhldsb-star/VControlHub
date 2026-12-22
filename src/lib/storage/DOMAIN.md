@@ -17,7 +17,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 | `fs-backend.ts`, `file-content.ts` | Backing-object and content entry points, including node loading and download routes |
 | `access-control.ts`, `quota-policy.ts`, `readable-scope.ts` | The authorization gate, path grants, quota, listing scope |
 | `mutation-lock.ts`, `operation-lock.ts`, `file-overwrite-lock.ts` | Advisory-lock rules |
-| `archive-access.ts`, `recycled-backing.ts`, `file-versions.ts` | Recycle bin and permanent purge; version snapshots, restore, retention |
+| `archive-access.ts`, `recycled-backing.ts`, `recycled-parking.ts`, `file-versions.ts` | Recycle bin, a recycled object stepping aside, permanent purge; version snapshots, restore, retention |
 | `resumable-upload.ts`, `upload-target.ts`, `file-write-index.ts`, `reconcile-buffer-write.ts` | Upload finalization; index-first writes with rollback |
 | `sync-reconcile.ts`, `local-sync.ts`, `sftp-sync.ts`, `webdav-sync.ts` | Directory sync into the index |
 | `service-nodes.ts`, `service-entries.ts` | Node CRUD, re-root and unmount; index entries |
@@ -52,7 +52,11 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 7. **Quota.** Quotas live on grants. Usage counts live files and recycled files, because recycled bytes stay on disk until they are purged. An overwrite is charged only the difference. Checks are serialized per node, and the quota lock is held until the `FileEntry` row is written. Upload init only pre-checks; finalization checks again under the lock.
 8. **Deleting happens in two phases.**
    - A delete only marks index rows (`isDeleted`, `deleteBatchId`) and revokes the affected share links in the same transaction. The bytes stay on disk.
-   - A recycled path or ancestor hides reads (`NotFoundError`) and blocks writes (`ConflictError`).
+   - A recycled path or ancestor hides reads (`NotFoundError`) and blocks writes (`ConflictError` carrying the id of the entry the bin lists).
+   - A write that creates exactly a recycled path calls `assertNotRecycled(…, "create")` while it holds that path's lock. The recycled object then steps aside (`recycled-parking.ts`): its bytes move to `<parent>/.vcontrolhub-recycled-<row id>` in the same root, a staging name that listings, sync, search, WebDAV and archives skip; its rows follow by prefix in one transaction that stays open across the driver's rename; the root row keeps the name it had in `recycledFromName`; `updatedAt` is not touched, because the bin shows it as the time of the delete and restore and purge compare it. Uploads, new folders, renames, moves, copies, gunzip, direct downloads, compress and WebDAV PUT, MKCOL, COPY and MOVE go through it.
+   - What still refuses: a recycled folder above the path (the writer and its siblings hold that folder's lock shared, so it cannot be taken exclusively); an object that no longer is the one deleted (LOCAL version, Agent version where the delete saw it, the kind on SFTP and WebDAV); two case spellings of one name; live rows under a recycled folder; a rename the driver refuses.
+   - Bytes move before the commit. If the process ends between the two, the row still names the old path and the bytes lie under the hidden name made from its id: the next create at that path finds them there and only records the move. A failure inside the transaction moves the bytes back; a failed commit does not, since it may have committed.
+   - Restore first brings such an object back to where the person last saw it, or beside it as "name (2)" when that place is taken (a recycled occupant steps aside instead), as an ordinary bin entry, and then restores it as before. Its rows' paths are rewritten under both path locks. Purge deletes the bytes where the row says and refuses when the row moved while its locks were being taken. Quota, versions, shares and bin retention follow the rows and are unchanged.
    - Permanent delete removes the bytes, then the rows and shares, then the version blobs.
    - Removing a node is an unmount: nothing is deleted on its disk, SFTP host, WebDAV server or Agent.
 9. **Versions.**
@@ -83,7 +87,7 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 - `src/app/api/storage/direct-access/__tests__/attachment-download.test.ts` compares the issuing route with the relay on refusals and covers every fallback to the relay; `src/app/files/__tests__/download-direct-access-routing.test.tsx` covers the three download entry points.
 - Unit tests in `src/lib/storage/__tests__/`: `path-utils`, `remote-containment.process` (real symlinks over SSH, Agent and LOCAL), `access-control`, `file-versions`, `ssh-credentials`, `sftp-node`, `webdav-security`, `archive-access-recycle`, `fs-backend.local`, `local-move-recovery`.
 - Integration tests (run with `RUN_DATABASE_INTEGRATION_TESTS=1`):
-  - `quota-overwrite`, `restore-capacity`, `upload-content-concurrency`, `resumable-finalization` (including actual PostgreSQL disconnects before and after publication), `checksum-follows-content`, `sftp-sync-prune`, `delete-node-media`, `default-node-race`, `archive-access`, `agent-file-queue`;
+  - `recycled-object-steps-aside`, `quota-overwrite`, `restore-capacity`, `upload-content-concurrency`, `resumable-finalization` (including actual PostgreSQL disconnects before and after publication), `checksum-follows-content`, `sftp-sync-prune`, `delete-node-media`, `default-node-race`, `archive-access`, `agent-file-queue`;
   - elsewhere: `src/lib/files/__tests__/listing-grants`, `src/lib/webdav/__tests__/move-copy-recycle`, `src/lib/share-link/__tests__/storage-root-rebind`, `src/lib/upload/__tests__/finalization-lease`.
 
 ## Known debt (do not copy)

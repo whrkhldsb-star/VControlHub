@@ -23,7 +23,8 @@ export async function completeDirectDownload(
   if (!node || !relative) return "skipped";
   const release = await lockDownloadPublication(node.id, relative);
   try {
-    try { await assertNotRecycled(node.id, relative, "write"); }
+    // A staged download is published below, so a file of that name in the recycle bin steps aside for it now.
+    try { await assertNotRecycled(node.id, relative, probe.state === "READY" ? "create" : "write", undefined, undefined, release.assertHeld); }
     catch (error) {
       if (!(error instanceof ConflictError)) throw error;
       // Terminal refusal: a later restore must not allow a retry to overwrite the saved file.

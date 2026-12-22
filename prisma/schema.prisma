@@ -754,6 +754,9 @@ model FileEntry {
   isDeleted        Boolean          @default(false)
   deleteBatchId    String?
   deletedAgentRoot String?
+  /// Set on a recycled object that stepped aside for a new one of its name: the name it had. Its row and the rows
+  /// below it then lie under a hidden sibling name (see `recycled-parking.ts`).
+  recycledFromName String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   storageNode      StorageNode      @relation(fields: [storageNodeId], references: [id], onDelete: Cascade)

@@ -109,7 +109,8 @@ signal?: AbortSignal,
   if (!node) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
   const relative = relativePathFromDownloadTarget(node.basePath, targetPath, finalName);
   if (!relative) throw new BusinessError(t("backend.downloads.taskStorageMissing"));
-  await assertNotRecycled(node.id, relative, "write");
+  // A file of that name in the recycle bin steps aside at publication; a recycled folder above refuses now.
+  await assertNotRecycled(node.id, path.posix.dirname(relative).replace(/^\.$/, ""), "write");
   checkingTarget = true;
   sshParams = await buildSshParamsFromServer(server, server.sshKey, server.teamId);
   const basePath = resolveDownloadTargetPath(node.basePath, "");

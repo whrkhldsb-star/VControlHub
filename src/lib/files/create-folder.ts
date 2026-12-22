@@ -118,9 +118,8 @@ export async function createStorageFolder(session: SessionPayload, formData: For
 
       let directory: Awaited<ReturnType<typeof createManagedFolder>>;
       try {
-        // Releases a recycle-bin row an old directory sync left for a folder that was already gone; one for a
-        // folder deleted in the hub still has its contents and keeps the name.
-        await assertNotRecycled(storageNodeId, relativePath, "write");
+        // A folder or file of that name in the recycle bin steps aside, contents and all, and stays in the bin.
+        await assertNotRecycled(storageNodeId, relativePath, "create");
         directory = await createManagedFolder({
           storageNode,
           relativePath,

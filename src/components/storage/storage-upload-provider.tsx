@@ -22,6 +22,7 @@ import { StorageUploadQueue, type QueuedUpload } from "./storage-upload-queue";
 import { endScopeSwitchRelease, isScopeSwitchReleasing, registerActiveWork } from "@/lib/forms/active-work-guard";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { IconButton } from "@/components/ui-primitives";
+import { ButtonLink } from "@/components/action-button";
 import { cn } from "@/lib/ui/cn";
 
 const Context = createContext<StorageUploadQueue | null>(null);
@@ -153,6 +154,17 @@ export function UploadQueueItems({
               <p className="break-words text-xs text-[var(--danger)]">
                 {item.error.startsWith("storageUpload.") ? t(item.error) : item.error}
               </p>
+            ) : null}
+            {item.recycleBinEntryId ? (
+              <ButtonLink
+                size="sm"
+                variant="ghost"
+                className="mt-1"
+                href={`/files/recycle-bin?${new URLSearchParams({ nodeId: item.nodeId, entry: item.recycleBinEntryId })}`}
+                icon={<Trash2 aria-hidden />}
+              >
+                {t("storageUpload.openRecycleBin")}
+              </ButtonLink>
             ) : null}
             {item.notice && !item.error ? (
               <p className="break-words text-xs text-[var(--text-secondary)]">{t(item.notice)}</p>

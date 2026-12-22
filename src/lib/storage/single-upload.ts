@@ -28,7 +28,6 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { releaseStaleTombstones } from "@/lib/storage/recycled-backing";
 import { writeStorageFileBuffer } from "@/lib/storage/file-content";
 import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { FileOperationUncertainError, storageResult } from "@/lib/storage/operation-result";
@@ -170,19 +169,20 @@ export async function uploadStorageFile(
       select: previousFileIndexFields,
     });
     let existingEntryForVersion = await findIndexedEntry();
-    // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is let
-    // go, so the name can be uploaded again. A file deleted in the hub still has its bytes and stays held.
-    const releaseStale = () => releaseStaleTombstones({ storageNode, relativePath: normalizedRelativePath, caseInsensitive });
-    if (existingEntryForVersion?.isDeleted && await releaseStale()) existingEntryForVersion = await findIndexedEntry();
-    // A folder (or one in the recycle bin) of that name is in the way: writing would turn its row into a file's
-    // and the move into place fail on the real folder.
+    // A file or folder of that name in the recycle bin steps aside for the upload.
+    const stepAside = () => assertNotRecycled(storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, accessDecision.assertHeld);
+    if (existingEntryForVersion?.isDeleted) {
+      await stepAside();
+      existingEntryForVersion = await findIndexedEntry();
+    }
+    // A folder of that name is in the way: writing would turn its row into a file's and the move into place fail
+    // on the real folder.
     if (existingEntryForVersion?.entryType === "DIRECTORY") {
       return storageResult({ error: t("api.storage.targetIsDirectory", locale) }, 409);
     }
-    if (existingEntryForVersion?.isDeleted) throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${normalizedRelativePath}` }));
     if (refuseExisting && existingEntryForVersion) return targetExists();
-    // Releases a stale row on a folder above the target the same way.
-    await assertNotRecycled(storageNodeId, normalizedRelativePath, "write", storageNode.driver, caseInsensitive);
+    // A recycled folder above the target refuses it; a stale row an old directory sync left is let go.
+    await stepAside();
     await assertCanonicalWritePath(storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
     const originalVersion = existingEntryForVersion
       ? await snapshotFileVersionBeforeOverwrite({

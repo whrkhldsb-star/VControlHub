@@ -69,6 +69,7 @@ export { purgeFileEntryVersionDirectories, snapshotFileVersionBeforeOverwrite } 
 export { moveMeasurement } from "./move-capacity";
 export { publishLocalFile } from "./publish-local-file";
 export { deleteRecycledBackingObjects } from "./recycled-backing";
+export { recycledDisplayPaths, returnParkedEntry, type ParkedReturn } from "./recycled-parking";
 export { assertUploadDiskReserve } from "./upload-chunks";
 export { freeBytesOn, readStorageUploadMaxBytes, UPLOAD_DISK_RESERVE_BYTES } from "./upload-limits";
 export { MediaUploadError } from "./upload-types";

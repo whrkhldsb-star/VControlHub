@@ -12,6 +12,8 @@ import { assertStorageAccess } from "./access-control";
 import { storageAccessDeniedCopy } from "./access-denied";
 import { supportsLinkedStorageCopy } from "./drivers/capabilities";
 import { getStorageFileNode } from "./file-content";
+import { pathEquals } from "./path-filter";
+import { isCaseInsensitiveStorageNode } from "./path-utils";
 import { cleanupMediaUploadTempDir, sessionDir } from "./upload-chunks";
 import { freeBytesOn, readStorageUploadMaxBytes, requiredUploadHeadroom } from "./upload-limits";
 import { captureUploadTarget, type UploadTarget } from "./upload-target";
@@ -147,6 +149,11 @@ export async function initMediaUploadSession(
 			const node = await getStorageFileNode(input.storageNodeId, input.session);
 			if (!node) throw new MediaUploadError("storage_access_denied", storageAccessDeniedCopy("no_access"));
 			storageTarget = await captureUploadTarget(node, input.relativePath, true);
+			// A file of that name in the recycle bin steps aside when the upload completes: the upload creates the file.
+			if (storageTarget.version !== null && await prisma.fileEntry.findFirst({
+				where: { storageNodeId: node.id, isDeleted: true, relativePath: pathEquals(input.relativePath, isCaseInsensitiveStorageNode(node)) },
+				select: { id: true },
+			})) storageTarget = { ...storageTarget, version: null };
 		}
 	}
 

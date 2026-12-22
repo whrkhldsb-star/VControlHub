@@ -1,9 +1,14 @@
 /** Basename patterns used by storage writers for in-progress bytes and rollback copies. */
 export const WEBDAV_STAGE_PREFIX = ".vcontrolhub-webdav-";
+/**
+ * A recycled object that stepped aside for a new one of its name lies beside it under this prefix and its row id.
+ * Not ".vch-": the file Agent refuses every path with such a segment.
+ */
+export const RECYCLED_PARKING_PREFIX = ".vcontrolhub-recycled-";
 const uploadHex = "[0-9a-f]";
 const uploadUuid = [8, 4, 4, 4, 12].map(length => uploadHex.repeat(length)).join("-");
 export const storageStagingPatterns = [
-  `${WEBDAV_STAGE_PREFIX}*.staged`, ".vch-upload-*.tmp",
+  `${WEBDAV_STAGE_PREFIX}*.staged`, `${RECYCLED_PARKING_PREFIX}*`, ".vch-upload-*.tmp",
   ".vch-upload-" + uploadUuid, ".vch-upload-" + "[a-z0-9_]".repeat(8), ".vch-edit-*.tmp", ".vch-write-*.tmp",
   ".vch-copy-*", ".vch-backup-*", ".vch-extract-*.tmp", ".vch-compress-*",
   ".vch-transfers-*", ".vch-publish-*",

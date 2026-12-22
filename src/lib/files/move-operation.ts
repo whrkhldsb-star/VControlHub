@@ -266,7 +266,7 @@ async function moveOnce(
     if (canReplace) {
       const permission = await assertStorageAccess(destination);
       if (!permission.allowed) return { error: storageAccessDeniedCopy(permission.reason, locale) };
-      conflict = await checkMoveConflict(target, policy, tr);
+      conflict = await checkMoveConflict(target, policy, tr, moveLock.assertHeld);
       if (conflict && (conflict === RETRY_WITH_NEW_NAME || !conflict.conflict)) return conflict;
       if (conflict) {
         const deletion = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: sourcePath, operation: "delete" });
@@ -294,7 +294,7 @@ async function moveOnce(
       return await canReplace(move);
     }
     if (!canReplace) {
-      conflict = await checkMoveConflict(target, policy, tr);
+      conflict = await checkMoveConflict(target, policy, tr, moveLock.assertHeld);
       if (conflict) return conflict;
     }
     await authorizeDescendants(session, target, tr, locale);

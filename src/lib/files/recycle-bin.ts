@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, type ReadableStorageScope } from "@/lib/storage";
+import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, recycledDisplayPaths, type ReadableStorageScope } from "@/lib/storage";
 
 const optionalNodeId = z.preprocess(
   (value) => (Array.isArray(value) ? value[0] : value),
@@ -16,6 +16,8 @@ export const recycleBinQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(200).catch(50),
   /** Narrows the bin to one storage node. */
   nodeId: optionalNodeId,
+  /** Narrows the bin to one entry: where the upload panel opens it for a name the bin holds. */
+  entry: optionalNodeId,
 });
 
 export type RecycleBinQuery = z.infer<typeof recycleBinQuerySchema>;
@@ -40,11 +42,12 @@ function nestedInDeletedFolderSql(scope: ReadableStorageScope | null) {
 }
 
 /** The recycle-bin rows a session may see, one per deleted item (`e` is the row). */
-function recycleBinRootsSql(session: TeamSession, scope: ReadableStorageScope | null, nodeId?: string) {
+function recycleBinRootsSql(session: TeamSession, scope: ReadableStorageScope | null, nodeId?: string, entryId?: string) {
   return Prisma.sql`e."isDeleted"
     AND e."storageNodeId" IN (SELECT n.id FROM "StorageNode" n WHERE ${rawTeamScope(session, Prisma.sql`n."teamId"`)})
     AND ${readableStorageScopeSql(scope)}
     ${nodeId ? Prisma.sql`AND e."storageNodeId" = ${nodeId}` : Prisma.empty}
+    ${entryId ? Prisma.sql`AND e.id = ${entryId}` : Prisma.empty}
     AND NOT (e."deleteBatchId" IS NOT NULL AND ${nestedInDeletedFolderSql(scope)})`;
 }
 
@@ -59,7 +62,7 @@ function recycleBinWhere(session: TeamSession, scope: ReadableStorageScope | nul
 
 export async function getRecycleBinPage(session: TeamSession, query: RecycleBinQuery) {
   const scope = await getReadableStorageScope(session);
-  const roots = recycleBinRootsSql(session, scope, query.nodeId);
+  const roots = recycleBinRootsSql(session, scope, query.nodeId, query.entry);
 
   // Count and page share a snapshot so deleting the last row cannot strand a page.
   return prisma.$transaction(
@@ -100,13 +103,17 @@ export async function getRecycleBinPage(session: TeamSession, query: RecycleBinQ
         WHERE r.id IN (${Prisma.join(folders)})
         GROUP BY r.id`) : [];
       const childCounts = new Map(inside.map((row) => [row.id, serializeBigInt(row.items)]));
+      // An object that stepped aside for a new one of its name lies under a hidden name: show where it was.
+      const shown = await recycledDisplayPaths(rows);
       // Only nodes that hold something in the bin are worth filtering by.
       const nodeRows = await tx.$queryRaw<Array<{ id: string; name: string }>>(Prisma.sql`
         SELECT n.id, n.name FROM "StorageNode" n
         WHERE n.id IN (SELECT DISTINCT e."storageNodeId" FROM file_entries e WHERE ${recycleBinRootsSql(session, scope)})
         ORDER BY n.name ASC, n.id ASC`);
-      const entries = rows.map(({ updatedAt, storageNode, ...entry }) => ({
+      const entries = rows.map(({ updatedAt, storageNode, ...entry }, index) => ({
         ...entry,
+        relativePath: shown[index]!,
+        name: shown[index]!.slice(shown[index]!.lastIndexOf("/") + 1),
         size: serializeBigInt(entry.size),
         deletedAt: updatedAt,
         storageNodeName: storageNode.name,
@@ -116,6 +123,7 @@ export async function getRecycleBinPage(session: TeamSession, query: RecycleBinQ
         entries,
         nodes: nodeRows,
         nodeId: query.nodeId ?? null,
+        entryId: query.entry ?? null,
         pagination: { page, pageSize: query.pageSize, totalItems, totalPages },
       };
     },

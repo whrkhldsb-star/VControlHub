@@ -7,7 +7,9 @@ import {
   lockStorageOperation,
   outsideDeleteBatchWhere,
   purgeFileEntryVersionDirectories,
+  recycledDisplayPaths,
   restoreFileEntry,
+  returnParkedEntry,
   storageAccessDeniedCopy,
 } from "@/lib/storage";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -33,7 +35,7 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
     const deletedAt = new Date(String(formData.get("deletedAt") ?? ""));
     if (!deleteBatchId && !Number.isFinite(deletedAt.getTime())) return { error: apiCopy("apiCopy.files.op.changed") };
     const seen = { deleteBatchId, ...(!deleteBatchId && { updatedAt: deletedAt }) };
-    const entry = await prisma.fileEntry.findFirst({
+    const found = await prisma.fileEntry.findFirst({
       where: {
         id: fileEntryId, isDeleted: true, ...seen,
         storageNode: {
@@ -42,27 +44,37 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
       },
       select: {
         id: true,
-        name: true,
         entryType: true,
         relativePath: true,
         storageNodeId: true,
         deleteBatchId: true,
+        storageNode: { select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } } },
       },
     });
 
-    if (!entry) {
+    if (!found) {
       return { error: t("storagePage.action.fileEntryNotFound") };
     }
+    // Where the person saw it in the bin, also for an object that stepped aside for a new one of its name.
+    const [shownPath] = await recycledDisplayPaths([found]);
+    const name = shownPath!.slice(shownPath!.lastIndexOf("/") + 1);
+    let entry = { ...found, name };
 
     const restoreAccess = await assertStorageAccess({
       session,
       storageNodeId: entry.storageNodeId,
-      relativePath: entry.relativePath,
+      relativePath: shownPath,
       operation: "delete",
     });
     if (!restoreAccess.allowed) {
       return { error: storageAccessDeniedCopy(restoreAccess.reason) };
     }
+    // Such an object first goes back to its own name, or beside it when that is taken by now, as an ordinary
+    // recycle-bin entry; the restore below then works as for any other.
+    const returned = await returnParkedEntry({
+      storageNodeId: entry.storageNodeId, fileEntryId, caseInsensitive: isCaseInsensitiveStorageNode(found.storageNode),
+    });
+    if (returned) entry = { ...entry, relativePath: returned.relativePath, name: returned.name };
 
     // Serialize against move/copy/delete/rename on the same node: restore
     // flips index rows back to live while those operations may be rewriting
@@ -87,7 +99,11 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
       session.currentTeamId,
     );
 
-    return { success: t("storagePage.action.fileRestored", { name: entry.name }) };
+    return {
+      success: returned?.renamed
+        ? t("storagePage.action.fileRestoredBeside", { name, newName: returned.name })
+        : t("storagePage.action.fileRestored", { name: entry.name }),
+    };
   } catch (error) {
     return {
       error: getErrorMessage(error, t("storagePage.action.fileRestoreFailed")),
@@ -159,6 +175,8 @@ async function purgeRecycledEntry(
       if (!entry) {
         return { error: t("storagePage.action.fileEntryNotFound") };
       }
+      // Stepped aside for a new object, or brought back, while the locks were being taken: they hold the old path.
+      if (entry.relativePath !== target.relativePath) return { error: apiCopy("apiCopy.files.op.changed") };
 
       const permDeleteAccess = await assertStorageAccess({
         session,

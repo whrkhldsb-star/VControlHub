@@ -33,6 +33,8 @@ export type QueuedUpload = {
   notice?: string;
   /** Refused because a file of that name is already there: trying again replaces it. */
   conflict?: boolean;
+  /** Refused because this recycle-bin entry holds the name and could not make room: the panel opens the bin at it. */
+  recycleBinEntryId?: string;
 };
 type UploadRecord = {
   file: File;
@@ -151,7 +153,7 @@ export class StorageUploadQueue {
       void this.cleanup(item, this.records.get(id)!);
       return;
     }
-    this.update(id, { state: "pending", error: undefined, conflict: undefined });
+    this.update(id, { state: "pending", error: undefined, conflict: undefined, recycleBinEntryId: undefined });
     this.pump();
   }
   /**
@@ -311,6 +313,9 @@ export class StorageUploadQueue {
             (isRecord(error.body.details) && error.body.details.targetExists === true))) {
         // Nothing was written: a file of that name is there which nobody was asked about.
         this.update(item.id, { state: "error", notice: undefined, conflict: true, error: "storageUpload.exists" });
+      } else if (!controller.signal.aborted && error instanceof ApiError && error.status === 409 && error.code === "CONFLICT" &&
+          isRecord(error.body.details) && typeof error.body.details.recycleBinEntryId === "string") {
+        this.update(item.id, { state: "error", notice: undefined, error: error.message, recycleBinEntryId: error.body.details.recycleBinEntryId });
       } else if (!controller.signal.aborted) {
         const stillFinalizing = retryUnknown && error instanceof ApiError && error.code === "UPLOAD_FINALIZATION_BUSY";
         const submitted = this.snapshot.find((entry) => entry.id === item.id)?.state === "finalizing";

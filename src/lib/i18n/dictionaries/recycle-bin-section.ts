@@ -9,7 +9,9 @@
 export const zh: Record<string, string> = {
 	"recycleBinSection.title": "回收站",
 	"recycleBinSection.empty": "回收站为空，没有已删除的文件。",
-	"recycleBinSection.summary": "共 {count} 个已删除条目，文件夹连同其中内容计为一项。恢复后文件将回到原路径。",
+	"recycleBinSection.summary": "共 {count} 个已删除条目，文件夹连同其中内容计为一项。恢复后文件将回到原路径；原路径已有同名文件时，恢复到它旁边并加上编号。",
+	"recycleBinSection.oneEntry.title": "这里只显示占用了目标名称的这一项：恢复或彻底删除它后再写入。",
+	"recycleBinSection.oneEntry.showAll": "显示全部",
 	"recycleBinSection.table.name": "名称",
 	"recycleBinSection.table.size": "大小",
 	"recycleBinSection.table.actions": "操作",
@@ -41,7 +43,9 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
 	"recycleBinSection.title": "Recycle bin",
 	"recycleBinSection.empty": "The recycle bin is empty — no deleted files.",
-	"recycleBinSection.summary": "{count} deleted {count|entry|entries}; a folder counts once with everything in it. Restoring returns the file to its original path.",
+	"recycleBinSection.summary": "{count} deleted {count|entry|entries}; a folder counts once with everything in it. Restoring returns the file to its original path, or beside it with a number when something of that name is there now.",
+	"recycleBinSection.oneEntry.title": "Only the entry holding the target name is shown: restore or permanently delete it, then write again.",
+	"recycleBinSection.oneEntry.showAll": "Show all",
 	"recycleBinSection.table.name": "Name",
 	"recycleBinSection.table.size": "Size",
 	"recycleBinSection.table.actions": "Actions",

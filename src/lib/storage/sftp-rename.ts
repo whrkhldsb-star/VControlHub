@@ -57,7 +57,8 @@ export async function renameSftpFile(
       return storageResult({ error: storageAccessDeniedCopy(renameAdmission.reason) }, 403);
     }
     await assertNotRecycled(node.id, normalizedRelativePath, "write", node.driver, windowsSftp);
-    await assertNotRecycled(node.id, normalizedNewRelativePath, "write", node.driver, windowsSftp);
+    // A file or folder of the new name in the recycle bin steps aside; one in a recycled folder above refuses.
+    await assertNotRecycled(node.id, normalizedNewRelativePath, "create", node.driver, windowsSftp, renameAdmission.assertHeld);
     const { remotePath: source } = await resolveStorageRemotePath(node, normalizedRelativePath, { credentials });
     const stat = await statRemoteEntry({ ...credentials, remotePath: source });
     const isDirectory = stat.type === "directory";

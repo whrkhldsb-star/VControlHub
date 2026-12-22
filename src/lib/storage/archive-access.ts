@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { createLogger } from "@/lib/logging";
 import { hasCaseInsensitiveLocalPaths, isCaseInsensitiveStorageNode } from "./path-utils";
 import { findStorageDriverCapabilities, sshBoundDrivers, storageDriverNames } from "./drivers/capabilities";
 
@@ -147,32 +148,66 @@ export async function releaseStaleRecycleHold(storageNodeId: string, relativePat
   }
 }
 
-/** A recycled ancestor hides a read target and reserves a write destination. */
+/**
+ * Move a recycled object out of the way of a new one at exactly `relativePath`. Never throws for the object: when
+ * it cannot step aside, it keeps the path and the caller refuses the write as before. Lock loss still throws.
+ */
+async function stepAsideForCreate(storageNodeId: string, relativePath: string, caseInsensitive: boolean, assertHeld?: () => void) {
+  try {
+    // Loaded on demand, like recycled-backing: it brings in the SFTP, WebDAV and file Agent clients.
+    const { parkRecycledOccupant } = await import("./recycled-parking");
+    return await parkRecycledOccupant(storageNodeId, relativePath, caseInsensitive, assertHeld);
+  } catch (error) {
+    assertHeld?.();
+    createLogger("storage:recycle").warn("A recycled object could not step aside for a new one", { storageNodeId, relativePath, error });
+    return false;
+  }
+}
+
+/**
+ * A recycled path or folder above it hides a read target and reserves a write destination.
+ *
+ * `create`: the caller holds the path lock of a write that puts a new object at exactly `relativePath` (an
+ * upload, a new file or folder, the target of a rename, move, copy, extraction or download). A recycled object at
+ * exactly that path then steps aside to a hidden name beside it and stays in the bin (`recycled-parking.ts`).
+ * A recycled folder above the path still refuses: its subtree lock is held shared by this write and by others
+ * in it, so it cannot be taken exclusively here. `write` (an existing object changes) never moves anything.
+ */
 export async function assertNotRecycled(
-  storageNodeId: string, relativePath: string, operation: "read" | "write" = "read", driver?: string,
+  storageNodeId: string, relativePath: string, operation: "read" | "write" | "create" = "read", driver?: string,
   windowsOpenSsh?: boolean, assertHeld?: () => void,
 ): Promise<void> {
   const caseInsensitive = await resolveCaseInsensitiveRecycle(storageNodeId, driver, windowsOpenSsh);
   const normalized = normalizeIndexedPath(relativePath);
-  if (isStorageStagingPath(caseInsensitive ? normalized.toLowerCase() : normalized)) {
+  const key = (value: string) => caseInsensitive ? value.toLowerCase() : value;
+  if (isStorageStagingPath(key(normalized))) {
     throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
   }
-  const findHeld = () => prisma.fileEntry.findFirst({
-    where: {
-      storageNodeId, isDeleted: true,
-      relativePath: {
-        in: indexedAncestors(normalized),
-        ...(caseInsensitive ? { mode: "insensitive" } : {}),
-      },
+  const where = {
+    storageNodeId, isDeleted: true,
+    relativePath: {
+      in: indexedAncestors(normalized),
+      ...(caseInsensitive ? { mode: "insensitive" as const } : {}),
     },
-    select: { id: true },
-  });
-  if (!await findHeld()) return;
-  if (operation !== "write") throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
+  };
+  const findHeld = () => prisma.fileEntry.findFirst({ where, select: { id: true } });
+  let held = await findHeld();
+  if (!held) return;
+  if (operation === "read") throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
   // A write is only refused by a row that still holds something: a stale one left by an old directory sync
   // for a file that was already gone is released here, for every upload, create, move and copy alike.
-  if (await releaseStaleRecycleHold(storageNodeId, normalized, caseInsensitive, assertHeld) && !await findHeld()) return;
-  throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${relativePath}` }));
+  if (await releaseStaleRecycleHold(storageNodeId, normalized, caseInsensitive, assertHeld) && !(held = await findHeld())) return;
+  if (operation === "create") {
+    // The rows found are the path and folders above it, so the first in path order is the outermost: the one
+    // the recycle bin lists, where the upload panel opens it. Only an object at exactly the path steps aside.
+    const outermost = () => prisma.fileEntry.findFirst({ where, select: { id: true, relativePath: true }, orderBy: { relativePath: "asc" } });
+    let outer = await outermost();
+    if (outer && key(outer.relativePath) === key(normalized) &&
+        await stepAsideForCreate(storageNodeId, normalized, caseInsensitive, assertHeld)) outer = await outermost();
+    if (!outer) return;
+    held = outer;
+  }
+  throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${relativePath}` }), { recycleBinEntryId: held.id });
 }
 
 /**

@@ -1,7 +1,7 @@
 import { pathEquals } from "./path-filter";
 import { isCaseInsensitiveStorageNode, normalizeStorageRelativePath } from "./path-utils";
 import { captureUploadTarget } from "./upload-target";
-import { assertCanonicalWritePath, assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
+import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { rm } from "node:fs/promises";
 import path from "node:path";
@@ -59,8 +59,9 @@ export async function initStorageFileUpload(input: InitMediaUploadInput & {
     if (!row.storageNode || !isRecord(journal) || !isRecord(journal.storageTarget)) {
       throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
     }
+    // A file of that name in the recycle bin is not in the way: it steps aside when the upload completes.
     if (journal.storageTarget.version !== null || await prisma.fileEntry.findFirst({
-      where: { storageNodeId, relativePath: pathEquals(relativePath, isCaseInsensitiveStorageNode(row.storageNode)) },
+      where: { storageNodeId, isDeleted: false, relativePath: pathEquals(relativePath, isCaseInsensitiveStorageNode(row.storageNode)) },
       select: { id: true },
     })) throw targetExists(relativePath);
     await prisma.mediaUploadSession.update({ where, data: { recoveryMetadata: { ...journal, refuseExisting: true } } });
@@ -235,13 +236,19 @@ export async function completeStorageFileUpload(params: {
   const journal = existing.recoveryMetadata;
   const binding = isRecord(journal) && journal.storageTarget;
   const refuseExisting = isRecord(journal) && journal.refuseExisting === true;
-  const current = await captureUploadTarget(storageNode, normalizedRelativePath);
+  const caseInsensitive = isCaseInsensitiveStorageNode(storageNode);
+  let current = await captureUploadTarget(storageNode, normalizedRelativePath);
+  // Init bound the target without a file of that name in the recycle bin: that one steps aside now. Anything
+  // else that appeared there since still fails the comparison below.
+  if (isRecord(binding) && binding.version === null && current.version !== null) {
+    await assertNotRecycled(existing.storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, guard.assertHeld);
+    current = await captureUploadTarget(storageNode, normalizedRelativePath);
+  }
   if (refuseExisting && current.version !== null) throw targetExists(normalizedRelativePath);
   if (!isRecord(binding) || binding.root !== current.root || binding.version !== current.version) {
     throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
   }
   // Snapshot existing body before overwrite when index already exists.
-  const caseInsensitive = isCaseInsensitiveStorageNode(storageNode);
   const targetNodeId = existing.storageNodeId;
   const findIndexedEntry = () => prisma.fileEntry.findFirst({
     where: {
@@ -250,15 +257,11 @@ export async function completeStorageFileUpload(params: {
     },
     select: { id: true, entryType: true, isDeleted: true, updatedAt: true },
   });
-  let existingEntry = await findIndexedEntry();
+  const existingEntry = await findIndexedEntry();
   guard.assertHeld();
   if (refuseExisting && existingEntry) throw targetExists(normalizedRelativePath);
-  // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is let
-  // go, so the name can be uploaded again. A file deleted in the hub still has its bytes and stays held.
-  if (existingEntry?.isDeleted && await releaseStaleRecycleHold(targetNodeId, normalizedRelativePath, caseInsensitive, guard.assertHeld)) {
-    existingEntry = await findIndexedEntry();
-  }
-  await assertNotRecycled(existing.storageNodeId, normalizedRelativePath, "write", storageNode.driver, caseInsensitive, guard.assertHeld);
+  // A recycled folder above the target refuses it; a stale row an old directory sync left is let go.
+  await assertNotRecycled(existing.storageNodeId, normalizedRelativePath, "create", storageNode.driver, caseInsensitive, guard.assertHeld);
   await assertCanonicalWritePath(existing.storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
   // The upload would replace a folder, and for WebDAV (MOVE with Overwrite) that deletes everything in it.
   // Refused before anything is written, so the session stays a plain failure the user can fix and retry.
@@ -267,7 +270,6 @@ export async function completeStorageFileUpload(params: {
       (await statBackingObject({ storageNode: targetNode, relativePath: normalizedRelativePath }))?.isDirectory)) {
     throw new ConflictError(t("backend.storage.targetIsDirectory"));
   }
-  if (existingEntry?.isDeleted) throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${normalizedRelativePath}` }));
   if (existingEntry && existingEntry.updatedAt >= existing.createdAt) {
     throw new ConflictError(t("backend.storage.pathAlreadyExists", { path: normalizedRelativePath }));
   }

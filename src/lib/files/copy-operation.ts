@@ -6,12 +6,12 @@ import {
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
   pathEquals,
-  releaseStaleRecycleHold,
   statBackingObject,
   storageFileNodeSelect,
 } from "@/lib/storage";
 import { storageDriverCapabilities } from "@/lib/storage/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { ConflictError } from "@/lib/errors";
 import { LocalExistenceIndex } from "./local-existence-index";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import path from "node:path";
@@ -98,17 +98,19 @@ async function probeRoot(plan: CopyPlan) {
     const candidate = plan.candidatePath(index);
     const normalized = normalizeStorageRelativePath(candidate);
     if (!normalized.ok) throw new Error(normalized.reason);
-    // The same lookups the choice under the lock makes: a name in the recycle bin is taken too.
+    // The same lookups the choice under the lock makes. A name only the recycle bin holds is free: its object
+    // steps aside under the lock.
     const indexed = caseInsensitive
       ? await prisma.fileEntry.findFirst({
           where: { storageNodeId: node.id, relativePath: pathEquals(candidate, true) },
-          select: { id: true },
+          select: { id: true, isDeleted: true },
+          orderBy: [{ isDeleted: "asc" }],
         })
       : await prisma.fileEntry.findUnique({
           where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: candidate } },
-          select: { id: true },
+          select: { id: true, isDeleted: true },
         });
-    if (!indexed) return candidate;
+    if (!indexed || indexed.isDeleted) return candidate;
   }
   throw new Error(apiCopy("apiCopy.files.op.names"));
 }
@@ -136,6 +138,7 @@ async function assertEntryUnchanged(plan: CopyPlan) {
 async function chooseCopyRoot(
   plan: CopyPlan,
   physicalExists: (relativePath: string) => Promise<boolean>,
+  lockedRoot: string,
 ): Promise<{ root: string } | CopyOutcome> {
   const { node, caseInsensitive, keyOf } = plan;
   let root = "";
@@ -161,9 +164,17 @@ async function chooseCopyRoot(
           },
         });
     let indexed = await findIndexed();
-    // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is
-    // let go instead of taking the name; one made by a delete in the hub still has its bytes.
-    if (indexed?.isDeleted && await releaseStaleRecycleHold(node.id, candidate, caseInsensitive)) indexed = await findIndexed();
+    // A file or folder of the locked name in the recycle bin steps aside before the name is probed on the node.
+    // When it cannot, it keeps the name, and the policy decides as for any taken one.
+    if (indexed?.isDeleted && keyOf(candidate) === keyOf(lockedRoot)) {
+      const stepped = await assertNotRecycled(node.id, candidate, "create", node.driver, caseInsensitive, plan.moveLock?.assertHeld)
+        .then(() => true, (error: unknown) => {
+          plan.moveLock?.assertHeld();
+          if (error instanceof ConflictError) return false;
+          throw error;
+        });
+      if (stepped) indexed = await findIndexed();
+    }
     const physical = await physicalExists(root);
     if (!indexed && !physical) break;
     if (plan.policy === "skip")
@@ -198,7 +209,7 @@ async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release?: () =>
         : statBackingObject({ storageNode: node, relativePath }).then(
             (stat) => stat !== null,
           );
-    const chosen = await chooseCopyRoot(plan, physicalExists);
+    const chosen = await chooseCopyRoot(plan, physicalExists, lockedRoot);
     if (!("root" in chosen)) return chosen;
     const { root } = chosen;
     // The name chosen before the lock was taken has gone to someone else:
@@ -220,7 +231,7 @@ async function copyUnderLock(plan: CopyPlan, lockedRoot: string, release?: () =>
     ]);
     // The operation lock keeps the chosen root and its ancestors stable
     // during the copy. The occupant query in copyItems also covers its children.
-    await assertNotRecycled(node.id, root, "write", node.driver, caseInsensitive);
+    await assertNotRecycled(node.id, root, "create", node.driver, caseInsensitive, plan.moveLock?.assertHeld);
     const destination: CopyDestination = { root, local, physicalExists };
     const verifySource = plan.moveLock ? await captureMoveSource(plan, items) : undefined;
     await copyItems(plan, destination, items, progress);

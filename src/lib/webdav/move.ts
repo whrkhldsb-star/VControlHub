@@ -92,7 +92,8 @@ export async function handleWebDavMove(
   }
   try {
     await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write");
-    await assertNotRecycled(ctx.storageNodeId, destPath, "write");
+    // A file or folder of that name in the recycle bin steps aside; one in a recycled folder above refuses.
+    await assertNotRecycled(ctx.storageNodeId, destPath, "create", node.driver, caseInsensitive, destinationAccess.assertHeld);
     // Quota guards precede overwrite locks on every upload. Re-read the source
     // under the lock so a replacement while waiting cannot use stale admission.
     const entry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);

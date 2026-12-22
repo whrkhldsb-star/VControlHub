@@ -195,7 +195,7 @@ describe("POST /api/files/compress", () => {
     await setupLocalNode();
     await mkdir(path.join(tempDir, "trash"));
     prismaMock.fileEntry.findFirst.mockImplementation(({ where }) =>
-      where.isDeleted && where.relativePath.in.includes("trash") ? { id: "deleted-dir" } : null,
+      where.isDeleted && where.relativePath.in.includes("trash") ? { id: "deleted-dir", relativePath: "trash" } : null,
     );
 
     const response = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir, outputName: "bundle" });
@@ -213,7 +213,7 @@ describe("POST /api/files/compress", () => {
       return { allowed: true };
     });
     prismaMock.fileEntry.findFirst.mockImplementation(({ where }) =>
-      recycled && where.isDeleted && where.relativePath.in.includes("docs") ? { id: "deleted-dir" } : null,
+      recycled && where.isDeleted && where.relativePath.in.includes("docs") ? { id: "deleted-dir", relativePath: "docs" } : null,
     );
 
     const response = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir: "docs", outputName: "bundle" });

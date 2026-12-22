@@ -48,7 +48,7 @@ export type RecycleBinNode = { id: string; name: string };
 
 type BulkState = { action: "restore" | "delete"; done: number; total: number } | null;
 
-export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, pagination, nodes = [], nodeId = null }: {
+export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, pagination, nodes = [], nodeId = null, entryId = null }: {
   deletedEntries: DeletedEntryProp[];
   canDelete: boolean;
   onRefresh?: () => void;
@@ -57,6 +57,8 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   nodes?: RecycleBinNode[];
   /** The node the bin is narrowed to. */
   nodeId?: string | null;
+  /** The one entry the bin is narrowed to (opened from the upload panel). */
+  entryId?: string | null;
 }) {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -101,8 +103,9 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     setSelected(new Set());
     startTransition(() => router.push(`${window.location.pathname}?${params}`, { scroll: false }));
   };
-  const filterByNode = (next: string) => {
+  const filterByNode = (next: string | null) => {
     const params = new URLSearchParams(window.location.search);
+    params.delete("entry");
     if (next) params.set("nodeId", next);
     else params.delete("nodeId");
     params.set("page", "1");
@@ -264,6 +267,13 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
             </ActionButton>
           ) : null}
         </div>
+      ) : null}
+      {entryId ? (
+        <Notice tone="info" title={t("recycleBinSection.oneEntry.title")}>
+          <ActionButton size="sm" variant="secondary" disabled={working} onClick={() => filterByNode(nodeId)}>
+            {t("recycleBinSection.oneEntry.showAll")}
+          </ActionButton>
+        </Notice>
       ) : null}
       <div className="flex min-h-9 flex-wrap items-center gap-2">
         {selectedEntries.length > 0 ? (

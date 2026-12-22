@@ -6,7 +6,6 @@ import {
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
   pathEquals,
-  releaseStaleRecycleHold,
   statBackingObject,
 } from "@/lib/storage";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -127,12 +126,16 @@ export type LockedMove = {
 
 export async function checkMoveConflict(
   { entry, sourcePath, newRelativePath, caseInsensitive }: MoveTarget, policy: MoveConflictPolicy | null, tr: TFn,
+  assertHeld?: () => void,
 ): Promise<MoveFileActionState | typeof RETRY_WITH_NEW_NAME | undefined> {
   // 检查目标路径是否已存在。必须同时考虑软删除（回收站）行：物理 move 会
   // 直接覆盖目标位置的字节，而软删行的物理文件仍在磁盘上。若只查 isDeleted:false，
   // move 会覆盖并永久销毁回收站里同名文件的字节，之后 DB 更新还会撞唯一约束
   // （@@unique 覆盖软删行）触发补偿把本文件移回——净结果是回收站文件被静默清空。
   await assertNotRecycled(entry.storageNodeId, sourcePath, "write");
+  // A file or folder of that name in the recycle bin steps aside (the move holds both paths); one in a recycled
+  // folder above the destination refuses the move.
+  await assertNotRecycled(entry.storageNodeId, newRelativePath, "create", entry.storageNode.driver, caseInsensitive, assertHeld);
   const findOccupant = () => prisma.fileEntry.findFirst({
     where: {
       storageNodeId: entry.storageNodeId,
@@ -141,19 +144,13 @@ export async function checkMoveConflict(
     },
     select: { id: true, isDeleted: true },
   });
-  let occupant = await findOccupant();
-  // A recycle-bin row an old directory sync left for a file that was already gone holds nothing and is let
-  // go; one made by a delete in the hub still has its bytes and keeps the destination.
-  if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
+  const occupant = await findOccupant();
 
   if (occupant?.isDeleted) {
     if (policy === "rename") return RETRY_WITH_NEW_NAME;
     return { error: tr("filesPage.move.errorTargetInRecycleBin", { path: `/${newRelativePath}` }) };
   }
-  if (!occupant) {
-    await assertNotRecycled(entry.storageNodeId, newRelativePath, "write");
-    if (!await statBackingObject({ storageNode: entry.storageNode, relativePath: newRelativePath })) return;
-  }
+  if (!occupant && !await statBackingObject({ storageNode: entry.storageNode, relativePath: newRelativePath })) return;
   if (policy === "rename") return RETRY_WITH_NEW_NAME;
   if (policy === "skip") {
     return { skipped: true, success: tr("filesPage.move.skippedExisting", { path: `/${newRelativePath}` }) };

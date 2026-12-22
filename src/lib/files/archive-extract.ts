@@ -176,11 +176,17 @@ export async function extractFiles(
           return storageResult({ error: apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: String(outputRelativePath) }) }, 409);
         }
 
-        try {
-          await fs.access(outputPath.path);
-          return storageResult({ error: apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: String(outputRelativePath) }) }, 409);
-        } catch {
-          // Expected: gunzip should create this file.
+        // A file of that name in the recycle bin is not in the way: it steps aside once the output is admitted.
+        const recycledOutput = await prisma.fileEntry.findFirst({
+          where: { storageNodeId: node.id, relativePath: outputRelativePath, isDeleted: true }, select: { id: true },
+        });
+        if (!recycledOutput) {
+          try {
+            await fs.access(outputPath.path);
+            return storageResult({ error: apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: String(outputRelativePath) }) }, 409);
+          } catch {
+            // Expected: gunzip should create this file.
+          }
         }
 
         // The output is admitted against the grant's per-file limit and quota
@@ -205,7 +211,7 @@ export async function extractFiles(
           operation: "write", writeBytes: declaredSize,
         });
         if (!admission.allowed) return storageResult({ error: storageAccessDeniedCopy(admission.reason) }, 403);
-        await assertNotRecycled(node.id, outputRelativePath, "write", "LOCAL");
+        await assertNotRecycled(node.id, outputRelativePath, "create", "LOCAL", undefined, admission.assertHeld);
         const identity = await fs.stat(staged);
         await journal.prepare(outputName, [{ relativePath: outputRelativePath, size: identity.size }], staged);
         try {

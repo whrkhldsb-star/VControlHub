@@ -26,6 +26,7 @@ import {
   assertUploadDiskReserve,
   getStorageDriverCapabilities,
   isCaseInsensitiveStorageNode,
+  lockStorageFileOverwrite,
   lockStorageWriteAccess,
   MediaUploadError,
   parseStorageRange,
@@ -260,7 +261,8 @@ export async function handleWebDavPut(
     decision.assertHeld();
     const node = await loadNode(ctx.storageNodeId, ctx.session);
     const caseInsensitive = isCaseInsensitiveStorageNode(node);
-    await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive, decision.assertHeld);
+    // A file or folder of that name in the recycle bin steps aside: a client may delete a name and write it again.
+    await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "create", node.driver, caseInsensitive, decision.assertHeld);
     await assertCanonicalWritePath(ctx.storageNodeId, ctx.relativePath, node.driver, caseInsensitive);
     const existing = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
     const physical = await statBackingObject({ storageNode: node, relativePath: ctx.relativePath });
@@ -341,7 +343,17 @@ export async function handleWebDavMkcol(ctx: WebDavContext): Promise<Response> {
   );
   const node = await loadNode(ctx.storageNodeId, ctx.session);
   const caseInsensitive = isCaseInsensitiveStorageNode(node);
-  await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive);
+  // Held while a folder of that name in the recycle bin steps aside and the new one is made.
+  const release = await lockStorageFileOverwrite(ctx.storageNodeId, ctx.relativePath);
+  try {
+    await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "create", node.driver, caseInsensitive);
+    return await makeWebDavCollection(ctx, node, caseInsensitive);
+  } finally {
+    await release();
+  }
+}
+
+async function makeWebDavCollection(ctx: WebDavContext, node: Awaited<ReturnType<typeof loadNode>>, caseInsensitive: boolean) {
   const existing = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   if (existing) {
     // RFC 4918 §9.3.1: MKCOL on a mapped URL is 405. A 409 means "an

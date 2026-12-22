@@ -208,11 +208,14 @@ export async function compressFiles(
       storageNodeId: node.id,
       relativePath: process.platform === "win32" ? { equals: escapeLikeLiteral(outputRelativePath), mode: "insensitive" } : outputRelativePath,
     },
-    select: { id: true },
+    select: { id: true, isDeleted: true },
   });
   const conflict = () => storageResult({ error: apiCopy("apiCopy.target.archive.already.exists.18a7a63f", { v0: String(outputRelativePath) }) }, 409);
-  if (await indexedOutput() || await pathExists(outputResolved.path)) return conflict();
-  await assertNotRecycled(node.id, outputRelativePath, "write", node.driver);
+  // A file of that name in the recycle bin is not in the way: it steps aside once the archive is admitted.
+  const indexed = await indexedOutput();
+  if (indexed ? !indexed.isDeleted : await pathExists(outputResolved.path)) return conflict();
+  // A recycled folder above the archive refuses it before anything is packed.
+  await assertNotRecycled(node.id, path.posix.dirname(outputRelativePath).replace(/^\.$/, ""), "write", node.driver);
 
   const excluded = new Set<string>();
   for (const relativePath of relativePaths) {
@@ -306,8 +309,8 @@ export async function compressFiles(
     });
     try {
       if (!admission.allowed) return storageResult({ error: storageAccessDeniedCopy(admission.reason) }, 403);
+      await assertNotRecycled(node.id, outputRelativePath, "create", node.driver, undefined, admission.assertHeld);
       if (await indexedOutput()) return conflict();
-      await assertNotRecycled(node.id, outputRelativePath, "write", node.driver);
       await publishLocalFile(archive, outputResolved.path, outputRelativePath);
       // If indexing fails, preserve the published bytes for reconciliation.
       await createFileEntry({ storageNodeId: node.id, name: outputName, entryType: "FILE", mimeType: "application/gzip", size, relativePath: outputRelativePath });

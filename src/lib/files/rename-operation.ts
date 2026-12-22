@@ -8,7 +8,6 @@ import {
   normalizeStorageEntryName,
   pathEquals,
   pathStartsWith,
-  releaseStaleRecycleHold,
   releaseStorageQuotaGuard,
   renameBackingObject,
   statBackingObject,
@@ -144,6 +143,8 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
       // bytes and then hit the @@unique constraint (which spans soft-deleted
       // rows) on the DB update, silently emptying the recycle-bin entry.
       const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
+      // A file or folder of the new name in the recycle bin steps aside; one in a recycled folder above it refuses.
+      await assertNotRecycled(entry.storageNodeId, newRelativePath, "create", entry.storageNode.driver, caseInsensitive, destinationAccess.assertHeld);
       const findOccupant = () => prisma.fileEntry.findFirst({
         where: {
           storageNodeId: entry.storageNodeId,
@@ -152,10 +153,7 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
         },
         select: { id: true, isDeleted: true },
       });
-      let occupant = await findOccupant();
-      // A stale recycle-bin row (left by an old directory sync for a file that was already gone) is let go; one
-      // made by a delete in the hub still has its bytes and keeps the name.
-      if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
+      const occupant = await findOccupant();
 
       if (occupant) {
         return {
@@ -202,7 +200,6 @@ export async function renameFileEntry(session: SessionPayload, formData: FormDat
         };
       }
 
-      await assertNotRecycled(entry.storageNodeId, newRelativePath, "write");
       await destinationAccess.verifyMove?.();
       await renameBackingObject({
         storageNode: entry.storageNode,

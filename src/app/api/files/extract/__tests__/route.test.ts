@@ -22,6 +22,10 @@ const {
   createFileEntryMock: vi.fn(),
   syncLocalDirectoryEntriesMock: vi.fn(async (_input: { relativePath?: string }) => ({ synced: 0, created: 0, updated: 0, deleted: 0, errors: [] as string[] })),
 }));
+const parking = vi.hoisted(() => ({ canStepAside: false, steppedAside: false }));
+vi.mock("@/lib/storage/recycled-parking", () => ({
+  parkRecycledOccupant: vi.fn(async () => (parking.steppedAside = parking.canStepAside)),
+}));
 
 import { auditUserAction } from "@/lib/auth/audit-log";
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
@@ -153,18 +157,37 @@ describe("POST /api/files/extract", () => {
     expect(syncLocalDirectoryEntriesMock).not.toHaveBeenCalled();
   });
 
-  it("refuses gunzip when its output is reserved by a recycled entry", async () => {
+  function recycledAtOutput() {
+    prismaMock.fileEntry.findFirst.mockImplementation(({ where }) => {
+      const paths = typeof where.relativePath === "string" ? [where.relativePath] : where.relativePath?.in ?? [];
+      return !parking.steppedAside && where.isDeleted && paths.includes("notes.txt") ? { id: "deleted-file", relativePath: "notes.txt" } : null;
+    });
+  }
+
+  it("[P2-1] refuses gunzip when a recycled file at its output cannot make room", async () => {
     await createGz();
     localNode();
-    prismaMock.fileEntry.findFirst.mockImplementation(({ where }) =>
-      where.isDeleted && where.relativePath.in.includes("notes.txt") ? { id: "deleted-file" } : null,
-    );
+    Object.assign(parking, { canStepAside: false, steppedAside: false });
+    recycledAtOutput();
 
     const response = await POST(extractRequest("notes.txt.gz"));
 
     expect(response.status).toBe(409);
     expect(await readdir(tempDir)).toEqual(["notes.txt.gz"]);
     expect(createFileEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("[P2-1] lets a recycled file at the gunzip output step aside and writes the output in its place", async () => {
+    await createGz();
+    localNode();
+    Object.assign(parking, { canStepAside: true, steppedAside: false });
+    recycledAtOutput();
+
+    const response = await POST(extractRequest("notes.txt.gz"));
+
+    expect(response.status).toBe(200);
+    expect(parking.steppedAside).toBe(true);
+    expect(createFileEntryMock).toHaveBeenCalledWith(expect.objectContaining({ relativePath: "notes.txt" }));
   });
 
   it("extracts a .tar.gz into a new folder named after it and indexes it (it used to be refused)", async () => {
