@@ -50,7 +50,7 @@ export function useAiTrackedChat(
     addToast,
     onToolExecution,
   });
-  const { streaming, refreshActiveMessages, pendingApprovals: streamedPendingApprovals, decidedActionIds } = stream;
+  const { streaming, refreshActiveMessages, pendingApprovals: streamedPendingApprovals, decidedActionIds, unconfirmableIds } = stream;
   useEffect(() => {
     streamingRef.current = streaming;
     refreshAfterSettleRef.current = () => {
@@ -65,8 +65,9 @@ export function useAiTrackedChat(
       streamedPendingApprovals.filter((approval) => !settled.has(approval.actionId)),
       pendingApprovalsFromMessages(messages),
       // A decision the server accepted: its card goes at once, not when the transcript is read again.
-    ).filter((approval) => !decidedActionIds.has(approval.actionId));
-  }, [messages, streamedPendingApprovals, decidedActionIds]);
+    ).filter((approval) => !decidedActionIds.has(approval.actionId))
+      .map((approval) => (unconfirmableIds.has(approval.actionId) ? { ...approval, unconfirmable: true } : approval));
+  }, [messages, streamedPendingApprovals, decidedActionIds, unconfirmableIds]);
 
   return { stream, tracker, pendingApprovals };
 }

@@ -124,7 +124,7 @@ export function useAiChatStream({
   }, [activeConvId, setMessages]);
 
   const {
-    pendingApprovals, setPendingApprovals, approvalBusyById, decidedActionIds, decideApproval, resetApprovals,
+    pendingApprovals, setPendingApprovals, approvalBusyById, decidedActionIds, unconfirmableIds, decideApproval, resetApprovals,
   } = useAiApprovals(activeConvId, addToast, refreshActiveMessages);
 
   const resetBubble = useCallback((streaming: boolean) => {
@@ -387,13 +387,18 @@ export function useAiChatStream({
       return;
     }
     const version = generation.current;
-    const outcome = await decideApproval(approval, "reject");
+    // Set aside to be checked again, not declined: the old card and the assistant's reply say which.
+    const cause = approval.unconfirmable ? "unverifiable" : "expired";
+    const outcome = await decideApproval(approval, "reject", { reason: t(`aiPage.approvalCard.recheckReason.${cause}`) });
     if (outcome?.kind !== "settled" || outcome.status !== "REJECTED" ||
         version !== generation.current || activeConvIdRef.current !== activeConvId) return;
-    // Reference the proposal already in the authorized history. Card parameters can contain private previews.
+    // The proposal is named by its action and command, both already in the authorized history. Other card
+    // parameters (a config preview) can be private.
+    const command = approval.actionType === "execute_command" && typeof approval.params.command === "string" ? approval.params.command : "";
     await sendMessage({
-      content: t("aiPage.approvalCard.recheckPrompt", {
-        action: t(`aiPage.actionType.${approval.actionType}`), id: approval.actionId,
+      content: t(`aiPage.approvalCard.recheckPrompt.${cause}`, {
+        action: t(`aiPage.actionType.${approval.actionType}`),
+        target: command.length > 300 ? `${command.slice(0, 300)}…` : command || (approval.server?.name ?? approval.actionName),
       }),
       requireManualApproval: true, imageUrls: [], imageBase64: [], fileAttachments: [],
     });
@@ -417,6 +422,7 @@ export function useAiChatStream({
     setPendingApprovals,
     approvalBusyById,
     decidedActionIds,
+    unconfirmableIds,
     sendMessage,
     continueConversation,
     lastRequest,

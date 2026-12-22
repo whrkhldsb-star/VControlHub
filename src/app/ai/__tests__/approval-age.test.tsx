@@ -48,9 +48,10 @@ it("requests a fresh manual assessment only after the old proposal has been reje
   await act(() => result.current.recheckApproval(proposal));
   expect(apiRequest).not.toHaveBeenCalled();
   await act(() => result.current.recheckApproval(proposal));
-  expect(api.patch).toHaveBeenLastCalledWith("/api/ai/hosted-actions/proposal", expect.objectContaining({ action: "reject" }));
+  // Set aside because it expired, not declined by the owner; the request names the action and its command.
+  expect(api.patch).toHaveBeenLastCalledWith("/api/ai/hosted-actions/proposal", { action: "reject", reason: "已过期，已请 AI 重新评估" });
   expect(apiRequest).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(apiRequest.mock.calls[0]![1].body)).toMatchObject({
-    conversationId: "chat", requireManualApproval: true, content: expect.stringContaining("proposal"),
-  });
+  const sent = JSON.parse(apiRequest.mock.calls[0]![1].body);
+  expect(sent).toMatchObject({ conversationId: "chat", requireManualApproval: true, content: expect.stringContaining("已过期的“执行命令”提议：df -h。") });
+  expect(sent.content).not.toContain("proposal");
 });

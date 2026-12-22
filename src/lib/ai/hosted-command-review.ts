@@ -1,7 +1,7 @@
 import type { AiAutomationMode, Prisma } from "@prisma/client";
 import { commandContentSha256, type CommandReview } from "@/lib/command/service";
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
-import { ValidationError } from "@/lib/errors";
+import { AppError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { isRecord } from "@/lib/type-guards";
@@ -20,6 +20,15 @@ type CommandCard = {
   params: string;
 };
 
+/**
+ * What the card says was reviewed can no longer be checked: it was proposed before reviews were recorded, or an
+ * input of its digest (shell text, targets, rollout, command timeout) changed since. It never runs; its own code
+ * lets the page offer a fresh assessment, as it does for an expired card.
+ */
+function reviewUnverifiableError() {
+  return new AppError({ code: "PRECONDITION_FAILED", status: 422, message: t("backend.ai.proposalUnverifiable") });
+}
+
 export async function freezeCommandReview(payload: Parameters<typeof commandContentSha256>[0]): Promise<CommandReview> {
   const executionTimeoutMs = await getRuntimeSettingNumberStrict("runtime.commandExecutionTimeoutMs");
   return { sha256: commandContentSha256(payload, executionTimeoutMs), executionTimeoutMs };
@@ -33,7 +42,7 @@ export async function prepareHostedCommand(
   const definition = getToolByActionType(action.actionType);
   if (!definition || !action.serverId) throw hostedEndpointChangedError();
   const review = params.reviewedCommand;
-  if ((action.actionType === "execute_command") !== (review !== undefined)) throw hostedEndpointChangedError();
+  if ((action.actionType === "execute_command") !== (review !== undefined)) throw reviewUnverifiableError();
   const tool = { ...definition, actionName: action.actionName };
   const input = { tool, userId: requesterId, serverId: action.serverId, teamId: action.teamId ?? currentTeamId ?? null };
   const payload = await buildAssistantCommandRequestPayload({ ...input, args: params });
@@ -46,7 +55,7 @@ export async function prepareHostedCommand(
       params.canaryFirst !== payload.canaryFirst || params.maxConcurrency !== payload.maxConcurrency ||
       params.stopOnFailure !== payload.stopOnFailure ||
       review.executionTimeoutMs !== await getRuntimeSettingNumberStrict("runtime.commandExecutionTimeoutMs")) {
-    throw hostedEndpointChangedError();
+    throw reviewUnverifiableError();
   }
   let reviewedCommand: CommandReview = { sha256: review.sha256, executionTimeoutMs: review.executionTimeoutMs };
   const edited = editedCommand !== undefined && editedCommand !== payload.command;

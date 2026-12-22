@@ -33,6 +33,8 @@ const reviewer = { ...session, userId: "reviewer" };
 const ids = ["b", "c", "a"];
 const command = "  printf '%s' 'hello'\n";
 const changed = t("backend.ai.automationProposalChanged");
+// What was reviewed cannot be checked: the page offers a fresh assessment instead of a confirmation.
+const unverifiable = { code: "PRECONDITION_FAILED", message: t("backend.ai.proposalUnverifiable") };
 const server = (id: string) => ({
   id, name: id, teamId: "team", host: `${id}.example`, port: 22, username: "ops", hostKeySha256: "pin",
   operatingSystem: "LINUX", managementMode: "DIRECT", connectionType: "SSH_KEY", sshKeyId: "key", enabled: true, policyTags: [],
@@ -126,7 +128,7 @@ describe("reviewed execute_command proposals", () => {
     const card = await propose();
     const params = { ...JSON.parse(card.params), ...delta };
     db.aiHostedAction.findFirst.mockResolvedValue({ ...card, params: JSON.stringify(params), targetServerIds: params.serverIds });
-    await expect(confirmHostedAction(card.id, session, { editedCommand: "hostname" })).rejects.toThrow(changed);
+    await expect(confirmHostedAction(card.id, session, { editedCommand: "hostname" })).rejects.toMatchObject(unverifiable);
     expect(db.aiHostedAction.updateMany).not.toHaveBeenCalled();
     expect(db.commandRequest.create).not.toHaveBeenCalled();
   });
@@ -134,9 +136,9 @@ describe("reviewed execute_command proposals", () => {
   it("refuses a changed policy target list or runtime timeout on approval and automatic execution", async () => {
     const card = await propose();
     db.aiHostedAction.findFirst.mockResolvedValue({ ...card, targetServerIds: ["b"] });
-    await expect(approveHostedAction(card.id, reviewer)).rejects.toThrow(changed);
+    await expect(approveHostedAction(card.id, reviewer)).rejects.toMatchObject(unverifiable);
     db.setting.findUnique.mockResolvedValue({ value: "43000" });
-    await expect(auto(card)).rejects.toThrow(changed);
+    await expect(auto(card)).rejects.toMatchObject(unverifiable);
     expect(db.aiHostedAction.updateMany).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });

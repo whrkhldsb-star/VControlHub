@@ -12,6 +12,8 @@ export type ApprovalDecisionOptions = {
   editedCommand?: string;
   /** The requester ticked "I understand" on a critical / denylisted command. */
   acknowledgeCritical?: boolean;
+  /** reject only: why, when it is not the person declining it (a card set aside to be checked again). */
+  reason?: string;
 };
 
 /** What a decision led to, so the page can follow it: a run to watch, a review receipt, or a settled card. */
@@ -32,12 +34,16 @@ export function useAiApprovals(
   // Cards whose decision the server accepted. The transcript still shows them pending until it is read again;
   // without this the card came back, its buttons enabled, between the answer and the refresh.
   const [decidedActionIds, setDecidedActionIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Cards the server would not confirm because what was reviewed can no longer be checked: they explain that and
+  // offer a recheck, as an expired card does (a toast said the server had changed, and the card stayed as it was).
+  const [unconfirmableIds, setUnconfirmableIds] = useState<ReadonlySet<string>>(() => new Set());
   const approvalBusyRef = useRef<Set<string>>(new Set());
 
   const resetApprovals = useCallback(() => {
     setPendingApprovals([]);
     setApprovalBusyById({});
     setDecidedActionIds(new Set());
+    setUnconfirmableIds(new Set());
     approvalBusyRef.current.clear();
   }, []);
 
@@ -57,7 +63,7 @@ export function useAiApprovals(
       };
       try {
         const body: Record<string, unknown> = action === "reject"
-          ? { action, reason: t("aiPage.userDenied") }
+          ? { action, reason: options?.reason ?? t("aiPage.userDenied") }
           : { action };
         if (action === "confirm" && options?.editedCommand !== undefined) body.editedCommand = options.editedCommand;
         if (action === "confirm" && options?.acknowledgeCritical === true) body.acknowledgeCritical = true;
@@ -95,6 +101,10 @@ export function useAiApprovals(
         await refreshActiveMessages().catch(() => addToast("error", t("aiPage.historyLoadFailed")));
         return outcome;
       } catch (error) {
+        if (action === "confirm" && error instanceof ApiError && error.code === "PRECONDITION_FAILED") {
+          setUnconfirmableIds((prev) => new Set(prev).add(approval.actionId));
+          return { kind: "failed", actionId: approval.actionId, conversationId };
+        }
         addToast("error", getErrorMessage(error, t("aiPage.opFailed")));
         if (error instanceof ApiError && error.body.accepted === true) accept();
         // "Not found" / "no longer pending" (decided in another tab, or by the time limit): the card of a streamed
@@ -115,5 +125,5 @@ export function useAiApprovals(
     [activeConvId, addToast, refreshActiveMessages, t],
   );
 
-  return { pendingApprovals, setPendingApprovals, approvalBusyById, decidedActionIds, decideApproval, resetApprovals };
+  return { pendingApprovals, setPendingApprovals, approvalBusyById, decidedActionIds, unconfirmableIds, decideApproval, resetApprovals };
 }

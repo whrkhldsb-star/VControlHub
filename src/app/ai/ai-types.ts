@@ -426,4 +426,6 @@ export interface ToolApprovalNeeded {
  willExecuteInline?: boolean;
  /** Why Auto / Full auto did not run this by itself (a reason code of `decideAiAutoExecution`, or `mode_capped`). */
  autoDeclineReason?: string;
+ /** Page only: the server refused to confirm it, since what was reviewed can no longer be checked. It offers a recheck. */
+ unconfirmable?: boolean;
 }

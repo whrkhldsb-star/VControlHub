@@ -119,7 +119,9 @@ export function AiToolApprovalCard({
 }) {
 	const { t, locale } = useI18n();
 	const label = useLabel();
-	const { stale, elapsed } = useProposalAge(approval.createdAt, locale);
+	const { stale: expired, elapsed } = useProposalAge(approval.createdAt, locale);
+	// Expired, or what was reviewed can no longer be checked: either way it is checked again, never confirmed.
+	const stale = expired || approval.unconfirmable === true;
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const ackId = useId();
 	const editId = useId();
@@ -209,7 +211,7 @@ export function AiToolApprovalCard({
 				)}
 				{stale && (
 					<p className="mt-2 text-xs font-medium text-[var(--warning)]">
-						{t("aiPage.approvalCard.expired", { hours: HOSTED_APPROVAL_MAX_HOURS })}
+						{approval.unconfirmable ? t("aiPage.approvalCard.unverifiable") : t("aiPage.approvalCard.expired", { hours: HOSTED_APPROVAL_MAX_HOURS })}
 					</p>
 				)}
 				<div className="mt-1 whitespace-normal text-xs leading-5 text-[var(--text-secondary)]">
