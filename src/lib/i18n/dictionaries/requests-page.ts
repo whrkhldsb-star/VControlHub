@@ -162,17 +162,10 @@ export const zh: Record<string, string> = {
 	"requestsPage.batch.successPartial": "部分成功：{okCount} 条{verb}成功，{failCount} 条失败。",
 
 	// cancel-command-button.tsx (client)
-	"requestsPage.cancel.title": "取消命令",
-	"requestsPage.cancel.ariaLabel": "取消命令",
-	"requestsPage.cancel.confirmTitle": "确认取消命令",
-	"requestsPage.cancel.confirm": "确认取消",
-	"requestsPage.cancel.pending": "取消中…",
-	"requestsPage.cancel.errorFallback": "取消失败",
-	"requestsPage.cancel.confirmBody": "将取消“{title}”。待执行目标会立即取消，运行中的目标会等待执行端确认停止。已产生的远端副作用不会撤销，独立后台进程需要另行检查。",
 	"requestsPage.cancel.reasonLabel": "取消原因（可选）",
 	"requestsPage.cancel.reasonPlaceholder": "例如：维护窗口变更、目标选错、需要重新提交参数……",
-	"requestsPage.cancel.keep": "保留命令",
-	"requestsPage.cancel.successMessage": "命令取消请求已提交，任务状态已刷新。",
+	"requestsPage.cancel.withdrawn": "申请已撤回，不会执行。",
+	"requestsPage.cancel.stopping": "已请求中止这条命令。",
 
 	// review-command-form.tsx (client)
 	"requestsPage.review.commentLabel": "审批意见",
@@ -369,17 +362,10 @@ export const en: Record<string, string> = {
 	"requestsPage.batch.successPartial": "Partial success: {okCount} {verb}, {failCount} failed.",
 
 	// cancel-command-button.tsx
-	"requestsPage.cancel.title": "Cancel command",
-	"requestsPage.cancel.ariaLabel": "Cancel command",
-	"requestsPage.cancel.confirmTitle": "Cancel command",
-	"requestsPage.cancel.confirm": "Cancel command",
-	"requestsPage.cancel.pending": "Cancelling…",
-	"requestsPage.cancel.errorFallback": "Cancellation failed",
-	"requestsPage.cancel.confirmBody": "Cancel “{title}”. Queued targets stop immediately; running targets wait for executor acknowledgement. Remote side effects remain, and detached background processes need a separate check.",
 	"requestsPage.cancel.reasonLabel": "Cancel reason (optional)",
 	"requestsPage.cancel.reasonPlaceholder": "e.g. maintenance window changed, wrong target, need to resubmit parameters…",
-	"requestsPage.cancel.keep": "Keep command",
-	"requestsPage.cancel.successMessage": "Cancel request submitted; task status refreshed.",
+	"requestsPage.cancel.withdrawn": "The request was withdrawn and will not run.",
+	"requestsPage.cancel.stopping": "The command was asked to stop.",
 
 	// review-command-form.tsx
 	"requestsPage.review.commentLabel": "Review comment",

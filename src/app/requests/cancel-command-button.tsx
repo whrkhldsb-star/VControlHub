@@ -15,10 +15,14 @@ import { clearIfUnchanged } from "@/lib/ui/form-draft";
 type Props = {
   commandRequestId: string;
   commandTitle: string;
+  /** The request still waits for approval: it is withdrawn. One that was let through is stopped. */
+  waiting: boolean;
 };
 
-export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
+/** The same act, in the same words, as in the task center's menu. */
+export function CancelCommandButton({ commandRequestId, commandTitle, waiting }: Props) {
   const { t } = useI18n();
+  const act = waiting ? "operationTasksPage.task.withdraw" : "operationTasksPage.task.stopCommand";
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -41,12 +45,12 @@ export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
         commandRequestId,
         reason: reason.trim() || undefined,
       });
-      setMessage(t("requestsPage.cancel.successMessage"));
+      setMessage(t(waiting ? "requestsPage.cancel.withdrawn" : "requestsPage.cancel.stopping"));
       setOpen(false);
       clearIfUnchanged(setReason, reason, "");
       router.refresh();
     } catch (cancelError) {
-      setError(getErrorMessage(cancelError, t("requestsPage.cancel.errorFallback")));
+      setError(getErrorMessage(cancelError, t("operationTasksPage.task.cancelFailed")));
     } finally {
       setPending(false);
     }
@@ -56,8 +60,8 @@ export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
     <div className="space-y-2">
       <ActionButton size="sm" variant="danger"
         onClick={() => setOpen(true)} 
-        aria-label={`${t("requestsPage.cancel.ariaLabel")}${t("common.colon")}${commandTitle}`}>
-        {t("requestsPage.cancel.title")}
+        aria-label={`${t(act)}${t("common.colon")}${commandTitle}`}>
+        {t(act)}
       </ActionButton>
       {message && <Notice tone="success" compact>{message}</Notice>}
 
@@ -66,8 +70,8 @@ export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
         onClose={handleClose}
         busy={pending}
         closeOnBackdrop={false}
-        title={t("requestsPage.cancel.confirmTitle")}
-        description={t("requestsPage.cancel.confirmBody", { title: commandTitle })}
+        title={t(`${act}Title`)}
+        description={t(`${act}Desc`, { title: commandTitle })}
         footer={<>
           <ActionButton variant="secondary"
             disabled={pending}
@@ -75,10 +79,10 @@ export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
               setOpen(false);
               setError(null);
             }}>
-            {t("requestsPage.cancel.keep")}
+            {t("operationTasksPage.task.back")}
           </ActionButton>
           <ActionButton variant="danger-solid" loading={pending} onClick={submit}>
-            {pending ? t("requestsPage.cancel.pending") : t("requestsPage.cancel.confirm")}
+            {pending ? t("operationTasksPage.task.cancelling") : t(act)}
           </ActionButton>
         </>}
       >

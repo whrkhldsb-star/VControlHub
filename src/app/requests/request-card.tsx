@@ -227,7 +227,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 								{/* Whoever may turn the request down here needs no second button that withdraws it. */}
 								{(mayCancel(request) && !awaitsThisReviewer(request)) || canReadAudit ? (
 									<div className="mt-3 flex flex-wrap items-start gap-2">
-										{mayCancel(request) && !awaitsThisReviewer(request) && <CancelCommandButton commandRequestId={request.id} commandTitle={title} />}
+										{mayCancel(request) && !awaitsThisReviewer(request) && <CancelCommandButton commandRequestId={request.id} commandTitle={title} waiting={request.status === "PENDING_APPROVAL"} />}
 										{canReadAudit && <AuditChainTrigger commandRequestId={request.id} />}
 									</div>
 								) : null}
