@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,12 +22,15 @@ function Harness({ dirty, onDiscard, onAction }: { dirty: boolean; onDiscard?: (
 }
 
 describe("useUnsavedChangesGuard", () => {
+  /** The browser lands on the entry below the guard's own. */
+  const landBelow = () => {
+    window.history.replaceState(null, "", window.location.href);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  };
   // Unmounting a dirty form steps back over its extra history entry; in
   // jsdom that popstate would arrive during the next test. Here it arrives at once.
   beforeEach(() => {
-    vi.spyOn(window.history, "back").mockImplementation(() => {
-      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
-    });
+    vi.spyOn(window.history, "back").mockImplementation(landBelow);
   });
 
   it("does not take its own step back for the person pressing Back when the form is dirty again before it lands", async () => {
@@ -35,7 +38,7 @@ describe("useUnsavedChangesGuard", () => {
     // The browser answers a step back with a popstate a moment later.
     let land = () => {};
     vi.mocked(window.history.back).mockImplementation(() => {
-      land = () => window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      land = landBelow;
     });
     window.history.replaceState(null, "", window.location.href);
     const view = render(<Harness dirty />);
@@ -62,23 +65,24 @@ describe("useUnsavedChangesGuard", () => {
     land();
   });
 
-  it("steps back over its entry when the form is saved in place, but not when a tab switch rewrote that entry", async () => {
-    const back = vi.mocked(window.history.back);
-    // Saved while still on the page: the extra entry is dropped.
+  it("leaves the page where it is when the form is saved in place or an in-page switch closes it", async () => {
+    vi.mocked(window.history.back).mockRestore();
+    const heard = vi.fn();
+    window.addEventListener("popstate", heard);
     window.history.replaceState({}, "", "/servers#servers-create");
     const saved = render(<Harness dirty />);
     saved.rerender(<Harness dirty={false} />);
-    expect(back).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(window.history.state?.__vchUnsavedGuard).toBeUndefined());
+    expect(window.location.hash).toBe("#servers-create");
 
-    // The form is unmounted by an in-page switch (replaceState to another tab) while dirty: the entry now belongs to
-    // the other tab, and stepping back landed on the form's own tab again with the form emptied.
-    back.mockClear();
-    window.history.replaceState({}, "", "/servers#servers-create");
+    // Unmounted by a switch to another tab while dirty: that tab stays, it does not go back to the form's.
     const switched = render(<Harness dirty />);
     window.history.replaceState(window.history.state, "", "/servers#servers-sshkeys");
     switched.unmount();
-    expect(back).not.toHaveBeenCalled();
-    expect(window.history.state?.__vchUnsavedGuard).toBeUndefined();
+    await waitFor(() => expect(window.history.state?.__vchUnsavedGuard).toBeUndefined());
+    expect(window.location.hash).toBe("#servers-sshkeys");
+    expect(heard).not.toHaveBeenCalled();
+    window.removeEventListener("popstate", heard);
   });
 
   it("intercepts internal navigation until the user confirms", async () => {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
@@ -15,13 +14,14 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 
 type Props = {
 	servers?: { id: string; name: string; host: string }[];
-	/** Closes the form: after the ticket is created, or on Cancel (which asks first when something was typed). */
+	/** The ticket is filed: the page closes the form and shows the ticket in its list. */
+	onCreated: () => void;
+	/** Closes the form on Cancel, which asks first when something was typed. */
 	onClose: () => void;
 };
 
 /** The fields of a new ticket; its panel (title, card) is the page's. */
-export function CreateTicketForm({ servers = [], onClose }: Props) {
-	const router = useRouter();
+export function CreateTicketForm({ servers = [], onCreated, onClose }: Props) {
 	const { t } = useI18n();
 	const { addToast } = useToast();
 	const [dirty, setDirty] = useState(false);
@@ -38,7 +38,6 @@ export function CreateTicketForm({ servers = [], onClose }: Props) {
 				{ subject: title, description, priority, category, relatedServerId: String(formData.get("relatedServerId") ?? "") || undefined },
 			);
 			setDirty(false);
-			router.refresh();
 			return { success: true, createdId: data?.ticket?.id };
 		} catch (err) {
 			return { error: getErrorMessage(err, t("ticketsPage.form.error.createFailed")) };
@@ -55,8 +54,8 @@ export function CreateTicketForm({ servers = [], onClose }: Props) {
 		} else {
 			addToast("success", t("ticketsPage.form.success.created"));
 		}
-		onClose();
-	}, [state, addToast, t, onClose]);
+		onCreated();
+	}, [state, addToast, t, onCreated]);
 
 	// React clears the fields of a form whose action has answered, a refusal included: the ticket as written
 	// was gone with it.

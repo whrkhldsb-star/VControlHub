@@ -30,6 +30,12 @@ async function confirmInDialog(page: Page, title: RegExp, confirm: RegExp) {
 	await expect(dialog).toBeHidden({ timeout: 15_000 });
 }
 
+/** Tells whether the page is still the one loaded now: a form that saved must not make the browser load it again. */
+async function watchForReload(page: Page) {
+	await page.evaluate(() => { (window as Window & { firstLoad?: boolean }).firstLoad = true; });
+	return () => page.evaluate(() => (window as Window & { firstLoad?: boolean }).firstLoad === true);
+}
+
 test("snippet create, search, edit and delete", async ({ page }) => {
 	await page.goto("/snippets");
 	// The header's command (an empty list offers the same one).
@@ -116,9 +122,14 @@ test("ticket create and dynamic detail page", async ({ page }, testInfo) => {
 	await page.getByRole("button", { name: /^(新建工单|New ticket)$/i }).first().click();
 	await page.getByRole("textbox", { name: /^(标题|Title)$/i }).fill(marker);
 	await page.getByRole("textbox", { name: /^(描述|Description)$/i }).fill("E2E ticket body");
-	await page.getByRole("button", { name: /提交工单|Submit ticket/i }).click();
+	const sameLoad = await watchForReload(page);
+	const submit = page.getByRole("button", { name: /提交工单|Submit ticket/i });
+	await submit.click();
 	const link = page.getByRole("link", { name: new RegExp(marker) });
 	await expect(link).toBeVisible();
+	await expect(submit).toBeHidden();
+	await expect(page).toHaveURL(/\/tickets$/);
+	expect(await sameLoad()).toBe(true);
 	await link.click();
 	await expect(page).toHaveURL(/\/tickets\/[^/]+$/);
 	await expect(page.getByRole("heading", { level: 1, name: marker, exact: true })).toBeVisible();
@@ -183,6 +194,27 @@ test("playbook create, toggle and delete before execution", async ({ page }) => 
 	await card.getByRole("button", { name: /删除|Delete/i }).click();
 	await confirmInDialog(page, /删除 Playbook|Delete Playbook/i, /确认删除|Confirm Delete/i);
 	await expect(page.getByText(marker, { exact: true })).toBeHidden();
+});
+
+test("a playbook found by a search is edited in place", async ({ page }) => {
+	const name = `${marker}-search`;
+	await createPlaybook(page, name);
+	const search = page.getByRole("searchbox", { name: /^(搜索|Search)$/ });
+	await search.fill(name);
+	await expect(page).toHaveURL(new RegExp(`q=${name}`));
+	const sameLoad = await watchForReload(page);
+	const card = page.getByText(name, { exact: true }).locator("xpath=ancestor::article[1]");
+	await card.getByRole("button", { name: /^(编辑|Edit)$/ }).click();
+	await page.getByLabel(/说明（可选）|Description \(optional\)/).fill("found by its name");
+	const save = page.getByRole("button", { name: /^(保存修改|Save changes)$/ });
+	await save.click();
+	await expect(card.getByText("found by its name")).toBeVisible();
+	await expect(save).toBeHidden();
+	await expect(search).toHaveValue(name);
+	expect(await sameLoad()).toBe(true);
+	await card.getByRole("button", { name: /删除|Delete/i }).click();
+	await confirmInDialog(page, /删除 Playbook|Delete Playbook/i, /确认删除|Confirm Delete/i);
+	await expect(page.getByText(name, { exact: true })).toBeHidden();
 });
 
 test("playbook dry-run completes safely and can then be deleted", async ({ page }) => {

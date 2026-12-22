@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { CustomerSwitcher } from "@/components/customer-switcher";
@@ -29,12 +30,21 @@ type Props = {
  */
 export function TicketsPageClient({ header, canCreate, canManage = false, canReadCommands = false, servers, stats, workspace }: Props) {
   const { t } = useI18n();
+  const router = useRouter();
   // A scope change remounts the page. Keep only the request to open the form in the URL.
   const { state, setField } = useUrlQueryState({ create: "" });
   const creating = canCreate && state.create === "1";
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setField("create", ""), [setField]);
   const open = canCreate && !creating ? () => setField("create", "1") : undefined;
+
+  // A filed ticket closes the form, which changes the address, and then renders the page again for that address: this
+  // effect comes after the one in `useUrlQueryState` that writes it.
+  const [filed, setFiled] = useState(0);
+  const onCreated = useCallback(() => { setFiled((count) => count + 1); close(); }, [close]);
+  useEffect(() => {
+    if (filed > 0) router.refresh();
+  }, [filed, router]);
 
   // Opened from the empty list further down too: bring the form into view.
   useEffect(() => {
@@ -69,7 +79,7 @@ export function TicketsPageClient({ header, canCreate, canManage = false, canRea
                 <CustomerSwitcher />
                 <ActionButton variant="secondary" onClick={close}>{t("common.cancel")}</ActionButton>
               </div>
-            ) : <CreateTicketForm servers={servers} onClose={close} />}
+            ) : <CreateTicketForm servers={servers} onCreated={onCreated} onClose={close} />}
           </SurfacePanel>
         </div>
       ) : null}

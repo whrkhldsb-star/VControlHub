@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", async (load) => ({ ...(await load<typeof import("next/navigation")>()), useRouter: () => router }));
 vi.mock("@/components/customer-switcher", () => ({
   CustomerSwitcher: () => <select aria-label="customer" />,
 }));
@@ -13,10 +15,15 @@ vi.mock("../ticket-workspace", () => ({
   ),
 }));
 vi.mock("../create-ticket-form", () => ({
-  CreateTicketForm: ({ onClose }: { onClose: () => void }) => (
-    <button type="button" onClick={onClose}>
-      ticket fields
-    </button>
+  CreateTicketForm: ({ onCreated, onClose }: { onCreated: () => void; onClose: () => void }) => (
+    <>
+      <button type="button" onClick={onClose}>
+        ticket fields
+      </button>
+      <button type="button" onClick={onCreated}>
+        ticket filed
+      </button>
+    </>
   ),
 }));
 
@@ -69,6 +76,19 @@ describe("TicketsPageClient", () => {
     await user.click(screen.getByText("ticket fields"));
     expect(screen.queryByText("ticket fields")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "新建工单" })).toBeInTheDocument();
+  });
+
+  it("closes the form for a filed ticket, then renders the page again for the address it keeps", async () => {
+    // Asked for while the address still said create=1, the page was loaded anew with an empty form, or kept its old list.
+    const addresses: string[] = [];
+    router.refresh.mockImplementation(() => addresses.push(window.location.search));
+    const user = userEvent.setup();
+    renderPage(true);
+    await user.click(screen.getByRole("button", { name: "新建工单" }));
+    expect(window.location.search).toBe("?create=1");
+    await user.click(screen.getByText("ticket filed"));
+    expect(screen.queryByText("ticket fields")).not.toBeInTheDocument();
+    expect(addresses).toEqual([""]);
   });
 
   it("opens it from the empty list too", async () => {

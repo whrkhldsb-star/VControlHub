@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { dropHistoryEntry } from "@/lib/browser-history";
 import { useI18n } from "@/lib/i18n/use-locale";
 import {
   acquireDirtyHistoryGuard,
@@ -18,7 +19,6 @@ const GUARD_ENTRY = "__vchUnsavedGuard";
 
 type SharedBackGuardEntry = {
   id: symbol;
-  guardHref: string;
   isLeaving: () => boolean;
   markLeaving: () => void;
   promptBack: () => void;
@@ -26,12 +26,8 @@ type SharedBackGuardEntry = {
 
 const activeBackGuards: SharedBackGuardEntry[] = [];
 let sharedPopStateAttached = false;
-/**
- * The guard stepped back over its own entry (the form went clean in place) and that popstate has not arrived
- * yet. It is not the person pressing Back: a form that went dirty again meanwhile (a field typed back to its
- * saved value, then on) only needs its entry back, not the question.
- */
-let ownBackInFlight = false;
+/** The guard's entry is on its way off the history (the form went clean in place): a second step would leave the page. */
+let droppingEntry = false;
 
 function pushSharedGuardEntry() {
   window.history.pushState({ ...(window.history.state ?? {}), [GUARD_ENTRY]: true }, "", window.location.href);
@@ -44,12 +40,6 @@ function detachSharedPopState() {
 }
 
 function handleSharedPopState() {
-  if (ownBackInFlight) {
-    ownBackInFlight = false;
-    if (activeBackGuards.length > 0) pushSharedGuardEntry();
-    else detachSharedPopState();
-    return;
-  }
   if (isScopeSwitchReleasing() || activeBackGuards.length === 0) return;
   if (activeBackGuards.some((entry) => entry.isLeaving())) return;
   pushSharedGuardEntry();
@@ -68,25 +58,17 @@ function registerSharedBackGuard(entry: SharedBackGuardEntry) {
     const idx = activeBackGuards.findIndex((item) => item.id === entry.id);
     if (idx !== -1) activeBackGuards.splice(idx, 1);
     const remaining = releaseDirtyHistoryGuard();
+    if (activeBackGuards.length === 0) detachSharedPopState();
     // Saved or reset while still on this page: drop the extra entry only when
     // no other dirty guard remains and no customer-scope switch is tearing down
-    // the tree (which would race `router.refresh()`). A step back still on its way
-    // drops it already: a second one would leave the page.
-    const dropEntry = remaining === 0 && !entry.isLeaving() && !isScopeSwitchReleasing() && !ownBackInFlight
-      && Boolean(window.history.state?.[GUARD_ENTRY]);
-    const stepBack = dropEntry && window.location.href === entry.guardHref;
-    // Stepping back, the listener stays until that popstate has been recognised as the guard's own.
-    if (activeBackGuards.length === 0 && !stepBack && !ownBackInFlight) detachSharedPopState();
-    if (dropEntry) {
-      if (stepBack) {
-        ownBackInFlight = true;
-        window.history.back();
-      } else {
-        // The entry was repurposed by an in-page switch (a tab): keep it, drop only the marker.
-        const { [GUARD_ENTRY]: _marker, ...rest } = window.history.state as Record<string, unknown>;
-        window.history.replaceState(rest, "", window.location.href);
-      }
-    }
+    // the tree.
+    if (remaining > 0 || entry.isLeaving() || isScopeSwitchReleasing() || droppingEntry || !window.history.state?.[GUARD_ENTRY]) return;
+    droppingEntry = true;
+    dropHistoryEntry(GUARD_ENTRY, () => {
+      droppingEntry = false;
+      // Dirty again before the step landed (a field typed back to its saved value, then on): Back needs its entry again.
+      if (activeBackGuards.length > 0) pushSharedGuardEntry();
+    });
   };
 }
 
@@ -191,7 +173,6 @@ export function useUnsavedChangesGuard(input: {
     const id = Symbol("dirtyBackGuard");
     return registerSharedBackGuard({
       id,
-      guardHref: window.location.href,
       isLeaving: () => leaving.current,
       markLeaving: () => { leaving.current = true; },
       promptBack: () => setPending({ kind: "back" }),
