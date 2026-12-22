@@ -43,6 +43,16 @@ describe("traffic helpers", () => {
 		expect(selectPrimaryInterface([{ iface: "ifb0", rxBytes: 0, txBytes: 0 }])?.iface).toBe("ifb0");
 	});
 
+	it("takes the network card, not the tunnel of a VPN or proxy client on it", () => {
+		// A Windows server that runs a proxy listed its tunnel first: its traffic was only what went through the proxy.
+		const primary = (...names: string[]) => selectPrimaryInterface(names.map((iface) => ({ iface })))?.iface;
+		expect(primary("singbox_tun", "以太网", "Loopback Pseudo-Interface 1")).toBe("以太网");
+		expect(primary("Meta", "vEthernet (Default Switch)", "Ethernet 2")).toBe("Ethernet 2");
+		expect(primary("Tailscale", "ZeroTier One [93afae5963]", "CloudflareWARP", "WLAN")).toBe("WLAN");
+		expect(primary("utun3", "wg0", "enp0s6")).toBe("enp0s6");
+		expect(primary("singbox_tun")).toBe("singbox_tun");
+	});
+
 	it("computes rates from two samples without allowing counter resets to go negative", () => {
 		const rate = calculateTrafficRate(
 			{ rxBytes: 1_000, txBytes: 2_000, sampledAt: "2026-01-01T00:00:00.000Z" },

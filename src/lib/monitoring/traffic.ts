@@ -53,12 +53,14 @@ export async function persistTrafficSample(input: PersistTrafficSampleInput, cla
 	});
 }
 
-// Devices that are not the host's network card: bridges, container and VM links, tunnels, traffic-shaping
-// (ifb) and dummy devices. An ifb0 listed before eth0 made the traffic page show 0 B/s for the hub.
-const VIRTUAL_INTERFACE_PREFIXES = [
-	"docker", "br-", "veth", "virbr", "tun", "tap", "vEthernet", "Loopback",
-	"ifb", "dummy", "wg", "tailscale", "zt", "lxc", "lxdbr", "vboxnet", "vmnet", "cni", "flannel", "cali", "kube-",
-];
+// Devices that are not the host's network card: bridges, container and VM links, VPN and proxy tunnels, traffic-shaping
+// (ifb) and dummy devices, by the start of their name on Linux or of the adapter's name on Windows. An ifb0 listed before
+// eth0 made the traffic page show 0 B/s for the hub, and a proxy's tunnel counts only what goes through the proxy.
+const VIRTUAL_INTERFACE = new RegExp(`^(?:${[
+	"docker", "br-", "veth", "virbr", "vethernet", "loopback", "ifb", "dummy", "lxc", "lxdbr", "cni", "flannel", "cali", "kube-",
+	"vboxnet", "vmnet", "vmware", "virtualbox", "tun", "tap", "utun", "wg", "wireguard", "openvpn", "tailscale", "zt", "zerotier",
+	"warp", "cloudflarewarp", "singbox", "sing-box", "clash", "mihomo", "meta", "nekoray", "bluetooth", "蓝牙",
+].join("|")})`, "i");
 
 const MAX_PARSED_TRAFFIC_INTERFACES = 64;
 
@@ -80,7 +82,7 @@ export function parseNetworkDeviceStats(content: string, options: { includeLoopb
 
 export function selectPrimaryInterface<T extends { iface: string }>(interfaces: T[]): T | null {
 	if (interfaces.length === 0) return null;
-	const physical = interfaces.find((item) => !VIRTUAL_INTERFACE_PREFIXES.some((prefix) => item.iface.startsWith(prefix)));
+	const physical = interfaces.find((item) => !VIRTUAL_INTERFACE.test(item.iface));
 	return physical ?? interfaces[0]!;
 }
 
