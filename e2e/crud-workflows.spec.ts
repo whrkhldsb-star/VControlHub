@@ -234,9 +234,7 @@ test("playbook dry-run completes safely and can then be deleted", async ({ page 
 	const name = `${marker}-dry-run`;
 	const card = await createPlaybook(page, name);
 	await chooseRowAction(page, card, /Dry-run/i);
-	await expect(card.getByText(/dry-run/i).last()).toBeVisible();
-	await card.locator("summary", { hasText: /最近 \d+ 次运行|Last \d+ runs?/ }).click();
-	// The run-history label is translated now (A6): "演练" in Chinese, "dry run" in English.
+	// A run started here opens the history on it: "演练" in Chinese, "dry run" in English.
 	await expect(card.getByText(/(?:已完成 · 演练|Completed · dry[- ]?run)/i)).toBeVisible({ timeout: 15_000 });
 	await chooseRowAction(page, card, /^(?:删除|Delete)$/);
 	await confirmInDialog(page, /删除 Playbook|Delete Playbook/i, /确认删除|Confirm Delete/i);
