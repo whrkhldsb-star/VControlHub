@@ -11,7 +11,7 @@ import { AiModeCapBanner, AiModeSwitcher } from "../ai-mode-switcher";
 import { AiPinnedServers } from "../ai-pinned-servers";
 import { AiSettingsPanel } from "../ai-settings-panel";
 import type { ConvItem, HostedAction, Message, ToolApprovalNeeded } from "../ai-types";
-import { AUTO_CONTINUE_DELAY_MS, MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO, useAiContinuation } from "../hooks/use-ai-continuation";
+import { AUTO_CONTINUE_DELAY_MS, useAiContinuation } from "../hooks/use-ai-continuation";
 import type { AutomationModeController } from "../hooks/use-automation-mode";
 import type { TrackedAction } from "../hooks/use-hosted-action-tracker";
 
@@ -254,7 +254,7 @@ describe("Full auto that lasts", () => {
 		expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["重命名", "导出", "清空"]);
 	});
 
-	it("continues a Full auto job by itself up to ten times in a row", async () => {
+	it.each(["AUTO", "FULL_AUTO"] as const)("continues a job in %s by itself up to ten times in a row", async (mode) => {
 		vi.useFakeTimers();
 		try {
 			const turn = (id: string): Message => message({
@@ -270,9 +270,9 @@ describe("Full auto that lasts", () => {
 			});
 			const continueConversation = vi.fn(async () => true);
 			type Props = Parameters<typeof useAiContinuation>[0];
-			const base: Props = { activeConvId: "c1", messages: [turn("m0")], tracked: watched("act-m0"), streaming: false, composerDirty: false, continueConversation, mode: "FULL_AUTO" };
+			const base: Props = { activeConvId: "c1", messages: [turn("m0")], tracked: watched("act-m0"), streaming: false, composerDirty: false, continueConversation, mode };
 			const hook = renderHook((props: Props) => useAiContinuation(props), { initialProps: base });
-			for (let index = 0; index < MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO; index += 1) {
+			for (let index = 0; index < 10; index += 1) {
 				hook.rerender({ ...base, messages: [turn(`m${index}`)], tracked: watched(`act-m${index}`) });
 				await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_CONTINUE_DELAY_MS); });
 			}

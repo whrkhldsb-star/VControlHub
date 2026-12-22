@@ -7,7 +7,7 @@ import { getAiInlineWaitSeconds } from "@/lib/settings/runtime";
 import { disclosedPinsFor, historyDisclosureDependencies } from "./chat-disclosure";
 import type { buildAiChatMessagePayload } from "./chat-message-payload";
 import type { ConversationForChat } from "./chat-turn";
-import { MAX_AUTO_MULTI_TARGETS, maxMutatingStepsForMode, maxToolRoundsForMode, resolveEffectiveAutomationMode } from "./execution-mode";
+import { maxMutatingStepsForMode, maxToolRoundsForMode, resolveEffectiveAutomationMode } from "./execution-mode";
 import { emptyDisclosureDependencies, mergeDisclosureDependencies } from "./hosted-disclosure";
 import { resolveHostedPolicies } from "./hosted-policy";
 import type { KnowledgeBudget } from "./knowledge";
@@ -101,7 +101,7 @@ export function buildModeSystemPrompt(
       "it changes a protected, credential-shaped file (.env, *.pem, *.key, ...), a file whose current content could not be read first, or a line that holds a secret",
       "the target is not one of the pinned servers while any are pinned",
       effectiveMode === "AUTO"
-        ? `a multi-server run names more than ${MAX_AUTO_MULTI_TARGETS} servers, or turns off canaryFirst or stopOnFailure (the first server is the canary and a failure stops the rest)`
+        ? "a multi-server run turns off canaryFirst or stopOnFailure (the first server is the canary and a failure stops the rest)"
         : "a multi-server run turns off canaryFirst (the first server always runs alone first), or spans customers with no pinned servers",
       `this turn has already run ${maxMutatingStepsForMode(effectiveMode)} changes automatically`,
       "the platform's, the customer's or the target's approval policy requires a person (the card then says why)",

@@ -156,16 +156,17 @@ describe("createAiChatResponse", () => {
   });
 
   it.each([
-    { kind: "identical", providers: 3, reads: 2, mutations: 0, stalled: true },
-    { kind: "changing answers", providers: 6, reads: 5, mutations: 0, stalled: false },
-    { kind: "different arguments", providers: 6, reads: 5, mutations: 0, stalled: false },
-    { kind: "failed read", providers: 5, reads: 4, mutations: 0, stalled: true },
-    { kind: "intervening mutations", providers: 6, reads: 3, mutations: 2, stalled: true },
-  ])("only closes a Full auto loop after consecutive unchanged successful reads: $kind", async ({ kind, providers, reads, mutations, stalled }) => {
+    { mode: "AUTO", kind: "identical", providers: 3, reads: 2, mutations: 0, stalled: true },
+    { mode: "FULL_AUTO", kind: "identical", providers: 3, reads: 2, mutations: 0, stalled: true },
+    { mode: "FULL_AUTO", kind: "changing answers", providers: 6, reads: 5, mutations: 0, stalled: false },
+    { mode: "FULL_AUTO", kind: "different arguments", providers: 6, reads: 5, mutations: 0, stalled: false },
+    { mode: "FULL_AUTO", kind: "failed read", providers: 5, reads: 4, mutations: 0, stalled: true },
+    { mode: "FULL_AUTO", kind: "intervening mutations", providers: 6, reads: 3, mutations: 2, stalled: true },
+  ])("only closes a loop in $mode after consecutive unchanged successful reads: $kind", async ({ mode, kind, providers, reads, mutations, stalled }) => {
     const policy = vi.spyOn(await import("../hosted-policy"), "resolveHostedPolicies").mockResolvedValue(resolveScopedApprovalPolicies(DEFAULT_APPROVAL_POLICIES, [], []));
     const projection = vi.spyOn(await import("../hosted-outcome"), "projectCommandOutcomeToHostedAction").mockResolvedValue(true);
     try {
-      mocks.getConversationById.mockResolvedValue({ ...conversation, hostingEnabled: true, automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 60_000) });
+      mocks.getConversationById.mockResolvedValue({ ...conversation, hostingEnabled: true, automationMode: mode, automationModeExpiresAt: new Date(Date.now() + 60_000) });
       const hosted = await vi.importActual<typeof import("../hosted-service")>("../hosted-service");
       const definitions = await vi.importActual<typeof import("../hosted-tools")>("../hosted-tools");
       mocks.parseToolCall.mockImplementation(hosted.parseToolCall);

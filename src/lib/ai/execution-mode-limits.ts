@@ -5,17 +5,12 @@
  */
 import type { AiAutomationMode } from "@prisma/client";
 
-/** Automatic changes one user turn may make in AUTO (the historic flat cap, kept for callers that import it). */
-export const MAX_MUTATING_STEPS_PER_TURN = 6;
 /**
- * Automatic changes one user turn may make in FULL_AUTO: an install, its configuration, a restart, a deploy and the
- * checks between them are one job, and six steps used to stop it halfway to ask for a confirmation.
+ * Automatic changes one user turn may make in AUTO and FULL_AUTO, so a model that runs in circles stops. An install, its
+ * configuration, a restart, a deploy and the checks between them are one job: a smaller budget stopped it halfway to ask
+ * for a confirmation nobody needed. An unknown spend counts as this much.
  */
-export const MAX_MUTATING_STEPS_FULL_AUTO = 20;
-/** The largest per-turn budget of any mode: an unknown spend is counted as this much (fail closed in every mode). */
-export const MAX_MUTATING_STEPS_ANY_MODE = Math.max(MAX_MUTATING_STEPS_PER_TURN, MAX_MUTATING_STEPS_FULL_AUTO);
-/** AUTO may run a multi-target command unattended on at most this many servers (with canary + stop-on-failure). */
-export const MAX_AUTO_MULTI_TARGETS = 5;
+export const MAX_MUTATING_STEPS_PER_TURN = 20;
 /** Absolute request limit. The installation may set a shorter ceiling for new grants and renewals. */
 export const MAX_FULL_AUTO_TTL_MINUTES = 10_080;
 /** The window when none is chosen (an API client): half a working day. */
@@ -26,22 +21,23 @@ export function clampFullAutoTtlMinutes(requested: number | undefined, platformM
   return Math.max(5, Math.min(requested ?? DEFAULT_FULL_AUTO_TTL_MINUTES, platformMax, MAX_FULL_AUTO_TTL_MINUTES));
 }
 
-/** A second identical successful read round asks Full auto to finish in text. */
-export const FULL_AUTO_IDENTICAL_READ_ROUNDS = 2;
+/** A second identical successful read round asks an automatic mode to finish in text. */
+export const IDENTICAL_READ_ROUNDS = 2;
 
-/** How many changes one user turn may run automatically in `mode` (none outside AUTO / FULL_AUTO). */
+/** The modes that run changes without a card. */
+export function isAutomaticMode(mode: AiAutomationMode | null | undefined): boolean {
+  return mode === "AUTO" || mode === "FULL_AUTO";
+}
+
+/** How many changes one user turn may run automatically in `mode`. */
 export function maxMutatingStepsForMode(mode: AiAutomationMode): number {
-  if (mode === "FULL_AUTO") return MAX_MUTATING_STEPS_FULL_AUTO;
-  if (mode === "AUTO") return MAX_MUTATING_STEPS_PER_TURN;
-  return 0;
+  return isAutomaticMode(mode) ? MAX_MUTATING_STEPS_PER_TURN : 0;
 }
 
 /**
- * Tool rounds (model call, then its tools) one answer may take. Full auto works a job end to end — inspect, change,
- * restart, verify, fix what the check found — so it gets the room to finish instead of stopping to be continued.
+ * Tool rounds (model call, then its tools) one answer may take. The automatic modes work a job end to end — inspect,
+ * change, restart, verify, fix what the check found — so they get the room to finish instead of stopping to be continued.
  */
 export function maxToolRoundsForMode(mode: AiAutomationMode): number {
-  if (mode === "FULL_AUTO") return 25;
-  if (mode === "AUTO") return 10;
-  return 6;
+  return isAutomaticMode(mode) ? 25 : 6;
 }

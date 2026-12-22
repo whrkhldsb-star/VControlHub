@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Message } from "../ai-types";
-import { AUTO_CONTINUE_DELAY_MS, MAX_CONSECUTIVE_AUTO_CONTINUES, useAiContinuation } from "../hooks/use-ai-continuation";
+import { AUTO_CONTINUE_DELAY_MS, useAiContinuation } from "../hooks/use-ai-continuation";
 import type { TrackedAction } from "../hooks/use-hosted-action-tracker";
 
 const turn = (id: string, status: string, extra: Partial<Message> = {}): Message => ({
@@ -99,13 +99,13 @@ describe("useAiContinuation", () => {
 		expect(setup({ messages: [turn("m1", "COMPLETED"), errorBubble] }).result.current.state).toBe("auto");
 	});
 
-	it(`stops continuing by itself after ${MAX_CONSECUTIVE_AUTO_CONTINUES} turns in a row until the user writes`, async () => {
+	it("stops continuing by itself after three turns in a row until the user writes", async () => {
 		const { result, rerender, initialProps, continueConversation } = setup();
-		for (let index = 1; index <= MAX_CONSECUTIVE_AUTO_CONTINUES; index += 1) {
+		for (let index = 1; index <= 3; index += 1) {
 			rerender({ ...initialProps, messages: [turn(`m${index}`, "COMPLETED")], tracked: watched(`act-m${index}`) });
 			await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_CONTINUE_DELAY_MS); });
 		}
-		expect(continueConversation).toHaveBeenCalledTimes(MAX_CONSECUTIVE_AUTO_CONTINUES);
+		expect(continueConversation).toHaveBeenCalledTimes(3);
 		rerender({ ...initialProps, messages: [turn("m-next", "COMPLETED")], tracked: watched("act-m-next") });
 		expect(result.current).toMatchObject({ state: "available", limitReached: true });
 		act(() => result.current.resetAutoBudget());

@@ -62,11 +62,11 @@ describe("S1-P1-4 the model is told what its mode permits and what time it is", 
     expect(prompt).toMatch(/classified high or critical risk/);
     expect(prompt).toMatch(/protected, credential-shaped file/);
     expect(prompt).toContain(`already run ${MAX_MUTATING_STEPS_PER_TURN} changes automatically`);
-    expect(prompt).toMatch(/more than 5 servers, or turns off canaryFirst or stopOnFailure/);
+    expect(prompt).toMatch(/multi-server run turns off canaryFirst or stopOnFailure/);
     expect(prompt).toMatch(/not one of the pinned servers/);
     expect(prompt).toContain("srv-1, srv-2");
     expect(prompt).toMatch(/run_playbook, manage_cron and create_automation_task always show a confirmation card/);
-    expect(prompt).toMatch(/at most 10 tool rounds/);
+    expect(prompt).toMatch(/at most 25 tool rounds/);
   });
 
   it("explains Full auto, and whether critical commands still pause on this platform", () => {

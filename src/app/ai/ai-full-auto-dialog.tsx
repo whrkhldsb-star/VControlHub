@@ -11,7 +11,7 @@ import { ActionButton } from "@/components/action-button";
 import { AlertTriangle } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 import { Chip, Notice } from "@/components/ui-primitives";
-import { MAX_MUTATING_STEPS_FULL_AUTO, maxToolRoundsForMode } from "@/lib/ai/execution-mode-limits";
+import { MAX_MUTATING_STEPS_PER_TURN, maxToolRoundsForMode } from "@/lib/ai/execution-mode-limits";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { defaultFullAutoTtl, formatTtlDuration, fullAutoTtlOptions } from "./ai-automation-mode";
@@ -76,7 +76,7 @@ export function AiFullAutoDialog({
 					<li>{t("aiPage.fullAuto.secretNote")}</li>
 					<li>
 						{t("aiPage.fullAuto.budgetNote", {
-							steps: MAX_MUTATING_STEPS_FULL_AUTO,
+							steps: MAX_MUTATING_STEPS_PER_TURN,
 							rounds: maxToolRoundsForMode("FULL_AUTO"),
 							continues: maxConsecutiveAutoContinues("FULL_AUTO"),
 						})}

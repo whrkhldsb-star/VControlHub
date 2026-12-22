@@ -9,26 +9,22 @@
  * pause, and never:
  *   - twice for the same assistant turn (a failure leaves the button, not a retry loop);
  *   - while an answer streams, or while the composer holds a draft;
- *   - more than maxConsecutiveAutoContinues(mode) times without the user writing in between: three in Manual and
- *     Auto, ten in Full auto, where a multi-step job (install, configure, restart, verify) should finish end to end
+ *   - more than maxConsecutiveAutoContinues(mode) times without the user writing in between: three in Manual, ten in
+ *     Auto and Full auto, where a multi-step job (install, configure, restart, verify) should finish end to end
  *     without asking the user to press "continue" between its steps.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { isAutomaticMode } from "@/lib/ai/execution-mode-limits";
 import type { AutomationMode } from "../ai-automation-mode";
 import { continuationCandidate, isTerminalActionStatus } from "../ai-hosted-action-utils";
 import type { Message } from "../ai-types";
 import type { TrackedAction } from "./use-hosted-action-tracker";
 
 export const AUTO_CONTINUE_DELAY_MS = 1_500;
-/** Consecutive automatic continuations in Manual and Auto. */
-export const MAX_CONSECUTIVE_AUTO_CONTINUES = 3;
-/** Consecutive automatic continuations while Full auto is in effect. */
-export const MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO = 10;
-
 /** How many times in a row the answer continues by itself in `mode` before it waits for the user. */
 export function maxConsecutiveAutoContinues(mode: AutomationMode | null | undefined): number {
-  return mode === "FULL_AUTO" ? MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO : MAX_CONSECUTIVE_AUTO_CONTINUES;
+  return isAutomaticMode(mode) ? 10 : 3;
 }
 
 export type ContinuationView = {
@@ -60,7 +56,7 @@ export function useAiContinuation({
   streaming: boolean;
   composerDirty: boolean;
   continueConversation: () => Promise<boolean>;
-  /** The working mode in effect: Full auto continues up to ten times in a row, the others three. */
+  /** The working mode in effect: it sets how often the answer continues by itself. */
   mode?: AutomationMode | null;
 }): ContinuationView {
   // Turns already continued (or paused): never continued automatically again.

@@ -19,15 +19,12 @@ import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import type { ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import type { HostedActionType } from "./hosted-tools";
-import { MAX_AUTO_MULTI_TARGETS, maxMutatingStepsForMode } from "./execution-mode-limits";
+import { maxMutatingStepsForMode } from "./execution-mode-limits";
 
 // The budgets live in a module the page can import too (no authorization or risk classifier behind it).
 export {
   DEFAULT_FULL_AUTO_TTL_MINUTES,
-  MAX_AUTO_MULTI_TARGETS,
   MAX_FULL_AUTO_TTL_MINUTES,
-  MAX_MUTATING_STEPS_ANY_MODE,
-  MAX_MUTATING_STEPS_FULL_AUTO,
   MAX_MUTATING_STEPS_PER_TURN,
   maxMutatingStepsForMode,
   maxToolRoundsForMode,
@@ -210,7 +207,6 @@ export const AUTO_DECLINE_REASONS = [
   "policy_always",
   "target_outside_pinned_servers",
   "full_auto_requires_customer_or_pins",
-  "auto_multi_target_cap",
   "auto_multi_target_requires_canary",
   "full_auto_multi_target_requires_canary",
   "risk_requires_confirm_in_auto",
@@ -286,7 +282,6 @@ export function decideAiAutoExecution(input: {
   if (input.requiresExplicitAck) {
     return { autoRun: false, reason: "explicit_ack_required" };
   }
-  // The budget of the mode in effect after the target ceiling: a Full auto turn capped to Auto spends Auto's.
   if (input.mutatingStepsThisTurn >= maxMutatingStepsForMode(effectiveMode)) {
     return { autoRun: false, reason: "turn_mutation_cap_reached" };
   }
@@ -320,7 +315,6 @@ export function decideAiAutoExecution(input: {
     const canary = rollout.canaryFirst === true;
     const stop = rollout.stopOnFailure === true;
     if (effectiveMode === "AUTO") {
-      if (targets.length > MAX_AUTO_MULTI_TARGETS) return { autoRun: false, reason: "auto_multi_target_cap" };
       if (!canary || !stop) return { autoRun: false, reason: "auto_multi_target_requires_canary" };
     } else if (!canary) {
       return { autoRun: false, reason: "full_auto_multi_target_requires_canary" };

@@ -8,7 +8,7 @@ import { ActionButton } from "@/components/action-button";
 import { Loader2, Play, Sparkles } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { type ContinuationView, MAX_CONSECUTIVE_AUTO_CONTINUES } from "./hooks/use-ai-continuation";
+import { type ContinuationView, maxConsecutiveAutoContinues } from "./hooks/use-ai-continuation";
 
 export function AiContinueBanner({ view }: { view: ContinuationView }) {
 	const { t } = useI18n();
@@ -27,7 +27,7 @@ export function AiContinueBanner({ view }: { view: ContinuationView }) {
 					: auto
 						? t("aiPage.continue.auto")
 						: view.limitReached
-							? t("aiPage.continue.limit", { count: view.limit ?? MAX_CONSECUTIVE_AUTO_CONTINUES })
+							? t("aiPage.continue.limit", { count: view.limit ?? maxConsecutiveAutoContinues(null) })
 							: t("aiPage.continue.available")}
 			</span>
 			{auto ? (

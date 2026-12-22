@@ -5,7 +5,6 @@ import { DEFAULT_APPROVAL_POLICIES, type ApprovalPolicySnapshot } from "@/lib/se
 import {
   applyTargetPolicyCeiling,
   decideAiAutoExecution,
-  MAX_AUTO_MULTI_TARGETS,
   resolveEffectiveAutomationMode,
 } from "../execution-mode";
 
@@ -92,17 +91,13 @@ describe("multi-target auto-execution rules", () => {
       .toEqual({ autoRun: true, decisionSource: "AI_MODE_FULL_AUTO" });
   });
 
-  it("caps AUTO at five targets and requires canary + stop-on-failure", () => {
-    const six = ["a", "b", "c", "d", "e", "f"];
-    expect(MAX_AUTO_MULTI_TARGETS).toBe(5);
-    expect(decide({ effectiveMode: "AUTO", targetServerIds: six, rollout: { canaryFirst: true, stopOnFailure: true } }))
-      .toEqual({ autoRun: false, reason: "auto_multi_target_cap" });
+  it("lets AUTO run on any number of servers, one alone first and stopping at a failure", () => {
+    expect(decide({ effectiveMode: "AUTO", targetServerIds: Array.from({ length: 20 }, (_, index) => `s${index}`), rollout: { canaryFirst: true, stopOnFailure: true } }))
+      .toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
     expect(decide({ effectiveMode: "AUTO", targetServerIds: ids, rollout: { canaryFirst: false, stopOnFailure: true } }))
       .toEqual({ autoRun: false, reason: "auto_multi_target_requires_canary" });
     expect(decide({ effectiveMode: "AUTO", targetServerIds: ids, rollout: { canaryFirst: true, stopOnFailure: false } }))
       .toEqual({ autoRun: false, reason: "auto_multi_target_requires_canary" });
-    expect(decide({ effectiveMode: "AUTO", targetServerIds: ids.slice(0, 5), rollout: { canaryFirst: true, stopOnFailure: true } }))
-      .toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
   });
 
   it("requires a canary in FULL_AUTO (stop-on-failure optional)", () => {

@@ -23,14 +23,12 @@ vi.mock("@/lib/playbook/service", () => ({ assertPlaybookCommandStepsInScope: vi
 vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), createScheduledTask: vi.fn(), computeNextRun: vi.fn() }));
 
 import { DEFAULT_AI_CAPABILITIES, defaultFullAutoTtl, formatCountdown, formatTtlDuration, FULL_AUTO_TTL_CHOICES, fullAutoTtlOptions } from "@/app/ai/ai-automation-mode";
-import { maxConsecutiveAutoContinues, MAX_CONSECUTIVE_AUTO_CONTINUES, MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO } from "@/app/ai/hooks/use-ai-continuation";
+import { maxConsecutiveAutoContinues } from "@/app/ai/hooks/use-ai-continuation";
 import { buildModeSystemPrompt, providerHttpErrorMessage } from "@/lib/ai/chat-orchestrator";
 import {
   decideAiAutoExecution,
   DEFAULT_FULL_AUTO_TTL_MINUTES,
   MAX_FULL_AUTO_TTL_MINUTES,
-  MAX_MUTATING_STEPS_ANY_MODE,
-  MAX_MUTATING_STEPS_FULL_AUTO,
   MAX_MUTATING_STEPS_PER_TURN,
   maxMutatingStepsForMode,
   maxToolRoundsForMode,
@@ -122,36 +120,29 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(formatCountdown(2 * day)).toBe("2d 0h");
   });
 
-  it("runs up to 20 changes a turn in Full auto and 6 in Auto, and fails closed on an unknown spend", async () => {
-    expect([maxMutatingStepsForMode("FULL_AUTO"), maxMutatingStepsForMode("AUTO"), maxMutatingStepsForMode("ASSISTED"), maxMutatingStepsForMode("PLAN_ONLY")]).toEqual([20, 6, 0, 0]);
-    expect(MAX_MUTATING_STEPS_PER_TURN).toBe(6);
-    expect(MAX_MUTATING_STEPS_FULL_AUTO).toBe(20);
+  it("runs up to 20 changes a turn in Full auto and Auto alike, and fails closed on an unknown spend", async () => {
+    expect([maxMutatingStepsForMode("FULL_AUTO"), maxMutatingStepsForMode("AUTO"), maxMutatingStepsForMode("ASSISTED"), maxMutatingStepsForMode("PLAN_ONLY")]).toEqual([20, 20, 0, 0]);
+    expect(MAX_MUTATING_STEPS_PER_TURN).toBe(20);
     expect(decide({ mutatingStepsThisTurn: 19 })).toEqual({ autoRun: true, decisionSource: "AI_MODE_FULL_AUTO" });
     expect(decide({ mutatingStepsThisTurn: 20 })).toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
-    expect(decide({ effectiveMode: "AUTO", effectiveRisk: "medium", mutatingStepsThisTurn: 5 })).toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
-    expect(decide({ effectiveMode: "AUTO", effectiveRisk: "medium", mutatingStepsThisTurn: 6 })).toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
-    // A Full auto turn capped to Auto by its target's policy spends Auto's budget.
-    expect(decide({ effectiveRisk: "medium", mutatingStepsThisTurn: 6, policies: { ...lenient, aiMaxAutomationMode: "auto" } }))
-      .toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
-    // Unknown counts as exhausted in every mode.
-    expect(MAX_MUTATING_STEPS_ANY_MODE).toBeGreaterThanOrEqual(MAX_MUTATING_STEPS_FULL_AUTO);
-    expect(await countTurnAutomaticMutations({}, "conv-1", "u-1")).toBe(MAX_MUTATING_STEPS_ANY_MODE);
-    expect(decide({ mutatingStepsThisTurn: MAX_MUTATING_STEPS_ANY_MODE })).toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
+    expect(decide({ effectiveMode: "AUTO", effectiveRisk: "medium", mutatingStepsThisTurn: 19 })).toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
+    expect(decide({ effectiveMode: "AUTO", effectiveRisk: "medium", mutatingStepsThisTurn: 20 })).toEqual({ autoRun: false, reason: "turn_mutation_cap_reached" });
+    // Unknown counts as exhausted.
+    expect(await countTurnAutomaticMutations({}, "conv-1", "u-1")).toBe(MAX_MUTATING_STEPS_PER_TURN);
   });
 
-  it("gives Full auto 25 tool rounds an answer, Auto 10 and Manual 6", () => {
-    expect([maxToolRoundsForMode("FULL_AUTO"), maxToolRoundsForMode("AUTO"), maxToolRoundsForMode("ASSISTED"), maxToolRoundsForMode("PLAN_ONLY")]).toEqual([25, 10, 6, 6]);
+  it("gives Full auto and Auto 25 tool rounds an answer, Manual 6", () => {
+    expect([maxToolRoundsForMode("FULL_AUTO"), maxToolRoundsForMode("AUTO"), maxToolRoundsForMode("ASSISTED"), maxToolRoundsForMode("PLAN_ONLY")]).toEqual([25, 25, 6, 6]);
     // The browser reads the same numbers from the module without the server's imports.
     expect(limits.maxToolRoundsForMode("FULL_AUTO")).toBe(25);
     expect(limits.MAX_FULL_AUTO_TTL_MINUTES).toBe(MAX_FULL_AUTO_TTL_MINUTES);
     expect(read("src/lib/ai/execution-mode-limits.ts")).not.toMatch(/@\/lib\/auth|risk-classifier/);
   });
 
-  it("continues by itself up to ten times in a row in Full auto, three otherwise", () => {
-    expect(MAX_CONSECUTIVE_AUTO_CONTINUES).toBe(3);
-    expect(MAX_CONSECUTIVE_AUTO_CONTINUES_FULL_AUTO).toBe(10);
+  it("continues by itself up to ten times in a row in Full auto and Auto, three otherwise", () => {
     expect(maxConsecutiveAutoContinues("FULL_AUTO")).toBe(10);
-    expect(maxConsecutiveAutoContinues("AUTO")).toBe(3);
+    expect(maxConsecutiveAutoContinues("AUTO")).toBe(10);
+    expect(maxConsecutiveAutoContinues("ASSISTED")).toBe(3);
     expect(maxConsecutiveAutoContinues(null)).toBe(3);
     expect(read("src/app/ai/ai-client.tsx")).toMatch(/mode: automation\.hostingEnabled \? automation\.effective\.effective : null/);
   });
@@ -187,18 +178,18 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(decide({ actionType: "deploy_docker" })).toEqual({ autoRun: true, decisionSource: "AI_MODE_FULL_AUTO" });
   });
 
-  it("tells the model to work as an autonomous SRE in Full auto, with its real budgets", () => {
+  it("tells the model to work as an autonomous SRE in Full auto, and both automatic modes their real budgets", () => {
     const at = { now: new Date("2026-12-10T06:00:00Z"), timeZone: "UTC" };
     const full = buildModeSystemPrompt("FULL_AUTO", [], at);
     expect(full).toMatch(/act as an autonomous SRE/);
     expect(full).toMatch(/call list_servers when no server is pinned or named/);
     expect(full).toMatch(/patch_config for a targeted edit of a standard config/);
     expect(full).toMatch(/then verify it/);
-    expect(full).toContain("this turn has already run 20 changes automatically");
-    expect(full).toContain("at most 25 tool rounds");
     const auto = buildModeSystemPrompt("AUTO", [], at);
-    expect(auto).toContain("this turn has already run 6 changes automatically");
-    expect(auto).toContain("at most 10 tool rounds");
+    for (const prompt of [full, auto]) {
+      expect(prompt).toContain("this turn has already run 20 changes automatically");
+      expect(prompt).toContain("at most 25 tool rounds");
+    }
     expect(auto).not.toMatch(/autonomous SRE/);
     expect(buildModeSystemPrompt("ASSISTED", [], at)).toContain("at most 6 tool rounds");
   });
@@ -206,8 +197,7 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
   it("says in the dialog and on the card what a turn may do", () => {
     expect(zhT("aiPage.fullAuto.budgetNote", { steps: 20, rounds: 25, continues: 10 })).toBe("每轮最多自动执行 20 项变更，一次回答最多 25 轮工具调用；结果出来后会自动继续，最多连续 10 次。");
     expect(enT("aiPage.fullAuto.budgetNote", { steps: 20, rounds: 25, continues: 10 })).toContain("up to 20 changes by itself");
-    expect(aiZh["aiPage.autoDecline.turn_mutation_cap_reached"]).toContain("全自动 20 项");
-    expect(aiEn["aiPage.autoDecline.turn_mutation_cap_reached"]).toContain("20 in Full auto");
+    for (const texts of [aiZh, aiEn]) expect(texts["aiPage.autoDecline.turn_mutation_cap_reached"]).toContain(String(MAX_MUTATING_STEPS_PER_TURN));
   });
 });
 

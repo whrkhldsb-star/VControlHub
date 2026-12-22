@@ -13,7 +13,7 @@ import {
   type ToolResult,
 } from "./chat-turn";
 import { MAX_INLINE_TURN_WAIT_BUDGET_MS, maxToolRoundsForMode } from "./execution-mode";
-import { FULL_AUTO_IDENTICAL_READ_ROUNDS } from "./execution-mode-limits";
+import { IDENTICAL_READ_ROUNDS, isAutomaticMode } from "./execution-mode-limits";
 import { missingHostedPermission } from "./hosted-helpers";
 import { getOpenAIToolsFormat } from "./hosted-tools";
 import { sendChatRequest } from "./service";
@@ -69,7 +69,7 @@ export function createChatToolLoop(
   }
 
   async function run(result: ChatStreamState, assistantMessageId: string) {
-    const readDigests = input.automationMode === "FULL_AUTO" ? new WeakMap<ToolResult, string>() : undefined;
+    const readDigests = isAutomaticMode(input.automationMode) ? new WeakMap<ToolResult, string>() : undefined;
     const runTools = (toolCalls: AiToolCall[], messageId: string) => processHostedTools({
       readDigests, disclosureScopes, checkContext: revalidateResults,
       signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
@@ -127,7 +127,7 @@ export function createChatToolLoop(
       const readRound = digests?.length === pendingCalls.length && digests.every(Boolean) ? digests.join(":") : undefined;
       identicalReadRounds = readRound && readRound === previousReadRound ? identicalReadRounds + 1 : readRound ? 1 : 0;
       previousReadRound = readRound;
-      const stalled = identicalReadRounds >= FULL_AUTO_IDENTICAL_READ_ROUNDS;
+      const stalled = identicalReadRounds >= IDENTICAL_READ_ROUNDS;
       const lastRound = stalled || rounds >= maxRounds || remainingCalls === 0;
       let followUpPersisted = false;
       let interruptedFollowUp = false;
