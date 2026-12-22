@@ -141,7 +141,7 @@ describe("File deletion and recovery routes", () => {
   });
 
   it("cleans up the remote SFTP directory before removing directory index rows", async () => {
-    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp" });
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp", relativePath: "docs" });
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(
       sftpEntry({
         name: "docs",
@@ -175,7 +175,7 @@ describe("File deletion and recovery routes", () => {
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
     expect((await purgeEntry(form)).error).toBeTruthy();
     expect(deleteRemoteFileMock).not.toHaveBeenCalled();
-    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp" }).mockResolvedValueOnce(sftpEntry());
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp", relativePath: "docs/old.txt" }).mockResolvedValueOnce(sftpEntry());
     deleteRemoteFileMock.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 2 }));
     expect((await purgeEntry(form)).success).toBeTruthy();
     expect(prismaMock.fileEntry.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining(identity) }));
@@ -183,7 +183,7 @@ describe("File deletion and recovery routes", () => {
   });
 
   it("permanent SFTP delete tolerates an already-missing remote file and still removes the recycle-bin row", async () => {
-    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp" });
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp", relativePath: "docs/old.txt" });
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(sftpEntry());
     deleteRemoteFileMock.mockRejectedValueOnce(
       Object.assign(new Error("No such file"), { code: "ENOENT" }),
@@ -206,7 +206,7 @@ describe("File deletion and recovery routes", () => {
   });
 
   it("loads the node's WebDAV connection for permanent delete and rename", async () => {
-    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp" });
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp", relativePath: "docs/old.txt" });
     // The projection lacked webdavConfigEncrypted: on a WebDAV node the
     // backend failed reading its configuration and nothing was deleted.
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null);
@@ -222,7 +222,7 @@ describe("File deletion and recovery routes", () => {
   });
 
   it("keeps the recycle-bin row when permanent backing deletion fails", async () => {
-    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp" });
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp", relativePath: "docs/old.txt" });
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(sftpEntry());
     deleteRemoteFileMock.mockRejectedValueOnce(new Error("permission denied"));
 
