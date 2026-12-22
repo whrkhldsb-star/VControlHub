@@ -5,7 +5,7 @@ import { currentCustomerLabel } from "@/lib/team/service";
 import { listLiveCustomerOptions } from "@/lib/user";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { PageGuide } from "@/components/page-guide";
-import { PageShell, PageHeader, StatCard } from "@/components/page-shell";
+import { PageShell, PageHeader, StatCard, StatGrid } from "@/components/page-shell";
 import { logError } from "@/lib/logging";
 import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translations";
 
@@ -75,11 +75,11 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 			</PageHeader>
 			<PageGuide className="mb-5" title={t("serversPage.connectionGuide")} steps={[t("serversPage.terminalModes"), t("serversPage.desktopModes")]} />
 
-			{stats.total > 0 ? <section className="mb-5 grid gap-3 sm:grid-cols-3">
+			{stats.total > 0 ? <StatGrid cols={3} className="mb-5">
 				<StatCard label={t("serversPage.stat.total")} value={String(stats.total)} />
 				<StatCard label={t("serversPage.stat.enabled")} value={String(stats.enabled)} accent={stats.enabled > 0} accentColor="emerald" />
 				<StatCard label={t("serversPage.stat.storage")} value={String(stats.storage)} accent={stats.storage > 0} accentColor="cyan" />
-			</section> : null}
+			</StatGrid> : null}
 
 			<AutoProbeProvider>
 			<ServerTabLayout

@@ -209,14 +209,15 @@ export function StatGrid({
 	/** Preferred desktop column count (2–5). */
 	cols?: 2 | 3 | 4 | 5;
 }) {
+	// Wherever the grid has two columns, an odd last card takes the whole row instead of leaving a hole beside it.
 	const colCls =
 		cols === 2
-			? "sm:grid-cols-2"
+			? "sm:grid-cols-2 min-[341px]:[&>*:last-child:nth-child(odd)]:col-span-2"
 			: cols === 3
-				? "sm:grid-cols-2 lg:grid-cols-3"
+				? "sm:grid-cols-2 lg:grid-cols-3 min-[341px]:max-lg:[&>*:last-child:nth-child(odd)]:col-span-2"
 				: cols === 5
-					? "sm:grid-cols-2 lg:grid-cols-5"
-					: "sm:grid-cols-2 lg:grid-cols-4";
+					? "sm:grid-cols-2 lg:grid-cols-5 min-[341px]:max-lg:[&>*:last-child:nth-child(odd)]:col-span-2"
+					: "sm:grid-cols-2 lg:grid-cols-4 min-[341px]:max-lg:[&>*:last-child:nth-child(odd)]:col-span-2";
 	return (
 		<section data-stat-grid className={`grid grid-cols-2 gap-3 max-[340px]:grid-cols-1 ${colCls} ${withDefaultMargin("mb-6", className)}`}>
 			{children}

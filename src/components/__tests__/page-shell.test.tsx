@@ -82,6 +82,21 @@ describe("PageShell Components", () => {
 			expect(screen.getByText("B")).toBeInTheDocument();
 		});
 
+		it("lets an odd last card take the whole row wherever the grid has two columns", () => {
+			// jsdom lays nothing out: the contract is the rule on the grid, checked in a browser at 360, 390 and 820 px.
+			const { container, rerender } = render(
+				<StatGrid cols={3}>
+					<StatCard label="A" value="1" />
+					<StatCard label="B" value="2" />
+					<StatCard label="C" value="3" />
+				</StatGrid>,
+			);
+			const grid = container.querySelector("[data-stat-grid]")!;
+			expect(grid).toHaveClass("min-[341px]:max-lg:[&>*:last-child:nth-child(odd)]:col-span-2");
+			rerender(<StatGrid cols={2}><StatCard label="A" value="1" /></StatGrid>);
+			expect(container.querySelector("[data-stat-grid]")).toHaveClass("min-[341px]:[&>*:last-child:nth-child(odd)]:col-span-2");
+		});
+
 		it("renders ListPanel header, count, description, and rows", () => {
 			render(
 				<ListPanel title="Records" description="Helper copy" count={2}>
