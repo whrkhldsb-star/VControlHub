@@ -18,9 +18,14 @@ const asksSecretStore = anyOf(
   inStatement(program("gpg2?"), word("--export-secret-(?:sub)?keys")),
   inStatement(program("kubectl|oc"), word("secrets?(?:/\\S+)?"), /\s(?:-o|--output)[\s=]*(?:ya?ml|json|go-template|custom-columns)/),
   inStatement(program("wg"), word("showconf|private-key|preshared-keys")),
-  inStatement(program("aws"), word("get-secret-value|--with-decryption")),
+  inStatement(program("aws"), word("get-secret-value|--with-decryption|aws_secret_access_key|aws_session_token")),
   inStatement(program("gcloud"), word("secrets"), word("access")),
+  inStatement(program("gcloud"), word("print-(?:access|identity)-token")),
   inStatement(program("az"), word("secret"), word("show")),
+  inStatement(program("az"), word("get-access-token")),
+  inStatement(program("gh"), /^\s+auth\s+token\b/),
+  // A variable that says what it holds.
+  ({ text }) => /\b(?:printenv\s+|GetEnvironmentVariable\(\s*)\w*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|DATABASE_URL)/i.test(text),
   inStatement(program("vault"), word("read|get")),
   inStatement(program("pass"), word("show")),
   inStatement(program("reg"), word("save|export", "i"), /\bHK(?:LM|EY_LOCAL_MACHINE)\\(?:SAM|SECURITY)\b/i),
@@ -36,6 +41,11 @@ const WEB_ADDRESS = /\bhttps?:\/\/[^\s'"`;|<>()]+/gi;
  */
 const PLAIN_SYSTEM_PATHS =
   /\/dev\/(?:null|zero|full|u?random|std(?:in|out|err)|tty\w*|pts\/\d+|net\/tun|kvm|fuse|dri(?:\/\w+)?|snd(?:\/\w+)?|video\d+|nvidia[\w-]*|kfd)(?![\w./-])|\/dev\/disk(?:\/by-[a-z]+)?\/?(?![\w./-])|\/sys(?:\/(?!\.\.)[\w.:@*-]+)*\/?|\/proc\/(?:self|\d+)\/(?:status|stat|statm|limits|io|cmdline|comm|sched|cgroup|mounts|mountinfo|net\/\w+|oom_\w+|task|fd)\/?(?![\w./-])/g;
+
+/** What stands beside the keys of SSH and may be read by anybody: public keys, known hosts and the client's settings. */
+const PUBLIC_SSH_FILES = /[\\/](?:\.ssh[\\/](?:[\w.@-]+\.pub|known_hosts(?:\.old)?|config)|ssh[\\/]ssh_host_\w+_key\.pub)(?![\w./\\-])/gi;
+/** Who may sign in is no secret either; adding somebody is another matter. */
+const READS_AUTHORIZED_KEYS = /(?:^|[;&|\n(]|-(?:c|Command)\s+["'])[ \t]*(?:sudo\s+)?(?:cat|head|tail|wc|grep|less|Get-Content|type)\s[^;&|\n<>$\x60]*authorized_keys["']?(?=\s*(?:$|[;&|\n)"']|2>))/gi;
 
 /** Tools that look after a disk are given its device, and print none of its contents. */
 const DISK_CARE =
@@ -94,6 +104,8 @@ function withoutMereNames(command: string): string {
     goesToAnotherProgram(whole.slice(offset + part.length, offset + part.length + 2_000)) ? part : " ; ";
   const text = command
     .replace(WEB_ADDRESS, " ")
+    .replace(PUBLIC_SSH_FILES, " ")
+    .replace(READS_AUTHORIZED_KEYS, (part) => part.replace(/\S*authorized_keys["']?/g, " "))
     .replace(PLAIN_SYSTEM_PATHS, " ")
     // An ordinary folder in memory.
     .replace(/\/dev\/shm\b/g, "/tmp")

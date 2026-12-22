@@ -50,6 +50,10 @@ export const SENSITIVE_FILE_GLOBS = [
   ".python_history",
   "consolehost_history.txt",
   ...["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].flatMap((name) => [name, `${name}.*`]),
+  // Written once by an installer.
+  "initialadminpassword",
+  "initial_root_password",
+  "debian.cnf",
   "*.pem",
   "*.key",
   "*.p12",
@@ -67,7 +71,7 @@ export const SENSITIVE_FILE_NAMES = new RegExp(
 
 /** System files that hold password hashes or private keys, and device/process nodes that are not files to read. */
 export const SENSITIVE_SYSTEM_PATHS =
-  /^\/(?:etc\/(?:shadow|gshadow|shadow-|gshadow-|sudoers(?:\.d(?:\/.*)?)?|ssh\/ssh_host_[^/]*_key|vcontrolhub-direct\.env|master\.passwd|kubernetes\/admin\.conf|rancher\/k3s\/k3s\.yaml|wireguard\/[^/]+\.conf)|opt\/vcontrolhub-agent(?:\/.*)?|var\/lib\/docker\/containers\/[^/]+\/config\.v2\.json|var\/backups\/vcontrolhub-config(?:\/.*)?|run\/secrets(?:\/.*)?|dev(?:\/.*)?|proc\/(?:kcore|\d+\/(?:mem|environ|maps)))$/;
+  /^\/(?:etc\/(?:shadow|gshadow|shadow-|gshadow-|ssl\/private|sudoers(?:\.d(?:\/.*)?)?|ssh\/ssh_host_[^/]*_key|vcontrolhub-direct\.env|master\.passwd|kubernetes\/admin\.conf|rancher\/k3s\/k3s\.yaml|wireguard\/[^/]+\.conf)|var\/lib\/rancher\/k3s\/server\/(?:node-)?token|opt\/vcontrolhub-agent(?:\/.*)?|var\/lib\/docker\/containers\/[^/]+\/config\.v2\.json|var\/backups\/vcontrolhub-config(?:\/.*)?|run\/secrets(?:\/.*)?|dev(?:\/.*)?|proc\/(?:kcore|\d+\/(?:mem|environ|maps)))$/;
 
 /** Windows system/credential paths. */
 export const WINDOWS_SENSITIVE_PATHS =

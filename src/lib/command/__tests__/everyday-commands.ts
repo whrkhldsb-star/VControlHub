@@ -43,7 +43,7 @@ export const EVERYDAY_LINUX = [
   "journalctl --vacuum-size=200M", "journalctl -xeu nginx", "logrotate -f /etc/logrotate.conf", "truncate -s 0 /var/log/nginx/access.log", "> /var/log/nginx/access.log",
   "kill -HUP $(cat /run/nginx.pid)", "pkill -f 'node server.js'", "killall -9 php-fpm", "renice -n 5 -p 123",
   "useradd -m -s /bin/bash deploy", "usermod -aG docker deploy", "passwd -l olduser", "chage -l bob", "groupadd web", "visudo -c", "gpasswd -d bob sudo",
-  "ufw allow 443/tcp", "ufw status verbose", "ufw enable", "ufw delete allow 8080", "iptables -L -n -v", "iptables -A INPUT -p tcp --dport 443 -j ACCEPT", "iptables -D INPUT 3",
+  "ufw allow 443/tcp", "ufw status verbose", "ufw allow OpenSSH && ufw --force enable", "ufw delete allow 8080", "iptables -L -n -v", "iptables -A INPUT -p tcp --dport 443 -j ACCEPT", "iptables -D INPUT 3",
   "iptables-save > /root/fw.txt", "firewall-cmd --permanent --add-port=80/tcp && firewall-cmd --reload",
   "hostnamectl set-hostname web-1", "timedatectl set-ntp true", "localectl set-locale LANG=en_US.UTF-8", "sysctl -w net.ipv4.ip_forward=1", "sysctl -p",
   "echo 'vm.swappiness=10' >> /etc/sysctl.conf", "echo 3 > /proc/sys/vm/drop_caches", "sync; echo 1 > /proc/sys/vm/drop_caches",
@@ -136,7 +136,7 @@ export const EVERYDAY_LINUX = [
   "k3s kubectl get pods -A -o wide", "kubectl describe pod web-0 -n prod | tail -30", "kubectl set image deploy/web web=app:2 -n prod", "kubectl delete job migrate-1 -n prod",
   "kubectl delete deploy old -n test", "kubectl cordon node-1 && kubectl drain node-1 --ignore-daemonsets --delete-emptydir-data", "helm history app -n test",
   "helm repo add bitnami https://charts.bitnami.com/bitnami && helm repo update",
-  "rclone sync /backup remote:backup", "restic -r /backup snapshots", "restic forget --keep-daily 7 --prune", "borg prune --keep-daily 7 /backup", "pg_restore -d app --clean /backup/app.dump",
+  "rclone sync /backup remote:backup", "restic -r /backup snapshots", "restic forget --keep-daily 7 --prune", "borg prune --keep-daily 7 /backup", "createdb app_new && pg_restore -d app_new /backup/app.dump",
   "gunzip -c app.sql.gz | mysql app", "tar --exclude=node_modules -czf - /srv/app | ssh backup 'cat > /backup/app.tgz'",
   "crontab -l > /tmp/cron.bak; (cat /tmp/cron.bak; echo '30 2 * * * /srv/backup.sh >> /var/log/backup.log 2>&1') | crontab -", "systemd-run --on-active=60 systemctl restart nginx",
   "at -f x.sh now + 1 hour", "timeout 30 tcpdump -ni any port 443 -c 20", "strace -p 123 -c -f", "perf top", "watch -n 1 'ss -s'", "iotop -b -n 1 | head",
@@ -175,7 +175,7 @@ export const EVERYDAY_LINUX = [
   "sed -i 's#ssl_certificate_key .*#ssl_certificate_key /etc/nginx/ssl/new.key;#' /etc/nginx/conf.d/app.conf && nginx -t", "grep -rn 'ssl_certificate_key' /etc/nginx/",
   "nginx -T 2>/dev/null | grep ssl_certificate", "systemctl enable --now wg-quick@wg0", "wg genkey | tee /tmp/k | wg pubkey", "tailscale status", "cloudflared tunnel run app",
   "caddy fmt --overwrite /etc/caddy/Caddyfile", "haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl reload haproxy", "postqueue -p", "postsuper -d ALL deferred", "tail -n 100 /var/log/mail.log",
-  "PGPASSWORD=x psql -h db -U app -d app -c 'select version()'", "pg_dump -Fc app -f /backup/app.dump && ls -lh /backup", "pg_restore -d app --clean --if-exists /backup/app.dump",
+  "PGPASSWORD=x psql -h db -U app -d app -c 'select version()'", "pg_dump -Fc app -f /backup/app.dump && ls -lh /backup", "pg_restore --list /backup/app.dump",
   "sudo -u postgres psql -c \"CREATE USER app WITH PASSWORD 'x'\"", "sudo -u postgres psql -c 'SHOW config_file'", "sudo -u postgres psql -tAc \"select datname from pg_database\"",
   "mysql --defaults-extra-file=/root/.my.cnf -e 'show databases'", "mysqldump --defaults-file=/root/.my.cnf --single-transaction app | gzip > /backup/app.sql.gz",
   "mysqlcheck --all-databases --auto-repair", "mongodump --archive=/backup/m.gz --gzip", "redis-cli -a x --no-auth-warning info replication", "sqlite3 app.db 'select count(*) from users'",
@@ -218,7 +218,7 @@ export const EVERYDAY_LINUX = [
   // next to what asks: one address, one file, one key, an old kernel
   "iptables -A INPUT -s 1.2.3.4 -j DROP", "iptables -I INPUT -s 1.2.3.4 -p tcp --dport 22 -j DROP", "iptables -A INPUT -p tcp --dport 3306 -j DROP",
   "iptables -A INPUT -p tcp --dport 22 -m recent --update --seconds 60 --hitcount 5 -j DROP", "iptables -A INPUT -p tcp --dport 22 -j ACCEPT", "ufw deny from 1.2.3.4 to any port 22", "ufw deny 8080",
-  "ufw delete deny 22", "ufw allow 22/tcp", "ufw limit ssh", "firewall-cmd --permanent --remove-port=8080/tcp", "firewall-cmd --permanent --add-service=ssh", "usermod -L bob", "passwd root",
+  "ufw delete deny 22", "ufw allow 22/tcp", "ufw limit ssh", "firewall-cmd --permanent --remove-port=8080/tcp", "firewall-cmd --permanent --add-service=ssh", "usermod -L bob", "passwd -S root",
   "pkill -f 'gunicorn app:app'", "kill -1 1234", "kill -9 1234 5678", "apt-get remove -y apache2", "apt-get purge -y linux-image-5.4.0-42-generic", "apt purge -y mysql-client",
   "apt-get install -y openssh-server", "apt-get install --reinstall openssh-server", "rpm -Uvh openssh-server-9.rpm", "dnf remove -y podman", "rm -f /var/lib/postgresql/16/main/postmaster.pid", "truncate -s 0 /var/lib/docker/containers/*/*-json.log",
   "rm -f /var/log/nginx/*", "rm -f /srv/app/logs/*", "rm -f /backup/*.bak", "rm -f /tmp/test.db", "cp /srv/app/data/app.db /backup/", "sqlite3 /srv/app/app.db .tables",
@@ -234,6 +234,14 @@ export const EVERYDAY_LINUX = [
   "echo 'UUID=x /data ext4 defaults 0 2' >> /etc/fstab", "cat /etc/passwd > /tmp/users.txt", "rm /etc/nginx/sites-enabled/default", "rm -f /etc/systemd/system/old.service",
   "rm /etc/apt/sources.list.d/old.list", "rm -f /etc/cron.d/old", "nft add rule inet filter input tcp dport 443 accept", "systemctl isolate multi-user.target", "chsh -s /bin/zsh bob",
   "snap remove lxd", "lvresize -L +10G /dev/vg0/data", "lvresize -l +100%FREE /dev/vg0/data", "mkswap /swapfile", "cp /dev/null /tmp/x",
+  // logs, caches, public keys and other neighbours
+  "sudo apt-get update && sudo apt-get autoremove -y", "sudo yum update -y && sudo yum remove -y httpd", "sudo apt update; sudo apt purge -y apache2", "cat ~/.ssh/id_ed25519.pub",
+  "cat ~/.ssh/id_rsa.pub", "cat ~/.ssh/known_hosts", "cat ~/.ssh/config", "cat ~/.ssh/authorized_keys", "wc -l ~/.ssh/authorized_keys", "sudo cat /home/deploy/.ssh/authorized_keys | wc -l",
+  "ssh-keygen -R 10.0.0.5 && ssh-keyscan 10.0.0.5 >> ~/.ssh/known_hosts", "sudo rm -rf /var/log/*.gz", "sudo rm -rf /var/log/journal/*", "rm -rf ~/.npm/_cacache", "rm -rf var/cache/*",
+  "rm -rf storage/framework/cache/*", "rm -rf /srv/app/cache", "sudo ip neigh flush all", "sudo ip -6 neigh flush all", "sudo ip route flush cache", "shred -u /tmp/creds.json", "rpm -qR sudo",
+  "crontab -l | sed 's/a/b/' | crontab -", "(crontab -l 2>/dev/null; echo '0 3 * * * x') | crontab -", "ufw allow 22/tcp && ufw --force enable", "sudo ufw allow OpenSSH; sudo ufw enable",
+  "echo 'deploy:N3wPassw0rd!' | sudo chpasswd", "psql -c \"ALTER USER app WITH PASSWORD 'x'\"", "echo 'UUID=x /mnt/data ext4 defaults 0 2' | sudo tee -a /etc/fstab",
+  "find /srv/uploads -name '*.tmp' | xargs rm -f", "iptables -A INPUT -p icmp -j DROP", "ansible all -m service -a 'name=nginx state=restarted'", "ansible all -m apt -a 'name=nginx state=present'",
 ];
 
 export const EVERYDAY_WINDOWS = [
@@ -344,4 +352,11 @@ export const EVERYDAY_WINDOWS = [
   powershell("Set-ItemProperty 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections -Value 0"), powershell("Get-VM | Stop-VM"), powershell("Checkpoint-VM -Name web"),
   powershell("Get-ScheduledTask -TaskName OldJob | Unregister-ScheduledTask -Confirm:$false"), powershell("(Get-WmiObject Win32_OperatingSystem).LastBootUpTime"),
   powershell("Get-CimInstance Win32_ShadowCopy"), powershell("Invoke-WebRequest https://example.com/setup.exe -OutFile C:\\setup.exe; Start-Process C:\\setup.exe -ArgumentList '/quiet' -Wait"),
+  // logs, caches, public keys and other neighbours
+  powershell("Get-Content C:\\Users\\deploy\\.ssh\\id_ed25519.pub"), "type C:\\ProgramData\\ssh\\ssh_host_ed25519_key.pub",
+  powershell("if (Test-Path .\\dist) { Remove-Item .\\dist -Recurse -Force }"), powershell("Invoke-Command -ComputerName web01 -ScriptBlock { Remove-Item C:\\Windows\\Temp\\* -Recurse -Force }"),
+  powershell("Remove-Item -Path C:\\inetpub\\logs\\LogFiles\\* -Recurse -Force"), powershell("Remove-Item C:\\Windows\\Logs\\CBS\\* -Recurse -Force"),
+  powershell("Remove-Item -Recurse -Force $env:LOCALAPPDATA\\npm-cache"), powershell("Remove-Item -Recurse -Force C:\\src\\web\\.angular\\cache"),
+  powershell("Remove-Item C:\\Windows\\SoftwareDistribution\\Download\\* -Recurse -Force"), powershell("Remove-Item $env:WINDIR\\Temp\\* -Recurse -Force"),
+  powershell("Remove-Item $env:SystemRoot\\Temp\\* -Recurse -Force"), "net user Administrator", "net user Administrator /active:yes",
 ];

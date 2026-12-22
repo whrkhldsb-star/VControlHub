@@ -13,26 +13,32 @@ export const removesVolumes = anyStatement((statement) => {
   return /^(?:rm|down|prune)$/.test(words[action] ?? "") && words.slice(action + 1).some((entry) => /^(?:-[a-z]*v[a-z]*|--volumes)$/.test(entry));
 });
 
-const SQL_CLIENT = /\b(?:psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|cockroach)\b/i;
+const SQL_CLIENT = /\b(?:psql|mysql|mariadb|sqlite3|sqlcmd|clickhouse-client|cockroach|cqlsh)\b/i;
 
 /** Tasks of web frameworks and migration tools that drop every table, most of them to build it anew. */
 const DROPS_EVERY_TABLE =
-  /(?:^|[\s:])(?:migrate:(?:fresh|reset)|(?:db|database|schema):(?:drop|reset|wipe|purge)(?::\w+)?|undo:all|pg:reset|ecto\.(?:drop|reset)|ef\s+database\s+drop|migrate\s+reset|migrate:rollback\s+--all|downgrade\s+base|manage\.py\s+(?:flush|reset_db)|--force-reset|--accept-data-loss)(?=\s|$)/;
+  /(?:^|[\s:])(?:migrate:(?:fresh|refresh|reset)|(?:db|database|schema):(?:drop|reset|wipe|purge|truncate_all|schema:load|seed:replant)(?::\w+)?|undo:all|pg:reset|ecto\.(?:drop|reset)|ef\s+database\s+drop|migrate\s+reset|migrate:rollback\s+--all|downgrade\s+base|manage\.py\s+(?:flush|reset_db|migrate\s+\S+\s+zero)|--force-reset|--accept-data-loss)(?=\s|$)/;
 
 /** A database of a single file, and where servers and containers keep what they store: only a stale lock goes from there without damage. */
 const DATA_FILES = /(?<!thumbs)\.(?:db|sqlite3?|mdb|mdf|ldf|rdb|ibd)$|^\/var\/lib\/(?:mysql|mariadb|postgresql|pgsql|mongodb?|redis|clickhouse|influxdb\d*|elasticsearch|opensearch|etcd|rabbitmq|docker\/volumes)(?:\/(?!.*\.(?:pid|lock|sock)$)|$)|^\/var\/lib\/docker\/?$/i;
-const truncateOperands = operandsOf(program("truncate"));
+const emptiedOperands = operandsOf(program("truncate|unlink|shred|Clear-Content"));
+/** `: > app.db` and `cp /dev/null app.db` leave an empty file. */
+const EMPTIES_DATABASE_FILE = /^\s*(?::\s*)?>\s*\S+\.(?:db|sqlite3?)(?=\s|$)|\bcp\s+\/dev\/null\s+\S+\.(?:db|sqlite3?)(?=\s|$)/i;
 
 export const destroysDatabase = anyOf(
-  ({ text }) => /\bDROP\s+(?:DATABASE|SCHEMA|TABLE|KEYSPACE|OWNED)\b|\bTRUNCATE\s+TABLE\b|\bdropDatabase\s*\(/i.test(text),
+  ({ text }) => /\bDROP\s+(?:DATABASE|SCHEMA|TABLE|KEYSPACE|OWNED)\b|\bTRUNCATE\s+TABLE\b|\bdropDatabase\s*\(|\bREPAIR_ALLOW_DATA_LOSS\b/i.test(text),
+  // A backup loaded over the live database: what came in since is gone.
+  anyOf(inStatement(program("pg_restore"), word("--clean|-c")), inStatement(program("mongorestore"), word("--drop"))),
+  ({ text }) => /\bRESTORE\s+DATABASE\b[^\n]{0,300}?\bREPLACE\b/i.test(text),
   // A column or a partition goes with everything in it.
   ({ text }) => /\bALTER\s+TABLE\s+\S+\s+DROP\s+(?!CONSTRAINT|INDEX|KEY|FOREIGN|PRIMARY|CHECK|DEFAULT)\w/i.test(text),
   ({ text }) => /\bmongo(?:sh)?\b/i.test(text) && /\.(?:drop\(\s*\)|(?:deleteMany|remove)\(\s*\{\s*\}\s*\))/.test(text),
   ({ text }) => DROPS_EVERY_TABLE.test(text),
-  anyStatement((statement) => [...(deletionOperands(statement) ?? []), ...(truncateOperands(statement) ?? [])].some((operand) => DATA_FILES.test(operand) && !isDisposable(operand))),
+  anyStatement((statement) => EMPTIES_DATABASE_FILE.test(statement) ||
+    [...(deletionOperands(statement) ?? []), ...(emptiedOperands(statement) ?? [])].some((operand) => DATA_FILES.test(operand) && !isDisposable(operand))),
   ({ text }) => SQL_CLIENT.test(text) && /\bTRUNCATE\s+\w/i.test(text),
   // Without a condition the statement reaches every row.
-  ({ text }) => text.split(";").some((statement) => /\b(?:DELETE\s+FROM\s+\S|UPDATE\s+\S+\s+SET\s)/i.test(statement) && !/\bWHERE\b/i.test(statement)),
+  ({ text }) => text.split(";").some((statement) => /\b(?:DELETE\s+FROM\s+\S|UPDATE\s+\S+\s+SET\s)/i.test(statement) && !/\bWHERE\s+(?!(?:1\s*=\s*1|1|true)\s*$)/i.test(statement)),
   ({ text }) => /\b(?:redis|valkey|keydb)-cli\b/i.test(text) && /\bFLUSH(?:ALL|DB)\b/i.test(text),
   inStatement(program("dropdb|pg_dropcluster")),
   inStatement(program("(?:mysql|mariadb-)admin"), word("drop")),
@@ -40,7 +46,7 @@ export const destroysDatabase = anyOf(
   inStatement(program("migrate"), word("drop|-all")),
   inStatement(program("supabase|flyway|liquibase"), word("reset|clean|drop-?all", "i")),
   // Elasticsearch deletes an index by a request.
-  anyStatement((statement) => /\bcurl\b/.test(statement) && /\s(?:-X\s*|--request[\s=])DELETE\b/i.test(statement) && /:9200\//.test(statement)),
+  anyStatement((statement) => /\bcurl\b/.test(statement) && /\s(?:-X\s*|--request[\s=])DELETE\b|\/_delete_by_query\b/i.test(statement) && /:9200\//.test(statement)),
 );
 
 /** The tools that manage something elsewhere, and the words that delete it there for good. */
@@ -67,7 +73,11 @@ const DELETING_TOOLS: ReadonlyArray<readonly [tools: string, words: string]> = [
 const KUBERNETES_KINDS =
   /[\s,](?:ns|namespaces?|pvc?|persistentvolume(?:claim)?s?|crds?|customresourcedefinitions?|nodes?|statefulsets?|sts|secrets?|--all(?:-namespaces)?|-[fk]|--filename|--kustomize)(?=[\s/=,]|$)/i;
 
+/** The disk of a whole machine. */
+const MACHINE_DISK = /\.(?:qcow2|vhdx?|vmdk|vdi)$/i;
+
 export const deletesManagedResource = anyOf(
+  anyStatement((statement) => deletionOperands(statement)?.some((operand) => MACHINE_DISK.test(operand) && !isDisposable(operand)) ?? false),
   ...DELETING_TOOLS.map(([tools, words]) => inStatement(program(tools), word(words))),
   inStatement(program("kubectl|oc"), word("delete"), KUBERNETES_KINDS),
   inStatement(program("etcdctl|consul"), word("del|delete"), word("--prefix|--from-key|-recurse")),
@@ -76,16 +86,18 @@ export const deletesManagedResource = anyOf(
 );
 
 const PACKAGE_MANAGER = program("apt|apt-get|aptitude|dpkg|yum|dnf|zypper|pacman|rpm|apk");
-const REMOVES_PACKAGE = word("(?:auto)?(?:remove|purge)|erase|del|--(?:remove|purge|erase)|-[a-zA-Z]*[eRrP][a-zA-Z]*");
+const REMOVES_PACKAGE = word("(?:auto)?(?:remove|purge)|erase|del|--(?:remove|purge|erase)|-(?![a-zA-Z]*[qQ])[a-zA-Z]*[eRrP][a-zA-Z]*");
 /** What a host needs to start, to be reached and to run its own tools. */
 const ESSENTIAL_PACKAGES =
-  /\s(?:openssh(?:-server)?|network-?manager|netplan\.io|systemd|libc6|glibc|kernel(?:-core)?|linux-(?:image-)?(?:\*|\$\(uname|generic|amd64|arm64)\S*|grub\S*|sudo|bash|coreutils|util-linux|openssl|python3)(?=\s|$)/i;
-const removesPackages = inOrder(PACKAGE_MANAGER, REMOVES_PACKAGE);
+  /[\s=](?:openssh(?:-server)?|network-?manager|netplan\.io|systemd|libc6|glibc|kernel(?:-core)?|linux-(?:image-)?(?:\*|\$\(uname|generic|amd64|arm64)\S*|grub\S*|sudo|bash|coreutils|util-linux|openssl|python3)(?=\s|$)/i;
+const removesEssential = inOrder(PACKAGE_MANAGER, REMOVES_PACKAGE, ESSENTIAL_PACKAGES);
 /** Purged, a database's package takes its data along. */
 const purgesDatabase = inOrder(program("apt|apt-get|aptitude|dpkg"), word("(?:auto)?purge|--purge|-P"), /\s(?:mysql|mariadb|percona|postgresql|mongodb|redis|influxdb|elasticsearch|clickhouse|rabbitmq)(?!\S*client)\S*/i);
 
 export const removesEssentialPackage = anyOf(
-  anyStatement((statement) => removesPackages(statement) && ESSENTIAL_PACKAGES.test(statement)),
+  anyStatement(removesEssential),
+  anyStatement((statement) => /\bansible\b/.test(statement) && /\bstate=absent\b/.test(statement) && /\sname=/.test(statement) && ESSENTIAL_PACKAGES.test(statement)),
+  inStatement(program("Remove-WindowsCapability"), /\bOpenSSH\.Server\b/i),
   anyStatement(purgesDatabase),
   inStatement(program("snap"), word("remove"), word("--purge")),
 );

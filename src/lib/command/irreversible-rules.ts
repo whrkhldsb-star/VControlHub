@@ -24,7 +24,7 @@ export const CRITICAL_DENYLIST_RULES: readonly PatternRule[] = [
   {
     reason: "critical.disk_format_or_wipe",
     test: anyOf(
-      inStatement(program("mkfs(?:\\.[\\w-]+)?|mke2fs|mkntfs|wipefs|shred|blkdiscard|cfdisk|sgdisk|(?:lv|vg|pv)remove|lvreduce")),
+      inStatement(program("mkfs(?:\\.[\\w-]+)?|mke2fs|mkntfs|wipefs|blkdiscard|cfdisk|sgdisk|(?:lv|vg|pv)remove|lvreduce")),
       anyStatement((statement) => PARTITION_EDITOR.test(statement) && !LISTS_PARTITIONS.test(statement)),
       inStatement(program("zpool|zfs"), word("destroy|labelclear")),
       inStatement(program("cryptsetup"), word("luksFormat|luksErase|erase", "i")),
@@ -39,7 +39,7 @@ export const CRITICAL_DENYLIST_RULES: readonly PatternRule[] = [
     test: anyOf(
       inStatement(program("dd"), /\bof=\/dev\/(?!(?:null|zero|stdout|stderr)(?:\s|$)|shm\/)/i),
       ({ text }) => REDIRECTS_TO_DEVICE.test(text),
-      inStatement(program("tee|cp|mkswap"), ENDS_IN_DEVICE),
+      inStatement(program("tee|cp|mkswap|shred"), ENDS_IN_DEVICE),
     ),
   },
   { reason: "critical.fork_bomb", test: ({ text }) => /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;?\s*:/.test(text) },
@@ -70,6 +70,7 @@ export const CRITICAL_DENYLIST_RULES: readonly PatternRule[] = [
     reason: "critical.crontab_remove",
     test: anyOf(
       inStatement(program("crontab"), word("-[a-z]*r[a-z]*")),
+      inStatement(program("crontab"), /^\s+\/dev\/null\b/),
       inStatement(program("schtasks"), word("/delete", "i"), /\s\*(?=\s|$)/),
       ({ pipelines }) => pipelines.some((pipeline) => /^[^|]*\bGet-ScheduledTask\s*\|\s*Unregister-ScheduledTask\b/i.test(pipeline)),
     ),
@@ -108,12 +109,15 @@ export const IRREVERSIBLE_RULES: readonly PatternRule[] = [
     ),
   },
   { reason: "high.system_directory_change", test: changesSystemDirectory },
+  // Fed with new lines alone, `crontab -` drops the ones there were.
+  { reason: "high.crontab_remove", test: ({ text, pipelines }) => !/\bcrontab\s[^|\n]{0,40}?-l\b/.test(text) && pipelines.some((pipeline) => /\|\s*(?:sudo\s+)?crontab\s+(?:-u\s+\S+\s+)?-(?=\s|$)/.test(pipeline)) },
   {
     reason: "high.account_deletion",
     test: anyOf(
-      inStatement(program("(?:user|group)del|del(?:user|group)|Remove-(?:LocalUser|AD\\w+)|Uninstall-ADDSDomainController|dsrm")),
+      inStatement(program("(?:user|group)del|del(?:user|group)|Remove-(?:LocalUser|Mailbox|AD\\w+)|Uninstall-ADDSDomainController|dsrm")),
       inStatement(program("net1?"), word("user", "i"), word("/delete", "i")),
       ({ text }) => /\bDROP\s+(?:USER|ROLE|LOGIN)\b/i.test(text),
+      inStatement(program("ansible"), /\s-m\s+(?:\S+\.)?user\s/, /\bstate=absent\b/),
     ),
   },
   { reason: "high.access_cut", test: cutsAccess },

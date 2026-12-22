@@ -51,7 +51,7 @@ describe("which commands ask a person", () => {
   });
 
   it.each([
-    ["recursive_deletion", [powershell("Remove-Item C:\\data -Recurse -Force"), powershell("rm -r -fo C:\\data"), powershell("Get-ChildItem C:\\data -Recurse | Remove-Item -Force"), "rd /s /q C:\\data", "rmdir /s/q D:\\x", "del /s /q C:\\logs\\*", '"rd" /s /q C:\\data', "r^d /s /q C:\\data",
+    ["recursive_deletion", [powershell("Remove-Item C:\\data -Recurse -Force"), powershell("rm -r -fo C:\\data"), powershell("Get-ChildItem C:\\data -Recurse | Remove-Item -Force"), "rd /s /q C:\\data", "rmdir /s/q D:\\x", "del /s /q C:\\data\\*", '"rd" /s /q C:\\data', "r^d /s /q C:\\data",
       powershell("[IO.Directory]::Delete('C:\\x', $true)"), "reg delete HKLM\\SOFTWARE\\X /f"]],
     ["account_deletion", [powershell("Remove-LocalUser bob"), "net user bob /delete"]],
     ["access_cut", [powershell("Stop-Service TermService -Force"), powershell("Get-Service sshd | Stop-Service"), "sc stop sshd", "sc config TermService start= disabled", powershell("Disable-ScheduledTask -TaskName VControlHubAgent"),
