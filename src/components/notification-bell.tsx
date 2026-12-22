@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
@@ -13,7 +14,7 @@ import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { localizeNotification } from "@/lib/notification/message";
+import { localizeNotification, type NotificationMessageCode } from "@/lib/notification/message";
 import { useNotificationLink } from "@/components/use-notification-link";
 import { formatNotificationTimeAgo } from "@/lib/notification/time-ago";
 import { IconBell } from "./nav-icons";
@@ -40,10 +41,17 @@ function playNotificationSound() {
 	}
 }
 
+/**
+ * Results of commands the AI ran by itself. On the AI page their card shows the result where the owner is looking,
+ * and a toast per step covered the composer and its stop button on a phone. The inbox and its badge still count them.
+ */
+const SHOWN_ON_AI_CARD: ReadonlySet<string> = new Set<NotificationMessageCode>(["commandAutoCompleted", "commandAutoFailed"]);
+
 /* ── Notification bell with real-time WebSocket push ──────── */
 
 export function NotificationBell() {
 	const { t, locale } = useI18n();
+	const onAiPage = /^\/ai(\/|$)/.test(usePathname() ?? "");
 	const [isOpen, setIsOpen] = useState(false);
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	const [notifications, setNotifications] = useState<Array<{
@@ -156,10 +164,11 @@ export function NotificationBell() {
 		if (ids.size > 100) ids.delete(ids.values().next().value!);
 		const preferences = readUserPreferencesCache() ?? defaultUserPreferences;
 		if (!preferences.notificationsEnabled) return;
+		if (onAiPage && SHOWN_ON_AI_CARD.has(lastNotification.messageCode ?? "")) return;
 		const { title, message } = localizeNotification(lastNotification, t);
 		if (!isOpen) addToast("info", title || message);
 		if (preferences.notificationSound) playNotificationSound();
-	}, [lastNotification, t, addToast, isOpen]);
+	}, [lastNotification, t, addToast, isOpen, onAiPage]);
 
 	useEffect(() => {
 		if (lastNotification) {

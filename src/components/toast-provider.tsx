@@ -100,10 +100,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ toasts, addToast, removeToast }}>
       {children}
-      {/* A phone sheet uses the bottom edge for its actions. Its portal is a body sibling. */}
+      {/* A phone's bottom edge holds the navigation and a page's own controls: a sheet's actions, the AI page's
+          composer and its stop button. Its toasts take the top, under the top bar, and never reach down that far. */}
       <div className="pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[var(--z-toast,60)] flex max-h-[calc(100dvh-6rem)] w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto lg:bottom-5 lg:right-5
-        max-sm:[body:has([data-motion=sheet])_&]:bottom-auto max-sm:[body:has([data-motion=sheet])_&]:top-[calc(0.75rem+env(safe-area-inset-top))]
-        max-sm:[body:has([data-motion=sheet])_&]:max-h-[30dvh]">
+        max-sm:bottom-auto max-sm:top-[calc(var(--topbar-height)+0.5rem+env(safe-area-inset-top))] max-sm:max-h-[30dvh]">
         {toasts.map((toast) => {
           const style = TOAST_STYLES[toast.type];
           const Icon = TOAST_ICONS[toast.type];

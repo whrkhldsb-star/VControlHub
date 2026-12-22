@@ -41,10 +41,17 @@ describe("ToastProvider", () => {
 		fireEvent.click(screen.getByText("Show Success"));
 		expect(screen.getByText("Saved successfully")).toBeInTheDocument();
 		expect(screen.getByRole("status")).toHaveTextContent("Saved successfully");
-		expect(screen.getByRole("status").parentElement).toHaveClass(
-			"max-sm:[body:has([data-motion=sheet])_&]:bottom-auto",
-			"max-sm:[body:has([data-motion=sheet])_&]:top-[calc(0.75rem+env(safe-area-inset-top))]",
-		);
+	});
+
+	it("keeps a phone's bottom edge free: its toasts stack under the top bar on every page", () => {
+		renderToast();
+		fireEvent.click(screen.getByText("Show Success"));
+		fireEvent.click(screen.getByText("Show Error"));
+		const stack = screen.getByRole("status").parentElement!;
+		expect(screen.getByRole("alert").parentElement).toBe(stack);
+		expect(stack).toHaveClass("max-sm:bottom-auto", "max-sm:top-[calc(var(--topbar-height)+0.5rem+env(safe-area-inset-top))]", "max-sm:max-h-[30dvh]");
+		// Wider screens keep the corner above the bottom navigation, and the desktop corner.
+		expect(stack).toHaveClass("bottom-[calc(4.75rem+env(safe-area-inset-bottom))]", "lg:bottom-5");
 	});
 
 	it("shows error and warning toasts with correct icons", () => {

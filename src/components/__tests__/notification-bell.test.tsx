@@ -19,6 +19,9 @@ vi.mock("@/lib/ws/use-ws-notifications", () => ({
   useWsNotifications: () => ws.state,
 }));
 
+const navigation = vi.hoisted(() => ({ pathname: "/dashboard" }));
+vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
+
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }));
 
 vi.mock("next/link", () => ({
@@ -33,7 +36,33 @@ describe("NotificationBell", () => {
     vi.useRealTimers();
     window.localStorage.clear();
     ws.state = { connected: false, hasInitialCount: false, lastNotification: null, unreadCount: 0 };
+    navigation.pathname = "/dashboard";
     vi.mocked(api.get).mockResolvedValue({ unreadCount: 1, notifications: [] });
+  });
+
+  it("leaves the result of a command the AI ran by itself to its card on the AI page, and still counts it", async () => {
+    ws.state = { ...ws.state, connected: true, hasInitialCount: true };
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ notificationsEnabled: true, notificationSound: false }));
+    navigation.pathname = "/ai";
+    const view = render(<NotificationBell />, { locale: "en" });
+    const notice = (id: string, messageCode: string) => ({
+      id, title: id, message: "", messageCode, messageParams: { titleKey: "notification.command.generic" }, createdAt: new Date().toISOString(),
+    });
+    ws.state = { ...ws.state, lastNotification: notice("step-1", "commandAutoCompleted"), unreadCount: 1 };
+    view.rerender(<NotificationBell />);
+    ws.state = { ...ws.state, lastNotification: notice("step-2", "commandAutoFailed"), unreadCount: 2 };
+    view.rerender(<NotificationBell />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("2");
+
+    // Anything else still announces itself there, and the same result elsewhere does too.
+    ws.state = { ...ws.state, lastNotification: notice("waiting", "commandPending"), unreadCount: 3 };
+    view.rerender(<NotificationBell />);
+    expect(await screen.findByRole("status")).toHaveTextContent("New command pending approval");
+    navigation.pathname = "/servers";
+    ws.state = { ...ws.state, lastNotification: notice("step-3", "commandAutoCompleted"), unreadCount: 4 };
+    view.rerender(<NotificationBell />);
+    expect(await screen.findByText("Command run by the AI completed")).toBeInTheDocument();
   });
 
   it("applies notification preferences to new alerts while keeping the inbox count", async () => {
