@@ -42,6 +42,8 @@ test("stale budget save conflicts and the correct customer's draft restores", as
 	const ok = await saved;
 	expect(ok.status()).toBe(200);
 	expect(ok.request().postDataJSON()).toEqual({ name: draft });
+	// The form closes and the list follows by itself; a reload in the middle of that would be cut off.
+	await expect(page.locator(`#budget-${a}`)).toContainText(draft);
 	await page.reload();
 	await expect(name).toHaveValue("");
 	await expect(page.locator(`#budget-${a}`)).toContainText(draft);
