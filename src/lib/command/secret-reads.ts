@@ -30,6 +30,8 @@ const asksSecretStore = anyOf(
   inStatement(program("pass"), word("show")),
   inStatement(program("reg"), word("save|export", "i"), /\bHK(?:LM|EY_LOCAL_MACHINE)\\(?:SAM|SECURITY)\b/i),
   inStatement(program("netsh"), /\bkey=clear\b/i),
+  // What Windows signs in with by itself.
+  ({ text }) => /\bDefaultPassword\b/i.test(text) && !/\b(?:reg\s+(?:add|delete)|(?:Set|New|Remove)-ItemProperty)\b/i.test(text),
 );
 
 /** What another host serves is no file of this one. */

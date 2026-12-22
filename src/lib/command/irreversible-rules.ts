@@ -1,4 +1,4 @@
-import { cutsAccess, stopsService } from "./access-rules";
+import { changesEveryFirewallRule, cutsAccess, stopsService } from "./access-rules";
 import { anyOf, anyStatement, inStatement, program, word, type PatternRule } from "./command-text";
 import { deletesManagedResource, destroysDatabase, removesEssentialPackage, removesVolumes } from "./data-loss-rules";
 import { changesSystemDirectory, deletesDirectoryTree, deletesListing, deletesSystemDirectory } from "./deletion-rules";
@@ -12,6 +12,8 @@ const REDIRECTS_TO_DEVICE = new RegExp(String.raw`>\|?\s*${BLOCK_DEVICE}`, "i");
 const ENDS_IN_DEVICE = new RegExp(String.raw`\s${BLOCK_DEVICE}\S*(?=\s*(?:$|[<>]))`, "i");
 const POWER = program("shutdown|reboot|halt|poweroff");
 const PARTITION_EDITOR = program("s?fdisk|gdisk|parted");
+/** The switch that lets a cmdlet restart the host once it is done: `Install-WindowsFeature … -Restart`. */
+const RESTARTS_WHEN_DONE = word("-(?:Restart|(?:Auto|Force)(?:Reboot|Restart))|/forcerestart", "i");
 /** `fdisk -l` and `parted -l` only list. */
 const LISTS_PARTITIONS = word("-l|--list|-d|--dump");
 
@@ -49,9 +51,15 @@ export const CRITICAL_DENYLIST_RULES: readonly PatternRule[] = [
       ({ statements, windows }) => !windows && statements.some((statement) => POWER.test(statement) && !OTHER_POWER.test(statement)),
       inStatement(program("shutdown"), /\s[-/][rspgh]\b/i),
       inStatement(program("init|telinit"), /^\s+[016](?=\s|$)/),
-      inStatement(program("systemctl"), word("reboot|soft-reboot|poweroff|halt|kexec|(?:rescue|emergency)(?:\\.target)?|suspend|hibernate|hybrid-sleep")),
+      inStatement(program("systemctl|loginctl"), word("reboot|soft-reboot|poweroff|halt|kexec|(?:rescue|emergency)(?:\\.target)?|suspend|hibernate|hybrid-sleep")),
+      inStatement(program("kexec"), word("-e|--exec")),
       inStatement(program("(?:Stop|Restart)-Computer|psshutdown")),
       ({ text }) => /\bWin32_OperatingSystem\b[^\n]{0,80}?\.(?:Reboot|\w*Shutdown)\(/i.test(text),
+      ({ pipelines }) => pipelines.some((pipeline) => /\bInvoke-(?:Cim|Wmi)Method\b/i.test(pipeline) && /\bWin32_OperatingSystem\b/i.test(pipeline) && word("Reboot|(?:Win32)?Shutdown", "i").test(pipeline)),
+      inStatement(program("wmic"), word("os", "i"), word("reboot|(?:win32)?shutdown", "i")),
+      ({ statements, windows }) => windows && statements.some((statement) => RESTARTS_WHEN_DONE.test(statement)),
+      inStatement(program("UsoClient"), word("RestartDevice", "i")),
+      ({ text }) => /\bSetSuspendState\b/i.test(text),
       ({ text }) => text.includes("/proc/sysrq-trigger"),
     ),
   },
@@ -63,6 +71,7 @@ export const CRITICAL_DENYLIST_RULES: readonly PatternRule[] = [
       inStatement(program("ip6?tables[\\w-]*"), word("-[FX]|--flush|--delete-chain")),
       stopsService("ufw|firewalld|nftables|iptables|mpssvc"),
       inStatement(program("netsh"), /firewall\s+reset\b|\bstate\s+off\b/i),
+      changesEveryFirewallRule,
       inStatement(program("Set-NetFirewallProfile"), /-Enabled[\s:]+(?:\$?false|0)\b/i),
     ),
   },
@@ -71,6 +80,7 @@ export const CRITICAL_DENYLIST_RULES: readonly PatternRule[] = [
     test: anyOf(
       inStatement(program("crontab"), word("-[a-z]*r[a-z]*")),
       inStatement(program("crontab"), /^\s+\/dev\/null\b/),
+      inStatement(program("rm|unlink"), /\s\/var\/spool\/cron\/\S/),
       inStatement(program("schtasks"), word("/delete", "i"), /\s\*(?=\s|$)/),
       ({ pipelines }) => pipelines.some((pipeline) => /^[^|]*\bGet-ScheduledTask\s*\|\s*Unregister-ScheduledTask\b/i.test(pipeline)),
     ),

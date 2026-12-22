@@ -53,6 +53,8 @@ export const SENSITIVE_FILE_GLOBS = [
   // Written once by an installer.
   "initialadminpassword",
   "initial_root_password",
+  "unattend.xml",
+  "autounattend.xml",
   "debian.cnf",
   "*.pem",
   "*.key",
@@ -113,6 +115,9 @@ const CANONICAL_SENSITIVE_PROBE_PATHS = [
   "/windows/system32/inetsrv/config/applicationhost.config",
   "/programdata/ssh/ssh_host_ed25519_key",
   "/programdata/vcontrolhub/agent.json",
+  // `C:\\Program Files\\…` is looked at from its last space on.
+  "/files/vcontrolhub/agent.json",
+  "/etc/vcontrolhub/agent.json",
   "/users/user/.ssh/id_rsa",
   "/users/user/.ssh/id_ed25519",
   "/users/user/.aws/credentials",
@@ -209,12 +214,16 @@ function win32Segment(segment: string): string {
   return segment === "." || segment === ".." ? segment : segment.replace(/[. ]+$/, "");
 }
 
+/** What this platform's own Agent signs in with, in its folder wherever that was installed. */
+const AGENT_CREDENTIAL = /^(?:file-)?agent\.json/;
+
 function hasSensitiveSegment(segments: string[], checkShortNames = false): boolean {
   const lower = segments.map((segment) => segment.toLowerCase());
   return lower.some(
     (segment, index) =>
       SENSITIVE_PATH_SEGMENTS.has(segment) ||
       SENSITIVE_PATH_SEGMENTS.has(`${segment}/${lower[index + 1] ?? ""}`) ||
+      (segment === "vcontrolhub" && AGENT_CREDENTIAL.test(lower[index + 1] ?? "")) ||
       (checkShortNames && WINDOWS_SHORT_NAME_ALIAS.test(segment)),
   );
 }

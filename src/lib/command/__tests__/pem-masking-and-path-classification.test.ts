@@ -71,7 +71,7 @@ describe("masked private keys and paths that hold secrets", () => {
       'systeminfo "/s" 10.0.0.5',
       "tasklist '/s' 10.0.0.5",
       "systeminfo ^/s 10.0.0.5",
-      'ipconfig "/release"',
+      'ipconfig "/registerdns"',
       "systeminfo /unknown",
       "tasklist /u admin",
     ]) {

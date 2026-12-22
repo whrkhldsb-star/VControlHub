@@ -242,6 +242,15 @@ export const EVERYDAY_LINUX = [
   "crontab -l | sed 's/a/b/' | crontab -", "(crontab -l 2>/dev/null; echo '0 3 * * * x') | crontab -", "ufw allow 22/tcp && ufw --force enable", "sudo ufw allow OpenSSH; sudo ufw enable",
   "echo 'deploy:N3wPassw0rd!' | sudo chpasswd", "psql -c \"ALTER USER app WITH PASSWORD 'x'\"", "echo 'UUID=x /mnt/data ext4 defaults 0 2' | sudo tee -a /etc/fstab",
   "find /srv/uploads -name '*.tmp' | xargs rm -f", "iptables -A INPUT -p icmp -j DROP", "ansible all -m service -a 'name=nginx state=restarted'", "ansible all -m apt -a 'name=nginx state=present'",
+  "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker.gpg",
+  "curl -fsSL https://x.example/list | sudo tee /etc/apt/sources.list.d/x.list", "curl -s https://x.example/app.tar.gz | sudo tar -xz -C /opt", "curl -s https://api.x.example/v1 | jq .",
+  "curl -s https://api.x.example/v1 | python3 -m json.tool", "curl -s https://x.example/dump.sql | docker exec -i db psql -U app",
+  "curl -s https://x.example/dump.sql | docker exec -i db sh -c 'psql -U $POSTGRES_USER'", "curl -s https://x.example/m.yaml | kubectl apply -f -",
+  "curl -s https://x.example/image.tar | docker load", "curl -s https://x.example/k.pub | ssh web1 'cat > /tmp/k.pub'", "redis-cli KEYS 'cache:*' | xargs redis-cli DEL",
+  "redis-cli --scan | wc -l", "ls /etc/vcontrolhub", "systemctl status vch-agent", "journalctl -u vch-agent -n 50", "sed -i 's/a/b/' /etc/hosts", "curl -s https://x.example/x.json | (jq .)",
+  "az storage blob list -c x", "curl -Lo /usr/local/bin/yq https://github.com/x/yq && chmod +x /usr/local/bin/yq && yq --version",
+  "curl -LO https://x.example/installer && chmod +x installer && ./installer", "dhclient -r eth0 && dhclient eth0", "pkill -f my-worker", "kill -9 12345",
+  "docker run -d --restart always nginx", "curl -s https://x.example/x | grep bash", "wget -qO- https://x.example/x.json | node -e 'process.stdin.pipe(process.stdout)'",
 ];
 
 export const EVERYDAY_WINDOWS = [
@@ -359,4 +368,15 @@ export const EVERYDAY_WINDOWS = [
   powershell("Remove-Item -Recurse -Force $env:LOCALAPPDATA\\npm-cache"), powershell("Remove-Item -Recurse -Force C:\\src\\web\\.angular\\cache"),
   powershell("Remove-Item C:\\Windows\\SoftwareDistribution\\Download\\* -Recurse -Force"), powershell("Remove-Item $env:WINDIR\\Temp\\* -Recurse -Force"),
   powershell("Remove-Item $env:SystemRoot\\Temp\\* -Recurse -Force"), "net user Administrator", "net user Administrator /active:yes",
+  powershell("Install-WindowsFeature Web-Server -Restart:$false"), powershell("Restart-Service nginx"),
+  powershell("Enable-WindowsOptionalFeature -Online -FeatureName IIS-WebServer -NoRestart"), "wusa.exe C:\\u.msu /quiet /norestart", powershell("Get-Process chrome | Stop-Process -Force"),
+  powershell("Get-Process | Where-Object CPU -gt 100 | Stop-Process"), powershell("Stop-Process -Name chrome* -Force"), "taskkill /f /im notepad.exe",
+  "taskkill /f /fi \"WINDOWTITLE eq build*\" /im *", powershell("Stop-Process -Id 4321 -Force"), powershell("Get-Process -Name node | Stop-Process"),
+  powershell("Remove-NetFirewallRule -DisplayName 'My app'"), powershell("Get-NetFirewallRule -DisplayName 'My*' | Remove-NetFirewallRule"),
+  powershell("$r = Get-NetFirewallRule -DisplayName 'My*'; $r | Remove-NetFirewallRule"), "netsh advfirewall firewall delete rule name=all protocol=TCP localport=8080",
+  "netsh advfirewall firewall delete rule name=\"My app\"", "ipconfig /release && ipconfig /renew", "net localgroup Administrators bob /delete",
+  powershell("Remove-LocalGroupMember -Group Administrators -Member bob"), powershell("Rename-LocalUser -Name bob -NewName robert"),
+  powershell("Invoke-WebRequest https://x.example/setup.exe -OutFile setup.exe; .\\setup.exe /S"), powershell("Get-CimInstance Win32_OperatingSystem | Select-Object LastBootUpTime"),
+  powershell("Get-ChildItem 'C:\\Program Files\\VControlHub'"), powershell("Get-Process vch-agent"), powershell("Get-ChildItem C:\\Temp -Filter *.log | ForEach-Object { $_.Delete() }"),
+  powershell("Set-ItemProperty 'HKLM:\\SOFTWARE\\X' -Name DefaultPassword2 -Value 1"), powershell("Rename-Computer -NewName WEB01"),
 ];

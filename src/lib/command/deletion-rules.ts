@@ -69,7 +69,7 @@ const LISTING_NARROWS = /\s-(?:Filter|Include|Exclude)\b|\|\s*(?:Where(?:-Object
 export const deletesListing: CommandTest = ({ pipelines }) => pipelines.some((pipeline) => {
   const [listing, ...stages] = pipeline.split("|");
   const operands = listingOperands(listing!);
-  const deletion = stages.map((stage) => deletionOperands(`${stage} `)).find((words) => words !== null);
+  const deletion = stages.map((stage) => /\$_\.Delete\(/i.test(stage) ? [stage] : deletionOperands(`${stage} `)).find((words) => words !== null);
   if (!operands || !deletion || !emptiesFolder(`${operands.find((operand) => operand !== "" && !operand.startsWith("-")) ?? "."}/*`)) return false;
   return !LISTING_NARROWS.test(pipeline) || (deletion.some((entry) => INTO_FOLDERS.test(entry)) && !/\s-File\b/i.test(listing!));
 });

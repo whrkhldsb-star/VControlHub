@@ -1,5 +1,5 @@
 /** Commands that lose what a database, a volume, a cloud or a cluster holds, or the packages a host cannot do without. */
-import { anyOf, anyStatement, inOrder, inStatement, operandsOf, program, word } from "./command-text";
+import { anyOf, anyStatement, inOrder, inStatement, operandsOf, program, word, type CommandTest } from "./command-text";
 import { deletionOperands, isDisposable } from "./deletion-rules";
 
 /** `docker volume rm`, and the `-v` / `--volumes` of `rm`, `down` and `prune`. What follows `run` or `exec` is the container's. */
@@ -25,6 +25,15 @@ const emptiedOperands = operandsOf(program("truncate|unlink|shred|Clear-Content"
 /** `: > app.db` and `cp /dev/null app.db` leave an empty file. */
 const EMPTIES_DATABASE_FILE = /^\s*(?::\s*)?>\s*\S+\.(?:db|sqlite3?)(?=\s|$)|\bcp\s+\/dev\/null\s+\S+\.(?:db|sqlite3?)(?=\s|$)/i;
 
+const LISTS_EVERY_KEY = /\s(?:KEYS\s+\*|--scan)(?=\s|$)/i;
+const KEYS_NARROWED = /\s--pattern\s+(?!\*(?:\s|$))/i;
+/** `redis-cli --scan | xargs redis-cli del`: what FLUSHDB does, one key after the other. */
+const deletesEveryKey: CommandTest = ({ pipelines }) => pipelines.some((pipeline) => {
+  const [listing, ...stages] = pipeline.split("|");
+  return /\b(?:redis|valkey|keydb)-cli\b/i.test(listing!) && LISTS_EVERY_KEY.test(listing!) && !KEYS_NARROWED.test(listing!) &&
+    stages.some((stage) => /\bxargs\b/.test(stage) && word("DEL|UNLINK", "i").test(stage));
+});
+
 export const destroysDatabase = anyOf(
   ({ text }) => /\bDROP\s+(?:DATABASE|SCHEMA|TABLE|KEYSPACE|OWNED)\b|\bTRUNCATE\s+TABLE\b|\bdropDatabase\s*\(|\bREPAIR_ALLOW_DATA_LOSS\b/i.test(text),
   // A backup loaded over the live database: what came in since is gone.
@@ -40,6 +49,7 @@ export const destroysDatabase = anyOf(
   // Without a condition the statement reaches every row.
   ({ text }) => text.split(";").some((statement) => /\b(?:DELETE\s+FROM\s+\S|UPDATE\s+\S+\s+SET\s)/i.test(statement) && !/\bWHERE\s+(?!(?:1\s*=\s*1|1|true)\s*$)/i.test(statement)),
   ({ text }) => /\b(?:redis|valkey|keydb)-cli\b/i.test(text) && /\bFLUSH(?:ALL|DB)\b/i.test(text),
+  deletesEveryKey,
   inStatement(program("dropdb|pg_dropcluster")),
   inStatement(program("(?:mysql|mariadb-)admin"), word("drop")),
   inStatement(program("wp"), word("db|site"), word("reset|drop|clean|empty|delete")),
@@ -53,7 +63,7 @@ export const destroysDatabase = anyOf(
 const DELETING_TOOLS: ReadonlyArray<readonly [tools: string, words: string]> = [
   ["terraform|tofu|terragrunt|pulumi", "-{0,2}destroy"],
   ["aws", "terminate-instances|delete-\\S+"],
-  ["az|gcloud|doctl|hcloud|oci|openstack|linode-cli|vultr-cli|scw|ibmcloud|eksctl|kops|k3d|kind|minikube|velero", "\\S*(?:delete|destroy|terminate)"],
+  ["az|gcloud|doctl|hcloud|oci|openstack|linode-cli|vultr-cli|scw|ibmcloud|eksctl|kops|k3d|kind|minikube|velero", "\\S*(?:delete(?:-batch)?|destroy|terminate)"],
   ["heroku|flyctl|fly|railway|wrangler|netlify|gh", "\\S*(?:delete|destroy)"],
   ["qm|pct|lxc|incus|multipass|vagrant", "destroy|delete|purge"],
   ["virsh", "undefine|vol-delete|pool-delete"],
