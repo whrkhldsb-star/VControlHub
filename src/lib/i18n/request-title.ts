@@ -6,7 +6,10 @@ import type { TFn } from "./core";
  */
 const LABELS: ReadonlyArray<readonly [prefix: string, key: string]> = [
 	["Deployment: ", "common.requestTitle.deployment"],
+	["Rollback deployment: ", "common.requestTitle.rollback"],
 	["Scheduled task: ", "common.requestTitle.schedule"],
+	["Scheduled task retry: ", "common.requestTitle.scheduleRetry"],
+	["AI automation: ", "common.requestTitle.automation"],
 ];
 
 export function localizeRequestTitle(title: string, t: TFn): string {
