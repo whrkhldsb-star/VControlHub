@@ -1,7 +1,6 @@
-import { BusinessError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
 import { usesAgentOnly } from "./client-connection";
 import { executeSshCommand, type RemoteCommandInput } from "./client-session";
+import { AgentOfflineError } from "./refusals";
 
 export {
   buildSshParamsFromServer,
@@ -39,7 +38,7 @@ export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ st
    if (result) return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };
    // Only null proves the Agent never took this job. A nonzero result or a lost
    // acknowledgement must never execute the operation a second time over SSH.
-   if (usesAgentOnly(input)) throw new BusinessError(t("backend.server.agentOfflineNoFallback"));
+   if (usesAgentOnly(input)) throw new AgentOfflineError();
  }
  // The Agent enqueue transaction already fences transfers. Direct SSH has no
  // job row: take the transfer lock for this command (including SSH fallback)

@@ -104,7 +104,7 @@ export async function claimSyncJob(
 			] },
 			select: { id: true },
 		});
-		if (busy) throw new ConflictError(t("backend.sync.destinationBusy"));
+		if (busy) throw new ConflictError(t(busy.id === jobId ? "backend.sync.alreadyRunning" : "backend.sync.destinationBusy"));
 		const claimed = await tx.syncJob.updateMany({
 			where: { id: jobId, updatedAt: job.updatedAt, ...options?.expectedOccurrence, status: { in: ["IDLE", "ERROR"] } },
 			// A stop request is addressed to one run: none is carried into this one, however the last one ended.

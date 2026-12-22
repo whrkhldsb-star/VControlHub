@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { assertSyncSourceUsable } from "../runtime-preflight";
 import { buildSyncReportView } from "../report";
-import { remoteFailure, remoteStep, SyncEndpointError } from "../endpoint-failure";
+import { atSyncEndpoint, remoteFailure, remoteStep, SyncEndpointError } from "../endpoint-failure";
+import { AgentOfflineError, HostKeyNotPinnedError } from "@/lib/ssh/refusals";
 import { decodeStructuredMessage, localizeStructuredMessage } from "@/lib/i18n/structured-message";
 
 const command = vi.hoisted(() => vi.fn());
@@ -62,6 +63,17 @@ it.each([
 		expect(sentence).toContain("/srv/copy");
 	}
 	expect(error.english).toBe(localizeStructuredMessage(stored, "en"));
+});
+
+it.each([
+	["its Agent is away and no SSH login is stored", () => new AgentOfflineError(), "agentOffline"],
+	["its host key was never confirmed", () => new HostKeyNotPinnedError(), "hostKey"],
+] as const)("names the server nothing connects to because %s", async (_, refusal, reason) => {
+	const error = await atSyncEndpoint(at, Promise.reject(refusal())).catch((caught: unknown) => caught);
+	expect(error).toBeInstanceOf(SyncEndpointError);
+	expect(error).toMatchObject({ status: 422, details: { side: "target", reason } });
+	expect((error as SyncEndpointError).message).toContain("backup box");
+	expect((error as SyncEndpointError).english).toContain("backup box");
 });
 
 it("[P2-5] passes a stop request and an already typed refusal through unchanged", async () => {

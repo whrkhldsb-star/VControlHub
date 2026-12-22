@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
 import type { SshConnectionParams } from "./client-connection";
 import { openSftpChannel, sftpDeadline } from "./sftp-operations";
+import { AgentOfflineError } from "./refusals";
 
 /** A file operation requires a successful Agent result. */
 export async function execAgentOnly(input: SshConnectionParams, command: string, timeoutMs = 60_000, signal = input.signal) {
@@ -11,7 +12,7 @@ export async function execAgentOnly(input: SshConnectionParams, command: string,
   if (!input.agentServerId) throw new BusinessError(t("backend.server.agentIdentityMissing"));
   const { executeAgentCommand } = await import("./agent-transport");
   const result = await executeAgentCommand({ serverId: input.agentServerId, command, timeoutMs, signal, expectedIdentity: input.expectedIdentity });
-  if (!result) throw new BusinessError(t("backend.server.agentOfflineNoFallback"));
+  if (!result) throw new AgentOfflineError();
   if (result.exitCode !== 0) {
     throw new BusinessError(result.stderr || result.stdout || t("backend.server.agentCommandFailed", { code: result.exitCode }));
   }

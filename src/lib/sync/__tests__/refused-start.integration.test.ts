@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { t } from "@/lib/i18n/service-translations";
 import { decodeStructuredMessage, localizeStructuredMessage } from "@/lib/i18n/structured-message";
 import { execRemoteCommand } from "@/lib/ssh/client";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
@@ -67,7 +68,7 @@ describe.skipIf(!enabled)("a sync that cannot start says why", () => {
 		try {
 			await entered;
 			const logs = await prisma.syncLog.count({ where: { syncJobId: jobId } });
-			await expect(claimSyncJob(jobId)).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
+			await expect(claimSyncJob(jobId)).rejects.toMatchObject({ status: 409, code: "CONFLICT", message: t("backend.sync.alreadyRunning") });
 			// A refused inspection of a job that is running leaves the running job's record alone.
 			await recordRefusedSyncStart(jobId, new SyncEndpointError({ side: "target", server: "w7f target box", directory: "/srv/w7f-copy" }, "unreachable"), new Date());
 			expect(await prisma.syncLog.count({ where: { syncJobId: jobId } })).toBe(logs);

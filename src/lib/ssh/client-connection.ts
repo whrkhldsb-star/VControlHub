@@ -9,6 +9,7 @@ import { getSshEnforceHostKeyPin } from "@/lib/settings/cached-flags";
 import type { AgentIdentity } from "./agent-transport";
 import { canonicalHostKeyFingerprint } from "./fingerprint";
 import { decryptServerPassword, decryptStoredSshKey, type StoredSshKey } from "@/lib/ssh/ssh-key-crypto";
+import { HostKeyNotPinnedError } from "./refusals";
 
 export type SshConnectionParams = {
   signal?: AbortSignal;
@@ -66,7 +67,7 @@ type PinnedConnectConfig = ConnectConfig & { [PIN_CUSTOMER_HOST_SYMBOL]?: boolea
 export function createSshConfig(input: SshConnectionParams): ConnectConfig {
  const expectedHostKey = stripHostKeyFingerprintPrefix(input.hostKeySha256);
  if (input.enforceHostKeyPin && !expectedHostKey && !(input.onHostKeySha256 && input.rejectUnknownHostKeyAfterCapture)) {
-   throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
+   throw new HostKeyNotPinnedError();
  }
  const config: PinnedConnectConfig = {
   host: input.connectHost ?? input.host,

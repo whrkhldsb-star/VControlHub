@@ -15,6 +15,7 @@ import { resolveStorageSshCredentials } from "./sftp-credentials";
 
 import { buildSshParamsFromServer, resolveRemoteHomeDirectory, type SshConnectionParams } from "./client";
 import { createLogger } from "@/lib/logging";
+import { HostKeyNotPinnedError } from "./refusals";
 
 const logger = createLogger("ssh-server-target");
 
@@ -73,7 +74,7 @@ export async function loadEnabledServerForSsh(serverId: string, expectedTeamId?:
 }
 
 async function buildServerSshTarget(server: SshServerRow, expectedTeamId?: string | null): Promise<SshServerTarget> {
-  if (server.managementMode !== "AGENT" && !server.hostKeySha256?.trim()) throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
+  if (server.managementMode !== "AGENT" && !server.hostKeySha256?.trim()) throw new HostKeyNotPinnedError();
   const ssh = await buildSshParamsFromServer(server, server.sshKey, expectedTeamId);
   return { server, ssh };
 }
@@ -110,7 +111,7 @@ export async function loadEnabledServerForSftp(serverId: string, expectedTeamId?
     assertDirectCredentialsConfigured(server);
     const target = await buildServerSshTarget(server, expectedTeamId);
     if ((!target.ssh.agentServerId || target.ssh.password || target.ssh.privateKey) && !target.ssh.hostKeySha256?.trim()) {
-      throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
+      throw new HostKeyNotPinnedError();
     }
     const ssh = { ...target.ssh, signal };
     const home = await resolveLinuxHomeRoot(server.id, ssh);
@@ -129,7 +130,7 @@ export async function loadEnabledServerForSftp(serverId: string, expectedTeamId?
     throw new BusinessError(t("backend.server.windowsStorageRequiresSftp"));
   }
   const ssh = resolveStorageSshCredentials({ ...node, server });
-  if (!ssh.hostKeySha256?.trim()) throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
+  if (!ssh.hostKeySha256?.trim()) throw new HostKeyNotPinnedError();
   return { server, ssh: { ...ssh, signal, enforceHostKeyPin: true }, rootPath: node.basePath };
 }
 

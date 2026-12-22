@@ -41,8 +41,8 @@ import {
 } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { isHostKeyRejection } from "@/lib/ssh/host-key-error";
-
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "./sftp-timeout";
+import { HostKeyNotPinnedError } from "./refusals";
 
 const logger = createLogger("sftp-service");
 
@@ -165,7 +165,7 @@ function isAgentOnly(conn: SshConnectionParams) {
 function mapSshConnectError(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
   if (isHostKeyRejection(error)) {
-    return new BusinessError(t("backend.ssh.hostKeyNotPinned"));
+    return new HostKeyNotPinnedError();
   }
   return new Error(`SSH connection error: ${message}`);
 }

@@ -15,6 +15,7 @@ import {
   stripHostKeyFingerprintPrefix,
   type SshConnectionParams,
 } from "./client-connection";
+import { HostKeyNotPinnedError } from "./refusals";
 
 type PooledSsh = {
   client: Client;
@@ -289,7 +290,7 @@ export type RemoteCommandInput = SshConnectionParams & { command: string; stdin?
 
 export async function executeSshCommand(input: RemoteCommandInput, agentFallback: boolean) {
  if (agentFallback && input.agentServerId) {
-   if (!input.hostKeySha256) throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
+   if (!input.hostKeySha256) throw new HostKeyNotPinnedError();
    // The node could have changed while its Agent job was pending. Verify the
    // saved endpoint and credential again before opening a fallback connection.
    const { prisma } = await import("@/lib/db");

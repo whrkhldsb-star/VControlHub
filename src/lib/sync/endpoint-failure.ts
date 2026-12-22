@@ -3,6 +3,7 @@ import { isAbortError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { sshFailureKind } from "@/lib/ssh/host-key-error";
+import { AgentOfflineError, HostKeyNotPinnedError } from "@/lib/ssh/refusals";
 import { remoteDetail } from "./remote-result";
 
 export type SyncEndpoint = "source" | "target";
@@ -11,7 +12,7 @@ export type SyncEndpoint = "source" | "target";
 export type SyncEndpointLabel = { side: SyncEndpoint; server: string; directory: string };
 
 export type SyncEndpointReason = "directoryMissing" | "directoryUnreadable" | "sourceEmpty" | "systemDirectory"
-	| "missingCommand" | "unreachable" | "timeout" | "authentication" | "hostKey" | "checkFailed";
+	| "missingCommand" | "agentOffline" | "unreachable" | "timeout" | "authentication" | "hostKey" | "checkFailed";
 
 type RemoteResult = { stdout: string; stderr: string; exitCode: number | null };
 
@@ -58,13 +59,16 @@ export function remoteFailure(endpoint: SyncEndpointLabel, failure: { exitCode?:
 
 /**
  * Run one step of a run's preparation at `endpoint`. A refused, lost or timed-out connection becomes a
- * {@link SyncEndpointError} naming the side, the server and the directory; a typed error and a stop
- * request pass through unchanged.
+ * {@link SyncEndpointError} naming the side, the server and the directory, and so does a server that is not
+ * connected to at all (its Agent is away, its host key unconfirmed); any other typed error and a stop request
+ * pass through unchanged.
  */
 export async function atSyncEndpoint<T>(endpoint: SyncEndpointLabel, operation: Promise<T>): Promise<T> {
 	try {
 		return await operation;
 	} catch (error) {
+		if (error instanceof AgentOfflineError) throw new SyncEndpointError(endpoint, "agentOffline");
+		if (error instanceof HostKeyNotPinnedError) throw new SyncEndpointError(endpoint, "hostKey");
 		if (!(error instanceof Error) || error instanceof AppError || isAbortError(error)) throw error;
 		throw remoteFailure(endpoint, { detail: error.message });
 	}
