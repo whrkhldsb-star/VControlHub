@@ -316,6 +316,26 @@ describe("share token file route", () => {
     }
   });
 
+  it.each([["withdrawn", "分享链接已撤销"], ["expired", "分享链接已过期"], ["unknown", "分享链接无效"]])(
+    "[P3-8] sends a tab that follows a %s link's download back to the share's page, and a script its JSON", async (_kind, reason) => {
+      const token = "share-token-withdrawn-0001";
+      const params = { params: Promise.resolve({ token }) };
+      const { NotFoundError } = await import("@/lib/errors");
+      try {
+        vi.mocked(resolveShareToken).mockRejectedValue(new NotFoundError(reason));
+        for (const url of [`https://local/api/share/${token}`, `https://local/api/share/${token}?archive=1`]) {
+          const tab = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" } }), params);
+          expect(tab.status).toBe(303);
+          expect(tab.headers.get("location")).toBe(`/share/${token}`);
+          const script = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "empty" } }), params);
+          expect(script.status).toBe(404);
+          expect((await script.json()).message).toBe(reason);
+        }
+      } finally {
+        vi.mocked(resolveShareToken).mockReset();
+      }
+    });
+
   it("sends a tab back to the password form when the unlock ran out (S3-P2-6)", async () => {
     const token = "share-token-relock-0001";
     const url = `https://local/api/share/${token}?inline=1`;
@@ -335,7 +355,7 @@ describe("share token file route", () => {
       expect(script.headers.get("x-share-locked")).toBe("1");
       // A refusal that no password would change is not marked.
       vi.mocked(resolveShareToken).mockRejectedValue(new Error("expired"));
-      const expired = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "document" } }), params);
+      const expired = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "empty" } }), params);
       expect(expired.status).toBe(404);
       expect(expired.headers.get("x-share-locked")).toBeNull();
     } finally {

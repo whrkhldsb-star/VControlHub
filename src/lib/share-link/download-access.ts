@@ -188,10 +188,11 @@ export async function resolveShareDownloadAccess(
   } catch (err) {
     if (attempt?.allowed) await attempt.settle(isFailedPasswordGuess(err));
     const locked = err instanceof SharePasswordRequiredError;
-    // The unlock ran out (or was never made) and a link was followed in a tab: the share page asks for the
-    // password again. It used to show this error as raw JSON.
-    if (locked && !head && isDocumentNavigation(request)) {
-      return new Response(null, { status: 303, headers: { location: `/share/${encodeURIComponent(token)}?relock=1`, "cache-control": "no-store" } });
+    // A link followed in a tab goes back to the share's page, which says why: the unlock ran out (it asks for the
+    // password again), or the link was withdrawn or has expired. A tab used to save this refusal's JSON as a file
+    // named after the token; a script and the page's own check still get the JSON.
+    if (!head && isDocumentNavigation(request)) {
+      return new Response(null, { status: 303, headers: { location: `/share/${encodeURIComponent(token)}${locked ? "?relock=1" : ""}`, "cache-control": "no-store" } });
     }
     const message = getErrorMessage(err, t("apiShareToken.invalidToken", locale));
     const refused = apiError({ code: err instanceof ForbiddenError ? "FORBIDDEN" : "NOT_FOUND", message, status: err instanceof ForbiddenError ? 403 : 404 });
