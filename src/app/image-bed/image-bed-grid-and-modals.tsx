@@ -89,35 +89,25 @@ export function ImageGrid({
                 className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-[var(--surface)] p-2 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               >
                 {!img.isPublic ? <PrivateImageActions image={img} publishAndCopy={publishAndCopy} /> : <>
-                <ActionButton type="button" variant="ghost"
-                  onClick={() => copyLink(img.publicUrl)} className="min-h-11 min-w-11 px-2 text-xs"
-                  title={t("imageBedPage.copy.title.url")}
-                  aria-label={t("imageBedPage.copy.title.url")}
-                >
-                  <LinkIcon size={16} aria-hidden />
+                {/* What each copies stands on it: "M↓" and "H" had to be tried out. */}
+                <ActionButton type="button" size="sm" variant="secondary" className="max-md:min-h-11" icon={<LinkIcon size={13} aria-hidden />}
+                  onClick={() => copyLink(img.publicUrl)} aria-label={t("imageBedPage.copy.title.url")}>
+                  {t("imageBedPage.copy.link")}
                 </ActionButton>
-                <ActionButton type="button" variant="success"
-                  onClick={() => copyMarkdown(img)} square
-                  title={t("imageBedPage.copy.title.markdown")}
-                  aria-label={t("imageBedPage.copy.title.markdown")}
-                >
-                  M↓
+                <ActionButton type="button" size="sm" variant="secondary" className="max-md:min-h-11" onClick={() => copyMarkdown(img)} aria-label={t("imageBedPage.copy.title.markdown")}>
+                  Markdown
                 </ActionButton>
-                <ActionButton type="button" variant="outline"
-                  onClick={() => copyHTML(img)} square
-                  title={t("imageBedPage.copy.title.html")}
-                  aria-label={t("imageBedPage.copy.title.html")}
-                >
-                  H
+                <ActionButton type="button" size="sm" variant="secondary" className="max-md:min-h-11" onClick={() => copyHTML(img)} aria-label={t("imageBedPage.copy.title.html")}>
+                  HTML
                 </ActionButton>
                 </>}
                 {canDelete && (
-                  <ActionButton type="button" variant="danger"
+                  <ActionButton type="button" size="sm" variant="danger" className="max-md:min-h-11 max-md:min-w-11"
                     onClick={() => requestDelete(img)} square
                     title={t("imageBedPage.image.delete.aria")}
                     aria-label={t("imageBedPage.image.delete.aria")}
                   >
-                    <Trash2 size={16} aria-hidden />
+                    <Trash2 size={14} aria-hidden />
                   </ActionButton>
                 )}
               </div>

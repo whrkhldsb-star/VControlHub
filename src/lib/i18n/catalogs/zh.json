@@ -4351,6 +4351,7 @@
   "imageBedPage.batchSuccess": "批量操作成功，影响 {count} 张图片",
   "imageBedPage.copy.title.html": "复制 HTML",
   "imageBedPage.copy.title.markdown": "复制 Markdown",
+  "imageBedPage.copy.link": "链接",
   "imageBedPage.copy.title.url": "复制外链",
   "imageBedPage.copy.private": "私有图片无法通过外链访问",
   "imageBedPage.copy.publish": "公开并复制",

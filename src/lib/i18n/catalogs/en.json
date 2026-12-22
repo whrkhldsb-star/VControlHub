@@ -4314,6 +4314,7 @@
   "imageBedPage.batchSuccess": "Batch action succeeded, {count} {count|image|images} affected",
   "imageBedPage.copy.title.html": "Copy HTML",
   "imageBedPage.copy.title.markdown": "Copy Markdown",
+  "imageBedPage.copy.link": "Link",
   "imageBedPage.copy.title.url": "Copy link",
   "imageBedPage.copy.private": "Private images have no public link",
   "imageBedPage.copy.publish": "Make public and copy",
