@@ -684,7 +684,7 @@
   "alertRulesPage.badge.cooldown": "Cooldown {minutes}min",
   "alertRulesPage.badge.silence": "Silent {windows}",
   "alertRulesPage.badge.playbooks": "{count} linked {count|playbook|playbooks}",
-  "alertRulesPage.badge.webhookConfigured": "Webhook configured",
+  "alertRulesPage.badge.webhookMissing": "Webhook without an address",
   "alertRulesPage.channel.email": "Email",
   "alertRulesPage.channel.in_app": "In-app notification",
   "alertRulesPage.channel.telegram": "Telegram",

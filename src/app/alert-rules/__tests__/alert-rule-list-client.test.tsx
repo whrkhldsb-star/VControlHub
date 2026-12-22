@@ -135,8 +135,22 @@ describe("alert rules client", () => {
 		/>));
 
 		expect(screen.getByText("Webhook rule")).toBeInTheDocument();
-		expect(screen.getByText("Webhook 已配置")).toBeInTheDocument();
+		// The channel's own tag is enough: a second one saying that the address is set only repeated it.
+		expect(screen.getAllByText("Webhook")).toHaveLength(1);
+		expect(screen.queryByText("Webhook 未设地址")).not.toBeInTheDocument();
 		expect(screen.queryByText(/secret-token/)).not.toBeInTheDocument();
+	});
+
+	it("warns about a webhook channel that has no address", () => {
+		const rule = {
+			id: "rule1", name: "Load", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [], cooldownMinutes: 10,
+			playbookIds: [], escalationMinutes: 30, onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
+		};
+		render(wrap(<AlertRuleListClient header={header} defaultEscalationMinutes={30} servers={[]} canManage={true} rules={[
+			{ ...rule, notifyChannels: ["webhook"], webhookConfigured: false },
+			{ ...rule, id: "rule2", name: "Memory", notifyChannels: ["in_app"], webhookConfigured: false },
+		]} />));
+		expect(screen.getAllByText("Webhook 未设地址")).toHaveLength(1);
 	});
 
 	it("states the condition in words set apart by the layout, with Chinese punctuation", () => {
@@ -189,7 +203,6 @@ describe("alert rules client", () => {
 		render(wrap(page));
 
 		await waitFor(() => expect(screen.getByText("Webhook rule")).toBeInTheDocument());
-		expect(screen.getByText("Webhook 已配置")).toBeInTheDocument();
 		expect(screen.queryByText(/secret-token/)).not.toBeInTheDocument();
 	});
 

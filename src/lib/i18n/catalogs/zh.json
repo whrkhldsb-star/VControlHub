@@ -684,7 +684,7 @@
   "alertRulesPage.badge.cooldown": "冷却 {minutes}min",
   "alertRulesPage.badge.silence": "静默 {windows}",
   "alertRulesPage.badge.playbooks": "联动 Playbook {count} 个",
-  "alertRulesPage.badge.webhookConfigured": "Webhook 已配置",
+  "alertRulesPage.badge.webhookMissing": "Webhook 未设地址",
   "alertRulesPage.channel.email": "邮件",
   "alertRulesPage.channel.in_app": "站内通知",
   "alertRulesPage.channel.telegram": "Telegram",

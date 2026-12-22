@@ -85,7 +85,8 @@ export function AlertRuleCard({
 						{rule.notifyChannels.map((channel) => (
 							<Badge key={channel}>{channelLabel(t, channel)}</Badge>
 						))}
-						{rule.webhookConfigured ? <Badge tone="success">{t("alertRulesPage.badge.webhookConfigured")}</Badge> : null}
+						{/* The channel's own tag says that a webhook is in use; only one without an address needs a word. */}
+						{rule.notifyChannels.includes("webhook") && !rule.webhookConfigured ? <Badge tone="warning">{t("alertRulesPage.badge.webhookMissing")}</Badge> : null}
 						{rule.cooldownMinutes > 0 ? (
 							<Badge>{t("alertRulesPage.badge.cooldown", { minutes: rule.cooldownMinutes })}</Badge>
 						) : null}
