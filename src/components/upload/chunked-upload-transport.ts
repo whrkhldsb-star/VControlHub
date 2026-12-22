@@ -45,7 +45,8 @@ type Upload = {
   resumed: boolean;
 };
 
-type SavedSession = {
+/** What the browser keeps of an unfinished upload, under a key made of the account's scope and the file's content. */
+export type SavedUploadSession = {
   sessionId: string;
   filename: string;
   size: number;
@@ -55,19 +56,21 @@ type SavedSession = {
   refuseExisting?: boolean;
 };
 
+export const STORAGE_UPLOAD_KEY = "vcStorageUploadSession:";
+
 // Preserve both on-disk key formats, including the storage queue's account/customer scope.
 async function resumeKey(target: UploadTarget) {
   const { file, storageNodeId, relativePath, signal } = target;
   if (target.kind === "media") return mediaUploadResumeKey(file, storageNodeId, relativePath, signal);
   const scope = JSON.stringify([target.scope ?? "", await uploadContentFingerprint(file, signal)]);
-  return `vcStorageUploadSession:${scope}:${storageNodeId}:${relativePath}:${file.name}:${file.size}:${file.lastModified}`;
+  return `${STORAGE_UPLOAD_KEY}${scope}:${storageNodeId}:${relativePath}:${file.name}:${file.size}:${file.lastModified}`;
 }
 
-function readSession(key: string, target: UploadTarget): SavedSession | null {
+function readSession(key: string, target: UploadTarget): SavedUploadSession | null {
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
-    const saved = JSON.parse(raw) as SavedSession;
+    const saved = JSON.parse(raw) as SavedUploadSession;
     const { file } = target;
     if (!saved.sessionId || saved.filename !== file.name || saved.size !== file.size ||
         saved.lastModified !== file.lastModified) return null;
@@ -81,7 +84,7 @@ function readSession(key: string, target: UploadTarget): SavedSession | null {
 
 function saveSession({ key, target, session }: Upload) {
   const { file, storageNodeId, relativePath } = target;
-  const saved: SavedSession = {
+  const saved: SavedUploadSession = {
     sessionId: session.id, filename: file.name, size: file.size, lastModified: file.lastModified,
     storageNodeId, relativePath,
     refuseExisting: target.kind === "storage" ? target.refuseExisting ?? false : undefined,
@@ -103,7 +106,7 @@ function forgetSession(key: string, target: UploadTarget, sessionId: string) {
   }
 }
 
-const sessionUrl = (id: string) => `/api/images/upload/${encodeURIComponent(id)}`;
+export const uploadSessionUrl = (id: string) => `/api/images/upload/${encodeURIComponent(id)}`;
 
 export async function cancelSavedUpload(target: StorageUploadTarget) {
   const destination = { ...target, kind: "storage" } as const;
@@ -111,14 +114,14 @@ export async function cancelSavedUpload(target: StorageUploadTarget) {
   const saved = readSession(key, destination);
   if (!saved) return;
   try {
-    await api.delete(sessionUrl(saved.sessionId));
+    await api.delete(uploadSessionUrl(saved.sessionId));
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
   forgetSession(key, destination, saved.sessionId);
 }
 
-function canResume(target: UploadTarget, saved: SavedSession, session: MediaUploadSessionView) {
+function canResume(target: UploadTarget, saved: SavedUploadSession, session: MediaUploadSessionView) {
   if (target.kind === "storage") {
     if (session.status === "FINALIZING") {
       throw new ApiError(409, { code: "UPLOAD_FINALIZATION_BUSY", message: "storageUpload.finalizing" });
@@ -145,7 +148,7 @@ export async function openChunkedUpload(target: UploadTarget): Promise<Upload> {
   const saved = readSession(key, target);
   if (saved) {
     try {
-      const { session } = await api.get<{ session: MediaUploadSessionView }>(sessionUrl(saved.sessionId), { signal });
+      const { session } = await api.get<{ session: MediaUploadSessionView }>(uploadSessionUrl(saved.sessionId), { signal });
       signal?.throwIfAborted();
       if (canResume(target, saved, session)) return { key, target, session, resumed: true };
     } catch (error) {
@@ -202,7 +205,7 @@ function chunkRetryDelay(header: string | null) {
 }
 
 async function putChunk(upload: Upload, index: number, buffer: ArrayBuffer, retrySignal: AbortSignal) {
-  const url = `${sessionUrl(upload.session.id)}/chunk?index=${index}&size=${buffer.byteLength}`;
+  const url = `${uploadSessionUrl(upload.session.id)}/chunk?index=${index}&size=${buffer.byteLength}`;
   for (let attempt = 0; ; attempt++) {
     retrySignal.throwIfAborted();
     const response = await api.put<Response>(url, buffer, {

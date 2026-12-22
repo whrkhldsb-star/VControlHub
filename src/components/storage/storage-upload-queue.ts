@@ -53,7 +53,7 @@ export type UploadResult = { relativePath: string; size: number };
 /** Browser-owned transfer queue. File objects survive SPA route/dialog changes;
  * transport sessions persist acknowledged chunks across an explicit re-selection. */
 export class StorageUploadQueue {
-  constructor(private readonly scope = "") {}
+  constructor(readonly scope = "") {}
   private snapshot: QueuedUpload[] = [];
   private listeners = new Set<() => void>();
   private records = new Map<string, UploadRecord>();

@@ -18,6 +18,8 @@ import {
   X,
   Trash2,
 } from "@/components/icons";
+import { usePathname } from "next/navigation";
+import { InterruptedUploadRows, useInterruptedUploads } from "./interrupted-uploads";
 import { StorageUploadQueue, type QueuedUpload } from "./storage-upload-queue";
 import { endScopeSwitchRelease, isScopeSwitchReleasing, registerActiveWork } from "@/lib/forms/active-work-guard";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -56,7 +58,11 @@ export function StorageUploadStatus() {
   const { t } = useI18n();
   const items = useSyncExternalStore(queue.subscribe, queue.getSnapshot, serverSnapshot);
   const [collapsed, setCollapsed] = useState(false);
-  if (!items.length) return null;
+  const { rows, remove } = useInterruptedUploads(queue, items);
+  // Cut-off uploads wait where files are; the panel does not follow the person to every page for them alone.
+  const onFiles = usePathname()?.startsWith("/files") ?? false;
+  const interrupted = onFiles || items.length ? rows : [];
+  if (!items.length && !interrupted.length) return null;
   const active = items.filter((item) => ACTIVE_STATES.has(item.state));
   const failed = items.filter((item) => FAILED_STATES.has(item.state)).length;
   const done = items.filter((item) => item.state === "success").length;
@@ -75,7 +81,9 @@ export function StorageUploadStatus() {
       ? t("storageUpload.pausedCount", { count: paused })
       : failed
         ? t("storageUpload.failedCount", { count: failed })
-        : t("storageUpload.doneCount", { count: done });
+        : items.length
+          ? t("storageUpload.doneCount", { count: done })
+          : t("storageUpload.interruptedCount", { count: interrupted.length });
   return (
     <section
       role="region"
@@ -90,14 +98,16 @@ export function StorageUploadStatus() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-[var(--text-primary)]">{title}</p>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--surface-subtle)]" role="progressbar" aria-label={t("storageUpload.title")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-            <div className={cn("h-full rounded-full transition-[width]", failed && !active.length ? "bg-[var(--danger)]" : "bg-[var(--color-action)]")} style={{ width: `${percent}%` }} />
-          </div>
+          {items.length ? (
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--surface-subtle)]" role="progressbar" aria-label={t("storageUpload.title")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+              <div className={cn("h-full rounded-full transition-[width]", failed && !active.length ? "bg-[var(--danger)]" : "bg-[var(--color-action)]")} style={{ width: `${percent}%` }} />
+            </div>
+          ) : null}
         </div>
         <IconButton label={t(collapsed ? "storageUpload.expand" : "storageUpload.collapse")} aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)} className="h-8 w-8 shrink-0">
           <ChevronRight size={16} className={cn("transition-transform", collapsed ? "-rotate-90" : "rotate-90")} aria-hidden />
         </IconButton>
-        {active.length ? null : (
+        {active.length || !items.length ? null : (
           <IconButton label={t("storageUpload.clear")} onClick={() => queue.clearFinished()} className="h-8 w-8 shrink-0">
             <X size={16} aria-hidden />
           </IconButton>
@@ -105,7 +115,8 @@ export function StorageUploadStatus() {
       </div>
       {collapsed ? null : (
         <div className="border-t border-[var(--border-subtle)] px-3">
-          <UploadQueueItems queue={queue} />
+          {interrupted.length ? <InterruptedUploadRows queue={queue} rows={interrupted} onRemove={remove} /> : null}
+          {items.length ? <UploadQueueItems queue={queue} /> : null}
           {active.length && items.length > active.length ? (
             <div className="flex justify-end border-t border-[var(--border-subtle)] py-1.5">
               <button type="button" onClick={() => queue.clearFinished()} className="inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">

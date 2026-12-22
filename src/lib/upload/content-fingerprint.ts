@@ -1,4 +1,6 @@
 const ephemeral = new WeakMap<Blob, string>();
+/** A File is an immutable snapshot: resuming a paused upload need not read all of it again. */
+const known = new WeakMap<Blob, string>();
 
 export async function mediaUploadResumeKey(file: File, nodeId?: string, path?: string, signal?: AbortSignal) {
   const digest = await uploadContentFingerprint(file, signal);
@@ -19,6 +21,8 @@ export async function uploadContentFingerprint(file: Blob, signal?: AbortSignal)
     }
     return key;
   }
+  const before = known.get(file);
+  if (before) return before;
   const width = 4 * 1024 * 1024;
   const digests = new Uint8Array(Math.ceil(file.size / width) * 32);
   for (let offset = 0, index = 0; offset < file.size; offset += width, index++) {
@@ -33,5 +37,7 @@ export async function uploadContentFingerprint(file: Blob, signal?: AbortSignal)
     digests.set(new Uint8Array(await crypto.subtle.digest("SHA-256", buffer)), index * 32);
   }
   signal?.throwIfAborted();
-  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", digests)), b => b.toString(16).padStart(2, "0")).join("");
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", digests)), b => b.toString(16).padStart(2, "0")).join("");
+  known.set(file, digest);
+  return digest;
 }

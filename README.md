@@ -182,7 +182,7 @@ python3 scripts/webdav-http-smoke.py http://127.0.0.1:3000
 | 功能页面            | 59                                               |
 | API 路由文件        | 232                                              |
 | 数据模型            | 90                                               |
-| UI 组件           | 109                                              |
+| UI 组件           | 111                                              |
 | Docker 应用模板     | 42 (本地) + 社区源实时同步                                |
 | i18n            | 111 字典文件                                         |
 <!-- README_METRICS_END -->

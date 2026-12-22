@@ -2,6 +2,7 @@
 
 import { api } from "@/lib/http/api-client";
 import { DEFAULT_CHUNK_SIZE, type MediaUploadSessionView } from "@/lib/storage/client";
+import { whileSendingUpload } from "@/components/upload/interrupted-uploads";
 import {
   cancelSavedUpload,
   finishChunkedUpload,
@@ -43,15 +44,17 @@ export async function uploadStorageFileChunked(params: StorageUploadTarget & {
     return { session, relativePath, size: file.size, storageNodeId };
   }
 
-  await sendUploadChunks(upload, onProgress);
-  signal?.throwIfAborted();
-  onFinalizing?.();
-  // Aborting the HTTP request cannot undo a storage commit. Only the wait between busy responses is cancellable.
-  const complete = await withFinalizationRetry(
-    () => api.post<StorageChunkedResult>(`/api/storage/upload/${encodeURIComponent(session.id)}/complete`),
-    signal,
-  );
-  const progress = finishChunkedUpload(upload, complete.session);
-  onProgress?.(progress);
-  return complete;
+  return whileSendingUpload(session.id, async () => {
+    await sendUploadChunks(upload, onProgress);
+    signal?.throwIfAborted();
+    onFinalizing?.();
+    // Aborting the HTTP request cannot undo a storage commit. Only the wait between busy responses is cancellable.
+    const complete = await withFinalizationRetry(
+      () => api.post<StorageChunkedResult>(`/api/storage/upload/${encodeURIComponent(session.id)}/complete`),
+      signal,
+    );
+    const progress = finishChunkedUpload(upload, complete.session);
+    onProgress?.(progress);
+    return complete;
+  });
 }
