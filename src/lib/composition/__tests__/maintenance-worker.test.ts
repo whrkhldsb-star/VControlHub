@@ -67,6 +67,8 @@ vi.mock("@/lib/backup/vps-backup-service", () => ({
   abandonStalePendingVpsBackupRecords: vi.fn(async () => ({ abandoned: 0, ids: [] })),
 }));
 
+vi.mock("@/lib/ai/service", () => ({ removeUnusedConversations: vi.fn(async () => 0) }));
+
 vi.mock("@/lib/backup/service", () => ({
   abandonStaleRunningBackupRecords: vi.fn(async () => ({ abandoned: 0, ids: [] })),
 }));

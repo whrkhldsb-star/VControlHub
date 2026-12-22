@@ -22,6 +22,8 @@ export interface Provider {
 export interface ConvItem {
  id: string;
  title: string;
+ /** Nothing has named it yet; `title` then says "new conversation" in the reader's language. */
+ untitled?: boolean;
  providerId: string;
  model: string;
  systemPrompt: string | null;

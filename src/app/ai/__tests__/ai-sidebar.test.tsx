@@ -16,6 +16,7 @@ function renderSidebar(matchesMobile: boolean, activeConvId: string | null = nul
     configurable: true,
     value: vi.fn().mockReturnValue({ matches: matchesMobile }),
   });
+  const onNewConv = vi.fn();
   const onSelectConv = vi.fn();
   const onToggleSidebar = vi.fn();
   render(
@@ -24,14 +25,14 @@ function renderSidebar(matchesMobile: boolean, activeConvId: string | null = nul
       conversations={[conversation]}
       activeConvId={activeConvId}
       namesPage={activeConvId === null}
-      onNewConv={vi.fn()}
+      onNewConv={onNewConv}
       onSelectConv={onSelectConv}
       onDeleteConv={vi.fn()}
       onToggleSidebar={onToggleSidebar}
       onToggleProviders={vi.fn()}
     />,
   );
-  return { onSelectConv, onToggleSidebar };
+  return { onNewConv, onSelectConv, onToggleSidebar };
 }
 
 describe("AiSidebar", () => {
@@ -44,6 +45,13 @@ describe("AiSidebar", () => {
     await user.keyboard("{Enter}");
 
     expect(onSelectConv).toHaveBeenCalledWith("conv-1");
+    expect(onToggleSidebar).toHaveBeenCalledWith(false);
+  });
+
+  it("shows a phone the conversation it just started instead of the drawer over it", async () => {
+    const { onNewConv, onToggleSidebar } = renderSidebar(true);
+    await userEvent.click(screen.getByRole("button", { name: "新对话" }));
+    expect(onNewConv).toHaveBeenCalledOnce();
     expect(onToggleSidebar).toHaveBeenCalledWith(false);
   });
 

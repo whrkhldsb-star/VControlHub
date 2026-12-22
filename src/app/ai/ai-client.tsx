@@ -78,9 +78,10 @@ export function AiClient({
     }, [refreshList, addToast, t]),
   };
   const {
-    conversations, activeConvId, setActiveConvId, activeConv, messages,
+    conversations, activeConvId, setActiveConvId, activeConv, messages, messagesLoaded,
     setMessages, messagesError, retryMessages, refreshConversations, upsertConversation,
   } = workspace;
+  const tier = startingTier(capabilities, conversations[0]);
   const provider = useAiProviders(initialProviders, workspace, addToast);
   const { providers, activeProvider, currentModelCaps, loadProviderModels, refreshProviders } = provider;
   const { stream, tracker, pendingApprovals } = useAiTrackedChat(workspace, addToast);
@@ -114,7 +115,7 @@ export function AiClient({
     openProviderPanel: canManageProviders ? () => setShowProviders(true) : undefined,
     currentModelCaps,
     serverToolsByDefault: capabilities.canUseServerTools === true,
-    startingTier: startingTier(capabilities, conversations[0]),
+    startingTier: tier,
     addToast,
   });
   const { composerDirty, handleNewConv, resetDraft, sendDraft } = composer;
@@ -226,6 +227,9 @@ export function AiClient({
   });
   const settings = useAiConversationSettings(workspace, composerDirty, addToast);
   const { showSettings, setShowSettings, settingsDirty, requestSettingsAction, closeSettings } = settings;
+  // Nothing was asked in the open conversation yet: it already is the new one.
+  const unused = !working && !showSettings && messagesLoaded && messages.length === 0
+    && activeConv?.untitled === true && !activeConv.pinnedServerIds?.length;
 
   return (
     <div
@@ -251,23 +255,18 @@ export function AiClient({
         conversations={conversations}
         activeConvId={activeConvId}
         namesPage={!activeConv}
-        onNewConv={() =>
-          leaveGuarded(() => requestSettingsAction(() => {
+        onNewConv={() => {
+          if (unused) composer.inputProps.textareaRef.current?.focus();
+          else leaveGuarded(() => requestSettingsAction(() => {
             setShowSettings(false);
             void handleNewConv();
-          }))
-        }
+          }));
+        }}
         onSelectConv={(id) => {
-          if (id === activeConvId) {
-            if (!window.matchMedia("(min-width: 768px)").matches) setShowSidebar(false);
-            return;
-          }
+          if (id === activeConvId) return;
           leaveGuarded(() => requestSettingsAction(() => {
             setShowSettings(false);
             setActiveConvId(id);
-            // On phones the sidebar overlays the conversation; selecting a
-            // conversation must dismiss it or the composer stays hidden.
-            if (!window.matchMedia("(min-width: 768px)").matches) setShowSidebar(false);
           }));
         }}
         onDeleteConv={(id) => {
@@ -379,8 +378,9 @@ export function AiClient({
             onQuickStart={(choice) => void handleQuickStart(choice)}
             servers={servers}
             capabilities={capabilities}
+            startingTier={tier}
             onOpenSidebar={() => setShowSidebar(true)}
-            onExample={composer.handleExample}
+            onExample={(prompt, choice) => composer.handleExample(prompt, choice ? () => handleQuickStart(choice) : undefined)}
           />
         )}
       </div>

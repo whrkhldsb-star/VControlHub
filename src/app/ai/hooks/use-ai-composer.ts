@@ -118,14 +118,15 @@ export function useAiComposer({
     void sendMessage(recovered.args);
   }, [activeConvId, streaming, messages, sendMessage, lastRequest, setFileAttachments, addToast, t, composerDirty, textareaRef]);
 
-  const handleExample = (prompt: string) => {
+  /** `start` opens the conversation an example lands in when none is open; without one it starts with the defaults. */
+  const handleExample = (prompt: string, start: () => unknown = () => handleNewConv()) => {
     pendingDraftRef.current = prompt;
     if (activeConvId) {
       setInput(prompt);
       pendingDraftRef.current = null;
       textareaRef.current?.focus();
     } else {
-      void handleNewConv();
+      void start();
     }
   };
 

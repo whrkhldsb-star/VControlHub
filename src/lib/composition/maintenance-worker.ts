@@ -25,6 +25,7 @@ import {
 } from "@/lib/backup/vps-backup-service";
 import { abandonStaleRunningBackupRecords } from "@/lib/backup/service";
 import { pruneAuditLogs } from "@/lib/audit/retention";
+import { removeUnusedConversations } from "@/lib/ai/service";
 import { pruneExpiredRevokedSessions } from "@/lib/auth/session-revocation";
 import { pruneExpiredExtractionIntents } from "@/lib/files/extraction-journal";
 import { pruneInstallReveals } from "@/lib/quick-service/install-reveal";
@@ -164,6 +165,11 @@ async function tick(reason: string, canClaim: () => boolean) {
       }
       const failed = Object.keys(pruned.failed);
       if (failed.length > 0) throw new Error(`history prune failed for ${failed.join(", ")}`);
+    });
+
+    await runStep("remove-unused-ai-conversations", async () => {
+      const removed = await removeUnusedConversations();
+      if (removed > 0) logger.info("removed unused AI conversations", { workerId: WORKER_ID, removed });
     });
 
     await runStep("abandon-stale-running-backups", async () => {

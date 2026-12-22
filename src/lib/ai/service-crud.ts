@@ -17,6 +17,7 @@ import {
 	withDisclosablePins,
 } from "./conversation-access";
 import { widensAutomationScope } from "./execution-mode";
+import { UNTITLED_CONVERSATION_TITLES } from "./conversation-title";
 
 export {
 	createProvider,
@@ -86,7 +87,7 @@ export async function createConversation(input: CreateConversationInput, session
 
 	const created = await prisma.aiConversation.create({
 		data: {
-			title: input.title?.trim() || "New conversation",
+			title: input.title?.trim() || UNTITLED_CONVERSATION_TITLES[0],
 			providerId: input.providerId,
 			model: input.model,
 			systemPrompt: input.systemPrompt ?? null,

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useConversations } from "../hooks/use-conversations";
 import { api } from "@/lib/http/api-client";
+import { renderHookWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
@@ -52,6 +53,13 @@ describe("useConversations", () => {
     expect(result.current.activeConvId).toBeNull();
     expect(result.current.activeConv).toBeNull();
     expect(result.current.messages).toEqual([]);
+  });
+
+  it("names a conversation nothing has named yet in the reader's language", () => {
+    const { result } = renderHookWithI18n(() => useConversations({
+      initialConversations: [{ ...fixture("c1"), title: "New conversation" }, { ...fixture("c2"), title: "新对话" }, fixture("c3")],
+    }), { locale: "en" });
+    expect(result.current.conversations.map(({ title, untitled }) => [title, untitled])).toEqual([["New chat", true], ["New chat", true], ["Conv c3", undefined]]);
   });
 
   it("setActiveConvId updates the active id and triggers a messages fetch", async () => {

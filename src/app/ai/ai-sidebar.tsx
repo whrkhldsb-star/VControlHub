@@ -36,6 +36,10 @@ export function AiSidebar({
 }: SidebarProps) {
   const { t } = useI18n();
   const Title = namesPage ? "h1" : "h2";
+  // On phones the list is a drawer over the chat: opening or starting a conversation closes it.
+  const closeDrawer = () => {
+    if (window.matchMedia?.("(max-width: 767px)").matches) onToggleSidebar(false);
+  };
   // Client-side title filter — conversation counts here are personal-scale,
   // no server round-trip needed.
   const [filter, setFilter] = useState("");
@@ -70,8 +74,11 @@ export function AiSidebar({
               <Title className="ui-title-section">{t("aiPage.sidebarTitle")}</Title>
             </div>
             <ActionButton icon={<Plus size={16} aria-hidden />} size="sm" variant="primary"
-              onClick={onNewConv}
-             >
+              onClick={() => {
+                onNewConv();
+                closeDrawer();
+              }}
+            >
               {t("aiPage.newConversation")}
             </ActionButton>
           </div>
@@ -110,12 +117,10 @@ export function AiSidebar({
                 <button type="button" aria-pressed={activeConvId === conv.id}
                   className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
                   onClick={() => {
-                  onSelectConv(conv.id);
-                  if (window.matchMedia?.("(max-width: 767px)").matches) {
-                    onToggleSidebar(false);
-                  }
-                }}
-              >
+                    onSelectConv(conv.id);
+                    closeDrawer();
+                  }}
+                >
                 <svg className="h-4 w-4 flex-shrink-0 opacity-50" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                 </svg>

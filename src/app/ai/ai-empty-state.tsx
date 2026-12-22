@@ -34,13 +34,15 @@ type Props = {
   onOpenProviders?: () => void;
   onNewConv: () => void;
   onOpenSidebar: () => void;
-  /** Prefills the composer (creating a conversation first when needed). */
-  onExample?: (prompt: string) => void;
+  /** Prefills the composer, in a conversation that starts with the choice the quick start shows (if it shows one). */
+  onExample?: (prompt: string, choice?: QuickStartChoice) => void;
   /** Start a conversation on a server, in a tier (offered when the account may use the server tools). */
   onQuickStart?: (choice: QuickStartChoice) => void;
   /** Servers the quick start may pin (`server:read`). */
   servers?: AiServerOption[];
   capabilities?: AiCapabilities;
+  /** The tier the quick start offers first (`startingTier` in ai-automation-mode). */
+  startingTier?: "ASSISTED" | "AUTO";
 };
 
 /** Example prompts shown once a provider exists — they double as the
@@ -58,6 +60,7 @@ export function AiEmptyState({
   onQuickStart,
   servers = [],
   capabilities = DEFAULT_AI_CAPABILITIES,
+  startingTier = "ASSISTED",
 }: Props) {
   const { t } = useI18n();
   const exampleLabel = (id: string) => {
@@ -67,13 +70,15 @@ export function AiEmptyState({
   };
   // One server: it is the one to work on. Several: the first is preselected only when there is no other choice.
   const [serverId, setServerId] = useState<string>(() => (servers.length === 1 ? servers[0]!.id : ""));
-  const [selection, setMode] = useState<AutomationMode>("ASSISTED");
+  const [selection, setMode] = useState<AutomationMode>(startingTier);
   const mode = modeLockReason(selection, capabilities) ? "ASSISTED" : selection;
   const quickStart = Boolean(onQuickStart) && capabilities.canUseServerTools === true;
+  const choice = quickStart ? { serverId: serverId || null, mode } : undefined;
   const pickable = capabilities.canReadServers ? servers.slice(0, QUICK_START_SERVER_LIMIT) : [];
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6 text-center text-[var(--text-muted)] sm:px-6">
-      <div data-card className="p-0 w-full max-w-lg px-5 py-6 sm:p-8">
+    // Centred by the card's own margins: `justify-center` would put the top of a card taller than the screen out of reach.
+    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-6 text-center text-[var(--text-muted)] sm:px-6">
+      <div data-card className="p-0 my-auto w-full max-w-lg px-5 py-6 sm:p-8">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--accent)]">
           <svg
             className="h-7 w-7 opacity-80"
@@ -158,7 +163,7 @@ export function AiEmptyState({
                 {EXAMPLE_IDS.map((id) => (
                   <Chip
                     key={id}
-                    onClick={() => onExample(t(`aiPage.slashPrompt.${id}`))}
+                    onClick={() => onExample(t(`aiPage.slashPrompt.${id}`), choice)}
                   >
                     {exampleLabel(id)}
                   </Chip>
@@ -169,12 +174,12 @@ export function AiEmptyState({
               <ActionButton variant="secondary" onClick={onOpenSidebar}>
                 {t("aiPage.openConversations")}
               </ActionButton>
-              {quickStart ? (
+              {choice ? (
                 <ActionButton
                   icon={<Plus size={16} aria-hidden />}
                   variant="primary"
                   data-quick-start-submit=""
-                  onClick={() => onQuickStart?.({ serverId: serverId || null, mode })}
+                  onClick={() => onQuickStart?.(choice)}
                 >
                   {t("aiPage.quickStart.start")}
                 </ActionButton>

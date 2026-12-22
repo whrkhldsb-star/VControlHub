@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { UNTITLED_CONVERSATION_TITLES } from "./conversation-title";
 
 // The active user message is the durable generation token. Clearing history deletes it.
 // A process crash leaves a bounded reservation. Each generation attempt receives its own
@@ -80,7 +81,7 @@ export function finishChatGeneration(
       const title = chars.length && firstQuestion !== "(attachment)" && firstQuestion !== "(附件)"
         ? chars.slice(0, 30).join("") + (chars.length > 30 ? "..." : "") : null;
       await tx.$executeRaw`UPDATE ai_conversations c SET
-        title = CASE WHEN ${title}::text IS NOT NULL AND c.title IN ('New conversation', '新对话') AND NOT EXISTS (
+        title = CASE WHEN ${title}::text IS NOT NULL AND c.title IN (${Prisma.join(UNTITLED_CONVERSATION_TITLES)}) AND NOT EXISTS (
           SELECT 1 FROM ai_messages m WHERE m."conversationId" = c.id AND m.role = 'user' AND m.id <> ${userMessageId}
         ) THEN ${title} ELSE c.title END,
         "updatedAt" = GREATEST((clock_timestamp() AT TIME ZONE 'UTC'), c."updatedAt" + interval '1 millisecond')

@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isUntitledConversation } from "@/lib/ai/conversation-title";
 import { api } from "@/lib/http/api-client";
+import { useI18n } from "@/lib/i18n/use-locale";
 import type { ConvItem, ConversationPage, Message } from "../ai-types";
 
 export type UseConversationsInput = {
@@ -15,6 +17,8 @@ export type UseConversationsResult = {
   setActiveConvId: (id: string | null) => void;
   activeConv: ConvItem | null;
   messages: Message[];
+  /** The active conversation's history arrived: an empty `messages` then means that nothing was said in it. */
+  messagesLoaded: boolean;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   /** What went wrong loading the active conversation's history; null while it is fine. */
   messagesError: unknown;
@@ -43,8 +47,13 @@ export function useConversations({
   initialConversations,
   initialActiveConvId = null,
 }: UseConversationsInput): UseConversationsResult {
-  const [conversations, setConversations] = useState<ConvItem[]>(
+  const { t } = useI18n();
+  const [stored, setConversations] = useState<ConvItem[]>(
     initialConversations,
+  );
+  const conversations = useMemo(
+    () => stored.map((conv) => isUntitledConversation(conv.title) ? { ...conv, title: t("aiPage.newConversation"), untitled: true } : conv),
+    [stored, t],
   );
   const [activeConvId, setActiveConvId] = useState<string | null>(initialActiveConvId);
   const [messages, writeMessages] = useState<Message[]>([]);
@@ -53,6 +62,7 @@ export function useConversations({
     messageVersion.current++;
     writeMessages(value);
   }, []);
+  const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [messagesError, setMessagesError] = useState<unknown>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -64,6 +74,7 @@ export function useConversations({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- activeConvId 切换时同步清空消息列表,避免旧会话残留闪烁
     setMessages([]);
+    setMessagesLoaded(false);
     setMessagesError(null);
     if (!activeConvId) {
       return;
@@ -76,6 +87,7 @@ export function useConversations({
       .then((data) => {
         if (cancelled || version !== messageVersion.current) return;
         if (data.conversation?.messages) setMessages(data.conversation.messages);
+        setMessagesLoaded(true);
       })
       .catch((error: unknown) => {
         // The list stays empty, and the page says why: swallowed, the failure looked like a conversation in
@@ -118,6 +130,7 @@ export function useConversations({
     setActiveConvId,
     activeConv,
     messages,
+    messagesLoaded,
     setMessages,
     messagesError,
     retryMessages,
