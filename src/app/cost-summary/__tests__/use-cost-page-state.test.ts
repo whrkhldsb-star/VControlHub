@@ -191,6 +191,21 @@ describe("useCostPageState", () => {
 			expect(result.current.formError).toBeNull();
 		});
 
+		it("takes an amount with thousands separators, and says of a negative one that it cannot be", async () => {
+			const { result } = setup();
+			const enter = (amount: string) => act(() => { result.current.openCreate(); result.current.setForm({ category: "vps", provider: "aws", amount, currency: "CNY", effectiveDate: "2026-08-01", notes: "" } as never); });
+			enter("12,345.50");
+			await act(async () => { await result.current.submitForm(); });
+			expect(mocks.api.post).toHaveBeenCalledWith("/api/cost/entries", expect.objectContaining({ amount: "12345.50" }));
+			mocks.api.post.mockClear();
+			for (const [amount, reason] of [["-5", /不能为负|negative/], ["1,00", /数字|number/]] as const) {
+				enter(amount);
+				await act(async () => { await result.current.submitForm(); });
+				expect(result.current.formError).toMatch(reason);
+			}
+			expect(mocks.api.post).not.toHaveBeenCalled();
+		});
+
 		it("says in the dialog which required field is missing, before anything is sent", async () => {
 			const { result } = setup();
 			act(() => { result.current.openCreate(); });

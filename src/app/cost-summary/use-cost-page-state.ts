@@ -12,7 +12,7 @@ import type {
   CostSummary,
 } from "@/lib/cost/types";
 
-import { emptyForm, formatAmount, isValidDate } from "./cost-page-shared";
+import { emptyForm, formatAmount, isValidDate, plainAmount } from "./cost-page-shared";
 import { describeFailure } from "@/lib/http/error-message";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import type { ToastFn } from "@/components/toast-provider";
@@ -222,12 +222,13 @@ export function useCostPageState(options: {
   const submitForm = async () => {
     if (!canManage) return;
     setFormError(null);
-    if (!form.provider.trim() || !form.amount.trim() || !isValidDate(form.effectiveDate)) {
+    const amount = plainAmount(form.amount);
+    if (!form.provider.trim() || !amount || !isValidDate(form.effectiveDate)) {
       setFormError(t("costPage.form.error.required"));
       return;
     }
     const signed = adjustmentForId || editingEntry?.tags.some(tag => tag.startsWith("adjustment-for:"));
-    const amountCheck = (signed ? adjustmentAmountSchema : costAmountSchema).safeParse(form.amount.trim());
+    const amountCheck = (signed ? adjustmentAmountSchema : costAmountSchema).safeParse(amount);
     if (!amountCheck.success) {
       setFormError(firstSchemaSentence(amountCheck.error) ?? t("costPage.form.error.required"));
       return;
@@ -237,7 +238,7 @@ export function useCostPageState(options: {
       const payload = {
         category: form.category,
         provider: form.provider.trim(),
-        amount: form.amount.trim(),
+        amount,
         currency: form.currency,
         ...(sourceDateLocked ? {} : { effectiveDate: form.effectiveDate }),
         ...(adjustmentForId ? { adjustmentForId } : {}),

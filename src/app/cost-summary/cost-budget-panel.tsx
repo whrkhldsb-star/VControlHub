@@ -15,7 +15,7 @@ import { useToast } from "@/components/toast-provider";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import type { CostBudgetRecord, CostCategory, CostCurrency } from "@/lib/cost/types";
-import { CATEGORIES, inputClass } from "./cost-page-shared";
+import { CATEGORIES, inputClass, plainAmount } from "./cost-page-shared";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { UI_TONE } from "@/lib/ui/classes";
 import { persistBudgetDraft, restoreBudgetDraft, type BudgetDraft, type BudgetFormValues } from "./budget-draft";
@@ -155,7 +155,7 @@ export function CostBudgetPanel({
 
   const submit = async () => {
     const name = form.name.trim();
-    const limitAmount = form.limitAmount.trim();
+    const limitAmount = plainAmount(form.limitAmount);
     setFormError(null);
     if (!name) {
       setFormError(t("costPage.budget.error.nameRequired"));
@@ -167,7 +167,7 @@ export function CostBudgetPanel({
     }
     if (editing) {
       // An edit sends what changed, and nothing when nothing did.
-      const changes = changedBudgetFields(editing, form);
+      const changes = changedBudgetFields(editing, { ...form, limitAmount });
       if (Object.keys(changes).length === 0) {
         addToast("info", t("costPage.unchanged"));
         closeEdit();

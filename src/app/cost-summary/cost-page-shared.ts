@@ -40,6 +40,12 @@ export function emptyForm(): {
 	};
 }
 
+/** "1,000.50" and "1，000.50" as the number they stand for; anything else as typed, for the check to refuse. */
+export function plainAmount(text: string): string {
+	const value = text.trim();
+	return /^-?\d{1,3}([,，]\d{3})+(\.\d+)?$/.test(value) ? value.replace(/[,，]/g, "") : value;
+}
+
 export function isValidDate(s: string): boolean {
 	return isCalendarDate(s);
 }

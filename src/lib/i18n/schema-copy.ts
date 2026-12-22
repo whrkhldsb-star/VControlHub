@@ -21,6 +21,7 @@ export const SCHEMA_COPY_ZH: Readonly<Record<string, string>> = {
 	"action.id is required": "缺少 action.id",
 	"actionId is required": "缺少 actionId",
 	"Amount must be a number with at most 2 decimal places": "金额必须是数字，最多保留 2 位小数",
+	"Amount cannot be negative": "金额不能为负；退款或抵扣请用原条目的“添加调整”",
 	"Amount must be between 0 and 9999999999.99": "金额必须在 0 到 9999999999.99 之间",
 	"Announcement ID is required": "缺少公告 ID",
 	"API Key is required": "请填写 API Key",
