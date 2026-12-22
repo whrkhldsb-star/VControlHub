@@ -10,7 +10,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { createLogger } from "@/lib/logging";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { collectAllHealth } from "./service-collect";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/monitoring/sample-interval";
 import { getRuntimeSettingNumber, getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import {
   pruneMetricSnapshots,

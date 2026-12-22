@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { counterOrNull, fullestDisk, normalizeServerMetrics, parseDfSizeLabel, parseUptimeSeconds } from "../normalize";
-import { classifyPublicNode, freshnessWindowMs, type StatusInput } from "../status";
+import { freshnessWindowMs } from "@/lib/monitoring/sample-interval";
+import { classifyPublicNode, type StatusInput } from "../status";
 import { formatAge, formatDuration, formatIecBytes, formatIecRate, formatLatency, formatPercent } from "../format";
 
 describe("normalize", () => {

@@ -16,15 +16,11 @@
  * must then show old numbers as old instead of as current.
  */
 
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
+import { freshnessWindowMs } from "@/lib/monitoring/sample-interval";
 
 export type PublicNodeStatus = "online" | "offline" | "unknown" | "stale" | "maintenance";
 
 export const AGENT_HEARTBEAT_FRESH_MS = 90_000;
-/** A verdict or sample stays current for this many report intervals. */
-export const FRESHNESS_INTERVALS = 3;
-/** Lower bound of the freshness window, so a 60 s Agent tolerates jitter. */
-export const MIN_FRESHNESS_MS = 180_000;
 
 export type StatusInput = {
 	maintenance: boolean;
@@ -49,15 +45,6 @@ export type StatusResult = {
 	/** True when an Agent heartbeat is current (independent of metrics). */
 	heartbeatFresh: boolean;
 };
-
-/**
- * How long a verdict stays current. Every writer stores its report interval with the verdict; one it could not
- * store (an out-of-range value is kept as null) counts as the sampler's default cadence.
- */
-export function freshnessWindowMs(intervalSeconds: number | null | undefined): number {
-	const interval = intervalSeconds && intervalSeconds > 0 ? intervalSeconds : HEALTH_SAMPLE_INTERVAL_MINUTES * 60;
-	return Math.max(MIN_FRESHNESS_MS, interval * FRESHNESS_INTERVALS * 1000);
-}
 
 export function classifyPublicNode(input: StatusInput): StatusResult {
 	const nowMs = input.now.getTime();

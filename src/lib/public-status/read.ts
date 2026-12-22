@@ -10,7 +10,7 @@
 import type { CounterDto } from "@/lib/monitoring/counters";
 import type { Prisma } from "@prisma/client";
 import { dayCoverageMinutes } from "@/lib/uptime/coverage";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/monitoring/sample-interval";
 import { prisma } from "@/lib/db";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
 import {
