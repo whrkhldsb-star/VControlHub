@@ -17,7 +17,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `service-recovery.ts`, `staged-recovery.ts` | Recovery of stale `RUNNING` requests (archive, conservative fail, or epoch-fenced reconciliation); re-queues stuck `APPROVED` ones |
 | `reviewed-content.ts` | Canonical `execute_command` digest and verification against locked request, targets and timeout |
 | `execution-queue.ts`, `execution-worker.ts`, `worker.ts` | Job payload and enqueue; job claim loop and lease heartbeat; maintenance sweep |
-| `risk-classifier.ts`, `sensitive-paths.ts` | Pure risk classifier and sensitive-path matcher |
+| `risk-classifier.ts`, `windows-read-only.ts`, `windows-powershell-read.ts`, `sensitive-paths.ts` | Pure risk classifier, what counts as a read on a Windows server (everything else there is high) and the sensitive-path matcher |
 | `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
 | `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
 | `reissue.ts` | Whether a producer that retries on its own may issue a request's operation again (`readCommandReissue`, exported from `@/lib/command`) |

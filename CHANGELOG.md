@@ -4,6 +4,10 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+### Changed
+
+- Read-only commands on a Windows server are rated as reads in the form the hub asks for, `powershell -NoProfile -Command "…"`: `Get-` cmdlets, piped at most into cmdlets that select, filter, sort or format, and `netstat`, `sc query` and `schtasks /query`. They were all rated high before, so approval policies held them back and the assistant never ran them on its own. Reads of the registry, environment and certificate drives, and of another computer, are rated high now.
+
 ## [0.2.0] - 2026-12-22
 
 The first release since 0.1.0. The sections below record the work since then in detail; the main changes:

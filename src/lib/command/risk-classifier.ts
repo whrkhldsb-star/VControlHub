@@ -18,12 +18,13 @@ import { classifySingleSegment } from "./posix-segment-risk";
 import { parseShellChain } from "./posix-shell";
 import { CRITICAL_DENYLIST_RULES, HIGH_RISK_RULES, isHighOrCriticalRisk, maxRiskLevel, type CommandRiskLevel } from "./risk-rules";
 import { commandMentionsSensitivePath } from "./sensitive-paths";
+import { isPowerShellReadProgram } from "./windows-powershell-read";
 import { hasWindowsChainOrPipe, isSafeWindowsReadOnlyCommand } from "./windows-read-only";
 
 export { parseShellChain, type ShellChain } from "./posix-shell";
 export { isHighOrCriticalRisk, maxRiskLevel, type CommandRiskLevel } from "./risk-rules";
 
-export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v4";
+export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v5";
 
 export interface CommandRiskAssessment {
   level: CommandRiskLevel;
@@ -104,11 +105,11 @@ export function classifyCommandRisk(
 
   // 3. Windows classification
   if (operatingSystem.toUpperCase() === "WINDOWS") {
-    const isSafeWinRead =
+    const isSafeWinRead = isPowerShellReadProgram(command) || (
       !hasWindowsChainOrPipe(command) &&
       !hasCommandSubstitutionOrChain(command) &&
       !hasWriteRedirection(command) &&
-      isSafeWindowsReadOnlyCommand(command);
+      isSafeWindowsReadOnlyCommand(command));
     if (isSafeWinRead) {
       reasons.add("low.windows_readonly");
     } else {

@@ -1,8 +1,8 @@
 const WINDOWS_PWSH_WRAPPER_RE =
   /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*)/i;
 
-const WINDOWS_SAFE_CMDLET_RE =
-  /^Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)(?:\s|$)/i;
+export const WINDOWS_SAFE_CMDLET_RE =
+  /^Get-(?:Service|Process|ChildItem|Content|Date|TimeZone|Uptime|ComputerInfo|HotFix|Volume|Disk|PhysicalDisk|Partition|PSDrive|NetAdapter|NetIPAddress|NetIPConfiguration|NetRoute|NetTCPConnection|NetUDPEndpoint|DnsClientServerAddress|ScheduledTask|ScheduledTaskInfo|LocalUser|EventLog|WinEvent|CimInstance|WmiObject)(?:\s|$)/i;
 
 const WINDOWS_SAFE_SIMPLE_READ_RE = /^(?:whoami|dir|type)(?:\.exe)?(?:\s|$)/i;
 const WINDOWS_NOARG_READ_RE = /^(?:hostname|ver)(?:\.exe)?(?:\s+\/\?)?\s*$/i;
@@ -10,6 +10,11 @@ const WINDOWS_SYSTEMINFO_RE = /^systeminfo(?:\.exe)?(?:\s+(.*))?$/i;
 const WINDOWS_TASKLIST_RE = /^tasklist(?:\.exe)?(?:\s+(.*))?$/i;
 const WINDOWS_IPCONFIG_RE = /^ipconfig(?:\.exe)?(?:\s+(.*))?$/i;
 const WINDOWS_SAFE_FORMATS = new Set(["table", "list", "csv"]);
+/** Connection lists only: an interval (a bare number) would never end. */
+const WINDOWS_NETSTAT_RE = /^netstat(?:\.exe)?(?:\s+-(?:[abefnoqrst]{1,8}|p\s+(?:TCP|UDP|IP|ICMP)(?:v6)?))*$/i;
+/** Service state and configuration, by service name. Only as cmd.exe runs it: in PowerShell `sc` writes a file. */
+const WINDOWS_SC_READ_RE = /^sc(?:\.exe)?\s+(?:query|queryex|qc|qdescription|qfailure)(?:\s+(?:[\w.-]+|"[\w .-]+"))?$/i;
+const WINDOWS_SCHTASKS_RE = /^schtasks(?:\.exe)?\s+\/query(?:\s+(.*))?$/i;
 
 /** Tokenize simple Windows CLI arguments; rejects cmd escapes (`^`) or unmatched quotes. */
 function tokenizeSimpleWindowsArgs(rawArgs: string): Array<{ value: string; quoted: boolean }> | null {
@@ -128,8 +133,27 @@ function isSafeWindowsTasklistArgs(rawArgs: string): boolean {
   return true;
 }
 
+/** schtasks /query on this host. /s, /u and /p would ask another one; /xml prints whole definitions. */
+function isSafeWindowsSchtasksArgs(rawArgs: string): boolean {
+  const tokens = tokenizeSimpleWindowsArgs(rawArgs);
+  if (!tokens) return false;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!.quoted ? "" : tokens[i]!.value.toLowerCase();
+    if (token === "/v" || token === "/nh") continue;
+    const next = tokens[i + 1];
+    if (token === "/fo" && next && WINDOWS_SAFE_FORMATS.has(next.value.toLowerCase())) { i += 1; continue; }
+    if (token === "/tn" && next && !next.value.startsWith("/")) { i += 1; continue; }
+    return false;
+  }
+  return true;
+}
+
 export function isSafeWindowsReadOnlyCommand(command: string): boolean {
-  const body = command.trim().replace(WINDOWS_PWSH_WRAPPER_RE, "").trim();
+  const native = command.trim();
+  if (WINDOWS_NETSTAT_RE.test(native) || WINDOWS_SC_READ_RE.test(native)) return true;
+  const schtasks = WINDOWS_SCHTASKS_RE.exec(native);
+  if (schtasks) return isSafeWindowsSchtasksArgs(schtasks[1] ?? "");
+  const body = native.replace(WINDOWS_PWSH_WRAPPER_RE, "").trim();
   if (!body) return false;
   if (WINDOWS_SAFE_CMDLET_RE.test(body)) return true;
   if (WINDOWS_SAFE_SIMPLE_READ_RE.test(body)) return true;
@@ -143,6 +167,21 @@ export function isSafeWindowsReadOnlyCommand(command: string): boolean {
   return false;
 }
 
+/**
+ * Arguments that reach beyond this host's files and state: a network path, another computer or a session to one, a
+ * .NET type, a wait that never ends, and the PowerShell drives of the registry, environment, certificates and the like,
+ * which hold secrets no file rule covers.
+ */
+export function leavesWindowsHostOrFiles(text: string): boolean {
+  return (
+    /\\\\|(?:^|[\s"'=,])\/\//.test(text) ||
+    /::/.test(text) ||
+    // PowerShell takes any unambiguous beginning of a parameter name, and the dashes U+2013/U+2014/U+2015 for `-`.
+    /(?:^|\s)[-\u2013\u2014\u2015](?:w|wa|wai|wait|cn|c|co|com|comp|compu|comput|compute|computer|computern|computerna|computernam|computername|servername|cims?\w*|ses\w*)\b/i.test(text) ||
+    /(?:^|[\s"',=])(?:hklm|hkcu|hkcr|hku|hkcc|registry|env|cert|variable|function|alias|wsman|ad|iis|sqlserver):/i.test(text)
+  );
+}
+
 export function hasWindowsChainOrPipe(command: string): boolean {
   const afterPwshFlags = command.replace(
     /^(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*/i,
@@ -150,11 +189,7 @@ export function hasWindowsChainOrPipe(command: string): boolean {
   );
   return (
     /[|&;<>`(){}$@\r\n\u2013\u2014\u2015]/.test(command) ||
-    /\\\\|(?:^|[\s"'=])\/\//.test(command) ||
-    /::/.test(command) ||
-    // Block PowerShell parameter abbreviations/aliases for -Wait and -ComputerName
-    // (including Unicode dashes U+2013/U+2014/U+2015 that PowerShell accepts as `-`).
-    /(?:^|\s)[-\u2013\u2014\u2015](?:w|wa|wai|wait|cn|c|co|com|comp|compu|comput|compute|computer|computern|computerna|computernam|computername|servername)\b/i.test(afterPwshFlags) ||
+    leavesWindowsHostOrFiles(afterPwshFlags) ||
     /\b(?:iex|Invoke-Expression|Invoke-Command|Start-Process|icm|saps)\b/i.test(command)
   );
 }

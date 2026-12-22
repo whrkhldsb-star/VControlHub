@@ -2414,7 +2414,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 </tbody>
 </table></div>
-<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。代理提交的命令在审批中心显示来源“API”，审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。</p>
+<p>Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 <code>cmd.exe</code> 执行，PowerShell 命令要写成 <code>powershell -NoProfile -Command &quot;…&quot;</code>。Windows 上只有查询类命令评为低风险：这种写法里的 <code>Get-Service</code>、<code>Get-Process</code>、<code>Get-ScheduledTask</code> 等查询（可以接筛选、排序和格式化），以及 <code>netstat</code>、<code>sc query</code>、<code>schtasks /query</code> 等；其余命令一律按高风险处理。代理提交的命令在审批中心显示来源“API”，审计日志中的 <code>command.submit</code> 和 <code>command.cancel</code> 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。</p>
 <p><strong>撤销</strong>：在 <code>/api-tokens</code> 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。</p>
 <h3 id="section-18-4">18.4 API 文档与接口</h3>
 <p>入口：<code>/api-docs</code>；OpenAPI 输出有 <code>/api/docs/openapi</code> 和 <code>/api/docs/openapi.json</code>。搜索支持完整路径（如 <code>/api/storage/nodes</code>）和去掉 <code>/api</code> 的路径。每项列出认证方式、所需账号权限和适用的 Token 范围，∧ 表示同时满足，∨ 表示任选其一。</p>

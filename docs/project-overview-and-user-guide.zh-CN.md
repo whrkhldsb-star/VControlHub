@@ -1713,7 +1713,7 @@ claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --hea
 | `cancel_command` | `command:create` 或 `command:execute` | 按网页相同的规则取消命令：可撤回自己仍待审批的申请，停止已排队或运行中的命令需要 `command:execute` |
 | `list_recent_tasks` | `task:read` | 列出任务中心最新的任务及其状态、类型、服务器和时间 |
 
-Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 `cmd.exe` 执行，PowerShell 命令要写成 `powershell -NoProfile -Command "…"`。代理提交的命令在审批中心显示来源“API”，审计日志中的 `command.submit` 和 `command.cancel` 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。
+Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 `cmd.exe` 执行，PowerShell 命令要写成 `powershell -NoProfile -Command "…"`。Windows 上只有查询类命令评为低风险：这种写法里的 `Get-Service`、`Get-Process`、`Get-ScheduledTask` 等查询（可以接筛选、排序和格式化），以及 `netstat`、`sc query`、`schtasks /query` 等；其余命令一律按高风险处理。代理提交的命令在审批中心显示来源“API”，审计日志中的 `command.submit` 和 `command.cancel` 记录带有所用 Token 的 ID；命令提交与网页共用同一频率限制（同一来源地址每分钟 5 条）。
 
 **撤销**：在 `/api-tokens` 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。
 
