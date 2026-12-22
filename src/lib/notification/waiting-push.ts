@@ -5,6 +5,7 @@
  */
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { prisma } from "@/lib/db";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
@@ -51,7 +52,7 @@ export function pushWaitingCommand(commandRequestId: string, path: string): Prom
 		return {
 			title: t("backend.notification.waiting.commandTitle"),
 			message: t("backend.notification.waiting.commandMessage", {
-				title: isCommandDerivedTitle(request.title, request.command) ? t("backend.notification.waiting.command") : request.title,
+				title: isCommandDerivedTitle(request.title, request.command) ? t("backend.notification.waiting.command") : localizeRequestTitle(request.title, t),
 				risk: t(`backend.notification.waiting.risk.${["low", "medium", "high", "critical"].find((level) => level === request.riskLevel) ?? "medium"}`),
 			}),
 			contextLines: names ? [request._count.targets > NAMED_SERVERS
