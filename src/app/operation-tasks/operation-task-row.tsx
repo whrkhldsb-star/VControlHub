@@ -1,6 +1,6 @@
 import { memo } from "react";
-import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ListRow } from "@/components/page-shell";
+import { RowActions, type RowAction } from "@/components/row-actions-menu";
 import { Badge } from "@/components/ui-primitives";
 import { ExecutionEvidence } from "@/components/execution-evidence";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
@@ -77,6 +77,21 @@ export const TaskRow = memo(function TaskRow({
   const showRerun = Boolean(commandId && task.canRerunCommand);
   // A command that can be cancelled, or a playbook run that can be stopped (which also cancels its command).
   const showCancel = Boolean((commandId && task.canCancelCommand) || task.playbookRun);
+  const events: RowAction | null = task.source === "job" && task.eventCount && task.eventCount > 0
+    ? { label: t("operationTasksPage.task.viewEvents", { count: task.eventCount }), onSelect: () => onViewEvents(task.sourceId) }
+    : null;
+  const review: RowAction | null = rejected && canReadCommands && commandId
+    ? { label: t("operationTasksPage.task.viewReview"), href: `${commandRequestHref(commandId)}#review-${encodeURIComponent(commandId)}` }
+    : null;
+  const output: RowAction | null = !rejected && showInspect
+    ? { label: t("operationTasksPage.task.inspectOutput"), onSelect: () => onInspectCommand(task) }
+    : null;
+  const source: RowAction | null = task.href && !(rejected && task.source === "command")
+    ? { label: t("operationTasksPage.task.viewSource"), href: task.href }
+    : null;
+  // What one opens a task for, most wanted first: its output, why it was refused, its events, where it came from.
+  const primary = output ?? review ?? events ?? source;
+  const unlessPrimary = (action: RowAction | null) => action !== primary && action;
 
   return (
     <ListRow className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -124,46 +139,23 @@ export const TaskRow = memo(function TaskRow({
           </div>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-col sm:items-end sm:gap-1 max-lg:[&>*]:min-h-11 max-sm:[&>*]:whitespace-normal">
-        {task.source === "job" && task.eventCount && task.eventCount > 0 ? (
-          <ActionButton size="xs" variant="secondary" onClick={() => onViewEvents(task.sourceId)}>
-            {t("operationTasksPage.task.viewEvents", { count: task.eventCount })}
-          </ActionButton>
-        ) : null}
-        {rejected && canReadCommands && commandId ? (
-          <ButtonLink
-            href={`${commandRequestHref(commandId)}#review-${encodeURIComponent(commandId)}`}
-            size="xs" variant="outline"
-          >
-            {t("operationTasksPage.task.viewReview")}
-          </ButtonLink>
-        ) : null}
-        {!rejected && showInspect ? (
-          <ActionButton size="xs" variant="outline" onClick={() => onInspectCommand(task)}>
-            {t("operationTasksPage.task.inspectOutput")}
-          </ActionButton>
-        ) : null}
-        {canReadAudit && commandId ? (
-          <ActionButton size="xs" variant="ghost" onClick={() => onInspectAuditChain(commandId)}>
-            {t("operationTasksPage.task.auditChain")}
-          </ActionButton>
-        ) : null}
-        {showRerun ? (
-          <ButtonLink size="xs" variant="secondary" href={directCommandHref({ fromRequestId: commandId! })}>
-            {t("operationTasksPage.task.rerun")}
-          </ButtonLink>
-        ) : null}
-        {showCancel ? (
-          <ActionButton size="xs" variant="danger" onClick={() => onRequestCancel(task)}>
-            {task.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel")}
-          </ActionButton>
-        ) : null}
-        {task.href && !(rejected && task.source === "command") && (
-          <ButtonLink size="xs" variant="ghost" href={task.href}>
-            {t("operationTasksPage.task.viewSource")}
-          </ButtonLink>
-        )}
-      </div>
+      <RowActions
+        name={title}
+        primary={primary}
+        items={[
+          unlessPrimary(events),
+          unlessPrimary(review),
+          unlessPrimary(output),
+          canReadAudit && commandId ? { label: t("operationTasksPage.task.auditChain"), onSelect: () => onInspectAuditChain(commandId) } : null,
+          showRerun ? { label: t("operationTasksPage.task.rerun"), href: directCommandHref({ fromRequestId: commandId! }) } : null,
+          unlessPrimary(source),
+          showCancel ? {
+            label: task.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel"),
+            onSelect: () => onRequestCancel(task),
+            danger: true,
+          } : null,
+        ]}
+      />
     </ListRow>
   );
 }, (prev, next) =>

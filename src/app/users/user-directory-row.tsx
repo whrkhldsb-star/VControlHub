@@ -1,5 +1,5 @@
-import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ListRow } from "@/components/page-shell";
+import { RowActions } from "@/components/row-actions-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
@@ -21,6 +21,7 @@ export function UserDirectoryRow({
 }) {
   const { t, locale } = useI18n();
   const { unlockingUserId, togglingUserId } = actions;
+  const self = user.id === currentUserId;
 
   return (
     <ListRow className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -58,72 +59,44 @@ export function UserDirectoryRow({
           )}
         </div>
       </div>
-      <div className="flex flex-wrap gap-2 shrink-0">
-        {canManage && user.id !== currentUserId && <ActionButton size="sm"
-          variant="outline"
-          onClick={() => actions.editPermissions(user)}>{t("usersPage.action.permissions")}</ActionButton>}
-        {canManage ? (
-          <>
-            <ActionButton size="sm"
-              variant="secondary"
-              aria-label={t("usersPage.action.renameAria", { name: user.username })}
-              onClick={() => actions.rename(user)}>
-              {t("usersPage.action.rename")}
-            </ActionButton>
-            {/* One's own password is changed where the current one is asked for, not reset blind from here
-                (which also signed the administrator out of every session). */}
-            {user.id === currentUserId ? (
-              <ButtonLink size="sm" variant="secondary" href="/account/password">
-                {t("usersPage.action.changeOwnPassword")}
-              </ButtonLink>
-            ) : (
-              <ActionButton size="sm"
-                variant="warning"
-                onClick={() => actions.resetPassword(user)}>
-                {t("usersPage.action.resetPassword")}
-              </ActionButton>
-            )}
-            {user.id !== currentUserId ? (
-              <ActionButton size="sm"
-                variant={user.loginLockedUntil ? "warning" : "outline"}
-                title={t("usersPage.unlock.hint")}
-                loading={unlockingUserId === user.id}
-                disabled={unlockingUserId !== null}
-                onClick={() => void actions.unlockLogin(user)}>
-                {t("usersPage.action.unlockLogin")}
-              </ActionButton>
-            ) : null}
-            {user.twoFactorEnabled && user.id !== currentUserId ? (
-              <ActionButton size="sm"
-                variant="warning"
-                onClick={() => actions.resetTwoFactor(user)}>
-                {t("usersPage.action.resetTwoFactor")}
-              </ActionButton>
-            ) : null}
-            {user.status !== "DISABLED" ? (
-              user.id !== currentUserId && (
-                <ActionButton size="sm"
-                  variant="danger"
-                  onClick={() => actions.disable(user)}
-                  disabled={togglingUserId !== null}>
-                  {t("usersPage.action.disable")}
-                </ActionButton>
-              )
-            ) : (
-              user.id !== currentUserId && (
-                <ActionButton size="sm"
-                  variant="success"
-                  onClick={() => actions.enable(user)}
-                  disabled={togglingUserId !== null}>
-                  {t("usersPage.action.enable")}
-                </ActionButton>
-              )
-            )}
-          </>
-        ) : (
-          <span className="text-xs text-[var(--text-muted)]">{t("usersPage.action.readonly")}</span>
-        )}
-      </div>
+      {canManage ? (
+        <RowActions
+          name={user.displayName ?? user.username}
+          primary={!self && { label: t("usersPage.action.permissions"), onSelect: () => actions.editPermissions(user) }}
+          items={[
+            { label: t("usersPage.action.rename"), onSelect: () => actions.rename(user) },
+            // One's own password is changed where the current one is asked for, not reset blind from here
+            // (which also signed the administrator out of every session).
+            self && { label: t("usersPage.action.changeOwnPassword"), href: "/account/password" },
+            // The page sees only a lock on the whole account: a lock on a single address (the owner mistyping at
+            // home) is lifted by the same action but never shown, so the action is in the menu of every account.
+            !self && {
+              label: t("usersPage.action.unlockLogin"),
+              onSelect: () => void actions.unlockLogin(user),
+              note: t("usersPage.unlock.hint"),
+              disabled: unlockingUserId !== null,
+              busy: unlockingUserId === user.id,
+            },
+            user.status === "DISABLED" && !self && {
+              label: t("usersPage.action.enable"),
+              onSelect: () => actions.enable(user),
+              disabled: togglingUserId !== null,
+              busy: togglingUserId === user.id,
+            },
+            !self && { label: t("usersPage.action.resetPassword"), onSelect: () => actions.resetPassword(user), danger: true },
+            user.twoFactorEnabled && !self && { label: t("usersPage.action.resetTwoFactor"), onSelect: () => actions.resetTwoFactor(user), danger: true },
+            user.status !== "DISABLED" && !self && {
+              label: t("usersPage.action.disable"),
+              onSelect: () => actions.disable(user),
+              disabled: togglingUserId !== null,
+              busy: togglingUserId === user.id,
+              danger: true,
+            },
+          ]}
+        />
+      ) : (
+        <span className="text-xs text-[var(--text-muted)]">{t("usersPage.action.readonly")}</span>
+      )}
     </ListRow>
   );
 }

@@ -9,6 +9,7 @@ import { useToast } from "@/components/toast-provider";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { PageGuide } from "@/components/page-guide";
+import { RowActions } from "@/components/row-actions-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -338,36 +339,38 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 										</Disclosure>
 									)}
 								</div>
-								<div className="flex flex-col gap-2 shrink-0">
-									{canOperate(task) && (
-										<ActionButton size="sm" variant="secondary"
-											aria-describedby={!task.canReadBody ? `restricted-${task.id}` : undefined}
-											onClick={() => setPendingRun({ task, operation: `scheduled-task-ui:${randomId()}` })} disabled={busyId !== null || (!task.approvalRequired && !task.canReadBody)}>
-											{t("scheduledTasksPage.retry")}
-										</ActionButton>
-									)}
-									{/* Run, then change, then pause, then delete: the order of the playbook cards. */}
-									{canOperate(task) && (
-										<ActionButton size="sm" variant="secondary"
-											onClick={() => { setEditing(task); setShowCreate(true); }}
-											disabled={showCreate}
-											title={showCreate ? t("scheduledTasksPage.editBusy") : undefined}>
-											{t("scheduledTasksPage.edit")}
-										</ActionButton>
-									)}
-									{canOperate(task) && (
-										<ActionButton size="sm" variant={task.status === "ACTIVE" ? "secondary" : "success"}
-											onClick={() => toggleTask(task.id)} disabled={busyId !== null}>
-											{task.status === "ACTIVE" ? t("scheduledTasks.pause") : t("scheduledTasks.resume")}
-										</ActionButton>
-									)}
-									{canOperate(task) && (
-										<ActionButton size="sm" variant="danger"
-											onClick={() => { clearDeleteError(); setTaskPendingDelete(task); }} disabled={busyId !== null}>
-											{t("scheduledTasksPage.delete")}
-										</ActionButton>
-									)}
-								</div>
+								{/* Run stands on the card; change, pause and delete are in its menu, as on the playbook cards. */}
+								{canOperate(task) && (
+									<RowActions
+										name={task.name}
+										primary={{
+											label: t("scheduledTasksPage.retry"),
+											onSelect: () => setPendingRun({ task, operation: `scheduled-task-ui:${randomId()}` }),
+											disabled: busyId !== null || (!task.approvalRequired && !task.canReadBody),
+											describedBy: !task.canReadBody ? `restricted-${task.id}` : undefined,
+										}}
+										items={[
+											{
+												label: t("scheduledTasksPage.edit"),
+												onSelect: () => { setEditing(task); setShowCreate(true); },
+												disabled: showCreate,
+												note: showCreate ? t("scheduledTasksPage.editBusy") : undefined,
+											},
+											{
+												label: task.status === "ACTIVE" ? t("scheduledTasks.pause") : t("scheduledTasks.resume"),
+												onSelect: () => toggleTask(task.id),
+												disabled: busyId !== null,
+												busy: busyId === task.id && taskPendingDelete === null,
+											},
+											{
+												label: t("scheduledTasksPage.delete"),
+												onSelect: () => { clearDeleteError(); setTaskPendingDelete(task); },
+												disabled: busyId !== null,
+												danger: true,
+											},
+										]}
+									/>
+								)}
 							</div>
 						</article>
 					))}

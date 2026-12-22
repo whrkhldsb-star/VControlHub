@@ -44,6 +44,7 @@ import { UserPermissionPanel } from "@/app/users/user-permission-panel";
 import { UsersDisplayNameDialog } from "@/app/users/users-forms";
 import { UserManagementClient } from "@/app/users/users-client";
 import { USER_DISPLAY_NAME_MAX } from "@/lib/user/limits";
+import { openRowMenuItem } from "@/test/row-actions";
 
 const t = (dictionary: Record<string, string>, key: string, vars?: Record<string, string | number>) => {
 	const text = dictionary[key];
@@ -143,10 +144,10 @@ describe("S2-9: editing a user's display name", () => {
 			return {};
 		});
 		render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin1" }), { locale: "en" });
-		const rename = await screen.findByRole("button", { name: t(usersEn, "usersPage.action.renameAria", { name: "bob" }) });
-		// The name it is announced by starts with the words it shows (label in name), and says whose name.
-		expect(rename).toHaveTextContent(usersEn["usersPage.action.rename"]!);
-		expect(rename.getAttribute("aria-label")!.startsWith(usersEn["usersPage.action.rename"]!)).toBe(true);
+		await screen.findByText("@bob");
+		const rename = await openRowMenuItem(user, usersEn["usersPage.action.rename"]!);
+		// The menu it is in says whose row it is; the item is announced by the words it shows.
+		expect(screen.getByRole("menu")).toHaveAccessibleName("More actions for Bobby");
 		await user.click(rename);
 		const dialog = await screen.findByRole("dialog", { name: t(usersEn, "usersPage.rename.title", { name: "bob" }) });
 		const field = within(dialog).getByLabelText(usersEn["usersPage.form.displayName"]!);

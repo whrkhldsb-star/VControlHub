@@ -8,6 +8,7 @@ import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
 import { runSource, statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
 import type { SerializedPlaybook } from "./playbook-types";
 import { ActionButton } from "@/components/action-button";
+import { RowActions } from "@/components/row-actions-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { Disclosure } from "@/components/ui/disclosure";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -207,49 +208,46 @@ export const PlaybookCard = memo(function PlaybookCard({
             onCancelRun={onCancelRun ? (run) => onCancelRun(playbook, run) : undefined}
           />
         </div>
-        <div className="flex flex-col gap-2 shrink-0">
-          {canRun && (
-            <>
-              <ActionButton variant="outline"
-                onClick={() => onTrigger(playbook.id, "dry-run")}
-                disabled={isDryRunning || isRunning}>
-                {isDryRunning ? t("playbooksPage.action.dryRunRunning") : t("playbooksPage.action.dryRun")}
-              </ActionButton>
-              <ActionButton variant="secondary"
-                onClick={() => onTrigger(playbook.id, "run")}
-                disabled={!playbook.enabled || isRunning || isDryRunning}>
-                {isRunning ? t("playbooksPage.action.running") : t("playbooksPage.action.run")}
-              </ActionButton>
-            </>
-          )}
-          {canManage && (
-            <ActionButton id={`edit-playbook-${playbook.id}`} variant="outline" onClick={() => onEdit(playbook)} disabled={editDisabled}
-              title={editDisabled ? t("playbooksPage.action.editBusy") : undefined}>
-              {t("playbooksPage.action.edit")}
-            </ActionButton>
-          )}
-          {canManage && (
-            <ActionButton variant="outline"
-              onClick={() => onToggle(playbook)}
-              disabled={isToggling}>
-              {isToggling ? t("playbooksPage.action.toggling") : t(playbook.enabled ? "playbooksPage.action.disable" : "playbooksPage.action.enable")}
-            </ActionButton>
-          )}
-          {canManage && canRun && !playbook.ownerActive && (
-            <ActionButton variant="secondary"
-              onClick={() => onClaim(playbook)}
-              disabled={isClaiming}>
-              {isClaiming ? t("playbooksPage.action.claiming") : t("playbooksPage.action.claim")}
-            </ActionButton>
-          )}
-          {canManage && (
-            <ActionButton variant="danger"
-              onClick={() => onDelete(playbook)}
-              disabled={isDeleting}>
-              {isDeleting ? t("playbooksPage.action.deleting") : t("playbooksPage.action.delete")}
-            </ActionButton>
-          )}
-        </div>
+        {/* Running stands on the card; the dry run, changes, the owner claim and deleting are in its menu. */}
+        <RowActions
+          name={playbook.name}
+          menuTriggerId={`playbook-actions-${playbook.id}`}
+          primary={canRun && {
+            label: isRunning ? t("playbooksPage.action.running") : t("playbooksPage.action.run"),
+            onSelect: () => onTrigger(playbook.id, "run"),
+            disabled: !playbook.enabled || isRunning || isDryRunning,
+          }}
+          items={[
+            canRun && {
+              label: isDryRunning ? t("playbooksPage.action.dryRunRunning") : t("playbooksPage.action.dryRun"),
+              onSelect: () => onTrigger(playbook.id, "dry-run"),
+              disabled: isRunning,
+              busy: isDryRunning,
+            },
+            canManage && {
+              label: t("playbooksPage.action.edit"),
+              onSelect: () => onEdit(playbook),
+              disabled: editDisabled,
+              note: editDisabled ? t("playbooksPage.action.editBusy") : undefined,
+            },
+            canManage && {
+              label: isToggling ? t("playbooksPage.action.toggling") : t(playbook.enabled ? "playbooksPage.action.disable" : "playbooksPage.action.enable"),
+              onSelect: () => onToggle(playbook),
+              busy: isToggling,
+            },
+            canManage && canRun && !playbook.ownerActive && {
+              label: isClaiming ? t("playbooksPage.action.claiming") : t("playbooksPage.action.claim"),
+              onSelect: () => onClaim(playbook),
+              busy: isClaiming,
+            },
+            canManage && {
+              label: isDeleting ? t("playbooksPage.action.deleting") : t("playbooksPage.action.delete"),
+              onSelect: () => onDelete(playbook),
+              busy: isDeleting,
+              danger: true,
+            },
+          ]}
+        />
       </div>
     </article>
   );

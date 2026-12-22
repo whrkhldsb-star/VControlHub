@@ -8181,7 +8181,6 @@
   "usersPage.filter.admins": "Platform administrators",
   "usersPage.filter.noMatches": "No user matches the current filters.",
   "usersPage.action.rename": "Edit name",
-  "usersPage.action.renameAria": "Edit name: {name}",
   "usersPage.rename.title": "Edit display name: {name}",
   "usersPage.rename.desc": "The display name is shown in the user list, the audit log and notifications. Leave it empty to show the username.",
   "usersPage.rename.hint": "Up to {max} characters.",

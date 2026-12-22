@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OperationTaskListClient } from "../operation-task-list-client";
 import { api } from "@/lib/http/api-client";
 import type { OperationTask } from "@/lib/operation-task/dto";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn() } }));
 
@@ -245,15 +246,21 @@ describe("OperationTaskListClient", () => {
     );
   });
 
-  it("keeps the four command actions in touch-sized rows on small screens", () => {
-    const task: OperationTask = { ...initialTasks[0]!, rawStatus: "COMPLETED", status: "completed", canRerunCommand: true };
+  it("shows the output on the row and keeps the other command actions in its menu, cancelling last", async () => {
+    const actor = userEvent.setup();
+    const task: OperationTask = { ...initialTasks[0]!, commandRequestId: "cmd_1", rawStatus: "RUNNING", status: "running", canInspectCommand: true, canRerunCommand: true, canCancelCommand: true };
     render(<OperationTaskListClient initialTasks={[task]} canReadCommands canReadAudit canCreateCommands />);
-    const actions = screen.getByRole("button", { name: "查看输出" }).parentElement!;
-    expect(actions).toHaveClass("grid-cols-2", "max-lg:[&>*]:min-h-11");
-    expect(Array.from(actions.children, child => child.textContent)).toEqual(["查看输出", "证据链", "再次运行…", "查看来源"]);
+    const actions = screen.getByRole("button", { name: "查看输出" }).closest("[data-row-actions]")!;
+    expect(within(actions as HTMLElement).getAllByRole("button").map(button => button.textContent || button.getAttribute("aria-label")))
+      .toEqual(["查看输出", "重启服务 的更多操作"]);
+    await actor.click(screen.getByRole("button", { name: MORE_ACTIONS }));
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["证据链", "再次运行…", "查看来源", "取消"]);
+    expect(screen.getByRole("menuitem", { name: "取消" })).toHaveAttribute("data-danger");
+    expect(screen.getByRole("menu").querySelector("[role=separator]")).not.toBeNull();
   });
 
-  it("takes a rejected command to the review comment before offering a rerun", () => {
+  it("takes a rejected command to the review comment before offering a rerun", async () => {
+    const actor = userEvent.setup();
     const rejected: OperationTask = {
       ...initialTasks[0]!, rawStatus: "REJECTED", status: "rejected", canInspectCommand: true, canRerunCommand: true,
       targetEvidence: [{ id: "a", label: "Shanghai", executionChannel: null, fallbackReason: null, outcomeUnknown: false, succeededAt: null }],
@@ -265,7 +272,7 @@ describe("OperationTaskListClient", () => {
     expect(screen.queryByRole("button", { name: "查看输出" })).not.toBeInTheDocument();
     const review = screen.getByRole("link", { name: "查看意见" });
     expect(review).toHaveAttribute("href", "/requests?requestId=cmd_1#review-cmd_1");
-    expect(review.compareDocumentPosition(screen.getByRole("link", { name: "再次运行…" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(review.compareDocumentPosition(await openRowMenuItem(actor, "再次运行…"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("[U2-11] counts rejected requests apart from failures and filters them on their own", async () => {
@@ -350,10 +357,11 @@ describe("OperationTaskListClient", () => {
       />,
     );
 
-    // Rerun link is shown ONLY for readable commands (cmd_1), never for hiddenTask.
-    const rerunLinks = screen.getAllByRole("link", { name: "再次运行…" });
-    expect(rerunLinks).toHaveLength(1);
-    expect(rerunLinks[0]).toHaveAttribute("href", "/commands?fromRequestId=cmd_1");
+    // Rerun link is shown ONLY for readable commands (cmd_1), never for hiddenTask, which offers only its source.
+    expect(screen.getAllByRole("button", { name: MORE_ACTIONS })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "查看来源" })).toHaveAttribute("href", "/requests?requestId=cmd_hidden");
+    expect(await openRowMenuItem(actor, "再次运行…")).toHaveAttribute("href", "/commands?fromRequestId=cmd_1");
+    await actor.keyboard("{Escape}");
 
     // Inspect output fetches GET /api/commands/cmd_1 and displays masked stdout.
     await actor.click(screen.getByRole("button", { name: "查看输出" }));
@@ -371,7 +379,7 @@ describe("OperationTaskListClient", () => {
     });
 
     // Cancel opens confirmation and dispatches PATCH /api/commands.
-    await actor.click(screen.getByRole("button", { name: "取消" }));
+    await actor.click(await openRowMenuItem(actor, "取消"));
     const confirmButtons = screen.getAllByRole("button", { name: "取消" });
     await actor.click(confirmButtons.at(-1)!);
     await waitFor(() => {

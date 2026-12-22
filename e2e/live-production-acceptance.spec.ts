@@ -855,9 +855,11 @@ test.describe("live production acceptance", () => {
       await expect(scheduledCard).toContainText(/已执行[:：]?\s*1\s*次|Runs?[:：]?\s*1/i, {
         timeout: 45_000,
       });
+      // Deleting is in the card's "More actions" menu.
       await scheduledCard
-        .getByRole("button", { name: /删除|Delete/i })
+        .getByRole("button", { name: / 的更多操作$|^More actions for / })
         .click();
+      await page.getByRole("menuitem", { name: /^(?:删除|Delete)$/ }).click();
       await page
         .getByRole("dialog", {
           name: /确认删除定时任务|Delete scheduled task/i,
@@ -968,7 +970,8 @@ test.describe("live production acceptance", () => {
       const refreshed = page.locator("article").filter({
         has: page.getByRole("heading", { name, exact: true }),
       });
-      await refreshed.getByRole("button", { name: /删除|Delete/i }).click();
+      await refreshed.getByRole("button", { name: / 的更多操作$|^More actions for / }).click();
+      await page.getByRole("menuitem", { name: /^(?:删除|Delete)$/ }).click();
       await page
         .getByRole("dialog", { name: /删除 Playbook|Delete Playbook/i })
         .getByRole("button", { name: /确认删除|Confirm Delete/i })

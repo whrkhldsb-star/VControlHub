@@ -8,6 +8,7 @@ import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { PlaybookListClient } from "../playbook-list-client";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
 import { reorderSteps } from "../playbook-types";
+import { openRowMenuItem } from "@/test/row-actions";
 
 const addToastMock = vi.fn();
 
@@ -103,7 +104,7 @@ describe("PlaybookListClient run feedback", () => {
 
 		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [] }} servers={testServers} canManage canRun />, { locale: "zh" });
 
-		await user.click(screen.getByRole("button", { name: /Dry-run 演练/ }));
+		await user.click(await openRowMenuItem(user, /Dry-run 演练/));
 
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "Dry-run 完成（2/2 步规划成功）"));
 		expect(api.post).toHaveBeenCalledWith("/api/playbooks/pb_1/dry-run");
@@ -126,7 +127,7 @@ describe("PlaybookListClient run feedback", () => {
 
 		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [] }} servers={testServers} canManage canRun />, { locale: "zh" });
 
-		await user.click(screen.getByRole("button", { name: /Dry-run 演练/ }));
+		await user.click(await openRowMenuItem(user, /Dry-run 演练/));
 
 		await waitFor(() =>
 			expect(addToastMock).toHaveBeenCalledWith(
@@ -152,13 +153,13 @@ describe("Playbook actions that fail", () => {
 		const user = userEvent.setup();
 		vi.mocked(api.delete).mockRejectedValueOnce(new Error("Playbook 正在运行，无法删除"));
 		renderOne();
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 		const dialog = screen.getByRole("dialog");
 		await user.click(within(dialog).getByRole("button", { name: "确认删除" }));
 		expect(await within(dialog).findByText("Playbook 正在运行，无法删除")).toBeInTheDocument();
 		// Opened again, it starts clean.
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 		expect(within(screen.getByRole("dialog")).queryByText("Playbook 正在运行，无法删除")).not.toBeInTheDocument();
 	});
 
@@ -167,8 +168,9 @@ describe("Playbook actions that fail", () => {
 		const user = userEvent.setup();
 		vi.mocked(api.get).mockResolvedValue({ playbooks: [{ ...playbook, enabled: false }], runsByPlaybook: {} });
 		renderOne();
-		expect(screen.queryByRole("button", { name: "启用" })).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "停用" }));
+		const toggle = await openRowMenuItem(user, "停用");
+		expect(screen.queryByRole("menuitem", { name: "启用" })).not.toBeInTheDocument();
+		await user.click(toggle);
 		expect(api.patch).toHaveBeenCalledWith("/api/playbooks/pb_1", { id: "pb_1", enabled: false });
 		expect(refreshPage).toHaveBeenCalled();
 		expect(api.get).not.toHaveBeenCalledWith("/api/playbooks");
@@ -187,7 +189,7 @@ describe("Playbook actions that fail", () => {
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("error", "运行 Playbook 失败"));
 
 		vi.mocked(api.post).mockRejectedValueOnce(new Error("目标服务器已停用"));
-		await user.click(screen.getByRole("button", { name: /Dry-run 演练/ }));
+		await user.click(await openRowMenuItem(user, /Dry-run 演练/));
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("error", "目标服务器已停用"));
 	});
 });
@@ -268,13 +270,16 @@ describe("PlaybookListClient editing", () => {
 			{ locale: "zh" },
 		);
 
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(screen.getByRole("heading", { name: "编辑 Playbook：夜间维护" })).toBeInTheDocument();
 		expect(await screen.findByLabelText("Playbook 名称")).toHaveValue("夜间维护");
 		expect(screen.getAllByLabelText("步骤名称").map((input) => (input as HTMLInputElement).value)).toEqual(["第一步", "第二步"]);
 		expect(screen.getByLabelText("Cron 表达式（5 字段）")).toHaveValue("0 3 * * *");
-		// One form at a time: the list's edit buttons wait for it.
-		expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
+		// One form at a time: the list's edit items wait for it, and say why.
+		const edit = await openRowMenuItem(user, /^编辑/);
+		expect(edit).toHaveAttribute("aria-disabled", "true");
+		expect(edit).toHaveTextContent("先保存或取消上方正在填写的表单");
+		await user.keyboard("{Escape}");
 
 		const name = screen.getByLabelText("Playbook 名称");
 		await user.clear(name);
@@ -295,7 +300,7 @@ describe("PlaybookListClient editing", () => {
 			{ locale: "zh" },
 		);
 
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(await screen.findByLabelText("Cron 表达式（5 字段）")).toBeDisabled();
 		expect(screen.getByRole("radio", { name: "指标触发器" })).toBeDisabled();
 		expect(screen.getByLabelText("启用")).toBeDisabled();
@@ -327,13 +332,14 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/playbooks", expect.objectContaining({ triggerType: "manual", triggerConfig: {} })));
 	});
 
-	it("S1-P1-8: a disabled playbook can still be dry-run, and a manual one says when it runs", () => {
+	it("S1-P1-8: a disabled playbook can still be dry-run, and a manual one says when it runs", async () => {
+		const user = userEvent.setup();
 		renderWithI18n(
 			<PlaybookListClient playbooks={[{ ...playbook, triggerType: "manual" as const, triggerConfig: {}, enabled: false, nextRunAt: null }]} runsByPlaybook={{ pb_1: [] }} servers={testServers} canManage canRun />,
 			{ locale: "zh" },
 		);
-		expect(screen.getByRole("button", { name: /Dry-run 演练/ })).not.toBeDisabled();
 		expect(screen.getByRole("button", { name: "立即运行" })).toBeDisabled();
+		expect(await openRowMenuItem(user, /Dry-run 演练/)).not.toHaveAttribute("aria-disabled");
 		expect(screen.getByText("仅在手动运行或被告警规则调用时执行。")).toBeInTheDocument();
 	});
 
@@ -403,7 +409,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		expect(screen.queryByRole("link", { name: /查看步骤/ })).not.toBeInTheDocument();
 	});
 
-	it("U12: hands focus back to the header create button after saving the first playbook from the empty state, and to the card edit button on cancel", async () => {
+	it("U12: hands focus back to the header create button after saving the first playbook from the empty state, and to the card's menu on cancel", async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.post).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
 		const { rerender } = renderClient();
@@ -423,10 +429,11 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		rerender(<PlaybookListClient header={{ title: "运维编排" }} playbooks={[playbook]} runsByPlaybook={{}} servers={testServers} canManage canRun />);
 		expect(document.getElementById("empty-new-playbook")).toBeNull();
 
-		const editBtn = document.getElementById("edit-playbook-pb_1")!;
-		await user.click(editBtn);
+		// Edit is in the card's menu: cancelling the form hands focus back to the menu's button.
+		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(await screen.findByLabelText("Playbook 名称")).toHaveFocus();
 		await user.click(screen.getByRole("button", { name: "取消" }));
-		await waitFor(() => expect(document.getElementById("edit-playbook-pb_1")).toHaveFocus());
+		await waitFor(() => expect(document.getElementById("playbook-actions-pb_1")).toHaveFocus());
+		expect(document.getElementById("playbook-actions-pb_1")).toHaveAccessibleName("夜间维护 的更多操作");
 	});
 });

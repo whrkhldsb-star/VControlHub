@@ -6,6 +6,7 @@ import { UserManagementClient } from "../users-client";
 import { BUILTIN_IDENTITY_TEMPLATES } from "@/lib/auth/identity-templates";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 
@@ -73,9 +74,10 @@ describe("UserManagementClient", () => {
     directory([protectedUser]);
     vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
+    const actor = userEvent.setup();
     render(<UserManagementClient canManage currentUserId="admin_1" />, { locale: "en" });
     expect(await screen.findByText("Two-factor on")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Reset two-factor" }));
+    await actor.click(await openRowMenuItem(actor, "Reset two-factor"));
     // One click resets nothing.
     expect(api.patch).not.toHaveBeenCalled();
     const dialog = within(screen.getByRole("dialog"));
@@ -88,9 +90,32 @@ describe("UserManagementClient", () => {
 
   it("S2-P1-4 · offers no two-factor reset for an account without it, or for the administrator's own", async () => {
     vi.mocked(api.get).mockResolvedValue({ users: [user, { ...user, id: "admin_1", username: "root", displayName: "Root", twoFactorEnabled: true }] });
+    const actor = userEvent.setup();
     render(<UserManagementClient canManage currentUserId="admin_1" />, { locale: "en" });
     expect(await screen.findByText("Alice")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reset two-factor" })).not.toBeInTheDocument();
+    for (const more of screen.getAllByRole("button", { name: MORE_ACTIONS })) {
+      await actor.click(more);
+      expect(await screen.findByRole("menu")).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Reset two-factor" })).not.toBeInTheDocument();
+      await actor.keyboard("{Escape}");
+    }
+  });
+
+  it("keeps lifting a sign-in lock in the menu of every account, locked or not", async () => {
+    // The page sees only a lock on the whole account; one on a single address is lifted by the same action, unseen.
+    const actor = userEvent.setup();
+    const locked = { ...user, id: "user_2", username: "bob", displayName: "Bob", loginLockedUntil: "2026-05-26T00:00:00.000Z" };
+    directory([user, locked]);
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
+    render(<UserManagementClient canManage currentUserId="admin_1" />);
+    expect(await screen.findByText("Bob")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "解除登录锁定" })).not.toBeInTheDocument();
+    const aliceRow = screen.getByText("@alice").closest("[data-list-row]") as HTMLElement;
+    expect(await openRowMenuItem(actor, /^解除登录锁定/, aliceRow)).toHaveTextContent("清除该账号因多次登录失败产生的锁定");
+    await actor.keyboard("{Escape}");
+    const bobRow = screen.getByText("@bob").closest("[data-list-row]") as HTMLElement;
+    await actor.click(await openRowMenuItem(actor, /^解除登录锁定/, bobRow));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", { userId: "user_2", action: "unlock_login" }));
   });
 
   it("surfaces user list load errors instead of showing an empty list", async () => {
@@ -123,7 +148,7 @@ describe("UserManagementClient", () => {
     render(<UserManagementClient canManage />);
     expect(await screen.findByText("Alice")).toBeInTheDocument();
 
-    await actor.click(screen.getByRole("button", { name: "禁用" }));
+    await actor.click(await openRowMenuItem(actor, "禁用"));
     // Asked first: one press used to sign the account out everywhere, on a button next to "reset password".
     const dialog = await screen.findByRole("dialog", { name: "禁用账号" });
     expect(dialog).toHaveTextContent("alice");
@@ -144,7 +169,8 @@ describe("UserManagementClient", () => {
     directory();
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("密码至少需要 12 个字符"));
     render(<UserManagementClient canManage />);
-    await actor.click(await screen.findByRole("button", { name: "重置密码" }));
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    await actor.click(await openRowMenuItem(actor, "重置密码"));
     const dialog = await screen.findByRole("dialog");
     await actor.type(within(dialog).getByLabelText("新密码"), "short");
     await actor.click(within(dialog).getByRole("button", { name: "确认重置" }));

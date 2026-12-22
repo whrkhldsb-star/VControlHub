@@ -8,6 +8,7 @@ import { ScheduledTaskListClient } from "../scheduled-task-list-client";
 import { api } from "@/lib/http/api-client";
 import type { ScheduledTaskListRow } from "@/lib/scheduled-task/task-list";
 import { isTouchTarget } from "@/test/ui-assertions";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 // The form's unsaved-changes guard intercepts navigation through the router (the page's filters keep the rest).
@@ -88,7 +89,7 @@ describe("ScheduledTaskListClient", () => {
     const template = { id: "tmpl", name: "Cleanup", description: null, command: "echo {{days}}", rollbackCommand: "echo undo", variables: ["days"], tags: [] };
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
     render(<ScheduledTaskListClient tasks={[{ ...task, templateId: template.id }]} templates={[template]} servers={servers} canCreate canManage />);
-    await actor.click(screen.getByRole("button", { name: "编辑" }));
+    await actor.click(await openRowMenuItem(actor, "编辑"));
     expect(screen.getByLabelText("命令内容")).toHaveValue(task.command);
     expect(screen.queryByLabelText("{{days}}")).toBeNull();
     if (detach) await actor.selectOptions(screen.getByLabelText("命令模板"), "");
@@ -107,14 +108,18 @@ describe("ScheduledTaskListClient", () => {
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
 
-    await actor.click(screen.getByRole("button", { name: "编辑" }));
+    await actor.click(await openRowMenuItem(actor, "编辑"));
     expect(screen.getByRole("heading", { name: "编辑定时任务：清理日志" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "任务名称" })).toHaveValue("清理日志");
     expect(screen.getByLabelText("执行原因（可选）")).toHaveValue("释放磁盘");
     expect(screen.getByRole("textbox", { name: "Cron 表达式" })).toHaveValue("0 2 * * *");
     expect(screen.getByRole("textbox", { name: "命令内容" })).toHaveValue("journalctl --vacuum-time=7d");
     expect(screen.getByRole("checkbox", { name: "主节点" })).toBeChecked();
-    expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
+    // While the form holds one task, another cannot be opened in it: the item is disabled and says why.
+    const edit = await openRowMenuItem(actor, /^编辑/);
+    expect(edit).toHaveAttribute("aria-disabled", "true");
+    expect(edit).toHaveTextContent("先保存或取消上方正在填写的表单");
+    await actor.keyboard("{Escape}");
 
     await actor.clear(screen.getByRole("textbox", { name: "命令内容" }));
     await actor.type(screen.getByRole("textbox", { name: "命令内容" }), "journalctl --vacuum-time=3d");
@@ -136,7 +141,7 @@ describe("ScheduledTaskListClient", () => {
       <ScheduledTaskListClient tasks={[unattended]} servers={[...servers, { id: "srv_off", name: "旧节点", enabled: false }]} canCreate canManage />,
     );
 
-    await actor.click(screen.getByRole("button", { name: "编辑" }));
+    await actor.click(await openRowMenuItem(actor, "编辑"));
     expect(screen.getByRole("textbox", { name: "命令内容" })).toHaveAttribute("readonly");
     expect(screen.getByRole("checkbox", { name: "主节点" })).toBeDisabled();
     expect(screen.getByText("这个任务无需逐次审批：只有命令审批人可以修改它的命令和目标服务器")).toBeInTheDocument();
@@ -151,7 +156,7 @@ describe("ScheduledTaskListClient", () => {
     const actor = userEvent.setup();
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
 
-    await actor.click(screen.getByRole("button", { name: "编辑" }));
+    await actor.click(await openRowMenuItem(actor, "编辑"));
     await actor.click(screen.getByRole("button", { name: "保存修改" }));
 
     expect(await screen.findByText("没有需要保存的修改")).toBeInTheDocument();
@@ -258,7 +263,7 @@ describe("ScheduledTaskListClient", () => {
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
 
     vi.mocked(api.patch).mockRejectedValueOnce(new Error(""));
-    await actor.click(screen.getByRole("button", { name: "暂停" }));
+    await actor.click(await openRowMenuItem(actor, "暂停"));
     expect(await screen.findByText("切换定时任务状态失败")).toBeInTheDocument();
     expect(api.patch).toHaveBeenLastCalledWith("/api/scheduled-tasks", { id: task.id, status: "PAUSED" });
   });
@@ -324,7 +329,7 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(api.get).mockResolvedValue({ tasks: [task] });
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
-    await actor.click(screen.getByRole("button", { name: "删除" }));
+    await actor.click(await openRowMenuItem(actor, "删除"));
 
     const dialog = await screen.findByRole("dialog", { name: "确认删除定时任务" });
     expect(confirmSpy).not.toHaveBeenCalled();
@@ -341,7 +346,7 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(api.delete).mockRejectedValueOnce(new Error("删除任务失败：权限不足"));
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
-    await actor.click(screen.getByRole("button", { name: "删除" }));
+    await actor.click(await openRowMenuItem(actor, "删除"));
     const dialog = await screen.findByRole("dialog", { name: "确认删除定时任务" });
     await actor.click(within(dialog).getByRole("button", { name: "确认删除" }));
 
@@ -353,7 +358,7 @@ describe("ScheduledTaskListClient", () => {
 
     // Asked again, the dialog starts without the last refusal.
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
-    await actor.click(screen.getByRole("button", { name: "删除" }));
+    await actor.click(await openRowMenuItem(actor, "删除"));
     expect(within(await screen.findByRole("dialog", { name: "确认删除定时任务" })).queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -379,7 +384,8 @@ describe("ScheduledTaskListClient", () => {
       const restore = mockHeightsBySelector({ "min-h-11": 44 });
       try {
         render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
-        const actionButtons = ["立即运行", "暂停", "删除"];
+        // The row shows Run now and the "More actions" button; pause and delete are in its menu.
+        const actionButtons = ["立即运行", MORE_ACTIONS];
         for (const label of actionButtons) {
           const btn = screen.getByRole("button", { name: label });
           expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -424,7 +430,7 @@ describe("ScheduledTaskListClient", () => {
       try {
         const actor = userEvent.setup();
         render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
-        await actor.click(screen.getByRole("button", { name: "删除" }));
+        await actor.click(await openRowMenuItem(actor, "删除"));
         const dialog = await screen.findByRole("dialog", { name: "确认删除定时任务" });
         expect(within(dialog).getByRole("button", { name: "确认删除" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
         expect(within(dialog).getByRole("button", { name: "取消" }).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);

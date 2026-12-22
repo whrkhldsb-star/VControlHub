@@ -123,7 +123,7 @@ export function PlaybookListClient({
   }, []);
 
   const handleEdit = useCallback((target: SerializedPlaybook) => {
-    origin.current = `edit-playbook-${target.id}`;
+    origin.current = `playbook-actions-${target.id}`;
     setEditing(target);
     setShowCreate(true);
   }, []);

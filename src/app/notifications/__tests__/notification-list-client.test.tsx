@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationListClient } from "../notification-list-client";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
@@ -63,7 +64,7 @@ describe("NotificationListClient", () => {
   it("names the selected notification and sends no delete request on cancel", async () => {
     const user = userEvent.setup();
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(await openRowMenuItem(user, "删除"));
     expect(screen.getByRole("dialog")).toHaveTextContent("永久删除通知“需要处理的通知”");
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(api.delete).not.toHaveBeenCalled();
@@ -76,7 +77,7 @@ describe("NotificationListClient", () => {
 
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
 
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(await openRowMenuItem(user, "删除"));
     await user.click(screen.getByRole("button", { name: "确认删除" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("删除通知失败");
@@ -131,14 +132,23 @@ describe("NotificationListClient", () => {
     expect(heading).not.toHaveClass("truncate");
   });
 
-  it("keeps destructive actions reachable by keyboard focus and small screens", () => {
+  it("keeps deleting reachable by keyboard, in the row's menu and in the danger tone", async () => {
+    const user = userEvent.setup();
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
 
-    const deleteButton = screen.getByRole("button", { name: "删除" });
-    expect(deleteButton).not.toHaveClass("opacity-0");
-    // A shared ActionButton: visible focus ring from the global :focus-visible rule.
-    expect(deleteButton).toHaveAttribute("data-action-button");
-    expect(deleteButton.closest("article")).toHaveClass("focus-within:ring-2");
+    // Marking as read stands on the row; deleting waits in its menu, behind a shared ActionButton with a focus ring.
+    expect(screen.getByRole("button", { name: "标为已读" })).toBeInTheDocument();
+    const more = screen.getByRole("button", { name: MORE_ACTIONS });
+    expect(more).toHaveAttribute("data-action-button");
+    expect(more.closest("article")).toHaveClass("focus-within:ring-2");
+    more.focus();
+    await user.keyboard("{Enter}");
+    const remove = await screen.findByRole("menuitem", { name: "删除" });
+    expect(remove).toHaveAttribute("data-danger");
+    expect(remove).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
   });
 
   it("counts a notification once when its mark-read and delete finish together", async () => {
@@ -154,7 +164,7 @@ describe("NotificationListClient", () => {
 
     const first = screen.getByText("需要处理的通知").closest("li") ?? screen.getByText("需要处理的通知").parentElement!.parentElement!;
     await user.click(within(first as HTMLElement).getByRole("button", { name: "标为已读" }));
-    await user.click(within(first as HTMLElement).getByRole("button", { name: "删除" }));
+    await user.click(await openRowMenuItem(user, "删除", first as HTMLElement));
     await user.click(screen.getByRole("button", { name: "确认删除" }));
     expect(answers).toHaveLength(2);
     await act(async () => { answers[0]!(); answers[1]!(); });
@@ -175,7 +185,7 @@ describe("NotificationListClient", () => {
     vi.mocked(api.get).mockResolvedValue({ notifications: [next], hasMore: false });
     const user = userEvent.setup();
     render(<NotificationListClient initialNotifications={[last]} initialHasMore initialUnreadCount={0} initialNow={INITIAL_NOW} />);
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    await user.click(await openRowMenuItem(user, "删除"));
     await user.click(screen.getByRole("button", { name: "确认删除" }));
     expect(api.delete).toHaveBeenCalledWith("/api/notifications?id=n_49");
 

@@ -14,6 +14,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { RowActions } from "@/components/row-actions-menu";
 import { cn } from "@/lib/ui/cn";
 import { localizeNotification } from "@/lib/notification/message";
 import { useNotificationLink } from "@/components/use-notification-link";
@@ -117,14 +118,12 @@ const NotificationRow = memo(function NotificationRow({
 								<ChevronRight size={12} aria-hidden className="ml-0.5 inline" />
 							</Link>
 						)}
-						{!n.isRead && (
-							<ActionButton size="xs" variant="ghost" onClick={() => onMarkRead(n.id)}>
-								{t("notificationsPage.action.markOne")}
-							</ActionButton>
-						)}
-						<ActionButton variant="ghost" onClick={() => onDelete(n)} className="hover:text-[var(--danger)]">
-							{t("notificationsPage.action.delete")}
-						</ActionButton>
+						<RowActions
+							name={text.title}
+							className="ml-auto"
+							primary={!n.isRead && { label: t("notificationsPage.action.markOne"), onSelect: () => onMarkRead(n.id) }}
+							items={[{ label: t("notificationsPage.action.delete"), onSelect: () => onDelete(n), danger: true }]}
+						/>
 					</div>
 				</div>
 			</div>

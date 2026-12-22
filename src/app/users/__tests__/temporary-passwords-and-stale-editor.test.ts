@@ -40,6 +40,7 @@ beforeEach(() => {
 	mocks.prisma.$transaction.mockImplementation(async (run: (tx: typeof mocks.prisma) => unknown) => run(mocks.prisma));
 });
 import { UserManagementClient } from "@/app/users/users-client";
+import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
 
 describe("S2-P2-11: a temporary password is generated, shown and copied, not typed blind", () => {
 	const users = [
@@ -58,12 +59,15 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 	const rowOf = (name: string) => screen.getByText(`@${name}`).closest("[class*='justify-between']") as HTMLElement;
 
 	it("sends an administrator to their own password page instead of a blind reset of it", async () => {
+		const user = userEvent.setup();
 		backend();
 		render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin_1" }), { locale: "en" });
 		await screen.findByText("@root");
-		expect(within(rowOf("root")).queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
-		expect(within(rowOf("root")).getByRole("link", { name: "Change my password" })).toHaveAttribute("href", "/account/password");
-		expect(within(rowOf("alice")).getByRole("button", { name: "Reset password" })).toBeInTheDocument();
+		await user.click(within(rowOf("root")).getByRole("button", { name: MORE_ACTIONS }));
+		expect(screen.queryByRole("menuitem", { name: "Reset password" })).not.toBeInTheDocument();
+		expect(screen.getByRole("menuitem", { name: "Change my password" })).toHaveAttribute("href", "/account/password");
+		await user.keyboard("{Escape}");
+		expect(await openRowMenuItem(user, "Reset password", rowOf("alice"))).toBeInTheDocument();
 		expect(within(rowOf("alice")).getByText("Sign-in locked")).toBeInTheDocument();
 	});
 
@@ -72,7 +76,7 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 		backend();
 		render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin_1", passwordRules: { minLength: 12, requireUppercase: true, requireNumber: true, requireSpecial: true } }), { locale: "en" });
 		await screen.findByText("@alice");
-		await user.click(within(rowOf("alice")).getByRole("button", { name: "Reset password" }));
+		await user.click(await openRowMenuItem(user, "Reset password", rowOf("alice")));
 		const dialog = await screen.findByRole("dialog", { name: /Reset alice's password/ });
 		const field = within(dialog).getByLabelText("New password") as HTMLInputElement;
 		expect(field).toHaveAttribute("type", "password");
@@ -100,11 +104,13 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 		try {
 			render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin_1" }), { locale: "en" });
 			await screen.findByText("@alice");
-			await user.click(within(rowOf("alice")).getByRole("button", { name: "Unlock sign-in" }));
+			await user.click(await openRowMenuItem(user, /^Unlock sign-in/, rowOf("alice")));
 			await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", { userId: "user_1", action: "unlock_login" }));
 			expect(api.patch).toHaveBeenCalledOnce();
 			// Not offered on one's own row: an administrator signed in is not locked out.
-			expect(within(rowOf("root")).queryByRole("button", { name: "Unlock sign-in" })).not.toBeInTheDocument();
+			await user.click(within(rowOf("root")).getByRole("button", { name: MORE_ACTIONS }));
+			expect(screen.queryByRole("menuitem", { name: /^Unlock sign-in/ })).not.toBeInTheDocument();
+			await user.keyboard("{Escape}");
 
 			await user.selectOptions(screen.getByLabelText("Filter by status"), "DISABLED");
 			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("&status=DISABLED"), { signal: expect.any(AbortSignal) }));

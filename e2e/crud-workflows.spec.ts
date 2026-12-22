@@ -31,6 +31,12 @@ async function confirmInDialog(page: Page, title: RegExp, confirm: RegExp) {
 	await expect(dialog).toBeHidden({ timeout: 15_000 });
 }
 
+/** A row shows one action; the others are in its "More actions" menu, which opens over the page. */
+async function chooseRowAction(page: Page, row: Locator, name: RegExp) {
+	await row.getByRole("button", { name: / 的更多操作$|^More actions for / }).click();
+	await page.getByRole("menuitem", { name }).click();
+}
+
 /** Tells whether the page is still the one loaded now: a form that saved must not make the browser load it again. */
 async function watchForReload(page: Page) {
 	await page.evaluate(() => { (window as Window & { firstLoad?: boolean }).firstLoad = true; });
@@ -165,9 +171,13 @@ test("scheduled task create, search, pause and delete without execution", async 
 	await page.getByRole("button", { name: /创建任务|Create task/i }).click();
 	await page.getByRole("searchbox", { name: /搜索定时任务|Search scheduled/i }).fill(marker);
 	await expect(page.getByText(marker, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: /暂停|Pause/i }).first().click();
-	await expect(page.getByRole("button", { name: /恢复|Resume/i }).first()).toBeVisible();
-	await page.getByRole("button", { name: /删除|Delete/i }).first().click();
+	const task = page.locator("article").filter({ has: page.getByRole("heading", { name: marker, exact: true }) });
+	await chooseRowAction(page, task, /^(?:暂停|Pause)$/);
+	// The item names what it will do next: "Resume" once paused.
+	await task.getByRole("button", { name: / 的更多操作$|^More actions for / }).click();
+	await expect(page.getByRole("menuitem", { name: /^(?:恢复|Resume)$/ })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await chooseRowAction(page, task, /^(?:删除|Delete)$/);
 	await confirmInDialog(page, /确认删除定时任务|Delete scheduled task/i, /^(确认删除|Delete)$/i);
 	await expect(page.getByText(marker, { exact: true })).toBeHidden();
 });
@@ -190,9 +200,11 @@ async function createPlaybook(page: Page, name: string) {
 test("playbook create, toggle and delete before execution", async ({ page }) => {
 	const card = await createPlaybook(page, marker);
 	// The switch names what it will do: a new playbook is enabled, so it offers "Disable", then "Enable".
-	await card.getByRole("button", { name: /^(停用|Disable)$/ }).click();
-	await expect(card.getByRole("button", { name: /^(启用|Enable)$/ })).toBeVisible();
-	await card.getByRole("button", { name: /删除|Delete/i }).click();
+	await chooseRowAction(page, card, /^(停用|Disable)$/);
+	await card.getByRole("button", { name: / 的更多操作$|^More actions for / }).click();
+	await expect(page.getByRole("menuitem", { name: /^(启用|Enable)$/ })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await chooseRowAction(page, card, /^(?:删除|Delete)$/);
 	await confirmInDialog(page, /删除 Playbook|Delete Playbook/i, /确认删除|Confirm Delete/i);
 	await expect(page.getByText(marker, { exact: true })).toBeHidden();
 });
@@ -205,7 +217,7 @@ test("a playbook found by a search is edited in place", async ({ page }) => {
 	await expect(page).toHaveURL(new RegExp(`q=${name}`));
 	const sameLoad = await watchForReload(page);
 	const card = page.getByText(name, { exact: true }).locator("xpath=ancestor::article[1]");
-	await card.getByRole("button", { name: /^(编辑|Edit)$/ }).click();
+	await chooseRowAction(page, card, /^(编辑|Edit)$/);
 	await page.getByLabel(/说明（可选）|Description \(optional\)/).fill("found by its name");
 	const save = page.getByRole("button", { name: /^(保存修改|Save changes)$/ });
 	await save.click();
@@ -213,7 +225,7 @@ test("a playbook found by a search is edited in place", async ({ page }) => {
 	await expect(save).toBeHidden();
 	await expect(search).toHaveValue(name);
 	expect(await sameLoad()).toBe(true);
-	await card.getByRole("button", { name: /删除|Delete/i }).click();
+	await chooseRowAction(page, card, /^(?:删除|Delete)$/);
 	await confirmInDialog(page, /删除 Playbook|Delete Playbook/i, /确认删除|Confirm Delete/i);
 	await expect(page.getByText(name, { exact: true })).toBeHidden();
 });
@@ -221,12 +233,12 @@ test("a playbook found by a search is edited in place", async ({ page }) => {
 test("playbook dry-run completes safely and can then be deleted", async ({ page }) => {
 	const name = `${marker}-dry-run`;
 	const card = await createPlaybook(page, name);
-	await card.getByRole("button", { name: /Dry-run/i }).click();
+	await chooseRowAction(page, card, /Dry-run/i);
 	await expect(card.getByText(/dry-run/i).last()).toBeVisible();
 	await card.locator("summary", { hasText: /最近 \d+ 次运行|Last \d+ runs?/ }).click();
 	// The run-history label is translated now (A6): "演练" in Chinese, "dry run" in English.
 	await expect(card.getByText(/(?:已完成 · 演练|Completed · dry[- ]?run)/i)).toBeVisible({ timeout: 15_000 });
-	await card.getByRole("button", { name: /删除|Delete/i }).click();
+	await chooseRowAction(page, card, /^(?:删除|Delete)$/);
 	await confirmInDialog(page, /删除 Playbook|Delete Playbook/i, /确认删除|Confirm Delete/i);
 	await expect(page.getByText(name, { exact: true })).toBeHidden();
 });
@@ -273,16 +285,16 @@ test("user create, password reset, disable and enable", async ({ page }) => {
 	await acknowledgeTemporaryPassword(page, username, "Qa-User-2026!safe");
 	await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
 	const row = page.getByText(`@${username}`, { exact: true }).locator("xpath=ancestor::div[contains(@class,'sm:items-center')][1]");
-	await row.getByRole("button", { name: /重置密码|Reset password/i }).click();
+	await chooseRowAction(page, row, /^(?:重置密码|Reset password)$/);
 	const reset = page.getByRole("dialog", { name: new RegExp(`^(?:重置 ${username} 的密码|Reset ${username}'s password)$`) });
 	await reset.locator('input[type="password"]').fill("Qa-User-2026!reset");
 	await reset.getByRole("button", { name: /确认重置|^Reset password$/i }).click();
 	await acknowledgeTemporaryPassword(page, username, "Qa-User-2026!reset");
-	await row.getByRole("button", { name: /禁用|Disable/i }).click();
+	await chooseRowAction(page, row, /^(?:禁用|Disable)$/);
 	// Disabling ends the account's sessions at once, so it asks first.
 	await confirmInDialog(page, /禁用账号|Disable account/i, /^(?:禁用|Disable)$/i);
-	await expect(page.getByText(`@${username}`, { exact: true }).locator("xpath=ancestor::div[contains(@class,'sm:items-center')][1]").getByRole("button", { name: /启用|Enable/i })).toBeVisible();
-	await page.getByText(`@${username}`, { exact: true }).locator("xpath=ancestor::div[contains(@class,'sm:items-center')][1]").getByRole("button", { name: /启用|Enable/i }).click();
+	// Enabling is in the same menu once the account is disabled.
+	await chooseRowAction(page, page.getByText(`@${username}`, { exact: true }).locator("xpath=ancestor::div[contains(@class,'sm:items-center')][1]"), /^(?:启用|Enable)$/);
 });
 
 test("backup schedule create, pause and delete without running backup", async ({ page }) => {
