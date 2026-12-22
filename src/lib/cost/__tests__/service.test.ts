@@ -432,7 +432,9 @@ describe("summarizeMonth", () => {
 		expect(summary.rangeEnd).toBe("2026-06-30");
 	});
 
-	it("compares the chosen month with the eleven before it, in the same currency", async () => {
+	it("compares the twelve months up to now, in the same currency", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-06-15T12:00:00Z"));
 		const entry = (amount: string, effectiveDate: string, currency: "CNY" | "USD" = "CNY") => createCostEntry({ category: "vps", provider: "A", amount, currency, effectiveDate });
 		await entry("10.00", "2025-07-01");
 		await entry("7.00", "2025-06-30"); // One day before the twelve months.
@@ -440,13 +442,15 @@ describe("summarizeMonth", () => {
 		await entry("5.00", "2025-12-01");
 		await entry("99.00", "2025-12-15", "USD");
 		await entry("30.00", "2026-06-30");
-		await entry("8.00", "2026-07-01"); // After the chosen month.
+		await entry("8.00", "2026-07-01"); // After this month.
 		const { history } = await summarizeMonth("2026-06", "CNY");
 		expect(history).toHaveLength(12);
 		expect(history[0]).toEqual({ month: "2025-07", totalAmount: "10.00" });
 		expect(history[5]).toEqual({ month: "2025-12", totalAmount: "25.50" });
 		expect(history[6]).toEqual({ month: "2026-01", totalAmount: "0.00" });
 		expect(history[11]).toEqual({ month: "2026-06", totalAmount: "30.00" });
+		// Opening another of these months compares the same twelve.
+		expect((await summarizeMonth("2025-12", "CNY")).history).toEqual(history);
 	});
 
 	it("rejects malformed month", async () => {

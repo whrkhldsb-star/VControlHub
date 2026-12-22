@@ -12,6 +12,7 @@ import type { CostCategory, CostCurrency, CostCurrencyBucket, CostEntryRecord, C
 import { COST_CATEGORY_VALUES, isSourceManagedCost } from "./types";
 import { CostDecimal, DEFAULT_CURRENCY, DEFAULT_LIST_LIMIT, addDecimal, automaticTags, emptyByCategory, endOfMonthUtc, isoDateOnly, lastDayIsoOfMonth, startOfMonthUtc, toRecord, toSnapshot, type TeamSession } from "./service-internals";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
+import { historyMonths } from "./history-months";
 import { markCostDaysChanged } from "./service-snapshots";
 
 export async function createCostEntry(input: unknown, createdById?: string | null, session?: TeamSession | null): Promise<CostEntryRecord> {
@@ -153,17 +154,12 @@ export async function listCostEntryPage(options: ListCostEntriesOptions & { page
 	return { ...pageResult, entries: await projectCostEntriesForViewer(pageResult.entries, options.session) };
 }
 
-/** How many months the page compares: the chosen one and those before it. */
-const HISTORY_MONTHS = 12;
-
-/** What each of the last months cost in `currency`, the chosen month last; a month without entries is 0. */
+/** What each of the twelve months around the chosen one cost in `currency` (see historyMonths); a month without entries is 0. */
 async function monthlyTotals(month: string, currency: CostCurrency, session?: TeamSession | null): Promise<CostSummary["history"]> {
-	const chosen = startOfMonthUtc(month);
-	const months = Array.from({ length: HISTORY_MONTHS }, (_, index) =>
-		isoDateOnly(new Date(Date.UTC(chosen.getUTCFullYear(), chosen.getUTCMonth() - HISTORY_MONTHS + 1 + index, 1))).slice(0, 7));
+	const months = historyMonths(month);
 	const rows = await prisma.costEntry.groupBy({
 		by: ["effectiveDate"],
-		where: { ...(session ? activeCustomerTeamWhere(session) : {}), currency, effectiveDate: { gte: startOfMonthUtc(months[0]!), lt: endOfMonthUtc(month) } },
+		where: { ...(session ? activeCustomerTeamWhere(session) : {}), currency, effectiveDate: { gte: startOfMonthUtc(months[0]!), lt: endOfMonthUtc(months.at(-1)!) } },
 		_sum: { amount: true },
 	});
 	const totals = new Map(months.map((key) => [key, new CostDecimal(0)]));

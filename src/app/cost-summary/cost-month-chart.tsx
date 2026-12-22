@@ -10,7 +10,7 @@ import { formatAmount } from "./cost-page-shared";
 const dayOf = (month: string) => new Date(`${month}-01T00:00:00Z`);
 
 /**
- * What the last twelve months cost: a column per month with its amount, credits below the line, the chosen month in
+ * What twelve months cost, the chosen one among them: a column per month with its amount, credits below the line, the chosen month in
  * full colour. Choosing a column opens that month. With costs in fewer than two months there is nothing to compare,
  * and nothing is drawn.
  */
@@ -43,7 +43,7 @@ export function CostMonthChart({ history, month, currency, localeTag, onSelect }
 		<section data-card className="p-5">
 			<h2 className="ui-title-section">{t("costPage.history.title")}</h2>
 			<p className="mt-1 text-xs text-[var(--text-muted)]">
-				{t("costPage.history.summary", { total: money(columns.reduce((sum, column) => sum + column.amount, 0)), month: full(most.month), amount: money(most.amount) })}
+				{t("costPage.history.summary", { from: full(columns[0]!.month), to: full(columns.at(-1)!.month), total: money(columns.reduce((sum, column) => sum + column.amount, 0)), month: full(most.month), amount: money(most.amount) })}
 			</p>
 			<div className="mt-4 flex gap-0.5 sm:gap-2">
 				{columns.map((column, index) => {
@@ -76,8 +76,8 @@ export function CostMonthChart({ history, month, currency, localeTag, onSelect }
 							</span>
 							<span aria-hidden className={cn("mt-1.5 text-center text-[11px] leading-4", chosen ? "font-semibold text-[var(--text-primary)]" : "text-[var(--text-muted)]")}>
 								{short.format(dayOf(column.month))}
-								{/* The year where it begins, and at the first column. */}
-								<span className="block h-4 font-normal text-[var(--text-muted)]">{index === 0 || column.month.endsWith("-01") ? column.month.slice(0, 4) : null}</span>
+								{/* The year where it begins, and at the first column unless the next one says it: two years side by side run into each other on a phone. */}
+								<span className="block h-4 font-normal text-[var(--text-muted)]">{column.month.endsWith("-01") || (index === 0 && !columns[1]?.month.endsWith("-01")) ? column.month.slice(0, 4) : null}</span>
 							</span>
 						</button>
 					);

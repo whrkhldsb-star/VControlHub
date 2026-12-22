@@ -17,7 +17,7 @@ describe("CostMonthChart", () => {
 		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
 			"2025年11月：¥0.00", "2025年12月：¥150.00", "2026年1月：-¥50.00", "2026年2月：¥75.00",
 		]);
-		expect(screen.getByText("合计 ¥175.00，最多的是 2025年12月（¥150.00）。点击某个月可查看它的明细。")).toBeInTheDocument();
+		expect(screen.getByText("2025年11月至2026年2月合计 ¥175.00，最多的是 2025年12月（¥150.00）。点击某个月可查看它的明细。")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /2026年2月/ })).toHaveAttribute("aria-current", "true");
 		await user.click(screen.getByRole("button", { name: /2025年12月/ }));
 		expect(onSelect).toHaveBeenCalledWith("2025-12");
