@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
-import { DashboardAnalyticsPanel, formatShortDate } from "../dashboard-analytics-panel";
+import { DashboardAnalyticsPanel, formatShortDate, everyDay } from "../dashboard-analytics-panel";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
@@ -36,12 +36,13 @@ describe("DashboardAnalyticsPanel", () => {
 
     await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/dashboard/analytics?type=all", { signal: expect.any(AbortSignal) }));
     expect(await screen.findByText("数据趋势")).toBeInTheDocument();
-    expect(screen.getByText("VPS 资源趋势（24h）")).toBeInTheDocument();
+    expect(screen.getByText("服务器资源 · 近 24 小时")).toBeInTheDocument();
     expect(screen.getByTestId("server-analytics-chart")).toHaveTextContent("CPU");
     expect(screen.getByTestId("server-analytics-chart")).toHaveTextContent("56%");
     expect(screen.getByTestId("download-analytics-chart")).toHaveTextContent("完成");
     expect(screen.getByTestId("download-analytics-chart")).toHaveTextContent("失败");
-    expect(screen.getAllByText((_content, element) => element?.textContent?.includes("最近累计 4 张，4.0 KB") ?? false).length).toBeGreaterThan(0);
+    expect(screen.getByText("共 4 张，4.0 KB")).toBeInTheDocument();
+    expect(screen.getByText("共 3 条，最多的一天 3 条")).toBeInTheDocument();
   });
 
   it("shows an actionable inline error when the analytics API fails", async () => {
@@ -63,9 +64,9 @@ describe("DashboardAnalyticsPanel", () => {
     renderPanel("en");
 
     expect(await screen.findByText("Data trends")).toBeInTheDocument();
-    expect(screen.getByText("VPS resource trend (24h)")).toBeInTheDocument();
+    expect(screen.getByText("Server resources, last 24 hours")).toBeInTheDocument();
     expect(screen.getByText("No node metric snapshots yet.")).toBeInTheDocument();
-    expect(screen.getByText("Download task trend (7d)")).toBeInTheDocument();
+    expect(screen.getByText("Download tasks, last 7 days")).toBeInTheDocument();
     expect(screen.getByText("No download tasks in the last 7 days.")).toBeInTheDocument();
     expect(screen.queryByText("数据趋势")).not.toBeInTheDocument();
     expect(screen.queryByText("暂无节点指标快照。")).not.toBeInTheDocument();
@@ -78,4 +79,12 @@ describe("formatShortDate", () => {
     expect(formatShortDate("2026-10-19")).toBe("10/19");
     expect(formatShortDate("2026-01-05")).toBe("1/5");
   });
+});
+
+// The server leaves out a day without an entry: 12/17 stood right beside 12/19, as if nothing were missing between them.
+it("draws a day on which nothing happened as an empty day", () => {
+  const now = new Date("2026-12-20T04:00:00.000Z");
+  expect(everyDay([{ date: "2026-12-17", total: 4 }, { date: "2026-12-19", total: 2 }], 5, { total: 0 }, now)).toEqual([
+    { date: "2026-12-16", total: 0 }, { date: "2026-12-17", total: 4 }, { date: "2026-12-18", total: 0 }, { date: "2026-12-19", total: 2 }, { date: "2026-12-20", total: 0 },
+  ]);
 });

@@ -6,6 +6,7 @@ import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { formatBytes } from "@/lib/format/bytes";
 import { formatShortTime } from "@/lib/datetime/format";
+import { appTimeZoneDateKey, shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { EmptyState } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
@@ -55,6 +56,13 @@ export function formatShortDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+/** Every day up to today, with `empty` where nothing happened: the server leaves such a day out, and the bars beside it closed the gap. */
+export function everyDay<T extends { date: string }>(points: readonly T[], days: number, empty: Omit<T, "date">, now = new Date()): T[] {
+  const byDay = new Map(points.map((point) => [point.date, point]));
+  return Array.from({ length: days }, (_, index) => appTimeZoneDateKey(shiftAppTimeZoneDay(now, index - days + 1)))
+    .map((date) => byDay.get(date) ?? ({ ...empty, date } as T));
 }
 
 function clampPercent(value: number) {
@@ -144,7 +152,7 @@ export function DashboardAnalyticsPanel() {
                   <MiniStat label={t("dashboard.running")} value={downloadTotals.running} color="cyan" />
                   <MiniStat label={t("dashboard.analytics.pending")} value={downloadTotals.pending} color="amber" />
                 </div>
-                <StackedDownloadBars points={data.downloads} />
+                <StackedDownloadBars points={everyDay(data.downloads, 7, { completed: 0, failed: 0, running: 0, pending: 0 })} />
               </div>
             ) : (
               <EmptyAnalyticsState text={t("dashboard.analytics.no-downloads")} />
@@ -154,7 +162,11 @@ export function DashboardAnalyticsPanel() {
           <div data-inset className="p-4">
             <h3 className="ui-title-group">{t("dashboard.analytics.audit-activity")}</h3>
             {data.audit?.length ? (
-              <SparkBars points={data.audit.map((point) => ({ label: formatShortDate(point.date), value: point.total }))} color="violet" />
+              <SparkBars
+                points={everyDay(data.audit, 30, { total: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.total }))}
+                color="violet"
+                caption={t("dashboard.analytics.audit-total", { count: data.audit.reduce((sum, point) => sum + point.total, 0), max: Math.max(...data.audit.map((point) => point.total)) })}
+              />
             ) : (
               <EmptyAnalyticsState text={t("dashboard.analytics.no-audit")} />
             )}
@@ -164,13 +176,14 @@ export function DashboardAnalyticsPanel() {
             <h3 className="ui-title-group">{t("dashboard.analytics.image-bed")}</h3>
             {data.imageBed?.length ? (
               <div className="mt-4">
-                <SparkBars points={data.imageBed.map((point) => ({ label: formatShortDate(point.date), value: point.count }))} color="pink" />
-                <p className="mt-3 text-xs text-[var(--text-muted)]">
-                  {t("dashboard.analytics.image-total", {
+                <SparkBars
+                  points={everyDay(data.imageBed, 7, { count: 0, size: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.count }))}
+                  color="pink"
+                  caption={t("dashboard.analytics.image-total", {
                     count: data.imageBed.reduce((sum, point) => sum + point.count, 0),
                     size: formatBytes(data.imageBed.reduce((sum, point) => sum + point.size, 0), { zero: "0 B", fallback: "0 B" }),
                   })}
-                </p>
+                />
               </div>
             ) : (
               <EmptyAnalyticsState text={t("dashboard.analytics.no-image-bed")} />
@@ -251,12 +264,12 @@ function SparkBars({ points, color, scaleMax, unit = "", caption }: {
     <div className="mt-4" aria-label={t("dashboardAnalytics.trendChart")}>
       <div className="flex h-20 items-end gap-[3px] border-b border-[var(--chart-grid)]">
         {points.map((point, index) => (
-          <div
-            key={`${point.label}-${index}`}
-            className={`min-w-0 flex-1 rounded-t-sm opacity-85 transition-opacity hover:opacity-100 ${colors[color]}`}
-            style={{ height: `${Math.max(4, (point.value / max) * 100)}%` }}
-            title={`${point.label}: ${point.value}${unit}`}
-          />
+          // The whole height answers the pointer; a bar stays a bar when there are only a few.
+          <div key={`${point.label}-${index}`} className="group flex h-full min-w-0 flex-1 items-end justify-center" title={`${point.label}: ${point.value}${unit}`}>
+            {point.value > 0 ? (
+              <div className={`w-full max-w-5 rounded-t-sm opacity-85 transition-opacity group-hover:opacity-100 ${colors[color]}`} style={{ height: `${Math.max(4, (point.value / max) * 100)}%` }} />
+            ) : null}
+          </div>
         ))}
       </div>
       <AxisLabels labels={points.map((point) => point.label)} />
@@ -277,16 +290,15 @@ function StackedDownloadBars({ points }: { points: DownloadTrendPoint[] }) {
         {points.map((point) => {
           const total = point.completed + point.failed + point.running + point.pending;
           return (
-            <div
-              key={point.date}
-              className="flex min-w-0 flex-1 flex-col justify-end overflow-hidden rounded-t-sm bg-[var(--surface-hover)]"
-              style={{ height: `${Math.max(4, (total / max) * 100)}%` }}
-              title={`${point.date}: ${total}`}
-            >
-              <Segment value={point.failed} total={total} className="bg-[var(--chart-6)]" />
-              <Segment value={point.running} total={total} className="bg-[var(--chart-1)]" />
-              <Segment value={point.pending} total={total} className="bg-[var(--chart-3)]" />
-              <Segment value={point.completed} total={total} className="bg-[var(--chart-2)]" />
+            <div key={point.date} className="flex h-full min-w-0 flex-1 items-end justify-center" title={`${point.date}: ${total}`}>
+              {total > 0 ? (
+                <div className="flex w-full max-w-5 flex-col justify-end overflow-hidden rounded-t-sm" style={{ height: `${Math.max(4, (total / max) * 100)}%` }}>
+                  <Segment value={point.failed} total={total} className="bg-[var(--chart-6)]" />
+                  <Segment value={point.running} total={total} className="bg-[var(--chart-1)]" />
+                  <Segment value={point.pending} total={total} className="bg-[var(--chart-3)]" />
+                  <Segment value={point.completed} total={total} className="bg-[var(--chart-2)]" />
+                </div>
+              ) : null}
             </div>
           );
         })}

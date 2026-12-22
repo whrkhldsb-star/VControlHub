@@ -81,13 +81,16 @@ export function DashboardAnnouncements({ items, total }: { items: DashboardAnnou
     >
       {items.map((item) => (
         <ListRow key={item.id}>
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone={announcementLevelTone(item.level)} size="sm">{announcementLevelLabel(t, item.level)}</StatusBadge>
-            {item.pinned ? <TagBadge tone="accent">{t("common.pinned")}</TagBadge> : null}
-            <span className="min-w-[8rem] flex-1 truncate text-sm font-medium text-[var(--text-primary)]" title={item.title}>{item.title}</span>
-            <time className="ml-auto shrink-0 text-xs text-[var(--text-muted)]" dateTime={item.startsAt} suppressHydrationWarning>{item.formattedStartsAt}</time>
+          {/* The title is what an announcement says: on a phone it has the row, and the time comes last. */}
+          <div className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="flex min-w-0 items-start gap-2">
+              <StatusBadge tone={announcementLevelTone(item.level)} size="sm" className="shrink-0">{announcementLevelLabel(t, item.level)}</StatusBadge>
+              {item.pinned ? <TagBadge tone="accent" className="shrink-0">{t("common.pinned")}</TagBadge> : null}
+              <span className="line-clamp-2 min-w-0 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]" title={item.title}>{item.title}</span>
+            </div>
+            <time className="text-xs text-[var(--text-muted)] max-sm:order-last" dateTime={item.startsAt} suppressHydrationWarning>{item.formattedStartsAt}</time>
+            <p className="line-clamp-2 text-[13px] leading-5 text-[var(--text-secondary)] sm:col-span-2">{markdownExcerpt(item.body)}</p>
           </div>
-          <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-[var(--text-secondary)]">{markdownExcerpt(item.body)}</p>
         </ListRow>
       ))}
     </ListPanel>
