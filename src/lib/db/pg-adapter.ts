@@ -19,9 +19,14 @@ export function parseDatabaseSchema(connectionString: string): string {
   return schema;
 }
 
-function pgSearchPathOption(schema: string): string {
+/**
+ * JIT is off: the hub sends many small queries, some with dozens of joins. Once the planner's estimate for one of them
+ * crosses jit_above_cost (after a burst of writes its statistics have not seen, say), PostgreSQL compiles every
+ * expression in it first. One task list query took 0.5 ms without JIT and 3.7 s with it.
+ */
+function pgSessionOptions(schema: string): string {
   const quoted = `"${schema.replaceAll('"', '""')}"`;
-  return `-c timezone=UTC -c search_path=${quoted},pg_catalog`;
+  return `-c timezone=UTC -c jit=off -c search_path=${quoted},pg_catalog`;
 }
 
 /**
@@ -43,7 +48,7 @@ export function createPrismaPgAdapter(
     {
       ...poolConfig,
       connectionString: url.toString(),
-      options: pgSearchPathOption(schema),
+      options: pgSessionOptions(schema),
     },
     { schema },
   );
