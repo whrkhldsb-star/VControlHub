@@ -11,7 +11,28 @@ import { describe, expect, it } from "vitest";
  * recording what.
  */
 import { t } from "@/lib/i18n/translations";
-import { auditDetailEntries, describeAuditChanges, describeAuditDetailValue, formatAuditDetail, formatAuditDetailValue } from "../detail-format";
+import { auditDetailEntries, describeAuditChanges, describeAuditDetailValue, formatAuditDetail, formatAuditDetailValue, summarizeAuditDetail } from "../detail-format";
+
+describe("summarizeAuditDetail", () => {
+	const zh = (key: string, vars?: Record<string, string | number>) => t(key, "zh", vars);
+	const en = (key: string, vars?: Record<string, string | number>) => t(key, "en", vars);
+
+	it("says in words what tells one record from the next, the telling fields first", () => {
+		expect(summarizeAuditDetail({ ip: "127.0.0.1", username: "admin" }, { action: "server.update", t: zh })).toBe("用户名：admin、IP 地址：127.0.0.1");
+		expect(summarizeAuditDetail({ storageNodeId: "node_1", entryId: "f_1", size: 5_242_880, entryName: "report.pdf", recycleBin: true }, { action: "server.update", t: en }))
+			.toBe("File: report.pdf, Size: 5.0 MB, To the recycle bin: yes");
+	});
+
+	it("leaves ids, digests, what is unset and what has no name to the whole record", () => {
+		expect(summarizeAuditDetail({ runId: "cmxyz4q5d00acnoml0i8qe69m", serverIds: ["a"], commandSha256: "ab", commandLength: 12, comment: null, dryRun: false, diff: { a: 1 }, somethingNew: 7 }, { action: "server.update", t: zh })).toBe("");
+		expect(summarizeAuditDetail(null, { action: "server.update", t: zh })).toBe("");
+	});
+
+	it("reads a change list as sentences", () => {
+		expect(summarizeAuditDetail({ serverId: "s1", changes: { description: { before: "old", after: "new" }, rdpPassword: { credential: "replaced" } } }, { action: "server.update", t: en }))
+			.toBe("RDP password: replaced; Description: old → new");
+	});
+});
 
 describe("formatAuditDetailValue", () => {
 	it.each([

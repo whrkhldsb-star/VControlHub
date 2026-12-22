@@ -8,6 +8,7 @@
  */
 
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
+import { formatBytes } from "@/lib/format/bytes";
 import type { TFn } from "@/lib/i18n/core";
 import { isRecord } from "@/lib/type-guards";
 
@@ -96,6 +97,32 @@ export function describeAuditChanges(value: unknown, t: TFn): string[] | null {
 			before: describeValue(field, (change as SettingChange).before, t),
 			after: describeValue(field, (change as SettingChange).after, t),
 		}));
+}
+
+/** What tells one record from the next, most telling first; the other fields follow as recorded. */
+const TELLING = ["serverName", "targetUsername", "username", "name", "title", "entryName", "filename", "folderName", "templateName", "oldPath", "newPath",
+	"path", "relativePath", "command", "summary", "message", "reason", "error", "failedError", "status"];
+/** Ids, digests and lengths lead to a record or prove it; nobody tells records apart by them. */
+const INTERNAL = /(?:^id|Ids?|Sha256|Fingerprint|Length|Prefix|Suffix)$/u;
+
+/**
+ * A record's detail as one line of a list: its named fields in words, the telling ones first. What only the whole
+ * record explains (ids, digests, nested values, fields without a name, what is unset) is left to it. Empty when nothing is
+ * left to say.
+ */
+export function summarizeAuditDetail(detail: Record<string, unknown> | null | undefined, reader: AuditDetailReader): string {
+	if (!detail) return "";
+	const { t } = reader;
+	const parts = Object.entries(detail).flatMap(([field, value]): Array<{ rank: number; text: string }> => {
+		if (field === "changes" || (field === "fields" && Array.isArray(value))) return [{ rank: TELLING.length, text: describeAuditDetailValue(reader, field, value) }];
+		const label = auditFieldLabel(field, t);
+		const unset = value === null || value === undefined || value === "" || value === false || (Array.isArray(value) && value.length === 0);
+		if (label === field || INTERNAL.test(field) || unset || (typeof value === "object" && !Array.isArray(value))) return [];
+		const words = /size$/iu.test(field) && typeof value === "number" ? formatBytes(value) : describeValue(field, value, t);
+		const rank = TELLING.indexOf(field);
+		return [{ rank: rank === -1 ? TELLING.length : rank, text: t("audit.change.credential", { field: label, state: words }) }];
+	});
+	return parts.sort((a, b) => a.rank - b.rank).map((part) => part.text).join(t("common.listSeparator"));
 }
 
 /** One detail value as a viewer reads it: a change list in words, anything else as stored. */

@@ -189,7 +189,7 @@ describe("AuditLogClient", () => {
 
     render(<AuditLogClient />);
     const [changed, legacy] = await screen.findAllByRole("button", { name: "查看完整记录" });
-    expect(changed).toHaveTextContent("changes=RDP 密码：已替换；描述：旧描述 → 新描述");
+    expect(changed).toHaveTextContent("名称：生产节点、RDP 密码：已替换；描述：旧描述 → 新描述");
     await user.click(changed!);
     let dialog = screen.getByRole("dialog", { name: "更新节点" });
     expect(within(dialog).getByText("改动")).toHaveAttribute("title", "changes");

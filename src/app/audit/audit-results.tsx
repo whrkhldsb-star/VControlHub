@@ -5,7 +5,7 @@ import { EmptyState, ListPanel } from "@/components/page-shell";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
 import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
-import { auditFieldLabel, describeAuditChanges, describeAuditDetailValue, formatAuditDetail } from "@/lib/audit/detail-format";
+import { auditFieldLabel, describeAuditChanges, describeAuditDetailValue, summarizeAuditDetail } from "@/lib/audit/detail-format";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -72,9 +72,9 @@ function DetailCell({ log, label, onOpen }: { log: AuditLog; label: string; onOp
       onClick={() => onOpen(log)}
       aria-label={label}
       title={label}
-      className="block min-w-0 max-w-full truncate rounded-sm text-left font-mono text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      className="block min-w-0 max-w-full truncate rounded-sm text-left text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
     >
-      {formatAuditDetail(log.detail, ", ", { action: log.action, t }) || label}
+      {summarizeAuditDetail(log.detail, { action: log.action, t }) || label}
     </button>
   );
 }
