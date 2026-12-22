@@ -21,6 +21,7 @@ import { type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
+import { dockerHref } from "@/lib/ui/deep-links";
 import { ServerCardActions } from "./server-card-actions";
 import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
@@ -301,7 +302,7 @@ export function ServerOverviewDetails({
 				<nav aria-label={t("serverOverviewDetails.linksLabel", { name: server.name })} className="mt-3 flex flex-wrap gap-2">
 					<ButtonLink size="sm" variant="ghost" href="/vps-status">{t("serverOverviewDetails.link.metrics")}</ButtonLink>
 					{filesHref ? <ButtonLink size="sm" variant="ghost" href={filesHref}>{t("serverOverviewDetails.link.files")}</ButtonLink> : null}
-					<ButtonLink size="sm" variant="ghost" href="/docker">{t("serverOverviewDetails.link.docker")}</ButtonLink>
+					<ButtonLink size="sm" variant="ghost" href={dockerHref(server.id)}>{t("serverOverviewDetails.link.docker")}</ButtonLink>
 					<ButtonLink size="sm" variant="ghost" href={`/operation-tasks?q=${encodeURIComponent(server.name)}`}>{t("serverOverviewDetails.link.commands")}</ButtonLink>
 				</nav>
 				{(server.tags ?? []).length > 0 ? (

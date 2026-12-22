@@ -27,6 +27,11 @@ export function directCommandHref(options?: {
 	return query ? `/commands?${query}` : "/commands";
 }
 
+/** The containers page with this server chosen. */
+export function dockerHref(serverId: string): string {
+	return `/docker?server=${encodeURIComponent(serverId)}`;
+}
+
 export function aiConversationHref(conversationId: string, actionId?: string): string {
 	const params = new URLSearchParams({ c: conversationId });
 	if (actionId) params.set("action", actionId);
