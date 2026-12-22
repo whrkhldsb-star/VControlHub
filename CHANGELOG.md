@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **The native Windows Agent of 0.2.0 is pinned (2026-12-22).** The server page of a Windows server offers the one-line install of `vch-agent` 0.2.0; the installer checks the download against the size and SHA-256 kept in the hub's own code. A hub built from the 0.2.0 tag itself still offers the script Agent, because the pin can only be written once the release is published.
+
 ## [0.2.0] - 2026-12-22
 
 The first release since 0.1.0. The sections below record the work since then in detail; the main changes:
