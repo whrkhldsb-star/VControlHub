@@ -9,10 +9,12 @@ import { prisma } from "@/lib/db";
 import { deleteServerProfile } from "@/lib/server/service-profile-deletion";
 import { countLostFileWrites, parseFileCredential, resolveLostFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent write recovery", () => {
+  oneFileAtATime("file-agent-write-fences");
   const id = randomUUID().replaceAll("-", "");
   const session: SessionPayload = {
     userId: id, username: id, roles: [], permissions: ["storage:manage-node"], currentTeamId: id, mustChangePassword: false,

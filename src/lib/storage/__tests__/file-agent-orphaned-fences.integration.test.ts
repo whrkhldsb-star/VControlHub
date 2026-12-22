@@ -1,18 +1,22 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { deleteServerProfile } from "@/lib/server/service-profile-deletion";
 import { countLostFileWrites, pollFileAgent, resolveOrphanedFileWrites, sweepExpiredFileAgentCalls } from "../agent-file-queue";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { sessionOf, waitForWaitersBehind } from "@/test/helpers/lock-waiters";
+import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
 
 /**
  * Write fences live in their own logged table. A fence outlives the share it was claimed through: when that share
  * is unmounted or replaced, no pairing reaches it any more, yet it still blocks deleting the server.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent write fences", () => {
+  // This file locks the whole fence table for a moment, and the recovery file clears fences of its own.
+  oneFileAtATime("file-agent-write-fences");
   const id = randomUUID().replaceAll("-", "");
   const bare = id + "-bare";
   const share = { id: id + "-share", tokenHash: id + "-token" };
@@ -98,22 +102,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
 
     // Unmounting locks the node, not the server. Hold the fence table so the confirmation has reviewed and
     // waits at its delete, then unmount the sibling share before it continues.
-    const held = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<number>();
     const release = Promise.withResolvers<void>();
     const unmount = prisma.$transaction(async tx => {
       await tx.$executeRaw`LOCK TABLE agent_file_write_fences IN SHARE MODE`;
-      held.resolve();
+      held.resolve(await sessionOf(tx));
       await release.promise;
       await tx.storageNode.delete({ where: { id: sibling.id } });
     }, { timeout: 20_000 });
     try {
-      await held.promise;
+      const unmounting = await held.promise;
       const confirmed = resolveOrphanedFileWrites(id, admin, { fileAgentStopped: true, confirmDigest: details.confirmDigest });
-      await vi.waitFor(async () => {
-        const [row] = await prisma.$queryRaw<Array<{ waiting: number }>>`
-          SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-        expect(row!.waiting).toBeGreaterThan(0);
-      }, { timeout: 10_000, interval: 25 });
+      await waitForWaitersBehind(unmounting, { statement: "DELETE FROM agent_file_write_fences" });
       release.resolve();
       await unmount;
       await expect(confirmed).resolves.toEqual({ serverId: id, orphaned: true, clearedCalls: 0, clearedFences: 2 });

@@ -109,7 +109,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media libra
     expect(neighbours.next?.id).toBe(listed[101]!.id);
     expect((await getMediaNeighbors(listed[0]!, { session })).previous).toBeNull();
     expect((await getMediaNeighbors(listed[449]!, { session })).next).toBeNull();
-  });
+    // One request after another for each of the 450 items.
+  }, 90_000);
 
   it("navigates within the filters of the list the item was opened from", async () => {
     const filters = mediaListFiltersFromHref("/media?type=video&q=clip-44&page=1");

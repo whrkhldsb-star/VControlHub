@@ -25,21 +25,11 @@ import { commandLog } from "../execution-log-messages";
 import { readCommandReissue } from "../reissue";
 import { cancelCommandRequest } from "../request-cancellation";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { sessionOf, waitForWaitersBehind } from "@/test/helpers/lock-waiters";
 
 const TIMEOUT_ACTOR = "system:playbook-timeout";
 const journalLine = (actor: string) =>
   `Command cancellation requested by ${actor}; signalled 0 local transports; awaiting executor acknowledgement for running targets.`;
-
-/** Sessions of this database waiting for a lock: the two callers queued behind the row lock. */
-async function waitForLockWaiters(count: number) {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    const [row] = await prisma.$queryRaw<{ waiting: number }[]>`
-      SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-    if (row!.waiting >= count) return;
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  throw new Error(`fewer than ${count} sessions queued on the request row`);
-}
 
 describe.runIf(runIntegration)("who won a command's cancellation", () => {
   const id = "w3cancel-" + randomUUID();
@@ -70,23 +60,23 @@ describe.runIf(runIntegration)("who won a command's cancellation", () => {
 
   it("[ARCH-3] gives the cancellation to one of two racing connections and commits the winner's source with the status", async () => {
     const row = await request("RUNNING");
-    let locked!: () => void;
+    let locked!: (session: number) => void;
     let release!: () => void;
-    const holding = new Promise<void>(resolve => { locked = resolve; });
+    const holding = new Promise<number>(resolve => { locked = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
     // A third connection holds the row, so both callers read RUNNING and then queue on the compare-and-swap.
     const holder = prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${row.id} FOR UPDATE`;
-      locked();
+      locked(await sessionOf(tx));
       await released;
     }, { timeout: 20_000 });
-    await holding;
+    const holdingSession = await holding;
     const racers = [
       cancelCommandRequest({ commandRequestId: row.id, actorId: id, session }).then(() => "OPERATOR" as const),
       cancelCommandRequest({ commandRequestId: row.id, actorId: TIMEOUT_ACTOR, source: "TIMEOUT" }).then(() => "TIMEOUT" as const),
     ];
     try {
-      await waitForLockWaiters(2);
+      await waitForWaitersBehind(holdingSession, { count: 2 });
     } finally {
       release();
       await holder;
