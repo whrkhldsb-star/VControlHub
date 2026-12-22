@@ -24,7 +24,9 @@ test("deployment preview cancels cleanly and rollback is bound to the chosen his
 	expect(response.request().postDataJSON()).toMatchObject({ templateId: template.id, serverIds: [serverId], variables: { label: "preview-only" } });
 	expect(reviewed.renderedCommand).toContain("preview-only");
 	expect(reviewed.renderedCommand).not.toContain("{{label}}");
-	await expect(page.locator("[data-deployment-review] pre")).toHaveText(reviewed.renderedCommand);
+	// Shown as one would type it; the text as it is sent is folded beneath.
+	await expect(page.locator("[data-deployment-review] pre").first()).toHaveText("echo preview-only");
+	await expect(page.locator("[data-deployment-review] details pre")).toHaveText(reviewed.renderedCommand);
 	await page.getByRole("button", { name: "Cancel", exact: true }).click();
 	await expect(page.locator("[data-deployment-review]")).toHaveCount(0);
 	expect(await prisma.deploymentRun.count({ where: { templateId: template.id } })).toBe(2);
