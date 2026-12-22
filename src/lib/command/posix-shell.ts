@@ -197,3 +197,88 @@ export function tokenizePosixSegment(segment: string): PosixToken[] | null {
   if (inToken) tokens.push({ value, quoted, escaped, hasUnquotedGlob, hasUnquotedBrace });
   return tokens;
 }
+
+/**
+ * Unquote POSIX shell words from a command string so quoted/escaped paths like
+ * `/etc/'sh'adow` or `/etc/sh\adow` are inspected as bash actually sees them.
+ */
+export function extractUnquotedShellWords(command: string) {
+  const words: Array<{ value: string; shellPattern: string; hasUnquotedGlobOrBrace: boolean; programPattern: boolean }> = [];
+  let current = "";
+  let shellPattern = "";
+  let hasUnquotedGlobOrBrace = false;
+  let inToken = false;
+  let inSingle = false;
+  let inDouble = false;
+  let nextIsPattern = false;
+  const finishWord = () => {
+    if (!inToken) return;
+    // These options interpret the next argument as a filename pattern even when the shell does not.
+    words.push({ value: current, shellPattern, hasUnquotedGlobOrBrace, programPattern: nextIsPattern || /^(?:--(?:include|glob|iglob)=|-g.)/.test(current) });
+    nextIsPattern = /^(?:-i?(?:name|path|wholename|lname)|--(?:include|glob|iglob)|-g)$/.test(current);
+    current = shellPattern = "";
+    hasUnquotedGlobOrBrace = inToken = false;
+  };
+  const literal = (ch: string) => {
+    current += ch;
+    // No canonical probe contains a literal wildcard. Preserve its position without letting
+    // a quoted ** or brace activate the recursive/brace shortcut in a partly unquoted word.
+    shellPattern += /[*?[\]{}]/.test(ch) ? "\0" : ch;
+  };
+  let i = 0;
+  while (i < command.length) {
+    const ch = command[i]!;
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      } else {
+        literal(ch);
+      }
+      i += 1;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+      } else if (ch === "\\" && i + 1 < command.length && /["\\$`\n]/.test(command[i + 1]!)) {
+        if (command[i + 1] !== "\n") literal(command[i + 1]!);
+        i += 2;
+        continue;
+      } else {
+        literal(ch);
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "'" ) {
+      inSingle = true;
+      inToken = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      inToken = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < command.length) {
+      if (command[i + 1] !== "\n") { literal(command[i + 1]!); inToken = true; }
+      i += 2;
+      continue;
+    }
+    if (/[\s;&|<>()]/.test(ch)) {
+      finishWord();
+      if (/[;&|<>()\n]/.test(ch)) nextIsPattern = false;
+      i += 1;
+      continue;
+    }
+    if (ch === "*" || ch === "?" || ch === "[" || ch === "{") hasUnquotedGlobOrBrace = true;
+    current += ch;
+    shellPattern += ch;
+    inToken = true;
+    i += 1;
+  }
+  finishWord();
+  return words;
+}
