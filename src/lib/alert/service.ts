@@ -18,7 +18,7 @@ import { sendAlertTelegram } from "@/lib/notification/telegram";
 import { createNotification } from "@/lib/notification/service";
 import { fetchWebhookSafely } from "@/lib/security/webhook-url";
 import { t } from "@/lib/i18n/service-translations";
-import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
+import { customerPermissionHoldersWhere, permissionHoldersWhere } from "@/lib/auth/permission-holders";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -564,6 +564,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 	if (session && !teamId && !isGlobalTeamManager(session)) return { created: 0, skipped: true as const };
 	if (mode === "automatic" && (await prisma.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
 	if (await hasDeniedServerReads(session)) return { created: 0, skipped: true as const };
+	if (mode === "automatic" && teamId && await platformRulesTellTheSamePeople(teamId)) return { created: 0, skipped: true as const };
 	const notifyChannels = await resolveDefaultNotifyChannels(session);
 
 	const defaults: Array<CreateAlertRuleInput & { escalationMinutes: number }> = [
@@ -631,6 +632,23 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 }
 
 const DEFAULT_RULES_MARKER = "alerts.defaultRulesSeeded";
+
+/**
+ * The notices of a customer without a notification manager of its own go to the platform's administrators, whom the
+ * platform's rules tell already: starter rules beside those reported everything to them twice.
+ */
+async function platformRulesTellTheSamePeople(teamId: string): Promise<boolean> {
+	const [platformRules, managers] = await Promise.all([
+		prisma.alertRule.count({ where: { teamId: null, enabled: true } }),
+		prisma.user.count({ where: { status: { not: "DISABLED" }, ...customerPermissionHoldersWhere("notification:manage", teamId) } }),
+	]);
+	return platformRules > 0 && managers === 0;
+}
+
+/** The platform's rules that watch the servers of the customer a platform administrator has selected; its own list leaves them out. */
+export async function countPlatformRulesBehind(session: TeamSession): Promise<number> {
+	return isGlobalTeamManager(session) && session.currentTeamId ? prisma.alertRule.count({ where: { teamId: null, enabled: true } }) : 0;
+}
 
 async function assertOnCallUserIdsInTeam(userIds: string[], session?: TeamSession | null) {
 	if (!session || userIds.length === 0) return;

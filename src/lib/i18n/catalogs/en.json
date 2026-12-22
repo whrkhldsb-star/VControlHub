@@ -778,6 +778,8 @@
   "alertRulesPage.desc": "Configure automatic alert rules; abnormal metrics trigger notifications and Webhooks automatically.",
   "alertRulesPage.empty": "No alert rules yet",
   "alertRulesPage.emptyHint": "Install the offline/CPU/memory/disk starter pack, or create a custom rule.",
+  "alertRulesPage.watchedByPlatform": "Platform rules already watch these servers",
+  "alertRulesPage.watchedByPlatformHint": "{count} platform {count|rule covers|rules cover} the servers of every customer. Switch to “All customers” to see and change them, or create a rule for this customer alone here.",
   "alertRulesPage.ensureDefaults": "Install starter rules",
   "alertRulesPage.error.ack": "Failed to acknowledge alert incident",
   "alertRulesPage.error.loadIncidents": "Failed to load alert incidents",

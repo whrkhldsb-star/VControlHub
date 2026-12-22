@@ -20,6 +20,7 @@ const { prismaMock, createNotificationMock, fetchWebhookSafelyMock, sendAlertEma
 		},
 		user: {
 			findMany: vi.fn(),
+			count: vi.fn(async () => 1),
 		},
 		playbook: {
 			findMany: vi.fn(),
@@ -291,8 +292,27 @@ describe("alert service", () => {
 		prismaMock.setting.findUnique.mockReset();
 	});
 
+	/** How many rules the platform and the customer have. */
+	const existingRules = (platform: number, customer: number) =>
+		prismaMock.alertRule.count.mockImplementation(async ({ where }: { where: { teamId?: string | null } }) => (where.teamId === null ? platform : customer));
+
+	it("adds no starter rules for a customer whose notices reach the same administrators as the platform's rules", async () => {
+		const session = { userId: "u1", roles: ["admin" as const], currentTeamId: "team-a" };
+		existingRules(4, 0);
+		prismaMock.user.count.mockResolvedValueOnce(0);
+		await expect(ensureDefaultAlertRules(session)).resolves.toEqual({ created: 0, skipped: true });
+		expect(prismaMock.alertRule.create).not.toHaveBeenCalled();
+		// Asked for by hand, or once the customer has somebody of its own to tell, they are installed.
+		expect(prismaMock.setting.upsert).not.toHaveBeenCalled();
+		prismaMock.alertRule.create.mockResolvedValue({ id: "d" });
+		await expect(ensureDefaultAlertRules(session)).resolves.toMatchObject({ created: 4 });
+		prismaMock.user.count.mockResolvedValueOnce(0);
+		await expect(ensureDefaultAlertRules(session, undefined, "manual")).resolves.toMatchObject({ created: 4 });
+		prismaMock.alertRule.create.mockReset();
+	});
+
 	it("installs starter alert rules only when the team-scoped table is empty", async () => {
-		prismaMock.alertRule.count.mockResolvedValueOnce(0);
+		existingRules(0, 0);
 		prismaMock.alertRule.create
 			.mockResolvedValueOnce({ id: "d1" })
 			.mockResolvedValueOnce({ id: "d2" })
@@ -320,7 +340,7 @@ describe("alert service", () => {
 			"服务器离线", "CPU 使用率过高（≥ 90%）", "内存使用率过高（≥ 90%）", "磁盘使用率过高（≥ 90%）",
 		]);
 
-		prismaMock.alertRule.count.mockResolvedValueOnce(2);
+		existingRules(0, 2);
 		const skipped = await ensureDefaultAlertRules({
 			userId: "u1",
 			roles: ["admin"],

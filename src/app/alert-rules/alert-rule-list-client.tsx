@@ -24,6 +24,8 @@ type Props = {
 	header?: { eyebrow?: string; title: string; description?: string };
 	rules: AlertRule[];
 	servers: ServerOption[];
+	/** Platform rules that watch the selected customer's servers as well; they are listed under all customers. */
+	platformRuleCount?: number;
 	/** The escalation window a new rule starts with (the platform setting). */
 	defaultEscalationMinutes: number;
 	playbooks?: PlaybookOption[];
@@ -43,6 +45,7 @@ export function AlertRuleListClient({
 	header,
 	rules: initialRules,
 	servers,
+	platformRuleCount = 0,
 	defaultEscalationMinutes,
 	playbooks = [],
 	canManage,
@@ -192,9 +195,9 @@ export function AlertRuleListClient({
 					<EmptyState
 						icon={<IconSiren />}
 						variant="boxed"
-						title={t("alertRulesPage.empty")}
-						text={t("alertRulesPage.emptyHint")}
-						action={canManage ? (
+						title={t(platformRuleCount > 0 ? "alertRulesPage.watchedByPlatform" : "alertRulesPage.empty")}
+						text={platformRuleCount > 0 ? t("alertRulesPage.watchedByPlatformHint", { count: platformRuleCount }) : t("alertRulesPage.emptyHint")}
+						action={canManage && platformRuleCount === 0 ? (
 							<ActionButton
 								variant="primary"
 								onClick={() => void ensureDefaults()}

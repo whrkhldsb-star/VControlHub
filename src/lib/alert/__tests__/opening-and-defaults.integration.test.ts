@@ -38,6 +38,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
     assertDisposableTestDatabase();
     await prisma.team.createMany({ data: [teamId, defaultsTeam].map((id) => ({ id, slug: id, name: id })) });
     await prisma.user.create({ data: { id: owner, username: owner, passwordHash: "unused" } });
+    // Somebody of the customer's own to tell: without one, the platform's rules would stand in for its starter pack.
+    await prisma.identityTemplate.create({ data: { id: prefix, name: prefix, permissions: ["notification:manage"] } });
+    await prisma.user.create({ data: { id: prefix + "-manager", username: prefix + "-manager", passwordHash: "unused",
+      teamMembership: { create: { teamId: defaultsTeam, identityTemplateId: prefix } } } });
     await prisma.server.create({ data: { id: serverId, teamId, name: serverId, host: "fixture.test", username: "test" } });
     await prisma.playbook.create({ data: {
       id: playbookId, name: playbookId, teamId, createdById: owner, triggerType: "metric", triggerConfig: {}, chainRetry: 2,
@@ -51,7 +55,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
     await prisma.playbook.deleteMany({ where: { id: playbookId } });
     await prisma.job.deleteMany({ where: { teamId } });
     await prisma.server.deleteMany({ where: { id: serverId } });
-    await prisma.user.deleteMany({ where: { id: owner } });
+    await prisma.user.deleteMany({ where: { id: { in: [owner, prefix + "-manager"] } } });
+    await prisma.identityTemplate.deleteMany({ where: { id: prefix } });
     await prisma.team.deleteMany({ where: { id: { in: [teamId, defaultsTeam] } } });
     await prisma.$disconnect();
   });

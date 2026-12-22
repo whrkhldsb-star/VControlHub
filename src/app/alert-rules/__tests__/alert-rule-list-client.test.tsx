@@ -32,6 +32,7 @@ vi.mock("@/lib/alert/service", () => ({
 		lastTriggeredAt: null,
 		createdAt: new Date("2026-01-01T00:00:00Z"),
 	}]),
+	countPlatformRulesBehind: vi.fn(async () => 0),
 	ensureDefaultAlertRules: vi.fn(async () => ({ created: 0, skipped: true })),
 }));
 vi.mock("@/lib/server/service", () => ({
