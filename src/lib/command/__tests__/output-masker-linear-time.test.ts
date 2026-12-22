@@ -9,19 +9,23 @@ import { describe, expect, it } from "vitest";
 
 import { maskCommandOutput, maskSecretsOnly } from "@/lib/command/output-masker";
 
-/** The masker as it was before the fix, for a differential check on inputs it handles in reasonable time. */
-const LEGACY_PATTERNS: Array<[RegExp, string]> = [
+/** The masker as one regular expression per step: what the scans for key blocks and addresses must agree with. */
+const PLAIN_PATTERNS: Array<[RegExp, string]> = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]"],
   [/(\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s'",;]+/gi, "$1[REDACTED]"],
   [/(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/g, "$1[REDACTED]"],
-  [/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g, "[REDACTED_TOKEN]"],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^/\s@]+(@)/gi, "$1[REDACTED]$2"],
-  [/(\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\s*[:=]\s*["']?)([^\s'"`,;]{4,})(["']?)/gi, "$1[REDACTED]$3"],
+  [/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}|AIza[A-Za-z0-9_-]{30,}|npm_[A-Za-z0-9]{30,}|dckr_pat_[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,}|SWMTKN-1-[a-z0-9-]{20,}|(?:whr|vca)_[A-Za-z0-9_-]{20,})\b/g, "[REDACTED_TOKEN]"],
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@]*:)[^/\s@]+(@)/gi, "$1[REDACTED]$2"],
+  [/(\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|SECRET_TOKEN|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\s*[:=]\s*["']?)([^\s'"`,;]{4,})(["']?)/gi, "$1[REDACTED]$3"],
+  [/(\b(?:[A-Z0-9_]*_(?:PASS|PWD|TOKEN|KEY|CREDENTIALS?|SALT|DSN)|PASS|TOKEN)=["']?|^[ \t]*[A-Z0-9_]*_(?:PASS|PWD|TOKEN|KEY|SALT|DSN):[ \t]+["']?)(?!\[REDACTED)([^\s'"`,;]{4,})/gm, "$1[REDACTED]"],
+  [/(['"]\w{0,60}(?:PASSWORD|SECRET|TOKEN|_KEY|_SALT)['"]\s{0,8},\s{0,8}(['"]))(?!\[REDACTED)[^'"\n]{4,}(?=\2)/gi, "$1[REDACTED]"],
+  [/((?:^|\s)--(?:token|password|passwd|secret|api-key|access-key|secret-key|requirepass)[ =]["']?)(?!\[REDACTED|-)([^\s'"]{4,})/gim, "$1[REDACTED]"],
+  [/(\b(?:requirepass|masterauth)["']?(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:\d+\)[ \t]+)?)["']?)(?!\[REDACTED)([^\s"']{4,})/g, "$1[REDACTED]"],
 ];
 
-function legacyMask(raw: string) {
+function plainMask(raw: string) {
   let masked = raw;
-  for (const [pattern, replacement] of LEGACY_PATTERNS) masked = masked.replace(pattern, replacement);
+  for (const [pattern, replacement] of PLAIN_PATTERNS) masked = masked.replace(pattern, replacement);
   return masked;
 }
 
@@ -45,11 +49,11 @@ const FRAGMENTS = [
   "-----BEGIN CERTIFICATE-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "\n", " ", "\t", ".", "-", "+", "_", ":", "/", "//", "://", "@", "'", "\"", ",", ";", "=",
   "a", "B", "1", "http", "HTTPS", "postgres", "mongodb+srv", "svn+ssh", "user", "pass", "host", "x.y", "\u00a0", "é",
   "Authorization: Bearer ", "Proxy-Authorization: Basic ", "Bearer ", "abcdefghijklmnopqrstuvwxyz", "sk-proj-", "ghp_", "AKIA",
-  "xoxb-", "PASSWORD=", "db_password: ", "API_KEY=\"", "SECRET", "token",
+  "xoxb-", "PASSWORD=", "db_password: ", "API_KEY=\"", "SECRET", "token", "SMTP_PASS=", "A_KEY: ", "'DB_PASSWORD', '", "--token ", "requirepass", "sk_live_",
 ];
 
 describe("command output masker (ReDoS fix)", () => {
-  it("masks exactly what the former patterns masked", () => {
+  it("masks exactly what one pattern per step masks", () => {
     const cases = [
       "postgres://admin:hunter2@db.internal:5432/app",
       "see https://user:p%40ss@example.com/x and ftp://u:v@h",
@@ -70,7 +74,7 @@ describe("command output masker (ReDoS fix)", () => {
       "export AWS key AKIAABCDEFGHIJKLMNOP and ghp_abcdefghijklmnopqrstuvwxyz",
       "",
     ];
-    for (const input of cases) expect(maskSecretsOnly(input), input).toBe(legacyMask(input));
+    for (const input of cases) expect(maskSecretsOnly(input), input).toBe(plainMask(input));
 
     const random = rng(0x5eed);
     for (let round = 0; round < 3000; round++) {
@@ -78,7 +82,7 @@ describe("command output masker (ReDoS fix)", () => {
       const count = 1 + Math.floor(random() * 24);
       for (let i = 0; i < count; i++) parts.push(FRAGMENTS[Math.floor(random() * FRAGMENTS.length)]!);
       const input = parts.join("");
-      expect(maskSecretsOnly(input), JSON.stringify(input)).toBe(legacyMask(input));
+      expect(maskSecretsOnly(input), JSON.stringify(input)).toBe(plainMask(input));
     }
   });
 
@@ -97,9 +101,10 @@ describe("command output masker (ReDoS fix)", () => {
   });
 
   it("stays linear on long dotted and dashed runs (minified JS, version strings)", () => {
-    for (const output of ["a.".repeat(512 * 1024), "sk-".repeat(350 * 1024), "xoxb-".repeat(200 * 1024)]) {
-      // The former URL pattern took ~14 s for 120 KB of "a."; this is ~1 MB.
-      expect(timed(() => maskSecretsOnly(output))).toBeLessThan(2_000);
+    for (const unit of ["a.", "sk-", "xoxb-", "A_", "_KEY", "A_KEY=", " A_", "'A", "'A_KEY', '", "--token ", "requirepass ", "requirepass\n", "x://:", "sk_live_", "\n A_"]) {
+      const output = unit.repeat(Math.ceil((1024 * 1024) / unit.length));
+      // The former URL pattern took ~14 s for 120 KB of "a."; this is 1 MiB.
+      expect(timed(() => maskSecretsOnly(output)), JSON.stringify(unit)).toBeLessThan(2_000);
     }
     const tokens = "a.".repeat(512 * 1024) + " postgres://u:p@h";
     expect(maskCommandOutput(tokens, 64)).toContain("[truncated");

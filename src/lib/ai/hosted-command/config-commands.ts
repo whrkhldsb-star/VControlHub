@@ -87,7 +87,8 @@ PATS=[
     (re.compile(r"(\\b(?:Authorization|Proxy-Authorization)\\s*:\\s*(?:Bearer|Basic|Token)\\s+)[^\\s'\\x22,;]+",re.I),r"\\1[REDACTED]"),
     (re.compile(r"(\\bBearer\\s+)[A-Za-z0-9._~+/=-]{16,}"),r"\\1[REDACTED]"),
     (re.compile(r"\\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\\b"),"[REDACTED_TOKEN]"),
-    (re.compile(r"(\\b[a-z][a-z0-9+.-]*://[^/\\s:@]+:)[^/\\s@]+(@)",re.I),r"\\1[REDACTED]\\2"),
+    (re.compile(r"(\\b[a-z][a-z0-9+.-]*://[^/\\s:@]*:)[^/\\s@]+(@)",re.I),r"\\1[REDACTED]\\2"),
+    (re.compile(r"(\\b(?:[A-Z0-9_]*_(?:PASS|PWD|TOKEN|KEY|CREDENTIALS?|SALT|DSN)|PASS|TOKEN)=[\\x22']?)(?!\\[REDACTED)[^\\s'\\x22\`\\x2c;]{4,}"),r"\\1[REDACTED]"),
     (re.compile(r"(\\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\\s*[:=]\\s*[\\x22']?)([^\\s'\\x22\`\\x2c;]{4,})([\\x22']?)",re.I),r"\\1[REDACTED]\\3"),
 ]
 def mask(s):

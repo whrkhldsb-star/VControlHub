@@ -69,8 +69,8 @@ function hasUrlSchemeBefore(text: string, end: number, floor: number) {
   return false;
 }
 
-/** After `://`: the user, a colon, the password (captured) and the `@`. */
-const URL_CREDENTIALS_TAIL = /[^/\s:@]+:([^/\s@]+)@/y;
+/** After `://`: the user (Redis takes none), a colon, the password (captured) and the `@`. */
+const URL_CREDENTIALS_TAIL = /[^/\s:@]*:([^/\s@]+)@/y;
 
 /** URLs with embedded credentials (postgres://user:pass@host, https://user:pass@host): the password is redacted. */
 function redactUrlCredentials(text: string): string {
@@ -96,9 +96,10 @@ const SECRET_STEPS: Array<(text: string) => string> = [
   // Authorization headers / Bearer tokens
   (text) => text.replace(/(\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s'",;]+/gi, "$1[REDACTED]"),
   (text) => text.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/g, "$1[REDACTED]"),
-  // Known API key / PAT prefixes (OpenAI, Anthropic, GitHub, AWS, Slack, Telegram bot token)
+  // Tokens told by how they begin: OpenAI, Anthropic, GitHub, GitLab, AWS, Slack, Stripe, Google, npm, Docker, Hugging
+  // Face, a Docker swarm, and this platform's own API and Agent tokens.
   (text) => text.replace(
-    /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g,
+    /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}|AIza[A-Za-z0-9_-]{30,}|npm_[A-Za-z0-9]{30,}|dckr_pat_[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,}|SWMTKN-1-[a-z0-9-]{20,}|(?:whr|vca)_[A-Za-z0-9_-]{20,})\b/g,
     "[REDACTED_TOKEN]",
   ),
   // URLs with embedded credentials (postgres://user:pass@host, https://user:pass@host)
@@ -108,6 +109,18 @@ const SECRET_STEPS: Array<(text: string) => string> = [
     /(\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|SECRET_TOKEN|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\s*[:=]\s*["']?)([^\s'"`,;]{4,})(["']?)/gi,
     "$1[REDACTED]$3",
   ),
+  // The same for shorter names, where only capitals tell a variable from prose: SMTP_PASS=…, STRIPE_KEY=…, several of
+  // them on one line as `systemctl show -p Environment` prints them. PWD and OLDPWD are folders.
+  (text) => text.replace(
+    /(\b(?:[A-Z0-9_]*_(?:PASS|PWD|TOKEN|KEY|CREDENTIALS?|SALT|DSN)|PASS|TOKEN)=["']?|^[ \t]*[A-Z0-9_]*_(?:PASS|PWD|TOKEN|KEY|SALT|DSN):[ \t]+["']?)(?!\[REDACTED)([^\s'"`,;]{4,})/gm,
+    "$1[REDACTED]",
+  ),
+  // define( 'DB_PASSWORD', '…' ) and its like
+  (text) => text.replace(/(['"]\w{0,60}(?:PASSWORD|SECRET|TOKEN|_KEY|_SALT)['"]\s{0,8},\s{0,8}(['"]))(?!\[REDACTED)[^'"\n]{4,}(?=\2)/gi, "$1[REDACTED]"),
+  // Options of a command line another program shows: kubeadm join --token …, ps aux
+  (text) => text.replace(/((?:^|\s)--(?:token|password|passwd|secret|api-key|access-key|secret-key|requirepass)[ =]["']?)(?!\[REDACTED|-)([^\s'"]{4,})/gim, "$1[REDACTED]"),
+  // Redis names the setting on one line and gives its value on the next, or beside it.
+  (text) => text.replace(/(\b(?:requirepass|masterauth)["']?(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:\d+\)[ \t]+)?)["']?)(?!\[REDACTED)([^\s"']{4,})/g, "$1[REDACTED]"),
 ];
 
 /**
