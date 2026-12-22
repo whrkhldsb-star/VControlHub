@@ -41,6 +41,7 @@ export function MobileNav({
 		<nav
 			aria-label={t("nav.mobile")}
 			data-i18n-skip
+			data-mobile-nav
 			className="fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border)] bg-[var(--topbar-bg)] px-2 pb-[calc(0.25rem+env(safe-area-inset-bottom))] pt-1 backdrop-blur-md lg:hidden"
 		>
 			<div

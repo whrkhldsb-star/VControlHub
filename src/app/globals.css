@@ -449,6 +449,8 @@
 	[data-menu-item][data-danger]:hover, [data-menu-item][data-danger]:focus-visible { background: var(--danger-bg); color: var(--danger); }
 	[data-menu-item][data-danger] > svg { color: currentColor; }
 	[data-menu-item][aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+	/* Touch screens: an item is a 44px target like every button (a row's actions live in its menu on phones). */
+	@media (pointer: coarse) { [data-menu-item] { min-height: var(--touch-target); } }
 	[data-menu-description] { margin-top: 0.125rem; font-size: 12px; line-height: 1.125rem; color: var(--text-muted); white-space: normal; }
 	[data-menu-separator] { height: 1px; margin: 0.25rem -0.25rem; background: var(--border-subtle); }
 	[data-menu-label] { padding: 0.375rem 0.625rem 0.25rem; font-size: 11px; font-weight: 500; color: var(--text-muted); }

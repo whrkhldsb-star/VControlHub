@@ -32,6 +32,7 @@ rejects pasted button sizes, hand-rolled overlays and button-styled `<Link>`s.
 - `ModalShell` (`modal-shell.tsx`) — the primitive: `size`, `placement` (center · top · sheet · drawer), `backdrop`, `padded`, `className`. Also exports `dialogOverlayClass()` / `dialogPanelClass()` for lazy-loading placeholders.
 - `Disclosure` (`ui/disclosure.tsx`) — folded section (`card` | `inset`), server-safe native `<details>`.
 - `Menu`, `MenuItem`, `MenuSeparator`, `MenuLabel`, `useDismiss` (`ui/menu.tsx`) — dropdown menus and outside-click/Escape handling; style custom popovers with `data-popover` / `data-menu-item`.
+- `RowActions` (`row-actions-menu.tsx`) — a list row's actions: one standing action (`primary`) and the "⋯" menu (`items`); `danger` items go last behind a separator. `RowActionsMenu` is the "⋯" button alone.
 - `useUnsavedChangesGuard` (`use-unsaved-changes-guard.tsx`) — asks before a dirty form is left (a link, Back, closing the tab) or discarded; render the `discardDialog` it returns.
 
 ## Status, forms and data (`ui-primitives.tsx`, `status-badge.tsx`, `ui/key-value.tsx`)

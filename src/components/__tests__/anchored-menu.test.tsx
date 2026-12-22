@@ -78,6 +78,48 @@ describe("AnchoredMenu", () => {
 		expect(menu.style.left).toBe(`${400 - 8 - 180}px`);
 	});
 
+	it("treats the top of the phone's tab bar as the bottom of the screen", () => {
+		setViewport(390, 844);
+		const tabBar = document.createElement("nav");
+		tabBar.setAttribute("data-mobile-nav", "");
+		document.body.append(tabBar);
+		const button = document.createElement("button");
+		document.body.append(button);
+		let barHeight = 57;
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+			const rect = (top: number, left: number, width: number, height: number) =>
+				({ top, left, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+			if (this.getAttribute("role") === "menu") return rect(0, 0, 180, 120);
+			if (this === button) return rect(660, 300, 32, 32);
+			if (this === tabBar) return rect(844 - barHeight, 0, 390, barHeight);
+			return rect(0, 0, 0, 0);
+		});
+		try {
+			// Below the button the menu would end at 816, inside the screen but behind the bar (from 787).
+			const shown = render(<Harness anchor={button} />);
+			expect(screen.getByRole("menu").style.top).toBe(`${660 - 4 - 120}px`);
+			shown.unmount();
+			// On a wide screen the bar is hidden and measures nothing: the menu opens below.
+			barHeight = 0;
+			render(<Harness anchor={button} />);
+			expect(screen.getByRole("menu").style.top).toBe(`${692 + 4}px`);
+		} finally {
+			tabBar.remove();
+			button.remove();
+		}
+	});
+
+	it("focuses the first item only once the panel shows: a hidden element cannot take focus", () => {
+		setViewport(1000, 800);
+		mockPanelSize(180, 120);
+		const visibilityAtFocus: string[] = [];
+		vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+			visibilityAtFocus.push(this.closest<HTMLElement>("[role=menu]")?.style.visibility ?? "");
+		});
+		render(<Harness anchor={{ x: 10, y: 10 }} />);
+		expect(visibilityAtFocus).toEqual(["visible"]);
+	});
+
 	it("lines a button's menu up with the button's right edge", () => {
 		setViewport(1000, 800);
 		mockPanelSize(180, 120);

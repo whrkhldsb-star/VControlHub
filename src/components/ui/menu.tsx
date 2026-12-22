@@ -94,6 +94,7 @@ export function Menu({
 	variant = "secondary",
 	size = "sm",
 	caret = true,
+	square = false,
 	className,
 	panelClassName,
 }: {
@@ -107,6 +108,8 @@ export function Menu({
 	variant?: ActionButtonVariant;
 	size?: ButtonSize;
 	caret?: boolean;
+	/** An icon-only trigger of the control's height (the label names it). */
+	square?: boolean;
 	className?: string;
 	/** Width and other layout overrides for the panel. */
 	panelClassName?: string;
@@ -150,6 +153,7 @@ export function Menu({
 				ref={triggerRef}
 				variant={variant}
 				size={size}
+				square={square}
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-controls={open ? menuId : undefined}
@@ -187,11 +191,19 @@ export type MenuAnchor = HTMLElement | { x: number; y: number };
 
 const VIEWPORT_MARGIN = 8;
 
+/** The lowest point a menu may reach: the phone's tab bar covers the foot of the screen, so its top counts as the edge. */
+function usableBottom() {
+	const tabBar = document.querySelector("[data-mobile-nav]")?.getBoundingClientRect();
+	// A hidden bar (wide screens) measures zero.
+	return tabBar && tabBar.height > 0 ? Math.min(window.innerHeight, tabBar.top) : window.innerHeight;
+}
+
 /**
  * A menu opened by code rather than by its own trigger: a context menu at the
  * pointer, or the actions of a row's "more" button. It renders in a body
  * portal with fixed positioning, so a scrolling or clipped container never
- * cuts it off, and it flips above or left when the viewport is short. Items
+ * cuts it off, and it flips above or left when the viewport (above the
+ * phone's tab bar) is short. Items
  * are the same `MenuItem`s as `Menu`; choosing one, Escape, an outside
  * click, scrolling the anchor away or resizing closes it.
  */
@@ -234,7 +246,7 @@ export function AnchoredMenu({
 		const box = anchor instanceof HTMLElement
 			? anchor.getBoundingClientRect()
 			: { top: anchor.y, bottom: anchor.y, left: anchor.x, right: anchor.x };
-		const fitsBelow = box.bottom + 4 + panel.height <= window.innerHeight - VIEWPORT_MARGIN;
+		const fitsBelow = box.bottom + 4 + panel.height <= usableBottom() - VIEWPORT_MARGIN;
 		const top = fitsBelow
 			? box.bottom + 4
 			: Math.max(VIEWPORT_MARGIN, box.top - 4 - panel.height);
@@ -247,11 +259,17 @@ export function AnchoredMenu({
 		setPosition({ top, left: Math.max(VIEWPORT_MARGIN, left) });
 	}, [anchor]);
 
+	// The panel stays hidden until it is placed, and a hidden element cannot take focus: the first item gets it
+	// once the panel shows, so the arrow keys work as soon as the menu opens.
+	const placed = position !== null;
+	useEffect(() => {
+		if (placed) menuItems(panelRef.current)[0]?.focus({ preventScroll: true });
+	}, [placed]);
+
 	useEffect(() => {
 		if (!anchor) return;
 		const button = anchor instanceof HTMLElement ? anchor : null;
 		const origin = button?.getBoundingClientRect();
-		menuItems(panelRef.current)[0]?.focus({ preventScroll: true });
 		const dismiss = () => close(false);
 		window.addEventListener("resize", dismiss);
 		const onScroll = (event: Event) => {

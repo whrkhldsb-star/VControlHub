@@ -192,6 +192,16 @@ Field labels use `UI_LABEL` (= `ui-label`).
 - **`useDismiss`** — the same outside-click / Escape behaviour for custom
   popovers (account menu, notifications, model switcher). Style their panel
   with `data-popover` and rows with `data-menu-item`.
+- **`RowActions`** (`row-actions-menu.tsx`) — the actions of a list row, the
+  same on every list and every screen: at most one stands on the row
+  (`primary`: what one most often wants — open the output, run now, mark as
+  read), every other one is in the "⋯" menu at the row's end; `danger` items
+  go last, behind a separator, in the danger tone (delete, disable, reset a
+  credential), and are never the standing one. Leave out what the row does
+  not offer (`false`), keep a disabled item with its reason (`note`), and
+  mark a running request `busy`. The menu opens in a portal and above its
+  button when the screen or the phone's tab bar leaves no room below.
+  `RowActionsMenu` is the "⋯" button alone.
 
 ### Forms and data
 
@@ -308,7 +318,9 @@ banner is not in that sum, and it pushes the page's foot off the screen.
   `getOperationTaskTitle` (`src/lib/i18n/domain-labels.ts`; a test fails on a
   job title in a form it does not know).
 - One primary button per view; destructive actions confirm in-app
-  (`ConfirmDialog`), never with `window.confirm`.
+  (`ConfirmDialog`), never with `window.confirm`. A list row shows at most
+  one action; its others are in its "⋯" menu (`RowActions`), the dangerous
+  ones last.
 - A list joined in code takes the page language's separator:
   `t("common.listSeparator")` ("、" / ", ") between names,
   `t("common.sentenceSeparator")` ("；" / "; ") between sentences; a list cut
