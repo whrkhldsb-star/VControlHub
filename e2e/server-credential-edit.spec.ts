@@ -13,8 +13,8 @@ import { expect, test } from "./helpers/test";
  * A Linux node's login can be changed from its edit form: the username, the
  * password, and a switch to an SSH key from the library. Saving logs in with
  * the new credential first, so a wrong one is refused and nothing changes.
- * Bind a private local interface on an ephemeral port. The fixture only admits
- * this machine as its peer; loopback would skip the credential check entirely.
+ * The fixture binds a private local interface on an ephemeral port, as a server
+ * in the same network would, and only admits this machine as its peer.
  */
 
 async function openNodeDetails(page: Page, serverName: string): Promise<Locator> {
