@@ -1,6 +1,16 @@
 # Windows 节点 Agent 接入设计
 
-本文描述 Windows 节点如何通过 Agent 通道获得监控与命令执行能力。Linux 节点的 Agent（Python + systemd，经 SSH 推送安装）见 `src/lib/server/agent-service.ts` 中的 `buildAgentPython` / `installServerAgent`。
+本文描述 Windows 节点如何通过 Agent 通道获得监控与命令执行能力，主体部分讲 PowerShell 脚本 Agent，原生 Agent（推荐）见[下一节](#原生-agent推荐)。Linux 节点的 Agent（Python + systemd，经 SSH 推送安装）见 `src/lib/server/agent-service.ts` 中的 `buildAgentPython` / `installServerAgent`。
+
+## 原生 Agent（推荐）
+
+Hub 固定了 `vch-agent` 的发布版本后（`src/lib/server/agent/native-release-pin.ts`），节点详情优先提供它，脚本 Agent 保留到 2027 年 6 月 30 日。它是 `agent-files/cmd/vch-agent` 构建的单个 Go 程序，和脚本 Agent 说同一个轮询协议，同样以 `cmd.exe` 执行命令、每分钟上报指标，区别在于：
+
+- 位于 `%ProgramFiles%\VControlHub`（`vch-agent.exe` 与含凭据的 `agent.json`），只允许 SYSTEM 和 Administrators 访问，由 SYSTEM 计划任务 `vch-agent` 启动。
+- 一条命令和它启动的所有进程属于同一个 Job Object，超时或取消时整棵进程树一起结束，不依赖 `taskkill`。命令正常结束时放开 Job Object，留在后台的程序继续运行。
+- 领取的命令和执行结果先写入本机的状态目录：Agent 重启后不会重复执行同一条命令，已完成但还没送达的结果会补交给 Hub。
+
+安装命令先下载并校验程序，再等脚本 Agent 交回领取的任务，然后移除脚本 Agent 并启动新任务，一般在一分钟内完成（`src/lib/server/agent/native-windows-install.ts`，步骤见 [agent-files/README.md](../agent-files/README.md)）。
 
 ## 背景
 
@@ -33,6 +43,7 @@ Windows 机器                          Hub (VControlHub)
 
 - **运行时**：`System.Net.Http.HttpClient`（35s 超时），外层 `while ($true)` + try/catch，异常退避 5s
 - **命令执行**：`cmd.exe /c chcp 65001 >nul & <command>`，重定向 stdout/stderr 并按 UTF-8 解码；超时或取消时 `taskkill /PID <pid> /T /F` 连带子进程树终止
+- **只有一行**：`cmd.exe /c` 读到第一个换行就结束，其余内容不会执行，退出码却仍是第一行的。Hub 因此拒绝发往 Windows 节点、中间带换行的命令（`src/lib/command/windows-command-line.ts`）
 - **指标采集**：每 60s 一次，输出与 Linux `MONITOR_SCRIPT` 相同的 `===SECTION===` 格式（hub 侧 `parseMonitorScriptOutput` 零改动解析）：
   - CPU：`Win32_PerfFormattedData_PerfOS_Processor(_Total)` 的使用率编码为 `idle/total = (100-usage)/100`
   - 内存：`Win32_OperatingSystem`（TotalVisibleMemorySize / FreePhysicalMemory）
