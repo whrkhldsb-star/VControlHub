@@ -467,6 +467,20 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
     expect(screen.queryByText(/最近 0 次运行/)).not.toBeInTheDocument();
   });
 
+  it("shows how the newest run ended as a badge, and an attempt that never became a run in its own words", () => {
+    const run = { id: "run_1", commandRequestId: "cmd_1", status: "COMPLETED", manual: false, creatorName: null, triggeredBy: null, dispatchedAt: "2026-01-02T02:00:00.000Z", completedAt: "2026-01-02T02:00:09.000Z" };
+    const done = { ...task, lastResult: "命令请求 cmd_1 已完成", lastRunAt: run.dispatchedAt, recentRuns: [run] };
+    const { unmount } = render(<ScheduledTaskListClient tasks={[done]} servers={servers} canCreate canManage />);
+    const log = screen.getByText("最近执行日志").parentElement!;
+    expect(within(log).getByText("已完成")).toHaveAttribute("data-status-badge");
+    expect(within(log).getByRole("button", { name: "查看输出" })).toBeInTheDocument();
+    expect(within(log).queryByText(/cmd_1/)).not.toBeInTheDocument();
+    unmount();
+    // The next attempt found no server to run on: no run came of it, so the older run is not what happened last.
+    render(<ScheduledTaskListClient tasks={[{ ...done, lastResult: "没有可用的目标节点", lastRunAt: "2026-01-03T02:00:00.000Z" }]} servers={servers} canCreate canManage />);
+    expect(within(screen.getByText("最近执行日志").parentElement!).getByText("没有可用的目标节点")).toBeInTheDocument();
+  });
+
   it("S1-P2-11: asks before 'Run now', and sends nothing when the dialog is dismissed", async () => {
     const actor = userEvent.setup();
     render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);

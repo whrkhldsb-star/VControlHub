@@ -318,6 +318,13 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, initialHa
 												</span>
 												<CommandOutputButton commandRequestId={task.latestFailure.commandRequestId} canCreateCommands={canCreate} label={t("scheduledTasksPage.failure.output")} />
 											</div>
+										) : task.recentRuns[0] && task.recentRuns[0].dispatchedAt === task.lastRunAt ? (
+											// The newest run as every other run is shown; the stored sentence only repeated its request's id. An
+											// attempt that failed before it became a run is newer than any run: its sentence says why.
+											<div className="flex flex-wrap items-center gap-2">
+												<StatusBadge tone={runTone(task.recentRuns[0].status)} size="sm">{runStatusLabel(task.recentRuns[0].status)}</StatusBadge>
+												<CommandOutputButton commandRequestId={task.recentRuns[0].commandRequestId} canCreateCommands={canCreate} size="xs" />
+											</div>
 										) : <div className="whitespace-pre-wrap break-words">{task.lastResult || t("scheduledTasks.empty.lastResult")}</div>}
 									</div>}
 									{task.recentRuns.length > 0 && (
