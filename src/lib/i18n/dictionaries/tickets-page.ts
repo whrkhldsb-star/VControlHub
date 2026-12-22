@@ -44,7 +44,7 @@ export const zh: Record<string, string> = {
   "ticketsPage.sla.breached": "SLA 超时",
   "ticketsPage.sla.warning": "即将超时",
   "ticketsPage.sla.ok": "SLA 正常",
-  "ticketsPage.sla.none": "无有效 SLA",
+  "ticketsPage.sla.none": "未设 SLA",
   "ticketsPage.kanban.toggle": "看板",
   "ticketsPage.kanban.viewLabel": "视图",
   "ticketsPage.kanban.list": "列表",

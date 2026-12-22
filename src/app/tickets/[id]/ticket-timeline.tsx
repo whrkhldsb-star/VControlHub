@@ -1,5 +1,6 @@
 import { ActionButton } from "@/components/action-button";
 import { formatDateTime } from "@/lib/datetime/format";
+import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 type TimelineEvent = {
@@ -89,6 +90,11 @@ export function TicketTimeline({
         return t(meta.approved ? "ticketsDetail.timeline.commandApproved" : "ticketsDetail.timeline.commandRejected");
       case "command.execution":
         return t("ticketsDetail.event.command.execution");
+      case "command.target":
+      case "command.status": {
+        const status = getDomainStatusLabel(t, String(meta.status ?? ""));
+        return typeof meta.serverName === "string" ? t("ticketsDetail.timeline.commandTarget", { name: meta.serverName, status }) : t("ticketsDetail.timeline.commandStatus", { status });
+      }
       default:
         return ev.title;
     }
@@ -136,7 +142,7 @@ export function TicketTimeline({
                   <>
                     {title && <div className="mt-0.5 text-sm font-medium text-[var(--text-primary)]">{title}</div>}
                     {detail && (
-                      <pre className={`${title ? "mt-1" : "mt-0.5"} whitespace-pre-wrap font-sans text-xs ${title ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"}`}>{detail}</pre>
+                      <pre className={`${title ? "mt-1" : "mt-0.5"} whitespace-pre-wrap font-sans text-xs [overflow-wrap:anywhere] ${title ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"}`}>{detail}</pre>
                     )}
                   </>
                 );

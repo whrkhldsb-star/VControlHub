@@ -19,6 +19,8 @@ import { Pagination } from "@/components/pagination";
 import { CountBadge, EmptyState } from "@/components/page-shell";
 import { ActionButton } from "@/components/action-button";
 import { Plus } from "@/components/icons";
+import { cn } from "@/lib/ui/cn";
+import { PriorityBadge } from "./priority-badge";
 import { TicketCustomer } from "./ticket-customer";
 
 export type { TicketWorkspaceTicket } from "@/lib/ticket/workspace-dto";
@@ -51,18 +53,10 @@ const statusTone: Record<string, StatusTone> = {
   CLOSED: "neutral",
 };
 
-const priorityTone: Record<string, string> = {
-  LOW: "text-[var(--text-muted)]",
-  NORMAL: "text-[var(--text-secondary)]",
-  HIGH: "text-[var(--warning)]",
-  URGENT: "text-[var(--danger)]",
-};
-
-const slaTone: Record<SlaStatus, StatusTone> = {
+const slaTone: Record<Exclude<SlaStatus, "none">, StatusTone> = {
   ok: "success",
   warning: "warning",
   breached: "danger",
-  none: "neutral",
 };
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -77,41 +71,41 @@ function TicketCard({ ticket, nowMs, compact = false }: { ticket: TicketWorkspac
   const { t, locale } = useI18n();
   const slaStatus = getSlaStatus(ticket, nowMs);
   return (
-    <Link href={`/tickets/${ticket.id}`} data-inset={compact ? "" : undefined} className={`block transition hover:bg-[var(--surface-hover)] ${compact ? "p-3" : "px-5 py-4"}`}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <Link href={`/tickets/${ticket.id}`} data-ticket-card data-inset={compact ? "" : undefined} className={`block transition hover:bg-[var(--surface-hover)] ${compact ? "p-3" : "px-5 py-4"}`}>
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <TicketCustomer name={ticket.customerName} />
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="ui-title-group truncate">{ticket.title}</h3>
-            <span className={`text-xs font-semibold ${priorityTone[ticket.priority] ?? "text-[var(--text-muted)]"}`}>
-              {label(t, "ticketsPage.priority", ticket.priority)}
-            </span>
+            <h3 className={cn("ui-title-group min-w-0", compact ? "truncate" : "line-clamp-2 [overflow-wrap:anywhere]")}>{ticket.title}</h3>
+            <PriorityBadge priority={ticket.priority} label={label(t, "ticketsPage.priority", ticket.priority)} />
             {ticket.category && (
               <Badge tone="neutral">{label(t, "ticketsPage.category", ticket.category)}</Badge>
             )}
           </div>
-          {!compact && <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[var(--text-muted)]">{ticket.description}</p>}
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-            <StatusBadge tone={slaTone[slaStatus]} size="sm">
-              {t(`ticketsPage.sla.${slaStatus}`)}
-            </StatusBadge>
-            {ticket.slaDueAt && (
-              <span>{t("ticketsPage.sla.due", { time: formatDateTime(ticket.slaDueAt, locale) })}</span>
-            )}
-            {!compact && ticket.creator && (
-              <span>{t("ticketsPage.creator", { name: ticket.creator.displayName || ticket.creator.username })}</span>
-            )}
-            {!compact && ticket.assignee && (
-              <span>{t("ticketsPage.assignee", { name: ticket.assignee.displayName || ticket.assignee.username })}</span>
-            )}
-            {!compact && <span>{t("ticketsPage.createdAt", { time: formatDateTime(ticket.createdAt, locale) })}</span>}
-          </div>
         </div>
         {!compact && (
-          <StatusBadge tone={statusTone[ticket.status] ?? "neutral"} size="md" className="shrink-0">
+          <StatusBadge tone={statusTone[ticket.status] ?? "neutral"} size="sm" className="shrink-0">
             {label(t, "ticketsPage.status", ticket.status)}
           </StatusBadge>
         )}
+      </div>
+      {!compact && <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[var(--text-muted)] [overflow-wrap:anywhere]">{ticket.description}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+        {slaStatus !== "none" && (
+          <StatusBadge tone={slaTone[slaStatus]} size="sm">
+            {t(`ticketsPage.sla.${slaStatus}`)}
+          </StatusBadge>
+        )}
+        {ticket.slaDueAt && (
+          <span>{t("ticketsPage.sla.due", { time: formatDateTime(ticket.slaDueAt, locale) })}</span>
+        )}
+        {!compact && ticket.creator && (
+          <span>{t("ticketsPage.creator", { name: ticket.creator.displayName || ticket.creator.username })}</span>
+        )}
+        {!compact && ticket.assignee && (
+          <span>{t("ticketsPage.assignee", { name: ticket.assignee.displayName || ticket.assignee.username })}</span>
+        )}
+        {!compact && <span>{t("ticketsPage.createdAt", { time: formatDateTime(ticket.createdAt, locale) })}</span>}
       </div>
     </Link>
   );
@@ -267,8 +261,8 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, allCusto
             ]}
           />
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <label className="ui-label grid gap-1">
+        <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-5">
+          <label className="ui-label grid gap-1 max-xl:col-span-2">
             {t("ticketsPage.filter.search")}
             <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("ticketsPage.filter.search")} className={UI_INPUT} />
           </label>

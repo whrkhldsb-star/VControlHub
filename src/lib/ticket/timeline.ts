@@ -439,6 +439,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
           meta: {
             commandRequestId: cmd.id,
             serverId: target.serverId,
+            serverName: target.server?.name ?? target.serverId,
             status: target.status,
             exitCode: target.exitCode,
           },

@@ -6,7 +6,7 @@
 
 export const zh: Record<string, string> = {
 	"ticketsDetail.loadEarlier": "加载更早的记录",
-	"ticketsDetail.timelineTitle": "双向时间线",
+	"ticketsDetail.timelineTitle": "时间线",
 	"ticketsDetail.timelineDesc": "工单状态、评论与关联命令审批/执行事件按时间合并展示。",
 	"ticketsDetail.timelineEmpty": "暂无时间线事件",
 	"ticketsDetail.timelineLoading": "加载时间线…",
@@ -45,6 +45,8 @@ export const zh: Record<string, string> = {
 	"ticketsDetail.timeline.commandRequest": "命令请求：{title}",
 	"ticketsDetail.timeline.commandApproved": "命令已批准",
 	"ticketsDetail.timeline.commandRejected": "命令已拒绝",
+	"ticketsDetail.timeline.commandTarget": "{name}：{status}",
+	"ticketsDetail.timeline.commandStatus": "命令：{status}",
 	"ticketsDetail.event.ticket.status": "状态变更",
 	"ticketsDetail.event.ticket.comment": "评论",
 	"ticketsDetail.event.ticket.closed": "工单关闭",
@@ -98,7 +100,7 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"ticketsDetail.loadEarlier": "Load earlier",
-	"ticketsDetail.timelineTitle": "Bidirectional timeline",
+	"ticketsDetail.timelineTitle": "Timeline",
 	"ticketsDetail.timelineDesc": "Ticket status, comments, and linked command approval/execution events in one stream.",
 	"ticketsDetail.timelineEmpty": "No timeline events yet",
 	"ticketsDetail.timelineLoading": "Loading timeline…",
@@ -137,6 +139,8 @@ export const en: Record<string, string> = {
 	"ticketsDetail.timeline.commandRequest": "Command request: {title}",
 	"ticketsDetail.timeline.commandApproved": "Command approved",
 	"ticketsDetail.timeline.commandRejected": "Command rejected",
+	"ticketsDetail.timeline.commandTarget": "{name}: {status}",
+	"ticketsDetail.timeline.commandStatus": "Command: {status}",
 	"ticketsDetail.event.ticket.status": "Status change",
 	"ticketsDetail.event.ticket.comment": "Comment",
 	"ticketsDetail.event.ticket.closed": "Ticket closed",

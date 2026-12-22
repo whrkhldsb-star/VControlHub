@@ -15,6 +15,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { ArrowLeft } from "@/components/icons";
 import { TicketComments } from "./ticket-comments";
+import { PriorityBadge } from "../priority-badge";
 import { TicketCustomer } from "../ticket-customer";
 import type { TicketLinkCandidate } from "./ticket-link-picker";
 import { TicketRelatedObjects } from "./ticket-related-objects";
@@ -47,9 +48,6 @@ const STATUS_TONE: Record<string, StatusTone> = {
   IN_PROGRESS: "warning",
   RESOLVED: "success",
   CLOSED: "neutral",
-};
-const PRIORITY_TONE: Record<string, string> = {
-  LOW: "text-[var(--text-secondary)]", NORMAL: "text-[var(--text-secondary)]", HIGH: "text-[var(--warning)]", URGENT: "text-[var(--danger)]",
 };
 
 function statusLabel(t: (k: string, vars?: Record<string, string | number>) => string, status: string): string {
@@ -215,15 +213,12 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
       <div data-card className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h2 className="ui-title-section">{ticket.title}</h2>
             <TicketCustomer name={ticket.customerName} />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge tone={STATUS_TONE[ticket.status] ?? "neutral"} size="md">
                 {statusLabel(t, ticket.status)}
               </StatusBadge>
-              <span className={`text-xs font-semibold ${PRIORITY_TONE[ticket.priority] ?? ""}`}>
-                {priorityLabel(t, ticket.priority)}
-              </span>
+              <PriorityBadge priority={ticket.priority} label={priorityLabel(t, ticket.priority)} />
               {slaBadge ? (
                 <StatusBadge tone={slaBadge.tone} size="sm">
                   {t(slaBadge.key)}
@@ -254,7 +249,8 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
 
         {canManage && (
           <div className="mt-4 max-w-sm space-y-2.5">
-            {(users.length > 0 || Boolean(userSearch)) && (
+            {/* A handful of people need no search above the list they are picked from. */}
+            {(users.length > 8 || moreUsers || userPage > 1 || Boolean(userSearch)) && (
               <div className="flex items-center gap-2">
                 <input
                   type="search"

@@ -247,7 +247,7 @@ describe("TicketWorkspace", () => {
           <TicketWorkspace initialPage={firstPage([due])} initialBoard={null} canManage now="2026-01-02T09:00:00.000Z" />
         </I18nProvider>,
       );
-      const card = () => screen.getByText("Due at 09:30").closest("[data-ticket-card], article, li") ?? screen.getByText("Due at 09:30").parentElement!.parentElement!;
+      const card = () => screen.getByText("Due at 09:30").closest("[data-ticket-card]")!;
       expect(within(card() as HTMLElement).getByText("Due soon")).toBeInTheDocument();
 
       vi.setSystemTime(new Date("2026-01-02T10:00:00.000Z"));
