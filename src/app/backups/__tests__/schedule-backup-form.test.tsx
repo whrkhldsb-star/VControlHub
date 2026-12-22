@@ -123,3 +123,42 @@ describe("ScheduleBackupForm", () => {
     expect(within(await screen.findByRole("dialog", { name: "删除备份计划" })).queryByText("删除失败：仍有运行中的任务")).toBeNull();
   });
 });
+
+describe("ScheduleBackupForm tells the truth", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("[P3-10] says an impossible cron expression is not one, and drops the sentence once it is corrected", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue({ schedules: [] });
+    renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
+    const cron = await screen.findByLabelText("Cron 表达式");
+    await user.clear(cron);
+    await user.type(cron, "99 99 * * *");
+    expect(screen.getByText(/不是有效的 Cron 表达式/)).toBeVisible();
+    expect(screen.queryByText(/99:99/)).toBeNull();
+    expect(cron).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "创建备份计划" })).toBeDisabled();
+    await user.clear(cron);
+    await user.type(cron, "30 2 * * *");
+    expect(screen.queryByText(/不是有效的 Cron 表达式/)).toBeNull();
+    expect(screen.getByText(/每天 2:30/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "创建备份计划" })).toBeEnabled();
+  });
+
+  it.each([
+    [{ status: "FAILED", reason: "tar.exe exited with code 2: tar (child): Cannot connect to E: resolve failed" }, /失败：tar\.exe exited with code 2/],
+    [{ status: "COMPLETED", fileSize: "2048", reason: null }, /已完成，2.0 KB/],
+    [{ status: "PENDING", reason: null }, /等待执行/],
+  ])("[P3-10] shows how the last backup of a schedule ended and leads to it (%o)", async (backup, state) => {
+    vi.mocked(api.get).mockResolvedValue({ schedules: [{ ...schedulesResponse.schedules[0]!, lastResult: "已触发备份 bak_1（任务 job_1）",
+      lastBackup: { id: "bak_1", fileSize: null, createdAt: "2026-01-02T03:00:00.000Z", completedAt: null, ...backup } }] });
+    renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
+    const line = await screen.findByTestId("schedule-last-backup");
+    expect(line).toHaveTextContent(state);
+    expect(within(line).getByRole("link", { name: "查看这条备份" })).toHaveAttribute("href", "/backups#backup-bak_1");
+    // Not only that one was queued.
+    expect(screen.queryByText(/已触发备份/)).toBeNull();
+  });
+});

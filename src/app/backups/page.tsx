@@ -212,6 +212,8 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
 			>
 					{backups.map((b) => (
 						<ListRow key={b.id}>
+							{/* A schedule's card leads here to the backup it queued. */}
+							<span id={`backup-${b.id}`} className="block scroll-mt-24" aria-hidden />
 							<div className="flex items-center justify-between gap-3">
 								<div className="min-w-0 [overflow-wrap:anywhere]">
 									<h3 className="ui-title-group">{t("backupsPage.records.typeStatus", { type: getBackupTypeLabel(t, b.type), status: hasOffsiteFailure(b) ? t("backupsPage.failure.offsite.label") : getDomainStatusLabel(t, b.status) })}</h3>

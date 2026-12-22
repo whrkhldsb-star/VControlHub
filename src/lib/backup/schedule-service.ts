@@ -90,6 +90,18 @@ export async function listBackupSchedules(limit: number | "all" = 200, session?:
   return limit === "all" ? collectOptionPages(query) : query({ take: limit });
 }
 
+/**
+ * The newest backup each schedule produced, as its record says now: waiting, running, completed (with its size) or
+ * failed (with why). A schedule's own `lastResult` only says that it queued one.
+ */
+export async function latestScheduledBackups(scheduleIds: string[]) {
+  const rows = await Promise.all(scheduleIds.map((scheduleId) => prisma.backupRecord.findFirst({
+    where: { scheduleId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, scheduleId: true, status: true, fileSize: true, errorMessage: true, createdAt: true, completedAt: true },
+  })));
+  return new Map(rows.flatMap((row) => (row?.scheduleId ? [[row.scheduleId, row] as const] : [])));
+}
+
 export async function getBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
   if (!session) return prisma.backupSchedule.findUnique({ where: { id } });
   return prisma.backupSchedule.findFirst({ where: { id, ...scheduleScope(session) } });

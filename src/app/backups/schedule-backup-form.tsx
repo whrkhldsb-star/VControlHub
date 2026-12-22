@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
@@ -10,12 +11,14 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { BackupType } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
+import { formatBytes } from "@/lib/format/bytes";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { ActionButton } from "@/components/action-button";
 import { Badge, type BadgeTone } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { describeCron, isFiveFieldCron } from "@/lib/scheduled-task/describe-cron";
+import { isRunnableCronExpression } from "@/lib/backup/schedule-cron";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 
 /* ── Types ────────────────────────────────────────────────── */
@@ -31,6 +34,8 @@ type BackupSchedule = {
 	lastRunAt: string | null;
 	nextRunAt: string | null;
 	lastResult: string | null;
+	/** The newest backup it queued, as its record says now. */
+	lastBackup?: { id: string; status: string; fileSize: string | null; createdAt: string; completedAt: string | null; reason: string | null } | null;
 	runCount: number;
 	createdAt: string;
 	creator?: { username: string | null; displayName: string | null; status?: string; mustChangePassword?: boolean } | null;
@@ -44,6 +49,16 @@ function scheduleOwnerActive(schedule: BackupSchedule): boolean {
 
 /* ── Helpers ──────────────────────────────────────────────── */
 
+/** How the newest backup of a schedule ended (or that it has not yet), in one line. */
+function lastBackupState(t: (k: string, vars?: Record<string, string | number>) => string, backup: NonNullable<BackupSchedule["lastBackup"]>) {
+	if (backup.status === "COMPLETED") return t("backupsPage.schedule.lastBackup.completed", { size: formatBytes(backup.fileSize) });
+	if (backup.status === "FAILED") return t("backupsPage.schedule.lastBackup.failed", { reason: backup.reason ?? t("backupsPage.schedule.lastBackup.noReason") });
+	if (backup.status === "PENDING" || backup.status === "RUNNING" || backup.status === "VOIDED" || backup.status === "PRUNING") {
+		return t(`backupsPage.schedule.lastBackup.${backup.status.toLowerCase()}`);
+	}
+	return backup.status;
+}
+
 function getTypeLabel(t: (k: string, vars?: Record<string, string | number>) => string, type: BackupType): string {
 	const map: Record<BackupType, string> = {
 		DATABASE: t("backupsPage.schedule.type.database"),
@@ -53,9 +68,11 @@ function getTypeLabel(t: (k: string, vars?: Record<string, string | number>) => 
 	return map[type];
 }
 
+/** The preview reads the expression with the scheduler's own rule: it never describes one the save would refuse. */
 function describeCronPreview(expr: string, t: (k: string, vars?: Record<string, string | number>) => string) {
-	if (!isFiveFieldCron(expr)) return t("backupsPage.schedule.cronError.5parts");
-	return describeCron(expr, t) ?? t("backupsPage.schedule.cronPreview.custom");
+	if (!isFiveFieldCron(expr)) return { text: t("backupsPage.schedule.cronError.5parts"), invalid: true };
+	if (!isRunnableCronExpression(expr)) return { text: t("backupsPage.schedule.cronError.invalid"), invalid: true };
+	return { text: describeCron(expr, t) ?? t("backupsPage.schedule.cronPreview.custom"), invalid: false };
 }
 
 function statusBadgeTone(status: string): BadgeTone {
@@ -84,7 +101,7 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
 	const [cronExpression, setCronExpression] = useState(schedule?.cronExpression ?? "0 3 * * *");
 	const [note, setNote] = useState(schedule?.note ?? "");
 	const [retentionDays, setRetentionDays] = useState(schedule?.retentionDays?.toString() ?? "");
-	const { run, busyKey, error } = useAsyncAction();
+	const { run, busyKey, error, clearError } = useAsyncAction();
 	const submitting = busyKey !== null;
 	const [created, setCreated] = useState(false);
 	const cronPreview = useMemo(() => describeCronPreview(cronExpression, t), [cronExpression, t]);
@@ -142,14 +159,18 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
 				<div className="grid gap-3 md:grid-cols-[1fr_180px]">
 					<div className="space-y-1.5">
 						<label htmlFor={`${prefix}-cron`} className="ui-label block">{t("common.cronExpression")}</label>
-						<input id={`${prefix}-cron`} value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} required placeholder="0 3 * * *" className={cn(UI_INPUT, "font-mono")} />
+						<input id={`${prefix}-cron`} value={cronExpression} onChange={(e) => { setCronExpression(e.target.value); clearError(); }} required placeholder="0 3 * * *"
+							aria-invalid={cronPreview.invalid || undefined} aria-describedby={`${prefix}-cron-preview`} className={cn(UI_INPUT, "font-mono")} />
 					</div>
 					<div className="space-y-1.5">
 						<label htmlFor={`${prefix}-retention`} className="ui-label block">{t("backupsPage.schedule.retentionLabel")}</label>
 						<input id={`${prefix}-retention`} type="number" min={1} max={3650} value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} placeholder={t("backupsPage.schedule.retentionPlaceholder")} className={UI_INPUT} />
 					</div>
 				</div>
-				<p data-inset className="px-3 py-2 text-xs text-[var(--text-secondary)]">{t("common.preview")}{cronPreview}<span className="ml-1 text-[var(--text-muted)]">{t("backupsPage.schedule.timezone", { timezone: APP_TIME_ZONE })}</span></p>
+				<p id={`${prefix}-cron-preview`} data-inset className={cn("px-3 py-2 text-xs", cronPreview.invalid ? "text-[var(--danger)]" : "text-[var(--text-secondary)]")}>
+					{t("common.preview")}{cronPreview.text}
+					{cronPreview.invalid ? null : <span className="ml-1 text-[var(--text-muted)]">{t("backupsPage.schedule.timezone", { timezone: APP_TIME_ZONE })}</span>}
+				</p>
 				<div className="space-y-1.5">
 					<label htmlFor={`${prefix}-note`} className="ui-label block">{t("backupsPage.schedule.noteLabel")}</label>
 					<input id={`${prefix}-note`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("backupsPage.schedule.notePlaceholder")} className={UI_INPUT} />
@@ -159,7 +180,7 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
 				)}
 			</fieldset>
 			<div className="flex flex-wrap gap-2">
-				<ActionButton variant="primary" type="submit" loading={submitting} disabled={submitting || Boolean(schedule && (!dirty || !name.trim()))}>
+				<ActionButton variant="primary" type="submit" loading={submitting} disabled={submitting || cronPreview.invalid || Boolean(schedule && (!dirty || !name.trim()))}>
 					{schedule ? t("common.saveChanges") : t(submitting ? "backupsPage.schedule.submitting" : "backupsPage.schedule.submit")}
 				</ActionButton>
 				{schedule && <ActionButton type="button" disabled={submitting} onClick={requestDiscard}>{t("common.cancel")}</ActionButton>}
@@ -264,7 +285,12 @@ export function ScheduleBackupForm() {
 												? <span>{t("backupsPage.schedule.nextRun", { time: formatDateTime(s.nextRunAt, locale) })}</span>
 												: <span>{t("backupsPage.schedule.nextRunPaused")}</span>}
 										</div>
-										{s.lastResult && (
+										{s.lastBackup ? (
+											<p className={cn("mt-1 text-xs", s.lastBackup.status === "FAILED" ? "text-[var(--danger)]" : "text-[var(--text-muted)]")} data-testid="schedule-last-backup">
+												{t("backupsPage.schedule.lastBackup", { state: lastBackupState(t, s.lastBackup), time: formatDateTime(s.lastBackup.createdAt, locale) })}{" "}
+												<Link href={`/backups#backup-${s.lastBackup.id}`} className="underline">{t("backupsPage.schedule.openBackup")}</Link>
+											</p>
+										) : s.lastResult && (
 											<p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.lastResult", { result: s.lastResult })}</p>
 										)}
 										{s.note && <p className="mt-1 text-xs text-[var(--text-muted)]">{s.note}</p>}

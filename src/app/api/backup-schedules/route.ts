@@ -2,8 +2,10 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { backupFailureSentence } from "@/lib/backup/failure-sentence";
 import {
   createBackupSchedule,
+  latestScheduledBackups,
   listBackupSchedules,
   toggleBackupSchedule,
   updateBackupSchedule,
@@ -19,7 +21,19 @@ export async function GET(request: Request) {
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     // The last result is a sentence the scheduler stored; it is said in the reader's language.
     const schedules = await listBackupSchedules("all", session);
-    return jsonResponse({ schedules: schedules.map((schedule) => ({ ...schedule, lastResult: localizeStoredText(schedule.lastResult) })) });
+    const latest = await latestScheduledBackups(schedules.map((schedule) => schedule.id));
+    return jsonResponse({ schedules: schedules.map((schedule) => {
+      const backup = latest.get(schedule.id);
+      return {
+        ...schedule, lastResult: localizeStoredText(schedule.lastResult),
+        // How the newest backup it queued ended, not only that it was queued; the failure in one sentence.
+        lastBackup: backup ? {
+          id: backup.id, status: backup.status, fileSize: backup.fileSize, createdAt: backup.createdAt.toISOString(),
+          completedAt: backup.completedAt?.toISOString() ?? null,
+          reason: backup.status === "FAILED" ? backupFailureSentence(localizeStoredText(backup.errorMessage)) : null,
+        } : null,
+      };
+    }) });
   });
 }
 

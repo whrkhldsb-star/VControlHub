@@ -7,6 +7,7 @@ const {
   toggleBackupScheduleMock,
   updateBackupScheduleMock,
   auditUserActionMock,
+  latestScheduledBackupsMock,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
   createBackupScheduleMock: vi.fn(),
@@ -14,6 +15,7 @@ const {
   toggleBackupScheduleMock: vi.fn(),
   updateBackupScheduleMock: vi.fn(),
   auditUserActionMock: vi.fn(),
+  latestScheduledBackupsMock: vi.fn(async () => new Map()),
 }));
 
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
@@ -25,6 +27,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 vi.mock("@/lib/backup/schedule-service", () => ({
   createBackupSchedule: createBackupScheduleMock,
   listBackupSchedules: listBackupSchedulesMock,
+  latestScheduledBackups: latestScheduledBackupsMock,
   toggleBackupSchedule: toggleBackupScheduleMock,
   updateBackupSchedule: updateBackupScheduleMock,
 }));
@@ -66,6 +69,18 @@ describe("/api/backup-schedules", () => {
   it("uses backup:read for GET", async () => {
     await route.GET(new Request("http://local/api/backup-schedules", { method: "GET" }));
     expect(requireApiPermissionMock).toHaveBeenCalledWith("backup:read");
+  });
+
+  it("[P3-10] gives each schedule the state of the newest backup it queued, a failure in one sentence", async () => {
+    listBackupSchedulesMock.mockResolvedValueOnce([{ id: "sched_1", name: "nightly", lastResult: "Backup task bak_1 triggered (job job_1)" }]);
+    latestScheduledBackupsMock.mockResolvedValueOnce(new Map([["sched_1", {
+      id: "bak_1", scheduleId: "sched_1", status: "FAILED", fileSize: null, createdAt: new Date("2026-12-22T03:00:00Z"), completedAt: null,
+      errorMessage: "pg_dump not found. Install PostgreSQL client tools or set PG_INSTALL_DIR.\n/usr/bin/env: pg_dump",
+    }]]));
+    const res = await route.GET(new Request("http://local/api/backup-schedules", { method: "GET" }));
+    const [schedule] = (await res.json()).schedules;
+    expect(latestScheduledBackupsMock).toHaveBeenCalledWith(["sched_1"]);
+    expect(schedule.lastBackup).toEqual({ id: "bak_1", status: "FAILED", fileSize: null, createdAt: "2026-12-22T03:00:00.000Z", completedAt: null, reason: "pg_dump not found." });
   });
 
   it("uses backup:create for POST", async () => {

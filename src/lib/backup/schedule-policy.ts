@@ -1,7 +1,6 @@
-import { CronExpressionParser } from "cron-parser";
-import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { isRunnableCronExpression } from "./schedule-cron";
 
 export function validateScheduleName(value: string) {
   const name = value.trim();
@@ -13,11 +12,7 @@ export function validateScheduleName(value: string) {
 export function validateCronExpression(expr: string): string {
   const trimmed = expr.trim();
   if (!trimmed) throw new ValidationError(t("backend.backup.cronRequired"));
-  try {
-    CronExpressionParser.parse(trimmed, { currentDate: new Date(), tz: APP_TIME_ZONE });
-  } catch {
-    throw new ValidationError(t("backend.backup.cronInvalid"));
-  }
+  if (!isRunnableCronExpression(trimmed)) throw new ValidationError(t("backend.backup.cronInvalid"));
   return trimmed;
 }
 
