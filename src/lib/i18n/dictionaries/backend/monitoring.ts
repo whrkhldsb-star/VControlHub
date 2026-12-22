@@ -8,6 +8,8 @@ export const zh: Record<string, string> = {
 	"backend.metric.server_offline": "离线",
 
 	"backend.alert.title.offline": "告警：{server} 离线",
+	"backend.alert.title.unmanageable": "告警：{server} 无法管理",
+	"backend.alert.message.unmanageable": "{rule}：主机仍在线（往返 {rtt} 毫秒），但平台登录不上，无法再在这台服务器上执行任何操作：{error}",
 	"backend.alert.title.metric": "告警：{server} {metric}",
 	"backend.alert.message.metric": "{rule}：{metric} {operator} {threshold}（当前 {value}）",
 	"backend.alert.resolvedTitle.offline": "告警恢复：{server} 已恢复在线",
@@ -78,6 +80,8 @@ export const en: Record<string, string> = {
 	"backend.metric.server_offline": "offline",
 
 	"backend.alert.title.offline": "Alert: {server} offline",
+	"backend.alert.title.unmanageable": "Alert: {server} not manageable",
+	"backend.alert.message.unmanageable": "{rule}: the host still answers (round trip {rtt} ms), but the platform cannot log in, so nothing can be run on this server any more: {error}",
 	"backend.alert.title.metric": "Alert: {server} {metric}",
 	"backend.alert.message.metric": "{rule}: {metric} {operator} {threshold} (current {value})",
 	"backend.alert.resolvedTitle.offline": "Alert resolved: {server} back online",

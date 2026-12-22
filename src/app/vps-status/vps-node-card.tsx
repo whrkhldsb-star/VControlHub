@@ -8,6 +8,7 @@
 import { formatBytes } from "@/lib/format/bytes";
 import { ArrowDown, ArrowUp } from "@/components/icons";
 import { nodeErrorText } from "./node-error";
+import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { NodeSampleTiming } from "./node-sample-timing";
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
 import { formatDuration } from "@/lib/public-status/format";
@@ -174,7 +175,7 @@ export function VpsNodeCard({
 					<p className="mt-1 truncate font-mono text-xs text-[var(--text-muted)]">{server.host}</p>
 				</div>
 				<StatusBadge tone={healthStatusBadgeTone(server.status)} className="shrink-0">
-					{t(statusLabelKey(server.status))}
+					{t(isUnmanageable(server) ? "vpsStatusPage.unmanageable" : statusLabelKey(server.status))}
 				</StatusBadge>
 			</div>
 

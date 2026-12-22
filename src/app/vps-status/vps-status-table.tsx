@@ -5,6 +5,7 @@
 import { formatBytes } from "@/lib/format/bytes";
 import { ArrowDown, ArrowUp } from "@/components/icons";
 import { nodeErrorText } from "./node-error";
+import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { NodeSampleTiming } from "./node-sample-timing";
 
 import {
@@ -76,7 +77,7 @@ export function VpsStatusTable({
 								</td>
 								<td className="px-3 py-2.5">
 									<StatusBadge tone={server.enabled ? healthStatusBadgeTone(server.status) : "neutral"} size="sm">
-										{t(server.enabled ? statusLabelKey(server.status) : "vpsStatusPage.disabled")}
+										{t(!server.enabled ? "vpsStatusPage.disabled" : isUnmanageable(server) ? "vpsStatusPage.unmanageable" : statusLabelKey(server.status))}
 									</StatusBadge>
 								</td>
 								<td className={`px-3 py-2.5 font-mono tabular-nums ${usageColor(server.cpu)}`}>

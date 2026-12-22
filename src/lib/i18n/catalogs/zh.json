@@ -4275,6 +4275,7 @@
   "vpsStatusPage.error.collection": "主机在线（往返 {rtt} 毫秒），但采集失败：{detail}",
   "vpsStatusPage.error.unknownReason": "原因不明",
   "vpsStatusPage.disabled": "已停用",
+  "vpsStatusPage.unmanageable": "无法管理",
   "vpsStatusPage.error.reason.timeout": "连接超时",
   "vpsStatusPage.error.reason.refused": "端口拒绝连接",
   "vpsStatusPage.error.reason.unreachable": "主机不可达",

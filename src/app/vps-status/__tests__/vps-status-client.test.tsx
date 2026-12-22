@@ -107,6 +107,17 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect(api.get).not.toHaveBeenCalledWith("/api/system-health");
 	});
 
+	it("[F-21] calls a node whose host answers while SSH does not by the one word for it, not a warning", async () => {
+		const unmanaged = { ...overview.servers[1]!, cpu: undefined, mem: undefined, status: "warning" as const, latencyMs: 27, errorKind: "ssh" as const,
+			error: "SSH unreachable (host online, RTT 27ms): handshake failed", errorDetail: "SSH connection closed before handshake completed" };
+		vi.mocked(api.get).mockImplementation(async (input) => String(input).includes("history") || String(input).includes("/api/health?")
+			? { history: [] } : { ...overview, servers: [overview.servers[0], unmanaged] });
+		renderVps();
+		expect((await screen.findAllByText("无法管理")).length).toBeGreaterThan(0);
+		// Not "warning": the platform can do nothing there, and the badge says so.
+		expect(screen.queryByText("警告")).not.toBeInTheDocument();
+	});
+
 	it("surfaces overview load failures instead of a blank board", async () => {
 		vi.mocked(api.get).mockRejectedValue(new Error("健康检查接口不可用"));
 		renderVps();

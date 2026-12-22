@@ -11,7 +11,7 @@ import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident
 import { alertOperatorSign } from "@/lib/alert/operator";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { t } from "@/lib/i18n/service-translations";
-import { sampledEndpoint } from "@/lib/monitoring";
+import { isUnmanageable, sampledEndpoint } from "@/lib/monitoring";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { matchStartedAtForServer, parseAlertMatchState, persistMatchState, type AlertMatchState } from "./alert-match-state";
 import type { collectAllHealth } from "./service-collect";
@@ -93,8 +93,9 @@ export function alertMetricValue(metric: string, server: HealthServer): number |
       // false "back online" resolution on re-enable. Every other metric is
       // already immune (disabled hosts carry undefined cpu/mem → skipped);
       // this is the only metric that derives its value from `status`.
+      // A host that answers while SSH or the Agent does not is out of reach all the same: nothing can be done there.
       return server.enabled
-        ? server.status === "offline"
+        ? server.status === "offline" || isUnmanageable(server)
           ? 1
           : 0
         : undefined;
@@ -165,7 +166,9 @@ async function recoverServer(pass: RulePass, server: HealthServer, evaluation: A
 async function fireServer(pass: RulePass, server: HealthServer, evaluation: AlertEvaluation, value: number) {
   const { rule, matchState } = pass;
   const now = new Date();
-  if (rule.durationSeconds > 0 && !pass.openFingerprints.has(buildAlertFingerprint(rule.id, server.serverId, rule.metric))) {
+  // One failed login is not yet a server out of reach: an unmanageable one waits for a second sample in a row.
+  const unmanageable = rule.metric === "server_offline" && isUnmanageable(server);
+  if ((rule.durationSeconds > 0 || unmanageable) && !pass.openFingerprints.has(buildAlertFingerprint(rule.id, server.serverId, rule.metric))) {
     const started = matchStartedAtForServer(matchState, server.serverId);
     if (!started) {
       matchState[server.serverId] = now.toISOString();
@@ -181,10 +184,14 @@ async function fireServer(pass: RulePass, server: HealthServer, evaluation: Aler
   // spam control lives in openOrRefreshAlertIncident (notified=false while
   // OPEN/ACKNOWLEDGED). Escalation of open incidents is handled separately.
 
-  const title = rule.metric === "server_offline"
-    ? t("backend.alert.title.offline", { server: server.serverName })
-    : t("backend.alert.title.metric", { server: server.serverName, metric: alertMetricLabel(rule.metric) });
-  const message = t("backend.alert.message.metric", { rule: rule.name, metric: alertMetricLabel(rule.metric), operator: alertOperatorSign(rule.operator), threshold: rule.threshold, value });
+  const title = unmanageable ? t("backend.alert.title.unmanageable", { server: server.serverName })
+    : rule.metric === "server_offline"
+      ? t("backend.alert.title.offline", { server: server.serverName })
+      : t("backend.alert.title.metric", { server: server.serverName, metric: alertMetricLabel(rule.metric) });
+  // What is wrong, and that the host itself still answers.
+  const message = unmanageable
+    ? t("backend.alert.message.unmanageable", { rule: rule.name, rtt: server.latencyMs ?? "?", error: server.errorDetail ?? server.error ?? "" })
+    : t("backend.alert.message.metric", { rule: rule.name, metric: alertMetricLabel(rule.metric), operator: alertOperatorSign(rule.operator), threshold: rule.threshold, value });
 
   const fire = await openOrRefreshAlertIncident({
     ruleId: rule.id, evaluation,

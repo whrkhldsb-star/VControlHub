@@ -4275,6 +4275,7 @@
   "vpsStatusPage.error.collection": "Host online (round trip {rtt} ms), but collecting failed: {detail}",
   "vpsStatusPage.error.unknownReason": "unknown reason",
   "vpsStatusPage.disabled": "Disabled",
+  "vpsStatusPage.unmanageable": "Not manageable",
   "vpsStatusPage.error.reason.timeout": "the connection timed out",
   "vpsStatusPage.error.reason.refused": "the port refuses connections",
   "vpsStatusPage.error.reason.unreachable": "no route to the host",
