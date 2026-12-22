@@ -14,6 +14,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 - **Command output hides more secrets**: connection strings without a user, Stripe and other prefixed keys, `SMTP_PASS`-like variables, several on one line, `--token` options, PHP constants, and this platform's own tokens.
 - **Sign-ins show while a customer is selected.** A platform administrator who had chosen a customer saw no sign-in, failed sign-in, password or token change in the audit log. They are marked as platform records there.
 - **A fresh installation reports an alert once.** Two sets of starter rules, one of the platform and one of the first customer, watched the same servers.
+- **"Update to …" pressed twice updates a native Agent once.** The second press queued the same update again, and the two could remove each other's files.
 - **The native Windows Agent of 0.2.1 is pinned (2026-12-22).** Server pages of Windows servers offer it for a first install, and "Update to vch-agent/0.2.1" to servers whose native Agent is connected.
 
 ## [0.2.1] - 2026-12-22

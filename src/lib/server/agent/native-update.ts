@@ -2,20 +2,29 @@ import { writeAuditLog } from "@/lib/auth/audit-log";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
+import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { powershellLiteral, withWindowsAgentInstallLock } from "../agent-lifecycle-scripts";
 import { isNativeAgentOutdated } from "../agent-version";
+import { AGENT_PENDING_GRACE_MS } from "./constants";
 import { POWERSHELL_ENABLE_TLS12 } from "./host-scripts";
 import { nativeWindowsAgentRelease, type NativeAgentArchitecture, type NativeWindowsAgentRelease } from "./native-release";
 import { agentHubOrigin } from "./unified-config";
-import { awaitAgentHandover } from "./windows-install";
+import { awaitAgentHandover, WINDOWS_HANDOVER_WAIT_SECONDS } from "./windows-install";
 
 const UPDATE_TASK = "VCH-AgentUpdate";
 /** The download and its check have to fit into one web request; a slower host is told to try again. */
 const DOWNLOAD_TIMEOUT_MS = 60_000;
+/** Only an update job starts this task: it tells one apart among a server's Agent jobs. */
+const UPDATE_JOB_MARKER = `Start-ScheduledTask -TaskName '${UPDATE_TASK}'`;
+/**
+ * How long the task an update job started may still be at work after the job reported: the handover wait, then
+ * stopping and starting the Agent (20 and 30 seconds), and the same again if the new build has to be swapped back.
+ */
+const SWAP_WINDOW_MS = (WINDOWS_HANDOVER_WAIT_SECONDS + 120) * 1_000;
 
 /**
  * What the one-shot SYSTEM task runs next to the program: it lets the hub pause the Agent once its claimed work is
@@ -96,6 +105,29 @@ export function nativeAgentUpdateCommand(hub: string, release: NativeWindowsAgen
   return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "try{${steps.join(";")}}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}"`;
 }
 
+/**
+ * An earlier update of this server's Agent that is still going to run, or whose task may still be swapping the
+ * program: one queued before the hub restarted, or one that reported a moment ago. A job no Agent can take any more
+ * (claims refuse a pending job past its timeout and grace) or whose lease ran out blocks nothing.
+ */
+async function earlierUpdateUnderWay(serverId: string, now = new Date()): Promise<boolean> {
+  const since = (ms: number) => new Date(now.getTime() - ms);
+  const job = await prisma.serverAgentJob.findFirst({
+    where: {
+      serverId, commandTargetId: null, command: { contains: UPDATE_JOB_MARKER },
+      OR: [
+        { status: "PENDING", createdAt: { gt: since(DOWNLOAD_TIMEOUT_MS + AGENT_PENDING_GRACE_MS) } },
+        { status: "CLAIMED", leaseExpiresAt: { gt: now } },
+        { status: "COMPLETED", exitCode: 0, completedAt: { gt: since(SWAP_WINDOW_MS) } },
+        // Asked to stop and not answered: it may have started the task before it was asked.
+        { status: "CANCELLED", completedAt: null, updatedAt: { gt: since(SWAP_WINDOW_MS) } },
+      ],
+    },
+    select: { id: true },
+  });
+  return job !== null;
+}
+
 /** Updates the native Agent of a connected Windows server to the build this hub pins, through that Agent itself. */
 export async function updateNativeWindowsAgent(serverId: string, session: SessionPayload): Promise<{ version: string }> {
   const release = nativeWindowsAgentRelease();
@@ -108,10 +140,20 @@ export async function updateNativeWindowsAgent(serverId: string, session: Sessio
   });
   if (!server) throw new BusinessError(t("backend.server.agentModeRequired"));
   if (!isNativeAgentOutdated(server.agentVersion, release.version)) throw new BusinessError(t("backend.server.agentUpdateNotNeeded"));
-  const result = await executeCommandWithAgent({
-    serverId, command: nativeAgentUpdateCommand(hub.data, release), timeoutMs: DOWNLOAD_TIMEOUT_MS,
-    expectedIdentity: { teamId: server.teamId, tokenHash: server.agentTokenHash, endpoint: server },
-  });
+  // Two updates of one Agent would download over each other's program and remove each other's task. The lock is this
+  // request's own, on a connection of its own: it ends with the request, and with that connection if the hub stops.
+  const unlock = await tryAcquireAdvisoryLock("native-agent-update", serverId);
+  if (!unlock) throw new BusinessError(t("backend.server.agentUpdateUnderWay"));
+  let result: Awaited<ReturnType<typeof executeCommandWithAgent>>;
+  try {
+    if (await earlierUpdateUnderWay(serverId)) throw new BusinessError(t("backend.server.agentUpdateUnderWay"));
+    result = await executeCommandWithAgent({
+      serverId, command: nativeAgentUpdateCommand(hub.data, release), timeoutMs: DOWNLOAD_TIMEOUT_MS,
+      expectedIdentity: { teamId: server.teamId, tokenHash: server.agentTokenHash, endpoint: server },
+    });
+  } finally {
+    await unlock();
+  }
   if (!result) throw new BusinessError(t("backend.server.agentUpdateOffline"));
   if (result.exitCode !== 0) {
     throw new BusinessError(t("backend.server.agentUpdateFailed", { reason: result.stderr.trim().slice(0, 500) || `exit ${result.exitCode}` }));

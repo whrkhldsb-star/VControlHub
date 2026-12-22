@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 
-const mocks = vi.hoisted(() => ({ pin: null as unknown, findFirst: vi.fn(), execute: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ pin: null as unknown, findFirst: vi.fn(), earlierJob: vi.fn(), unlock: vi.fn(), lock: vi.fn(), execute: vi.fn(), audit: vi.fn() }));
 vi.mock("../agent/native-release-pin", () => ({ get NATIVE_AGENT_PIN() { return mocks.pin; } }));
-vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: mocks.findFirst } } }));
+vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: mocks.findFirst }, serverAgentJob: { findFirst: mocks.earlierJob } } }));
+vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: mocks.lock }));
 vi.mock("@/lib/command/agent-dispatch", () => ({ executeCommandWithAgent: mocks.execute }));
 vi.mock("@/lib/auth/audit-log", () => ({ writeAuditLog: mocks.audit }));
 vi.mock("@/lib/config/env", () => ({ config: { app: { baseUrl: "https://hub.example.com" } } }));
@@ -19,6 +20,8 @@ describe("updating a native Windows Agent through itself", () => {
 		vi.clearAllMocks();
 		mocks.pin = { tag: "v9.8.7", windows: { amd64: build("amd64"), arm64: build("arm64") } };
 		mocks.findFirst.mockResolvedValue(server);
+		mocks.earlierJob.mockResolvedValue(null);
+		mocks.lock.mockResolvedValue(mocks.unlock);
 	});
 
 	it("runs the job on the very Agent the page showed and records who asked for it", async () => {
@@ -49,5 +52,16 @@ describe("updating a native Windows Agent through itself", () => {
 		mocks.execute.mockResolvedValue(result);
 		await expect(updateNativeWindowsAgent("win", session)).rejects.toThrow(message);
 		expect(mocks.audit).not.toHaveBeenCalled();
+		// The next press is not held up by this one.
+		expect(mocks.unlock).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["another press of the same Agent holds the lock", () => mocks.lock.mockResolvedValue(null)],
+		["an earlier update can still run or is still swapping the program", () => mocks.earlierJob.mockResolvedValue({ id: "job" })],
+	])("[F5] says so and queues nothing when %s", async (_case, arrange) => {
+		arrange();
+		await expect(updateNativeWindowsAgent("win", session)).rejects.toThrow("已经在更新");
+		expect(mocks.execute).not.toHaveBeenCalled();
 	});
 });
