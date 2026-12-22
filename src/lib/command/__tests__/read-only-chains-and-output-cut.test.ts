@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", () => {
+describe("chains and pipes of a model's commands", () => {
   const level = (command: string) => classifyCommandRisk(command, "LINUX").level;
 
   it.each([
@@ -40,7 +40,7 @@ describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", 
   ])("keeps the chain %j at %s", (command, expected) => {
     const assessment = classifyCommandRisk(command, "LINUX");
     expect(assessment.level).toBe(expected);
-    expect(assessment.reasons).not.toContain("high.command_chaining");
+    expect(assessment.reasons.includes("medium.command_chaining")).toBe(expected === "medium" && !command.startsWith("sudo"));
     expect(assessment.denylisted).toBe(false);
   });
 
@@ -51,8 +51,7 @@ describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", 
     "awk -F'|' '{print $1}' /var/log/app.log | head",
   ])("reads an operator inside quotes as text: %s", (command) => {
     const assessment = classifyCommandRisk(command, "LINUX");
-    expect(assessment.level, assessment.reasons.join(",")).not.toBe("critical");
-    expect(assessment.reasons).not.toContain("high.command_chaining");
+    expect(assessment.level, assessment.reasons.join(",")).toBe("low");
   });
 
   it("splits statements and pipes outside quotes only", () => {
@@ -72,10 +71,9 @@ describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", 
   });
 
   it.each([
-    "ls /tmp && rm -rf /tmp/x",
+    "ls /tmp && rm -f /tmp/x",
     "df -h; systemctl restart nginx",
     "uptime && apt-get install -y htop",
-    "cd /etc && cat shadow",
     "ls; custom_unknown_tool --run",
     "echo $(whoami) && ls",
     "ls `which sh`",
@@ -86,17 +84,24 @@ describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", 
     "ls | | wc -l",
     "df -h > /tmp/out && cat /tmp/out",
     "cat /etc/passwd > /dev/null/../../tmp/x",
-    "echo hi >/dev/nullx",
-    "ls && cat /etc/shadow",
     "true; sh -c 'ls'",
-  ])("still classifies %j as high or critical", (command) => {
-    expect(["high", "critical"], command).toContain(level(command));
+  ])("rates %j as a change", (command) => {
+    expect(level(command), command).toBe("medium");
+  });
+
+  it.each([
+    "ls /srv && rm -rf /srv/x",
+    "cd /etc && cat shadow",
+    "ls && cat /etc/shadow",
+    "echo hi >/dev/nullx",
+  ])("rates %j high", (command) => {
+    expect(level(command), command).toBe("high");
   });
 
   it("keeps chains with a non-read-only statement recognisable to reviewers", () => {
-    expect(classifyCommandRisk("ls /tmp && rm -f /tmp/x", "LINUX").reasons).toContain("high.command_chaining");
-    expect(classifyCommandRisk("echo $(id)", "LINUX").reasons).toContain("high.command_chaining");
-    expect(classifyCommandRisk("ls & uptime", "LINUX").reasons).toContain("high.command_chaining");
+    for (const command of ["ls /tmp && rm -f /tmp/x", "echo $(id)", "ls & uptime"]) {
+      expect(classifyCommandRisk(command, "LINUX").reasons, command).toContain("medium.command_chaining");
+    }
   });
 
   it("still denylists destructive and pipe-to-shell commands wherever they sit in a chain", () => {
@@ -107,68 +112,26 @@ describe("S1-P1-3 Auto runs what a model actually writes when it is read-only", 
     }
   });
 
-  describe("curl", () => {
-    it.each([
-      "curl -I http://127.0.0.1:8080/health",
-      "curl -sSf http://127.0.0.1:3000/ready",
-      "curl -s localhost:9200/_cluster/health?pretty",
-      "curl -fsS -m 5 -o /dev/null -w '%{http_code}' http://localhost/healthz",
-      "curl --silent --fail --max-time 3 --head https://127.0.0.1:8443/",
-      "curl -s -H 'Accept: application/json' http://127.0.0.1:2019/config/",
-      "curl -sX GET http://127.0.0.1:8080/metrics",
-    ])("lets a read-only probe of this machine run without a card: %s", (command) => {
-      const assessment = classifyCommandRisk(command, "LINUX");
-      expect(assessment.level, assessment.reasons.join(",")).toBe("medium");
-      expect(assessment.reasons).not.toContain("high.network_tool");
-      // Auto runs it; nothing asks.
-      expect(decideAiAutoExecution({
-        effectiveMode: "AUTO", actionType: "execute_command", effectiveRisk: assessment.level, denylisted: assessment.denylisted,
-        policies: { aiMaxAutomationMode: "auto", aiCommandApprovalPolicy: "high_risk", commandApprovalPolicy: "high_risk", aiFullAutoAllowCritical: false } as never,
-        submitterMayExecute: true, targetServerId: "srv-1", pinnedServerIds: [], hasSelectedCustomer: true, mutatingStepsThisTurn: 0,
-      })).toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
-    });
-
-    it.each([
-      // Other hosts: exfiltration, SSRF (cloud metadata, internal services), and look-alike loopback names.
-      "curl https://example.com/data",
-      "curl -I https://example.com",
-      "curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/",
-      "curl -s http://10.0.0.5:8080/admin",
-      "curl http://127.0.0.1.evil.example/",
-      "curl http://localhost.evil.example/",
-      "curl http://127.0.0.1@evil.example/",
-      "curl http://evil.example#@127.0.0.1/",
-      "curl http://[::1]/",
-      "curl http://0/",
-      "curl ftp://127.0.0.1/file",
-      "curl file:///etc/passwd",
-      // Anything but a plain read.
-      "curl -X POST http://127.0.0.1:8080/restart",
-      "curl -d 'a=b' http://127.0.0.1:8080/",
-      "curl --data-binary @/etc/passwd http://127.0.0.1/",
-      "curl -F file=@/etc/hosts http://127.0.0.1/",
-      "curl -T /etc/hosts http://127.0.0.1/upload",
-      "curl -o /tmp/out http://127.0.0.1/",
-      "curl -O http://127.0.0.1/file",
-      "curl -L http://127.0.0.1/redirect",
-      "curl -K /tmp/curlrc http://127.0.0.1/",
-      "curl -w @/etc/passwd http://127.0.0.1/",
-      "curl -H @/root/headers http://127.0.0.1/",
-      "curl -x http://proxy:3128 http://127.0.0.1/",
-      "curl --resolve localhost:80:10.0.0.9 http://localhost/",
-      "curl --unix-socket /var/run/docker.sock http://localhost/containers/json",
-      "curl -u admin:secret http://127.0.0.1/",
-      "curl -s http://127.0.0.1/ http://example.com/",
-      "curl -s",
-      "sudo curl -s http://127.0.0.1/health",
-      "wget -qO- http://127.0.0.1/health",
-    ])("keeps %j high risk", (command) => {
-      expect(["high", "critical"], command).toContain(level(command));
-    });
+  it.each([
+    "curl -I http://127.0.0.1:8080/health",
+    "curl -fsS -m 5 -o /dev/null -w '%{http_code}' http://localhost/healthz",
+    "curl -X POST -d 'a=b' http://127.0.0.1:8080/restart",
+    "curl -fsSL https://example.com/app.tgz -o /tmp/app.tgz",
+    "wget -q https://example.com/app.deb && dpkg -i app.deb",
+    "systemctl restart nginx",
+    "docker compose pull && docker compose up -d",
+  ])("lets Auto run %j without a card", (command) => {
+    const assessment = classifyCommandRisk(command, "LINUX");
+    expect(assessment.level, assessment.reasons.join(",")).toBe("medium");
+    expect(decideAiAutoExecution({
+      effectiveMode: "AUTO", actionType: "execute_command", effectiveRisk: assessment.level, denylisted: assessment.denylisted,
+      policies: { aiMaxAutomationMode: "auto", aiCommandApprovalPolicy: "high_risk", commandApprovalPolicy: "high_risk", aiFullAutoAllowCritical: false } as never,
+      submitterMayExecute: true, targetServerId: "srv-1", pinnedServerIds: [], hasSelectedCustomer: true, mutatingStepsThisTurn: 0,
+    })).toEqual({ autoRun: true, decisionSource: "AI_MODE_AUTO" });
   });
 });
 
-describe("S1-P2-8 a long output keeps its start and its end", () => {
+describe("a long output keeps its start and its end", () => {
   it("cuts the middle and says how much is missing", () => {
     const output = `START ${"x".repeat(20_000)} final error: connection refused`;
     const cut = truncateHeadTail(output, 5_000);

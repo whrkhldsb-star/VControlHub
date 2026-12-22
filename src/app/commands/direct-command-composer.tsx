@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { Badge, Notice } from "@/components/ui-primitives";
+import { riskReasonKey } from "@/lib/command/risk-level";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -107,7 +108,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const { t } = useI18n();
 	const riskLabel = (level: string) => t(`aiPage.risk.${level.toLowerCase()}`);
 	const riskReason = (reason: string) => {
-		const key = `commandsPage.riskReason.${reason}`;
+		const key = riskReasonKey(reason);
 		const label = t(key);
 		return label === key ? reason : label;
 	};
@@ -240,7 +241,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		{templateFailed && <Notice tone="warning" action={{ label: t("commandsPage.retryTemplate"), onClick: () => void persistTemplate(templateFailed) }}>{t("commandsPage.templateFailed")}</Notice>}
 		<ActionButton disabled={saving} variant="secondary" onClick={() => { key.current = null; setReceipt(null); setAssessment(null); setTemplateSaved(false); setTemplateFailed(null); setSave(false); setCommand(""); setTitle(""); setReason(""); setTemplateName(""); setDescription(""); setVariables({}); }}>{t("commandsPage.new")}</ActionButton>
 	</section>;
-	return <><form aria-label={t("serversPage.command.title")} className="space-y-4" onSubmit={e => { e.preventDefault(); if (!ready) return; if (!requiresReview || elevated) { setError(""); setConfirm(true); } else void dispatch(); }}>
+	return <><form aria-label={t("serversPage.command.title")} className="space-y-4" onSubmit={e => { e.preventDefault(); if (!ready) return; if (elevated) { setError(""); setConfirm(true); } else void dispatch(); }}>
 		<fieldset disabled={submitting} className="space-y-4">
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.targets")}</h2>
 			{remoteTargets ? <ServerTargetPicker kind="command" selected={remote} onChange={rows => {

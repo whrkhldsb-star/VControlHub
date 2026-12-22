@@ -33,9 +33,11 @@ describe("the command risk and the assistant's tool floor", () => {
 		expect(screen.getByText(/至少按中风险/)).toBeInTheDocument();
 		expect(proposal.effectiveRisk).toBe("medium");
 		fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
-		fireEvent.change(screen.getByRole("textbox"), { target: { value: "systemctl restart nginx" } });
-		expect(screen.getByText("高风险")).toBeInTheDocument();
-		expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
+		for (const [command, risk] of [["systemctl restart nginx", "中风险"], ["rm -rf /srv/app/old", "高风险"]] as const) {
+			fireEvent.change(screen.getByRole("textbox"), { target: { value: command } });
+			expect(screen.getByText(risk)).toBeInTheDocument();
+			expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
+		}
 	});
 
 	it("explains the same two levels in the saved receipt after automatic execution", () => {
@@ -72,12 +74,12 @@ describe("the command risk and the assistant's tool floor", () => {
 	});
 
 	it("explains an edited command with the tool's own minimum, not the original command's level", () => {
-		const restart = approvalFromFrame({
+		const cleanup = approvalFromFrame({
 			toolCallId: "tc-2", actionId: "b", actionType: "execute_command", actionName: "Execute command",
-			riskLevel: "medium", effectiveRisk: "high", riskReasons: ["high.service_restart"],
-			params: { command: "systemctl restart nginx", commandRisk: "high" },
+			riskLevel: "medium", effectiveRisk: "high", riskReasons: ["high.recursive_deletion"],
+			params: { command: "rm -rf /srv/app/old", commandRisk: "high" },
 		});
-		render(<AiToolApprovalCard approval={restart} busy={false} onDecide={vi.fn()} />);
+		render(<AiToolApprovalCard approval={cleanup} busy={false} onDecide={vi.fn()} />);
 		expect(screen.queryByText(/至少按/)).not.toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: "编辑命令" }));
 		fireEvent.change(screen.getByRole("textbox"), { target: { value: "df -h" } });

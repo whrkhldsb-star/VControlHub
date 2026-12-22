@@ -152,20 +152,14 @@ export function buildScan(
   }
 
   const actions: AiOpsRecommendedAction[] = signals.map((s) => {
-    // Map signal source to an actionable recommendation.
-    // Critical signals → alert.evaluate with high risk + requires approval
-    // Info signals about stale jobs → cache.purge:stale (safe, no approval)
-    // Warning signals → alert.evaluate with low risk (safe, no approval)
-    const isStaleJobSignal = s.id === "job.stale-accumulation";
-    const action = isStaleJobSignal ? "cache.purge:stale" : "alert.evaluate";
-    const risk =
-      s.severity === "critical" ? ("high" as const) : ("low" as const);
+    // How grave a signal is says nothing about the risk of acting on it: evaluating the alert rules and pruning
+    // finished job records are what autonomous mode does by itself, so neither needs an approval.
     return {
       id: `${s.id}.reco`,
       ...(s.cleanup && { cleanup: s.cleanup }),
-      action,
-      risk,
-      requiresApproval: s.severity === "critical",
+      action: s.id === "job.stale-accumulation" ? "cache.purge:stale" : "alert.evaluate",
+      risk: "low",
+      requiresApproval: false,
       reason: s.body,
     };
   });

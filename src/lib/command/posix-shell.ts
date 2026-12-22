@@ -94,8 +94,6 @@ export function parseShellChain(command: string): ShellChain {
 
 type PosixToken = {
   value: string;
-  quoted: boolean;
-  escaped: boolean;
   hasUnquotedGlob: boolean;
   hasUnquotedBrace: boolean;
 };
@@ -105,14 +103,12 @@ type PosixToken = {
  * Unquotes `'...'`, `"..."`, and backslash escapes so obfuscated flags or binaries
  * (`find /srv -de''lete`, `rg --p''re=rm`, `sort '-o'`, `find /srv -dele\te`)
  * are evaluated as bash actually executes them. Returns `null` on unclosed quotes,
- * ANSI-C `$'...'`, `$` variable/command expansion, or backticks (caller fails closed to `high`).
+ * ANSI-C `$'...'`, `$` variable/command expansion, or backticks (the caller then never takes it for a read).
  */
 export function tokenizePosixSegment(segment: string): PosixToken[] | null {
   const tokens: PosixToken[] = [];
   let value = "";
   let inToken = false;
-  let quoted = false;
-  let escaped = false;
   let hasUnquotedGlob = false;
   let hasUnquotedBrace = false;
   let inSingle = false;
@@ -141,7 +137,6 @@ export function tokenizePosixSegment(segment: string): PosixToken[] | null {
         const next = segment[i + 1]!;
         if (next === '"' || next === "\\" || next === "$" || next === "`" || next === "\n") {
           value += next;
-          escaped = true;
           i += 2;
           continue;
         }
@@ -153,14 +148,12 @@ export function tokenizePosixSegment(segment: string): PosixToken[] | null {
     if (ch === "'" ) {
       inSingle = true;
       inToken = true;
-      quoted = true;
       i += 1;
       continue;
     }
     if (ch === '"') {
       inDouble = true;
       inToken = true;
-      quoted = true;
       i += 1;
       continue;
     }
@@ -169,17 +162,14 @@ export function tokenizePosixSegment(segment: string): PosixToken[] | null {
       if (i + 1 >= segment.length) return null;
       value += segment[i + 1]!;
       inToken = true;
-      escaped = true;
       i += 2;
       continue;
     }
     if (/\s/.test(ch)) {
       if (inToken) {
-        tokens.push({ value, quoted, escaped, hasUnquotedGlob, hasUnquotedBrace });
+        tokens.push({ value, hasUnquotedGlob, hasUnquotedBrace });
         value = "";
         inToken = false;
-        quoted = false;
-        escaped = false;
         hasUnquotedGlob = false;
         hasUnquotedBrace = false;
       }
@@ -194,7 +184,7 @@ export function tokenizePosixSegment(segment: string): PosixToken[] | null {
   }
 
   if (inSingle || inDouble) return null;
-  if (inToken) tokens.push({ value, quoted, escaped, hasUnquotedGlob, hasUnquotedBrace });
+  if (inToken) tokens.push({ value, hasUnquotedGlob, hasUnquotedBrace });
   return tokens;
 }
 

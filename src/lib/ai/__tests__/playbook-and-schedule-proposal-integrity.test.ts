@@ -333,11 +333,11 @@ describe("P1-4 playbook risk is classified on the rendered commands, per target 
   });
 
   it("classifies each step for its targets' real operating system", async () => {
-    const linux = await propose([playbookStep("echo ok", ["srv-1"])], "LINUX");
-    expect(linux.effectiveRisk).toBe("medium");
-    const windows = await propose([playbookStep("echo ok", ["srv-1"])], "WINDOWS");
-    expect(windows.effectiveRisk).toBe("high");
-    expect(windows.riskReasons).toContain("high.windows_non_readonly");
+    const linux = await propose([playbookStep("shutdown /a", ["srv-1"])], "LINUX");
+    expect(linux.effectiveRisk).toBe("critical");
+    const windows = await propose([playbookStep("shutdown /a", ["srv-1"])], "WINDOWS");
+    expect(windows.effectiveRisk).toBe("medium");
+    expect(windows.riskReasons).toContain("medium.windows_non_readonly");
     // The risk inputs are bound to the card: a target whose system changed since needs a new proposal.
     expect(JSON.parse(String(linux.params)).riskInputsSha256).not.toBe(JSON.parse(String(windows.params)).riskInputsSha256);
   });

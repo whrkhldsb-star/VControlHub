@@ -103,7 +103,7 @@ describe("1B Manual / Auto / Full auto, with PLAN_ONLY kept for stored conversat
     expect([aiEn["aiPage.mode.ASSISTED.label"], aiEn["aiPage.mode.AUTO.label"], aiEn["aiPage.mode.FULL_AUTO.label"]]).toEqual(["Manual", "Auto", "Full auto"]);
     expect(aiZh["aiPage.mode.PLAN_ONLY.label"]).toBe("手动（只读）");
     expect(aiZh["aiPage.mode.ASSISTED.hint"]).toMatch(/由你确认后才执行/);
-    expect(aiZh["aiPage.mode.AUTO.hint"]).toMatch(/低、中风险命令自动执行/);
+    expect(aiZh["aiPage.mode.AUTO.hint"]).toMatch(/日常操作自动执行.*高风险操作仍需确认/);
     expect(aiZh["aiPage.mode.FULL_AUTO.hint"]).toMatch(/有效期内.*高风险命令/);
     expect(aiEn["aiPage.mode.FULL_AUTO.hint"]).toMatch(/rm -rf \//);
   });

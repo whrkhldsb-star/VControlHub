@@ -58,7 +58,7 @@ describe("why an automatic mode still asks (S1-P1-5)", () => {
 		render(<AiToolApprovalCard approval={approval({ autoDeclineReason: "risk_requires_confirm_in_auto" })} busy={false} onDecide={vi.fn()} />);
 		const line = document.querySelector("[data-auto-decline]")!;
 		expect(line.getAttribute("data-auto-decline")).toBe("risk_requires_confirm_in_auto");
-		expect(line.textContent).toMatch(/高风险.*自动模式只直接执行中低风险/);
+		expect(line.textContent).toMatch(/高风险.*自动模式会先问你/);
 	});
 
 	it("uses the general sentence for a reason it does not know, and nothing in Confirm mode", () => {

@@ -187,7 +187,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["serviceName", "reason"],
     },
-    riskLevel: "high",
+    riskLevel: "medium",
     autoApproved: false,
     actionType: "restart_service",
     actionName: "Restart service",
@@ -207,7 +207,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["configPath", "content", "reason"],
     },
-    riskLevel: "high",
+    riskLevel: "medium",
     autoApproved: false,
     actionType: "modify_config",
     actionName: "Modify config file",
@@ -240,7 +240,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["configPath", "edits", "reason"],
     },
-    riskLevel: "high",
+    riskLevel: "medium",
     autoApproved: false,
     // The same action as a whole-file change (preview, backup, rollback, audit evidence): only how the new content
     // is produced differs (`params.edits` instead of `params.content`).
@@ -263,9 +263,8 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["imageName", "containerName", "reason"],
     },
-    // A floor, not a verdict: the built `docker run` command is classified like any other (a denylisted or
-    // critical one is critical). Every deployment used to be critical whatever it ran.
-    riskLevel: "high",
+    // A floor, not a verdict: the built `docker run` command is classified like any other.
+    riskLevel: "medium",
     autoApproved: false,
     actionType: "deploy_docker",
     actionName: "Deploy Docker container",
@@ -467,7 +466,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["serverId", "configPath", "backupId", "rollbackOf"],
       additionalProperties: false,
     },
-    riskLevel: "high",
+    riskLevel: "medium",
     autoApproved: false,
     actionType: "rollback_config",
     actionName: "Roll back config file",

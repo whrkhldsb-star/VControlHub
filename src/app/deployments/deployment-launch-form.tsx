@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { riskReasonKey } from "@/lib/command/risk-level";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import type { DeploymentPreview } from "@/lib/deployment/service";
@@ -98,8 +99,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const [riskAcknowledged, setRiskAcknowledged] = useState(false);
 	const multiTarget = selected.length > 1;
 	const canary = selected.find((row) => row.id === canaryId) ?? selected[0];
-	const label = (prefix: string, value: string) => {
-		const key = `${prefix}.${value}`;
+	const label = (key: string, value: string) => {
 		const text = t(key);
 		return text === key ? value : text;
 	};
@@ -353,16 +353,16 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				description={preview && review && selectedTemplate ? (
 					<div className="space-y-3 text-sm" data-deployment-review>
 						<p className="flex flex-wrap items-center gap-2">
-							<Badge tone={elevated ? "danger" : "accent"} data-risk={preview.riskLevel}>{label("aiPage.risk", preview.riskLevel)}</Badge>
+							<Badge tone={elevated ? "danger" : "accent"} data-risk={preview.riskLevel}>{label(`aiPage.risk.${preview.riskLevel}`, preview.riskLevel)}</Badge>
 							<strong>{t(preview.requiresApproval ? "deploymentsPage.launch.willWait" : "deploymentsPage.launch.willRun")}</strong>
 						</p>
 						<p className="text-xs text-[var(--text-secondary)]" data-approval-reason={preview.reason}>
-							{label("commandsPage.approvalReason", preview.reason)}
+							{label(`commandsPage.approvalReason.${preview.reason}`, preview.reason)}
 							{canManagePolicy && preview.requiresApproval ? <> <Link href="/settings#approval-overrides" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("commandsPage.approvalPolicyLink")}</Link></> : null}
 						</p>
 						{preview.riskReasons.length > 0 && (
 							<ul className="list-inside list-disc text-xs text-[var(--text-secondary)]">
-								{preview.riskReasons.map((reason) => <li key={reason}>{label("commandsPage.riskReason", reason)}</li>)}
+								{preview.riskReasons.map((reason) => <li key={reason}>{label(riskReasonKey(reason), reason)}</li>)}
 							</ul>
 						)}
 						{preview.denylisted && <Notice tone="danger" compact>{t("commandsPage.denylisted")}</Notice>}

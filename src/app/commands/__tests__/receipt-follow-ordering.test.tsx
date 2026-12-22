@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { api } from "@/lib/http/api-client";
@@ -35,7 +35,6 @@ async function dispatch() {
 	const view = renderWithI18n(<DirectCommandComposer servers={servers} allowDirectExecution canReadRequests initial={{ command: "uptime", serverIds: ["a"] }} />, { locale: "en" });
 	await screen.findByText("Inspects system state without changing it.");
 	fireEvent.click(screen.getByRole("button", { name: "Confirm and run now" }));
-	fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Run command" }));
 	await screen.findByText("Command receipt");
 	// The receipt starts following its request in an effect: let it run before the clock moves.
 	await act(async () => {});

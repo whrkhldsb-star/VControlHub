@@ -92,7 +92,7 @@ describe("visibility and execution evidence", () => {
 
     // High-risk command under default aiCommandApprovalPolicy="high_risk" commits APPROVED directly in FULL_AUTO
     const highResult = await createCommandRequest(
-      { title: "Restart nginx", command: "systemctl restart nginx", submissionMode: "assistant", serverIds: ["s"], requesterId: "admin-1", teamId: "team", approvalRequired: false },
+      { title: "Remove the old release", command: "rm -rf /srv/app/old", submissionMode: "assistant", serverIds: ["s"], requesterId: "admin-1", teamId: "team", approvalRequired: false },
       fullAutoSession,
       undefined,
       guard,
@@ -113,7 +113,7 @@ describe("visibility and execution evidence", () => {
 
     // Fails closed if missing transaction guard, non-admin (cannot hold platform-only ai:action:full-auto), or explicit policy overrides forbid it
     const noGuard = await createCommandRequest(
-      { title: "Restart nginx", command: "systemctl restart nginx", submissionMode: "assistant", serverIds: ["s"], requesterId: "admin-1", teamId: "team", approvalRequired: false },
+      { title: "Remove the old release", command: "rm -rf /srv/app/old", submissionMode: "assistant", serverIds: ["s"], requesterId: "admin-1", teamId: "team", approvalRequired: false },
       fullAutoSession,
       undefined,
       undefined,
@@ -122,7 +122,7 @@ describe("visibility and execution evidence", () => {
     expect(noGuard.requiresApproval).toBe(true);
 
     const nonAdmin = await createCommandRequest(
-      { title: "Restart nginx", command: "systemctl restart nginx", submissionMode: "assistant", serverIds: ["s"], requesterId: "operator-1", teamId: "team", approvalRequired: false },
+      { title: "Remove the old release", command: "rm -rf /srv/app/old", submissionMode: "assistant", serverIds: ["s"], requesterId: "operator-1", teamId: "team", approvalRequired: false },
       { ...fullAutoSession, userId: "operator-1", roles: [] },
       undefined,
       guard,

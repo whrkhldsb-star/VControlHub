@@ -17,7 +17,7 @@ export function RecommendationControls({ logId, action, canAutonomous, busy, onA
 	const { t } = useI18n();
 	const [choice, setChoice] = useState<"normal" | "once" | null>(null);
 	const needsApproval = action.requiresApproval && !action.approved;
-	const allowOnce = canAutonomous && AI_OPS_SAFE_AUTONOMOUS_ACTIONS.some((name) => action.action === name);
+	const allowOnce = needsApproval && canAutonomous && AI_OPS_SAFE_AUTONOMOUS_ACTIONS.some((name) => action.action === name);
 	const impact = action.action === "alert.evaluate"
 		? t("aiOpsPage.execute.alert")
 		: action.action === "cache.purge:stale"

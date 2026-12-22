@@ -17,7 +17,7 @@
 
 import { DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
-import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-rules";
+import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-level";
 import { parseParams } from "./ai-hosted-action-utils";
 
 export type AutomationMode = "PLAN_ONLY" | "ASSISTED" | "AUTO" | "FULL_AUTO";

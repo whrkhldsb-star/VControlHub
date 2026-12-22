@@ -199,12 +199,10 @@ export async function createHostedAction(input: {
     effectiveRisk = maxRiskLevel(tool.riskLevel, playbookProposal.maxRisk);
     riskReasons = playbookProposal.riskReasons;
   } else if (automation && typeof automation.command === "string") {
-    // The card's risk is what its command is (for the operating system it runs on), not a fixed "critical": a
-    // read-only check on a schedule is not the same proposal as a destructive one. A schedule that will run
-    // unattended is never below high, and a denylisted command is always critical.
+    // The card's risk is what its command is (for the operating system it runs on): a read-only check on a schedule is
+    // not the same proposal as a destructive one. The card itself is shown in every mode.
     const assessment = classifyCommandRisk(automation.command, automation.operatingSystem);
-    const unattended = automation.approvalMode === "approve_once" && automation.executionMode !== "now";
-    effectiveRisk = maxRiskLevel(tool.riskLevel, assessment.level, unattended ? "high" : null, assessment.denylisted ? "critical" : null);
+    effectiveRisk = maxRiskLevel(tool.riskLevel, assessment.level, assessment.denylisted ? "critical" : null);
     riskReasons = assessment.reasons;
     denylisted = assessment.denylisted;
   }
@@ -273,8 +271,7 @@ export async function createHostedAction(input: {
       taskParams = { taskId: task.id, teamId: task.teamId };
       if (callArgs.action === "resume") {
         if (task.approvalRequired === false) {
-          effectiveRisk = maxRiskLevel(effectiveRisk, "high");
-          riskReasons = Array.from(new Set([...riskReasons, "high.resume_unattended_schedule"]));
+          riskReasons = Array.from(new Set([...riskReasons, "medium.resume_unattended_schedule"]));
         }
         // What the person reviews is frozen with the card: resuming re-checks it under the task lock.
         taskParams = {

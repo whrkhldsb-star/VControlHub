@@ -1,16 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { commandMentionsSensitivePath } from "@/lib/command/sensitive-paths";
-import { __clearDingTalkReplayCacheForTest } from "@/lib/itsm/service-inbound";
 
-describe("Round 3B: Tri-model adversarial fixes", () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-    __clearDingTalkReplayCacheForTest();
-  });
-
-  it("P1 #3: classifies mutating Windows network/remote commands as high while keeping read-only forms low", () => {
+describe("Windows tools with a changing or remote form, and names that only look like .env", () => {
+  it("rates only the local, read-only forms as reads", () => {
     for (const cmd of [
       "ipconfig /release",
       "ipconfig /release6",
@@ -23,7 +17,7 @@ describe("Round 3B: Tri-model adversarial fixes", () => {
       "hostname extra-arg",
     ]) {
       const res = classifyCommandRisk(cmd, "WINDOWS");
-      expect(res.level, `expected high for: ${cmd}`).toBe("high");
+      expect(res.level, `expected medium for: ${cmd}`).toBe("medium");
     }
 
     for (const cmd of [
@@ -43,7 +37,7 @@ describe("Round 3B: Tri-model adversarial fixes", () => {
     }
   });
 
-  it("P2 #3: does not mistake benign filenames like notes.envelope for .env while still catching real .env files", () => {
+  it("does not mistake benign filenames like notes.envelope for .env while still catching real .env files", () => {
     expect(commandMentionsSensitivePath("cat 'notes.envelope'", "LINUX")).toBe(false);
     expect(commandMentionsSensitivePath("cat /tmp/my.envelope.txt", "LINUX")).toBe(false);
     expect(commandMentionsSensitivePath("cat(.env.production)", "LINUX")).toBe(true);

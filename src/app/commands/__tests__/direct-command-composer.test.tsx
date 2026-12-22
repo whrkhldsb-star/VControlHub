@@ -33,16 +33,14 @@ it("keeps the search available when a populated inventory has no matches", () =>
 	expect(screen.queryByText("No matching nodes")).toBeNull();
 });
 
-it("preselects only available targets, confirms multi-server dispatch and uses the server receipt", async () => {
+it("preselects only available targets, dispatches to several servers at once and uses the server receipt", async () => {
 	mount({ canReadRequests: true, canReadTasks: true });
 	expect(screen.getByLabelText(/Alpha/)).toBeChecked();
 	expect(screen.getByLabelText(/Offline/)).not.toBeChecked();
 	fireEvent.click(screen.getByLabelText(/Beta/));
 	expect(await screen.findByText("Inspects system state without changing it.")).toBeVisible();
 	fireEvent.click(screen.getByRole("button", { name: "Confirm and run now" }));
-	const dialog = screen.getByRole("dialog");
-	expect(dialog).toHaveTextContent("Beta"); expect(command).not.toHaveBeenCalled();
-	fireEvent.click(within(dialog).getByRole("button", { name: "Run command" }));
+	expect(screen.queryByRole("dialog")).toBeNull();
 	// The receipt shows a localized status.
 	expect(await screen.findByText("Pending approval")).toBeVisible(); expect(screen.queryByText("PENDING_APPROVAL")).toBeNull();
 	expect(screen.getByText("Targets: 1")).toBeVisible(); expect(screen.getByText("High")).toBeVisible();

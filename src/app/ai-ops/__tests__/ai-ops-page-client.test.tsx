@@ -326,16 +326,28 @@ describe("AiOpsPageClient conditional render audit", () => {
 		).toBeInTheDocument();
 	});
 
-	it("confirms the notification impact for a single operation without saving autonomous mode", async () => {
+	it("confirms the notification impact before it submits an action", async () => {
 		const user = userEvent.setup();
 		const log = makeLogWithAction();
 		log.actions[0]!.action = "alert.evaluate";
 		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
 			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
+		// Nothing has to be approved, so there is nothing to bypass either.
+		expect(screen.queryByRole("button", { name: "单次自主执行" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "执行" }));
 		expect(screen.getByText(/可能发送通知/)).toBeTruthy();
 		expect(api.post).not.toHaveBeenCalled();
-		await user.click(screen.getByRole("button", { name: "取消" }));
+		await user.click(screen.getByRole("button", { name: "确认执行" }));
+		expect(api.post).toHaveBeenCalledWith("/api/ai/ops/logs/log-1/execute", { actionId: "action-log-1", forceAutonomous: false });
+	});
+
+	it("runs an action of an older scan that waits for approval once, without saving autonomous mode", async () => {
+		const user = userEvent.setup();
+		const log = makeLogWithAction();
+		Object.assign(log.actions[0]!, { action: "alert.evaluate", risk: "high", requiresApproval: true });
+		render(<AiOpsPageClient initialSummary={initialSummary} initialLogs={[log]} initialHasMore={false}
+			initialTotal={1} initialSettings={initialSettings} canManage canAutonomous />);
+		expect(screen.getByRole("button", { name: "批准" })).toBeTruthy();
 		await user.click(screen.getByRole("button", { name: "单次自主执行" }));
 		expect(screen.getByText(/仅对本项使用自主运维权限/)).toBeTruthy();
 		expect(api.post).not.toHaveBeenCalled();

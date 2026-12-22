@@ -6,21 +6,18 @@ import {
 	isSensitiveRemotePath,
 } from "@/lib/command/sensitive-paths";
 
-describe("Joint Audit R1 fixes (Opus 5.5 high + Gemini)", () => {
-	describe("R1-P1-2 & R1-P2-D: Command risk classifier quoting/escape/glob/Unicode-dash hardening", () => {
-		it("blocks quoted or escaped destructive flags and binaries", () => {
-			const dangerousLinux = [
-				"find /srv/www -de''lete",
-				"find /srv/www -dele\\te",
-				"find /tmp -ex''ec touch /tmp/x {} +",
-				"rg --p''re=rm -l x /srv",
-				"sort '-o' /srv/app/config.yml /dev/null",
-				"r''m -rf /srv/app",
-				"\\rm -rf /srv/app",
-			];
-			for (const cmd of dangerousLinux) {
-				const res = classifyCommandRisk(cmd, "LINUX");
-				expect(["high", "critical"], `unexpected level for ${cmd}: ${res.level}`).toContain(res.level);
+describe("quoting, escapes and wildcards in a command", () => {
+	describe("classification", () => {
+		it("judges a quoted or escaped option or program by what it is", () => {
+			for (const cmd of ["find /srv/www -de''lete", "find /srv/www -dele\\te", "r''m -rf /srv/app", "\\rm -rf /srv/app"]) {
+				expect(classifyCommandRisk(cmd, "LINUX").reasons, cmd).toContain("high.recursive_deletion");
+			}
+			for (const cmd of ["find /tmp -ex''ec touch /tmp/x {} +", "rg --p''re=rm -l x /srv", "sort '-o' /srv/app/config.yml /dev/null"]) {
+				expect(classifyCommandRisk(cmd, "LINUX").level, cmd).toBe("medium");
+			}
+			// Quotes around the value of an option hide nothing.
+			for (const cmd of ["docker ps --format='{{.Names}}'", "git log --format='%h %s'", "ps -eo pid,cmd --sort='-%cpu'"]) {
+				expect(classifyCommandRisk(cmd, "LINUX").level, cmd).toBe("low");
 			}
 
 			const criticalRoot = classifyCommandRisk("rm '-rf' /", "LINUX");
@@ -52,11 +49,10 @@ describe("Joint Audit R1 fixes (Opus 5.5 high + Gemini)", () => {
 			expect(isSensitiveRemotePath("C:\\ProgramData\\VControlHub\\agent.env")).toBe(true);
 		});
 
-		it("blocks Windows PowerShell Unicode en-dash/em-dash parameter bypasses", () => {
+		it("reads PowerShell's Unicode dashes as the start of a parameter", () => {
 			for (const dash of ["\u2013", "\u2014", "\u2015"]) {
 				const cmd = `Get-WmiObject Win32_Process ${dash}ComputerName dc01`;
-				const res = classifyCommandRisk(cmd, "WINDOWS");
-				expect(["high", "critical"], `unexpected level for dash U+${dash.codePointAt(0)?.toString(16)}: ${res.level}`).toContain(res.level);
+				expect(classifyCommandRisk(cmd, "WINDOWS").level, `dash U+${dash.codePointAt(0)?.toString(16)}`).toBe("medium");
 			}
 		});
 

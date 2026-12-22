@@ -20,7 +20,7 @@ import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
 import { Disclosure } from "@/components/ui/disclosure";
-import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-rules";
+import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-level";
 
 type BatchRequest = {
 	id: string;

@@ -38,7 +38,7 @@ describe("command risk classifier & sensitive-path ReDoS resistance", () => {
   });
 
   it("stays fast on Remove-Item -Recurse and catches real Windows root wipes", () => {
-    const payload = `Remove-Item ${"-Recurse ".repeat(1_000)}C:\\temp\\ok`;
+    const payload = `Remove-Item ${"-Recurse ".repeat(1_000)}C:\\data\\ok`;
     const elapsed = timedMs(() => {
       const res = classifyCommandRisk(payload, "WINDOWS");
       expect(res.level).toBe("high");
@@ -56,7 +56,7 @@ describe("command risk classifier & sensitive-path ReDoS resistance", () => {
       const res = classifyCommandRisk(bad, "WINDOWS");
       expect(res.level, bad).toBe("critical");
       expect(res.denylisted, bad).toBe(true);
-      expect(res.reasons, bad).toContain("critical.windows_destructive");
+      expect(res.reasons, bad).toContain(/^(?:format|diskpart)/.test(bad) ? "critical.windows_destructive" : "critical.destructive_rm_root");
     }
   });
 
@@ -74,16 +74,17 @@ describe("command risk classifier & sensitive-path ReDoS resistance", () => {
       "tar ".repeat(2_000) + "-tf a.tar",
       "git ".repeat(2_000) + "status",
       "tail ".repeat(2_000) + "/var/log/syslog",
+      ...["\n", ";", "| sh ", "<<a\n", "[", "{", "{a,b}", "rm(", "rmSync(", "print ", "cd a;", "UPDATE a ", "$'\\x", "/proc/1/", "https://a ", "sudo -u ", "sh -x "].map((unit) => unit.repeat(10_000 / unit.length)),
     ];
-    for (const payload of payloads) {
+    for (const payload of payloads) for (const system of ["LINUX", "WINDOWS"]) {
       const elapsed = timedMs(() => {
-        classifyCommandRisk(payload, "LINUX");
+        classifyCommandRisk(payload, system);
       });
-      expect(elapsed, payload.slice(0, 32)).toBeLessThan(500);
+      expect(elapsed, `${system} ${payload.slice(0, 32)}`).toBeLessThan(500);
     }
     expect(classifyCommandRisk("top -b -n 1", "LINUX").level).toBe("low");
-    expect(classifyCommandRisk("top", "LINUX").level).toBe("high");
-    expect(classifyCommandRisk("top -b -n 1; top", "LINUX").level).toBe("high");
+    expect(classifyCommandRisk("top", "LINUX").level).toBe("medium");
+    expect(classifyCommandRisk("top -b -n 1; top", "LINUX").level).toBe("medium");
   });
 
   it("stays fast on adversarial glob words and 10 KB non-delimited tokens in sensitive-paths", () => {

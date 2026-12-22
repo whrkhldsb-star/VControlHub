@@ -94,7 +94,7 @@ export function buildModeSystemPrompt(
   } else if (effectiveMode === "AUTO" || effectiveMode === "FULL_AUTO") {
     const pauses = [
       effectiveMode === "AUTO"
-        ? "the command is classified high or critical risk (package installs; starting, stopping or restarting services; deleting or writing files; network tools other than a read-only curl of 127.0.0.1 / localhost; shell wrappers, command substitution, background jobs, cd, unknown binaries; sudo on anything but read-only inspection), or matches the denylist of destructive commands"
+        ? "the command is classified high or critical risk: it cannot be undone (deletes a whole directory, a system account, a database or a volume, or wipes a disk), restarts or shuts down the host, may cut off access (stops sshd, the network, the firewall or this platform's own services), touches a file that holds passwords or keys, or runs code nobody can read first (a download piped into a shell, encoded text, eval)"
         : options.fullAutoAllowCritical
           ? "the command matches the denylist of destructive commands (rm -rf of system paths, disk formatting, reboot, firewall flush, remote code piped to a shell, ...)"
           : "the command is classified critical or matches the denylist of destructive commands (rm -rf of system paths, disk formatting, reboot, firewall flush, remote code piped to a shell, ...)",
@@ -117,7 +117,7 @@ export function buildModeSystemPrompt(
         : "",
       `It pauses for the user's confirmation instead (a card is shown, nothing runs, your turn ends) when: ${pauses.map((pause, index) => `(${index + 1}) ${pause}`).join("; ")}.`,
       effectiveMode === "AUTO"
-        ? "Chains and pipes of read-only commands (a && b, a; b, a | b) stay low risk. Prefer plain read-only commands with absolute paths so inspection never has to pause."
+        ? "Everything else runs at once, however it is written: package installs, configuration changes, service restarts, containers, deleting single files, chains, pipes and scripts. Do not add a recursive delete or a host restart to such a command when it can do without: the whole command would then wait."
         : "",
       // Full auto is a hand-over: the user asked for the job to be done, not for a plan to approve step by step.
       effectiveMode === "FULL_AUTO"

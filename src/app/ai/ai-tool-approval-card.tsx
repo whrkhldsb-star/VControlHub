@@ -14,6 +14,7 @@ import { ActionButton } from "@/components/action-button";
 import { AlertTriangle, Pencil, RotateCcw } from "@/components/icons";
 import { Badge, type BadgeTone } from "@/components/ui-primitives";
 import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
+import { riskReasonKey } from "@/lib/command/risk-level";
 import { HOSTED_APPROVAL_MAX_AGE_MS, HOSTED_APPROVAL_MAX_HOURS } from "@/lib/ai/approval-age";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -231,7 +232,7 @@ export function AiToolApprovalCard({
 						<p className="text-[var(--text-muted)]">{t("aiPage.approvalCard.reasonsTitle")}</p>
 						<ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
 							{reasons.map((reason) => (
-								<li key={reason} data-risk-reason={reason}>{label(`commandsPage.riskReason.${reason}`, reason)}</li>
+								<li key={reason} data-risk-reason={reason}>{label(riskReasonKey(reason), reason)}</li>
 							))}
 						</ul>
 					</div>

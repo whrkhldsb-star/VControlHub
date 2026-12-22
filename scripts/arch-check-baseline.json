@@ -413,7 +413,7 @@
         "src/components/ui-primitives.tsx": 690,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 562,
-        "src/lib/ai/hosted-tools.ts": 519,
+        "src/lib/ai/hosted-tools.ts": 518,
         "src/lib/ai/ops/service.ts": 525,
         "src/lib/ai/service-runtime.ts": 523,
         "src/lib/alert/service.ts": 669,
@@ -442,7 +442,7 @@
     "size.oversizedFunctions": {
       "title": "production src/ functions over 200 lines",
       "gate": "total",
-      "value": 127,
+      "value": 126,
       "items": {
         "src/app/ai-ops/ai-ops-page-client.tsx": 1,
         "src/app/ai/ai-client.tsx": 1,
@@ -541,7 +541,6 @@
         "src/lib/ai/hosted-safe-queries.ts": 1,
         "src/lib/backup/offsite-retention.ts": 1,
         "src/lib/command/execution/target.ts": 1,
-        "src/lib/command/posix-segment-risk.ts": 1,
         "src/lib/command/request-approval.ts": 1,
         "src/lib/command/request-creation.ts": 1,
         "src/lib/composition/audit-chain.ts": 1,

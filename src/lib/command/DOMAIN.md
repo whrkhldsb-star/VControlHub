@@ -17,7 +17,8 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `service-recovery.ts`, `staged-recovery.ts` | Recovery of stale `RUNNING` requests (archive, conservative fail, or epoch-fenced reconciliation); re-queues stuck `APPROVED` ones |
 | `reviewed-content.ts` | Canonical `execute_command` digest and verification against locked request, targets and timeout |
 | `execution-queue.ts`, `execution-worker.ts`, `worker.ts` | Job payload and enqueue; job claim loop and lease heartbeat; maintenance sweep |
-| `risk-classifier.ts`, `windows-read-only.ts`, `windows-powershell-read.ts`, `sensitive-paths.ts` | Pure risk classifier, what counts as a read on a Windows server (everything else there is high) and the sensitive-path matcher |
+| `risk-classifier.ts`, `irreversible-rules.ts`, `change-rules.ts`, `command-text.ts` | Pure risk classifier, the rules that ask a person (`high`, `critical`), the kinds of ordinary change that only explain a `medium`, and the unquoted text the rules read |
+| `posix-segment-risk.ts`, `posix-shell.ts`, `windows-read-only.ts`, `windows-powershell-read.ts`, `sensitive-paths.ts`, `glob-match.ts` | What counts as a read on each system, shell parsing and the sensitive-path matcher |
 | `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
 | `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
 | `reissue.ts` | Whether a producer that retries on its own may issue a request's operation again (`readCommandReissue`, exported from `@/lib/command`) |
@@ -36,7 +37,10 @@ Running shell commands on managed servers under change control. A `CommandReques
 ## Invariants
 
 1. **Risk is classified at submission, stored, and can only go up.**
-   - The level is the maximum across the targets' operating systems. Unparseable input is at least `high`, and a sensitive path makes it `high`.
+   - The level is the maximum across the targets' operating systems. `low` only reads. `medium` is everything else, a program nobody knows and input that does not parse included: ordinary work asks nobody.
+   - `high` and `critical` are kept for what cannot be undone, cuts off the way in, reads a secret or cannot be read beforehand (`irreversible-rules.ts`, a sensitive path). A new rule needs one of these four grounds; add the command to `irreversible-commands.test.ts`, and keep every line of `everyday-commands.ts` at `medium` or below.
+   - The rules read the text without its quotes and skip pipeline stages that only read, so `grep reboot /var/log/syslog` is a read and `bash -c "rm -rf /srv"` is not.
+   - A reason is `<level>.<cause>`. Labels are keyed by the cause alone (`riskReasonKey`), because stored requests keep the level of their time.
    - The classifier is a change-control guardrail, not a security boundary. RBAC, customer scope and the live authorization check (invariant 7) are the boundary.
    - At approval the classifier runs again only to decide whether an acknowledgement is required. Dispatch does not re-classify.
 2. **Denylisted does not mean blocked.** `denylisted` forces approval only when the effective policy is not `"never"`, and the default `commandApprovalPolicy` is `"never"`. So a submitter holding `command:execute` runs a denylisted command directly. AI `AUTO` / `FULL_AUTO` never auto-run one, and the default AI policy is `high_risk`. Do not build on "denylisted commands cannot run" (`decideCommandApproval`).

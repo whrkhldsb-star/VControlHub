@@ -310,30 +310,32 @@ describe("generic AI automation proposals", () => {
     // High-risk command under default ai.commandApprovalPolicy="high_risk" + command.selfReview="platform_admins"
     await expect(
       materializeAutomationProposal({
-        name: "Restart nginx",
-        plan: "Restart nginx service.",
-        reason: "Apply config",
+        name: "Remove old releases",
+        plan: "Delete the previous release directory.",
+        reason: "Free disk space",
         executionMode: "now",
         targetScope: "selected",
         serverIds: ["srv_1"],
-        command: "systemctl restart nginx",
+        command: "rm -rf /srv/app/releases/41",
         approvalMode: "approve_once",
       }, customerAdmin),
     ).rejects.toMatchObject({ name: "ForbiddenError" });
 
-    // Low-risk command is still allowed for customer_admin with approve_once
-    serverFindMany.mockResolvedValueOnce([{ id: "srv_1", name: "A", host: "10.0.0.1", teamId: "team_1" }]);
-    await expect(
-      materializeAutomationProposal({
-        name: "Read uptime",
-        plan: "Check uptime.",
-        reason: "Health check",
-        executionMode: "now",
-        targetScope: "selected",
-        serverIds: ["srv_1"],
-        command: "uptime",
-        approvalMode: "approve_once",
-      }, customerAdmin),
-    ).resolves.toMatchObject({ command: "uptime", approvalRequired: false });
+    // Everyday work is allowed for customer_admin with approve_once
+    for (const command of ["uptime", "systemctl restart nginx"]) {
+      serverFindMany.mockResolvedValueOnce([{ id: "srv_1", name: "A", host: "10.0.0.1", teamId: "team_1" }]);
+      await expect(
+        materializeAutomationProposal({
+          name: "Routine",
+          plan: "Run the routine command.",
+          reason: "Operations",
+          executionMode: "now",
+          targetScope: "selected",
+          serverIds: ["srv_1"],
+          command,
+          approvalMode: "approve_once",
+        }, customerAdmin),
+      ).resolves.toMatchObject({ command, approvalRequired: false });
+    }
   });
 });

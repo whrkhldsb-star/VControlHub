@@ -44,7 +44,7 @@ describe("AiModeSwitcher", () => {
 		fireEvent.click(screen.getByRole("button", { name: "全自动" }));
 		expect(onRequestMode).toHaveBeenCalledWith("FULL_AUTO");
 		// The hint says what the mode in effect does.
-		expect(screen.getByText(/低、中风险命令自动执行.*5 台.*没有倒计时/)).toBeInTheDocument();
+		expect(screen.getByText(/日常操作自动执行.*5 台.*没有倒计时/)).toBeInTheDocument();
 	});
 
 	it("lets a phone user read all three modes before granting anything", () => {

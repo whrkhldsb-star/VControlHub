@@ -1,12 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { commandMentionsSensitivePath } from "@/lib/command/sensitive-paths";
 
-describe("Round 6 Opus max convergence fixes", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
-
+describe("token stores of cloud command lines", () => {
   it("classifies Windows wildcard Azure CLI and gcloud token reads as high without false positives", () => {
     for (const cmd of [
       String.raw`Get-Content C:\Users\Administrator\*\accessTokens.json`,

@@ -126,7 +126,7 @@ export const en: Record<string, string> = {
 	"settingsClient.schema.section.offsite.description.enabled": "Offsite backup is enabled; local backups are pushed to the S3-compatible endpoint daily.",
 	"settingsClient.schema.section.offsite.description.disabled": "Not enabled. Connection parameters are saved but unused until enabled.",
 	"settingsClient.schema.section.aiOps.description.autonomous": "Autonomous mode lets built-in rules submit specific actions automatically.",
-	"settingsClient.schema.section.aiOps.description.recommendation": "In recommendation mode, run low-risk actions directly and approve high-risk actions first.",
+	"settingsClient.schema.section.aiOps.description.recommendation": "Recommendation mode only proposes actions: you decide which ones to run.",
 
 	"settingsClient.schema.section.twoFactor.badge": "2FA",
 	"settingsClient.schema.section.runtime.badge": "Advanced",

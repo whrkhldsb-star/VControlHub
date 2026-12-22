@@ -82,7 +82,7 @@ describe("read-only programs on a Windows server", () => {
     "schtasks /query /s srv2",
     "schtasks /query /xml",
   ])("does not rate %s as a read", (command) => {
-    expect(["high", "critical"]).toContain(level(command));
+    expect(level(command)).not.toBe("low");
   });
 
   it("still reports a protected file and a denylisted action inside a program", () => {

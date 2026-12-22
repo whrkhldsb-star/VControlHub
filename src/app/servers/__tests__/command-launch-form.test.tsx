@@ -48,13 +48,9 @@ describe("CommandLaunchForm", () => {
 		await actor.type(screen.getByLabelText("执行原因"), "发布后重载");
 		await actor.click(screen.getByText("香港生产节点"));
 		await waitFor(() => expect(submit).toBeEnabled());
+		// Ordinary work takes one click: the button says what it does, and the preview above names the targets.
 		await actor.click(submit);
-		expect(submitCommand).not.toHaveBeenCalled();
-		const dialog = screen.getByRole("dialog", { name: "确认立即执行命令" });
-		expect(dialog).toHaveTextContent("sudo systemctl restart nginx");
-		expect(dialog).toHaveTextContent("香港生产节点");
-		expect(dialog).toHaveTextContent("发布后重载");
-		await actor.click(screen.getByRole("button", { name: "确认执行" }));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
 		await waitFor(() => expect(api.post).toHaveBeenCalledWith(
 			"/api/commands",
@@ -152,27 +148,32 @@ describe("CommandLaunchForm", () => {
 		expect(secondPayload.idempotencyKey).toBe(firstPayload.idempotencyKey);
 	});
 
-	it("keeps the confirmation open with the refusal in it when a direct command is not accepted", async () => {
+	it("asks once more before a high-risk command, and keeps a refusal in that dialog", async () => {
 		// The dialog closed before the request was sent; the reason then appeared near the top of a long form,
 		// with the button the user had pressed at the bottom of it.
 		const actor = userEvent.setup();
 		submitCommand
 			.mockRejectedValueOnce(new Error("命令包含被策略禁止的内容"))
 			.mockResolvedValueOnce(result("cmd_2", "APPROVED"));
+		vi.mocked(api.post).mockImplementation(async (url, payload) => url === "/api/commands/preview"
+			? { preview: { riskLevel: "high", riskReasons: ["high.recursive_deletion"], denylisted: false, requiresApproval: false } } : submitCommand(payload));
 		renderWithI18n(
 			<ToastProvider>
 				<CommandLaunchForm servers={servers} allowDirectExecution />
 			</ToastProvider>,
 		);
-		await actor.type(screen.getByLabelText("任务名称"), "清理缓存");
-		await actor.type(screen.getByLabelText("命令内容"), "sync");
+		await actor.type(screen.getByLabelText("任务名称"), "清理旧版本");
+		await actor.type(screen.getByLabelText("命令内容"), "rm -rf /srv/app/old");
+		await actor.type(screen.getByLabelText("执行原因"), "磁盘空间不足");
 		await actor.click(screen.getByText("香港生产节点"));
-		await screen.findByText("低");
+		expect(await screen.findByText("删除整个目录及其中的所有内容。")).toBeVisible();
 		await actor.click(screen.getByRole("button", { name: "确认并立即执行" }));
+		expect(submitCommand).not.toHaveBeenCalled();
 		const dialog = screen.getByRole("dialog", { name: "确认立即执行命令" });
+		for (const text of ["rm -rf /srv/app/old", "香港生产节点", "磁盘空间不足"]) expect(dialog).toHaveTextContent(text);
 		await actor.click(within(dialog).getByRole("button", { name: "确认执行" }));
 
-		expect(await within(dialog).findByRole("alert")).toHaveTextContent("命令包含被策略禁止的内容");
+		expect(await within(dialog).findByText("命令包含被策略禁止的内容")).toBeVisible();
 		expect(screen.getByRole("dialog", { name: "确认立即执行命令" })).toBeInTheDocument();
 		expect(routerMocks.push).not.toHaveBeenCalled();
 

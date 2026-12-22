@@ -138,7 +138,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.schema.section.offsite.description.enabled": "已启用异地备份，每日将本地备份推送至 S3-compatible 端点。",
 	"settingsClient.schema.section.offsite.description.disabled": "未启用。启用前下方连接参数会被保存但不会用于实际备份。",
 	"settingsClient.schema.section.aiOps.description.autonomous": "自主模式下，内置规则可自动提交指定动作。",
-	"settingsClient.schema.section.aiOps.description.recommendation": "建议模式下，低风险动作可直接执行，高风险动作需先批准。",
+	"settingsClient.schema.section.aiOps.description.recommendation": "建议模式只给出动作，由你决定是否执行。",
 
 	// ── Schema section badges ──
 	"settingsClient.schema.section.twoFactor.badge": "2FA",

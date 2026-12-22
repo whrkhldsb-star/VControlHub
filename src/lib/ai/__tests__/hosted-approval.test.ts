@@ -546,7 +546,7 @@ describe("AI hosted action approvals", () => {
 		const stored = JSON.parse(prismaMock.aiHostedAction.create.mock.lastCall![0].data.params);
 		expect(stored).toEqual({
 			serverQuery: "prod", command: "systemctl restart nginx", reason: "AI requested restart", serverId: "srv_prod",
-			commandRisk: "high", commandOperatingSystem: "LINUX",
+			commandRisk: "medium", commandOperatingSystem: "LINUX",
 			serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" },
 			reviewedCommand: reviewed("user_1", "srv_prod", "systemctl restart nginx").reviewedCommand,
 			targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
@@ -585,7 +585,11 @@ describe("AI hosted action approvals", () => {
 		expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
 	});
 
-	it("creates an assistant command request only after the requester confirms the AI action", async () => {
+	it.each([
+		["rm -rf /srv/app/old", "SELF_REVIEW", { approveOnCreate: expect.objectContaining({ approverId: "user_1", decisionSource: "SELF_REVIEW" }) }],
+		// Everyday work needs no review of its own: confirming the card is the decision.
+		["systemctl restart nginx", "REQUESTER_CONFIRMED", { decisionSource: "REQUESTER_CONFIRMED" }],
+	])("creates the command request for %s only after the requester confirms the AI action", async (command, decisionSource, options) => {
 		const { confirmHostedAction } = await import("../hosted-service");
 		const requester = { userId: "user_1", roles: ["admin"] as RoleKey[], currentTeamId: null };
 		const action = {
@@ -598,7 +602,7 @@ describe("AI hosted action approvals", () => {
 			requesterId: "user_1",
 			teamId: "team_a",
 			serverId: "srv_prod",
-			params: JSON.stringify({ ...reviewed("user_1", "srv_prod", "systemctl restart nginx"), reason: "AI requested restart", serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" } }),
+			params: JSON.stringify({ ...reviewed("user_1", "srv_prod", command), reason: "AI requested it", serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" } }),
 		};
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
@@ -612,9 +616,9 @@ describe("AI hosted action approvals", () => {
 		});
 		expect(commandServiceMock.createCommandRequest).toHaveBeenCalledWith(
 			expect.objectContaining({
-				title: "本人审批 · AI 助手：执行命令",
-				command: "systemctl restart nginx",
-				reason: "AI requested restart",
+				title: `${decisionSource === "SELF_REVIEW" ? "本人审批" : "本人确认"} · AI 助手：执行命令`,
+				command,
+				reason: "AI requested it",
 				requesterId: "user_1",
 				serverIds: ["srv_prod"],
 				submissionMode: "assistant",
@@ -623,14 +627,11 @@ describe("AI hosted action approvals", () => {
 			expect.objectContaining({ userId: "user_1" }),
 			undefined,
 			expect.any(Function),
-			expect.objectContaining({
-				origin: "AI_CHAT",
-				approveOnCreate: expect.objectContaining({ approverId: "user_1", decisionSource: "SELF_REVIEW" }),
-			}),
+			expect.objectContaining({ origin: "AI_CHAT", ...options }),
 		);
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
 			where: expect.objectContaining({ id: "action_1", status: "PENDING_APPROVAL", params: action.params }),
-			data: expect.objectContaining({ status: "EXECUTING", approverId: "user_1", decisionSource: "SELF_REVIEW" }),
+			data: expect.objectContaining({ status: "EXECUTING", approverId: "user_1", decisionSource }),
 		});
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
 			where: { id: "action_1", status: { in: ["PENDING_APPROVAL", "APPROVED", "EXECUTING"] } },

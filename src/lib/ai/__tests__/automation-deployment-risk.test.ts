@@ -15,21 +15,26 @@ const db = vi.hoisted(() => {
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
 import { buildCommand } from "@/lib/ai/hosted-command-builder";
-import { getToolByName } from "@/lib/ai/hosted-tools";
+import { getToolByName, HOSTED_TOOLS } from "@/lib/ai/hosted-tools";
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 
 beforeEach(() => {
   vi.resetAllMocks();
 });
 
-describe("S1-P2-3 an automation and a deployment are as risky as what they run", () => {
-  it("no longer marks every call critical", () => {
-    expect(getToolByName("create_automation_task")!.riskLevel).toBe("medium");
-    expect(getToolByName("deploy_docker")!.riskLevel).toBe("high");
-    // The commands themselves decide: a disk check is low, a destructive one is still critical.
-    expect(classifyCommandRisk("df -h", "LINUX").level).toBe("low");
-    expect(classifyCommandRisk("rm -rf /var/lib/app/*", "LINUX").level).not.toBe("low");
-    expect(classifyCommandRisk(buildCommand("deploy_docker", { imageName: "nginx:1.27", containerName: "web", ports: "80:80" })!, "LINUX"))
-      .toMatchObject({ level: "high", denylisted: false });
+describe("the assistant's tools are as risky as what they run", () => {
+  it.each([
+    ["restart_service", { serviceName: "nginx" }],
+    ["deploy_docker", { imageName: "nginx:1.27", containerName: "web", ports: "80:80", envVars: '{"MODE":"prod"}' }],
+    ["modify_config", { configPath: "/etc/nginx/conf.d/app.conf", content: "server { listen 80; }\n", changeId: "c".repeat(24), expectedBeforeSha256: "a".repeat(64) }],
+  ] as const)("rates what %s builds as everyday work", (tool, args) => {
+    const command = buildCommand(getToolByName(tool)!.actionType, args);
+    expect(command).toBeTruthy();
+    const assessment = classifyCommandRisk(command!, "LINUX");
+    expect(assessment, assessment.reasons.join(", ")).toMatchObject({ level: "medium", denylisted: false });
+  });
+
+  it("keeps every tool's own floor at medium or below", () => {
+    for (const tool of HOSTED_TOOLS) expect(["low", "medium"], tool.name).toContain(tool.riskLevel);
   });
 });

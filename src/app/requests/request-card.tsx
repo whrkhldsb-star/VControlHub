@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { riskReasonKey } from "@/lib/command/risk-level";
 import type { listCommandRequestPage } from "@/lib/command/service";
 import { ReviewCommandForm } from "./review-command-form";
 import { CancelCommandButton } from "./cancel-command-button";
@@ -131,7 +132,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 												<p className="text-[var(--text-muted)]">{t("requestsPage.card.riskReasonsTitle", locale)}</p>
 												<ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
 													{riskReasons.map((reason) => (
-														<li key={reason} data-risk-reason={reason}>{translated(`commandsPage.riskReason.${reason}`, reason)}</li>
+														<li key={reason} data-risk-reason={reason}>{translated(riskReasonKey(reason), reason)}</li>
 													))}
 												</ul>
 											</div>

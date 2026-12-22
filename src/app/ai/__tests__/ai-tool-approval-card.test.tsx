@@ -71,7 +71,7 @@ describe("AiToolApprovalCard", () => {
 			/>,
 		);
 		expect(screen.getByText("黑名单命令")).toBeInTheDocument();
-		expect(screen.getByText("递归删除关键目录。")).toBeInTheDocument();
+		expect(screen.getByText("删除系统目录或用户主目录。")).toBeInTheDocument();
 		const confirm = screen.getByRole("button", { name: "确认并执行" });
 		expect(confirm).toBeDisabled();
 		fireEvent.click(screen.getByRole("checkbox", { name: /我已了解这是严重风险命令/ }));
