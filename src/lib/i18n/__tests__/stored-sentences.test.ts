@@ -23,6 +23,15 @@ describe("stored sentences", () => {
 		expect(localizeStoredSentence("Preparing to execute QuickService uninstall: jellyfin", "en")).toBe("Preparing to uninstall quick service jellyfin");
 	});
 
+	it("[F-14] says how a command's run ended, as its audit record kept it in English, in the reader's language", () => {
+		expect(localizeStoredSentence("Background execution only completed 2/3 targets. Check the failed nodes’ logs.", "zh")).toBe("后台执行仅完成 2/3 台，请检查失败节点的日志。");
+		expect(localizeStoredSentence("Background execution completed 1/1 target.", "zh")).toBe("后台执行成功（1/1 台）。");
+		expect(localizeStoredSentence("Background execution failed. No targets completed out of 3.", "zh")).toBe("后台执行失败，3 台目标均未完成。");
+		expect(localizeStoredSentence("Rollout halted (Canary failed). Completed 0/4 targets and skipped 3.", "zh")).toMatch(/^滚动执行已中止（金丝雀执行失败），已完成 0\/4 台，跳过 3 台。$/);
+		expect(localizeStoredSentence("Command background executor failed: worker crashed", "zh")).toBe("后台命令执行失败：worker crashed");
+		expect(localizeStoredSentence("Background execution completed 2/2 targets.", "en")).toBe("Background execution completed 2/2 targets.");
+	});
+
 	it("says a dictionary sentence stored in one language in the other", () => {
 		expect(localizeStoredSentence("已派发命令请求 cmd_1，等待最终结果", "en")).toBe("Dispatched command request cmd_1; awaiting the final result");
 		expect(localizeStoredSentence("Backend executor heartbeat expired, re-queued", "zh")).toBe("后台执行器心跳超时，任务已重新入队");

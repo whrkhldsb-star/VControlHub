@@ -1,4 +1,5 @@
 import { projectPlaybookAuditEntry } from "./playbook-messages";
+import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { type ActorType, Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
@@ -61,6 +62,7 @@ export type AuditLogListResult = {
 };
 
 const COMMAND_EXECUTION = "command.execute";
+const COMMAND_SUBMISSION = "command.submit";
 const SYSTEM_EXPORT = "system.export";
 /** Include outcome and autonomous dispatch variants in the corresponding action filter and export. */
 const ACTION_FAMILIES = new Set<string>([COMMAND_EXECUTION, SYSTEM_EXPORT, "ai.ops.recommendation.execute"]);
@@ -181,7 +183,7 @@ async function readEntries(input: ListAuditLogsInput, where: Prisma.Sql, limit: 
 			jsonb_build_object('username', actor.username, 'displayName', actor."displayName") END AS actor
 		FROM audit_logs l LEFT JOIN "User" actor ON actor.id = l."actorId"
 		WHERE ${where} ORDER BY ${auditOrderBy(input)} ${limit}`);
-	const entries = rows.map(projectPlaybookAuditEntry);
+	const entries = rows.map(projectPlaybookAuditEntry).map(projectCommandRunEntry);
 	return input.session ? redactHiddenCommandTitles(entries, input.session) : entries;
 }
 
@@ -252,9 +254,24 @@ export async function prepareAuditExport(input: Omit<ListAuditLogsInput, "page" 
 	return { batches: batches(), truncated, count: ids.length };
 }
 
-/** Actions the audit overview counts as high-risk. A full export hands out every secret of the platform. */
+/**
+ * A command run's record kept how it ended as an English sentence until it kept a code and numbers (which its page
+ * words): such a sentence is said in the reader's language. What is stored stays as it is.
+ */
+function projectCommandRunEntry<T extends { action: string; detail: Prisma.JsonValue }>(row: T): T {
+	const detail = row.detail;
+	if (!row.action.startsWith(COMMAND_EXECUTION + ".") || !detail || typeof detail !== "object" || Array.isArray(detail)
+		|| typeof detail.summary !== "string") return row;
+	const summary = localizeStoredSentence(detail.summary);
+	return summary === detail.summary ? row : { ...row, detail: { ...detail, summary } };
+}
+
+/**
+ * Actions the audit overview counts as high-risk. A submitted command counts when it was of high or critical risk
+ * (its record is a warning or critical); a full export hands out every secret of the platform.
+ */
 export const HIGH_RISK_AUDIT_ACTIONS = [
-	COMMAND_EXECUTION, "storage.file_delete", "storage.file_agent_fences_resolved", "server.agent_handover_staged",
+	COMMAND_SUBMISSION, "storage.file_delete", "storage.file_agent_fences_resolved", "server.agent_handover_staged",
 	"server.delete", "user.permission_update", "identity_template.update", "team.member.set", "docker.container.restart",
 	"docker.container.remove", "docker.container.stop", "api_token.create", "system.export.full",
 ] as const;
@@ -301,7 +318,8 @@ async function computeAuditStats(session?: SessionScope | null) {
 		bySeverity[group.severity] = (bySeverity[group.severity] ?? 0) + group.count;
 		byAction.set(group.action, (byAction.get(group.action) ?? 0) + group.count);
 		const family = group.action.startsWith(COMMAND_EXECUTION + ".") ? COMMAND_EXECUTION : group.action;
-		if (HIGH_RISK_AUDIT_ACTIONS.some(action => action === family)) {
+		const highRisk = family !== COMMAND_SUBMISSION || group.severity !== "INFO";
+		if (highRisk && HIGH_RISK_AUDIT_ACTIONS.some(action => action === family)) {
 			highRiskByAction[family] = (highRiskByAction[family] ?? 0) + group.count;
 		}
 	}

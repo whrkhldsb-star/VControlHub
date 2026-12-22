@@ -73,12 +73,20 @@ export async function resolveCommandBodyOwners(
 
 type DetailRow = { detail: unknown; actorId?: string | null };
 
-function titledCommandDetail(detail: unknown): { commandRequestId: string; title: string; requesterId: string | null } | null {
+/** A record of a command request that carries its title or the start of its command. */
+function titledCommandDetail(detail: unknown): { commandRequestId: string; title: string | null; command: boolean; requesterId: string | null } | null {
   if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
-  const { commandRequestId, title, requesterId } = detail as Record<string, unknown>;
-  return typeof commandRequestId === "string" && commandRequestId && typeof title === "string"
-    ? { commandRequestId, title, requesterId: typeof requesterId === "string" ? requesterId : null }
+  const { commandRequestId, title, command, requesterId } = detail as Record<string, unknown>;
+  return typeof commandRequestId === "string" && commandRequestId && (typeof title === "string" || typeof command === "string")
+    ? { commandRequestId, title: typeof title === "string" ? title : null, command: typeof command === "string", requesterId: typeof requesterId === "string" ? requesterId : null }
     : null;
+}
+
+/** The detail without the start of its command, marked so a reader knows it was withheld. */
+function withoutCommand(detail: unknown): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...(detail as Record<string, unknown>) };
+  delete rest.command;
+  return { ...rest, commandHidden: true };
 }
 
 /** The detail without its title, marked so a reader knows one was withheld. */
@@ -89,10 +97,10 @@ export function withoutTitle(detail: unknown): Record<string, unknown> {
 }
 
 /**
- * Remove command-derived titles from audit entries whose command the viewer
- * may not read. When the request no longer exists, its title cannot be
- * compared and is withheld from everyone but its requester. Other entries are
- * returned untouched.
+ * Remove the start of the command, and titles derived from it, from audit
+ * entries whose command the viewer may not read. When the request no longer
+ * exists, its title cannot be compared and is withheld from everyone but its
+ * requester. Other entries are returned untouched.
  */
 export async function redactHiddenCommandTitles<Row extends DetailRow>(
   rows: Row[],
@@ -114,7 +122,9 @@ export async function redactHiddenCommandTitles<Row extends DetailRow>(
     const request = requests.get(entry.commandRequestId);
     const requesterId = request ? request.requesterId : entry.requesterId ?? row.actorId ?? null;
     if (canViewerReadCommandBody(viewer, requesterId)) return row;
-    if (request && !isCommandDerivedTitle(entry.title, request.command)) return row;
-    return { ...row, detail: withoutTitle(row.detail) };
+    // The start of the command is the command: it goes for every such reader. A title goes when it repeats it.
+    let detail: unknown = entry.command ? withoutCommand(row.detail) : row.detail;
+    if (entry.title !== null && !(request && !isCommandDerivedTitle(entry.title, request.command))) detail = withoutTitle(detail);
+    return detail === row.detail ? row : { ...row, detail };
   });
 }

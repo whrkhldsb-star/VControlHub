@@ -10,6 +10,7 @@
 import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { formatBytes } from "@/lib/format/bytes";
 import type { TFn } from "@/lib/i18n/core";
+import { getBackupTypeLabel, getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { isRecord } from "@/lib/type-guards";
 
 /** Who reads a record: the viewer's translator and the record's action. Without one, values read as stored. */
@@ -72,10 +73,53 @@ function describeValue(field: string, value: unknown, t: TFn): string {
 	if (typeof value === "string" || typeof value === "number") {
 		const key = `audit.change.value.${field}.${String(value).replaceAll("-", "_")}`;
 		const label = t(key);
-		return label === key ? String(value) : label;
+		if (label !== key) return label;
+		return (typeof value === "string" && describeCode(field, value, t)) || String(value);
 	}
 	return formatAuditDetailValue(value);
 }
+
+const known = (t: TFn, key: string) => {
+	const label = t(key);
+	return label === key ? null : label;
+};
+
+/** A code the platform writes into a detail ("APPROVED", "database", "disk_usage", "high") by its label; null for any other value. */
+function describeCode(field: string, value: string, t: TFn): string | null {
+	if (field === "status") return getDomainStatusLabel(t, value) === value ? null : getDomainStatusLabel(t, value);
+	if (field === "type") return getBackupTypeLabel(t, value) === value ? null : getBackupTypeLabel(t, value);
+	if (field === "metric") return known(t, `alertRulesPage.metric.${value}`);
+	if (field === "riskLevel") return known(t, `aiPage.risk.${value.toLowerCase()}`);
+	return null;
+}
+
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+/**
+ * How a command's run ended, from the numbers its record keeps: "2 of 3 servers succeeded". A record written before
+ * it kept its code (`ending`) is told by its status and numbers; one that cannot be told (an executor error, whose
+ * message only its old English sentence held) is null, and that sentence is shown instead.
+ */
+export function describeCommandOutcome(detail: Record<string, unknown>, t: TFn): string | null {
+	const completed = count(detail.completedCount);
+	const total = count(detail.totalCount);
+	const ending = typeof detail.ending === "string" ? detail.ending
+		: detail.status === "CANCELLED" ? "stoppedByOperator"
+			: detail.phase === "executor_error" ? null
+				: typeof detail.haltReason === "string" ? "halted" : "counts";
+	if (ending === "stoppedByOperator") return t("audit.commandOutcome.stopped");
+	if (ending === "empty") return t("audit.commandOutcome.empty");
+	if (ending === "executorError") return typeof detail.error === "string" ? t("audit.commandOutcome.executorError", { error: detail.error }) : null;
+	if (ending === null || completed === null || total === null) return null;
+	if (ending === "halted") {
+		const reason = String(detail.haltReason);
+		return t("audit.commandOutcome.halted", { completed, total, skipped: count(detail.skippedCount) ?? 0, reason: known(t, `requestsPage.halt.${reason}`) ?? reason });
+	}
+	return t("audit.commandOutcome.counts", { completed, total });
+}
+
+/** What the outcome sentence of a command's run says already: not repeated after it. */
+const OUTCOME_FIELDS = new Set(["ending", "summary", "status", "completedCount", "totalCount", "skippedCount", "haltReason", "error", "phase"]);
 
 /**
  * A record's `changes` as sentences, credentials first: "Description: old → new", "RDP password: replaced". Null
@@ -100,8 +144,8 @@ export function describeAuditChanges(value: unknown, t: TFn): string[] | null {
 }
 
 /** What tells one record from the next, most telling first; the other fields follow as recorded. */
-const TELLING = ["serverName", "targetUsername", "username", "name", "title", "entryName", "filename", "folderName", "templateName", "oldPath", "newPath",
-	"path", "relativePath", "command", "summary", "message", "reason", "error", "failedError", "status"];
+const TELLING = ["serverNames", "command", "riskLevel", "serverName", "targetUsername", "username", "name", "title", "entryName", "filename", "folderName", "templateName", "oldPath", "newPath",
+	"path", "relativePath", "summary", "message", "reason", "error", "failedError", "status"];
 /** Ids, digests and lengths lead to a record or prove it; nobody tells records apart by them. */
 const INTERNAL = /(?:^id|Ids?|Sha256|Fingerprint|Length|Prefix|Suffix)$/u;
 
@@ -113,7 +157,9 @@ const INTERNAL = /(?:^id|Ids?|Sha256|Fingerprint|Length|Prefix|Suffix)$/u;
 export function summarizeAuditDetail(detail: Record<string, unknown> | null | undefined, reader: AuditDetailReader): string {
 	if (!detail) return "";
 	const { t } = reader;
+	const outcome = reader.action.startsWith("command.execute.") ? describeCommandOutcome(detail, t) : null;
 	const parts = Object.entries(detail).flatMap(([field, value]): Array<{ rank: number; text: string }> => {
+		if (outcome && OUTCOME_FIELDS.has(field)) return [];
 		if (field === "changes" || (field === "fields" && Array.isArray(value))) return [{ rank: TELLING.length, text: describeAuditDetailValue(reader, field, value) }];
 		const label = auditFieldLabel(field, t);
 		const unset = value === null || value === undefined || value === "" || value === false || (Array.isArray(value) && value.length === 0);
@@ -122,7 +168,8 @@ export function summarizeAuditDetail(detail: Record<string, unknown> | null | un
 		const rank = TELLING.indexOf(field);
 		return [{ rank: rank === -1 ? TELLING.length : rank, text: t("audit.change.credential", { field: label, state: words }) }];
 	});
-	return parts.sort((a, b) => a.rank - b.rank).map((part) => part.text).join(t("common.listSeparator"));
+	const line = parts.sort((a, b) => a.rank - b.rank).map((part) => part.text);
+	return (outcome ? [outcome, ...line] : line).join(t("common.listSeparator"));
 }
 
 /** One detail value as a viewer reads it: a change list in words, anything else as stored. */
@@ -136,6 +183,7 @@ export function describeAuditDetailValue({ action, t }: AuditDetailReader, key: 
 		const fields = value.map((field) => auditFieldLabel(String(field), t)).join(t("common.listSeparator"));
 		return t("audit.change.submittedOnly", { fields });
 	}
-	if ((key === "operation" || key === "refusal") && typeof value === "string") return describeValue(key, value, t);
+	if ((key === "operation" || key === "refusal" || key === "ending") && typeof value === "string") return describeValue(key, value, t);
+	if (typeof value === "string") return describeCode(key, value, t) ?? value;
 	return formatAuditDetailValue(value);
 }

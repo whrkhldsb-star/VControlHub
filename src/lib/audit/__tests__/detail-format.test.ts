@@ -28,6 +28,29 @@ describe("summarizeAuditDetail", () => {
 		expect(summarizeAuditDetail(null, { action: "server.update", t: zh })).toBe("");
 	});
 
+	it("[F-14] says who ran what where, and how a command's run ended, in the reader's language", () => {
+		const submitted = { commandRequestId: "cmd_1", title: "清理", status: "APPROVED", riskLevel: "critical", serverNames: ["web-1", "web-2"], command: "rm -rf /srv/old", targetCount: 2 };
+		expect(summarizeAuditDetail(submitted, { action: "command.submit", t: zh })).toBe("服务器：web-1、web-2、命令：rm -rf /srv/old、风险：严重、标题：清理、状态：已批准、目标数：2");
+		const ran = { commandRequestId: "cmd_1", title: "清理", status: "FAILED", ending: "partial", completedCount: 2, totalCount: 3, skippedCount: 0, requesterId: "u1" };
+		expect(summarizeAuditDetail(ran, { action: "command.execute.failed", t: en })).toMatch(/^2 of 3 servers succeeded, Title: 清理/);
+		expect(summarizeAuditDetail(ran, { action: "command.execute.failed", t: zh })).toMatch(/^3 台服务器中 2 台成功、/);
+		// A record from before the code: told by its status and numbers, its English sentence left out of the line.
+		const old = { commandRequestId: "cmd_2", status: "COMPLETED", completedCount: 1, totalCount: 1, skippedCount: 0, summary: "Background execution completed 1/1 target." };
+		expect(summarizeAuditDetail(old, { action: "command.execute.completed", t: en })).toBe("1 of 1 server succeeded");
+		expect(describeAuditDetailValue({ action: "command.execute.failed", t: zh }, "ending", "partial")).toBe("部分成功");
+	});
+
+	it("[F-14] says the codes a record keeps by their labels", () => {
+		const reader = { action: "x.y", t: zh };
+		expect(summarizeAuditDetail({ status: "CANCELLING" }, reader)).toBe("状态：正在取消");
+		expect(summarizeAuditDetail({ type: "database" }, reader)).toBe("类型：数据库备份");
+		expect(summarizeAuditDetail({ metric: "disk_usage" }, reader)).toBe("指标：磁盘使用率");
+		expect(summarizeAuditDetail({ reason: "bad_password" }, reader)).toBe("原因：密码错误");
+		// Text a person wrote stays as written.
+		expect(summarizeAuditDetail({ reason: "例行维护" }, reader)).toBe("原因：例行维护");
+		expect(describeAuditDetailValue(reader, "status", "APPROVED")).toBe("已批准");
+	});
+
 	it("reads a change list as sentences", () => {
 		expect(summarizeAuditDetail({ serverId: "s1", changes: { description: { before: "old", after: "new" }, rdpPassword: { credential: "replaced" } } }, { action: "server.update", t: en }))
 			.toBe("RDP password: replaced; Description: old → new");

@@ -11,7 +11,7 @@ import {
   writeExecutionLog,
 } from "./execution/dispatch-state";
 import { executeTargets } from "./execution/rollout";
-import { commandLog, localizeCommandLog } from "./execution-log-messages";
+import { commandLog } from "./execution-log-messages";
 import { enqueueCommandExecutionJob } from "./execution-queue";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
@@ -199,19 +199,21 @@ async function settleCommandRequest(
   if (result.event) {
     const { status, completedCount, totalCount, skippedCount, haltReason, title, requesterId, teamId, automatic } = result.event;
     const counts = { completed: completedCount, total: totalCount };
-    const summary = status === "CANCELLED" ? commandLog("requestsPage.log.stoppedByOperator")
-      : status === "COMPLETED" ? commandLog("requestsPage.log.all", counts)
-      : maskedExecutorError ? commandLog("requestsPage.log.executorError", { error: maskedExecutorError })
-      : haltReason ? commandLog("requestsPage.log.halted", { ...counts, reason: haltReason, skipped: skippedCount })
-      : completedCount ? commandLog("requestsPage.log.partial", counts)
-      : totalCount ? commandLog("requestsPage.log.none", { total: totalCount })
-      : commandLog("requestsPage.log.empty");
+    // How the run ended: a code the request's log and the audit record share. The audit record keeps the code and
+    // the numbers, which its page says in the reader's language; it kept an English sentence every reader saw.
+    const ending = status === "CANCELLED" ? "stoppedByOperator" : status === "COMPLETED" ? "all"
+      : maskedExecutorError ? "executorError" : haltReason ? "halted" : completedCount ? "partial" : totalCount ? "none" : "empty";
+    const summary = commandLog(`requestsPage.log.${ending}`, ending === "executorError" ? { error: maskedExecutorError! }
+      : ending === "halted" ? { ...counts, reason: haltReason!, skipped: skippedCount }
+      : ending === "none" ? { total: totalCount }
+      : ending === "all" || ending === "partial" ? counts : undefined);
     const outcome = status === "COMPLETED" ? "completed" : status === "CANCELLED" ? "cancelled" : "failed";
     await writeExecutionLog({ data: { commandRequestId, serverId: null, summary } });
     await auditSystemAction(status === "COMPLETED" ? "command.execute.completed" : status === "CANCELLED" ? "command.execute.cancelled" : "command.execute.failed", {
-      commandRequestId, title, status, completedCount, totalCount, skippedCount,
+      commandRequestId, title, status, ending, completedCount, totalCount, skippedCount,
       ...(haltReason ? { haltReason } : {}),
-      summary: localizeCommandLog(summary, "en"), requesterId,
+      ...(maskedExecutorError ? { error: maskedExecutorError } : {}),
+      requesterId,
       ...(executorError ? { phase: "executor_error" } : {}),
     }, status === "FAILED" ? "WARNING" : "INFO", teamId);
     publishOperationTasksUpdated({

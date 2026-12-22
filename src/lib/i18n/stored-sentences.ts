@@ -8,7 +8,8 @@
  * a sentence recognised here is said again in the reader's language, and anything else (a command's own
  * output, an error from a remote system) is shown as stored.
  */
-import { type Locale } from "./core";
+import { interpolate, type Locale } from "./core";
+import * as requests from "./dictionaries/requests-page";
 import { currentCopyLocale } from "./api-copy";
 import { serviceTranslations, t as serviceT } from "./service-translations";
 import { decodeStructuredMessage, localizeStructuredMessage } from "./structured-message";
@@ -17,6 +18,17 @@ type Render = (match: RegExpMatchArray, locale: Locale, depth: number) => string
 
 const say = (key: string, params: (match: RegExpMatchArray) => Record<string, string> = () => ({})): Render =>
 	(match, locale) => serviceT(key, locale, params(match));
+
+/** How a command's run ended (requestsPage.log.*), as the audit record kept it in English until it kept a code. */
+const commandRun = (code: string, params: (match: RegExpMatchArray) => Record<string, string> = () => ({})): Render =>
+	(match, locale) => {
+		const catalog = requests[locale] as Record<string, string>;
+		const values = params(match);
+		// The halt reason was written as its English label.
+		const halt = values.reason && Object.entries(requests.en).find(([key, text]) => key.startsWith("requestsPage.halt.") && text === values.reason)?.[0];
+		if (halt && catalog[halt]) values.reason = catalog[halt];
+		return interpolate(catalog[`requestsPage.log.${code}`] ?? match[0], values);
+	};
 
 /** The English sentences the platform writes as literals, by their stored form. Order matters: specific first. */
 const ENGLISH_FORMS: Array<[RegExp, Render]> = [
@@ -29,6 +41,14 @@ const ENGLISH_FORMS: Array<[RegExp, Render]> = [
 	[/^Execution failed: ([\s\S]+)$/, (m, locale, depth) => serviceT("backend.stored.executionFailed", locale, { message: localizeAt(m[1]!, locale, depth + 1) })],
 	[/^Backup task (\S+) triggered \(job (\S+)\)$/, say("backend.stored.backupTriggered", (m) => ({ id: m[1]!, job: m[2]! }))],
 	[/^Skipped: invalid backup type (\S+)$/, say("backend.stored.backupTypeInvalid", (m) => ({ type: m[1]! }))],
+	// How a command's run ended (the audit record's `summary` before it kept a code).
+	[/^Background execution completed (\d+)\/(\d+) targets?\.$/, commandRun("all", (m) => ({ completed: m[1]!, total: m[2]! }))],
+	[/^Background execution only completed (\d+)\/(\d+) targets?\. Check the failed nodes’ logs\.$/, commandRun("partial", (m) => ({ completed: m[1]!, total: m[2]! }))],
+	[/^Background execution failed\. No targets completed out of (\d+)\.$/, commandRun("none", (m) => ({ total: m[1]! }))],
+	[/^Background execution found no executable targets\.$/, commandRun("empty")],
+	[/^Background execution stopped because the operator cancelled the command request\.$/, commandRun("stoppedByOperator")],
+	[/^Rollout halted \((.+?)\)\. Completed (\d+)\/(\d+) targets? and skipped (\d+)\.$/, commandRun("halted", (m) => ({ reason: m[1]!, completed: m[2]!, total: m[3]!, skipped: m[4]! }))],
+	[/^Command background executor failed: ([\s\S]+)$/, commandRun("executorError", (m) => ({ error: m[1]! }))],
 	// Why a task's creator may no longer run commands (src/lib/auth/command-execution-authz.ts).
 	[/^command requester is disabled or no longer valid$/, say("backend.stored.requester.inactive")],
 	[/^command target has no customer$/, say("backend.stored.requester.noCustomer")],

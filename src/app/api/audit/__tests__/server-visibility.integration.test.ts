@@ -107,7 +107,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
     expect(await getAuditStats(session)).toMatchObject({
       total: shown, recentCount: shown, bySeverity: { INFO: shown },
       byAction: { "command.submit": 1, "sync_job.run": 1, "scheduled_task.create": 1, "playbook.trigger.metric": 1, "server.delete": 1 },
-      highRiskByAction: { "command.execute": 1 },
+      // A command counts as high-risk by its own risk (its submission's severity), not for having run.
+      highRiskByAction: { "server.delete": 1 },
     });
   });
 

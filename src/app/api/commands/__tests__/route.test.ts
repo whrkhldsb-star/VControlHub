@@ -29,6 +29,11 @@ vi.mock("@/lib/command/service", () => ({
   cancelCommandRequest: mocks.cancelCommandRequest,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+// The servers' names come from the database; the record keeps them in the command's order.
+vi.mock("@/lib/audit/command-record", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/audit/command-record")>()),
+  auditTargetNames: vi.fn(async (ids: string[]) => ids.map((id) => `name-${id}`)),
+}));
 // Avoid cross-test 429 from shared COMMAND_LIMIT (5/min) when suite grows.
 vi.mock("@/lib/http/rate-limit-presets", async () => {
   const actual = await vi.importActual<typeof import("@/lib/http/rate-limit-presets")>(
@@ -95,33 +100,34 @@ describe("/api/commands audit coverage", () => {
     expect(mocks.listCommandRequests).not.toHaveBeenCalled();
   });
 
-  it("audits command submissions without leaking raw shell text", async () => {
+  it("[F-14] records who ran what where: the risk, the servers by name and the command's start, masked like its output", async () => {
+    const command = `DB_PASSWORD=hunter2secret systemctl restart nginx && ${"echo padding ".repeat(12)}`;
+    mocks.createCommandRequest.mockResolvedValueOnce({
+      id: "cmd1", title: "Restart nginx", command, reason: "routine maintenance", status: "APPROVED",
+      targets: [{ id: "target1" }, { id: "target2" }], requiresApproval: false, riskLevel: "critical",
+    });
     const response = await route.POST(new Request("http://local/api/commands", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: "Restart nginx",
-        command: "systemctl restart nginx && cat /etc/shadow",
-        reason: "routine maintenance",
-        serverIds: ["srv1", "srv2"],
-      }),
+      body: JSON.stringify({ title: "Restart nginx", command, reason: "routine maintenance", serverIds: ["srv1", "srv2"] }),
     }));
 
     expect(response.status).toBe(201);
     const receipt = (await response.json()).command;
-    expect(receipt).toMatchObject({ id: "cmd1", requiresApproval: true });
     expect(receipt).not.toHaveProperty("workerId");
     expect(receipt).not.toHaveProperty("idempotencyKey");
-    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "command.submit", {
-      commandRequestId: "cmd1",
-      title: "Restart nginx",
-      status: "PENDING_APPROVAL",
-      targetCount: 2,
-      requiresApproval: true,
-      submissionMode: "user",
-    }, undefined, null);
-    expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("systemctl restart nginx");
-    expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("/etc/shadow");
+    const [, action, detail, severity, teamId] = mocks.auditUserAction.mock.calls[0]!;
+    expect(action).toBe("command.submit");
+    // A critical command is a critical record; a high one a warning.
+    expect([severity, teamId]).toEqual(["CRITICAL", null]);
+    expect(detail).toMatchObject({
+      commandRequestId: "cmd1", title: "Restart nginx", status: "APPROVED", riskLevel: "critical",
+      serverNames: ["name-srv1", "name-srv2"], targetCount: 2, requiresApproval: false, submissionMode: "user",
+    });
+    expect(detail.command).toMatch(/^DB_PASSWORD=\[REDACTED\] systemctl restart nginx && echo padding/);
+    expect(Array.from(detail.command as string)).toHaveLength(121);
+    expect(detail.command).toMatch(/…$/);
+    expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("hunter2secret");
   });
 
   it("normalizes duplicate command targets before execution/audit", async () => {
@@ -145,7 +151,7 @@ describe("/api/commands audit coverage", () => {
     );
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "command.submit", expect.objectContaining({
       targetCount: 2,
-    }), undefined, null);
+    }), "INFO", null);
   });
 
   it("rejects command submissions without execute permission for user submission mode", async () => {

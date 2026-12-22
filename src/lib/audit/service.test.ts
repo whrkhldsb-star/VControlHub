@@ -43,20 +43,22 @@ describe("writeAuditLog", () => {
 });
 
 describe("audit statistics", () => {
-  it("keeps every high-risk action's count beyond the top twenty and files execution outcomes under their family", async () => {
+  it("[F-14] keeps every high-risk action's count beyond the top twenty, a command's only when it was of high or critical risk", async () => {
     const busy = Array.from({ length: 25 }, (_, i) => group(`busy.action.${i}`, 100 + i));
     mockPrisma.$queryRaw.mockResolvedValueOnce([
-      ...busy, group("command.execute", 1), group("command.execute.completed", 2), group("command.execute.failed", 3, "WARNING"),
+      ...busy, group("command.submit", 7), group("command.submit", 2, "WARNING"), group("command.submit", 1, "CRITICAL"),
+      group("command.execute.completed", 2), group("command.execute.failed", 3, "WARNING"),
       group("server.delete", 1, "WARNING"), group("api_token.create", 1),
     ]);
     const stats = await getAuditStats(member("team-stats"));
     expect(Object.keys(stats.byAction)).toHaveLength(20);
     expect(stats.byAction).toMatchObject({ "busy.action.24": 124, "busy.action.5": 105 });
     expect(stats.byAction).not.toHaveProperty("busy.action.4");
-    expect(stats.highRiskByAction).toEqual({ "command.execute": 6, "server.delete": 1, "api_token.create": 1 });
-    expect(stats.bySeverity).toEqual({ INFO: busy.reduce((sum, row) => sum + row.count, 0) + 4, WARNING: 4 });
-    expect(stats.total).toBe(stats.bySeverity.INFO! + stats.bySeverity.WARNING!);
-    expect(stats.recentCount).toBe(busy.length + 5);
+    // uptime and rm -rf were each one "high-risk action": only the risky submissions count now.
+    expect(stats.highRiskByAction).toEqual({ "command.submit": 3, "server.delete": 1, "api_token.create": 1 });
+    expect(stats.bySeverity).toEqual({ INFO: busy.reduce((sum, row) => sum + row.count, 0) + 10, WARNING: 6, CRITICAL: 1 });
+    expect(stats.total).toBe(stats.bySeverity.INFO! + stats.bySeverity.WARNING! + stats.bySeverity.CRITICAL!);
+    expect(stats.recentCount).toBe(busy.length + 7);
   });
 
   it("reads a member's statistics afresh on every view and an administrator's from a minute's cache", async () => {

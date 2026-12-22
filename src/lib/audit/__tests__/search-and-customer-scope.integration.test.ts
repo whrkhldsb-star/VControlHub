@@ -72,10 +72,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("audit searc
     expect(await seen({ ...member, currentTeamId: null })).toEqual([]);
   });
 
-  it("files execution outcomes under the command execution family in the filter and the high-risk count", async () => {
+  it("[F-14] files execution outcomes under the command execution family, and counts a command as high-risk by its own risk", async () => {
     const family = await listAuditLogs({ session: reader({}), action: "command.execute" });
     expect(family.logs.map((log) => log.action).sort()).toEqual(["command.execute", "command.execute.failed"]);
+    // uptime and rm -rf: a submission's record is as grave as its command, and only the grave ones count.
+    await prisma.auditLog.createMany({ data: [
+      { teamId: teamA, actorType: "USER", actorId: userId, action: "command.submit", severity: "INFO", detail: { command: "uptime" } },
+      { teamId: teamA, actorType: "USER", actorId: userId, action: "command.submit", severity: "CRITICAL", detail: { command: "rm -rf /srv/old" } },
+    ] });
     expect((await getAuditStats(reader({ currentTeamId: teamB }))).highRiskByAction).toEqual({});
-    expect((await getAuditStats(reader({}))).highRiskByAction).toEqual({ "command.execute": 2, "storage.file_delete": 1 });
+    expect((await getAuditStats(reader({}))).highRiskByAction).toEqual({ "command.submit": 1, "storage.file_delete": 1 });
   });
 });

@@ -745,6 +745,10 @@ describe("markCommandExecutionFailed", () => {
       "WARNING",
       "team-1",
     );
+    // [F-14] The record keeps how the run ended as a code and its numbers, which its page words; no English sentence.
+    const [, detail] = mocks.auditSystemAction.mock.calls.at(-1)! as [string, Record<string, unknown>];
+    expect(detail).toMatchObject({ ending: "executorError", error: "worker crashed", completedCount: 0, totalCount: 1 });
+    expect(detail).not.toHaveProperty("summary");
     expect(mocks.notifyCommandResult).toHaveBeenCalledWith("user-1", "Restart nginx", "failed", "team-1", "req-1", false);
   });
 
