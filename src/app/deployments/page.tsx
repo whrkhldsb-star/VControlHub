@@ -19,6 +19,7 @@ import { RollbackDeployButton } from "./rollback-deploy-button";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { CommandText } from "@/components/command-text";
 import { Disclosure } from "@/components/ui/disclosure";
 
 import { ButtonLink } from "@/components/action-button";
@@ -129,7 +130,11 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 						</div>
 						<StatusBadge tone={deploymentStatusTone(latestRun.status)} size="md">{getDomainStatusLabel(tr, latestRun.status)}</StatusBadge>
 					</div>
-					{latestRun.showBody && <code data-inset="" className="mt-4 block max-h-24 overflow-auto p-3 font-mono text-xs text-[var(--text-secondary)]">{latestRun.snapshot?.rollbackCommand || tr("deploymentsPage.page.latestDeploy.noRollback")}</code>}
+					{latestRun.showBody && (
+						<div className="mt-4 text-xs text-[var(--text-muted)]">
+							{latestRun.snapshot?.rollbackCommand ? <>{tr("deploymentsPage.page.runsSection.rollback")}<CommandText command={latestRun.snapshot.rollbackCommand} className="mt-1" /></> : tr("deploymentsPage.page.latestDeploy.noRollback")}
+						</div>
+					)}
 					<div className="mt-4 flex flex-wrap items-center gap-3">
 						{canRun && <RollbackDeployButton runId={latestRun.id} templateName={latestRun.template.name} canSelfApprove={canSelfApprove} disabled={!latestRun.snapshot?.rollbackCommand || !canRollbackSourceCommand(latestRun.commandRequest, latestRun.status)} />}
 						{canRun && latestRun.showBody && <ResendDeployButton
@@ -167,8 +172,10 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 								<StatusBadge tone={deploymentStatusTone(r.status)}>{getDomainStatusLabel(tr, r.status)}</StatusBadge>
 							</div>
 							<p className="mt-2 text-xs text-[var(--text-secondary)]">{deploymentNextStep(r.status, tr)}</p>
-							{r.showBody && <code className="ui-mono mt-3 block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{r.renderedCommand}</code>}
-							{r.showBody && r.snapshot?.rollbackCommand && <code className="ui-mono mt-2 block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{tr("deploymentsPage.page.runsSection.rollback")}{r.snapshot.rollbackCommand}</code>}
+							{r.showBody && <CommandText command={r.renderedCommand} className="mt-3" />}
+							{r.showBody && r.snapshot?.rollbackCommand && (
+								<div className="mt-2 text-xs text-[var(--text-muted)]">{tr("deploymentsPage.page.runsSection.rollback")}<CommandText command={r.snapshot.rollbackCommand} className="mt-1" /></div>
+							)}
 							{r.rollbackAttempts?.length > 0 && (
 								<div className="mt-2 text-xs text-[var(--text-muted)]">
 									{tr("deploymentsPage.page.runsSection.rollbackMeta", { status: getDomainStatusLabel(tr, r.rollbackAttempts[0]!.status), request: r.rollbackAttempts[0]!.commandRequestId || tr("deploymentsPage.page.runsSection.requestPending"), date: formatDateTime(r.rollbackAttempts[0]!.createdAt, locale) })}

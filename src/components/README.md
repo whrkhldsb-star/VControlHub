@@ -42,6 +42,7 @@ rejects pasted button sizes, hand-rolled overlays and button-styled `<Link>`s.
 - `FormField`, `FormGrid`, `CheckboxField`, `Switch`, `SegmentedTabs` (`underline` | `pills`), `TabNav` (link tabs), `SideNav`, `SplitPane`.
 - `Spinner`, `InlineLoading`, `ProgressBar`; skeletons in `skeleton.tsx`.
 - `KeyValueList` — label/value pairs (`columns`, `layout`, `mono`, `wide`).
+- `CommandText` (`command-text.tsx`) — a request's command as a person would have typed it; for one made from a template, the text as sent folded beneath.
 - Field chrome: the `.ui-control` rule in `globals.css`; `UI_INPUT` (= `"ui-control"`) / `UI_LABEL` from `src/lib/ui/classes.ts` (`CONTROL_CLASS` re-exports `UI_INPUT`).
 - Keep `ui-primitives.tsx` free of hooks and browser APIs so importing it does not create a client boundary.
 

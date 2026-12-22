@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { CommandText } from "@/components/command-text";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
@@ -271,14 +272,7 @@ export function CommandDetailDialog({
               {detail.commandHidden ? (
                 <Notice tone="info" compact>{t("operationTasksPage.commandDialog.commandHidden")}</Notice>
               ) : (
-                <pre
-                  tabIndex={0}
-                  aria-label={t("operationTasksPage.commandDialog.commandLabel")}
-                  data-inset
-                  className="max-h-40 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
-                >
-                  {detail.command}
-                </pre>
+                <CommandText command={detail.command} label={t("operationTasksPage.commandDialog.commandLabel")} />
               )}
             </div>
             <CommandTargetResults targets={detail.targets} canaryFirst={detail.canaryFirst} commandHidden={detail.commandHidden} />

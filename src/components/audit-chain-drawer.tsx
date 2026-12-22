@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
+import { CommandText } from "@/components/command-text";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
@@ -200,13 +201,7 @@ export function AuditChainDrawer({
 								{chain.commandRequest.commandHidden ? (
 									<Notice tone="info" compact>{t("audit.chain.commandHidden")}</Notice>
 								) : (
-									<pre
-										tabIndex={0}
-										data-inset
-										className="max-h-40 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
-									>
-										{chain.commandRequest.command}
-									</pre>
+									<CommandText command={chain.commandRequest.command} label={t("audit.chain.field.commandBody")} />
 								)}
 							</div>
 						</section>

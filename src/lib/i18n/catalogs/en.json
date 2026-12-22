@@ -3369,6 +3369,7 @@
   "common.requestTitle.scheduleRetry": "Scheduled task retry: {name}",
   "common.requestTitle.automation": "AI automation: {name}",
   "common.requestTitle.playbookStep": "Playbook step: {name}",
+  "common.commandAsSent": "The command as it is sent",
   "common.requestTitle.schedule": "Scheduled task: {name}",
   "common.requestFailed": "Request failed",
   "common.requestFailedStatus": "Request failed (HTTP {status})",

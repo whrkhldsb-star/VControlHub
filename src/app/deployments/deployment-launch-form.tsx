@@ -12,6 +12,7 @@ import { useToast } from "@/components/toast-provider";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { CommandText } from "@/components/command-text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -373,7 +374,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 							{review.draft.stopOnFailure ? <> · {t("commandsPage.stopOnFailure")}</> : null}
 						</p>
 						<TargetSummary targets={preview.targets} firstBatch={review.draft.canaryFirst ? 1 : review.draft.maxConcurrency} />
-						{preview.renderedCommand && <pre data-inset className="max-h-48 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs">{preview.renderedCommand}</pre>}
+						{preview.renderedCommand && <CommandText command={preview.renderedCommand} />}
 						{!preview.hasRollbackCommand && <Notice tone="warning" compact>{t("deploymentsPage.launch.noRollbackWarning")}</Notice>}
 						{preview.requiresApproval && preview.canSelfApprove && (
 							<label className="flex items-start gap-2 text-xs">

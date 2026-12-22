@@ -11,6 +11,7 @@ import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { ExecutionEvidence } from "@/components/execution-evidence";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { CommandText } from "@/components/command-text";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
@@ -143,7 +144,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 													</Disclosure>
 												</div>
 											) : (
-												<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{request.command}</p>
+												<CommandText command={request.command} className="mt-2.5" />
 											)
 										) : (
 											<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-muted)]">{t("requestsPage.card.approvalOnly", locale)}</p>
