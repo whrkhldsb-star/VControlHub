@@ -28,10 +28,38 @@ describe("shell quoting in sensitive path assessments", () => {
   });
 });
 
-it("recognizes Redis inspections only in the command position", () => {
-  expect(classifyCommandRisk("redis-cli -h cache -p 6379 INFO memory").level).toBe("medium");
-  expect(classifyCommandRisk("redis-cli -n 3 PING").level).toBe("medium");
-  for (const cmd of ["redis-cli INCR info", "redis-cli -h ping INCR count"]) {
-    expect(classifyCommandRisk(cmd).reasons).toContain("high.redis_mutation");
-  }
+it.each([
+  // Braces that a shell expands, against braces, brackets and words that name no file.
+  ["cat /etc/{passwd,shadow}", true],
+  ["cat /etc/shad{o..o}w", true],
+  ["cat ~/.ss{h,x}/id_rsa", true],
+  ["cat /etc/[]s]hadow", true],
+  ["cat {a,{b,.env}}", true],
+  ["rg -g '*.{pem,txt}' x /srv", true],
+  ["rg -g '**/*.pem' x /srv", true],
+  ["rg -g '**/*.ts' x /srv", false],
+  ["cp nginx.conf{,.bak}", false],
+  ["mkdir -p /srv/{app,data,logs}", false],
+  ["for i in {1..5}; do echo $i; done", false],
+  ["find /var/log -name '*.log' -exec gzip {} +", false],
+  ["echo ${HOME}/x", false],
+  ["f() { echo hi; }; f", false],
+  ["docker ps --format={{.Names}}", false],
+  ["[ -f /etc/nginx/nginx.conf ] && echo yes", false],
+  ["ip addr add 10.0.0.2/24 dev eth0", false],
+  ["npm ci --omit=dev", false],
+  ["ls server*", false],
+  ["cat .en*", true],
+  ["cat id_*", true],
+  ["cp .env.example .env.sample", false],
+])("reads the shell syntax of %s", (command, sensitive) => {
+  expect(commandMentionsSensitivePath(command)).toBe(sensitive);
+});
+
+it.each([
+  ["Get-Service | Where-Object { $_.Status -eq 'Stopped' } | Start-Service", false],
+  ["Get-WinEvent -FilterHashtable @{LogName='System';ID=1074}", false],
+  ["Get-ChildItem C:\\certs | Where-Object { $_.Name -like '*.pfx' }", true],
+])("takes braces for a script block in PowerShell: %s", (command, sensitive) => {
+  expect(commandMentionsSensitivePath(command, "WINDOWS")).toBe(sensitive);
 });

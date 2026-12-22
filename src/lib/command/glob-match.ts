@@ -5,10 +5,31 @@ export type GlobToken =
   | { kind: "class"; negated: boolean; chars: Set<string>; ranges: Array<[number, number]> };
 
 /**
+ * The words a shell makes of braces: every alternative of `{a,b}`, and `*` for a sequence (`{1..5}`). `{}`, `{a}` and
+ * `${NAME}` stay as they are written. Returns `null` for more than a few dozen words (caller fails closed).
+ */
+export function expandBraces(word: string): string[] | null {
+  const pending = [word];
+  const words: string[] = [];
+  while (pending.length > 0) {
+    if (pending.length + words.length > 64) return null;
+    const current = pending.pop()!;
+    const brace = /(?<!\$)\{([^{}]*(?:,|\.\.)[^{}]*)\}/.exec(current);
+    if (!brace) {
+      words.push(current);
+      continue;
+    }
+    const alternatives = brace[1]!.includes(",") ? brace[1]!.split(",") : ["*"];
+    pending.push(...alternatives.map((part) => current.slice(0, brace.index) + part + current.slice(brace.index + brace[0].length)));
+  }
+  return words;
+}
+
+/**
  * Parse a POSIX glob pattern into linear DP tokens so glob matching runs in
  * guaranteed O(|pattern| * |target|) time with zero RegExp compilation or
  * catastrophic backtracking (e.g. `*a*a*a*...*z` or repeated glob tokens).
- * Returns `null` on oversized or malformed bracket patterns (caller fails closed).
+ * Returns `null` on oversized patterns and reversed ranges (caller fails closed).
  */
 export function parseSimpleGlob(pattern: string): GlobToken[] | null {
   if (pattern.length > 256) return null;
@@ -23,12 +44,17 @@ export function parseSimpleGlob(pattern: string): GlobToken[] | null {
     } else if (ch === "?") {
       tokens.push({ kind: "qmark" });
     } else if (ch === "[") {
-      const close = lower.indexOf("]", i + 1);
-      if (close === -1) return null;
+      // A `]` right after the opening belongs to the class; without a closing one the bracket is an ordinary character.
+      const first = lower[i + 1] === "!" || lower[i + 1] === "^" ? i + 2 : i + 1;
+      const close = lower.indexOf("]", first + 1);
+      if (close === -1) {
+        tokens.push({ kind: "literal", char: ch });
+        i += 1;
+        continue;
+      }
       let inner = lower.slice(i + 1, close);
       const negated = inner.startsWith("!") || inner.startsWith("^");
       if (negated) inner = inner.slice(1);
-      if (!inner) return null;
       const chars = new Set<string>();
       const ranges: Array<[number, number]> = [];
       for (let j = 0; j < inner.length; j += 1) {

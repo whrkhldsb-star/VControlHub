@@ -5,7 +5,7 @@
  * Pure, so client previews and server services can share it.
  */
 
-import { globsCanIntersect, matchSimpleGlob, parseSimpleGlob, type GlobToken } from "./glob-match";
+import { expandBraces, globsCanIntersect, matchSimpleGlob, parseSimpleGlob, type GlobToken } from "./glob-match";
 import { extractUnquotedShellWords } from "./posix-shell";
 
 /** Pseudo-filesystems: `/proc/<pid>/root/...` exposes arbitrary host files, `/dev` and `/sys` are not files to read. */
@@ -215,6 +215,8 @@ function hasSensitiveSegment(segments: string[], checkShortNames = false): boole
 }
 
 function isSensitiveFileName(name: string): boolean {
+  // The template a project commits next to its real .env.
+  if (/^\.env\.(?:example|sample|template|dist)$/i.test(name)) return false;
   return SENSITIVE_FILE_NAMES.test(name) || SSH_HOST_PRIVATE_KEY_NAME.test(name);
 }
 
@@ -244,8 +246,8 @@ const CONCRETE_SENSITIVE_FILE_GLOB_TOKENS: GlobToken[][] = [
 
 function globCouldMatchSensitivePath(rawGlob: string): boolean {
   const cleaned = rawGlob.replace(/^~/, "/root").replace(/\/+/g, "/");
-  // Recursive globs or brace expansions on paths can reach arbitrary sensitive files.
-  if (cleaned.includes("**") || /[{}]/.test(cleaned)) return true;
+  // A recursive glob can reach arbitrary sensitive files, unless its last part keeps to one kind of file.
+  if (cleaned.includes("**") && !/\/\*\.\w+$/.test(cleaned)) return true;
   const absolute = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
   const collapsed = `/${collapsePathSegments(absolute.split("/")).join("/")}`;
   const roots = collapsed !== absolute ? [absolute, collapsed] : [absolute];
@@ -302,12 +304,11 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
   if (matchSimpleGlob(baseMatcher, "access.log") || matchSimpleGlob(baseMatcher, "app.txt")) {
     return false;
   }
-  if (CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))) {
-    return true;
-  }
-  // A pattern ending in `*` (like `report-*` or `export-2026-*`) matches arbitrary
-  // extensions, so only test policy-extension intersection when the suffix is bounded.
-  if (baseMatcher.at(-1)?.kind === "star") return false;
+  // A pattern ending in `*` (`report-*`, `server*`) takes ordinary names as well: only a hidden file and an SSH key
+  // are told by how their name begins.
+  const openEnded = baseMatcher.at(-1)?.kind === "star";
+  if (CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => (!openEnded || /^(?:\.|id_)/.test(name)) && matchSimpleGlob(baseMatcher, name))) return true;
+  if (openEnded) return false;
   return CONCRETE_SENSITIVE_FILE_GLOB_TOKENS.some((policyTokens) => globsCanIntersect(baseMatcher, policyTokens));
 }
 
@@ -363,8 +364,8 @@ export function isSensitiveRemotePath(rawPath: string, operatingSystem = "LINUX"
 
   const segments = collapsePathSegments(trimmed.split("/"));
   const normalized = `/${segments.join("/")}`;
-  if (PSEUDO_FILESYSTEM_ROOTS.test(normalized)) return true;
-  if (SENSITIVE_SYSTEM_PATHS.test(normalized)) return true;
+  // A single word is a file name at most: `dev` in `ip addr add … dev eth0` is no directory.
+  if (trimmed.includes("/") && (PSEUDO_FILESYSTEM_ROOTS.test(normalized) || SENSITIVE_SYSTEM_PATHS.test(normalized))) return true;
   if (hasSensitiveSegment(segments, windowsOs)) return true;
   // PowerShell and Win32 accept `/` as a separator, rooted at the current drive.
   const winSegments = collapsePathSegments(segments.map(win32Segment));
@@ -452,10 +453,12 @@ export function commandMentionsSensitivePath(command: string, operatingSystem = 
       }
       if (hasUnquotedGlobOrBrace || windows || programPattern) {
         const pattern = windows || programPattern ? cleaned : shellPattern.slice(offset).trim().replace(/[),;]+$/, "");
-        if (/[*?[\]{}]/.test(pattern) && !seenGlobs.has(pattern)) {
-          seenGlobs.add(pattern);
-          if (globCouldMatchSensitivePath(pattern)) return true;
-        }
+        if (seenGlobs.has(pattern)) continue;
+        seenGlobs.add(pattern);
+        // Braces hold script blocks in PowerShell and alternatives in a POSIX shell.
+        const words = windows ? [pattern] : expandBraces(pattern);
+        if (!words) return true;
+        if (words.some((word) => (/[*?[]/.test(word) ? globCouldMatchSensitivePath(word) : words.length > 1 && isSensitiveRemotePath(word, operatingSystem)))) return true;
       }
     }
   }
