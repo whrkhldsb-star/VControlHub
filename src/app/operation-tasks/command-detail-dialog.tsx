@@ -13,6 +13,7 @@ import { api } from "@/lib/http/api-client";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
@@ -176,7 +177,7 @@ export function CommandDetailDialog({
       size="2xl"
       open={open}
       onClose={onClose}
-      title={detail?.title || t("operationTasksPage.commandDialog.title")}
+      title={detail?.title ? localizeRequestTitle(detail.title, t) : t("operationTasksPage.commandDialog.title")}
       closeLabel={t("jobEventsDialog.closeAria")}
       closeButtonRef={closeButtonRef}
       initialFocusRef={closeButtonRef}

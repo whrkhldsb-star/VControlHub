@@ -17,6 +17,7 @@ import { ButtonLink } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { TabNav } from "@/components/ui-primitives";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { PaginatedList } from "@/components/paginated-list";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
@@ -145,7 +146,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 
 	// A request that takes its own acknowledgement is reviewed on its card, never in a batch.
 	const batchRequests = activeRequests.filter(awaitsThisReviewer).filter((r) => !r.requiresCriticalAck).map(request => ({
-		id: request.id, title: request.title, riskLevel: request.riskLevel,
+		id: request.id, title: localizeRequestTitle(request.title, (key, vars) => t(key, locale, vars)), riskLevel: request.riskLevel,
 		targets: request.targets.map(({ server }) => server ? `${server.name} · ${server.host}:${server.port}` : null),
 	}));
 	const listEmpty = visibleListRequests.length === 0 && !focusedRequest;
@@ -239,7 +240,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						title={t("requestsPage.cmd.title", locale)}
 						description={t(`requestsPage.tabs.desc.${tab}`, locale)}
 						count={visibleListRequests.length}
-						bodyClassName={visibleListRequests.length === 0 ? undefined : "!divide-y-0 space-y-0 bg-transparent p-3"}
+						bodyClassName={visibleListRequests.length === 0 ? undefined : "!divide-y-0 space-y-0 bg-transparent p-0 sm:p-3"}
 					>
 						<BatchReviewToolbar requests={batchRequests}>
 							{activeRequests.map((request) => <RequestCard key={request.id} request={request} viewer={viewer} />)}

@@ -8,6 +8,7 @@ import { getSnippet, snippetViewer } from "@/lib/snippet/service";
 import { STARTER_SNIPPETS } from "@/lib/snippet/starters";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { DirectCommandComposer, type CommandDraft } from "./direct-command-composer";
 
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function CommandsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
 	const session = await requirePagePermission("command:create", { redirectTo: "/commands" });
 	const locale = await getServerLocale();
-	const tr = (key: string) => t(key, locale);
+	const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 	const header = <PageHeader eyebrow={tr("commandsPage.eyebrow")} title={tr("commandsPage.title")} description={tr("commandsPage.desc")} />;
 	if (!sessionHasPermission(session, "server:read")) return <PageShell>{header}<Notice tone="warning">{tr("commandsPage.noServerRead")}</Notice></PageShell>;
 	const { serverId, snippetId, fromRequestId, targets } = firstSearchParams(await searchParams);
@@ -32,7 +33,7 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 			// "Run again on the servers where it failed": the canary stays what it was only when it is among them.
 			const again = targets === "failed" ? detail.targets.filter(target => target.status === "FAILED") : detail.targets;
 			initial = {
-			title: detail.title, command: detail.command, reason: detail.reason ?? "",
+			title: localizeRequestTitle(detail.title, tr), command: detail.command, reason: detail.reason ?? "",
 			// Without a recorded reason, resubmitting a rejection should still start in review mode.
 			peerReview: detail.approvalReason === "requested" || (detail.status === "REJECTED" && detail.approvalReason === "unknown"),
 			reviewComment: detail.latestApproval?.comment ?? undefined,

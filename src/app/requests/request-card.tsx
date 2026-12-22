@@ -7,6 +7,7 @@ import { AuditChainTrigger } from "./audit-chain-trigger";
 import { BatchSelectCheckbox } from "./batch-review-toolbar";
 import { Badge } from "@/components/ui-primitives";
 import { t } from "@/lib/i18n/translations";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { ExecutionEvidence } from "@/components/execution-evidence";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -80,13 +81,14 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 	};
 		const isActionable = ACTIVE_REQUEST_STATUSES.has(request.status);
 		const source = request.origin;
+		const title = localizeRequestTitle(request.title, (key, vars) => t(key, locale, vars));
 		const riskReasons = Array.isArray(request.riskReasons) ? request.riskReasons : [];
 		return (
-								<article id={`command-${request.id}`} key={request.id} data-id={request.id} data-origin={source} data-card className={`p-5 transition-colors duration-150 hover:bg-[var(--surface-elevated)] ${isActionable ? "" : "bg-[var(--surface-subtle)]"} ${request.id === requestedId ? "ring-2 ring-[var(--accent)]" : ""}`}>
+								<article id={`command-${request.id}`} key={request.id} data-id={request.id} data-origin={source} data-card className={`p-4 max-sm:!rounded-none max-sm:!border-x-0 max-sm:!border-t-0 max-sm:!shadow-none sm:p-5 transition-colors duration-150 hover:bg-[var(--surface-elevated)] ${isActionable ? "" : "bg-[var(--surface-subtle)]"} ${request.id === requestedId ? "ring-2 ring-[var(--accent)]" : ""}`}>
 								<div className="min-w-0">
 										<div className="flex flex-wrap items-center gap-2">
 											<BatchSelectCheckbox id={request.id} />
-											<h3 className="ui-title-section">{request.title}</h3>
+											<h3 className="ui-title-section">{title}</h3>
 											<ApprovalBadge status={request.status} label={getRequestStatusLabel(request.status, locale)} />
 											<OriginBadge origin={source} label={translated(`requestsPage.origin.${source}`, source)} />
 											{request.canaryFirst && <Badge>{t("commandsPage.canaryFirst", locale)}</Badge>}
@@ -224,7 +226,7 @@ export function RequestCard({ request, viewer }: { request: CommandRequestRow; v
 								{/* Whoever may turn the request down here needs no second button that withdraws it. */}
 								{(mayCancel(request) && !awaitsThisReviewer(request)) || canReadAudit ? (
 									<div className="mt-3 flex flex-wrap items-start gap-2">
-										{mayCancel(request) && !awaitsThisReviewer(request) && <CancelCommandButton commandRequestId={request.id} commandTitle={request.title} />}
+										{mayCancel(request) && !awaitsThisReviewer(request) && <CancelCommandButton commandRequestId={request.id} commandTitle={title} />}
 										{canReadAudit && <AuditChainTrigger commandRequestId={request.id} />}
 									</div>
 								) : null}

@@ -6,6 +6,7 @@
  */
 import { browserT } from "@/lib/i18n/browser-translations";
 import type { Locale } from "@/lib/i18n/core";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 
 export type NotificationParams = Record<string, string | number>;
 
@@ -68,7 +69,7 @@ function resolveParams(params: NotificationParams, translate: Translate): Notifi
 			if (label === value) return null;
 			vars[name.slice(0, -3)] = label;
 		} else {
-			vars[name] = value;
+			vars[name] = name === "title" && typeof value === "string" ? localizeRequestTitle(value, translate) : value;
 		}
 	}
 	return vars;

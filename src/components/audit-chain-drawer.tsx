@@ -13,6 +13,7 @@ import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import type { AuditEvidenceChainDTO } from "@/lib/audit/chain-service";
@@ -92,7 +93,7 @@ export function AuditChainDrawer({
 			placement="drawer"
 			size="xl"
 			eyebrow={t("audit.chain.eyebrow")}
-			title={chain?.commandRequest.title || t("audit.chain.title")}
+			title={chain?.commandRequest.title ? localizeRequestTitle(chain.commandRequest.title, t) : t("audit.chain.title")}
 			description={<span className="font-mono text-xs">{commandRequestId}</span>}
 			closeButtonRef={closeButtonRef}
 			initialFocusRef={closeButtonRef}

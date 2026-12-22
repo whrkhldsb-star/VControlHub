@@ -350,7 +350,7 @@ export const en: Record<string, string> = {
 	"operationTasksPage.task.rerunFailed": "Run again on the {count} {count|server|servers} where it failed…",
 	"operationTasksPage.task.cancelFailed": "Failed to cancel command",
 	"operationTasksPage.task.rerun": "Run again…",
-	"operationTasksPage.task.openApproval": "Open in Approvals",
+	"operationTasksPage.task.openApproval": "See it on the approvals page",
 	"operationTasksPage.commandDialog.title": "Command output",
 	"operationTasksPage.commandDialog.identifiers": "Technical details",
 	"operationTasksPage.commandDialog.copy": "Copy details",
