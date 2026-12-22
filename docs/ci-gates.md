@@ -61,7 +61,8 @@ Run one group with `npm run ci:local:e2e -- workflows` or substitute `public`,
 `authenticated` or `ui`. Set `UI_FULL_MATRIX=1` to include the nightly Chromium matrix.
 
 In CI a failed browser test runs once more, but a pass on the second try still
-fails the job (`failOnFlakyTests`). Open the first try's trace before calling
+fails the job (`e2e/helpers/second-try-reporter.ts`), unless the browser process
+itself had crashed. Open the first try's trace before calling
 the test flaky: a list that keeps its old rows, or a page that loads again after
 a save, only shows up in some orders of events.
 
