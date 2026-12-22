@@ -15,6 +15,8 @@ test("anonymous share bytes, expiry and revoke; dirty edit and revision-bound Al
 		expect(res.status()).toBe(201);
 		return await res.json() as { share: { id: string; name: string }; token: string };
 	};
+	// Specs before this one leave revoked links behind; the purge of every customer must count only its own.
+	await prisma.shareLink.deleteMany({ where: { OR: [{ revokedAt: { not: null } }, { expiresAt: { lt: new Date() } }] } });
 	const active = await create("active"), revoked = await create("revoke"), expired = await create("expire");
 	const visitor = await lab.context(), landing = await lab.page(visitor, `/share/${revoked.token}`);
 	const download = landing.waitForEvent("download");

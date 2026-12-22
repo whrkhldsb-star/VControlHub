@@ -106,7 +106,10 @@ test("image-bed search, preview, copy controls and delete isolated image", async
 	await expect(dialog.getByRole("button", { name: /复制外链|Copy link/i })).toBeDisabled();
 	await expect(dialog.getByText(/私有图片无法通过外链访问|Private images have no public link/).first()).toBeVisible();
 	await dialog.getByRole("button", { name: /关闭|Close/i }).click();
-	await page.getByRole("button", { name: /删除(?:图片)?|Delete image/i }).click();
+	// The list shows every image until the search has answered.
+	const remove = page.getByRole("button", { name: /删除(?:图片)?|Delete image/i });
+	await expect(remove).toHaveCount(1);
+	await remove.click();
 	await page.getByRole("dialog", { name: /确认删除图片|Delete image/i }).getByRole("button", { name: /^(确认删除|Delete)$/i }).click();
 	await expect(page.getByText(filename, { exact: true })).toBeHidden();
 	} finally { await page.request.delete(`/api/images/${id}`, { headers }); }

@@ -16,9 +16,11 @@ test("durable worker scan restores its ID; deleting an image removes only its ow
 	const scan = await startMediaScan(page);
 	await page.goto("/notifications");
 	await page.goto("/media?type=image");
-	const restored = page.waitForResponse(r => new URL(r.url()).pathname === "/api/media" && new URL(r.url()).searchParams.get("job") === "1" && r.request().method() === "GET");
+	// The page before the reload asks as well; the browser drops the body of that answer.
+	const restored = page.waitForResponse(async r => r.request().method() === "GET" && new URL(r.url()).pathname === "/api/media" && new URL(r.url()).searchParams.get("job") === "1"
+		&& (await r.json().catch(() => null))?.job?.id === scan.id);
 	await page.reload();
-	expect((await (await restored).json()).job.id).toBe(scan.id);
+	await restored;
 	await waitForMediaScan(ctx.request, scan.id, `team:${team}`);
 	const again = await ctx.request.post(scan.url, { headers });
 	expect(again.status()).toBe(202);
