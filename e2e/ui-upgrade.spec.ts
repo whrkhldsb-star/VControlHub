@@ -73,11 +73,18 @@ test("settings bookmarks, drafts and mobile category navigation remain consisten
   await expect(name).toBeHidden();
   await page.getByRole("tab", { name: /平台与外观|Platform & appearance/ }).click();
   await expect(name).toHaveValue("UI unsaved draft");
-  await page.setViewportSize({ width: 390, height: 844 });
-  // On a phone the section list of the tab is a select; config export/import is the tab's last section.
-  await page.getByRole("combobox", { name: /分类|categor/i }).selectOption("system-config");
+  // Between a phone and a desktop the section list of the tab is a select; config export/import is its last section.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const sections = page.getByRole("combobox", { name: /分类|categor/i });
+  await sections.selectOption("system-config");
   await expect(page).toHaveURL(/#system-config$/);
   await expect(page.locator("#system-config")).toBeInViewport();
+  // A phone has the sections one after another, and one button that lists the tabs its strip cannot show at once.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(sections).toBeHidden();
+  await page.getByRole("button", { name: /^(?:全部栏目|All sections)$/ }).click();
+  await page.getByRole("menuitemradio", { name: /个人偏好|Personal/ }).click();
+  await expect(page.getByRole("tab", { name: /个人偏好|Personal/ })).toHaveAttribute("aria-selected", "true");
 });
 
 for (const locale of ["zh", "en"]) for (const theme of ["dark", "light"]) for (const width of [320, 768, 1440]) {
