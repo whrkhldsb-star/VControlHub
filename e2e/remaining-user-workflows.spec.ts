@@ -420,6 +420,8 @@ test("server detail, OS detection and realtime diagnostics", async ({ page }) =>
 	await details.click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toBeVisible();
+	// What is measured rarely is folded away under "Diagnosis".
+	await dialog.locator("summary").filter({ hasText: /^(?:诊断|Diagnosis)$/ }).click();
 	const detect = dialog.getByRole("button", { name: /探测 OS|Detect OS/i });
 	await expect(detect).toBeVisible();
 	await detect.click();

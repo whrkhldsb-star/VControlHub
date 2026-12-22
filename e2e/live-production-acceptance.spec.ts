@@ -158,6 +158,7 @@ test.describe("live production acceptance", () => {
           new URL(response.url()).pathname,
         ) && response.request().method() === "POST",
     );
+    await details.locator("summary").filter({ hasText: /^(?:诊断|Diagnosis)$/ }).click();
     await details.getByRole("button", { name: /探测 OS|Detect OS/i }).click();
     expect((await osResponse).status()).toBe(200);
     await expect(details).not.toContainText(/探测失败|Detection failed/i);
