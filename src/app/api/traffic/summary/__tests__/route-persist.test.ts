@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * The durable `traffic.sample` worker owns traffic_snapshots. This route keeps a
  * fallback write for worker-less deployments, and these tests pin the two things
- * that used to make it harmful: one row per request (the /traffic page issues two
- * per refresh, per open tab) and rows whose rate was diffed over a sub-second
+ * that used to make it harmful: one row per request (the /traffic page's live tab
+ * asks every five seconds) and rows whose rate was diffed over a sub-second
  * window between two polls sharing the process-wide previous-sample slot.
  *
  * Local counters are stubbed: cadence is asserted here, never the byte values
@@ -25,8 +25,6 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 
 vi.mock("@/lib/db", () => ({
 	prisma: {
-		storageNode: { findMany: vi.fn(async () => []) },
-		server: { findMany: vi.fn(async () => []) },
 		trafficSnapshot: { create: trafficSnapshotCreate },
 	},
 }));
@@ -73,8 +71,7 @@ describe("traffic summary history write", () => {
 			}),
 		);
 
-		// Two refresh cycles of the /traffic page — four requests, because the page
-		// polls `?include=remote` alongside the plain summary. None may persist.
+		// Two open tabs over two refresh cycles: none of the four requests may persist.
 		for (let i = 0; i < 2; i++) {
 			vi.advanceTimersByTime(30_000);
 			await GET(request());

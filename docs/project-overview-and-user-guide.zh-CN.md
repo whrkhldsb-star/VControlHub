@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、231 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、232 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -1085,7 +1085,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 | `/health` 平台健康 | VControlHub 平台及相关资源 | 控制台依赖、运行目录、服务和配置是否正常 |
 | `/vps-status` 节点状态 | 当前可见的被管理节点 | 哪台服务器在线，CPU／内存／磁盘是否异常 |
 | `/monitoring` 主机监控 | Hub 所在主机 | 控制台机器本身的进程和资源占用 |
-| `/traffic` 流量中心 | 本机网卡及可采集的远端节点 | 实时速度、累计流量、历史趋势 |
+| `/traffic` 流量中心 | 每台服务器，以及 Hub 宿主机网卡 | 当前速率、本月流量与配额、宿主机历史趋势 |
 | `/status` 服务状态／公开看板 | 管理员发布的节点（开启时）或匿名安全摘要；登录后附授权详情 | 对外展示节点状态与“平台整体服务状态”；登录后查看分项检查（仅平台管理员，标“全平台 · 所有客户”）和历史可用率（标题写明所选客户与可见服务器台数） |
 
 ### 12.2 平台健康
@@ -1120,7 +1120,9 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 ### 12.5 流量中心与可用率
 
-流量中心可自动选择主网卡或手动选择，查看当前收发速度、累计字节、各网卡明细和远端节点来源。图表区分当前页面会话内实时数据、本机持久化 24 小时历史和 7 天汇总。
+流量中心先列出当前范围内每台已启用的服务器：当前上传和下载速率、本月流量、设置了月流量配额时的用量，以及采样时间，按本月流量从多到少排列，并给出全部服务器的合计。数据来自后台已有的采样（直连服务器默认每 5 分钟，Agent 通常每分钟），速率是最近一次采样间隔内的平均值，打开页面不会连接任何服务器，Windows 服务器同样有数据。离线、采样中断或还没有采样的服务器会注明状态，不显示速率；月中才开始统计的服务器注明起始日期。
+
+平台管理员还能看到 Hub 宿主机自己的网卡：可自动选择主网卡或手动选择，查看实时收发速度、累计字节和各网卡明细；图表区分当前页面会话内的实时数据、持久化的 24 小时历史和 7 天汇总。
 
 服务状态页在展示页关闭时匿名只给“平台整体服务状态”，不暴露主机名、端口、内部连接串等信息；开启后见 12.8。登录并有权访问时可查看客户范围内节点的 90 天可用率热力图，标题写明所选客户（平台管理员未选客户时为“全部客户”）和可见服务器台数；平台管理员另有标“全平台 · 所有客户”的分项检查。每日可用率按真实样本时间计算覆盖分钟（每个样本最多覆盖两倍采样间隔），未覆盖时间单独表达为未知，不能当成已验证正常运行；调整采样间隔不会重算历史。
 
@@ -2418,7 +2420,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/templates`](../src/app/templates/page.tsx) | 命令模板 | [脚本、变量、标签、回滚及部署入口](#deployment) |
 | [`/tickets`](../src/app/tickets/page.tsx) | 工单列表 | [创建、筛选、看板与 SLA](#collaboration) |
 | [`/tickets/[id]`](../src/app/tickets/[id]/page.tsx) | 工单详情 | [状态、处理人、评论、关联命令和时间线](#collaboration) |
-| [`/traffic`](../src/app/traffic/page.tsx) | 流量中心 | [网卡速度、累计流量、历史和远端来源](#observability) |
+| [`/traffic`](../src/app/traffic/page.tsx) | 流量中心 | [各服务器速率与本月流量、宿主机网卡历史](#observability) |
 | [`/users`](../src/app/users/page.tsx) | 用户管理 | [账号类型、所属客户、身份模板与资源授权](#permissions) |
 | [`/vps-status`](../src/app/vps-status/page.tsx) | 节点状态 | [节点资源、在线状态、采样与趋势](#observability) |
 
@@ -2543,7 +2545,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/system-health`](../src/app/api/system-health/) | 1 | 平台系统自检 |
 | [`/api/teams`](../src/app/api/teams/) | 6 | 客户、切换、客户账号及恢复 |
 | [`/api/tickets`](../src/app/api/tickets/) | 4 | 工单、时间线及 SLA 升级 |
-| [`/api/traffic`](../src/app/api/traffic/) | 2 | 流量汇总与历史 |
+| [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
 | **合计** | **229** | **所有 API 路由文件** |
@@ -2830,7 +2832,8 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/tickets/[id]/timeline`](../src/app/api/tickets/[id]/timeline/route.ts) | GET / POST | 查询时间线并关联／解除服务器或命令 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/tickets/sla/escalate`](../src/app/api/tickets/sla/escalate/route.ts) | POST | 运行受控的工单 SLA 升级检查 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/traffic/history`](../src/app/api/traffic/history/route.ts) | GET | 本机持久化流量历史与时间聚合 | [监控、健康检查、流量与告警](#observability) |
-| [`/api/traffic/summary`](../src/app/api/traffic/summary/route.ts) | GET | 网卡、实时流量及相应远端来源概况 | [监控、健康检查、流量与告警](#observability) |
+| [`/api/traffic/servers`](../src/app/api/traffic/servers/route.ts) | GET | 每台可见服务器最近一次采样的速率、本月流量与配额 | [监控、健康检查、流量与告警](#observability) |
+| [`/api/traffic/summary`](../src/app/api/traffic/summary/route.ts) | GET | Hub 宿主机各网卡的实时流量（平台管理员） | [监控、健康检查、流量与告警](#observability) |
 | [`/api/users`](../src/app/api/users/route.ts) | GET / POST / PATCH | 用户列表、创建、启停、账号类型／身份模板及密码重置 | [账号、客户与资源授权](#permissions) |
 | [`/api/users/permissions`](../src/app/api/users/permissions/route.ts) | GET / PATCH | 读取有效权限并修改账号类型、所属客户、身份模板及资源收窄规则 | [账号、客户与资源授权](#permissions) |
 | [`/api/webdav/[storageNodeId]/[[...path]]`](../src/app/api/webdav/[storageNodeId]/[[...path]]/route.ts) | GET / HEAD / POST / PUT / DELETE / OPTIONS | 对外 WebDAV 鉴权、文件与目录操作；扩展方法由自定义 Web 入口派发 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |

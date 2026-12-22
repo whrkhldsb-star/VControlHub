@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-22T17:03:49.465Z",
+  "generatedAt": "2026-12-22T17:34:41.466Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
-    "apiRoutesAudited": 231,
+    "apiRoutesAudited": 232,
     "pagesAudited": 59,
     "callSitesAudited": 1047,
     "driftCount": 0,
@@ -2801,12 +2801,20 @@
           "line": 29
         },
         {
-          "path": "src/app/api/traffic/summary/route.ts",
-          "line": 33
+          "path": "src/app/api/traffic/servers/route.ts",
+          "line": 13
+        },
+        {
+          "path": "src/app/api/traffic/servers/route.ts",
+          "line": 13
         },
         {
           "path": "src/app/api/traffic/summary/route.ts",
-          "line": 33
+          "line": 22
+        },
+        {
+          "path": "src/app/api/traffic/summary/route.ts",
+          "line": 22
         },
         {
           "path": "src/app/audit/page.tsx",
@@ -3677,10 +3685,6 @@
           "line": 59
         },
         {
-          "path": "src/app/api/traffic/summary/route.ts",
-          "line": 33
-        },
-        {
           "path": "src/app/downloads/page.tsx",
           "line": 17
         },
@@ -3973,10 +3977,6 @@
         {
           "path": "src/app/api/sync-jobs/route.ts",
           "line": 59
-        },
-        {
-          "path": "src/app/api/traffic/summary/route.ts",
-          "line": 33
         },
         {
           "path": "src/app/dashboard-content.tsx",

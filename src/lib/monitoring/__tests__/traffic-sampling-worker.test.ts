@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   trafficSnapshotCreate: vi.fn(),
   trafficSnapshotDeleteMany: vi.fn(),
   serverFindMany: vi.fn(),
-  sampleRemoteServersTraffic: vi.fn(),
   readFileSync: vi.fn(),
   isWindows: vi.fn(() => false),
   execFile: vi.fn(),
@@ -63,10 +62,6 @@ vi.mock("@/lib/job/service", () => ({
   pruneCompletedJobsByType: mocks.pruneCompletedJobsByType,
 }));
 
-vi.mock("@/lib/monitoring/remote-traffic", () => ({
-  sampleRemoteServersTraffic: mocks.sampleRemoteServersTraffic,
-}));
-
 import {
   enqueueTrafficSampleIfIdle,
   runTrafficSamplingWorkerOnce,
@@ -98,40 +93,6 @@ describe("traffic sampling worker", () => {
     });
     mocks.readFileSync.mockReturnValue(PROC_NET_DEV);
     mocks.isWindows.mockReturnValue(false);
-    mocks.serverFindMany.mockResolvedValue([
-      {
-        id: "srv1",
-        name: "edge",
-        host: "1.2.3.4",
-        port: 22,
-        username: "root",
-        password: "x",
-        sshKeyId: null,
-        sshKey: null,
-      },
-    ]);
-    mocks.sampleRemoteServersTraffic.mockResolvedValue([
-      {
-        serverId: "srv1",
-        serverName: "edge",
-        host: "1.2.3.4",
-        primaryInterface: {
-          iface: "eth0",
-          rxBytes: 5000,
-          txBytes: 6000,
-          rxLabel: "5 KB",
-          txLabel: "6 KB",
-          rxRateBytesPerSecond: 12,
-          txRateBytesPerSecond: 18,
-          rxRateLabel: "12 B/s",
-          txRateLabel: "18 B/s",
-          intervalSeconds: 60,
-        },
-        interfaces: [],
-        sampledAt: new Date().toISOString(),
-        error: null,
-      },
-    ]);
     mocks.trafficSnapshotCreate.mockResolvedValue({ count: 1 });
     mocks.trafficSnapshotDeleteMany.mockResolvedValue({ count: 2 });
     mocks.pruneCompletedJobsByType.mockResolvedValue({ count: 0 });
@@ -189,7 +150,6 @@ describe("traffic sampling worker", () => {
         }),
       }),
     );
-    expect(mocks.sampleRemoteServersTraffic).not.toHaveBeenCalled();
     expect(mocks.trafficSnapshotDeleteMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { sampledAt: { lt: expect.any(Date) } },

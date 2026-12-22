@@ -1,6 +1,6 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-12-22T17:03:49.465Z | Permissions: 54 | Roles: 4 | API routes: 231 | Pages: 59 | Drift: 0
+> Generated: 2026-12-22T17:34:41.466Z | Permissions: 54 | Roles: 4 | API routes: 232 | Pages: 59 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map
@@ -60,7 +60,7 @@ This report cross-references four RBAC sources of truth:
 | `playbook:read` | admin, operator | 3 | 1 | 18 |
 | `playbook:run` | admin, operator | 1 | 0 | 15 |
 | `role:manage` | admin | 0 | 4 | 4 |
-| `server:read` | admin, operator, viewer, storage_manager | 17 | 3 | 69 |
+| `server:read` | admin, operator, viewer, storage_manager | 17 | 3 | 71 |
 | `server:sftp:unrestricted` | admin | 0 | 3 | 6 |
 | `server:ssh` | admin, operator | 3 | 2 | 49 |
 | `server:write` | admin, operator | 2 | 2 | 34 |
@@ -69,8 +69,8 @@ This report cross-references four RBAC sources of truth:
 | `share:read` | admin, operator, viewer, storage_manager | 0 | 0 | 4 |
 | `snippet:manage` | admin, operator, storage_manager | 3 | 0 | 11 |
 | `storage:delete` | admin, storage_manager | 1 | 1 | 15 |
-| `storage:manage-node` | admin, storage_manager | 2 | 3 | 33 |
-| `storage:read` | admin, operator, viewer, storage_manager | 3 | 1 | 72 |
+| `storage:manage-node` | admin, storage_manager | 2 | 3 | 32 |
+| `storage:read` | admin, operator, viewer, storage_manager | 3 | 1 | 71 |
 | `storage:write` | admin, operator, storage_manager | 5 | 4 | 55 |
 | `task:read` | admin, operator, viewer, storage_manager | 3 | 0 | 10 |
 | `team:manage` | admin | 4 | 6 | 58 |

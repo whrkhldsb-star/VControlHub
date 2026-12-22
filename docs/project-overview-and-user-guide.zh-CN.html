@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、231 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、232 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
@@ -1691,8 +1691,8 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tr>
 <tr>
 <td><code>/traffic</code> 流量中心</td>
-<td>本机网卡及可采集的远端节点</td>
-<td>实时速度、累计流量、历史趋势</td>
+<td>每台服务器，以及 Hub 宿主机网卡</td>
+<td>当前速率、本月流量与配额、宿主机历史趋势</td>
 </tr>
 <tr>
 <td><code>/status</code> 服务状态／公开看板</td>
@@ -1717,7 +1717,8 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>支持手动刷新和实时 SSE 数据通道，展示最后更新时间和错误重试。平台相关 Web Vitals 与请求观测有独立采集接口，用于分析 Web 自身质量，不能替代远端服务器采样。</p>
 <p>受控的运行观测接口还提供 Web Vitals 聚合、通知投递延迟／失败率，以及通知与 SSH WebSocket 连接计数。这是平台维护的观测能力，没有单独列为新的侧栏页面。</p>
 <h3 id="section-12-5">12.5 流量中心与可用率</h3>
-<p>流量中心可自动选择主网卡或手动选择，查看当前收发速度、累计字节、各网卡明细和远端节点来源。图表区分当前页面会话内实时数据、本机持久化 24 小时历史和 7 天汇总。</p>
+<p>流量中心先列出当前范围内每台已启用的服务器：当前上传和下载速率、本月流量、设置了月流量配额时的用量，以及采样时间，按本月流量从多到少排列，并给出全部服务器的合计。数据来自后台已有的采样（直连服务器默认每 5 分钟，Agent 通常每分钟），速率是最近一次采样间隔内的平均值，打开页面不会连接任何服务器，Windows 服务器同样有数据。离线、采样中断或还没有采样的服务器会注明状态，不显示速率；月中才开始统计的服务器注明起始日期。</p>
+<p>平台管理员还能看到 Hub 宿主机自己的网卡：可自动选择主网卡或手动选择，查看实时收发速度、累计字节和各网卡明细；图表区分当前页面会话内的实时数据、持久化的 24 小时历史和 7 天汇总。</p>
 <p>服务状态页在展示页关闭时匿名只给“平台整体服务状态”，不暴露主机名、端口、内部连接串等信息；开启后见 12.8。登录并有权访问时可查看客户范围内节点的 90 天可用率热力图，标题写明所选客户（平台管理员未选客户时为“全部客户”）和可见服务器台数；平台管理员另有标“全平台 · 所有客户”的分项检查。每日可用率按真实样本时间计算覆盖分钟（每个样本最多覆盖两倍采样间隔），未覆盖时间单独表达为未知，不能当成已验证正常运行；调整采样间隔不会重算历史。</p>
 <h3 id="section-12-6">12.6 告警规则</h3>
 <p>入口：<code>/alert-rules</code>。</p>
@@ -4172,7 +4173,7 @@ npm run docs:check
 <tr>
 <td><a href="../src/app/traffic/page.tsx"><code>/traffic</code></a></td>
 <td>流量中心</td>
-<td><a href="#observability">网卡速度、累计流量、历史和远端来源</a></td>
+<td><a href="#observability">各服务器速率与本月流量、宿主机网卡历史</a></td>
 </tr>
 <tr>
 <td><a href="../src/app/users/page.tsx"><code>/users</code></a></td>
@@ -4963,8 +4964,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/traffic/"><code>/api/traffic</code></a></td>
-<td style="text-align:right">2</td>
-<td>流量汇总与历史</td>
+<td style="text-align:right">3</td>
+<td>各服务器流量、宿主机网卡与历史</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/users/"><code>/api/users</code></a></td>
@@ -6478,9 +6479,15 @@ npm run docs:check
 <td><a href="#observability">监控、健康检查、流量与告警</a></td>
 </tr>
 <tr>
+<td><a href="../src/app/api/traffic/servers/route.ts"><code>/api/traffic/servers</code></a></td>
+<td>GET</td>
+<td>每台可见服务器最近一次采样的速率、本月流量与配额</td>
+<td><a href="#observability">监控、健康检查、流量与告警</a></td>
+</tr>
+<tr>
 <td><a href="../src/app/api/traffic/summary/route.ts"><code>/api/traffic/summary</code></a></td>
 <td>GET</td>
-<td>网卡、实时流量及相应远端来源概况</td>
+<td>Hub 宿主机各网卡的实时流量（平台管理员）</td>
 <td><a href="#observability">监控、健康检查、流量与告警</a></td>
 </tr>
 <tr>

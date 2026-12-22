@@ -11,10 +11,10 @@ import { formatDateTime } from "@/lib/datetime/format";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { ServerTrafficSection, type ServerTrafficData } from "./server-traffic";
 import { TrafficChart, type TrafficSample } from "./traffic-chart";
 
-import { ActionButton, ButtonLink } from "@/components/action-button";
-import { StatusBadge } from "@/components/status-badge";
+import { ActionButton } from "@/components/action-button";
 import { Chip, InlineLoading, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -56,41 +56,10 @@ type InterfaceTraffic = {
   intervalSeconds: number;
 };
 
-type RemoteServerTraffic = {
-  serverId: string;
-  serverName: string;
-  host: string;
-  primaryInterface: InterfaceTraffic | null;
-  interfaces: InterfaceTraffic[];
-  sampledAt: string;
-  error: string | null;
-};
-
+/** The hub host's own interfaces. */
 type TrafficSummary = {
   timestamp: string;
-  currentServer: {
-    name: string;
-    primaryInterface: InterfaceTraffic | null;
-    interfaces: InterfaceTraffic[];
-  };
-  storageNodes: Array<{
-    id: string;
-    name: string;
-    driver: string;
-    serverId?: string | null;
-    host?: string | null;
-    port?: number | null;
-    healthStatus: string;
-    trafficSource: string;
-    trafficSourceLabel: string;
-    trafficSourceDetail: string;
-    remoteServerId?: string | null;
-    server?: { id: string; name: string; host: string; port: number } | null;
-  }>;
-  remoteServers?: RemoteServerTraffic[];
-  servers: Array<{ id: string; name: string; host: string; port: number }>;
-  /** Set when the fleet exceeds the sampling caps (200 servers / 100 storage nodes). */
-  truncated?: { servers: boolean; storageNodes: boolean };
+  currentServer: { primaryInterface: InterfaceTraffic | null; interfaces: InterfaceTraffic[] };
 };
 
 /**
@@ -240,34 +209,26 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
   const historyLoading = historyPoll.loading || historyPoll.refreshing;
   const historyError = historyPoll.error ?? "";
 
-  // Remote sampling walks the servers five at a time and can take longer than the refresh interval: the next
-  // read is due only once the last has answered (cancelling it on every tick meant none ever finished).
-  const remoteFetcher = useCallback(async (signal: AbortSignal) => {
-    const data = await api.get<TrafficSummary & { error?: string }>(`/api/traffic/summary?include=remote`, { signal });
-    if (data.error) throw new Error(data.error);
-    return { servers: data.remoteServers ?? [], truncated: Boolean(data.truncated?.servers) };
+  // Every server's newest stored sample: the hub takes them in the background anyway, so nothing is asked of a server here.
+  const serversFetcher = useCallback(async (signal: AbortSignal): Promise<ServerTrafficData> => {
+    const data = await api.get<Omit<ServerTrafficData, "receivedAt">>("/api/traffic/servers", { signal });
+    return { ...data, receivedAt: Date.now() };
   }, []);
-  const remotePoll = useResourcePolling({
-    fetcher: remoteFetcher,
+  const serversPoll = useResourcePolling({
+    fetcher: serversFetcher,
     intervalSeconds: autoRefreshing ? refreshIntervalSeconds : 0,
-    // Said in the card. Kept quiet, a first read that failed left the list empty and the card reporting
-    // that no server was enabled; a later one leaves the last readings in place under the reason.
-    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.remoteFailed")),
+    getErrorMessage: (cause) => getErrorMessage(cause, t("trafficPage.serversFailed")),
   });
-  const remoteServers = remotePoll.data?.servers ?? null;
-  const remoteTruncated = remotePoll.data?.truncated ?? false;
-  const remoteLoading = remotePoll.loading || remotePoll.refreshing;
-  const remoteError = remotePoll.error ?? "";
 
-  // Everything the page shows: refreshing the summary alone left the remote
-  // readings and the history curve as they were (and with manual refresh
+  // Everything the page shows: refreshing the hub's own card alone left the
+  // servers and the history curve as they were (and with manual refresh
   // nothing else would update them).
   const refreshAll = () => {
     if (showHubTraffic) {
       void summaryPoll.refresh();
       if (historyScope !== "live") void historyPoll.refresh();
     }
-    void remotePoll.refresh();
+    void serversPoll.refresh();
   };
 
   const primary = summary?.currentServer.primaryInterface ?? null;
@@ -300,23 +261,9 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
       </PageHeader>
 
       {error && <Notice tone="danger">{error}</Notice>}
-      {historyError && <Notice tone="danger">{historyError}</Notice>}
-      {remoteTruncated || (summary?.truncated && (summary.truncated.servers || summary.truncated.storageNodes)) ? <Notice tone="warning">{t("trafficPage.truncated")}</Notice> : null}
-
-      {showHubTraffic ? (
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            size="sm"
-            ariaLabel={t("trafficPage.historyScopeLabel")}
-            value={historyScope}
-            onChange={setHistoryScope}
-            options={SCOPE_BUTTONS.map(({ scope, label, labelKey }) => ({ value: scope, label: labelKey ? t(labelKey) : label }))}
-          />
-          <span className="text-xs text-[var(--text-muted)]">{t(HISTORY_HINT_KEYS[historyScope])}</span>
-        </div>
-      ) : null}
-
+      {historyError && persistedTrend ? <Notice tone="danger">{historyError}</Notice> : null}
       <div className="space-y-5">
+        <ServerTrafficSection data={serversPoll.data} loading={serversPoll.loading} error={serversPoll.error ?? ""} />
         {showHubTraffic ? (
           <>
         <Card title={t("trafficPage.card.realtime")}>
@@ -325,12 +272,21 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
           ) : summary ? (
             <>
               <div className="mb-4 flex flex-wrap items-center gap-3">
-                <label className="ui-label" htmlFor="trafficIface">{t("trafficPage.iface.label")}</label>
-                <select id="trafficIface" value={selectedIface} onChange={(e) => setSelectedIface(e.target.value)} className={cn(UI_INPUT, "w-auto text-xs")}>
-                  <option value="">{t("trafficPage.iface.auto")}</option>
-                  {summary.currentServer.interfaces.map((item) => <option key={item.iface} value={item.iface}>{item.iface}</option>)}
-                </select>
-                <span className="text-xs text-[var(--text-muted)]">{t("trafficPage.lastUpdated", { date: formatDateTime(summary.timestamp, locale) })}</span>
+                <SegmentedControl
+                  size="sm"
+                  ariaLabel={t("trafficPage.historyScopeLabel")}
+                  value={historyScope}
+                  onChange={setHistoryScope}
+                  options={SCOPE_BUTTONS.map(({ scope, label, labelKey }) => ({ value: scope, label: labelKey ? t(labelKey) : label }))}
+                />
+                <span className="flex items-center gap-2">
+                  <label className="ui-label" htmlFor="trafficIface">{t("trafficPage.iface.label")}</label>
+                  <select id="trafficIface" value={selectedIface} onChange={(e) => setSelectedIface(e.target.value)} className={cn(UI_INPUT, "w-auto text-xs")}>
+                    <option value="">{t("trafficPage.iface.auto")}</option>
+                    {summary.currentServer.interfaces.map((item) => <option key={item.iface} value={item.iface}>{item.iface}</option>)}
+                  </select>
+                </span>
+                <span className="text-xs text-[var(--text-muted)]">{t(HISTORY_HINT_KEYS[historyScope])} · {t("trafficPage.lastUpdated", { date: formatDateTime(summary.timestamp, locale) })}</span>
               </div>
               {primary ? (
                 <>
@@ -387,66 +343,6 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
           </>
         ) : null}
 
-        <Card title={t("trafficPage.card.remote")}>
-          {remoteError ? <Notice tone="danger" compact className="mb-3">{remoteError}</Notice> : null}
-          {remoteLoading && !remoteServers ? (
-            <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--color-action-bg)]" />
-              {t("trafficPage.remoteSampling")}
-            </div>
-          ) : !remoteServers ? null : remoteServers.length === 0 ? (
-            <EmptyState
-              icon={<Activity size={20} />}
-              text={t("trafficPage.noRemote")}
-              action={<ButtonLink href="/servers" size="sm" variant="secondary">{t("trafficPage.gotoServers")}</ButtonLink>}
-            />
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {(remoteServers ?? []).map((node) => (
-                <div data-inset="" key={node.serverId} className="p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-[var(--text-primary)]">{node.serverName}</div>
-                      <div className="mt-1 text-xs text-[var(--text-muted)]">{node.host}</div>
-                    </div>
-                    <StatusBadge
-                      tone={node.error ? "danger" : node.primaryInterface ? "success" : "neutral"}
-                      size="sm"
-                    >
-                      {node.error
-                        ? t("trafficPage.badge.samplingFailed")
-                        : node.primaryInterface
-                          ? t("trafficPage.badge.onlineIface", { iface: node.primaryInterface.iface })
-                          : t("trafficPage.badge.noIface")}
-                    </StatusBadge>
-                  </div>
-                  {node.error ? (
-                    <div className="mt-3 break-all text-xs text-[var(--danger)]">{node.error}</div>
-                  ) : node.primaryInterface ? (
-                    <>
-                      <div className="mt-3 grid grid-cols-2 gap-2">
-                        <div className="rounded-lg bg-[var(--surface-elevated)] px-3 py-2 text-[var(--text-primary)]">
-                          <div className="text-xs text-[var(--text-muted)]">{t("trafficPage.rxShort")}</div>
-                          <div className="text-sm font-semibold tabular-nums">{node.primaryInterface.rxRateLabel}</div>
-                        </div>
-                        <div className="rounded-lg bg-[var(--surface-elevated)] px-3 py-2 text-[var(--text-primary)]">
-                          <div className="text-xs text-[var(--text-muted)]">{t("trafficPage.txShort")}</div>
-                          <div className="text-sm font-semibold tabular-nums">{node.primaryInterface.txRateLabel}</div>
-                        </div>
-                      </div>
-                      <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)]">
-                        <div>{t("trafficPage.rxTotal", { value: node.primaryInterface.rxLabel })}</div>
-                        <div>{t("trafficPage.txTotal", { value: node.primaryInterface.txLabel })}</div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="mt-3 text-xs text-[var(--text-muted)]">{t("trafficPage.noPrimaryIface")}</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
       </div>
     </PageShell>
   );

@@ -258,22 +258,13 @@ test("traffic history range and refresh controls", async ({ page }) => {
 	test.setTimeout(90_000);
 	await login(page);
 
-	const localSummary = page.waitForResponse((response) => {
-		const url = new URL(response.url());
-		return url.pathname === "/api/traffic/summary" && !url.searchParams.has("include");
-	});
-	const remoteSummary = page.waitForResponse((response) => {
-		const url = new URL(response.url());
-		return url.pathname === "/api/traffic/summary" && url.searchParams.get("include") === "remote";
-	});
+	const answered = (pathname: string) => page.waitForResponse((response) => new URL(response.url()).pathname === pathname);
+	const first = Promise.all([answered("/api/traffic/summary"), answered("/api/traffic/servers")]);
 	await page.goto("/traffic");
-	await Promise.all([localSummary, remoteSummary]);
+	await first;
 	await page.getByRole("button", { name: /^7d$/ }).click();
 	await expect(page.getByText(/7\s*天|7\s*days/i).first()).toBeVisible();
-	const refreshed = page.waitForResponse((response) => {
-		const url = new URL(response.url());
-		return url.pathname === "/api/traffic/summary" && !url.searchParams.has("include");
-	});
+	const refreshed = Promise.all([answered("/api/traffic/summary"), answered("/api/traffic/servers")]);
 	await page.getByRole("button", { name: /刷新|Refresh/i }).first().click();
 	await refreshed;
 	const iface = page.locator("#trafficIface");

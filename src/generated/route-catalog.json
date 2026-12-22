@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-22T16:21:19.005Z",
+  "generatedAt": "2026-12-22T17:33:52.586Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 231,
+    "apiRoutes": 232,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -7253,6 +7253,29 @@
       }
     },
     {
+      "path": "/api/traffic/servers",
+      "file": "src/app/api/traffic/servers/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:read"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ]
+      }
+    },
+    {
       "path": "/api/traffic/summary",
       "file": "src/app/api/traffic/summary/route.ts",
       "methods": [
@@ -7260,9 +7283,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "server:read",
-        "storage:manage-node",
-        "storage:read"
+        "server:read"
       ],
       "methodPermissions": {
         "GET": [

@@ -4,6 +4,9 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **The traffic page shows every server at once.** It opened an SSH session to each server on every refresh: one server that did not answer held the whole list back for twelve seconds, the first view read 0 B/s everywhere, and Windows servers had no figures. It now reads the samples the hub takes anyway: the current rate, this month's traffic, the share of a monthly allowance and the time of the sample, the busiest server first and the totals on top. `GET /api/traffic/servers` is new; `/api/traffic/summary` describes the hub's own interfaces only.
+- **A server's traffic is that of its network card.** On a Windows server that runs a VPN or proxy client, the client's tunnel was taken for the card, and only what went through it was counted.
+
 ## [0.2.2] - 2026-12-22
 
 - **Alerts reach WeChat and QQ.** Settings offer two more channels: WeChat through Server酱, PushPlus or the robot of a WeCom group, and QQ through an official QQ bot. "Link my QQ" finds the recipient: send the bot the number on the page. Alert rules, their test button, the dashboard's checklist and the health page know both. Mail, Telegram, WeChat and QQ messages now carry a link to the page they are about.

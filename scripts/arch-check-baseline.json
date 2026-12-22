@@ -46,7 +46,7 @@
     "layers.privateDomainImports": {
       "title": "imports bypassing declared domain entry points (per caller and target)",
       "gate": "capped",
-      "value": 268,
+      "value": 267,
       "items": {
         "src/app/api/agent/v1/files/route.ts -> src/lib/storage/agent-file-queue.ts": 1,
         "src/app/api/backups/offsite/dry-run/route.ts -> src/lib/storage/offsite/dry-run.ts": 1,
@@ -241,7 +241,6 @@
         "src/lib/media/service.ts -> src/lib/storage/recursive-index.ts": 1,
         "src/lib/media/service.ts -> src/lib/storage/serialize-bigint.ts": 1,
         "src/lib/media/service.ts -> src/lib/storage/staging-paths.ts": 1,
-        "src/lib/monitoring/traffic-summary.ts -> src/lib/storage/drivers/capabilities.ts": 1,
         "src/lib/operation-task/detail-visibility.ts -> src/lib/storage/access-control.ts": 1,
         "src/lib/public-status/platform.ts -> src/lib/storage/health.ts": 1,
         "src/lib/quick-service/adapters.ts -> src/lib/storage/direct-access-url.ts": 1,
