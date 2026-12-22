@@ -104,6 +104,7 @@ export function AiOpsPageClient({
 	const [editingProvider, setEditingProvider] = useState(
 		initialSettings.providerId ?? "",
 	);
+	const [analysisPaused, setAnalysisPaused] = useState(storedProvider?.approved === false);
 	const [selectedLogId, setSelectedLogId] = useState<string | null>(
 		initialLogs[0]?.id ?? null,
 	);
@@ -254,13 +255,15 @@ export function AiOpsPageClient({
 	const saveSettings = useCallback(async (reauthorize = false) => {
 		if (!canManage) return;
 		setSavingSettings(true);
+		// The provider goes along only when it was changed here: the saved one may be a colleague's.
+		const approves = reauthorize || editingProvider !== (settings.providerId ?? "");
 		try {
 			const body = await api.patch<AiOpsSettings>("/api/ai/ops/settings", {
 				mode: settings.mode,
-				// The provider goes along only when it was changed here: the saved one may be a colleague's.
-				...(reauthorize || editingProvider !== (settings.providerId ?? "") ? { providerId: editingProvider } : {}),
+				...(approves && { providerId: editingProvider }),
 				...(reauthorize && { reauthorizeProvider: true }),
 			});
+			if (approves) setAnalysisPaused(false);
 			setSettings(body);
 			setEditingProvider(body.providerId ?? "");
 			addToast("success", t("aiOpsPage.settings.saved"));
@@ -271,6 +274,7 @@ export function AiOpsPageClient({
 		}
 	}, [canManage, settings, editingProvider, addToast, t]);
 
+	const ownsProvider = providerOptions.some((provider) => provider.id === storedProvider?.id);
 	const row = useMemo(() => logs.find((log) => log.id === (focusedId ?? selectedLogId)), [logs, focusedId, selectedLogId]);
 	// A filter, pagination or the list read racing job completion can hide the exact result.
 	const remoteId = focusedId && (!row || row.status === "running") ? focusedId : null;
@@ -375,6 +379,18 @@ export function AiOpsPageClient({
 					requestAnimationFrame(() => document.getElementById("ai-ops-detail")?.scrollIntoView?.({ block: "start" }));
 				} }}>{t("aiOpsPage.actions.scanFinished")}</Notice>
 			)}
+			{analysisPaused && storedProvider ? (
+				<Notice
+					tone="warning"
+					data-ai-ops-paused=""
+					title={t("aiOpsPage.paused.title")}
+					action={canManage && ownsProvider && editingProvider === storedProvider.id
+						? { label: t("aiOpsPage.settings.reauthorize"), onClick: () => void saveSettings(true), disabled: savingSettings }
+						: undefined}
+				>
+					{t(`aiOpsPage.paused.${!storedProvider.available ? "gone" : ownsProvider ? "own" : "other"}`, { name: storedProvider.name ?? storedProvider.id })}
+				</Notice>
+			) : null}
 			<PageGuide
 				title={t("aiOpsPage.guide.title")}
 				summary={t("aiOpsPage.guide.summary")}

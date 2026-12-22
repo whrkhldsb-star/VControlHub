@@ -2,6 +2,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { getSetting } from "@/lib/settings/service";
+import { loadBoundAiOpsProvider } from "./provider-binding";
 import { AI_OPS_DEFAULT_SCHEDULE_HOUR } from "./types";
 
 async function loadInitialSettings() {
@@ -37,7 +38,10 @@ export async function getAiOpsPageSettings(session: SessionPayload) {
 			})
 		: null;
 	const storedProvider = settings.providerId
-		? { id: settings.providerId, name: storedRow?.name ?? null, defaultModel: storedRow?.defaultModel ?? null, available: storedRow?.enabled === true }
+		? {
+				id: settings.providerId, name: storedRow?.name ?? null, defaultModel: storedRow?.defaultModel ?? null, available: storedRow?.enabled === true,
+				approved: await loadBoundAiOpsProvider(settings.providerId) !== null,
+			}
 		: null;
 
 	return { settings, providerOptions, storedProvider, canManage };

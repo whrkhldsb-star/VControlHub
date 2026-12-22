@@ -37,6 +37,8 @@ export type AiOpsStoredProvider = {
 	name: string | null;
 	defaultModel: string | null;
 	available: boolean;
+	/** The scan may send it the fleet's state; without that it runs its built-in checks only. */
+	approved: boolean;
 };
 
 /** How the saved provider reads when it is not among the reader's own: by name, never as a bare id if it exists. */

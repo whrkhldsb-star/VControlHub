@@ -16,11 +16,20 @@ const activePlatformAdmin = {
 const endpointFields = { id: true, createdBy: true, type: true, baseUrl: true, defaultModel: true } as const;
 type Endpoint = Pick<AiProvider, keyof typeof endpointFields>;
 
-export function serializeAiOpsProviderBinding(provider: Endpoint): string {
-	const fingerprint = createHash("sha256")
-		.update(JSON.stringify([provider.type, provider.baseUrl, provider.defaultModel]))
-		.digest("hex");
+function bindingOver(provider: Endpoint, parts: Array<string | null>): string {
+	const fingerprint = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 	return JSON.stringify({ providerId: provider.id, ownerId: provider.createdBy, fingerprint });
+}
+
+/** The approval names who receives the fleet's state: the provider, its owner and its address. The model is free to change. */
+export function serializeAiOpsProviderBinding(provider: Endpoint): string {
+	return bindingOver(provider, [provider.type, provider.baseUrl]);
+}
+
+function isApproved(binding: string, provider: Endpoint): boolean {
+	return binding === serializeAiOpsProviderBinding(provider)
+		// compat(remove by 2027-06-30): approvals given before 2026-12-23 name the default model as well
+		|| binding === bindingOver(provider, [provider.type, provider.baseUrl, provider.defaultModel]);
 }
 
 export async function prepareAiOpsProviderBinding(providerId: string, ownerId: string) {
@@ -66,5 +75,5 @@ export async function loadBoundAiOpsProvider(providerId: string, db: Prisma.Tran
 			select: { ...endpointFields, name: true, apiKey: true, updatedAt: true },
 		}),
 	]);
-	return current.providerId === providerId && provider && current.binding === serializeAiOpsProviderBinding(provider) ? provider : null;
+	return current.providerId === providerId && provider && isApproved(current.binding, provider) ? provider : null;
 }

@@ -130,24 +130,18 @@ function toAiOpsLogWhere(input: AiOpsLogFilters) {
 	};
 }
 
-/** Count recent recommendation-mode actions still awaiting approval on /ai-ops. */
+/**
+ * The newest scan's actions that still await approval on /ai-ops. Each scan suggests what is needed now, so an older
+ * one's suggestions are superseded: counted together, one server that stays offline added one every day.
+ */
 export async function countPendingAiOpsRecommendations(): Promise<number> {
-	const rows = await prisma.aiOpsLog.findMany({
+	const newest = await prisma.aiOpsLog.findFirst({
 		where: { mode: "recommendation", status: { in: ["ok", "warning"] } },
 		orderBy: { createdAt: "desc" },
-		take: 20,
 		select: { actions: true },
 	});
-	let count = 0;
-	for (const row of rows) {
-		const actions = parseActions(row.actions, "recommendation") as AiOpsRecommendedAction[];
-		for (const action of actions) {
-			if (action.requiresApproval && !action.approvedAt && !action.executedAt) {
-				count += 1;
-			}
-		}
-	}
-	return count;
+	const actions = parseActions(newest?.actions ?? [], "recommendation") as AiOpsRecommendedAction[];
+	return actions.filter((action) => action.requiresApproval && !action.approvedAt && !action.executedAt).length;
 }
 
 export async function listAiOpsLogs(

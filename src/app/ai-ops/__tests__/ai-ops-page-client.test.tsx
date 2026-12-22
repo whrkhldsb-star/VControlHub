@@ -442,7 +442,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 				initialTotal={0}
 				initialSettings={{ ...initialSettings, providerId: "prov-other" }}
 				providerOptions={[{ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x" }]}
-				storedProvider={{ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true }}
+				storedProvider={{ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true, approved: true }}
 				canManage
 				canAutonomous={false}
 			/>,
@@ -464,7 +464,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 		const view = render(
 			<AiOpsPageClient initialSummary={initialSummary} initialLogs={initialLogs} initialHasMore={false} initialTotal={0}
 				initialSettings={{ ...initialSettings, providerId: "prov-other" }}
-				storedProvider={{ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true }}
+				storedProvider={{ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true, approved: true }}
 				canManage={false} canAutonomous={false} />,
 		);
 		expect(within(screen.getByLabelText("ai-ops-settings")).getByText("Team Claude · claude-y")).toBeInTheDocument();
@@ -473,10 +473,51 @@ describe("AiOpsPageClient conditional render audit", () => {
 		render(
 			<AiOpsPageClient initialSummary={initialSummary} initialLogs={initialLogs} initialHasMore={false} initialTotal={0}
 				initialSettings={{ ...initialSettings, providerId: "prov-gone" }}
-				storedProvider={{ id: "prov-gone", name: null, defaultModel: null, available: false }}
+				storedProvider={{ id: "prov-gone", name: null, defaultModel: null, available: false, approved: false }}
 				canManage={false} canAutonomous={false} />,
 		);
 		expect(within(screen.getByLabelText("ai-ops-settings")).getByText("prov-gone（已停用或已删除，扫描只用内置检查）")).toBeInTheDocument();
+	});
+
+	describe("while the scan runs without its AI analysis", () => {
+		const own = [{ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x" }];
+		const show = (storedProvider: { id: string; name: string | null; defaultModel: string | null; available: boolean; approved: boolean }, canManage = true) => render(
+			<AiOpsPageClient initialSummary={initialSummary} initialLogs={initialLogs} initialHasMore={false} initialTotal={0}
+				initialSettings={{ ...initialSettings, providerId: storedProvider.id }} providerOptions={canManage ? own : []}
+				storedProvider={storedProvider} canManage={canManage} canAutonomous={false} />,
+		);
+		const notice = () => screen.queryByText("AI 分析已暂停")?.closest<HTMLElement>("[data-ai-ops-paused]") ?? null;
+
+		it("says so and approves the provider again on the spot", async () => {
+			api.patch.mockResolvedValue({ mode: "recommendation", providerId: "prov-mine", scanScheduleHour: 3 });
+			show({ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x", available: true, approved: false });
+			expect(notice()).toHaveTextContent("“My OpenAI”需要重新授权");
+			await userEvent.click(within(notice()!).getByRole("button", { name: "重新授权此 AI 提供方" }));
+			await waitFor(() => expect(notice()).toBeNull());
+			expect(api.patch).toHaveBeenCalledWith("/api/ai/ops/settings", expect.objectContaining({ providerId: "prov-mine", reauthorizeProvider: true }));
+		});
+
+		it("keeps saying so when the approval fails", async () => {
+			api.patch.mockRejectedValue(new Error("offline"));
+			show({ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x", available: true, approved: false });
+			await userEvent.click(within(notice()!).getByRole("button", { name: "重新授权此 AI 提供方" }));
+			await waitFor(() => expect(addToast).toHaveBeenCalledWith("error", expect.stringContaining("保存设置失败")));
+			expect(notice()).not.toBeNull();
+		});
+
+		it("leaves the approval of a colleague's provider to its owner, and asks for another when it is gone", () => {
+			const view = show({ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true, approved: false });
+			expect(notice()).toHaveTextContent("需要由它的所有者重新授权");
+			expect(within(notice()!).queryByRole("button")).toBeNull();
+			view.unmount();
+			show({ id: "prov-gone", name: null, defaultModel: null, available: false, approved: false });
+			expect(notice()).toHaveTextContent("已停用或已删除");
+		});
+
+		it("says nothing while the provider is approved", () => {
+			show({ id: "prov-mine", name: "My OpenAI", defaultModel: "gpt-x", available: true, approved: true });
+			expect(notice()).toBeNull();
+		});
 	});
 
 	it("shows the logs of the latest filter even if an earlier filter's answer arrives later", async () => {

@@ -15,6 +15,7 @@ const summariseAiOpsMock = vi.fn();
 const getSettingMock = vi.fn();
 const aiProviderFindManyMock = vi.fn();
 const aiProviderFindUniqueMock = vi.fn();
+const loadBoundAiOpsProviderMock = vi.fn();
 
 vi.mock("@/lib/auth/page-guard", () => ({
 	requirePagePermission: requirePagePermissionMock,
@@ -29,6 +30,7 @@ vi.mock("@/lib/ai/ops/service", () => ({
 	listAiOpsLogs: listAiOpsLogsMock,
 	summariseAiOps: summariseAiOpsMock,
 }));
+vi.mock("@/lib/ai/ops/provider-binding", () => ({ loadBoundAiOpsProvider: loadBoundAiOpsProviderMock }));
 vi.mock("@/lib/settings/service", () => ({
 	getSetting: getSettingMock,
 }));
@@ -101,15 +103,16 @@ describe("/ai-ops page permission gate", () => {
 		listAiOpsLogsMock.mockResolvedValue([]);
 		getSettingMock.mockImplementation(async (key: string) => (key === "ai.ops.provider" ? "prov-other" : "recommendation"));
 		aiProviderFindUniqueMock.mockResolvedValue({ name: "Team Claude", defaultModel: "claude-y", enabled: true });
+		loadBoundAiOpsProviderMock.mockResolvedValueOnce({ id: "prov-other" }).mockResolvedValue(null);
 		const { default: AiOpsPage } = await import("../page");
 
 		const client = (await AiOpsPage()).props.children;
 		// Looked up by id alone: the options list holds only this administrator's own providers.
 		expect(aiProviderFindUniqueMock).toHaveBeenCalledWith({ where: { id: "prov-other" }, select: { name: true, defaultModel: true, enabled: true } });
-		expect(client.props.storedProvider).toEqual({ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true });
+		expect(client.props.storedProvider).toEqual({ id: "prov-other", name: "Team Claude", defaultModel: "claude-y", available: true, approved: true });
 
 		aiProviderFindUniqueMock.mockResolvedValue(null);
-		expect((await AiOpsPage()).props.children.props.storedProvider).toEqual({ id: "prov-other", name: null, defaultModel: null, available: false });
+		expect((await AiOpsPage()).props.children.props.storedProvider).toEqual({ id: "prov-other", name: null, defaultModel: null, available: false, approved: false });
 
 		getSettingMock.mockImplementation(async (key: string) => (key === "ai.ops.provider" ? "" : "recommendation"));
 		expect((await AiOpsPage()).props.children.props.storedProvider).toBeNull();

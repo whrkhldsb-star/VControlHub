@@ -75,6 +75,9 @@ function makePrismaMock() {
 				},
 			),
 			findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => store.logs.get(where.id)!),
+			findFirst: vi.fn(async ({ where }: { where: { mode: string; status: { in: string[] } } }) =>
+				[...store.logs.values()].filter((row) => row.mode === where.mode && where.status.in.includes(row.status))
+					.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null),
 			findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
 				return store.logs.get(where.id) ?? null;
 			}),
@@ -157,6 +160,7 @@ vi.mock("@/lib/health/service-alerts", () => ({
 
 import {
 	countAiOpsLogs,
+	countPendingAiOpsRecommendations,
 	completeScan,
 	createAiOpsLog,
 	executeRecommendation,
@@ -440,6 +444,26 @@ describe("executeRecommendation — mode-aware action gating", () => {
 			vi.useRealTimers();
 			executor.mockRestore();
 		}
+	});
+});
+
+describe("countPendingAiOpsRecommendations", () => {
+	it("counts what the newest scan suggests, not the same suggestion once per day", async () => {
+		const suggestion = { id: "server.offline.reco", action: "alert.evaluate", risk: "high", requiresApproval: true, reason: "offline" };
+		const scan = async (actions: unknown[], status = "warning") => {
+			const log = await createAiOpsLog({ triggerType: "scheduled", mode: "recommendation" });
+			Object.assign(store.logs.get(log.id)!, { status, actions });
+		};
+		expect(await countPendingAiOpsRecommendations()).toBe(0);
+		await scan([suggestion]);
+		await scan([suggestion, { ...suggestion, id: "resource.high-disk.reco" }]);
+		expect(await countPendingAiOpsRecommendations()).toBe(2);
+		await scan([{ ...suggestion, approvedAt: "2026-06-17T00:00:00.000Z", approved: true }]);
+		expect(await countPendingAiOpsRecommendations()).toBe(0);
+		await scan([], "error");
+		await scan([], "running");
+		await scan([suggestion]);
+		expect(await countPendingAiOpsRecommendations()).toBe(1);
 	});
 });
 
