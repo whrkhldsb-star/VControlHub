@@ -14,6 +14,8 @@ export default defineConfig({
 	expect: { timeout: 5_000 },
 	fullyParallel: true,
 	retries: process.env.CI ? 2 : 0,
+	// The second try is there for its trace. A test that needs it has met a race, more often the product's than its own.
+	failOnFlakyTests: Boolean(process.env.CI),
 	reporter: process.env.CI ? "github" : "list",
 	outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? ".playwright-output/test-results",
 	use: {
