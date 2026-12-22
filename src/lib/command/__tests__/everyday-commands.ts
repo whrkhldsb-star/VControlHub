@@ -8,7 +8,7 @@ export const EVERYDAY_LINUX = [
   "for i in {1..5}; do curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:3000/health; sleep 1; done",
   "for s in nginx redis postgresql; do systemctl is-active $s; done",
   "while read -r line; do echo \"$line\"; done < /tmp/list.txt",
-  "find /var/log -name '*.log' -exec gzip {} \;",
+  "find /var/log -name '*.log' -exec gzip {} \\;",
   "find /srv/app -type f -name '*.js' | xargs -I{} grep -l foo {}",
   "find . -type f -exec chmod 644 {} +",
   "cat > /etc/nginx/conf.d/app.conf <<'EOF'\nserver {\n  listen 80;\n  server_name example.com;\n  location / { proxy_pass http://127.0.0.1:3000; }\n}\nEOF\nnginx -t && systemctl reload nginx",
@@ -83,7 +83,7 @@ export const EVERYDAY_LINUX = [
   "source .venv/bin/activate && pip install x", ". /etc/os-release; echo $PRETTY_NAME", "trap 'echo bye' EXIT; sleep 1", "sudo su - postgres -c 'psql -l'", "sudo bash -c 'echo 1 > /tmp/x'",
   "sudo -E apt-get install -y x", "sudo -i", "su - bob", "type -a node", "command -v docker", "env | sort", "printenv PATH", "history | tail", "alias ll='ls -l'",
   "rm -rf node_modules && npm ci", "rm -rf dist build .next", "rm -rf /tmp/build-42 /var/tmp/x", "rm -rf /tmp/*", "find /tmp/cache -delete", "apt-get clean && rm -rf /var/lib/apt/lists/*", "rm -rf ~/.cache/pip", "eval \"$(ssh-agent -s)\" && ssh-add /tmp/deploy",
-  "tmp=$(mktemp -d); tar xzf a.tgz -C \"$tmp\"; cp -r \"$tmp\"/app /srv/; rm -rf \"$tmp\"", "supervisorctl shutdown", "fdisk -l", "fdisk -l /dev/sda", "docker system prune -af", "iptables -L -n -v -x", "shutdown -c", "mysqladmin shutdown", "dd if=/dev/zero of=/swapfile bs=1M count=1024",
+  "tmp=$(mktemp -d); tar xzf a.tgz -C \"$tmp\"; cp -r \"$tmp\"/app /srv/; rm -rf \"$tmp\"", "supervisorctl shutdown", "rclone copy /srv/data remote:data", "aws s3 cp x s3://bucket/", "lxc restart web", "virsh destroy vm1", "fdisk -l", "fdisk -l /dev/sda", "docker system prune -af", "iptables -L -n -v -x", "shutdown -c", "mysqladmin shutdown", "dd if=/dev/zero of=/swapfile bs=1M count=1024",
   "find /var/log -name '*.gz' -mtime +30 -delete", "curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc", "curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.32/deb/Release.key | gpg --dearmor -o /etc/apt/keyrings/k8s.gpg",
   "cp .env.example config.sample", "diff <(curl -s http://127.0.0.1/a) <(curl -s http://127.0.0.1/b)", "X=$(curl -s https://ifconfig.me); echo $X", "tail -f /var/log/syslog", "watch df -h", "custom_unknown_tool --run",
 ];

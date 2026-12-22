@@ -44,6 +44,14 @@ const findOperands = operandsOf(program("find"));
 const deletesRegistryKey = inOrder(program("reg"), word("delete", "i"));
 const REGISTRY_VALUE = word("/v[ea]?", "i");
 
+const listsFolders = inOrder(program("Get-ChildItem|gci|dir|ls"), word("-r(?:e\\w*)?", "i"));
+const LISTING_NARROWS = /\s-(?:Filter|Include|Exclude)\b|\|\s*(?:Where(?:-Object)?\b|\?)/i;
+/** `Get-ChildItem … -Recurse | Remove-Item`: PowerShell's `find … -delete`. */
+const deletesListing: CommandTest = ({ pipelines }) => pipelines.some((pipeline) => {
+  const [listing, ...stages] = pipeline.split("|");
+  return listsFolders(listing!) && !LISTING_NARROWS.test(pipeline) && stages.some((stage) => deletionOperands(`${stage} `) !== null);
+});
+
 const deletesDirectoryTree = anyStatement((statement) =>
   deletesFolders(statement) ||
   (findDeletes(statement) && !FIND_NARROWS.test(statement) && !isDisposable(findOperands(statement)![0] ?? "")) ||
@@ -218,7 +226,16 @@ const ACCESS_SERVICES = "sshd?|networking|network|NetworkManager|systemd-network
 
 /** Losing a directory tree, an account, the way in or everything a cluster runs: needs a person, in every mode but Full auto. */
 export const IRREVERSIBLE_RULES: readonly PatternRule[] = [
-  { reason: "high.recursive_deletion", test: deletesDirectoryTree },
+  {
+    reason: "high.recursive_deletion",
+    test: anyOf(
+      deletesDirectoryTree,
+      deletesListing,
+      inStatement(program("btrfs"), /\bsubvolume\s+delete\b/),
+      inStatement(program("rclone"), word("purge|delete")),
+      inStatement(program("aws"), word("rb")),
+    ),
+  },
   { reason: "high.system_directory_change", test: changesSystemDirectory },
   {
     reason: "high.account_deletion",
@@ -245,6 +262,10 @@ export const IRREVERSIBLE_RULES: readonly PatternRule[] = [
     reason: "high.infrastructure_deletion",
     test: anyOf(
       inStatement(program("terraform|tofu|terragrunt|pulumi"), word("-{0,2}destroy")),
+      inStatement(program("qm|pct|lxc|incus|multipass|vagrant"), word("destroy|delete|purge")),
+      inStatement(program("virsh"), word("undefine|vol-delete|pool-delete")),
+      inStatement(program("kubeadm"), word("reset")),
+      inStatement(program("aws"), word("terminate-instances|delete-\\S+")),
       inStatement(program("kubectl|oc"), word("delete"), /\s(?:ns|namespaces?|pvc?|persistentvolume(?:claim)?s?|crds?|customresourcedefinitions?|nodes?|statefulsets?|sts|--all(?:-namespaces)?)(?=[\s/]|$)/i),
     ),
   },
