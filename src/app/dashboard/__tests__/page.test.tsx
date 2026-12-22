@@ -133,6 +133,7 @@ vi.mock("@/lib/db", () => ({
     },
     // 仪表盘拖拽重排总开关 — 默认 true (settings.service DEFAULTS)
     setting: {
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn().mockResolvedValue(null),
     },
   },
