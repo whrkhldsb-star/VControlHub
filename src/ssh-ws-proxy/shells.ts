@@ -24,8 +24,7 @@ import { SSH_DETACH_TTL_MS } from "./runtime";
 // WebSocket, exactly as before.
 
 const SSH_MAX_DETACHED_SESSIONS = 32;
-const SSH_MAX_DETACHED_PER_USER = 4;
-/** Terminals one account may have open at once. */
+/** Terminals one account may have open at once. A reload brings all of them back, so as many are kept. */
 const SSH_MAX_TERMINALS_PER_USER = 8;
 const activeSshConnectionsByUser = new Map<string, number>();
 
@@ -179,14 +178,21 @@ export function endShellSession(session: ShellSession, notice?: ShellNotice, rea
 	try { session.sshClient.end(); } finally { session.releaseRegistration?.(); }
 }
 
+/** Room for one more kept shell: an account at its limit gives up the one it left longest ago. */
+function makeRoomToDetach(userId: string): boolean {
+	if ((detachedSessionsByUser.get(userId) ?? 0) < SSH_MAX_TERMINALS_PER_USER && detachedSessions.size < SSH_MAX_DETACHED_SESSIONS) return true;
+	const oldest = Array.from(detachedSessions.values()).find((kept) => kept.userId === userId);
+	if (!oldest) return false;
+	endShellSession(oldest);
+	return true;
+}
+
 /** The browser went away: keep the shell for a reconnect when allowed, else end it. */
 export function detachShellSession(session: ShellSession) {
 	session.claiming = false;
 	session.attachment = null;
 	if (session.ended) return;
-	const roomLeft = detachedSessions.size < SSH_MAX_DETACHED_SESSIONS
-		&& (detachedSessionsByUser.get(session.userId) ?? 0) < SSH_MAX_DETACHED_PER_USER;
-	if (!session.keepAlive || SSH_DETACH_TTL_MS <= 0 || !session.stream || !roomLeft) {
+	if (!session.keepAlive || SSH_DETACH_TTL_MS <= 0 || !session.stream || !(detachedSessions.has(session.id) || makeRoomToDetach(session.userId))) {
 		endShellSession(session);
 		return;
 	}

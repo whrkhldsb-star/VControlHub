@@ -406,6 +406,14 @@ describe("SSH terminal connection", () => {
 		expect(saved.at(-1)).toBeNull();
 		connection.dispose();
 
+		// The gateway no longer has it: the page learns that this shell is another one.
+		const gone = setup({ resumeStore: { load: () => "shell-8", save: () => undefined } });
+		gone.connection.start();
+		await flush();
+		FakeSocket.instances.at(-1)!.attach({ resumeId: "shell-11", resumed: false });
+		expect(gone.sessions.at(-1)).toMatchObject({ resumed: false, afterReconnect: true });
+		gone.connection.dispose();
+
 		const ended: Array<string | null> = [];
 		const second = setup({ resumeStore: { load: () => null, save: (id) => { ended.push(id); } } });
 		second.connection.start();

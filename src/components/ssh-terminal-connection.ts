@@ -19,7 +19,7 @@ type ConnectionTerminal = {
 export type SshSessionInfo = {
 	/** The gateway continued an existing shell (after a drop, or after a page reload). */
 	resumed: boolean;
-	/** This terminal had shown a shell before (false for the first shell). */
+	/** There was a shell before this one: this terminal had shown it, or a reloaded page asked to go on with it. */
 	afterReconnect: boolean;
 	/** How long the gateway keeps this shell after a drop; 0 when it does not. */
 	keepAliveMs: number;
@@ -78,6 +78,8 @@ function createShell(options: SshTerminalConnectionOptions) {
 	/** Bytes of the current shell's output this terminal has (an absolute offset). */
 	let receivedBytes = 0;
 	let shownShell = false;
+	/** This attempt asks the gateway to go on with an earlier shell. */
+	let resuming = false;
 
 	const rememberShell = (id: string | null) => {
 		resumeId = id;
@@ -87,20 +89,19 @@ function createShell(options: SshTerminalConnectionOptions) {
 	function session(msg: GatewayMessage) {
 		rememberShell(typeof msg.resumeId === "string" ? msg.resumeId : null);
 		const resumed = msg.resumed === true;
-		const afterReconnect = shownShell;
 		// Where the output that follows starts in this shell's output.
 		receivedBytes = Number.isSafeInteger(msg.offset) && Number(msg.offset) >= 0 ? Number(msg.offset) : 0;
-		if (afterReconnect && !resumed) {
+		if (shownShell && !resumed) {
 			resetTerminalModes(terminal);
 			terminal.write(`\r\n\u001b[2m${t("sshTerminalModal.sessionFreshLine")}\u001b[0m\r\n`);
 		}
-		shownShell = true;
 		options.onSession({
 			resumed,
-			afterReconnect,
+			afterReconnect: shownShell || resuming,
 			keepAliveMs: Number.isFinite(msg.keepAliveMs) ? Number(msg.keepAliveMs) : 0,
 			replayTruncated: msg.replayTruncated === true,
 		});
+		shownShell = true;
 	}
 
 	function output(bytes: Uint8Array, rendered: () => void) {
@@ -114,7 +115,7 @@ function createShell(options: SshTerminalConnectionOptions) {
 
 	function url(token: string) {
 		const keepAlive = options.keepAlive();
-		const resuming = keepAlive && resumeId !== null;
+		resuming = keepAlive && resumeId !== null;
 		return buildSshWebSocketUrl({
 			pageProtocol: options.location.protocol,
 			host: options.location.host,

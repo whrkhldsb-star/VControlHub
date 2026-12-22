@@ -314,6 +314,20 @@ it("drops a detached shell once the grace period runs out", async () => {
   expect(state.stream).not.toBe(stream);
 });
 
+it("keeps as many shells for a reload as one may open, and gives up the one left longest ago for another", async () => {
+  const left: Array<{ resumeId: string; stream: typeof state.stream }> = [];
+  for (let i = 0; i < 9; i += 1) {
+    const socket = await connect(true, "&keepAlive=1");
+    left.push({ resumeId: sessionMessage(socket)!.resumeId!, stream: state.stream });
+    socket.close();
+    expect(left.filter((shell) => shell.stream.close.mock.calls.length > 0)).toHaveLength(Math.max(0, i - 7));
+  }
+  expect(left[0]!.stream.close).toHaveBeenCalled();
+  expect(sessionMessage(await connect(true, `&keepAlive=1&resume=${left[8]!.resumeId}`))?.resumed).toBe(true);
+  expect(sessionMessage(await connect(true, `&keepAlive=1&resume=${left[1]!.resumeId}`))?.resumed).toBe(true);
+  expect(sessionMessage(await connect(true, `&keepAlive=1&resume=${left[0]!.resumeId}`))?.resumed).toBe(false);
+});
+
 it("never hands a detached shell to another account", async () => {
   const socket = await connect(true, "&keepAlive=1");
   const { resumeId } = sessionMessage(socket)!;
