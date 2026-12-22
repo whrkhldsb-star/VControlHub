@@ -145,7 +145,7 @@ export function AppTopbar({ appName }: { appName: string }) {
 						const hiddenOnPhone = Boolean(crumb.group) && !last;
 						const separatorHiddenOnPhone = Boolean(crumbs[index - 1]?.group);
 						return (
-							<li key={`${index}-${crumb.label}`} className={cn("flex min-w-0 items-center gap-1", hiddenOnPhone && "max-sm:hidden", !last && "shrink-[2] max-sm:shrink-[20]")}>
+							<li key={`${index}-${crumb.label}`} className={cn("flex min-w-0 items-center gap-1", hiddenOnPhone && "max-sm:hidden", last ? "max-sm:max-w-full max-sm:shrink-0" : "shrink-[2]")}>
 								{index > 0 ? <IconChevronRight size={13} className={cn("shrink-0 text-[var(--text-disabled)]", separatorHiddenOnPhone && "max-sm:hidden")} /> : null}
 								{crumb.href && !last ? (
 									<Link href={crumb.href} className="truncate text-[var(--text-muted)] transition hover:text-[var(--text-primary)]">

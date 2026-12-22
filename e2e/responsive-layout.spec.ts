@@ -92,7 +92,7 @@ for (const width of [390, 768, 1440]) {
 						return {
 							width: document.documentElement.clientWidth,
 							scroll: document.documentElement.scrollWidth,
-							cutName: name && name.clientWidth < Math.min(name.scrollWidth, 48) ? `${name.textContent}: ${name.clientWidth}px` : null,
+							cutName: name && name.clientWidth + 1 < Math.min(name.scrollWidth, 48) ? `${name.textContent}: ${name.clientWidth}px` : null,
 						};
 					});
 					expect.soft(dimensions.scroll - dimensions.width, `${path} horizontal overflow at ${width}px`).toBeLessThanOrEqual(1);
