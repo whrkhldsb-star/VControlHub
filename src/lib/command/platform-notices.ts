@@ -10,6 +10,7 @@ import { t } from "@/lib/i18n/service-translations";
 export const PLATFORM_NOTICE = {
   cancelled: "Command has been cancelled; SSH subprocess terminated.",
   cancelledBeforeDispatch: "Command cancelled before dispatch",
+  cancelRequested: (reason?: string) => `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}`,
   mayStillRun: "The local SSH connection was closed; the remote process may still be running — check it before running the command again.",
   connectionClosed: "SSH connection closed.",
   timedOut: (timeoutMs: number) => `Command execution exceeded ${timeoutMs}ms, terminated.`,
@@ -30,6 +31,8 @@ const EXACT: Record<string, string> = {
 function localizeLine(line: string, locale: Locale): string {
   const exact = EXACT[line.trim()];
   if (exact) return t(exact, locale);
+  const cancelled = /^Command cancellation requested\.(?: Reason: (.+))?$/.exec(line.trim());
+  if (cancelled) return cancelled[1] ? t("backend.command.notice.cancelRequestedBecause", locale, { reason: cancelled[1] }) : t("backend.command.notice.cancelRequested", locale);
   const timeout = /^Command execution exceeded (\d+)ms, terminated\.$/.exec(line.trim());
   if (timeout) return t("backend.command.notice.timedOut", locale, { seconds: String(Math.round(Number(timeout[1]) / 1000)) });
   const agent = /^Agent unavailable on (.+); Windows nodes have no SSH fallback channel\.$/.exec(line.trim());

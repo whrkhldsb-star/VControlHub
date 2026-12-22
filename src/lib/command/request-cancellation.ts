@@ -9,6 +9,7 @@ import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-
 import { commandLog } from "./execution-log-messages";
 import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
+import { PLATFORM_NOTICE } from "./platform-notices";
 import type { CommandSessionScope } from "./request-submission";
 import { cancelActiveCommandChild } from "./service-execution";
 
@@ -73,7 +74,7 @@ export async function cancelCommandRequest(input: CancelCommandInput) {
   // Checked at run time too: a call that carries a session is a person's, whatever else it says.
   const source: CommandCancellationSource = input.session ? "OPERATOR" : input.source ?? "OPERATOR";
 
-  const { stderr } = await maskOutputAtRestFor({ stdout: null, stderr: `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}` });
+  const { stderr } = await maskOutputAtRestFor({ stdout: null, stderr: PLATFORM_NOTICE.cancelRequested(reason) });
   await prisma.$transaction(async tx => {
     // CAS claim FIRST so a concurrent finalize/recovery that already moved the
     // request to COMPLETED/FAILED/CANCELLED does not get SIGTERM while history

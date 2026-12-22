@@ -67,6 +67,8 @@ describe("the platform's own sentences in a command's error output", () => {
     expect(localizePlatformNotices(stored, "zh")).toBe("tick 3\n命令已中止，SSH 连接已断开。\n只断开了平台这一侧的 SSH 连接，远端的进程可能还在运行：再次执行前请先检查。");
     expect(localizePlatformNotices(PLATFORM_NOTICE.timedOut(90_000), "zh")).toBe("命令运行超过 90 秒，已停止等待。");
     expect(localizePlatformNotices(PLATFORM_NOTICE.noAgent("win-1"), "en")).toContain("The Agent on win-1 is offline");
+    expect(localizePlatformNotices(PLATFORM_NOTICE.cancelRequested(), "zh")).toBe("已请求取消。");
+    expect(localizePlatformNotices(PLATFORM_NOTICE.cancelRequested("写错了目录"), "zh")).toBe("已请求取消，原因：写错了目录");
     expect(localizePlatformNotices("bash: foo: command not found", "zh")).toBe("bash: foo: command not found");
     expect(localizePlatformNotices(null, "zh")).toBeNull();
   });
