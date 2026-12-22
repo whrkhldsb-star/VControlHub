@@ -1,5 +1,5 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -44,7 +44,8 @@ describe("MediaItemCard", () => {
     // <img src=/api/media/:id/stream#t=…> poster — N concurrent stream opens
     // per grid page were a resource leak (thumbnail API is image-only).
     expect(cover.querySelector('img')).toBeNull();
-    expect(screen.getByText(/视频预览/)).toBeInTheDocument();
+    expect(cover.querySelector("svg")).toBeInTheDocument();
+    expect(within(cover).getByText("视频")).toBeInTheDocument();
   });
 
   it("renders image thumbnails and audio icon covers with one visual style", () => {
@@ -56,7 +57,7 @@ describe("MediaItemCard", () => {
     );
 
     expect(screen.getByRole("img", { name: "photo.png 缩略图" })).toHaveAttribute("src", "/api/media/img_1/thumbnail");
-    expect(screen.getByRole("link", { name: /song\.mp3 音频预览/ })).toHaveTextContent("音频预览");
+    expect(within(screen.getByRole("link", { name: /song\.mp3 音频预览/ })).getByText("音频")).toBeInTheDocument();
   });
 
   it("opens media-owned player while keeping download and source-file actions", async () => {

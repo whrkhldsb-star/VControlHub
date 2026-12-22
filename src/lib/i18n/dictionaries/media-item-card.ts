@@ -32,7 +32,6 @@ export const zh: Record<string, string> = {
 	"mediaItemCard.type.image": "图片",
 	"mediaItemCard.type.other": "媒体",
 	"mediaItemCard.type.video": "视频",
-	"mediaItemCard.typePreview": "预览",
 	"mediaItemCard.unknown": "未知",
 	"mediaItemCard.unknownStorage": "未知存储",
 };
@@ -65,7 +64,6 @@ export const en: Record<string, string> = {
 	"mediaItemCard.type.image": "Image",
 	"mediaItemCard.type.other": "Media",
 	"mediaItemCard.type.video": "Video",
-	"mediaItemCard.typePreview": "preview",
 	"mediaItemCard.unknown": "Unknown",
 	"mediaItemCard.unknownStorage": "Unknown storage",
 };

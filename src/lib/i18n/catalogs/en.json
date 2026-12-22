@@ -4502,7 +4502,6 @@
   "mediaItemCard.type.image": "Image",
   "mediaItemCard.type.other": "Media",
   "mediaItemCard.type.video": "Video",
-  "mediaItemCard.typePreview": "preview",
   "mediaItemCard.unknown": "Unknown",
   "mediaItemCard.unknownStorage": "Unknown storage",
   "mediaPage.readEmpty": "No media yet. Ask a manager to scan media files.",

@@ -35,16 +35,11 @@ export function MediaCover({
       <ImageIcon size={32} />
     );
   const fallback = (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_top,rgba(34,211,238,0.24),transparent_45%),linear-gradient(135deg,color-mix(in srgb, var(--surface) 92%, transparent),rgba(30,41,59,0.88))] text-[var(--text-primary)]">
-      <div data-inset="" className="p-3">
-        {icon}
-      </div>
-      <span className="text-xs font-medium">
-        {mediaTypeLabel(item.mediaType, t)}
-        {t("mediaItemCard.typePreview")}
-      </span>
+    <div className="absolute inset-0 flex items-center justify-center bg-[linear-gradient(135deg,var(--accent-bg),var(--surface-elevated))] text-[var(--accent)]">
+      {icon}
     </div>
   );
+  // Avoid N concurrent /stream opens for video covers; the thumbnail API is image-only.
   const visual =
     item.mediaType ==="image" && fileHref ? (
       <Image
@@ -55,9 +50,6 @@ export function MediaCover({
         unoptimized
         className={coverClass}
       />
-    ) : item.mediaType ==="video" ? (
-      // Avoid N concurrent /stream opens for video covers; thumbnail API is image-only.
-      fallback
     ) : (
       fallback
     );
@@ -66,7 +58,7 @@ export function MediaCover({
   const content = (
     <>
       {visual} {typeBadge}
-      {item.mediaType !=="audio" && (
+      {item.mediaType ==="image" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
       )}
       <div className="absolute bottom-2 right-2 rounded-lg border border-[var(--border)]/10 bg-[color-mix(in_srgb,var(--surface)_40%,#000)] px-2 py-0.5 text-xs text-[var(--text-primary)] backdrop-blur">
@@ -75,7 +67,8 @@ export function MediaCover({
     </>
   );
   const ariaLabel = t("mediaItemCard.previewAriaLabel", { name: item.name, type: mediaTypeLabel(item.mediaType, t) });
-  const className ="relative block aspect-[4/3] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]";
+  // Without a picture there is little to show: on a phone, where cards stand one under the other, the cover is a strip.
+  const className = `relative block aspect-[4/3] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] ${item.mediaType === "image" ? "" : "max-sm:aspect-[4/1]"}`;
 
   if (!previewHref) {
     return (
