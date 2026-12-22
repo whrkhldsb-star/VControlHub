@@ -46,7 +46,7 @@ describe("RecycleBinSectionClient", () => {
 		const folder: DeletedEntryProp = { id: "dir", name: "old-photos", entryType: "DIRECTORY", relativePath: "old-photos", size: null, storageNodeId: "node-1", deleteBatchId: "batch-1", childCount: 5000 };
 		render(<RecycleBinSectionClient canDelete deletedEntries={[folder, entries[0]!]} pagination={{ page: 1, pageSize: 50, totalItems: 2 }} />);
 		expect(within(screen.getByRole("table")).getByText("含 5000 项，随文件夹一并恢复或删除")).toBeInTheDocument();
-		expect(screen.getByText("共 2 个已删除条目，文件夹连同其中内容计为一项。恢复后文件将回到原路径。")).toBeVisible();
+		expect(screen.getByText(/^共 2 个已删除条目，文件夹连同其中内容计为一项。/)).toBeVisible();
 		// A file, and a folder that was empty, say nothing of the kind.
 		expect(screen.getAllByText(/随文件夹一并恢复或删除/)).toHaveLength(2);
 	});

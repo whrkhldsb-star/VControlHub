@@ -243,18 +243,21 @@ export function FilesBrowserSpa({
                 inputRef={searchInputRef}
                 busy={contentSearch.state.loading}
               />
-              {!unavailable && <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
+              {unavailable ? null : !canEdit ? (
+                // Two greyed-out buttons did not say why, and on a phone nothing could.
+                <p className="text-xs text-[var(--text-muted)] sm:ml-auto">{t("filesBrowserSpa.readOnlyHere")}</p>
+              ) : <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
                 <ActionButton
                   variant="secondary"
                   icon={<FolderPlus aria-hidden />}
-                  disabled={!canEdit || uploadNodes.length === 0 || loading}
-                  title={!canEdit ? t("filesBrowserSpa.cannotCreateFolderNoPermission") : uploadNodes.length === 0 ? t("filesBrowserSpa.cannotCreateFolderNoNode") : undefined}
+                  disabled={uploadNodes.length === 0 || loading}
+                  title={uploadNodes.length === 0 ? t("filesBrowserSpa.cannotCreateFolderNoNode") : undefined}
                   onClick={() => setNewFolderOpen(true)}
                 >
                   {t("common.newFolder")}
                 </ActionButton>
                 <UploadMenu
-                  disabled={!canEdit || uploadNodes.length === 0 || loading}
+                  disabled={uploadNodes.length === 0 || loading}
                   onUploadFiles={() => {
                     if (directUpload) fileInputRef.current?.click();
                     else setUploadOpen(true);

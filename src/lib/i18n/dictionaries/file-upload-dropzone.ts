@@ -123,6 +123,7 @@ export const zh: Record<string, string> = {
   "filesBrowserSpa.searchPlaceholder": "节点名称、类型或 ID",
   "filesBrowserSpa.collapseNode": "折叠",
   "filesBrowserSpa.expandNode": "展开",
+  "filesBrowserSpa.readOnlyHere": "这里只能查看和下载，没有上传或新建的权限。",
   "filesBrowserSpa.cannotCreateFolderNoPermission":
     "没有文件编辑权限，无法新建文件夹",
   "filesBrowserSpa.cannotCreateFolderNoNode":
@@ -306,6 +307,7 @@ export const en: Record<string, string> = {
   "filesBrowserSpa.searchPlaceholder": "Node name, type, or ID",
   "filesBrowserSpa.collapseNode": "Collapse",
   "filesBrowserSpa.expandNode": "Expand",
+  "filesBrowserSpa.readOnlyHere": "View and download only: you may not upload or create anything here.",
   "filesBrowserSpa.cannotCreateFolderNoPermission":
     "No file edit permission, cannot create folder",
   "filesBrowserSpa.cannotCreateFolderNoNode":
