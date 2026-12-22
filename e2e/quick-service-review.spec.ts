@@ -1,6 +1,6 @@
 import { test, expect, prisma, responseFor } from "./helpers/local-journey";
 
-test("@t4-local changed remote catalog definition requires a second review before enqueue", async ({ lab }) => {
+test("changed remote catalog definition requires a second review before enqueue", async ({ lab }) => {
 	const teamId = await lab.team("catalog"), user = await lab.actor(teamId, "admin");
 	const serverId = await lab.server(teamId, true), slug = lab.key;
 	const src = await prisma.appSource.create({ data: { name: slug, displayName: slug, url: "https://example.invalid/fixture", lastSyncAt: new Date(), apps: { create: { name: slug, slug, image: "fixture/catalog:1", category: "other", defaultPort: 18081 } } } });

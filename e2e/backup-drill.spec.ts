@@ -3,7 +3,7 @@ import { readFile, rm } from "node:fs/promises";
 import { test, expect, prisma, responseFor } from "./helpers/local-journey";
 import { childPath } from "./helpers/test-database";
 
-test("@t4-local database backup and dry drill verify the exact artifact and preserve live data", async ({ lab }) => {
+test("database backup and dry drill verify the exact artifact and preserve live data", async ({ lab }) => {
 	test.setTimeout(240_000);
 	const sentinel = await lab.team("sentinel"), user = await lab.actor(sentinel, "admin");
 	const page = await lab.page(await lab.context(user), "/backups");

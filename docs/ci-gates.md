@@ -294,6 +294,16 @@ checks. Tenant fixtures require a loopback audit/test database. CI uses
 `vcontrolhub_ci_test` for application tests and `vcontrolhub_migrate_ci_test`
 for the migration chain and its integration tests.
 
+Its cross-page journeys (`e2e/helpers/local-journey.ts`) follow one task from
+start to end: AI execution modes, audit export, backup and restore drill, budget
+drafts, customer switching, deployment rollback, incidents, media scan, live
+notifications, quick-service review, two-factor recovery and shares. Each one
+creates its own customers, accounts, servers and files and removes them again, and
+all refuse a database whose name does not end in `_test`. The app and the tests
+share `STORAGE_ROOT`, `IMAGE_UPLOAD_DIR`, `FILE_VERSION_DIR` and `BACKUP_DIR`, and
+the server needs `AI_PROVIDER_PRIVATE_HOSTS=127.0.0.1` for the model provider the
+AI journey plays. `E2E_VIEW=phone` runs them at phone size.
+
 Responsive route sweeps use a fresh browser context per route with the signed
 test session restored. They wait for finite hydration/prefetch requests while
 allowing persistent EventSource connections. Navigation and authentication

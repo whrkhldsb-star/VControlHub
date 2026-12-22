@@ -4,7 +4,7 @@ const devURL = "http://127.0.0.1:3000";
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? devURL;
 const startDevServer = !/^(?:1|true|yes|on)$/i.test(process.env.PLAYWRIGHT_SKIP_WEB_SERVER?.trim() ?? "")
 	&& [devURL, "http://localhost:3000"].includes(new URL(baseURL).origin);
-const view = process.env.T4_VIEW;
+const view = process.env.E2E_VIEW;
 const enableCrossBrowser = process.env.PLAYWRIGHT_CROSS_BROWSER === "1" || process.env.CI === "true";
 
 export default defineConfig({

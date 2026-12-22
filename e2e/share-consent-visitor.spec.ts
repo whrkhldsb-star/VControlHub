@@ -3,7 +3,7 @@ import path from "node:path";
 import { test, expect, prisma, csrf, switchCustomer, responseFor } from "./helpers/local-journey";
 
 test.use({ trace: "off", screenshot: "off" });
-test("@t4-local anonymous share bytes, expiry and revoke; dirty edit and revision-bound All purge", async ({ lab }) => {
+test("anonymous share bytes, expiry and revoke; dirty edit and revision-bound All purge", async ({ lab }) => {
 	const a = await lab.team("share-a"), b = await lab.team("share-b");
 	const ctx = await lab.context(await lab.actor(a, "admin")), headers = await csrf(ctx);
 	const node = await lab.storage(a), other = await lab.storage(b);

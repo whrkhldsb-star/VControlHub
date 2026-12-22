@@ -354,6 +354,11 @@ jobs:
       APP_SLUG: vcontrolhub
       AUTH_SESSION_COOKIE_NAME: vcontrolhub_session
       STORAGE_ROOT: /tmp/vcontrolhub-e2e-storage
+      IMAGE_UPLOAD_DIR: /tmp/vcontrolhub-e2e-images
+      FILE_VERSION_DIR: /tmp/vcontrolhub-e2e-versions
+      BACKUP_DIR: /tmp/vcontrolhub-e2e-backups
+      # The AI journey answers as a model provider on this machine.
+      AI_PROVIDER_PRIVATE_HOSTS: 127.0.0.1
       # Specs write the metric rows they assert on. The fleet sampler would
       # replace them with its own probe of the fixture hosts within a run.
       HEALTH_SAMPLE_INTERVAL_MINUTES: "60"

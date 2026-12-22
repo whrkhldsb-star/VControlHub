@@ -1,6 +1,6 @@
 import { test, expect, csrf, switchCustomer } from "./helpers/local-journey";
 
-test("@t4-local customer navigation, stale tabs and API access follow membership changes", async ({ lab }) => {
+test("customer navigation, stale tabs and API access follow membership changes", async ({ lab }) => {
 	const a = await lab.team("a"), b = await lab.team("b");
 	const nodeA = await lab.server(a), nodeB = await lab.server(b);
 	const member = await lab.actor(a, "operator");

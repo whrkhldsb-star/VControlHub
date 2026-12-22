@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { test, expect, prisma, csrf, responseFor } from "./helpers/local-journey";
 import { encrypt } from "../src/lib/crypto/service";
 
-test("@t4-local Manual, Auto, expiring and renewed Full auto grants and legacy plans", async ({ lab }) => {
+test("Manual, Auto, expiring and renewed Full auto grants and legacy plans", async ({ lab }) => {
 	const teamId = await lab.team("ai");
 	const user = await lab.actor(teamId, "admin"); // Full auto is a platform-only grant.
 	for (const [key, value] of [["ai.maxAutomationMode", "full_auto"], ["ai.maxFullAutoTtlMinutes", "120"]] as const) {

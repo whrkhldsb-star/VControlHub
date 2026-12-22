@@ -70,11 +70,13 @@ async function runSuites(npm: string, database: string, controller: AbortControl
 		// Specs write the metric rows they assert on. The fleet sampler would
 		// replace them with its own probe of the fixture hosts within a run.
 		HEALTH_SAMPLE_INTERVAL_MINUTES: "60",
+		// The AI journey answers as a model provider on this machine.
+		AI_PROVIDER_PRIVATE_HOSTS: "127.0.0.1",
 		// A forced stop can bypass Playwright's teardown. Keep its fixture
 		// directories and browser profiles inside the runner's cleanup root.
 		TMPDIR: data, TEMP: data, TMP: data,
 		PLAYWRIGHT_BASE_URL: origin, PLAYWRIGHT_SKIP_WEB_SERVER: "1", CI: "true",
-		PLAYWRIGHT_CHANNEL: "", T4_VIEW: "", PUBLIC_STATUS_SCREENSHOT_DIR: "",
+		PLAYWRIGHT_CHANNEL: "", E2E_VIEW: "", PUBLIC_STATUS_SCREENSHOT_DIR: "",
 		NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", APP_SLUG: "vcontrolhub", AUTH_SESSION_COOKIE_NAME: "vcontrolhub_session",
 		E2E_ISOLATED_ACCOUNT: "0", E2E_DIRECT_SESSION: "0", E2E_TRUST_LOCAL_DB_SESSION: "0", UI_FULL_MATRIX: "0",
 		AUTH_SECRET: randomBytes(32).toString("hex"), AUTH_SESSION_SECRET: randomBytes(32).toString("hex"),

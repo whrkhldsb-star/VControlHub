@@ -10,7 +10,7 @@ function messages(page: Page) {
 	return frames;
 }
 
-test("@t4-local real budget notification and unread counts reach both tabs over /ws", async ({ lab }) => {
+test("real budget notification and unread counts reach both tabs over /ws", async ({ lab }) => {
 	const teamId = await lab.team("bell"), userId = await lab.actor(teamId, ["cost:read", "cost:manage"]);
 	const ctx = await lab.context(userId), control = await lab.context(await lab.actor(await lab.team("other"), "viewer"));
 	const pages = await Promise.all([ctx.newPage(), ctx.newPage(), control.newPage()]);

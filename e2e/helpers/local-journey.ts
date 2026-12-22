@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import bcrypt from "bcrypt";
+import { hashPassword } from "../../src/lib/auth/password";
 import { prisma } from "../../src/lib/db";
 import { installDirectSession } from "./direct-session";
 import { childPath, privateRoots } from "./test-database";
@@ -10,7 +10,7 @@ export { expect, prisma };
 type Roots = Awaited<ReturnType<typeof privateRoots>>;
 type Cleanup = () => Promise<unknown>;
 export class LocalJourney {
-	readonly key = `t4-${randomUUID()}`;
+	readonly key = `lab-${randomUUID()}`;
 	private readonly cleanups: Cleanup[] = [];
 	private readonly contexts: BrowserContext[] = [];
 	private readonly errors: string[] = [];
@@ -23,14 +23,14 @@ export class LocalJourney {
 		return id;
 	}
 	async actor(teamId: string, role: "admin" | "operator" | "viewer" | string[], password?: string) {
-		const id = `t4-${randomUUID()}`;
+		const id = `lab-${randomUUID()}`;
 		let template = `identity:${role}`;
 		if (Array.isArray(role)) {
 			template = id;
 			await prisma.identityTemplate.create({ data: { id, name: id, permissions: role } });
 			this.defer(() => prisma.identityTemplate.deleteMany({ where: { id } }));
 		}
-		await prisma.user.create({ data: { id, username: id, passwordHash: password ? await bcrypt.hash(password, 10) : "no-password-login", currentTeamId: teamId, mustChangePassword: false, status: "ACTIVE",
+		await prisma.user.create({ data: { id, username: id, passwordHash: password ? await hashPassword(password) : "no-password-login", currentTeamId: teamId, mustChangePassword: false, status: "ACTIVE",
 			...(role === "admin" ? { roles: { create: { role: { connect: { key: "admin" } } } } } : { teamMembership: { create: { teamId, identityTemplateId: template } } }) } });
 		this.defer(async () => {
 			await prisma.job.deleteMany({ where: { createdBy: id } });
@@ -40,7 +40,7 @@ export class LocalJourney {
 		return id;
 	}
 	async storage(teamId: string) {
-		const id = `t4-${randomUUID()}`, root = childPath(this.roots.storage, id);
+		const id = `lab-${randomUUID()}`, root = childPath(this.roots.storage, id);
 		await mkdir(root);
 		this.defer(async () => { await rm(root, { recursive: true, force: true }); await rm(childPath(this.roots.versions, id), { recursive: true, force: true }); });
 		await prisma.storageNode.create({ data: { id, name: id, teamId, driver: "LOCAL", basePath: root } });
@@ -52,7 +52,7 @@ export class LocalJourney {
 		return { id, root };
 	}
 	async server(teamId: string, enabled = false) {
-		const id = `t4-${randomUUID()}`;
+		const id = `lab-${randomUUID()}`;
 		// A closed loopback endpoint: no install or rollback can reach an external machine.
 		await prisma.server.create({ data: { id, name: id, teamId, host: "127.0.0.1", port: 1, username: "fixture", connectionType: "PASSWORD", enabled } });
 		this.defer(() => prisma.server.deleteMany({ where: { id } }));
@@ -91,10 +91,8 @@ export class LocalJourney {
 }
 
 export const test = base.extend<{ lab: LocalJourney }>({
-	lab: async ({ browser, baseURL }, runTest, info) => {
-		info.skip(process.env.T4_LOCAL !== "1", "Run with T4_LOCAL=1 against a private production build and worker");
-		if (!["desktop", "phone"].includes(process.env.T4_VIEW ?? "")) throw Error("Select T4_VIEW=desktop or phone");
-		const lab = new LocalJourney(await privateRoots(baseURL), browser, baseURL!, process.env.T4_VIEW === "phone");
+	lab: async ({ browser, baseURL }, runTest) => {
+		const lab = new LocalJourney(await privateRoots(), browser, baseURL!, process.env.E2E_VIEW === "phone");
 		try { await runTest(lab); } finally { await lab.close(); }
 	},
 });

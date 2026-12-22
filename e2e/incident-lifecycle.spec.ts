@@ -1,6 +1,6 @@
 import { test, expect, prisma, responseFor } from "./helpers/local-journey";
 
-test("@t4-local incident UI: acknowledge, filter and confirm resolution only in its customer", async ({ lab }) => {
+test("incident UI: acknowledge, filter and confirm resolution only in its customer", async ({ lab }) => {
 	const teamId = await lab.team("incident"), other = await lab.team("outside");
 	const user = await lab.actor(teamId, ["notification:manage"]), ctx = await lab.context(user);
 	const serverId = await lab.server(teamId);

@@ -10,7 +10,7 @@ import { childPath, privateRoots } from "./helpers/test-database";
 test("audit remediation HTTP blocks metadata leaks, admits COPY, enforces MOVE quota and revokes transferred images", async ({ browser, baseURL }) => {
   test.skip(process.env.AUDIT_REMEDIATION_ISOLATED !== "1", "Requires the dedicated audit-remediation database and app");
   test.setTimeout(120000);
-  const roots = await privateRoots(baseURL);
+  const roots = await privateRoots();
   const id = `boundary-${randomUUID()}`;
   const a = `${id}-a`, b = `${id}-b`, u = `${id}-u`, node = `${id}-n`, template = `${id}-t`, imageId = `${id}-image`;
   const root = childPath(roots.storage, id);

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { realpath } from "node:fs/promises";
+import { mkdir, realpath } from "node:fs/promises";
 import { prisma } from "../../src/lib/db";
 import { isolatedConnectionString } from "./isolated-account";
 
@@ -17,21 +17,18 @@ export async function requireTestDatabase() {
 	return { server, url };
 }
 
-/** The local journeys also write files, run pg_dump and temporarily change platform settings. */
-export async function privateRoots(baseURL: string | undefined) {
-	const { server, url } = await requireTestDatabase();
-	if (!/_test$/.test(server.db) || process.env.TEST_DATABASE_URL !== url.href || String(server.port) !== process.env.PGPORT
-		|| !baseURL || baseURL !== process.env.APP_BASE_URL || new URL(baseURL).hostname !== url.hostname
-		|| !process.env.T4_DATA || !process.env.APP_DIR) throw Error("Private app, PG port, *_test DB and T4_DATA must agree");
-	const data = await realpath(process.env.T4_DATA);
-	const app = await realpath(process.env.APP_DIR);
-	const root = path.dirname(data);
-	const [cluster] = await prisma.$queryRaw<{ dir: string }[]>`SELECT current_setting('data_directory') AS dir`;
-	if (!cluster || path.relative(path.dirname(app), root) || !path.relative(app, data) || path.relative(await realpath(cluster.dir), path.join(root, "pgdata"))) throw Error("App, data and PostgreSQL must belong to the same private run");
+/**
+ * The journeys also write files, run pg_dump and change platform settings for a while: only against a disposable
+ * database. The app and the tests share these directories, so both get them from the environment.
+ */
+export async function privateRoots() {
+	const { server } = await requireTestDatabase();
+	if (!/_test$/.test(server.db)) throw Error("The journeys need a disposable *_test database");
 	const managed = async (key: string) => {
-		if (!process.env[key]) throw Error(`Missing ${key}`);
-		const dir = await realpath(process.env[key]!);
-		return childPath(data, path.relative(data, dir));
+		const dir = process.env[key];
+		if (!dir) throw Error(`Set ${key} for the app and the tests alike`);
+		await mkdir(dir, { recursive: true });
+		return realpath(dir);
 	};
 	return { storage: await managed("STORAGE_ROOT"), images: await managed("IMAGE_UPLOAD_DIR"), versions: await managed("FILE_VERSION_DIR"), backups: await managed("BACKUP_DIR") };
 }

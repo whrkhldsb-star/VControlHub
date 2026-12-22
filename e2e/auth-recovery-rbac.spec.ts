@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { test, expect, responseFor } from "./helpers/local-journey";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
-test("@t4-local factor enrollment revokes old sessions and recovery codes are single use", async ({ lab }) => {
+test("factor enrollment revokes old sessions and recovery codes are single use", async ({ lab }) => {
 	const pass = `T4!${randomBytes(20).toString("hex")}`;
 	const user = await lab.actor(await lab.team("auth"), "viewer", pass);
 	const signIn = async () => {
@@ -35,8 +35,13 @@ test("@t4-local factor enrollment revokes old sessions and recovery codes are si
 	await expect(old).toHaveURL(/\/login\?/);
 	const recover = async (p: Page, code: string) => {
 		await expect(p).toHaveURL(/\/login\/verify-2fa/);
-		await p.getByText(/使用恢复码|Use a recovery code/i, { exact: true }).click();
-		await p.locator("#two-factor-recovery-code").fill(code);
+		const field = p.locator("#two-factor-recovery-code");
+		// The switch is drawn before the page can react to it: press it until the field is there.
+		await expect(async () => {
+			await p.getByText(/使用恢复码|Use a recovery code/i, { exact: true }).click();
+			await expect(field).toBeVisible({ timeout: 500 });
+		}).toPass();
+		await field.fill(code);
 		const verified = responseFor(p, "/api/auth/2fa/verify-login", "POST");
 		await p.locator('form button[type="submit"]').click();
 		return (await verified).status();

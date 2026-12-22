@@ -4,7 +4,7 @@ import { test, expect, prisma, csrf, responseFor } from "./helpers/local-journey
 import { childPath } from "./helpers/test-database";
 import { startMediaScan, waitForMediaScan } from "./helpers/media-scan";
 
-test("@t4-local durable worker scan restores its ID; deleting an image removes only its owned copy", async ({ lab }) => {
+test("durable worker scan restores its ID; deleting an image removes only its owned copy", async ({ lab }) => {
 	const team = await lab.team("media"), node = await lab.storage(team);
 	const perms = ["storage:read", "storage:write", "storage:delete", "media:manage", "image:read", "image:write"];
 	const ctx = await lab.context(await lab.actor(team, perms)), headers = await csrf(ctx);
@@ -46,7 +46,8 @@ test("@t4-local durable worker scan restores its ID; deleting an image removes o
 	const replacement = Buffer.from("independent replacement");
 	const replacedPath = childPath(node.root, replaced.relativePath!);
 	await writeFile(replacedPath + ".new", replacement);
-	await rename(replacedPath + ".new", replacedPath);
+	// Windows refuses to replace a file while the app still has it open.
+	await expect(() => rename(replacedPath + ".new", replacedPath)).toPass();
 	await page.goto("/image-bed");
 	await page.getByRole("searchbox", { name: /Image search/i }).fill(linked.filename);
 	await page.getByRole("button", { name: "Search", exact: true }).click();

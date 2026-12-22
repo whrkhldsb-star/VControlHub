@@ -1,6 +1,6 @@
 import { test, expect, prisma, switchCustomer, responseFor } from "./helpers/local-journey";
 
-test("@t4-local stale budget save conflicts and the correct customer's draft restores", async ({ lab }) => {
+test("stale budget save conflicts and the correct customer's draft restores", async ({ lab }) => {
 	const a = await lab.team("a"), b = await lab.team("b");
 	const ctx = await lab.context(await lab.actor(a, "admin"));
 	for (const id of [a, b]) {
