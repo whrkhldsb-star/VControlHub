@@ -178,6 +178,9 @@ describe("SETTINGS_SCHEMA risk classification (TR-014 schema audit)", () => {
       "ai.maxAutomationMode", "ai.maxFullAutoTtlMinutes", "ai.fullAutoAllowCritical",
       // Telegram Bot Token 错会让所有 Telegram 告警失败; 改后无法立即验证
       "telegram.botToken",
+      // The same for the key of a WeChat push service and the secret of a QQ bot.
+      "wechat.key",
+      "qq.appSecret",
       // 2026-10 settings expansion: lockout thresholds and the remember-me lifetime gate access;
       // the host-key pin can refuse every unpinned server; the upload cap, sampling interval
       // and audit retention change capacity, load and compliance posture.

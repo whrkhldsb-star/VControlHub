@@ -19,7 +19,7 @@ import { rememberRuntimeSettingNumber } from "./runtime-cache";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateSettingCaches } from "./cache-invalidation";
-import { isTruthySetting, parseChannelTargets } from "./channel-values";
+import { isTruthySetting, NOTIFICATION_TEST_KEYS, parseChannelTargets, parseWeChatService, pushKeyFrom, type NotificationTestChannel } from "./channel-values";
 import { isRecord } from "@/lib/type-guards";
 
 export { isValidSettingKey } from "./schema";
@@ -208,14 +208,6 @@ export async function setManySettings(
 
 /* ── Notification channel test ────────────────────────────── */
 
-export type NotificationTestChannel = "smtp" | "telegram";
-
-/** The settings each channel test reads from the page; anything else sent along is ignored. */
-export const NOTIFICATION_TEST_KEYS: Record<NotificationTestChannel, readonly string[]> = {
-	smtp: ["smtp.host", "smtp.port", "smtp.user", "smtp.pass", "smtp.from", "smtp.requireTls", "smtp.alertRecipients"],
-	telegram: ["telegram.botToken", "telegram.chatId"],
-};
-
 /** What a test send did: who got it, who refused it and why, or why the transport failed as a whole. */
 export type NotificationTestResult = {
 	ok: boolean;
@@ -246,8 +238,8 @@ function transportReason(error: unknown, secrets: string[]): string {
 }
 
 /**
- * Send a test message through SMTP or Telegram with the values on the settings page — saved or not — so a
- * wrong host, login, sender, bot token or chat id shows up here instead of at the first real alert. A secret
+ * Send a test message through one channel with the values on the settings page — saved or not — so a wrong host,
+ * login, sender, key or recipient shows up here instead of at the first real alert. A secret
  * left masked ("***") is the stored one, opened only for the test (one that does not open is refused, naming its
  * setting); for SMTP it is only sent to the server it was saved for (another host, port or user needs the password
  * typed again, as an SSH endpoint does). Nothing is stored.
@@ -258,7 +250,7 @@ export async function testNotificationChannel(
 	sender: { username: string },
 ): Promise<NotificationTestResult> {
 	const stored = await readStoredSettings(NOTIFICATION_TEST_KEYS[channel]);
-	const allowed = new Set(NOTIFICATION_TEST_KEYS[channel]);
+	const allowed = new Set<string>(NOTIFICATION_TEST_KEYS[channel]);
 	const pick = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) ? values[key]! : stored[key] ?? "");
 	// A secret typed on the page, or null when the page left it masked or did not send it: then the stored one is used.
 	const typedSecret = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) && values[key] !== MASKED_VALUE ? values[key]! : null);
@@ -301,20 +293,45 @@ export async function testNotificationChannel(
 		}
 	}
 
+	/** One message to each target; what a provider says against one is shown with it. */
+	const deliver = async (targets: string[], secret: string, send: (target: string) => Promise<unknown>, skipped: NotificationTestResult["failed"] = [], transport = false) => {
+		const delivered: string[] = [];
+		const failed: NotificationTestResult["failed"] = [...skipped];
+		for (const target of targets) {
+			try {
+				await send(target);
+				delivered.push(target);
+			} catch (error) {
+				failed.push({ target, reason: transportReason(error, [secret]), ...(transport && { transport }) });
+			}
+		}
+		return { ok: failed.length === 0 && delivered.length > 0, delivered, failed };
+	};
+
+	if (channel === "wechat") {
+		const { sendWeChatMessage, weChatServiceName } = await import("./push-transport");
+		const service = parseWeChatService(pick("wechat.service"));
+		const typed = typedSecret("wechat.key");
+		const saved = stored["wechat.key"] ?? "";
+		// A key is only sent to the service it was saved for.
+		if (typed === null && saved && service !== parseWeChatService(stored["wechat.service"])) throw new ValidationError(t("backend.settings.testChannel.retypePushKey"));
+		const key = pushKeyFrom(typed ?? openSettingSecret("wechat.key", saved));
+		if (!key) throw new ValidationError(t("backend.settings.wechatKeyRequired"));
+		return deliver([weChatServiceName(service)], key, () => sendWeChatMessage(service, key, { title: subject, text }));
+	}
+	if (channel === "qq") {
+		const { sendQqMessage } = await import("./push-transport");
+		const bot = { appId: pick("qq.appId").trim(), appSecret: (typedSecret("qq.appSecret") ?? openSettingSecret("qq.appSecret", stored["qq.appSecret"] ?? "")).trim() };
+		if (!bot.appId || !bot.appSecret) throw new ValidationError(t("backend.settings.qqBotRequired"));
+		const { selected, skipped } = testTargets(pick("qq.openId"));
+		if (selected.length === 0) throw new ValidationError(t("backend.settings.qqOpenIdRequired"));
+		return deliver(selected, bot.appSecret, (openId) => sendQqMessage(bot, openId, { title: subject, text }), skipped);
+	}
+
 	const { sendTelegramMessage } = await import("./telegram-transport");
 	const botToken = (typedSecret("telegram.botToken") ?? openSettingSecret("telegram.botToken", stored["telegram.botToken"] ?? "")).trim();
 	const { selected: chatIds, skipped } = testTargets(pick("telegram.chatId"));
 	if (!botToken) throw new ValidationError(t("backend.notification.telegramBotTokenNotConfigured"));
 	if (chatIds.length === 0) throw new ValidationError(t("backend.notification.telegramChatIdNotConfigured"));
-	const delivered: string[] = [];
-	const failed: NotificationTestResult["failed"] = [...skipped];
-	for (const chatId of chatIds) {
-		try {
-			await sendTelegramMessage(chatId, `${subject}\n\n${text}`, { botToken });
-			delivered.push(chatId);
-		} catch (error) {
-			failed.push({ target: chatId, reason: transportReason(error, [botToken]), transport: true });
-		}
-	}
-	return { ok: failed.length === 0 && delivered.length > 0, delivered, failed };
+	return deliver(chatIds, botToken, (chatId) => sendTelegramMessage(chatId, `${subject}\n\n${text}`, { botToken }), skipped, true);
 }

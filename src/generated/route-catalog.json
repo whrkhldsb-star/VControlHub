@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-21T13:10:19.905Z",
+  "generatedAt": "2026-12-22T16:21:19.005Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 230,
+    "apiRoutes": 231,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -5926,6 +5926,29 @@
             "user:manage"
           ]
         ],
+        "POST": [
+          [
+            "user:manage"
+          ]
+        ]
+      }
+    },
+    {
+      "path": "/api/settings/qq-binding",
+      "file": "src/app/api/settings/qq-binding/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "user:manage"
+      ],
+      "methodPermissions": {
+        "POST": [
+          "user:manage"
+        ]
+      },
+      "methodPermissionGroups": {
         "POST": [
           [
             "user:manage"

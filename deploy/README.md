@@ -263,7 +263,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、`deploy.sh`、
 | 表.列 | 处理 |
 | --- | --- |
 | `servers.password`、`servers.rdpPassword`、`SshKey.privateKey`、`SshKey.passphrase`、`User.twoFactorSecret`、`ai_providers.apiKey`、`cloud_billing_accounts.credentialsEnc`、`itsm_connections.credentialsEnc` | 明文 → 用 `ENCRYPTION_KEY` 加密保存；2026-07-24 之前的三段式密文（固定盐）→ 解开后改写为带随机盐的四段式信封；已是四段式信封的值不改 |
-| `settings.value`（密钥类设置，如 `smtp.pass`、`telegram.botToken`、`offsite.secretAccessKey`、`security.turnstileSecretKey`） | 同上；旧版本把“未设置”加密保存成的空值改为空字符串（未设置） |
+| `settings.value`（密钥类设置，如 `smtp.pass`、`telegram.botToken`、`wechat.key`、`qq.appSecret`、`offsite.secretAccessKey`、`security.turnstileSecretKey`） | 同上；旧版本把“未设置”加密保存成的空值改为空字符串（未设置） |
 | `itsm_connections.config` | 仍以明文放在连接配置里的 Webhook 地址和私密请求头移入该连接的加密凭证；凭证里已有的地址和同名请求头优先 |
 
 每行按读到的原值做比较后再写（compare-and-swap），分批进行；读取后被服务改过的行保持原样并重新读取。第二次运行不改动任何行，也不需要密钥。日志只记录每列改了多少行（例如 `servers.password: 2 sealed from plain text`），从不记录值。

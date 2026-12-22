@@ -16,6 +16,7 @@ import {
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
+import { ALERT_CHANNELS } from "@/lib/notification/channel-names";
 import { evaluateAlerts } from "@/lib/health/service";
 import { withApiRoute, type ApiRouteOptions } from "@/lib/auth/api-guard";
 import { requestLocale } from "@/lib/settings/request-locale";
@@ -47,7 +48,6 @@ const metrics = [
   "capacity_disk_days",
 ] as const;
 const operators = ["gt", "gte", "lt", "lte", "eq"] as const;
-const channels = ["in_app", "email", "telegram", "webhook"] as const;
 const silenceWindowSchema = z
   .string()
   .trim()
@@ -61,7 +61,7 @@ const alertRuleFields = {
   threshold: z.coerce.number().finite().min(0).max(100000),
   durationSeconds: z.coerce.number().int().min(0).max(86_400).optional(),
   serverIds: z.array(z.string().trim().min(1).max(128)).max(500).transform((v) => [...new Set(v)]),
-  notifyChannels: z.array(z.enum(channels)).max(8).transform((v) => [...new Set(v)]),
+  notifyChannels: z.array(z.enum(ALERT_CHANNELS)).max(8).transform((v) => [...new Set(v)]),
   playbookIds: z.array(z.string().trim().min(1).max(128)).max(32).transform((v) => [...new Set(v)]),
   webhookUrl: z.preprocess(
     (value) => {

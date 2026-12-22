@@ -4,7 +4,7 @@
  * What some settings sections offer beside their fields:
  *   - `TurnstileProbe`   — the live Cloudflare Turnstile widget for the site key being saved; its token proves the
  *                          pair of keys before they guard the login (see verifyTurnstileProbe).
- *   - `ChannelTestPanel` — "Send test" for SMTP and Telegram with the values on the page, saved or not.
+ *   - `ChannelTestPanel` — "Send test" for a notification channel with the values on the page, saved or not.
  */
 import { useEffect, useRef, useState } from "react";
 
@@ -12,6 +12,7 @@ import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { NOTIFICATION_TEST_KEYS, type NotificationTestChannel } from "@/lib/settings/channel-values";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { channelTestFeedback } from "@/lib/settings/runtime-channel-test";
 import type { NotificationTestResult } from "@/lib/settings/service";
@@ -118,17 +119,11 @@ export function TurnstileProbe({ siteKey, token, onToken }: {
   );
 }
 
-/* ── SMTP / Telegram test ─────────────────────────────────── */
+/* ── Channel test ─────────────────────────────────────────── */
 
 export type ChannelTestResponse = NotificationTestResult;
 
-/** The settings a channel test sends (the page's current values, saved or not). */
-export const CHANNEL_TEST_KEYS: Record<"smtp" | "telegram", readonly string[]> = {
-  smtp: ["smtp.host", "smtp.port", "smtp.user", "smtp.pass", "smtp.from", "smtp.requireTls", "smtp.alertRecipients"],
-  telegram: ["telegram.botToken", "telegram.chatId"],
-};
-
-export function ChannelTestPanel({ channel, settings }: { channel: "smtp" | "telegram"; settings: Record<string, string> }) {
+export function ChannelTestPanel({ channel, settings }: { channel: NotificationTestChannel; settings: Record<string, string> }) {
   const { t } = useI18n();
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ReturnType<typeof channelTestFeedback> | null>(null);
@@ -136,7 +131,7 @@ export function ChannelTestPanel({ channel, settings }: { channel: "smtp" | "tel
     setTesting(true);
     setResult(null);
     try {
-      const values = Object.fromEntries(CHANNEL_TEST_KEYS[channel].map((key) => [key, settings[key] ?? ""]));
+      const values = Object.fromEntries(NOTIFICATION_TEST_KEYS[channel].map((key) => [key, settings[key] ?? ""]));
       const answer = await api.post<ChannelTestResponse>("/api/settings/test-channel", { channel, values });
       setResult(channelTestFeedback(answer, t));
     } catch (error) {

@@ -21,6 +21,7 @@ export type NotificationMessageCode =
 	| "commandFailed"
 	| "commandAutoCompleted"
 	| "commandAutoFailed"
+	| "aiWaiting"
 	| "commandCancelled"
 	| "downloadCompleted"
 	| "downloadFailed"

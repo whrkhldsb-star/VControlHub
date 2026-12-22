@@ -2,7 +2,7 @@ import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/samplin
 import { intentPrefix } from "./delivery-intent";
 import { createHash } from "node:crypto";
 import { getLockKeys, lockForTransaction } from "@/lib/concurrency/advisory-lock";
-import { PLATFORM_ONLY_CHANNELS, recordChannelGrant } from "./channel-grants";
+import { recordChannelGrant } from "./channel-grants";
 import type { AlertRule, Prisma } from "@prisma/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -13,8 +13,8 @@ import { isGlobalTeamManager, activeCustomerTeamWhere, serverTeamWhere, teamCrea
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { defaultAlertEscalationMinutes } from "./rule-defaults";
-import { sendAlertEmail } from "@/lib/notification/email";
-import { sendAlertTelegram } from "@/lib/notification/telegram";
+import { isPlatformChannel, PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
+import { configuredPlatformChannels, sendToPlatformChannel } from "@/lib/notification/platform-channels";
 import { createNotification } from "@/lib/notification/service";
 import { fetchWebhookSafely } from "@/lib/security/webhook-url";
 import { t } from "@/lib/i18n/service-translations";
@@ -66,23 +66,23 @@ async function assertPlaybookIdsInTeam(db: Prisma.TransactionClient, playbookIds
 }
 
 /**
- * Email and Telegram deliver to the platform's own recipients (smtp.alertRecipients, telegram.chatId), never to a
- * customer's. A customer rule on them sent the owner whatever its name said, on demand through the test button,
- * so only a platform administrator may route a rule there.
+ * Mail, Telegram, WeChat and QQ deliver to the platform's own recipients, never to a customer's. A customer rule on them
+ * sent the owner whatever its name said, on demand through the test button, so only a platform administrator may
+ * route a rule there.
  */
 function mayUsePlatformChannels(session?: TeamSession | null): boolean {
 	return !session || isGlobalTeamManager(session);
 }
 
 /**
- * `granted`: the channels the rule already has. A customer may keep the email or Telegram routing a platform
+ * `granted`: the channels the rule already has. A customer may keep the routing a platform
  * administrator gave a rule when editing it — the edit used to be refused until they were taken off,
  * and the form took them off — but cannot add one. Kept channels still deliver only while the rule matches
  * the configuration the administrator approved (channel-grants.ts): the form says so.
  */
 function assertChannelsAllowed(channels: string[] | undefined, session?: TeamSession | null, granted: readonly string[] = []) {
 	if (!channels || mayUsePlatformChannels(session)) return;
-	if (channels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel) && !granted.includes(channel))) {
+	if (channels.some((channel) => isPlatformChannel(channel) && !granted.includes(channel))) {
 		throw new ValidationError(t("backend.alert.platformChannelsAdminOnly"));
 	}
 }
@@ -176,7 +176,7 @@ export async function createAlertRule(input: CreateAlertRuleInput, session?: Tea
 	await assertOnCallUserIdsInTeam(input.onCallUserIds ?? [], session);
 	const teamId = session ? teamCreateData(session).teamId : null;
 	const data = ruleData({ ...input, escalationMinutes: input.escalationMinutes ?? await defaultAlertEscalationMinutes() }, teamId ?? null);
-	const grant = teamId && session && input.notifyChannels?.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel));
+	const grant = teamId && session && input.notifyChannels?.some(isPlatformChannel);
 	const assertRuleLimit = async (db: Pick<Prisma.TransactionClient, "alertRule">) => {
 		const existingCount = await db.alertRule.count({ where: { teamId: teamId ?? null } });
 		if (existingCount >= MAX_ALERT_RULES_PER_SCOPE) {
@@ -272,7 +272,7 @@ async function updateScopedAlertRule(
 	}
 	const where = { id, ...(session ? teamWhere(session) : {}) };
 	const touchesPlatform = [...current.notifyChannels, ...(input.notifyChannels ?? [])]
-		.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel));
+		.some(isPlatformChannel);
 	const [row] = await prisma.$transaction(async (tx) => {
 		await lockAlertPlaybookBindings(tx, [...current.playbookIds, ...(input.playbookIds ?? [])]);
 		// Check the bindings under the rule row lock before validating the bound definitions.
@@ -283,7 +283,7 @@ async function updateScopedAlertRule(
 		if (!locked.length) return [];
 		await assertRuleChangeInScope(tx, current, input, session);
 		const rows = await tx.alertRule.updateManyAndReturn({ where: { ...where, teamId: current.teamId, updatedAt: current.updatedAt }, data });
-		if (touchesPlatform && session && rows[0] && (isGlobalTeamManager(session) || !rows[0].notifyChannels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel)))) {
+		if (touchesPlatform && session && rows[0] && (isGlobalTeamManager(session) || !rows[0].notifyChannels.some(isPlatformChannel))) {
 			await recordChannelGrant(tx, rows[0], session.userId);
 		}
 		return rows;
@@ -469,70 +469,23 @@ export async function testAlertRule(id: string, session?: TeamSession | null): P
 		t("backend.alert.testContext.threshold", { value: rule.threshold }),
 	];
 
-	// A customer's test never reaches the platform's own mailbox or bot (see PLATFORM_ONLY_CHANNELS); rules saved
+	// A customer's test never reaches the platform's own mailbox or bot (see PLATFORM_CHANNELS); rules saved
 	// before that rule may still list them.
 	const platformChannelsAllowed = mayUsePlatformChannels(session);
-	for (const channel of PLATFORM_ONLY_CHANNELS) {
-		if (!platformChannelsAllowed && rule.notifyChannels.includes(channel)) {
+	for (const channel of PLATFORM_CHANNELS) {
+		if (!rule.notifyChannels.includes(channel)) continue;
+		if (!platformChannelsAllowed) {
 			deliveries.push({ channel, status: "skipped", message: t("backend.alert.platformChannelsAdminOnly") });
+			continue;
 		}
-	}
-
-	if (platformChannelsAllowed && rule.notifyChannels.includes("email")) {
 		try {
-			const result = await sendAlertEmail({
-				title,
-				message,
-				contextLines,
-			});
-			deliveries.push({
-				channel: "email",
-				status: result.accepted.length > 0 && result.rejected.length === 0 ? "sent" : "failed",
-				message: result.rejected.length === 0
-					? t("backend.alert.testEmailSent", { count: result.accepted.length })
-					: t("backend.alert.testEmailPartialFail", { rejected: result.rejected.length }),
-			});
+			const { accepted, rejected } = await sendToPlatformChannel(channel, { title, message, contextLines, path: "/alert-rules" });
+			const total = accepted.length + rejected.length;
+			deliveries.push(rejected.length === 0
+				? { channel, status: "sent", message: t("backend.alert.testSent", { count: total }) }
+				: { channel, status: "failed", message: accepted.length === 0 ? rejected[0]!.reason : t("backend.alert.testPartialFail", { failed: rejected.length, total }) });
 		} catch (error) {
-			deliveries.push({
-				channel: "email",
-				status: "failed",
-				message: error instanceof Error ? error.message : t("backend.alert.testEmailFailed"),
-			});
-		}
-	}
-
-	if (platformChannelsAllowed && rule.notifyChannels.includes("telegram")) {
-		try {
-			const result = await sendAlertTelegram({
-				title,
-				message,
-				contextLines,
-			});
-			if (result.accepted.length === 0) {
-				deliveries.push({
-					channel: "telegram",
-					status: "failed",
-					message: result.rejected[0]?.reason ?? t("backend.alert.testTelegramFailed"),
-				});
-			} else if (result.rejected.length > 0) {
-				deliveries.push({
-					channel: "telegram",
-					status: "failed",
-					message: t("backend.alert.testTelegramPartialFail", { failed: result.rejected.length, total: result.accepted.length + result.rejected.length }),
-				});
-			} else {
-				deliveries.push({
-					channel: "telegram",
-					status: "sent",
-					message: t("backend.alert.testTelegramSent", { count: result.accepted.length }),
-				});
-			}
-		} catch (error) {
-			deliveries.push({
-				channel: "telegram",
-				status: "failed",
-				message: error instanceof Error ? error.message : t("backend.alert.testTelegramFailed"),
-			});
+			deliveries.push({ channel, status: "failed", message: error instanceof Error ? error.message : t("backend.alert.testFailed") });
 		}
 	}
 
@@ -556,7 +509,7 @@ export async function testAlertRule(id: string, session?: TeamSession | null): P
 
 /**
  * Seed an empty customer once automatically, or again on explicit request.
- * Starter rules use in-app notifications and any configured SMTP / Telegram channels.
+ * Starter rules use in-app notifications and the outside channels that are set up.
  */
 export async function ensureDefaultAlertRules(session?: TeamSession | null, claim?: SamplingClaim, mode: "automatic" | "manual" = "automatic") {
 	const teamId = session?.currentTeamId ?? null;
@@ -620,7 +573,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 			for (const input of defaults) {
 				const id = "starter-" + createHash("sha256").update(JSON.stringify([teamId, input.metric])).digest("hex");
 				const rule = await tx.alertRule.create({ data: { id, ...ruleData(input, teamId) } });
-				if (teamId && session && notifyChannels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel))) {
+				if (teamId && session && notifyChannels.some(isPlatformChannel)) {
 					await recordChannelGrant(tx, rule, session.userId);
 				}
 				created.push(rule);
@@ -668,20 +621,8 @@ async function assertOnCallUserIdsInTeam(userIds: string[], session?: TeamSessio
 
 
 async function resolveDefaultNotifyChannels(session?: TeamSession | null): Promise<string[]> {
-	const channels = new Set<string>(["in_app"]);
-	// A customer's starter rules stay off the platform's own mailbox and bot.
-	if (!mayUsePlatformChannels(session)) return [...channels];
-	try {
-		const { getSetting } = await import("@/lib/settings/service");
-		const isOn = (v: string) => ["true", "1", "yes", "on"].includes(v.trim().toLowerCase());
-		const [smtpEnabled, telegramEnabled] = await Promise.all([
-			getSetting("smtp.enabled"),
-			getSetting("telegram.enabled"),
-		]);
-		if (isOn(smtpEnabled)) channels.add("email");
-		if (isOn(telegramEnabled)) channels.add("telegram");
-	} catch {
-		// Settings read is best-effort; fall back to in_app only.
-	}
-	return [...channels];
+	// A customer's starter rules stay off the platform's own mailbox and bots.
+	if (!mayUsePlatformChannels(session)) return ["in_app"];
+	// Settings that cannot be read leave the in-app notice.
+	return ["in_app", ...await configuredPlatformChannels().catch(() => [])];
 }

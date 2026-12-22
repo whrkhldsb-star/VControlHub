@@ -28,7 +28,7 @@ export type WebVitalSample = {
 	at: number;
 };
 
-export type DeliveryChannel = "email" | "telegram" | "webhook" | "in_app_ws";
+export type DeliveryChannel = "email" | "telegram" | "wechat" | "qq" | "webhook" | "in_app_ws";
 
 type ChannelStats = {
 	success: number;
@@ -53,6 +53,8 @@ const recentWebVitals: WebVitalSample[] = [];
 const deliveryStats: Record<DeliveryChannel, ChannelStats> = {
 	email: { success: 0, failure: 0, latenciesMs: [] },
 	telegram: { success: 0, failure: 0, latenciesMs: [] },
+	wechat: { success: 0, failure: 0, latenciesMs: [] },
+	qq: { success: 0, failure: 0, latenciesMs: [] },
 	webhook: { success: 0, failure: 0, latenciesMs: [] },
 	in_app_ws: { success: 0, failure: 0, latenciesMs: [] },
 };

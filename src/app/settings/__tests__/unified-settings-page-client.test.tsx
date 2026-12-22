@@ -293,7 +293,7 @@ describe("UnifiedSettingsPageClient", () => {
     // Switch to notifications tab
     await userEvent.click(notificationsTab);
     expect(notificationsTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("邮件告警、Telegram 推送、告警升级与补投")).toBeInTheDocument();
+    expect(screen.getByText("邮件、Telegram、微信和 QQ 推送，以及提醒与升级")).toBeInTheDocument();
     expect(personalTab).toHaveAttribute("aria-selected", "false");
 
     // Switch to advanced tab

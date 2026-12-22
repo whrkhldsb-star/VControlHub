@@ -10,7 +10,17 @@ import { TURNSTILE_KEYS } from "./turnstile";
 
 const bindings: Array<{ endpoints: SettingKey[]; secrets: SettingKey[] }> = [
 	{ endpoints: ["smtp.host", "smtp.user", "smtp.port", "smtp.requireTls"], secrets: ["smtp.pass"] },
+	// Another service, or another bot, takes a key of its own; this one's stays with it.
+	{ endpoints: ["wechat.service"], secrets: ["wechat.key"] },
+	{ endpoints: ["qq.appId"], secrets: ["qq.appSecret"] },
 	{ endpoints: ["offsite.endpoint", "offsite.provider", "offsite.bucket"], secrets: ["offsite.accessKeyId", "offsite.secretAccessKey"] },
+];
+
+/** What a channel cannot do without once it is switched on, and what the refusal says. */
+const CHANNEL_NEEDS: ReadonlyArray<readonly [enabled: SettingKey, needs: ReadonlyArray<readonly [key: SettingKey, reason: string]>]> = [
+	["telegram.enabled", [["telegram.chatId", "backend.settings.telegramChatIdRequired"]]],
+	["wechat.enabled", [["wechat.key", "backend.settings.wechatKeyRequired"]]],
+	["qq.enabled", [["qq.appId", "backend.settings.qqBotRequired"], ["qq.appSecret", "backend.settings.qqBotRequired"], ["qq.openId", "backend.settings.qqOpenIdRequired"]]],
 ];
 
 // A table lock also covers absent keys. Taking it before a serializable
@@ -29,9 +39,9 @@ export function relatedSettingKeys(keys: Iterable<string>): Set<string> {
 	for (const key of keys) {
 		if (TURNSTILE_KEYS.includes(key)) for (const field of TURNSTILE_KEYS) result.add(field);
 		if (key.startsWith("offsite.")) for (const field of OFFSITE_SETTING_KEYS) result.add(field);
-		if (key === "telegram.enabled" || key === "telegram.chatId") {
-			result.add("telegram.enabled");
-			result.add("telegram.chatId");
+		for (const [enabled, needs] of CHANNEL_NEEDS) {
+			const group: string[] = [enabled, ...needs.map(([need]) => need)];
+			if (group.includes(key)) for (const field of group) result.add(field);
 		}
 		if (!isValidSettingKey(key)) continue;
 		for (const { endpoints, secrets } of bindings) {
@@ -89,8 +99,9 @@ export function validateSettingBindings(current: Map<string, string>, writes: Ma
 			if (kept) throw invalidBinding(key, "backend.settings.importCredentialRequired");
 		}
 	}
-	if ((writes.has("telegram.enabled") || writes.has("telegram.chatId")) &&
-		effective("telegram.enabled") === "true" && !effective("telegram.chatId").trim()) {
-		throw invalidBinding("telegram.chatId", "backend.settings.telegramChatIdRequired");
+	for (const [enabled, needs] of CHANNEL_NEEDS) {
+		if (effective(enabled) !== "true" || ![enabled, ...needs.map(([need]) => need)].some((key) => writes.has(key))) continue;
+		const missing = needs.find(([key]) => !effective(key).trim());
+		if (missing) throw invalidBinding(...missing);
 	}
 }

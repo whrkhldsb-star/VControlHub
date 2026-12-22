@@ -4,6 +4,13 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Alerts reach WeChat and QQ.** Settings offer two more channels: WeChat through Server酱, PushPlus or the robot of a WeCom group, and QQ through an official QQ bot. "Link my QQ" finds the recipient: send the bot the number on the page. Alert rules, their test button, the dashboard's checklist and the health page know both. Mail, Telegram, WeChat and QQ messages now carry a link to the page they are about.
+- **What waits for you can reach your phone.** With "Also push what waits for you" on, a command that waits for approval and an AI card that nobody answered within a minute go to the outside channels, with a link. An AI card that waits is announced in the website too.
+- **An outside agent's high-risk commands wait for a person.** A token that may execute commands ran everything but critical commands at once, deleting a folder, removing an account or reading a key included. The owner such a request was filed for is told that it waits; as the requester they were left out.
+- **One notice per command.** Its release and its result were announced separately. The result now says when the AI ran the command by itself.
+- **More spellings of severe commands ask.** On Windows: restarts through `-AutoReboot`, `-Restart` or `wmic`, ending every process or the Agent, removing all firewall rules, releasing the address, renaming or demoting Administrator. On Linux: a fetched script handed to a shell behind `env`, `timeout` or `VAR=x`, every Redis key deleted one by one, `kexec`. Reading the native Agent's own credential file asks as well.
+- **Command output hides more secrets**: connection strings without a user, Stripe and other prefixed keys, `SMTP_PASS`-like variables, several on one line, `--token` options, PHP constants, and this platform's own tokens.
+- **A fresh installation reports an alert once.** Two sets of starter rules, one of the platform and one of the first customer, watched the same servers.
 - **The native Windows Agent of 0.2.1 is pinned (2026-12-22).** Server pages of Windows servers offer it for a first install, and "Update to vch-agent/0.2.1" to servers whose native Agent is connected.
 
 ## [0.2.1] - 2026-12-22

@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
-import { isTruthySetting } from "@/lib/settings/channel-values";
+import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { serverTeamWhere, teamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { runHealthCheckCommand } from "./command-runner";
 import { deploymentServiceChecks } from "./deployment-services";
@@ -155,18 +155,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
   })();
   checks.push({ id: "env-database-url", label: "Database environment variable", status: envState, message: envState === "healthy" ? "DATABASE_URL is configured" : "DATABASE_URL is not configured or is still a placeholder", messageCode: envState });
 
-  const settings = await prisma.setting
-    .findMany({
-      // The channel keys the settings page and email/Telegram delivery use.
-      where: { OR: [{ key: { startsWith: "smtp." } }, { key: { startsWith: "telegram." } }] },
-      take: 100,
-    })
-    .catch(() => []);
-  const values = new Map(settings.map(row => [row.key, String(row.value ?? "").trim()]));
-  const configured = [
-    isTruthySetting(values.get("smtp.enabled")) && values.get("smtp.host") && values.get("smtp.from") && "email",
-    isTruthySetting(values.get("telegram.enabled")) && values.get("telegram.botToken") && values.get("telegram.chatId") && "telegram",
-  ].filter(Boolean);
+  const configured = await configuredPlatformChannels().catch(() => []);
   checks.push({
     id: "notification-settings",
     label: "Notification channel configuration",

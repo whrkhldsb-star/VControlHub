@@ -78,7 +78,7 @@ function normalizeFailureReason(task: OperationTask, t: (key: string, vars?: Rec
   if (/timeout|timed out|超时|deadline/.test(text)) return t("backend.operationTask.failure.timeout");
   if (/no such file|not found|missing|不存在|未找到/.test(text)) return t("backend.operationTask.failure.fileOrResourceNotFound");
   if (/connect|network|econn|dns|socket|网络|连接/.test(text)) return t("backend.operationTask.failure.networkOrConnection");
-  if (/smtp|email|mail|webhook|telegram|通知/.test(text)) return t("backend.operationTask.failure.notification");
+  if (/smtp|email|mail|webhook|telegram|wechat|pushplus|server酱|\bqq\b|通知/.test(text)) return t("backend.operationTask.failure.notification");
   if (/backup|restore|备份|恢复/.test(text)) return t("backend.operationTask.failure.backupOrRestore");
   // The job type in the page's language ("ITSM 推送失败", not "itsm.outbound 失败").
   return task.taskType ? t("backend.operationTask.failure.taskTypeFailed", { taskType: getJobTypeLabel(t, task.taskType) }) : t("backend.operationTask.failure.sourceFailed", { source: t(`backend.operationTask.source.${task.source}`) });

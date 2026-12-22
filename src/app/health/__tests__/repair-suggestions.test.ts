@@ -29,7 +29,7 @@ describe("repairSuggestions", () => {
 			{ id: "server-inventory", status: "warning" },
 		]), t);
 		expect(advice.map((item) => item.id)).toEqual(["inventory", "notifications"]);
-		expect(advice[1]).toMatchObject({ status: "warning", href: "/settings#smtp", description: "healthPage.repair.notifications.description" });
+		expect(advice[1]).toMatchObject({ status: "warning", href: "/settings#notifications", description: "healthPage.repair.notifications.description" });
 	});
 
 	it("lists critical advice first and takes the worst status of the covered checks", () => {

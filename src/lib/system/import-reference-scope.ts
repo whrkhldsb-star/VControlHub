@@ -1,5 +1,6 @@
 import { alertConditionChanged } from "@/lib/alert/service";
-import { PLATFORM_ONLY_CHANNELS, verifiedRuleChannels } from "@/lib/alert/channel-grants";
+import { verifiedRuleChannels } from "@/lib/alert/channel-grants";
+import { isPlatformChannel } from "@/lib/notification/channel-names";
 import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 import { isQuickServiceTargetConsistent } from "@/lib/quick-service/target-identity";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
@@ -121,7 +122,7 @@ export async function planAlertRuleImport(
     const url = item.row.webhookUrl || (mode !== "full" ? old?.webhookUrl : null);
     const row = item.row;
     const channels = row.notifyChannels ?? [];
-    const verified = row.teamId && channels.some((c) => PLATFORM_ONLY_CHANNELS.includes(c))
+    const verified = row.teamId && channels.some(isPlatformChannel)
       ? await verifiedRuleChannels({ ...row, teamId: row.teamId, webhookUrl: url ?? null, escalationMinutes: row.escalationMinutes ?? 30 }) : channels;
     result.push({ ...item, pendingApproval: verified.length !== channels.length, noApprovedChannel: channels.length > 0 && verified.length === 0, missingWebhook: item.row.notifyChannels?.includes("webhook") && !url,
       metricChanged: old !== undefined && alertConditionChanged(old, item.row) });

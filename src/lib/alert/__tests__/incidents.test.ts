@@ -220,7 +220,7 @@ describe("alert incidents", () => {
 
     expect(result.notified).toBe(false);
     expect(result.failedChannels).toEqual([
-      { channel: "email", error: "all 2 recipient(s) rejected" },
+      { channel: "email", error: "收件服务器拒收了该地址" },
     ]);
   });
 

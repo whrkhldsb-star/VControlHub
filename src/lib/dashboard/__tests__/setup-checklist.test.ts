@@ -6,7 +6,7 @@ describe("buildSetupChecklist", () => {
 		const items = buildSetupChecklist({
 			enabledServerCount: 0,
 			enabledAlertRuleCount: 0,
-			smtpEnabled: false,
+			outboundConfigured: false,
 			backupScheduleCount: 0,
 			serversWithMonthlyCost: 0,
 		});
@@ -15,7 +15,7 @@ describe("buildSetupChecklist", () => {
 		expect(items.map((i) => i.href)).toEqual([
 			"/servers",
 			"/alert-rules",
-			"/settings#smtp",
+			"/settings#notifications",
 			"/backups",
 			"/servers",
 		]);
@@ -25,7 +25,7 @@ describe("buildSetupChecklist", () => {
 		const items = buildSetupChecklist({
 			enabledServerCount: 2,
 			enabledAlertRuleCount: 3,
-			smtpEnabled: true,
+			outboundConfigured: true,
 			backupScheduleCount: 1,
 			serversWithMonthlyCost: 1,
 		});
@@ -37,7 +37,7 @@ describe("buildSetupChecklist", () => {
 		const items = buildSetupChecklist({
 			enabledServerCount: 0,
 			enabledAlertRuleCount: 0,
-			smtpEnabled: false,
+			outboundConfigured: false,
 			backupScheduleCount: 0,
 			serversWithMonthlyCost: 0,
 		});
@@ -54,7 +54,7 @@ describe("buildSetupChecklist", () => {
 		const items = buildSetupChecklist({
 			enabledServerCount: 1,
 			enabledAlertRuleCount: 1,
-			smtpEnabled: true,
+			outboundConfigured: true,
 			backupScheduleCount: 1,
 			serversWithMonthlyCost: 0,
 		});
@@ -64,7 +64,7 @@ describe("buildSetupChecklist", () => {
 	});
 
 	it("[U5-17] asks for a monthly cost only where the account has a server it may edit", () => {
-		const base = { enabledServerCount: 2, enabledAlertRuleCount: 1, smtpEnabled: true, backupScheduleCount: 1, serversWithMonthlyCost: 0 };
+		const base = { enabledServerCount: 2, enabledAlertRuleCount: 1, outboundConfigured: true, backupScheduleCount: 1, serversWithMonthlyCost: 0 };
 		const cost = (input: Partial<Parameters<typeof buildSetupChecklist>[0]>) => {
 			const items = buildSetupChecklist({ ...base, ...input });
 			return { row: items.at(-1), pending: countPendingSetupItems(items) };
@@ -77,11 +77,10 @@ describe("buildSetupChecklist", () => {
 		expect(cost({ enabledServerCount: 0, editableServerCount: 0 }).row).toMatchObject({ id: "costMonthly", done: false });
 	});
 
-	it("counts Telegram as an outbound notification channel as well as SMTP", () => {
-		const base = { enabledServerCount: 1, enabledAlertRuleCount: 1, smtpEnabled: false, backupScheduleCount: 1, serversWithMonthlyCost: 1 };
+	it("asks for a channel until one that reaches people outside the website is set up", () => {
+		const base = { enabledServerCount: 1, enabledAlertRuleCount: 1, outboundConfigured: false, backupScheduleCount: 1, serversWithMonthlyCost: 1 };
 		const outbound = (input: Parameters<typeof buildSetupChecklist>[0]) => buildSetupChecklist(input).find((item) => item.id === "notificationOutbound");
 		expect(outbound(base)?.done).toBe(false);
-		expect(outbound({ ...base, telegramEnabled: true })?.done).toBe(true);
-		expect(outbound({ ...base, smtpEnabled: true })?.done).toBe(true);
+		expect(outbound({ ...base, outboundConfigured: true })?.done).toBe(true);
 	});
 });

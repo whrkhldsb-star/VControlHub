@@ -126,14 +126,14 @@ describe("alert service", () => {
 			contextLines: expect.arrayContaining(["规则：Email rule", "指标：cpu_usage"]),
 		}));
 		expect(result.deliveries).toEqual([
-			expect.objectContaining({ channel: "email", status: "sent", message: "测试邮件已发送给 1 位收件人" }),
+			expect.objectContaining({ channel: "email", status: "sent", message: "测试消息已发送给 1 个接收人" }),
 		]);
 
 		// The result is shown on the rule's page: it is worded in the language of the request, as the in-app and
 		// webhook lines already were (these were fixed English).
 		const english = await withApiCopyLocale("en", () => testAlertRule("rule_email"));
 		expect(english.deliveries).toEqual([
-			expect.objectContaining({ channel: "email", status: "sent", message: "Test email sent to 1 recipient" }),
+			expect.objectContaining({ channel: "email", status: "sent", message: "Test message sent to 1 recipient" }),
 		]);
 		expect(sendAlertEmailMock).toHaveBeenLastCalledWith(expect.objectContaining({
 			contextLines: expect.arrayContaining(["Rule: Email rule", "Metric: cpu_usage"]),
@@ -169,7 +169,7 @@ describe("alert service", () => {
 			contextLines: expect.arrayContaining(["规则：Telegram rule", "指标：cpu_usage"]),
 		}));
 		expect(result.deliveries).toEqual([
-			expect.objectContaining({ channel: "telegram", status: "sent", message: "Telegram 测试消息已发送到 2 个会话" }),
+			expect.objectContaining({ channel: "telegram", status: "sent", message: "测试消息已发送给 2 个接收人" }),
 		]);
 	});
 

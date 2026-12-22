@@ -12,6 +12,7 @@ import {
 } from "./settings-section";
 import { ButtonLink } from "@/components/action-button";
 import { IconShield } from "@/components/nav-icons";
+import { QqBindingPanel } from "./qq-binding-panel";
 import { ChannelTestPanel, TurnstileProbe } from "./settings-section-extras";
 import { SettingsCategoryNav, useSettingsNavigation } from "./settings-navigation";
 import { TURNSTILE_KEYS, useSettingsEditor } from "./use-settings-editor";
@@ -109,7 +110,10 @@ export function SettingsClient({
           extra={section.id === "aiOps"
             ? <ButtonLink href="/ai-ops#ai-ops-settings" size="sm" variant="outline">{t("settingsClient.aiOps.chooseProvider")}</ButtonLink>
             : section.testChannel
-            ? <ChannelTestPanel channel={section.testChannel} settings={settings} />
+            ? <>
+              {section.id === "qq" ? <QqBindingPanel settings={settings} onFound={(openId) => updateField("qq.openId", [...new Set([...(settings["qq.openId"] ?? "").split(/[\n,;，；]+/).map((id) => id.trim()).filter(Boolean), openId])].join("\n"))} /> : null}
+              <ChannelTestPanel channel={section.testChannel} settings={settings} />
+            </>
             : needsTurnstileProbe && section.fields.some((field) => TURNSTILE_KEYS.has(field.key))
               ? <TurnstileProbe key={turnstileProbeRound} siteKey={(settings["security.turnstileSiteKey"] ?? "").trim()} token={turnstileToken} onToken={setTurnstileToken} />
               : null}

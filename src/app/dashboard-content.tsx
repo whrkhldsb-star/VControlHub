@@ -17,6 +17,7 @@ import { logError } from "@/lib/logging";
 import { getUnreadCount } from "@/lib/notification/service";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
 import { listServerProfiles } from "@/lib/server/service";
+import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { getSetting } from "@/lib/settings/service";
 import { getStorageOverview } from "@/lib/storage/service";
 
@@ -61,8 +62,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		downloads,
 		unreadNotifications,
 		dragReorderEnabledRaw,
-		smtpEnabledRaw,
-		telegramEnabledRaw,
+		outboundChannels,
 		announcements,
 		openIncidents,
 		failedTasks,
@@ -81,8 +81,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			: Promise.resolve(null),
 		getUnreadCount(session.userId),
 		getSetting("dashboard.layout.dragReorderEnabled"),
-		canManageSettings ? getSetting("smtp.enabled") : Promise.resolve(null),
-		canManageSettings ? getSetting("telegram.enabled") : Promise.resolve(null),
+		canManageSettings ? configuredPlatformChannels() : Promise.resolve([]),
 		listActiveAnnouncements().catch(() => []),
 		// A check that cannot be made is left out of the block rather than reported as clear. OPEN incidents are the
 		// ones nobody has acknowledged yet; the list comes worst level first.
@@ -136,8 +135,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			enabledServerCount: enabledServers.length,
 			draftId: servers.find(server => server.onboardingStatus === "DRAFT")?.id,
 			enabledAlertRuleCount: enabledAlertRuleCount ?? 0,
-			smtpEnabled: smtpEnabledRaw === "true",
-			telegramEnabled: telegramEnabledRaw === "true",
+			outboundConfigured: outboundChannels.length > 0,
 			backupScheduleCount,
 			serversWithMonthlyCost,
 			editableServerCount: editableServerCount ?? undefined,

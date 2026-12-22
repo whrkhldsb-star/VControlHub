@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { AlertRule, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { isPlatformChannel } from "@/lib/notification/channel-names";
 
-export const PLATFORM_ONLY_CHANNELS = ["email", "telegram"];
 type DeliveryRule = Omit<AlertRule, "createdAt" | "updatedAt" | "matchState" | "lastTriggeredAt">;
 
 function grantKey(id: string) {
@@ -21,7 +21,7 @@ export function configurationDigest(rule: DeliveryRule) {
 export async function recordChannelGrant(tx: Prisma.TransactionClient, rule: AlertRule, actorId: string) {
 	if (!rule.teamId) return;
 	const key = grantKey(rule.id);
-	if (!rule.notifyChannels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel))) {
+	if (!rule.notifyChannels.some(isPlatformChannel)) {
 		await tx.setting.deleteMany({ where: { key } });
 		return;
 	}
@@ -30,8 +30,8 @@ export async function recordChannelGrant(tx: Prisma.TransactionClient, rule: Ale
 }
 
 export async function verifiedRuleChannels(rule: DeliveryRule, db: Prisma.TransactionClient = prisma): Promise<string[]> {
-	if (!rule.teamId || !rule.notifyChannels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel))) return rule.notifyChannels;
+	if (!rule.teamId || !rule.notifyChannels.some(isPlatformChannel)) return rule.notifyChannels;
 	const grant = await db.setting.findUnique({ where: { key: grantKey(rule.id) } });
 	if (grant?.updatedBy && grant.value === configurationDigest(rule)) return rule.notifyChannels;
-	return rule.notifyChannels.filter((channel) => !PLATFORM_ONLY_CHANNELS.includes(channel));
+	return rule.notifyChannels.filter((channel) => !isPlatformChannel(channel));
 }

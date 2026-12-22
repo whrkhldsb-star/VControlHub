@@ -123,6 +123,7 @@ vi.mock("@/lib/db", () => ({
     },
     setting: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
   },
 }));

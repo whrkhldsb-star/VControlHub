@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getAppName } from "@/lib/settings/app-identity";
+import { PUSH_KEY_PATTERN, pushKeyFrom, QQ_OPEN_ID_PATTERN, WECHAT_SERVICES } from "./channel-values";
 import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
 import { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, SECRET_SETTING_FORMATS, validFullAutoTtl } from "./field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
@@ -32,6 +33,7 @@ const secretSchemas = {
 	text: z.string(),
 	trimmed,
 	botToken: trimmed.refine((v) => !v || /^[A-Za-z0-9:_-]{1,512}$/.test(v)),
+	pushKey: z.string().transform(pushKeyFrom).refine((v) => !v || PUSH_KEY_PATTERN.test(v)),
 	turnstile,
 };
 const secretFields = Object.fromEntries(
@@ -69,6 +71,12 @@ const stringFields = {
 	"ai.ops.provider": field("", z.string().regex(/^[A-Za-z0-9._:-]{0,64}$/)),
 	"telegram.enabled": field("false", bool),
 	"telegram.chatId": field("", separated.refine((v) => v.every((id) => /^-?\d+$|^@[A-Za-z0-9_]{4,}$/.test(id))).transform((v) => v.join(","))),
+	"wechat.enabled": field("false", bool),
+	"wechat.service": field("serverchan", z.enum(WECHAT_SERVICES)),
+	"qq.enabled": field("false", bool),
+	"qq.appId": field("", trimmed.regex(/^\d{0,20}$/)),
+	"qq.openId": field("", separated.refine((v) => v.every((id) => QQ_OPEN_ID_PATTERN.test(id))).transform((v) => v.join(","))),
+	"alerts.pushApprovals": field("false", bool),
 	"security.sshEnforceHostKeyPin": field("", optionalBool),
 	"rdp.webpImages": field("", optionalBool),
 	"platform.defaultLocale": field("zh", trimmed.toLowerCase().pipe(z.enum(["", "zh", "en"]))),

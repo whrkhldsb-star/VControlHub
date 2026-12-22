@@ -9,6 +9,7 @@ import { useUserDirectory } from "@/lib/hooks/use-user-directory";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { ALERT_CHANNELS, isPlatformChannel, PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
@@ -26,9 +27,6 @@ const selectClass = UI_INPUT;
 export const CAPACITY_RULE_DEFAULTS = { operator: "lte", threshold: 14 } as const;
 export const USAGE_RULE_DEFAULTS = { operator: "gte", threshold: 85 } as const;
 
-/** Email and Telegram deliver to the platform's own recipients (lib/alert/channel-grants.ts). */
-const PLATFORM_CHANNELS = ["email", "telegram"];
-
 export function CreateRuleForm({
 	servers,
 	playbooks,
@@ -45,7 +43,7 @@ export function CreateRuleForm({
 	/** Editing an existing rule: the same form, saved through PATCH so incidents keep their rule. */
 	initialRule?: AlertRule;
 	/**
-	 * A platform administrator may route a rule to email and Telegram. For a customer the server refuses
+	 * A platform administrator may route a rule to mail, Telegram, WeChat and QQ. For a customer the server refuses
 	 * them, so their tiles are not offered; a rule an administrator already routed there still shows them.
 	 */
 	canUsePlatformChannels?: boolean;
@@ -87,16 +85,13 @@ export function CreateRuleForm({
 
 	// Channels a customer cannot pick, but that an administrator put on this rule. The server refuses a
 	// customer's save that carries them, so they can be taken off here (and not put back), and the form says so.
-	const grantedPlatformChannels = canUsePlatformChannels
+	const grantedPlatformChannels: readonly string[] = canUsePlatformChannels
 		? []
 		: PLATFORM_CHANNELS.filter((channel) => initialRule?.notifyChannels.includes(channel));
 	const heldPlatformChannels = grantedPlatformChannels.filter((channel) => channels.includes(channel));
-	const channelTiles = [
-		{ key: "in_app", i18nKey: "alertRulesPage.channel.in_app" },
-		{ key: "email", i18nKey: "alertRulesPage.channel.email" },
-		{ key: "telegram", i18nKey: "alertRulesPage.channel.telegram" },
-		{ key: "webhook", i18nKey: "alertRulesPage.channel.webhook" },
-	].filter(({ key }) => canUsePlatformChannels || !PLATFORM_CHANNELS.includes(key) || grantedPlatformChannels.includes(key));
+	const channelTiles = ALERT_CHANNELS
+		.filter((key) => canUsePlatformChannels || !isPlatformChannel(key) || grantedPlatformChannels.includes(key))
+		.map((key) => ({ key, i18nKey: `alertRulesPage.channel.${key}` }));
 	const isOfflineMetric = metric === "server_offline";
 	const capacityMetric = isCapacityMetric(metric);
 	const invertedCapacityRule = capacityMetric && (operator === "gt" || operator === "gte");

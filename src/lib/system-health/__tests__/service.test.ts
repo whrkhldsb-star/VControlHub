@@ -49,13 +49,11 @@ describe("system health service", () => {
     mockPrisma.setting.findMany.mockResolvedValueOnce([
       { key: "smtp.enabled", value: "YES" }, { key: "smtp.host", value: "smtp.example" }, { key: "smtp.from", value: "n@example.org" },
       { key: "telegram.enabled", value: "1" }, { key: "telegram.botToken", value: "token" }, { key: "telegram.chatId", value: "123" },
+      { key: "wechat.enabled", value: "true" }, { key: "wechat.key", value: "sealed" },
+      { key: "qq.enabled", value: "true" }, { key: "qq.appId", value: "102012345" }, { key: "qq.appSecret", value: "sealed" }, { key: "qq.openId", value: "" },
     ]);
     const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
-    expect(checks.find(row => row.id === "notification-settings")).toMatchObject({ status: "healthy", params: { count: 2 } });
-    // Only the keys the transports read: no other prefix names a channel.
-    expect(mockPrisma.setting.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { OR: [{ key: { startsWith: "smtp." } }, { key: { startsWith: "telegram." } }] },
-    }));
+    expect(checks.find(row => row.id === "notification-settings")).toMatchObject({ status: "healthy", params: { count: 3, channels: "email,telegram,wechat" } });
   });
 
   it("distinguishes a failed inventory read and ignores unconfigured notification defaults", async () => {

@@ -121,8 +121,8 @@ export const zh: Record<string, string> = {
 	"healthPage.repair.inventory.description": "还没有可用的 VPS 或存储节点，或读取它们时出错；纳管后才能使用终端、文件和监控。",
 	"healthPage.repair.inventory.action": "在 VPS 管理中添加节点，在文件管理中添加存储节点",
 	"healthPage.repair.notifications.label": "配置通知渠道",
-	"healthPage.repair.notifications.description": "站内通知可用。邮件和 Telegram 尚未配置。若规则也未启用 Webhook，离开控制台后将收不到告警提醒。",
-	"healthPage.repair.notifications.action": "在设置中配置邮件或 Telegram，或为告警规则设置 Webhook",
+	"healthPage.repair.notifications.description": "站内通知可用。邮件、Telegram、微信和 QQ 都还没有配置。若规则也未启用 Webhook，离开控制台后将收不到告警提醒。",
+	"healthPage.repair.notifications.action": "在设置中配置邮件、微信、QQ 或 Telegram，或为告警规则设置 Webhook",
 	"healthPage.repair.allHealthy": "所有自检项均正常，无需处理。",
 
 
@@ -167,7 +167,7 @@ export const zh: Record<string, string> = {
 	"healthPage.check.env-database-url.message.healthy": "DATABASE_URL 已配置",
 	"healthPage.check.env-database-url.message.critical": "DATABASE_URL 未配置或仍是占位符",
 	"healthPage.check.notification-settings.message.healthy": "已保存 {count} 项通知渠道配置",
-	"healthPage.check.notification-settings.message.warning": "站内通知可用。邮件和 Telegram 尚未配置。Webhook 按告警规则配置。",
+	"healthPage.check.notification-settings.message.warning": "站内通知可用。邮件、Telegram、微信和 QQ 都还没有配置。Webhook 按告警规则配置。",
 	"healthPage.check.installed-version.message.latest": "提交 {head}，已是 origin/main 的最新提交",
 	"healthPage.check.installed-version.message.differs": "提交 {head}；origin/main 的最新提交是 {remote}，可在需要时升级",
 	"healthPage.check.installed-version.message.no-remote": "提交 {head}；暂时无法查询 origin/main",
@@ -292,8 +292,8 @@ export const en: Record<string, string> = {
 	"healthPage.repair.inventory.description": "No servers or storage nodes are available yet, or they could not be read. Terminals, files and monitoring need them.",
 	"healthPage.repair.inventory.action": "Add a server under Servers and a storage node under Files",
 	"healthPage.repair.notifications.label": "Set up a notification channel",
-	"healthPage.repair.notifications.description": "In-app notifications are available. Email and Telegram are unconfigured. Without a webhook on the rule, alerts can only be seen in the console.",
-	"healthPage.repair.notifications.action": "Configure email or Telegram in Settings, or a webhook on the alert rule",
+	"healthPage.repair.notifications.description": "In-app notifications are available. Email, Telegram, WeChat and QQ are not set up. Without a webhook on the rule, alerts can only be seen in the console.",
+	"healthPage.repair.notifications.action": "Configure email, WeChat, QQ or Telegram in Settings, or a webhook on the alert rule",
 	"healthPage.repair.allHealthy": "Every self-check passes. Nothing to fix.",
 
 	// Repair: audit
@@ -339,7 +339,7 @@ export const en: Record<string, string> = {
 	"healthPage.check.env-database-url.message.healthy": "DATABASE_URL is configured",
 	"healthPage.check.env-database-url.message.critical": "DATABASE_URL is missing or still a placeholder",
 	"healthPage.check.notification-settings.message.healthy": "Saved {count} notification channel {count|setting|settings}",
-	"healthPage.check.notification-settings.message.warning": "In-app notifications are available. Email and Telegram are unconfigured. Webhooks are configured per rule.",
+	"healthPage.check.notification-settings.message.warning": "In-app notifications are available. Email, Telegram, WeChat and QQ are not set up. Webhooks are configured per rule.",
 	"healthPage.check.installed-version.message.latest": "Commit {head}, the newest on origin/main",
 	"healthPage.check.installed-version.message.differs": "Commit {head}; origin/main is at {remote}. Upgrade when it suits you",
 	"healthPage.check.installed-version.message.no-remote": "Commit {head}; origin/main cannot be queried right now",

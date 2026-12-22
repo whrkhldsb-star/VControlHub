@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { customerPermissionHoldersWhere, PLATFORM_ADMIN_WHERE } from "@/lib/auth/permission-holders";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { sendAlertEmail } from "@/lib/notification/email";
+import { PLATFORM_CHANNELS } from "@/lib/notification/channel-names";
 import type { NotificationMessage } from "@/lib/notification/message";
+import { sendToPlatformChannel } from "@/lib/notification/platform-channels";
 import { createNotificationOnce, type NotificationType } from "@/lib/notification/service";
-import { sendAlertTelegram } from "@/lib/notification/telegram";
 import { fetchWebhookSafely } from "@/lib/security/webhook-url";
 import { claimInboxReceipt, currentDeliveryChannels, intentKey, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
 
@@ -156,71 +156,23 @@ export async function dispatchChannels(input: {
     failed.push({ channel: "webhook", error: "webhook URL not configured" });
   }
 
-  if (await claim("email")) {
+  for (const channel of PLATFORM_CHANNELS) {
+    if (!await claim(channel)) continue;
     try {
-      // sendAlertEmail only throws on config problems; a successful SMTP session
-      // that had every recipient rejected still resolves with accepted:[]. Treat
-      // "zero accepted" as a failure so `notified` cannot report a phantom page.
-      const result = await sendAlertEmail({
+      const { accepted, rejected } = await sendToPlatformChannel(channel, {
         title: input.level > 1 ? `[L${input.level}] ${input.title}` : input.title,
         message: input.message,
         contextLines: input.contextLines,
+        path: input.actionUrl,
       });
-      if (result.accepted.length > 0) {
-        delivered.push("email");
-        if (result.rejected.length > 0) {
-          logger.warn("alert email partially delivered", {
-            accepted: result.accepted.length,
-            rejected: result.rejected.length,
-          });
-        }
-      } else {
-        failed.push({
-          channel: "email",
-          error: `all ${result.rejected.length} recipient(s) rejected`,
-        });
-        logger.warn("alert email delivery rejected for all recipients", {
-          rejected: result.rejected.length,
-        });
-      }
+      // A channel counts once one recipient got the message; with none, `notified` would report a phantom page.
+      if (accepted.length > 0) delivered.push(channel);
+      else failed.push({ channel, error: rejected[0]?.reason ?? "no recipients" });
+      if (rejected.length > 0) logger.warn("alert not delivered to every recipient", { channel, accepted: accepted.length, rejected: rejected.length });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      failed.push({ channel: "email", error: message });
-      logger.warn("alert email delivery failed", { error: message });
-    }
-  }
-
-  if (await claim("telegram")) {
-    try {
-      // Same contract as email: sendAlertTelegram resolves with accepted:[] when
-      // every chat_id failed (per-chat errors are collected, not thrown). Only
-      // count the channel delivered when at least one target actually accepted.
-      const result = await sendAlertTelegram({
-        title: input.level > 1 ? `[L${input.level}] ${input.title}` : input.title,
-        message: input.message,
-        contextLines: input.contextLines,
-      });
-      if (result.accepted.length > 0) {
-        delivered.push("telegram");
-        if (result.rejected.length > 0) {
-          logger.warn("alert telegram partially delivered", {
-            accepted: result.accepted.length,
-            rejected: result.rejected.length,
-          });
-        }
-      } else {
-        failed.push({
-          channel: "telegram",
-          error: result.rejected[0]?.reason ?? `all ${result.rejected.length} target(s) failed`,
-        });
-        logger.warn("alert telegram delivery failed for all targets", {
-          rejected: result.rejected.length,
-        });
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      failed.push({ channel: "telegram", error: message });
-      logger.warn("alert telegram delivery failed", { error: message });
+      failed.push({ channel, error: message });
+      logger.warn("alert delivery failed", { channel, error: message });
     }
   }
 

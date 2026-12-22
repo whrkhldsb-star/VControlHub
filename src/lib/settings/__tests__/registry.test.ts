@@ -16,7 +16,7 @@ describe("public setting definitions", () => {
 			expect(normalizeStoredSetting(key, value), key).toBe(value);
 		}
 		expect(VALID_SETTING_KEYS.filter(isSensitiveKey).sort()).toEqual([
-			"offsite.accessKeyId", "offsite.secretAccessKey", "security.turnstileSecretKey", "smtp.pass", "telegram.botToken",
+			"offsite.accessKeyId", "offsite.secretAccessKey", "qq.appSecret", "security.turnstileSecretKey", "smtp.pass", "telegram.botToken", "wechat.key",
 		]);
 	});
 

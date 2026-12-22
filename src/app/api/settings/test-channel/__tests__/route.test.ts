@@ -9,10 +9,7 @@ const { mocks } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
-vi.mock("@/lib/settings/service", async (original) => ({
-  NOTIFICATION_TEST_KEYS: (await original<typeof import("@/lib/settings/service")>()).NOTIFICATION_TEST_KEYS,
-  testNotificationChannel: mocks.testNotificationChannel,
-}));
+vi.mock("@/lib/settings/service", () => ({ testNotificationChannel: mocks.testNotificationChannel }));
 vi.mock("@/lib/http/rate-limit-presets", async (original) => ({
   ...await original<typeof import("@/lib/http/rate-limit-presets")>(),
   withRateLimit: mocks.withRateLimit,

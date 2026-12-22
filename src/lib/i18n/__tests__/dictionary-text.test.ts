@@ -127,7 +127,7 @@ describe("what the dictionaries say", () => {
 	it("writes English labels in sentence case", () => {
 		const small = new Set(["a", "an", "the", "of", "to", "in", "on", "for", "and", "or", "by", "with", "at", "per", "vs", "via", "as", "from", "into", "is"]);
 		const acronym = /^[A-Z0-9][A-Z0-9/&.+-]*s?$/;
-		const names = /\b(?:Docker(?: Compose)?|Nginx|Telegram|Cloudflare|Turnstile|Komari|Linux|Windows|macOS|MySQL|PostgreSQL|Redis|GitHub|Git|Caddy|WebSocket|WebDAV|Markdown|Chinese|English|Tencent Cloud|Agent|Direct Gateway|VControlHub|Bot Token|Webhook)\b/g;
+		const names = /\b(?:Docker(?: Compose)?|Nginx|Telegram|Cloudflare|Turnstile|Komari|Linux|Windows|macOS|MySQL|PostgreSQL|Redis|GitHub|Git|Caddy|WebSocket|WebDAV|Markdown|Chinese|English|Tencent Cloud|Agent|Direct Gateway|VControlHub|Bot Token|Webhook|WeChat|WeCom|PushPlus|ServerChan|AppID|AppSecret|OpenID)\b/g;
 		const isName = (key: string) => /^(?:builtinTemplate|qsCatalog|openapiSpec|apiCopy)\.|^costPage\.billing\.provider\.|^languageToggle\.switchLabel$|^itsmPage\.field\.webhookSecretPlaceholder$|^backend\./.test(key);
 		const offenders = Object.entries(all.en)
 			.filter(([key, value]) => {
@@ -146,7 +146,7 @@ describe("what the dictionaries say", () => {
 	it("capitalises nothing inside an English label but names", () => {
 		const small = new Set(["a", "an", "the", "of", "to", "in", "on", "for", "and", "or", "by", "with", "at", "per", "vs", "via", "as", "from", "into", "is"]);
 		const acronym = /^[A-Z0-9][A-Z0-9/&.+-]*s?$/;
-		const names = /\b(?:Docker(?: Compose| Hub)?|Compose|Nginx|Telegram|Cloudflare|Turnstile|Komari|Linux|Windows|macOS|MySQL|PostgreSQL|Redis|GitHub|Git|Caddy|WebSocket|WebDAV|Markdown|Chinese|English|Tencent Cloud|Agent|Direct Gateway|VControlHub|Bot Token|Webhook|OpenAPI|OpenSSH|LinuxServer|WebP|Office|Prisma|Next\\.js|GiB|MiB|Shift|Enter|Tab|Ctrl|Settings|Shares|Servers|Files|Users|Slack|Aliyun|Linode)\b/g;
+		const names = /\b(?:Docker(?: Compose| Hub)?|Compose|Nginx|Telegram|Cloudflare|Turnstile|Komari|Linux|Windows|macOS|MySQL|PostgreSQL|Redis|GitHub|Git|Caddy|WebSocket|WebDAV|Markdown|Chinese|English|Tencent Cloud|Agent|Direct Gateway|VControlHub|Bot Token|Webhook|OpenAPI|OpenSSH|LinuxServer|WebP|Office|Prisma|Next\\.js|GiB|MiB|Shift|Enter|Tab|Ctrl|Settings|Shares|Servers|Files|Users|Slack|Aliyun|Linode|WeChat|WeCom|PushPlus|ServerChan|AppID|AppSecret|OpenID)\b/g;
 		const isName = (key: string) => /^(?:builtinTemplate|qsCatalog|openapiSpec|apiCopy|backend)\.|^costPage\.billing\.provider\.|^languageToggle\.switchLabel$|^itsmPage\.field\.webhookSecretPlaceholder$/.test(key);
 		const offenders = Object.entries(all.en)
 			.filter(([key, value]) => {

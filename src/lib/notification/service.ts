@@ -11,6 +11,7 @@ import { renderNotificationFallback, type NotificationMessage } from "./message"
 import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
 
+import { pushWaitingCommand } from "./waiting-push";
 import { customerInbox, inboxWhere, PLATFORM_ANNOUNCEMENT, type StoredNotification } from "./inbox";
 export { getUnreadCount, listUserNotifications, readUnreadCount, STORED_NOTIFICATION_SELECT, type StoredNotification } from "./inbox";
 
@@ -40,6 +41,8 @@ export type NotificationType =
 	| "playbook"
 	/** A ticket past its SLA was raised one priority (written by the SLA sweep). */
 	| "ticket_escalation"
+	/** Cards of an AI conversation wait for its owner's confirmation (lib/ai/waiting-cards.ts). */
+	| "ai_waiting"
 	/** A ticket was assigned to the recipient, changed status, or got a reply (lib/ticket/notify.ts). */
 	| "ticket_assigned"
 	| "ticket_status"
@@ -88,13 +91,17 @@ function notificationData(input: CreateNotificationInput) {
 	};
 }
 
-/** Keep a durable delivery receipt even when its recipient later clears the inbox. */
-export async function createNotificationOnce(input: CreateNotificationInput, deliveryId: string, claim: (tx: Prisma.TransactionClient) => Promise<boolean>) {
+/**
+ * One notice per delivery id, and whether this call was the one that stored it. `claim` keeps a durable delivery receipt
+ * even when its recipient later clears the inbox.
+ */
+export async function createNotificationOnce(input: CreateNotificationInput, deliveryId: string, claim?: (tx: Prisma.TransactionClient) => Promise<boolean>): Promise<boolean> {
 	const records = await prisma.$transaction(async tx => {
-		if (!await claim(tx)) return [];
+		if (claim && !await claim(tx)) return [];
 		return tx.notification.createManyAndReturn({ data: { ...notificationData(input), id: deliveryId }, skipDuplicates: true });
 	});
 	if (records.length) await announceStoredNotifications(records);
+	return records.length > 0;
 }
 
 export async function createNotification(input: CreateNotificationInput, deliveryId?: string, attempt?: { signal: AbortSignal; deadline: number; beforeInsert?: (tx: Prisma.TransactionClient) => Promise<void> }) {
@@ -209,19 +216,20 @@ export async function notifyCommandPending(
 		take: 1000,
 	});
 	const actionUrl = commandRequestId ? `/requests?requestId=${encodeURIComponent(commandRequestId)}` : "/requests";
+	const reviewers = admins.filter((admin) => requesterToo || admin.id !== requesterId);
 	await Promise.all(
-		admins
-			.filter((a) => requesterToo || a.id !== requesterId)
-			.map((admin) =>
-				createNotification({
-					userId: admin.id,
-					type: "command_pending",
-					notice: { code: "commandPending", params: { titleKey: "notification.command.generic", ...(commandRequestId && { requestId: commandRequestId }) } },
-					actionUrl,
-					teamId: teamId ?? null,
-				}),
-			),
+		reviewers.map((admin) =>
+			createNotification({
+				userId: admin.id,
+				type: "command_pending",
+				notice: { code: "commandPending", params: { titleKey: "notification.command.generic", ...(commandRequestId && { requestId: commandRequestId }) } },
+				actionUrl,
+				teamId: teamId ?? null,
+			}),
+		),
 	);
+	// With nobody else to tell, whoever filed it is at the page and decides there.
+	if (reviewers.length > 0 && commandRequestId) await pushWaitingCommand(commandRequestId, actionUrl);
 }
 
 /**

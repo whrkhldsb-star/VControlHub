@@ -91,6 +91,7 @@ describe("external and persisted contracts", () => {
         "ai.ops.provider",
         "alerts.defaultEscalationMinutes",
         "alerts.notifyMaxAttempts",
+        "alerts.pushApprovals",
         "command.approvalPolicy",
         "command.maskOutputAtRest",
         "command.selfReview",
@@ -120,6 +121,10 @@ describe("external and persisted contracts", () => {
         "platform.defaultTheme",
         "platform.logo",
         "platform.name",
+        "qq.appId",
+        "qq.appSecret",
+        "qq.enabled",
+        "qq.openId",
         "quickService.healthGateTimeoutMs",
         "rdp.webpImages",
         "retention.auditLogDays",
@@ -165,6 +170,9 @@ describe("external and persisted contracts", () => {
         "telegram.botToken",
         "telegram.chatId",
         "telegram.enabled",
+        "wechat.enabled",
+        "wechat.key",
+        "wechat.service",
       ]
     `);
   });

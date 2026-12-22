@@ -32,7 +32,7 @@ type Props = {
 	canManage: boolean;
 	/** Signed in without `notification:manage` but named on call: the incidents of those rules, and nothing else. */
 	onCallOnly?: boolean;
-	/** Email and Telegram deliver to the platform's own recipients: only its administrators may pick them. */
+	/** Mail, Telegram, WeChat and QQ deliver to the platform's own recipients: only its administrators may pick them. */
 	canUsePlatformChannels?: boolean;
 	/** `?incident=<id>` from an alert notification. */
 	focusIncidentId?: string | null;
@@ -141,7 +141,7 @@ export function AlertRuleListClient({
 						t("alertRulesPage.guide.step3"),
 					]}
 					links={[
-						...(canManageSettings ? [{ label: t("alertRulesPage.openNotificationSettings"), href: "/settings#smtp" }] : []),
+						...(canManageSettings ? [{ label: t("alertRulesPage.openNotificationSettings"), href: "/settings#notifications" }] : []),
 						...(canReadPlaybooks ? [{ label: t("alertRulesPage.openPlaybooks"), href: "/playbooks" }] : []),
 						...(canReadHealth ? [{ label: t("alertRulesPage.openVpsStatus"), href: "/vps-status" }] : []),
 					]}

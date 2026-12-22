@@ -258,7 +258,7 @@ describe("Schema declaration order", () => {
 	it("matches the save-button order asserted by settings-client tests", () => {
 		const saveable = SETTINGS_SCHEMA.filter((s) => !s.custom);
 		expect(saveable.map((s) => s.id)).toEqual([
-			"platform", "password", "runtime", "smtp", "telegram", "dashboard", "offsite", "aiOps",
+			"platform", "password", "runtime", "smtp", "telegram", "wechat", "qq", "dashboard", "offsite", "aiOps",
 			"securityPolicy", "jobs", "alerts", "storage", "monitoring", "retention", "ai", "commandApproval",
 		]);
 	});

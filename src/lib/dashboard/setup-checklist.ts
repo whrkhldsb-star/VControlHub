@@ -29,10 +29,8 @@ export type SetupChecklistInput = {
 	enabledServerCount: number;
 	draftId?: string;
 	enabledAlertRuleCount: number;
-	/** SMTP outbound enabled (settings smtp.enabled === "true"). */
-	smtpEnabled: boolean;
-	/** Telegram outbound enabled (settings telegram.enabled === "true"); either channel completes the step. */
-	telegramEnabled?: boolean;
+	/** A channel that reaches people outside the website is set up: mail, Telegram, WeChat or QQ. */
+	outboundConfigured: boolean;
 	/** Project and/or VPS backup schedules present. */
 	backupScheduleCount: number;
 	/** Servers with a positive monthly cost filled in. */
@@ -67,8 +65,8 @@ export function buildSetupChecklist(input: SetupChecklistInput): SetupChecklistI
 		},
 		{
 			id: "notificationOutbound",
-			done: input.smtpEnabled || Boolean(input.telegramEnabled),
-			href: "/settings#smtp",
+			done: input.outboundConfigured,
+			href: "/settings#notifications",
 			permission: "user:manage",
 		},
 		{

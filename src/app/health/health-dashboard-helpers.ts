@@ -32,7 +32,7 @@ const ADVICE: AdviceDefinition[] = [
 	{ id: "services", issueKey: "descriptionCritical", covers: (id) => id.endsWith("-service") },
 	{ id: "runtime", issueKey: "descriptionWarning", covers: (id) => id === "runtime-directories" || id.startsWith("dir-") },
 	{ id: "inventory", issueKey: "description", href: "/servers", covers: (id) => id === "server-inventory" || id === "storage-inventory" },
-	{ id: "notifications", issueKey: "description", href: "/settings#smtp", covers: (id) => id === "notification-settings" },
+	{ id: "notifications", issueKey: "description", href: "/settings#notifications", covers: (id) => id === "notification-settings" },
 ];
 
 /** Advice for the checks that are not healthy, worst first; empty when all pass. */

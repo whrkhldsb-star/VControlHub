@@ -49,6 +49,7 @@ const typeIcon: Record<string, ReactNode> = {
 	download_completed: <Download size={18} aria-hidden="true" />,
 	download_failed: <AlertTriangle size={18} aria-hidden="true" />,
 	server_alert: <Server size={18} aria-hidden="true" />,
+	ai_waiting: <ClipboardList size={18} aria-hidden="true" />,
 	ticket_assigned: <ClipboardList size={18} aria-hidden="true" />,
 	ticket_status: <ClipboardList size={18} aria-hidden="true" />,
 	ticket_comment: <ClipboardList size={18} aria-hidden="true" />,
@@ -316,7 +317,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 				action={<div className="flex flex-wrap justify-center gap-2">
 					<ButtonLink href="/announcements" size="sm" variant="secondary">{t("notificationsPage.emptyAction.announcements")}</ButtonLink>
 					{canManageAlerts && <ButtonLink href="/alert-rules" size="sm" variant="secondary">{t("notificationsPage.emptyAction.alertRules")}</ButtonLink>}
-					{canManageSettings && <ButtonLink href="/settings#smtp" size="sm" variant="secondary">{t("notificationsPage.emptyAction.smtp")}</ButtonLink>}
+					{canManageSettings && <ButtonLink href="/settings#notifications" size="sm" variant="secondary">{t("notificationsPage.emptyAction.smtp")}</ButtonLink>}
 				</div>}
 			/></>
 		);

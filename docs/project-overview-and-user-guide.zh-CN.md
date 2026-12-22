@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、230 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、231 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -1090,7 +1090,7 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 ### 12.2 平台健康
 
-“重要公告”列出紧急和警告级公告。点“查看未关闭告警”进入告警事件列表。自检列出站内通知和已配置的邮件、Telegram 渠道。Webhook 按告警规则配置。只使用站内通知时，需要打开控制台查看消息。
+“重要公告”列出紧急和警告级公告。点“查看未关闭告警”进入告警事件列表。自检列出站内通知和已配置的邮件、Telegram、微信和 QQ 渠道。Webhook 按告警规则配置。只使用站内通知时，需要打开控制台查看消息。
 
 只对平台管理员开放：它描述的是所有客户共用的控制台本身。客户账号查看自己服务器的状态与容量预测用 节点状态，查看告警事件用 告警规则 页。
 
@@ -1133,11 +1133,11 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 - 指标：CPU、内存、磁盘、离线、网络流入／流出、负载、Swap，以及容量预测到 85% 的剩余天数。
 - 比较关系：大于、大于等于、小于、小于等于、等于。
 - 阈值、持续命中时长、指定服务器、冷却时间。
-- 通知渠道：站内、邮件、Telegram、Webhook。
+- 通知渠道：站内、邮件、Telegram、微信、QQ、Webhook。
 - 静默时间窗口、值班接收人、未确认升级时长。
 - 告警触发后关联执行的 Playbook。
 
-规则可启用／暂停、修改和删除，可立即检测、测试发送并查看各渠道成功／失败／跳过原因。邮件和 Telegram 需要先在设置中启用并完成连接配置。
+规则可启用／暂停、修改和删除，可立即检测、测试发送并查看各渠道成功／失败／跳过原因。邮件、Telegram、微信和 QQ 需要先在设置中启用并完成配置（见 [18.1](#settings-api)），只有平台管理员可以为规则选择。客户还没有自己的告警管理人时，它的服务器由平台规则监控，不再自动生成一套重复的基础规则。
 
 ### 12.7 告警事件处理
 
@@ -1463,7 +1463,9 @@ Base URL 必须解析到公网地址（防止借提供商访问内网）。本�
 
 一条命令通常只通知一次，在它有结果时。AI 助手按自动或全自动模式执行的命令，通知会写明由 AI 自动执行、没有经过人工审批。命令需要别人审批时，提交人还会收到批准或驳回的通知；自己作出的决定不再通知自己。外部 AI 代理、AI 自动化和定时任务以你的名义提交的命令需要审批时，如果你有权批准，也会通知你。
 
-站内通知和外部邮件／Telegram／Webhook是不同投递渠道。站内通知出现，不自动证明邮件已送达；渠道测试和发送结果应分开查看。
+站内通知和外部的邮件、Telegram、微信、QQ、Webhook 是不同的投递渠道。站内通知出现，不代表邮件已送达；渠道测试和发送结果应分开查看。
+
+有操作在等人时，也可以推送到手机：在设置的“提醒与升级”里打开“有操作等你确认时也推送”，等待审批的命令和 AI 助手里等待确认的操作会发到已启用的邮件、Telegram、微信和 QQ，点消息里的链接直接打开对应页面。AI 助手的确认卡片出现一分钟后仍无人处理才会提醒，正在看页面时不会收到重复消息；其他账号与 AI 的对话只在站内提醒本人，不会发到平台的渠道。
 
 ### 15.5 公告
 
@@ -1653,6 +1655,8 @@ sudo npm run admin:reset-2fa -- 账号名
 | 仪表盘 | 是否开放组件拖动重排 | 不改变组件数据本身 |
 | SMTP | 开关、服务器、端口、账号、密码、发件人、告警收件人 | 启用且连通后才能实际发邮件 |
 | Telegram | 开关、Bot Token、一个或多个 Chat ID | 启用后供告警渠道使用 |
+| 微信推送 | 开关、推送服务（Server酱、PushPlus、企业微信群机器人）、密钥 | 启用后供告警渠道使用；密钥可以直接粘贴服务给出的完整推送地址 |
+| QQ 推送 | 开关、QQ 官方机器人的 AppID 和 AppSecret、接收人 OpenID | 启用后供告警渠道使用；接收人用“绑定我的 QQ”获取 |
 | 运行参数 | 命令超时／输出／心跳、卡死判定、扫描周期、SSH 保活、列表上限等 | 页面标出来源、范围和是否需重启 |
 | 异地备份 | S3 兼容连接、凭据、每日窗口（应用时区）、保留、失败通知 | 需显式启用并完成连接验证 |
 | AI 运维 | 模式与提供商 | 自主模式需额外权限及白名单限制 |
@@ -1779,6 +1783,13 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | `telegram.enabled` | 启用或停用 Telegram 渠道 |
 | `telegram.botToken` | 用于投递的 Bot 凭据 |
 | `telegram.chatId` | 一个或多个接收聊天／频道标识 |
+| `wechat.enabled` | 启用或停用微信推送 |
+| `wechat.service` | 推送服务：`serverchan`（Server酱）、`pushplus`、`wecom`（企业微信群机器人） |
+| `wechat.key` | 该服务的密钥；换服务时要重新填写，已保存的密钥只发给保存时的服务 |
+| `qq.enabled` | 启用或停用 QQ 推送 |
+| `qq.appId` | QQ 官方机器人的 AppID |
+| `qq.appSecret` | QQ 官方机器人的 AppSecret |
+| `qq.openId` | 接收人在这个机器人里的 OpenID，可以有多个 |
 | `dashboard.layout.dragReorderEnabled` | 是否允许用户拖动调整仪表盘组件顺序 |
 | `offsite.enabled` | 是否启用普通备份记录的异地上传 |
 | `offsite.provider` | 对象存储类型分类：S3、R2、B2、MinIO |
@@ -1805,6 +1816,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | `quickService.healthGateTimeoutMs` | 快捷服务安装或更新后等待容器保持运行且健康检查通过的最长时间（10 秒–10 分钟） |
 | `alerts.defaultEscalationMinutes` | 新建告警规则时预填的升级等待：事件无人确认多久后升级并通知值班与管理员（1–1440 分钟）；每条规则保存自己的值，修改此项不改变已有规则 |
 | `alerts.notifyMaxAttempts` | 同一条告警通知对失败渠道最多投递几次（1–20），间隔递增，最长 1 小时 |
+| `alerts.pushApprovals` | 有命令等待审批或 AI 助手等待确认时，是否也推送到已启用的站外渠道；默认关闭 |
 | `storage.uploadMaxBytes` | 单次上传上限（1 MiB–1 TiB）；环境变量 `STORAGE_UPLOAD_MAX_BYTES` 为未设置时的回退值 |
 | `storage.fileVersionKeep` | 每个文件保留的历史版本数（1–200） |
 | `storage.fileVersionMaxBytes` | 覆盖前保留历史版本的最大文件（1 MiB–1 GiB） |
@@ -1820,7 +1832,21 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 
 运行参数会展示当前值、单位、范围、配置来源和生效时间。需要重启的参数会单独提示。更改超时、输出上限或刷新策略时，应结合任务耗时及机器容量理解其效果，不能仅靠调大数值推断吞吐量提高。
 
-在“通知与集成”中，SMTP 和 Telegram 的“发送测试”使用当前填写的配置，不会保存修改。发送失败时，按提示检查连接、账号或收件人，展开“技术详情”可复制传输错误信息。
+在“通知与集成”中，各渠道的“发送测试”使用当前填写的配置，不会保存修改。发送失败时，按提示检查连接、账号或收件人，展开“技术详情”可复制传输错误信息。
+
+**微信推送。** 微信没有给个人账号发消息的接口，消息由你关注的推送服务转发：
+
+- Server酱：打开 [sct.ftqq.com](https://sct.ftqq.com)，用微信扫码登录后复制 SendKey。免费版每天 5 条。
+- PushPlus：打开 [pushplus.plus](https://www.pushplus.plus)，用微信扫码登录并完成实名，复制用户 token。实名用户每天 200 条。
+- 企业微信群机器人：在企业微信群里添加群机器人，复制它的 Webhook 地址。消息发到企业微信群，不进个人微信。
+
+**QQ 推送。** 消息由 QQ 官方机器人发出：
+
+1. 登录 [q.qq.com](https://q.qq.com) 创建机器人（个人即可，免费），在“开发设置”里查看 AppID 和 AppSecret，并把机器人加为 QQ 好友。
+2. 在设置里启用 QQ 推送，填写 AppID 和 AppSecret，点“绑定我的 QQ”，把页面上的数字发给机器人。页面找到你的 QQ 后保存。
+3. 机器人只能发送在 q.qq.com 登记过的网址。没有登记平台地址时，消息照常送达，只是不带链接。
+
+如果同一个机器人还接在别的程序上，绑定期间那边可能暂时收不到消息；平时发送不受影响。
 
 <a id="architecture"></a>
 
@@ -1841,7 +1867,7 @@ Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 
 | 文件与图片 | Node 流、SFTP、WebDAV、Sharp | 文件流、分片上传、图像解码与派生版本 |
 | 外部下载 | aria2 RPC 及远端传输工具 | 磁力等下载执行与回传 |
 | AI | 提供商 HTTP／流式适配、工具调用、文本检索 | 对话、受控动作、知识增强、巡检分析 |
-| 通知 | Nodemailer、Telegram、HTTPS Webhook | 邮件、消息与集成投递 |
+| 通知 | Nodemailer、Telegram、Server酱、PushPlus、企业微信、QQ 机器人、HTTPS Webhook | 邮件、消息与集成投递 |
 | 可选组件 | Redis、Sentry | 共享限流／锁定状态、应用错误与性能观测 |
 | 测试 | Vitest、Playwright、axe-core、CI 脚本 | 单元、集成、浏览器、可访问性与部署检查 |
 
@@ -2759,7 +2785,8 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/settings/approval-overrides`](../src/app/api/settings/approval-overrides/route.ts) | GET / POST | 列出与创建按客户／策略标签分层的审批与 AI 上限覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/settings/approval-overrides/[id]`](../src/app/api/settings/approval-overrides/[id]/route.ts) | PATCH / DELETE | 基于版本号 CAS 修改或删除单条分层审批策略覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/settings/approval-overrides/resolve`](../src/app/api/settings/approval-overrides/resolve/route.ts) | POST | 针对指定目标服务器集合演练解析最终分层审批策略与命中规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
-| [`/api/settings/test-channel`](../src/app/api/settings/test-channel/route.ts) | POST | 用设置页当前填写的值通过 SMTP 或 Telegram 发送测试消息，返回送达对象及失败原因；不保存任何设置 | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/settings/qq-binding`](../src/app/api/settings/qq-binding/route.ts) | POST | 等待管理员把页面上的数字发给 QQ 机器人，返回其 OpenID；不保存任何设置 | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/settings/test-channel`](../src/app/api/settings/test-channel/route.ts) | POST | 用设置页当前填写的值通过所选渠道（邮件、Telegram、微信、QQ）发送测试消息，返回送达对象及失败原因；不保存任何设置 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/share-links`](../src/app/api/share-links/route.ts) | GET / POST / DELETE | 分享列表、创建及撤销／删除 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/share/[token]`](../src/app/api/share/[token]/route.ts) | GET / POST | 访客验证分享密码并按策略读取文件／目录 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/share/[token]/files`](../src/app/api/share/[token]/files/route.ts) | GET / HEAD | 按分享目录相对路径下载或预览子文件 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |

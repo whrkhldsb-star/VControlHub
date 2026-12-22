@@ -1,3 +1,4 @@
+import type { NotificationTestChannel } from "@/lib/settings/channel-values";
 import { isPlatformLogoUrl } from "@/lib/settings/field-predicates";
 import type { NavGlyph } from "@/components/nav-icons";
 
@@ -73,8 +74,8 @@ export type SectionDef = {
 	fields: FieldDef[];
 	headerSwitchKey?: string;
 	custom?: "two-factor";
-	/** The section can send a test message with the values on the page (SMTP, Telegram). */
-	testChannel?: "smtp" | "telegram";
+	/** The section can send a test message with the values on the page. */
+	testChannel?: NotificationTestChannel;
 };
 
 /* ── Validate helpers ────────────────────────────────────── */

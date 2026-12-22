@@ -48,7 +48,7 @@ const SELF_SERVICE_TABS: SettingsTab[] = ["personal"];
 const TAB_SECTION_IDS: Record<PlatformTab, string[]> = {
   platform: ["platform", "dashboard"],
   security: ["password", "securityPolicy"],
-  notifications: ["smtp", "telegram", "alerts"],
+  notifications: ["smtp", "telegram", "wechat", "qq", "alerts"],
   operations: ["runtime", "jobs"],
   storage: ["storage", "offsite"],
   data: ["monitoring", "retention"],

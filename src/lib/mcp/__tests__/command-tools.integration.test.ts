@@ -137,6 +137,15 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
 		await prisma.commandRequest.update({ where: { id: website.id }, data: { status: "CANCELLED" } });
 	});
 
+	it("[MCP] sends what cannot be undone to a person even with command:execute, and runs everyday work", async () => {
+		for (const command of ["rm -rf /srv/app", "userdel -r deploy", "systemctl stop sshd", "cat /srv/app/.env"]) {
+			const held = await call(tokens.execute.plaintext, "run_command", { servers: [serverA.id], command, waitSeconds: 0 });
+			expect(held.value, command).toMatchObject({ status: "PENDING_APPROVAL", waitingForApproval: true, riskLevel: "high", approvalReason: "risk_acknowledgement" });
+		}
+		const everyday = await call(tokens.execute.plaintext, "run_command", { servers: [serverA.id], command: "systemctl restart nginx", waitSeconds: 0 });
+		expect(everyday.value).toMatchObject({ waitingForApproval: false, riskLevel: "medium" });
+	});
+
 	it("[MCP] shows a request's output only to whom the website shows it, cut to an agent's tail and saying so", async () => {
 		const output = Array.from({ length: 3_000 }, (_, line) => `line ${line}: service ok`).join("\n");
 		const own = await prisma.commandRequest.create({ data: {

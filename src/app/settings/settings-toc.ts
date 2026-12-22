@@ -5,6 +5,8 @@ export const TOC_SUBTITLE_KEYS: Record<string, string> = {
 	password: "settingsClient.toc.password.subtitle",
 	smtp: "settingsClient.toc.smtp.subtitle",
 	telegram: "settingsClient.toc.telegram.subtitle",
+	wechat: "settingsClient.toc.wechat.subtitle",
+	qq: "settingsClient.toc.qq.subtitle",
 	runtime: "settingsClient.toc.runtime.subtitle",
 	dashboard: "settingsClient.toc.dashboard.subtitle",
 	offsite: "settingsClient.toc.offsite.subtitle",
@@ -27,4 +29,4 @@ export const EXTRA_SECTION_TITLE_KEYS: Record<string, string> = {
 
 export const AI_POLICY_EDITABLE = "$ui.aiPolicyEditable";
 // These descriptions depend on field values in the editor; navigation uses their stable TOC summary.
-export const DYNAMIC_SECTION_DESCRIPTIONS = new Set(["smtp", "telegram", "offsite", "aiOps"]);
+export const DYNAMIC_SECTION_DESCRIPTIONS = new Set(["smtp", "telegram", "wechat", "qq", "offsite", "aiOps"]);

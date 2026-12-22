@@ -26,6 +26,8 @@ export function isPlatformLogoUrl(value: string) {
 export const SECRET_SETTING_FORMATS = {
 	"smtp.pass": "trimmed",
 	"telegram.botToken": "botToken",
+	"wechat.key": "pushKey",
+	"qq.appSecret": "trimmed",
 	"offsite.accessKeyId": "text",
 	"offsite.secretAccessKey": "text",
 	"security.turnstileSecretKey": "turnstile",

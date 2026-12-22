@@ -9,7 +9,7 @@ import { DashboardSetupChecklist, SETUP_CHECKLIST_DISMISS_KEY, SetupChecklistReo
 const items: SetupChecklistItem[] = [
 	{ id: "servers", done: true, href: "/servers", permission: "server:write" },
 	{ id: "alertRules", done: false, href: "/alert-rules", permission: "notification:manage" },
-	{ id: "notificationOutbound", done: false, href: "/settings#smtp", permission: "user:manage" },
+	{ id: "notificationOutbound", done: false, href: "/settings#notifications", permission: "user:manage" },
 	{ id: "backupSchedule", done: false, href: "/backups", permission: "backup:read" },
 	{ id: "costMonthly", done: false, href: "/servers", permission: "server:write" },
 ];
@@ -27,7 +27,7 @@ describe("DashboardSetupChecklist", () => {
 		);
 		expect(await screen.findByRole("heading", { name: /首次设置/ })).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /告警规则/ })).toHaveAttribute("href", "/alert-rules");
-		expect(screen.getByRole("link", { name: /通知外发/ })).toHaveAttribute("href", "/settings#smtp");
+		expect(screen.getByRole("link", { name: /通知外发/ })).toHaveAttribute("href", "/settings#notifications");
 	});
 
 	it("[U5-17] tells an account with only platform-assigned servers who keeps their monthly cost, as a step it need not take", async () => {

@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、230 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、231 个 API 路由文件、90 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
@@ -1702,7 +1702,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-12-2">12.2 平台健康</h3>
-<p>“重要公告”列出紧急和警告级公告。点“查看未关闭告警”进入告警事件列表。自检列出站内通知和已配置的邮件、Telegram 渠道。Webhook 按告警规则配置。只使用站内通知时，需要打开控制台查看消息。</p>
+<p>“重要公告”列出紧急和警告级公告。点“查看未关闭告警”进入告警事件列表。自检列出站内通知和已配置的邮件、Telegram、微信和 QQ 渠道。Webhook 按告警规则配置。只使用站内通知时，需要打开控制台查看消息。</p>
 <p>只对平台管理员开放：它描述的是所有客户共用的控制台本身。客户账号查看自己服务器的状态与容量预测用 节点状态，查看告警事件用 告警规则 页。</p>
 <p>检查数据库连接、VPS／存储资产读取、运行目录、Web／Worker／SSH WebSocket／反向代理服务、关键环境配置和通知配置等项目。“已安装版本”只作说明：列出当前提交与 origin/main 的最新提交，版本较旧不算异常。</p>
 <p>检查按正常、警告、严重等状态汇总。修复建议与具体检查项对应（数据库、核心服务、运行目录、资源纳管、通知渠道），只有相关检查项异常时才出现，严重项排在前面；全部正常时显示“无需处理”。页面可刷新、重试或跳转审计。服务检查依赖部署形态；原生 Windows、Docker 与 Linux systemd 的可读检查项不同。</p>
@@ -1726,11 +1726,11 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <li>指标：CPU、内存、磁盘、离线、网络流入／流出、负载、Swap，以及容量预测到 85% 的剩余天数。</li>
 <li>比较关系：大于、大于等于、小于、小于等于、等于。</li>
 <li>阈值、持续命中时长、指定服务器、冷却时间。</li>
-<li>通知渠道：站内、邮件、Telegram、Webhook。</li>
+<li>通知渠道：站内、邮件、Telegram、微信、QQ、Webhook。</li>
 <li>静默时间窗口、值班接收人、未确认升级时长。</li>
 <li>告警触发后关联执行的 Playbook。</li>
 </ul>
-<p>规则可启用／暂停、修改和删除，可立即检测、测试发送并查看各渠道成功／失败／跳过原因。邮件和 Telegram 需要先在设置中启用并完成连接配置。</p>
+<p>规则可启用／暂停、修改和删除，可立即检测、测试发送并查看各渠道成功／失败／跳过原因。邮件、Telegram、微信和 QQ 需要先在设置中启用并完成配置（见 <a href="#settings-api">18.1</a>），只有平台管理员可以为规则选择。客户还没有自己的告警管理人时，它的服务器由平台规则监控，不再自动生成一套重复的基础规则。</p>
 <h3 id="section-12-7">12.7 告警事件处理</h3>
 <p>同一服务器、同一指标的事件合并展示。每条事件标明规则名称以及所属平台或客户。平台和客户的规则分别通知，确认或关闭时请核对来源，每次操作只处理对应的事件。</p>
 <p>规则命中产生告警事件。在“未关闭”和“已关闭”之间切换，可核对触发值、创建及关闭时间、确认时间和有权查看的确认人。手动关闭表示结束本轮跟进；只有采样确认条件消失才标为采样恢复。相同规则、服务器和指标再次触发时会重新打开，原通知链接定位到该事件的最新一轮。未确认事件达到升级条件后会升级并再次通知指定人员。冷却和持续时间用于减少抖动通知。静默窗口内跳过规则评估，触发与恢复判断都推迟到静默结束后的下一次评估。</p>
@@ -2118,7 +2118,8 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>通知可来自审批、执行结果、告警、工单、备份及其他业务动作。支持只看未读、单条标已读、全部标已读、删除个人通知以及跳转相关详情。删除单条通知时，先核对确认框中的标题，确认后将永久删除。</p>
 <p>系统生成的通知（审批、命令结果、下载、定时任务、快捷服务、成本预算、工单 SLA、ITSM 和告警）按当前界面语言显示，切换语言后历史通知也会随之切换；旧版本写入的通知、Playbook 自定义通知以及快捷服务安装说明正文保持写入时的原文。</p>
 <p>一条命令通常只通知一次，在它有结果时。AI 助手按自动或全自动模式执行的命令，通知会写明由 AI 自动执行、没有经过人工审批。命令需要别人审批时，提交人还会收到批准或驳回的通知；自己作出的决定不再通知自己。外部 AI 代理、AI 自动化和定时任务以你的名义提交的命令需要审批时，如果你有权批准，也会通知你。</p>
-<p>站内通知和外部邮件／Telegram／Webhook是不同投递渠道。站内通知出现，不自动证明邮件已送达；渠道测试和发送结果应分开查看。</p>
+<p>站内通知和外部的邮件、Telegram、微信、QQ、Webhook 是不同的投递渠道。站内通知出现，不代表邮件已送达；渠道测试和发送结果应分开查看。</p>
+<p>有操作在等人时，也可以推送到手机：在设置的“提醒与升级”里打开“有操作等你确认时也推送”，等待审批的命令和 AI 助手里等待确认的操作会发到已启用的邮件、Telegram、微信和 QQ，点消息里的链接直接打开对应页面。AI 助手的确认卡片出现一分钟后仍无人处理才会提醒，正在看页面时不会收到重复消息；其他账号与 AI 的对话只在站内提醒本人，不会发到平台的渠道。</p>
 <h3 id="section-15-5">15.5 公告</h3>
 <p>入口：<code>/announcements</code>。</p>
 <p>平台管理员点页面标题旁的“发布公告”打开表单，可创建和编辑公告，设置标题、正文、类型、置顶、生效及到期时间，删除不需要的公告。所有登录账号都能在侧栏打开公告页看到当前有效公告，置顶内容优先；仪表盘顶部也会显示最近的有效公告。</p>
@@ -2287,6 +2288,16 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>Telegram</td>
 <td>开关、Bot Token、一个或多个 Chat ID</td>
 <td>启用后供告警渠道使用</td>
+</tr>
+<tr>
+<td>微信推送</td>
+<td>开关、推送服务（Server酱、PushPlus、企业微信群机器人）、密钥</td>
+<td>启用后供告警渠道使用；密钥可以直接粘贴服务给出的完整推送地址</td>
+</tr>
+<tr>
+<td>QQ 推送</td>
+<td>开关、QQ 官方机器人的 AppID 和 AppSecret、接收人 OpenID</td>
+<td>启用后供告警渠道使用；接收人用“绑定我的 QQ”获取</td>
 </tr>
 <tr>
 <td>运行参数</td>
@@ -2590,6 +2601,34 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>一个或多个接收聊天／频道标识</td>
 </tr>
 <tr>
+<td><code>wechat.enabled</code></td>
+<td>启用或停用微信推送</td>
+</tr>
+<tr>
+<td><code>wechat.service</code></td>
+<td>推送服务：<code>serverchan</code>（Server酱）、<code>pushplus</code>、<code>wecom</code>（企业微信群机器人）</td>
+</tr>
+<tr>
+<td><code>wechat.key</code></td>
+<td>该服务的密钥；换服务时要重新填写，已保存的密钥只发给保存时的服务</td>
+</tr>
+<tr>
+<td><code>qq.enabled</code></td>
+<td>启用或停用 QQ 推送</td>
+</tr>
+<tr>
+<td><code>qq.appId</code></td>
+<td>QQ 官方机器人的 AppID</td>
+</tr>
+<tr>
+<td><code>qq.appSecret</code></td>
+<td>QQ 官方机器人的 AppSecret</td>
+</tr>
+<tr>
+<td><code>qq.openId</code></td>
+<td>接收人在这个机器人里的 OpenID，可以有多个</td>
+</tr>
+<tr>
 <td><code>dashboard.layout.dragReorderEnabled</code></td>
 <td>是否允许用户拖动调整仪表盘组件顺序</td>
 </tr>
@@ -2694,6 +2733,10 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>同一条告警通知对失败渠道最多投递几次（1–20），间隔递增，最长 1 小时</td>
 </tr>
 <tr>
+<td><code>alerts.pushApprovals</code></td>
+<td>有命令等待审批或 AI 助手等待确认时，是否也推送到已启用的站外渠道；默认关闭</td>
+</tr>
+<tr>
 <td><code>storage.uploadMaxBytes</code></td>
 <td>单次上传上限（1 MiB–1 TiB）；环境变量 <code>STORAGE_UPLOAD_MAX_BYTES</code> 为未设置时的回退值</td>
 </tr>
@@ -2744,7 +2787,20 @@ sudo npm run admin:reset-2fa -- 账号名
 </tbody>
 </table></div>
 <p>运行参数会展示当前值、单位、范围、配置来源和生效时间。需要重启的参数会单独提示。更改超时、输出上限或刷新策略时，应结合任务耗时及机器容量理解其效果，不能仅靠调大数值推断吞吐量提高。</p>
-<p>在“通知与集成”中，SMTP 和 Telegram 的“发送测试”使用当前填写的配置，不会保存修改。发送失败时，按提示检查连接、账号或收件人，展开“技术详情”可复制传输错误信息。</p>
+<p>在“通知与集成”中，各渠道的“发送测试”使用当前填写的配置，不会保存修改。发送失败时，按提示检查连接、账号或收件人，展开“技术详情”可复制传输错误信息。</p>
+<p><strong>微信推送。</strong> 微信没有给个人账号发消息的接口，消息由你关注的推送服务转发：</p>
+<ul>
+<li>Server酱：打开 <a href="https://sct.ftqq.com">sct.ftqq.com</a>，用微信扫码登录后复制 SendKey。免费版每天 5 条。</li>
+<li>PushPlus：打开 <a href="https://www.pushplus.plus">pushplus.plus</a>，用微信扫码登录并完成实名，复制用户 token。实名用户每天 200 条。</li>
+<li>企业微信群机器人：在企业微信群里添加群机器人，复制它的 Webhook 地址。消息发到企业微信群，不进个人微信。</li>
+</ul>
+<p><strong>QQ 推送。</strong> 消息由 QQ 官方机器人发出：</p>
+<ol>
+<li>登录 <a href="https://q.qq.com">q.qq.com</a> 创建机器人（个人即可，免费），在“开发设置”里查看 AppID 和 AppSecret，并把机器人加为 QQ 好友。</li>
+<li>在设置里启用 QQ 推送，填写 AppID 和 AppSecret，点“绑定我的 QQ”，把页面上的数字发给机器人。页面找到你的 QQ 后保存。</li>
+<li>机器人只能发送在 q.qq.com 登记过的网址。没有登记平台地址时，消息照常送达，只是不带链接。</li>
+</ol>
+<p>如果同一个机器人还接在别的程序上，绑定期间那边可能暂时收不到消息；平时发送不受影响。</p>
 <h2 id="architecture">19. 系统设计与运行架构</h2>
 <h3 id="section-19-1">19.1 技术栈</h3>
 <div class="table-scroll" tabindex="0"><table>
@@ -2813,7 +2869,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 <tr>
 <td>通知</td>
-<td>Nodemailer、Telegram、HTTPS Webhook</td>
+<td>Nodemailer、Telegram、Server酱、PushPlus、企业微信、QQ 机器人、HTTPS Webhook</td>
 <td>邮件、消息与集成投递</td>
 </tr>
 <tr>
@@ -6163,9 +6219,15 @@ npm run docs:check
 <td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
 </tr>
 <tr>
+<td><a href="../src/app/api/settings/qq-binding/route.ts"><code>/api/settings/qq-binding</code></a></td>
+<td>POST</td>
+<td>等待管理员把页面上的数字发给 QQ 机器人，返回其 OpenID；不保存任何设置</td>
+<td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
+</tr>
+<tr>
 <td><a href="../src/app/api/settings/test-channel/route.ts"><code>/api/settings/test-channel</code></a></td>
 <td>POST</td>
-<td>用设置页当前填写的值通过 SMTP 或 Telegram 发送测试消息，返回送达对象及失败原因；不保存任何设置</td>
+<td>用设置页当前填写的值通过所选渠道（邮件、Telegram、微信、QQ）发送测试消息，返回送达对象及失败原因；不保存任何设置</td>
 <td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
 </tr>
 <tr>
