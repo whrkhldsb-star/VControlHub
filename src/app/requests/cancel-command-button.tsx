@@ -53,7 +53,7 @@ export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
   };
 
   return (
-    <div className="mt-3 space-y-2">
+    <div className="space-y-2">
       <ActionButton size="sm" variant="danger"
         onClick={() => setOpen(true)} 
         aria-label={`${t("requestsPage.cancel.ariaLabel")}${t("common.colon")}${commandTitle}`}>

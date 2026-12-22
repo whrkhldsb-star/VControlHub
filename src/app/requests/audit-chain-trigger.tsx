@@ -10,7 +10,7 @@ export function AuditChainTrigger({ commandRequestId }: { commandRequestId: stri
 	const [open, setOpen] = useState(false);
 
 	return (
-		<div className="mt-3">
+		<div>
 			<ActionButton size="sm" variant="secondary" onClick={() => setOpen(true)}>
 				{t("audit.chain.openButton")}
 			</ActionButton>

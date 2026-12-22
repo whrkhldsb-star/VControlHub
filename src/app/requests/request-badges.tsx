@@ -56,7 +56,7 @@ export function riskTone(risk: string): BadgeTone {
 }
 
 /** Origins of what the assistant asked for, in chat or on its own. */
-export const AI_ORIGINS = new Set<string>(["AI_CHAT", "AI_AUTOMATION"]);
+const AI_ORIGINS = new Set<string>(["AI_CHAT", "AI_AUTOMATION"]);
 
 /** Where a request came from, by its recorded origin: a deployment is a deployment, never "AI". */
 export function OriginBadge({ origin, label }: { origin: string; label: string }) {
@@ -97,12 +97,3 @@ export function InfoSection({ title, children }: { title: string; children: Reac
 		</section>
 	);
 }
-
-export function InfoItem({ children, className }: { children: ReactNode; className?: string }) {
-	return (
-		<div data-inset="" className={`px-3 py-2 ${className ?? ""}`}>
-			{children}
-		</div>
-	);
-}
-

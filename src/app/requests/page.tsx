@@ -12,7 +12,7 @@ import { mayCancelCommandRequest, mayReviewCommandRequest } from "@/lib/command/
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { aiConversationHref } from "@/lib/ui/deep-links";
 import { BatchReviewToolbar } from "./batch-review-toolbar";
-import { PageShell, PageHeader, StatCard, StatGrid, EmptyState, ListPanel } from "@/components/page-shell";
+import { PageShell, PageHeader, EmptyState, ListPanel } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { TabNav } from "@/components/ui-primitives";
@@ -22,7 +22,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
-import { AI_ORIGINS, OriginChip } from "./request-badges";
+import { OriginChip } from "./request-badges";
 import { ACTIVE_REQUEST_STATUSES, RequestCard, type RequestCardViewer } from "./request-card";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +35,6 @@ const REQUEST_TABS: readonly RequestTab[] = ["waiting_on_me", "my_submissions", 
 const ORIGIN_FILTERS = ["USER_UI", "AI_CHAT", "AI_AUTOMATION", "DEPLOYMENT", "DEPLOYMENT_ROLLBACK", "SCHEDULED_TASK", "PLAYBOOK", "API"] as const;
 type OriginFilter = (typeof ORIGIN_FILTERS)[number];
 
-const PEOPLE_ORIGINS = new Set<string>(["USER_UI", "API"]);
 
 function parseTab(value: string | undefined): RequestTab | null {
 	const normalized = value === "all_open" ? "open" : value;
@@ -149,9 +148,6 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 		id: request.id, title: request.title, riskLevel: request.riskLevel,
 		targets: request.targets.map(({ server }) => server ? `${server.name} · ${server.host}:${server.port}` : null),
 	}));
-	const assistantCommands = requests.filter((r) => AI_ORIGINS.has(r.origin)).length;
-	const userCommands = requests.filter((r) => PEOPLE_ORIGINS.has(r.origin)).length;
-	const automationCommands = requests.length - assistantCommands - userCommands;
 	const listEmpty = visibleListRequests.length === 0 && !focusedRequest;
 
 	return (
@@ -170,10 +166,6 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 					</ButtonLink>
 				) : null}
 			</PageHeader>
-			{/* How approvals work: a note under the header, not text in the action slot. */}
-			<Notice tone="info" title={t("requestsPage.workflowNote.title", locale)} className="mb-5">
-				{t("requestsPage.workflowNote.desc", locale)}
-			</Notice>
 			{/* The requester's unconfirmed AI proposals are confirmed in the conversation that made them: a pointer,
 			    not a second set of cards that approved the same actions out of their context. */}
 			{pendingHostedActionCount > 0 ? (
@@ -190,13 +182,6 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 					</div>
 				</Notice>
 			) : null}
-
-			<StatGrid cols={4}>
-				<StatCard label={t("requestsPage.stat.cmdPending", locale)} value={String(pendingCount)} accent={pendingCount > 0} accentColor="amber" />
-				<StatCard label={t("requestsPage.stat.assistant", locale)} value={String(assistantCommands)} accent={assistantCommands > 0} accentColor="cyan" />
-				<StatCard label={t("requestsPage.stat.user", locale)} value={String(userCommands)} />
-				<StatCard label={t("requestsPage.stat.automation", locale)} value={String(automationCommands)} />
-			</StatGrid>
 
 			<div className="space-y-6">
 				{requestedId ? (
@@ -237,6 +222,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 							href: pageUrl({ tab: id, after: null }),
 							label: t(`requestsPage.tabs.${id}`, locale),
 							active: id === tab,
+							...(id === "waiting_on_me" && pendingCount > 0 ? { badge: pendingCount } : {}),
 						}))}
 					/>
 					<nav aria-label={t("requestsPage.originFilter.aria", locale)} data-origin-filter className="mb-4 flex flex-wrap gap-1.5">
@@ -253,7 +239,6 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						title={t("requestsPage.cmd.title", locale)}
 						description={t(`requestsPage.tabs.desc.${tab}`, locale)}
 						count={visibleListRequests.length}
-						actions={<StatusBadge tone="warning">{t("requestsPage.cmd.scopeBadge", locale)}</StatusBadge>}
 						bodyClassName={visibleListRequests.length === 0 ? undefined : "!divide-y-0 space-y-0 bg-transparent p-3"}
 					>
 						<BatchReviewToolbar requests={batchRequests}>

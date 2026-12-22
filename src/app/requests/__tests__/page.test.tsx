@@ -166,7 +166,7 @@ describe("RequestsPage", () => {
   it("renders the command approval queue with truthful origin, risk and reasons", async () => {
     render(await RequestsPage({}));
 
-    expect(screen.getByText("审批来自人工、AI 助手、部署和自动化的命令申请。")).toBeInTheDocument();
+    expect(screen.getByText(/^审批来自人工、AI 助手、部署和自动化的命令申请。/)).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: "命令申请" }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Restart nginx")).toBeInTheDocument();
     expect(screen.getByText("Deploy app")).toBeInTheDocument();
@@ -178,13 +178,15 @@ describe("RequestsPage", () => {
     expect(deployCard).not.toHaveTextContent("AI 助手");
     expect(within(aiCard as HTMLElement).getByText("高风险")).toBeInTheDocument();
     expect(within(aiCard as HTMLElement).getByText("更改系统服务。")).toBeInTheDocument();
-    expect(screen.getByText("目标 73 台")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "目标服务器（73）" })).toBeInTheDocument();
     expect(screen.getByText("hk-prod-1")).toBeInTheDocument();
-    expect(screen.getAllByText("执行记录")).toHaveLength(2);
+    // Only where there is one: a waiting request has no record yet, and an empty box said so on every card.
+    expect(screen.getAllByText("执行记录")).toHaveLength(1);
     expect(screen.getByText("命令审批已通过，任务正在进入执行器队列。")).toBeInTheDocument();
     expect(screen.getByText(/后台执行器 worker-old/)).toBeInTheDocument();
     expect(screen.getAllByTestId("review-command-form")).toHaveLength(2);
-    expect(screen.getAllByTestId("cancel-command-button")).toHaveLength(2);
+    // Who may turn it down needs no second button that withdraws it.
+    expect(screen.queryAllByTestId("cancel-command-button")).toHaveLength(0);
   });
 
   it("points to the AI assistant for unconfirmed AI proposals instead of a second set of approval cards", async () => {
@@ -216,8 +218,8 @@ describe("RequestsPage", () => {
     const approver = render(await RequestsPage({}));
     expect(listCommandRequestPage).toHaveBeenLastCalledWith(expect.anything(), undefined, 20, { filter: "waiting_on_me" });
     const tabs = screen.getByRole("navigation", { name: "申请视图" });
-    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["待我审批", "我的提交", "全部进行中", "历史记录"]);
-    expect(within(tabs).getByRole("link", { name: "待我审批" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getAllByRole("link").map((link) => link.textContent)).toEqual(["待我审批2", "我的提交", "全部进行中", "历史记录"]);
+    expect(within(tabs).getByRole("link", { name: /^待我审批/ })).toHaveAttribute("aria-current", "page");
     expect(within(tabs).getByRole("link", { name: "历史记录" })).toHaveAttribute("href", "/requests?tab=history");
     approver.unmount();
 
@@ -329,7 +331,13 @@ describe("RequestsPage", () => {
     expect(screen.getAllByTestId("review-command-form")).toHaveLength(2);
     reviewer.unmount();
 
-    // Execute and approve: anyone's request.
+    // Execute and approve: anyone's request once it runs. While it waits they turn it down in the review.
+    as("u_9", ["command:read", "command:approve", "command:execute"]);
+    const waiting = render(await RequestsPage({}));
+    expect(cancelButtons()).toEqual([]);
+    waiting.unmount();
+    const running = basePage();
+    listPage().mockResolvedValueOnce({ ...running, requests: running.requests.map((request) => ({ ...request, status: "RUNNING" }) as never) });
     as("u_9", ["command:read", "command:approve", "command:execute"]);
     const manager = render(await RequestsPage({}));
     expect(cancelButtons()).toHaveLength(2);
