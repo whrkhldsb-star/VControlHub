@@ -13,6 +13,8 @@ import { issueServerAgentToken, stageLinuxAgentToken, tokenHash } from "../agent
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
+// A hub without a published build; native-windows-handover.integration.test.ts has one.
+vi.mock("../agent/native-release-pin", () => ({ NATIVE_AGENT_PIN: null }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unified Agent control handover", () => {
   const id = randomUUID();
