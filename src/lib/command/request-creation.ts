@@ -4,7 +4,7 @@ import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { commandRequestTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
-import { BusinessError, ConflictError, ForbiddenError } from "@/lib/errors";
+import { BusinessError, ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { notifyCommandPending, notifyCommandResult } from "@/lib/notification/service";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
@@ -25,6 +25,7 @@ import { commandRiskAckKind } from "./risk-ack";
 import { classifyCommandRiskForTargets, isHighOrCriticalRisk } from "./risk-classifier";
 import { clampRolloutConcurrency, createCommandSchema, type CreateCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
+import { losesLinesOnWindows } from "./windows-command-line";
 
 const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
@@ -123,6 +124,9 @@ export async function createCommandRequest(
   // Scope servers by session teamWhere, or by stamped teamId on system paths
   // (playbook executor never has a session but always passes teamId).
   const targetServers = await assertCommandTargetServersInScope(payload.serverIds, session, teamId);
+  if (losesLinesOnWindows(payload.command, targetServers.map((server) => server.operatingSystem))) {
+    throw new ValidationError(t("backend.command.windowsOneLine"));
+  }
 
   const origin = deriveCommandOrigin({
     source,

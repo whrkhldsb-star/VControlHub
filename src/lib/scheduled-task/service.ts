@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
-import { allowsUnattendedSchedule, hostedEndpointChangedError } from "@/lib/command";
+import { allowsUnattendedSchedule, assertWholeOnWindows, hostedEndpointChangedError } from "@/lib/command";
 import { manualRunKey } from "@/lib/command/approval-identity";
 import { createCommandSchema, commandRequestTitle } from "@/lib/command/schema";
 import { createCommandRequest } from "@/lib/command/service";
@@ -73,6 +73,7 @@ export async function createScheduledTask(
 	const checkPolicy = input.approvalRequired === false && input.source !== "AI";
 	const servers = await assertScheduledTaskServersInScope(serverIds, session, teamId, ValidationError, checkPolicy);
 	const command = createCommandSchema.shape.command.parse(input.command);
+	await assertWholeOnWindows(command, serverIds);
 	if (checkPolicy && !await allowsUnattendedSchedule(session, command, servers, teamId)) {
 		throw new ValidationError(t("backend.scheduled-task.unattendedRequiresApprover"));
 	}
@@ -203,6 +204,9 @@ export async function updateScheduledTask(
 	}
 	if (input.teamId !== undefined) data.teamId = input.teamId;
 	if (!Object.keys(data).length) return getScheduledTask(id, session);
+	if (data.command !== undefined || data.serverIds !== undefined) {
+		await assertWholeOnWindows((data.command as string | undefined) ?? existing.command, (data.serverIds as string[] | undefined) ?? existing.serverIds);
+	}
 	data.definitionVersion = { increment: 1 };
 	const updated = await prisma.scheduledTask.updateMany({
 		where: { id, ...activeCustomerTeamWhere(session), approvalRequired: existing.approvalRequired, updatedAt: existing.updatedAt },

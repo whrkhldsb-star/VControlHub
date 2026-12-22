@@ -15,7 +15,7 @@ import { freezeCommandReview } from "./hosted-command-review";
 import { prepareConfigChange } from "./hosted-config-change";
 import { scheduledTaskRevisionSha256 } from "./hosted-cron";
 import { TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/command";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, losesLinesOnWindows, type HostedEndpointRow } from "@/lib/command";
 import {
   buildAssistantCommandRequestPayload,
   HostedNonDisclosingError,
@@ -145,6 +145,12 @@ export async function createHostedAction(input: {
     if (resolvedServer.managementMode !== undefined && resolvedServer.managementMode !== "AGENT") {
       throw new HostedServerDisclosureError(
         t("backend.ai.windowsRequiresAgent", { name: resolvedServer.name }),
+        [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
+      );
+    }
+    if (tool.actionType === "execute_command" && typeof callArgs.command === "string" && losesLinesOnWindows(callArgs.command, ["WINDOWS"])) {
+      throw new HostedServerDisclosureError(
+        t("backend.command.windowsOneLine"),
         [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
       );
     }

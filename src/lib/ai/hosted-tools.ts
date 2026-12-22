@@ -154,7 +154,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   // === 中等风险操作（需审批） ===
   {
     name: "execute_command",
-    description: `Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. ${MODE_NOTE} For one server pass serverId (or serverQuery to let the backend resolve a VPS name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script.`,
+    description: `Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. ${MODE_NOTE} For one server pass serverId (or serverQuery to let the backend resolve a VPS name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe, as one line without line breaks; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script, its statements separated by semicolons.`,
     parameters: {
       type: "object",
       properties: {

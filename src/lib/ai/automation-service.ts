@@ -24,7 +24,7 @@ import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
 import { assertFrozenHostedEndpoints, frozenEndpointFingerprints, TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, hostedEndpointMatches, type HostedEndpointRow } from "@/lib/command";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, hostedEndpointMatches, losesLinesOnWindows, type HostedEndpointRow } from "@/lib/command";
 import { HostedNonDisclosingError, HostedServerDisclosureError, markNonDisclosingError, type HostedActionSession } from "./hosted-helpers";
 
 const automationProposalSchema = z.object({
@@ -215,6 +215,9 @@ export async function materializeAutomationProposal(
       t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((server) => server.name).join(", ") }),
       unmanaged.map((server) => ({ id: server.id, teamId: server.teamId ?? null })),
     );
+  }
+  if (losesLinesOnWindows(command, [operatingSystem])) {
+    throw new HostedServerDisclosureError(t("backend.command.windowsOneLine"), servers.map((server) => ({ id: server.id, teamId: server.teamId ?? null })));
   }
   servers.sort((a, b) => a.name.localeCompare(b.name));
   if (input.approvalMode === "approve_once") {
