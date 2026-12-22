@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import os from "node:os";
 
 import { isMagnetLink } from "@/lib/downloads/helpers";
 import { t } from "@/lib/i18n/service-translations";
@@ -83,6 +84,11 @@ export type DownloadSourceResolution = {
   port: number;
 };
 
+/** Whether an address is one of the platform host's own network interfaces. */
+function isOwnAddress(address: string): boolean {
+  return Object.values(os.networkInterfaces()).some((entries) => entries?.some((entry) => entry.address === address));
+}
+
 function hostnameMatchesBlockedSuffix(hostname: string, suffixes: string[]): boolean {
   const lower = hostname.toLowerCase();
   return suffixes.some((suffix) => {
@@ -165,6 +171,10 @@ export async function assertDownloadSourceUrlSafe(
     const addresses = isIP(hostname) ? [{ address: hostname }] : await lookup(hostname, { all: true, verbatim: true });
     if (addresses.length === 0 || addresses.some((entry) => isBlockedIpAddress(entry.address))) {
       return { ok: false, reason: t("apiDownloads.source.dnsPrivate") };
+    }
+    // A connection from this host to its own public address never passes the firewall that hides its other services.
+    if (syntax.url.port && addresses.some((entry) => isOwnAddress(entry.address))) {
+      return { ok: false, reason: t("apiDownloads.source.ownAddress") };
     }
     const selected = addresses[0]!;
     return {

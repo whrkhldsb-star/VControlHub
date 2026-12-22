@@ -1,3 +1,4 @@
+import os from "node:os";
 import { describe, expect, it, vi } from "vitest";
 
 const { lookupMock } = vi.hoisted(() => ({
@@ -179,6 +180,15 @@ describe("a download link may name a port", () => {
       await expect(assertDownloadSourceUrlSafe(url)).resolves.toMatchObject({ ok: false, reason: expect.stringContaining("属于其他协议") });
       expect(lookupMock).not.toHaveBeenCalledWith("files.example.com", expect.anything());
     });
+
+  it("refuses a port on the platform's own address, where no firewall stands between it and its services", async () => {
+    vi.spyOn(os, "networkInterfaces").mockReturnValue({ eth0: [{ address: "93.184.216.34" } as os.NetworkInterfaceInfo] });
+    lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    await expect(assertDownloadSourceUrlSafe("http://hub.example.com:9200/")).resolves.toMatchObject({ ok: false, reason: expect.stringContaining("平台自己") });
+    // Its web server is as public as any other.
+    await expect(assertDownloadSourceUrlSafe("https://hub.example.com/file")).resolves.toMatchObject({ ok: true });
+    vi.restoreAllMocks();
+  });
 
   it("[P3-9] still refuses a private address whatever its port", () => {
     expect(validateDownloadSourceUrl("http://127.0.0.1:3202/file")).toMatchObject({ ok: false, reason: "不允许下载内网、本机或链路本地地址的资源" });
