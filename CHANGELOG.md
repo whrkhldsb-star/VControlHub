@@ -4,7 +4,18 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
-- **The native Windows Agent of 0.2.0 is pinned (2026-12-22).** The server page of a Windows server offers the one-line install of `vch-agent` 0.2.0; the installer checks the download against the size and SHA-256 kept in the hub's own code. A hub built from the 0.2.0 tag itself still offers the script Agent, because the pin can only be written once the release is published.
+## [0.2.1] - 2026-12-22
+
+- **Programs a Windows command starts keep running.** The native Agent of 0.2.0 ended everything a command had left running, a program started with `Start-Process` included, while the command reported success. They now go on, as they do on Linux and with the script Agent; a timeout or a cancellation still ends the whole process tree. When such a program holds on to the command's output, the result says that later output was not collected.
+- **A command of several lines is refused for Windows servers.** `cmd.exe` ran its first line only and reported success. The refusal, which says how to write the command as one line, comes when the command is submitted, when a schedule or playbook step is saved, and to the AI assistant when it proposes one.
+- **A native Windows Agent is updated from its server page.** When the hub pins a newer build, the page offers "Update to …": the connected Agent downloads and checks it, and a one-time SYSTEM task swaps the program after the claimed work is reported. The credential and the configuration stay, a build that does not keep running is swapped back, and nobody has to sign in to the server. The first switch from the script Agent still takes the install command.
+- **Native Windows Agent.** The hub pins the published build, so the server page of a Windows server offers its one-line install. The page says when a server runs an older build than the pinned one, and keeps the install instructions folded away while its Agent is online. Windows 11 is reported by its name instead of "Windows 10".
+- **Starting an AI conversation.** On a phone the conversation drawer closes when a conversation starts; it stayed open over the new one. "New chat" goes on with the open conversation while nothing was asked in it. The quick start begins with the tier used last, and an example prompt starts with the server and tier shown above it. A conversation without a question is titled in the reader's language, and one that stays unused for a week is removed.
+- **The nightly AI scan says when its AI analysis is paused.** A provider chosen before approvals were stored (2026-11-21) was no longer used, and nothing on the page said so. The page now explains it and approves the provider again with one click. Choosing another default model for the provider no longer ends the approval; another address or owner still does.
+- **The approval centre counts the suggestions of the newest scan only.** One server that stayed offline added another suggestion every day.
+- **Phones show the page's name in the top bar.** The customer's name left it no room.
+- **The health page no longer warns about Git.** On an installed console Git refused to read the program directory, which belongs to root, so the page always showed a warning. It now names the installed commit and the newest one, for information.
+- The dashboard's setup checklist no longer leaves a grey gap, and the help boxes on the server and sync pages keep their distance from what follows.
 
 ## [0.2.0] - 2026-12-22
 
