@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Plus } from "@/components/icons";
 import { EmptyState } from "@/components/page-shell";
+import { RowActions } from "@/components/row-actions-menu";
 import { Badge, FormField, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import type {
@@ -125,7 +127,15 @@ export function CostCloudBillingPanel({
 	// The account whose changes the form holds; null while it adds a new one. An account could not be changed once
 	// added: a new CSV address meant deleting it, with its import settings, and adding it again.
 	const [editing, setEditing] = useState<CloudBillingAccountRecord | null>(null);
+	const [creating, setCreating] = useState(false);
 	const formRef = useRef<HTMLFormElement>(null);
+	// Set by "Edit" on a card below the form: once the form is there, it comes into view.
+	const reveal = useRef(false);
+	useEffect(() => {
+		if (!editing || !reveal.current) return;
+		reveal.current = false;
+		formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+	}, [editing]);
 
 	const reload = useCallback(async () => {
 		const version = ++revision.current;
@@ -147,18 +157,21 @@ export function CostCloudBillingPanel({
 
 	const closeEdit = () => {
 		setEditing(null);
+		setCreating(false);
 		setForm(BLANK_FORM);
 		setFormError(null);
 	};
 	const dirty = editing ? Object.keys(changedBillingFields(editing, form)).length > 0
 		: Boolean(form.name || form.sampleCsv || form.billingCsvUrl || form.region || form.provider !== BLANK_FORM.provider || form.currency !== BLANK_FORM.currency);
 	const { requestDiscard, requestAction, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: closeEdit });
+	// Closed until it is asked for; an account typed on while the last one was saving keeps it open.
+	const formOpen = canManage && (creating || editing !== null || dirty);
 
 	const startEdit = (account: CloudBillingAccountRecord) => {
+		reveal.current = true;
 		setEditing(account);
 		setForm(formOf(account));
 		setFormError(null);
-		formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
 	};
 
 	const submit = async () => {
@@ -201,13 +214,14 @@ export function CostCloudBillingPanel({
 			};
 			await api.post("/api/cost/billing-accounts", body);
 			// Clear only what was sent: the fields stay editable while saving,
-			// and a next account typed meanwhile used to be wiped here.
-			setForm((c) => ({
+			// and a next account typed meanwhile is not this one.
+			setForm((c) => c === submitted ? BLANK_FORM : {
 				...c,
 				name: c.name === submitted.name ? "" : c.name,
 				sampleCsv: c.sampleCsv === submitted.sampleCsv ? "" : c.sampleCsv,
 				billingCsvUrl: c.billingCsvUrl === submitted.billingCsvUrl ? "" : c.billingCsvUrl,
-			}));
+			});
+			setCreating(false);
 			await reload();
 			addToast("success", t("costPage.billing.created"));
 		}, { fallback: t("costPage.billing.error"), onError: setFormError });
@@ -270,9 +284,14 @@ export function CostCloudBillingPanel({
 					</h2>
 					<p className="mt-1 text-xs text-[var(--text-muted)]">{t("costPage.billing.desc")}</p>
 				</div>
+				{canManage && !formOpen ? (
+					<ActionButton size="sm" variant="secondary" icon={<Plus size={16} aria-hidden />} onClick={() => setCreating(true)}>
+						{t("costPage.billing.create")}
+					</ActionButton>
+				) : null}
 			</div>
 
-			{canManage ? (
+			{formOpen ? (
 				<form
 					ref={formRef}
 					className="mt-4 flex scroll-mt-24 flex-col gap-3"
@@ -283,11 +302,12 @@ export function CostCloudBillingPanel({
 					}}
 				>
 					<fieldset disabled={editing !== null && submitting} className="contents">
-					{editing ? <h3 className="ui-title-group">{t("costPage.billing.editTitle", { name: editing.name })}</h3> : null}
+					<h3 className="ui-title-group">{editing ? t("costPage.billing.editTitle", { name: editing.name }) : t("costPage.billing.newTitle")}</h3>
 					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
 						<FormField label={t("costPage.billing.name")} htmlFor={`${fieldId}-name`}>
 							<input
 								id={`${fieldId}-name`}
+								autoFocus={creating}
 								className={inputClass}
 								maxLength={128}
 								value={form.name}
@@ -359,14 +379,12 @@ export function CostCloudBillingPanel({
 					</FormField>
 					{formError ? <Notice tone="danger">{formError}</Notice> : null}
 					<div className="flex flex-wrap gap-2">
-						<ActionButton type="submit" variant={editing ? "primary" : "outline"} loading={submitting}>
+						<ActionButton type="submit" variant="primary" loading={submitting}>
 							{editing ? t("costPage.saveChanges") : t("costPage.billing.create")}
 						</ActionButton>
-						{editing ? (
-							<ActionButton type="button" variant="secondary" onClick={requestDiscard}>
-								{t("costPage.cancelEdit")}
-							</ActionButton>
-						) : null}
+						<ActionButton type="button" variant="secondary" onClick={requestDiscard}>
+							{t("costPage.cancelEdit")}
+						</ActionButton>
 					</div>
 					</fieldset>
 					{discardDialog}
@@ -390,25 +408,31 @@ export function CostCloudBillingPanel({
 									</p>
 								</div>
 								{canManage ? (
-									<div className="flex flex-wrap gap-2">
-										<ActionButton size="xs" variant="outline"
-											onClick={() => requestAction(() => startEdit(account))}
-											disabled={editing !== null || submitting}
-											title={editing !== null ? t("costPage.editBusy") : undefined}>
-											{t("costPage.edit")}
-										</ActionButton>
-										<ActionButton size="xs" variant="secondary"
-											onClick={() => void toggle(account)}
-											loading={togglingId === account.id}
-											disabled={togglingId !== null}>
-											{account.enabled ? t("costPage.billing.disable") : t("costPage.billing.enable")}
-										</ActionButton>
-										<ActionButton size="xs" variant="danger"
-											onClick={() => setPendingDelete(account)}
-										>
-											{t("costPage.billing.delete")}
-										</ActionButton>
-									</div>
+									<RowActions
+										name={account.name}
+										primary={{
+											label: syncingId === account.id ? t("costPage.billing.syncing") : t("costPage.billing.sync", { month }),
+											onSelect: () => void sync(account.id),
+											disabled: !account.enabled,
+											note: account.enabled ? undefined : t("costPage.billing.syncDisabledHint"),
+											busy: syncingId === account.id,
+										}}
+										items={[
+											{
+												label: t("costPage.edit"),
+												onSelect: () => requestAction(() => startEdit(account)),
+												disabled: editing !== null || submitting,
+												note: editing !== null ? t("costPage.editBusy") : undefined,
+											},
+											{
+												label: account.enabled ? t("costPage.billing.disable") : t("costPage.billing.enable"),
+												onSelect: () => void toggle(account),
+												disabled: togglingId !== null,
+												busy: togglingId === account.id,
+											},
+											{ label: t("costPage.billing.delete"), onSelect: () => setPendingDelete(account), danger: true },
+										]}
+									/>
 								) : null}
 							</div>
 							<p className="mt-2 text-xs text-[var(--text-secondary)]">
@@ -422,19 +446,6 @@ export function CostCloudBillingPanel({
 							</p>
 							{account.lastSyncError ? (
 								<p className="mt-1 text-xs text-[var(--danger)]">{account.lastSyncError}</p>
-							) : null}
-							{canManage ? (
-								<div className="mt-3">
-									<ActionButton size="sm" variant="secondary"
-										disabled={syncingId === account.id || !account.enabled}
-										title={account.enabled ? undefined : t("costPage.billing.syncDisabledHint")}
-										onClick={() => void sync(account.id)}
-									>
-										{syncingId === account.id
-											? t("costPage.billing.syncing")
-											: t("costPage.billing.sync", { month })}
-									</ActionButton>
-								</div>
 							) : null}
 						</article>
 					))

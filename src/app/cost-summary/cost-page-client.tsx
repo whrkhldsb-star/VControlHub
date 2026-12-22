@@ -1,7 +1,7 @@
 "use client";
 
-import { RowActionsMenu } from "@/components/row-actions-menu";
-import { MenuItem } from "@/components/ui/menu";
+import { RowActions } from "@/components/row-actions-menu";
+import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { EmptyState, ListPanel } from "@/components/page-shell";
@@ -10,6 +10,7 @@ import { isSourceManagedCost } from "@/lib/cost/types";
 import { CostDeleteDialog, CostEntryFormModal } from "./cost-entry-dialogs";
 import { CostBudgetPanel } from "./cost-budget-panel";
 import { CostCloudBillingPanel } from "./cost-cloud-billing-panel";
+import { CostMonthChart } from "./cost-month-chart";
 import {
 	CATEGORIES,
 	formatAmount,
@@ -23,7 +24,6 @@ import type {
 	CostCurrency,
 	CostEntryRecord,
 	CostSummary,
-	DailySnapshot,
 	CostBudgetRecord,
 } from "@/lib/cost/types";
 import { ActionButton } from "@/components/action-button";
@@ -39,7 +39,6 @@ type Props = {
 	initialEntries: CostEntryRecord[];
 	initialTotal?: number;
 	selectedBudget?: string;
-	initialSnapshots: DailySnapshot[];
 	initialBudgets: CostBudgetRecord[];
 	initialBillingAccounts: CloudBillingAccountRecord[];
 	billingMock?: boolean;
@@ -47,13 +46,18 @@ type Props = {
 	availableCurrencies: CostCurrency[];
 };
 
+/** A note of a line or two stands under its entry; a longer one is folded. */
+function EntryNote({ text, title }: { text: string; title: string }) {
+	const note = <p className="whitespace-pre-wrap text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">{text}</p>;
+	return text.length <= 60 && !text.includes("\n") ? note : <Disclosure variant="inset" title={title}>{note}</Disclosure>;
+}
+
 export function CostPageClient({
 	userId,
 	initialMonth,
 	initialCurrency,
 	initialSummary,
 	initialEntries, initialTotal, selectedBudget,
-	initialSnapshots,
 	initialBudgets,
 	initialBillingAccounts,
 	billingMock,
@@ -67,7 +71,6 @@ export function CostPageClient({
 		initialCurrency,
 		initialSummary,
 		initialEntries, initialTotal,
-		initialSnapshots,
 		canManage,
 		t,
 		locale: locale as "zh" | "en",
@@ -89,7 +92,6 @@ export function CostPageClient({
 		deletingId,
 		confirmDelete,
 		localeTag,
-		trend,
 		setForm,
 		setShowForm,
 		setEditingId,
@@ -104,9 +106,8 @@ export function CostPageClient({
 		onConfirmDelete,
 		requestDelete,
 	} = state;
-	const min = Math.min(0, ...trend.map(point => point.total));
-	const max = Math.max(0, ...trend.map(point => point.total));
-	const points = trend.map((point, i) => ({ ...point, x: i * 60 + 20, y: 75 - 70 * (point.total - min) / (max - min || 1) }));
+
+	const entryName = (entry: CostEntryRecord) => `${entry.provider} · ${entry.effectiveDate} · ${formatAmount(entry.amount, entry.currency, localeTag)}`;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -177,33 +178,8 @@ export function CostPageClient({
 				)}
 			</section>
 
-			{trend.length > 1 ? (
-				<section data-card className="p-5">
-					<h2 className="ui-title-section mb-3">{t("costPage.snapshot.title")}</h2>
-					{trend.every((p) => p.total === 0) ? (
-						<div className="text-sm text-[var(--text-muted)]">{t("costPage.snapshot.noTrendData")}</div>
-					) : (
-						<svg viewBox={`0 0 ${trend.length * 60} 80`} className="h-20 w-full" aria-label={t("costPage.snapshot.title")}>
-							<polyline
-								fill="none"
-								stroke="var(--accent)"
-								strokeWidth="2"
-								points={points.map(p => `${p.x},${p.y}`).join(" ")}
-							/>
-							{points.map((p) => (
-								<circle
-									key={p.date}
-									cx={p.x}
-									cy={p.y}
-									r="2.5"
-									fill="var(--accent)"
-								>
-									<title>{`${p.date}: ${p.total.toFixed(2)} ${t(`costPage.currency.${currency}`)}`}</title>
-								</circle>
-							))}
-						</svg>
-					)}
-				</section>
+			{summary ? (
+				<CostMonthChart history={summary.history} month={summary.month} currency={summary.currency} localeTag={localeTag} onSelect={(next) => void onChangeMonth(next)} />
 			) : null}
 
 			<ListPanel
@@ -243,13 +219,15 @@ export function CostPageClient({
 							<div className="flex items-start justify-between gap-2"><div className="min-w-0">
 								<strong>{formatAmount(e.amount, e.currency, localeTag)}</strong> <time>{e.effectiveDate}</time>
 								<p className="break-words">{e.provider} · {t(`costPage.category.${e.category}`)}</p></div>
-								{canManage && <RowActionsMenu name={`${e.provider} · ${e.effectiveDate} · ${formatAmount(e.amount, e.currency, localeTag)}`}>
-									{isSourceManagedCost(e.sourceType) && <MenuItem onSelect={() => openEdit(e, true)}>{costMessage("addAdjustment", locale)}</MenuItem>}
-									<MenuItem onSelect={() => openEdit(e)}>{t("costPage.actions.edit")}</MenuItem>
-									<MenuItem danger disabled={deletingId === e.id} onSelect={() => requestDelete(e)}>{t("costPage.actions.delete")}</MenuItem>
-								</RowActionsMenu>}
+								{canManage ? (
+									<RowActions name={entryName(e)} items={[
+										{ label: t("costPage.actions.edit"), onSelect: () => openEdit(e) },
+										isSourceManagedCost(e.sourceType) && { label: costMessage("addAdjustment", locale), onSelect: () => openEdit(e, true) },
+										{ label: t("costPage.actions.delete"), onSelect: () => requestDelete(e), busy: deletingId === e.id, danger: true },
+									]} />
+								) : null}
 							</div>
-							{e.notes && <details><summary>{t("costPage.list.column.notes")}</summary><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.notes}</p></details>}
+							{e.notes ? <EntryNote text={e.notes} title={t("costPage.list.column.notes")} /> : null}
 						</li>)}
 					</ul><div className="hidden overflow-x-auto md:block">
 						<table className="w-full min-w-[40rem] text-sm text-[var(--text-primary)]">
@@ -272,16 +250,16 @@ export function CostPageClient({
 										<td className="whitespace-nowrap px-3 py-2 text-right font-mono">{formatAmount(e.amount, e.currency, localeTag)}</td>
 										<td className="max-w-[18rem] truncate px-3 py-2 text-[var(--text-muted)]" title={e.notes ?? undefined}>{e.notes ?? "—"}</td>
 										{canManage ? (
-											<td className="px-3 py-2 text-right">
-												<div className="flex justify-end gap-2">
-													{isSourceManagedCost(e.sourceType) && (
-														<ActionButton size="sm" variant="secondary" onClick={() => openEdit(e, true)}>{costMessage("addAdjustment", locale)}</ActionButton>
-													)}
-													<ActionButton size="sm" variant="secondary" onClick={() => openEdit(e)}>{t("costPage.actions.edit")}</ActionButton>
-													<ActionButton size="sm" variant="danger" onClick={() => requestDelete(e)} disabled={deletingId === e.id}>
-														{deletingId === e.id ? t("costPage.actions.deleting") : t("costPage.actions.delete")}
-													</ActionButton>
-												</div>
+											<td className="px-3 py-2">
+												<RowActions
+													name={entryName(e)}
+													className="justify-end"
+													primary={{ label: t("costPage.actions.edit"), onSelect: () => openEdit(e) }}
+													items={[
+														isSourceManagedCost(e.sourceType) && { label: costMessage("addAdjustment", locale), onSelect: () => openEdit(e, true) },
+														{ label: deletingId === e.id ? t("costPage.actions.deleting") : t("costPage.actions.delete"), onSelect: () => requestDelete(e), busy: deletingId === e.id, danger: true },
+													]}
+												/>
 											</td>
 										) : null}
 									</tr>

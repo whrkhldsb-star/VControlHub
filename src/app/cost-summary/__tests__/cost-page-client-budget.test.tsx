@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api, addToastMock } = vi.hoisted(() => ({
@@ -20,6 +20,14 @@ import { ApiError } from "@/lib/http/api-client-error";
 import { SessionGateProvider } from "@/lib/auth/session-context";
 import { gateFromRoles } from "@/lib/auth/session-gate";
 
+/** An item of the page's only row menu; labels are their keys here. */
+async function openRowMenuItem(user: UserEvent, name: string) {
+	await user.click(screen.getByRole("button", { name: "ux.moreActions" }));
+	return screen.findByRole("menuitem", { name });
+}
+
+const openBudgetForm = (user: UserEvent) => user.click(screen.getByRole("button", { name: "costPage.budget.create" }));
+
 describe("CostPageClient budgets", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -28,19 +36,9 @@ describe("CostPageClient budgets", () => {
 		api.post.mockResolvedValue({ result: { notificationsSent: 0 } });
 	});
 
-	it("draws positive charges and negative adjustments inside the trend viewport", () => {
-		const initialSnapshots = ["10.00", "-10.00"].map((totalAmount, i) => ({ totalAmount,
-			snapshotDate: "2026-06-0" + (i + 1), byCategory: { storage: totalAmount, vps: "0.00", bandwidth: "0.00", other: "0.00" }, entryCount: 1 }));
-		const { container } = render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null}
-			initialEntries={[]} initialSnapshots={initialSnapshots} initialBudgets={[]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
-		const points = Array.from(container.querySelectorAll("svg circle[cy]")).filter(point => point.querySelector("title"));
-		expect(points).toHaveLength(2);
-		expect(points.map(point => Number(point.getAttribute("cy"))).sort((a,b) => a-b)).toEqual([5, 75]);
-	});
-
 	it("renders budget progress and supports manual alert check", async () => {
 		const user = userEvent.setup();
-		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 			initialBudgets={[{ id: "budget-1", category: "vps", name: "Production VPS", limitAmount: "100.00", currency: "CNY", period: "monthly", alertThresholdPercent: 80, enabled: true, usageAmount: "85.00", usagePercent: 85, usageStatus: "threshold" as const, periodStart: "2026-06-01", periodEnd: "2026-06-30", otherCurrencyUsage: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }]}
 			initialBillingAccounts={[]}
 			canManage availableCurrencies={["CNY"]} />);
@@ -56,9 +54,10 @@ describe("CostPageClient budgets", () => {
 		const user = userEvent.setup();
 		let finish!: () => void;
 		api.post.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({}); }));
-		const mount = () => render(<CostPageClient userId="pending-save-user" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+		const mount = () => render(<CostPageClient userId="pending-save-user" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 			initialBudgets={[]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		let view = mount();
+		await openBudgetForm(user);
 		const name = screen.getByRole("textbox", { name: "costPage.budget.name" });
 		const limit = screen.getByRole("textbox", { name: "costPage.budget.limit" });
 		await user.type(name, "First budget");
@@ -81,8 +80,12 @@ describe("CostPageClient budgets", () => {
 		// the button do nothing, and a refusal went to a toast.
 		const user = userEvent.setup();
 		api.post.mockRejectedValueOnce(new Error("Budget limit must be greater than zero"));
-		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 			initialBudgets={[]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
+		// The page starts with its lists: a form appears when it is asked for, ready to be typed in.
+		expect(screen.queryByLabelText("costPage.budget.name")).not.toBeInTheDocument();
+		await openBudgetForm(user);
+		expect(screen.getByLabelText("costPage.budget.name")).toHaveFocus();
 		for (const field of ["name", "category", "limit", "currency", "period", "alertThreshold"]) {
 			expect(screen.getByText(`costPage.budget.${field}`, { selector: "label" })).toBeInTheDocument();
 		}
@@ -107,10 +110,10 @@ describe("CostPageClient budgets", () => {
 	it("shows a refused budget deletion in the dialog that asked", async () => {
 		const user = userEvent.setup();
 		api.delete.mockRejectedValueOnce(new Error("Budget is locked"));
-		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 			initialBudgets={[{ id: "budget-1", category: "vps", name: "Production VPS", limitAmount: "100.00", currency: "CNY", period: "monthly", alertThresholdPercent: 80, enabled: true, usageAmount: "0.00", usagePercent: 0, usageStatus: "within" as const, otherCurrencyUsage: [] } as never]}
 			initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
-		await user.click(screen.getByRole("button", { name: "costPage.budget.delete" }));
+		await user.click(await openRowMenuItem(user, "costPage.budget.delete"));
 		const dialog = screen.getByRole("dialog");
 		await user.click(within(dialog).getByRole("button", { name: "costPage.budget.deleteConfirmBtn" }));
 		expect(await within(dialog).findByText("Budget is locked")).toBeInTheDocument();
@@ -126,7 +129,7 @@ describe("CostPageClient budgets", () => {
 			if (url === "/api/cost/budgets") return Promise.resolve({ budgets: [{ ...budget, usageAmount: "90.00", usagePercent: 90, usageStatus: "threshold" }] });
 			return Promise.resolve({ summary: null, entries: [], snapshots: [] });
 		});
-		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 			initialBudgets={[budget as never]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />);
 		expect(screen.getByText("0.0%")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "costPage.actions.refresh" }));
@@ -136,7 +139,7 @@ describe("CostPageClient budgets", () => {
 
 describe("CostPageClient budget changes", () => {
 	const budget = { id: "budget-1", category: "vps" as const, name: "Production VPS", limitAmount: "100.00", currency: "CNY" as const, period: "monthly" as const, alertThresholdPercent: 80, enabled: true, usageAmount: "85.00", usagePercent: 85, usageStatus: "threshold" as const, periodStart: "2026-06-01", periodEnd: "2026-06-30", otherCurrencyUsage: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
-	const renderPage = (budgets = [budget]) => render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+	const renderPage = (budgets = [budget]) => render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 		initialBudgets={budgets} initialBillingAccounts={[]} canManage availableCurrencies={["CNY", "USD"]} />);
 
 	beforeEach(() => {
@@ -156,7 +159,7 @@ describe("CostPageClient budget changes", () => {
 	it.each(["create", "edit"])("restores a %s draft after a scope mismatch only for its original customer and user", async action => {
 		const user = userEvent.setup();
 		const mount = (team: string | null, userId = "admin-a") => render(<SessionGateProvider value={gateFromRoles(["admin"], undefined, team)}>
-			<CostPageClient userId={userId} initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+			<CostPageClient userId={userId} initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 				initialBudgets={[budget]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY", "USD"]} />
 		</SessionGateProvider>);
 		const name = () => screen.getByLabelText("costPage.budget.name");
@@ -164,7 +167,7 @@ describe("CostPageClient budget changes", () => {
 		const save = () => screen.getByRole("button", { name: action === "edit" ? "costPage.saveChanges" : "costPage.budget.create" });
 		let view = mount("__ALL__");
 		if (action === "edit") await user.click(screen.getByRole("button", { name: "costPage.edit" }));
-		else await user.type(name(), "Customer budget");
+		else { await openBudgetForm(user); await user.type(name(), "Customer budget"); }
 		await user.clear(limit()); await user.type(limit(), "175");
 		await user.selectOptions(screen.getByLabelText("costPage.budget.currency"), "USD");
 		const saveRequest = action === "edit" ? api.patch : api.post;
@@ -174,8 +177,7 @@ describe("CostPageClient budget changes", () => {
 		view.unmount();
 		for (const [team, account] of [[null, "admin-a"], ["__ALL__", "admin-b"]] as const) {
 			view = mount(team, account);
-			expect(name()).toHaveValue(""); expect(limit()).toHaveValue("");
-			expect(screen.queryByRole("heading", { name: "costPage.budget.editTitle" })).not.toBeInTheDocument();
+			expect(screen.queryByLabelText("costPage.budget.name")).not.toBeInTheDocument();
 			view.unmount();
 		}
 		view = mount("__ALL__");
@@ -187,19 +189,20 @@ describe("CostPageClient budget changes", () => {
 			expect(api.patch).toHaveBeenCalledWith(`/api/cost/budgets/${budget.id}`,
 				{ limitAmount: "175", currency: "USD" }, { expectedTeamId: "__ALL__" });
 		} else {
-			await user.click(within(name().closest("form")!).getByRole("button", { name: "common.cancel" }));
+			await user.click(within(name().closest("form")!).getByRole("button", { name: "costPage.cancelEdit" }));
 			await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.unsaved.discard" }));
 		}
 		view.unmount(); mount("__ALL__");
-		expect(limit()).toHaveValue(""); expect(name()).toHaveValue("");
+		expect(screen.queryByLabelText("costPage.budget.name")).not.toBeInTheDocument();
 	});
 
 	it("clears a persisted draft only after confirming Discard to follow a link", async () => {
 		const user = userEvent.setup();
 		const mount = () => render(<><a href="/audit">Audit log</a>
-			<CostPageClient userId="admin-a" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+			<CostPageClient userId="admin-a" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 				initialBudgets={[budget]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} /></>);
 		let view = mount();
+		await openBudgetForm(user);
 		await user.type(screen.getByLabelText("costPage.budget.name"), "Temporary");
 		await user.click(screen.getByRole("link", { name: "Audit log" }));
 		await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.unsaved.stay" }));
@@ -208,33 +211,33 @@ describe("CostPageClient budget changes", () => {
 		await user.click(screen.getByRole("link", { name: "Audit log" }));
 		await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.unsaved.discard" }));
 		view.unmount(); mount();
-		expect(screen.getByLabelText("costPage.budget.name")).toHaveValue("");
+		expect(screen.queryByLabelText("costPage.budget.name")).not.toBeInTheDocument();
 	});
 
 	it.each(["create", "edit", "delete"])("keeps the %s intent and draft when another tab changes customer", async action => {
 		const user = userEvent.setup(), first = action === "edit" ? null : "team_a";
 		const page = (team: string | null) => <SessionGateProvider value={gateFromRoles(["admin"], undefined, team)}>
-			<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+			<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]}
 				initialBudgets={[budget]} initialBillingAccounts={[]} canManage availableCurrencies={["CNY"]} />
 		</SessionGateProvider>;
 		const view = render(page(first));
-		const limit = screen.getByLabelText("costPage.budget.limit");
-		if (action === "create") await user.type(screen.getByLabelText("costPage.budget.name"), "Original customer draft");
+		const limit = () => screen.getByLabelText("costPage.budget.limit");
+		if (action === "create") { await openBudgetForm(user); await user.type(screen.getByLabelText("costPage.budget.name"), "Original customer draft"); }
 		if (action === "edit") await user.click(screen.getByRole("button", { name: "costPage.edit" }));
-		if (action === "delete") await user.click(screen.getByRole("button", { name: "costPage.budget.delete" }));
+		if (action === "delete") await user.click(await openRowMenuItem(user, "costPage.budget.delete"));
 		view.rerender(page("team_b"));
 		const request = action === "create" ? api.post : action === "edit" ? api.patch : api.delete;
 		request.mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "The selected customer changed." }));
 		if (action === "delete") await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "costPage.budget.deleteConfirmBtn" }));
 		else {
-			await user.clear(limit); await user.type(limit, "175");
+			await user.clear(limit()); await user.type(limit(), "175");
 			await user.click(screen.getByRole("button", { name: action === "edit" ? "costPage.saveChanges" : "costPage.budget.create" }));
 		}
 		expect(await screen.findByText("The selected customer changed.")).toBeInTheDocument();
 		const url = action === "create" ? "/api/cost/budgets" : "/api/cost/budgets/budget-1";
 		if (action === "delete") expect(request).toHaveBeenCalledWith(url, { expectedTeamId: first });
 		else expect(request).toHaveBeenCalledWith(url, expect.any(Object), { expectedTeamId: first });
-		if (action !== "delete") expect(limit).toHaveValue("175");
+		if (action !== "delete") expect(limit()).toHaveValue("175");
 		else expect(screen.getByRole("dialog")).toBeInTheDocument();
 		expect(addToastMock).not.toHaveBeenCalledWith("success", expect.anything());
 	});
@@ -257,8 +260,9 @@ describe("CostPageClient budget changes", () => {
 
 		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/cost/budgets/budget-1", { limitAmount: "150" }, { expectedTeamId: null }));
 		expect(addToastMock).toHaveBeenCalledWith("success", "costPage.budget.updated");
-		// Back to adding a budget, with empty fields.
-		expect(screen.getByRole("button", { name: "costPage.budget.create" })).toBeInTheDocument();
+		// The form closes; the next one starts empty.
+		expect(screen.queryByRole("textbox", { name: "costPage.budget.name" })).not.toBeInTheDocument();
+		await openBudgetForm(user);
 		expect(screen.getByRole("textbox", { name: "costPage.budget.name" })).toHaveValue("");
 	});
 
@@ -277,19 +281,19 @@ describe("CostPageClient budget changes", () => {
 		const user = userEvent.setup();
 		api.get.mockResolvedValue({ budgets: [{ ...budget, enabled: false }] });
 		renderPage();
-		await user.click(screen.getByRole("button", { name: "costPage.budget.turnAlertsOff" }));
+		await user.click(await openRowMenuItem(user, "costPage.budget.turnAlertsOff"));
 		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/cost/budgets/budget-1", { enabled: false }, { expectedTeamId: null }));
 		expect(addToastMock).toHaveBeenCalledWith("success", "costPage.budget.alertsOff");
 		expect(await screen.findByText("costPage.budget.alertsOffBadge")).toBeInTheDocument();
 	});
 
-	it("marks a budget whose alerts are off", () => {
+	it("marks a budget whose alerts are off", async () => {
 		renderPage([{ ...budget, enabled: false }]);
 		expect(screen.getByText("costPage.budget.alertsOffBadge")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "costPage.budget.turnAlertsOn" })).toBeInTheDocument();
+		expect(await openRowMenuItem(userEvent.setup(), "costPage.budget.turnAlertsOn")).toBeInTheDocument();
 	});
 
-	it("exposes mobile ledger row actions and expandable notes without horizontal scroll", async () => {
+	it("exposes mobile ledger row actions, folds a long note and shows a short one", async () => {
 		const user = userEvent.setup();
 		render(
 			<CostPageClient
@@ -303,11 +307,13 @@ describe("CostPageClient budget changes", () => {
 					provider: "CloudVendor",
 					amount: "128.00",
 					currency: "CNY",
-					notes: "Long billing note for June instance renewal",
+					notes: "Long billing note for June instance renewal, with the snapshot storage of the old disk",
 					sourceType: "server_monthly",
 					createdAt: "2026-06-15T00:00:00.000Z",
+				} as never, {
+					id: "entry-2", effectiveDate: "2026-06-14", category: "bandwidth", provider: "Transit", amount: "7.00", currency: "CNY",
+					notes: "Extra traffic", sourceType: null, createdAt: "2026-06-14T00:00:00.000Z",
 				} as never]}
-				initialSnapshots={[]}
 				initialBudgets={[]}
 				initialBillingAccounts={[]}
 				canManage
@@ -315,8 +321,14 @@ describe("CostPageClient budget changes", () => {
 			/>,
 		);
 
-		expect(screen.getAllByText("Long billing note for June instance renewal").some((el) => el.closest("details") !== null)).toBe(true);
-		await user.click(screen.getByRole("button", { name: "ux.moreActions" }));
+		expect(screen.getAllByText(/^Long billing note/).some((el) => el.closest("details") !== null)).toBe(true);
+		expect(screen.getAllByText("Extra traffic").some((el) => el.closest("details") !== null)).toBe(false);
+		// The phone's card and the table's row each have their menu, with the same actions.
+		const [card, , row] = screen.getAllByRole("button", { name: "ux.moreActions" });
+		await user.click(row!);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Add adjustment", "costPage.actions.delete"]);
+		await user.keyboard("{Escape}");
+		await user.click(card!);
 		expect(screen.getByRole("menuitem", { name: /adjustment/i })).toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: "costPage.actions.edit" })).toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: "costPage.actions.delete" })).toBeInTheDocument();

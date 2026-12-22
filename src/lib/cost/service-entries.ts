@@ -153,6 +153,27 @@ export async function listCostEntryPage(options: ListCostEntriesOptions & { page
 	return { ...pageResult, entries: await projectCostEntriesForViewer(pageResult.entries, options.session) };
 }
 
+/** How many months the page compares: the chosen one and those before it. */
+const HISTORY_MONTHS = 12;
+
+/** What each of the last months cost in `currency`, the chosen month last; a month without entries is 0. */
+async function monthlyTotals(month: string, currency: CostCurrency, session?: TeamSession | null): Promise<CostSummary["history"]> {
+	const chosen = startOfMonthUtc(month);
+	const months = Array.from({ length: HISTORY_MONTHS }, (_, index) =>
+		isoDateOnly(new Date(Date.UTC(chosen.getUTCFullYear(), chosen.getUTCMonth() - HISTORY_MONTHS + 1 + index, 1))).slice(0, 7));
+	const rows = await prisma.costEntry.groupBy({
+		by: ["effectiveDate"],
+		where: { ...(session ? activeCustomerTeamWhere(session) : {}), currency, effectiveDate: { gte: startOfMonthUtc(months[0]!), lt: endOfMonthUtc(month) } },
+		_sum: { amount: true },
+	});
+	const totals = new Map(months.map((key) => [key, new CostDecimal(0)]));
+	for (const row of rows) {
+		const key = isoDateOnly(row.effectiveDate).slice(0, 7);
+		totals.set(key, (totals.get(key) ?? new CostDecimal(0)).plus(row._sum.amount?.toString() ?? "0"));
+	}
+	return Array.from(totals, ([key, total]) => ({ month: key, totalAmount: total.toFixed(2) }));
+}
+
 export async function summarizeMonth(month: string, currency: CostCurrency = DEFAULT_CURRENCY, session?: TeamSession | null): Promise<CostSummary> {
 	const start = startOfMonthUtc(month); const end = endOfMonthUtc(month);
 	const monthWhere: Prisma.CostEntryWhereInput = { effectiveDate: { gte: start, lt: end }, ...(session ? activeCustomerTeamWhere(session) : {}) };
@@ -170,12 +191,15 @@ export async function summarizeMonth(month: string, currency: CostCurrency = DEF
 	// Same month, every OTHER currency. Without an FX source we must not add
 	// these into `total`, but hiding them makes the headline figure look like
 	// the full monthly spend when it is not. Surface them so the UI can warn.
-	const otherRows = await prisma.costEntry.groupBy({
-		by: ["currency"],
-		where: { ...monthWhere, currency: { not: currency } },
-		_sum: { amount: true },
-		_count: { _all: true },
-	});
+	const [otherRows, history] = await Promise.all([
+		prisma.costEntry.groupBy({
+			by: ["currency"],
+			where: { ...monthWhere, currency: { not: currency } },
+			_sum: { amount: true },
+			_count: { _all: true },
+		}),
+		monthlyTotals(month, currency, session),
+	]);
 	const otherCurrencies: CostCurrencyBucket[] = otherRows
 		.map((row) => ({
 			currency: row.currency as CostCurrency,
@@ -183,7 +207,7 @@ export async function summarizeMonth(month: string, currency: CostCurrency = DEF
 			entryCount: row._count._all,
 		}))
 		.sort((a, b) => a.currency.localeCompare(b.currency));
-	return { month, currency, totalAmount: total.toFixed(2), byCategory, entryCount: count, rangeStart: isoDateOnly(start), rangeEnd: lastDayIsoOfMonth(month), otherCurrencies };
+	return { month, currency, totalAmount: total.toFixed(2), byCategory, entryCount: count, rangeStart: isoDateOnly(start), rangeEnd: lastDayIsoOfMonth(month), otherCurrencies, history };
 }
 
 /**

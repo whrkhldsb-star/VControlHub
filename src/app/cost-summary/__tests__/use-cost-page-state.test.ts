@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Tests for `useCostPageState`.
  *
  * The property worth pinning is the **out-of-order response guard**. Each of the
- * three loaders bumps its own sequence ref and drops its result when a newer
+ * loaders bumps its own sequence ref and drops its result when a newer
  * request has started (`if (seq !== summaryReqSeq.current) return`). The page's
  * filters are a month picker and a currency select, so flipping months quickly
  * issues overlapping requests; without the guard a slow response for July
@@ -48,7 +48,6 @@ function setup(initialEntries: CostEntryRecord[] = []) {
 			initialCurrency: "CNY",
 			initialSummary: null,
 			initialEntries,
-			initialSnapshots: [],
 			canManage: true,
 			t: ((key: string) => key) as never,
 			locale: "zh",
@@ -61,26 +60,24 @@ describe("useCostPageState", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.resetAllMocks();
-		mocks.api.get.mockResolvedValue(raw({ summary: null, entries: [], snapshots: [] }));
+		mocks.api.get.mockResolvedValue(raw({ summary: null, entries: [] }));
 	});
 
 	describe("out-of-order responses", () => {
-		it("never labels the old trend with a newly selected currency, even if the new reads fail", async () => {
+		it("never labels the old amounts with a newly selected currency, even if the new read fails", async () => {
 			const { result } = setup();
-			mocks.api.get.mockResolvedValue({ summary: { totalAmount: "90.00" }, entries: [{ id: "aug" }], page: 1, total: 1,
-				snapshots: [{ snapshotDate: "2026-08-01", totalAmount: "90.00" }, { snapshotDate: "2026-08-02", totalAmount: "95.00" }] });
+			mocks.api.get.mockResolvedValue({ summary: { totalAmount: "90.00", history: [] }, entries: [{ id: "aug" }], page: 1, total: 1 });
 			await act(() => result.current.refreshAll());
-			expect(result.current.trend).toHaveLength(2);
+			expect(result.current.summary).toMatchObject({ totalAmount: "90.00" });
 			const pending = deferred<unknown>();
 			mocks.api.get.mockReturnValue(pending.promise);
 			let change!: Promise<void>;
 			act(() => { change = result.current.onChangeCurrency("USD"); });
 			expect(result.current.currency).toBe("USD");
-			expect(result.current.trend).toEqual([]);
+			expect(result.current.summary).toBeNull();
 			expect(result.current.entries).toHaveLength(1); // Entries each carry their own currency.
 			await act(async () => { pending.reject(refusal("unavailable")); await change; });
 			expect(result.current.summary).toBeNull();
-			expect(result.current.trend).toEqual([]);
 			await act(() => result.current.onChangeMonth("2026-07"));
 			expect(result.current.entries).toEqual([]);
 			expect(result.current.total).toBe(0);
@@ -94,7 +91,7 @@ describe("useCostPageState", () => {
 				if (u.includes("/api/cost/summary")) {
 					return Promise.resolve(raw({ summary: { totalAmount: "200.00" } }));
 				}
-				return Promise.resolve(raw({ entries: [], snapshots: [] }));
+				return Promise.resolve(raw({ entries: [] }));
 			});
 			const { result } = setup();
 
@@ -123,7 +120,7 @@ describe("useCostPageState", () => {
 			mocks.api.get.mockImplementation((url: string) => {
 				const u = String(url);
 				if (u.includes("month=2026-07")) return slow.promise;
-				return Promise.resolve(raw({ summary: { totalAmount: "1.00" }, entries: [], snapshots: [] }));
+				return Promise.resolve(raw({ summary: { totalAmount: "1.00" }, entries: [] }));
 			});
 			const { result } = setup();
 			await act(async () => { result.current.onChangeMonth("2026-07"); });
@@ -135,22 +132,6 @@ describe("useCostPageState", () => {
 			});
 			expect(mocks.addToast).not.toHaveBeenCalled();
 		});
-
-		it("switches currency without losing the newest snapshots", async () => {
-			mocks.api.get.mockImplementation((url: string) => {
-				const u = String(url);
-				if (u.includes("/api/cost/snapshots")) {
-					return Promise.resolve(
-						raw({ snapshots: [{ snapshotDate: "2026-08-01", totalAmount: "3.00" }] }),
-					);
-				}
-				return Promise.resolve(raw({ summary: null, entries: [] }));
-			});
-			const { result } = setup();
-			await act(async () => { result.current.onChangeCurrency("USD" as never); });
-			await waitFor(() => expect(result.current.currency).toBe("USD"));
-			expect(result.current.trend.length).toBeGreaterThan(0);
-		});
 	});
 
 	describe("failures are reported", () => {
@@ -161,24 +142,6 @@ describe("useCostPageState", () => {
 			await act(async () => { await result.current.refreshAll(); });
 			await waitFor(() =>
 				expect(mocks.addToast).toHaveBeenCalledWith("error", "costPage.error.load: 数据库暂时不可用，请稍后重试"),
-			);
-		});
-
-		it("toasts a snapshots failure separately so the rest of the page stays usable", async () => {
-			// Snapshots only power the trend chart; the failure must still surface
-			// rather than leaving a silently empty chart.
-			mocks.api.get.mockImplementation((url: string) =>
-				String(url).includes("/api/cost/snapshots")
-					? Promise.reject(refusal("boom"))
-					: Promise.resolve(raw({ summary: null, entries: [] })),
-			);
-			const { result } = setup();
-			await act(async () => { await result.current.refreshAll(); });
-			await waitFor(() =>
-				expect(mocks.addToast).toHaveBeenCalledWith(
-					"error",
-					expect.stringContaining("costPage.error.loadSnapshots"),
-				),
 			);
 		});
 	});

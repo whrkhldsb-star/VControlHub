@@ -82,6 +82,8 @@ export interface CostSummary {
 	 * included" instead of silently showing a total that looks like everything.
 	 */
 	otherCurrencies: CostCurrencyBucket[];
+	/** The last twelve months in `currency`, oldest first, the chosen month last. */
+	history: { month: string; totalAmount: string }[];
 }
 
 /** One excluded currency bucket (see CostSummary.otherCurrencies). */

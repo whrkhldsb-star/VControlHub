@@ -1,15 +1,15 @@
 /**
  * /cost-summary — 成本追踪 UI 页面。
  *
- * RSC reads initial data (summary for current month + recent entries +
- * recent snapshots) and hands them to a client component for the
+ * RSC reads initial data (summary for current month + recent entries)
+ * and hands them to a client component for the
  * create / edit / delete flows. Currency is selected by the client
  * and triggers a fresh /api/cost/summary?currency=... fetch.
  */
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { config } from "@/lib/config/env";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { listCostEntryPage, listRecentSnapshots, summarizeMonth, listCostBudgets } from "@/lib/cost/service";
+import { listCostEntryPage, summarizeMonth, listCostBudgets } from "@/lib/cost/service";
 import { listCloudBillingAccounts } from "@/lib/cost/cloud-billing/service";
 import { redactCloudBillingAccountForReader } from "@/lib/cost/cloud-billing/redact";
 import { COST_CURRENCY_VALUES, type CostCurrency } from "@/lib/cost/types";
@@ -47,12 +47,11 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 
 	// Always pass session into team-scoped cost services so SSR matches API
 	// teamWhere (cost:read alone must not hydrate fleet-wide entries/budgets).
-	// The five reads are independent — run them concurrently so page TTFB is
-	// the slowest query, not the sum of all five.
-	const [summary, entries, snapshots, budgets, billingAccounts] = await Promise.all([
+	// The reads are independent — run them concurrently so page TTFB is
+	// the slowest query, not the sum of all of them.
+	const [summary, entries, budgets, billingAccounts] = await Promise.all([
 		summarizeMonth(month, defaultCurrency, session),
 		listCostEntryPage({ limit: 200, month, session }),
-		listRecentSnapshots(31, session, defaultCurrency, month),
 		selected ? historical : listCostBudgets(new Date(), session),
 		listCloudBillingAccounts(session),
 	]);
@@ -85,7 +84,6 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 				initialEntries={entries.entries}
 				initialTotal={entries.total}
 				selectedBudget={selected?.id}
-				initialSnapshots={snapshots}
 				initialBudgets={budgets}
 				initialBillingAccounts={billingAccounts.map((account) => redactCloudBillingAccountForReader(account, session))}
 				canManage={canManage}

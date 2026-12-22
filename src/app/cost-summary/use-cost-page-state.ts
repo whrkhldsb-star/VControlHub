@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
 import { isSourceManagedCost } from "@/lib/cost/types";
@@ -10,7 +10,6 @@ import type {
   CostCurrency,
   CostEntryRecord,
   CostSummary,
-  DailySnapshot,
 } from "@/lib/cost/types";
 
 import { emptyForm, formatAmount, isValidDate } from "./cost-page-shared";
@@ -26,7 +25,6 @@ export function useCostPageState(options: {
   initialSummary: CostSummary | null;
   initialEntries: CostEntryRecord[];
   initialTotal?: number;
-  initialSnapshots: DailySnapshot[];
   canManage: boolean;
   t: TFn;
   locale: "zh" | "en";
@@ -37,7 +35,6 @@ export function useCostPageState(options: {
     initialCurrency,
     initialSummary,
     initialEntries,
-    initialSnapshots,
     canManage,
     t,
     locale,
@@ -56,7 +53,6 @@ export function useCostPageState(options: {
   const [entries, setEntries] = useState<CostEntryRecord[]>(initialEntries);
   const [entryPage, setEntryPage] = useState(1);
   const [total, setTotal] = useState(options.initialTotal ?? initialEntries.length);
-  const [snapshots, setSnapshots] = useState<DailySnapshot[]>(initialSnapshots);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adjustmentForId, setAdjustmentForId] = useState<string | null>(null);
@@ -90,7 +86,6 @@ export function useCostPageState(options: {
   const localeTag = toDateLocale(locale);
   const summaryReqSeq = useRef(0);
   const entriesReqSeq = useRef(0);
-  const snapshotsReqSeq = useRef(0);
 
   const fetchSummary = useCallback(
     async (m: string, c: CostCurrency) => {
@@ -126,28 +121,11 @@ export function useCostPageState(options: {
     }
   }, [addToast, t, month]);
 
-  const fetchSnapshots = useCallback(async (forCurrency?: CostCurrency, forMonth?: string) => {
-    const seq = ++snapshotsReqSeq.current;
-    const c = forCurrency ?? currency;
-    const m = forMonth ?? month;
-    try {
-      const qs = new URLSearchParams({ limit: "31", currency: c, month: m });
-      const data = await api.get<{ snapshots: DailySnapshot[] }>(`/api/cost/snapshots?${qs.toString()}`);
-      if (seq !== snapshotsReqSeq.current) return;
-      setSnapshots(data.snapshots);
-    } catch (err) {
-      if (seq !== snapshotsReqSeq.current) return;
-      // Snapshots power the trend chart only; keep the rest of the page usable
-      // but surface the failure so operators are not left with a silent empty chart.
-      addToast("error", describeFailure(t("costPage.error.loadSnapshots"), err));
-    }
-  }, [addToast, t, currency, month]);
-
   const refreshAll = useCallback(async () => {
     const { month: m, currency: c } = filters.current;
     setRefreshCount((count) => count + 1);
-    await Promise.all([fetchSummary(m, c), fetchEntries(m), fetchSnapshots(c, m)]);
-  }, [fetchSummary, fetchEntries, fetchSnapshots]);
+    await Promise.all([fetchSummary(m, c), fetchEntries(m)]);
+  }, [fetchSummary, fetchEntries]);
 
   const syncServerCosts = useCallback(async () => {
     if (!canManage) return;
@@ -202,30 +180,22 @@ export function useCostPageState(options: {
         setEntries([]);
         setTotal(0);
         setEntryPage(1);
-        setSnapshots([]);
       }
       filters.current.month = m;
       setMonth(m);
-      // The trend chart must follow the selected month too, otherwise it keeps
-      // rendering "last 30 days" next to a historical summary.
-      const c = filters.current.currency;
-      await Promise.all([fetchSummary(m, c), fetchEntries(m), fetchSnapshots(c, m)]);
+      await Promise.all([fetchSummary(m, filters.current.currency), fetchEntries(m)]);
     },
-    [fetchSummary, fetchEntries, fetchSnapshots],
+    [fetchSummary, fetchEntries],
   );
 
   const onChangeCurrency = useCallback(
     async (c: CostCurrency) => {
-      if (c !== filters.current.currency) {
-        setSummary(null);
-        setSnapshots([]);
-      }
+      if (c !== filters.current.currency) setSummary(null);
       filters.current.currency = c;
       setCurrency(c);
-      const m = filters.current.month;
-      await Promise.all([fetchSummary(m, c), fetchSnapshots(c, m)]);
+      await fetchSummary(filters.current.month, c);
     },
-    [fetchSummary, fetchSnapshots],
+    [fetchSummary],
   );
 
   const openCreate = () => {
@@ -312,16 +282,6 @@ export function useCostPageState(options: {
     });
   };
 
-  const trend = useMemo(() => {
-    return [...snapshots]
-      .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate))
-      .slice(-14)
-      .map((s) => ({
-        date: s.snapshotDate.slice(5),
-        total: Number(s.totalAmount),
-      }));
-  }, [snapshots]);
-
   return {
     month,
     currency,
@@ -340,7 +300,6 @@ export function useCostPageState(options: {
     deletingId,
     confirmDelete,
     localeTag,
-    trend,
     setForm,
     setShowForm,
     setEditingId,

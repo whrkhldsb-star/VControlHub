@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, FormField, Notice, ProgressBar } from "@/components/ui-primitives";
+import { RowActions } from "@/components/row-actions-menu";
+import { Plus } from "@/components/icons";
 import { NumberInput } from "@/components/ui/number-input";
 import { EmptyState } from "@/components/page-shell";
 import { api } from "@/lib/http/api-client";
@@ -76,12 +78,22 @@ export function CostBudgetPanel({
   const [mountTeamId] = useState(teamId);
   const [draft, setDraft] = useState<BudgetDraft>({ form: BLANK_FORM, editing: null });
   const { form, editing } = draft;
+  const [creating, setCreating] = useState(false);
+  // Closed until it is asked for; a draft restored after a reload, or typed on while the last one was saving, shows.
+  const formOpen = canManage && (creating || editing !== null || draft.expectedTeamId !== undefined);
   useEffect(() => {
     const restored = userId && canManage && restoreBudgetDraft(userId, mountTeamId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is only available after hydration
     if (restored) setDraft(restored);
   }, [userId, canManage, mountTeamId]);
   const formRef = useRef<HTMLFormElement>(null);
+  // Set by "Edit" on a card below the form: once the form is there, it comes into view.
+  const reveal = useRef(false);
+  useEffect(() => {
+    if (!editing || !reveal.current) return;
+    reveal.current = false;
+    formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [editing]);
   const checking = useAsyncAction();
   const toggling = useAsyncAction();
   const togglingId = toggling.busyKey;
@@ -98,13 +110,14 @@ export function CostBudgetPanel({
   };
   const update = (change: Partial<BudgetFormValues>) => {
     setFormError(null);
-    // The create form is always visible. Its first change starts the draft; null is an explicit All scope.
+    // An open, untouched form is no draft yet: its first change starts one; null is an explicit All scope.
     changeDraft({ editing, expectedTeamId: draft.expectedTeamId === undefined ? teamId : draft.expectedTeamId, form: { ...form, ...change } });
   };
 
   const closeEdit = () => {
     persistBudgetDraft(userId, draft, true);
     setDraft({ form: BLANK_FORM, editing: null });
+    setCreating(false);
     setFormError(null);
   };
   const dirty = editing ? Object.keys(changedBudgetFields(editing, form)).length > 0 : draft.expectedTeamId !== undefined;
@@ -135,9 +148,9 @@ export function CostBudgetPanel({
   const startEdit = (budget: CostBudgetRecord) => {
     persistBudgetDraft(userId, draft, true);
     const original = formOf(budget);
+    reveal.current = true;
     changeDraft({ form: original, editing: { ...original, id: budget.id }, expectedTeamId: teamId });
     setFormError(null);
-    formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   };
 
   const submit = async () => {
@@ -174,11 +187,8 @@ export function CostBudgetPanel({
       // Clear only what was saved: the fields stay editable while saving,
       // and a next budget typed meanwhile is not this one.
       persistBudgetDraft(userId, draft, true);
-      setDraft((current) =>
-        current === draft
-          ? { form: { ...current.form, name: "", limitAmount: "" }, editing: null }
-          : current,
-      );
+      setDraft((current) => (current === draft ? { form: BLANK_FORM, editing: null } : current));
+      setCreating(false);
       await reload();
       addToast("success", t("costPage.budget.created"));
     }, { fallback: t("costPage.error.save"), onError: setFormError });
@@ -232,17 +242,21 @@ export function CostBudgetPanel({
           <p className="mt-1 text-xs text-[var(--text-muted)]">{t("costPage.budget.desc")}</p>
         </div>
         {canManage && (
-          <ActionButton
-            size="sm"
-            variant="secondary"
-            loading={checking.busyKey !== null}
-            onClick={check}
-          >
-            {t("costPage.budget.check")}
-          </ActionButton>
+          <div className="flex flex-wrap gap-2">
+            {budgets.length > 0 ? (
+              <ActionButton size="sm" variant="secondary" loading={checking.busyKey !== null} onClick={check}>
+                {t("costPage.budget.check")}
+              </ActionButton>
+            ) : null}
+            {formOpen ? null : (
+              <ActionButton size="sm" variant="secondary" icon={<Plus size={16} aria-hidden />} onClick={() => setCreating(true)}>
+                {t("costPage.budget.create")}
+              </ActionButton>
+            )}
+          </div>
         )}
       </div>
-      {canManage && (
+      {formOpen && (
         <form
           ref={formRef}
           className="mt-4 flex scroll-mt-24 flex-col gap-3"
@@ -252,11 +266,12 @@ export function CostBudgetPanel({
             void submit();
           }}
         >
-          {editing ? <h3 className="ui-title-group">{t("costPage.budget.editTitle", { name: editing.name })}</h3> : null}
+          <h3 className="ui-title-group">{editing ? t("costPage.budget.editTitle", { name: editing.name }) : t("costPage.budget.newTitle")}</h3>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_repeat(5,minmax(0,1fr))]">
             <FormField label={t("costPage.budget.name")} htmlFor={`${fieldId}-name`}>
               <input
                 id={`${fieldId}-name`}
+                autoFocus={creating}
                 className={inputClass}
                 maxLength={128}
                 value={form.name}
@@ -324,14 +339,12 @@ export function CostBudgetPanel({
           </div>
           {formError ? <Notice tone="danger">{formError}</Notice> : null}
           <div className="flex flex-wrap gap-2">
-            <ActionButton type="submit" variant={editing ? "primary" : "outline"} loading={submitting}>
+            <ActionButton type="submit" variant="primary" loading={submitting}>
               {editing ? t("costPage.saveChanges") : t("costPage.budget.create")}
             </ActionButton>
-            {draft.expectedTeamId !== undefined ? (
-              <ActionButton type="button" variant="secondary" onClick={requestDiscard}>
-                {t(editing ? "costPage.cancelEdit" : "common.cancel")}
-              </ActionButton>
-            ) : null}
+            <ActionButton type="button" variant="secondary" onClick={requestDiscard}>
+              {t("costPage.cancelEdit")}
+            </ActionButton>
           </div>
           {discardDialog}
         </form>
@@ -359,7 +372,7 @@ export function CostBudgetPanel({
         ) : (
           budgets.map((budget) => (
             <article key={budget.id} id={`budget-${budget.id}`} tabIndex={-1} data-inset className="p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="ui-title-group">{budget.name}</h3>
                   <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -368,23 +381,24 @@ export function CostBudgetPanel({
                   </p>
                 </div>
                 {canManage && (
-                  <div className="flex flex-wrap gap-2">
-                    <ActionButton size="xs" variant="outline"
-                      onClick={() => requestAction(() => startEdit(budget))}
-                      disabled={editing !== null}
-                      title={editing !== null ? t("costPage.editBusy") : undefined}>
-                      {t("costPage.edit")}
-                    </ActionButton>
-                    <ActionButton size="xs" variant="secondary"
-                      onClick={() => void toggle(budget)}
-                      loading={togglingId === budget.id}
-                      disabled={togglingId !== null}>
-                      {budget.enabled ? t("costPage.budget.turnAlertsOff") : t("costPage.budget.turnAlertsOn")}
-                    </ActionButton>
-                    <ActionButton size="xs" variant="danger" onClick={() => setPendingDelete({ budget, teamId })}>
-                      {t("costPage.budget.delete")}
-                    </ActionButton>
-                  </div>
+                  <RowActions
+                    name={budget.name}
+                    primary={{
+                      label: t("costPage.edit"),
+                      onSelect: () => requestAction(() => startEdit(budget)),
+                      disabled: editing !== null,
+                      note: editing !== null ? t("costPage.editBusy") : undefined,
+                    }}
+                    items={[
+                      {
+                        label: budget.enabled ? t("costPage.budget.turnAlertsOff") : t("costPage.budget.turnAlertsOn"),
+                        onSelect: () => void toggle(budget),
+                        disabled: togglingId !== null,
+                        busy: togglingId === budget.id,
+                      },
+                      { label: t("costPage.budget.delete"), onSelect: () => setPendingDelete({ budget, teamId }), danger: true },
+                    ]}
+                  />
                 )}
               </div>
               <ProgressBar

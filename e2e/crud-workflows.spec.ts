@@ -258,7 +258,7 @@ test("cost entry create, edit and delete", async ({ page }) => {
 	await edit.getByLabel(/金额|Amount/i).fill("23.45");
 	await edit.getByRole("button", { name: /保存条目|Save Entry/i }).click();
 	await expect(page.getByRole("row").filter({ hasText: marker })).toContainText("23.45");
-	await page.getByRole("row").filter({ hasText: marker }).getByRole("button", { name: /删除|Delete/i }).click();
+	await chooseRowAction(page, page.getByRole("row").filter({ hasText: marker }), /^(?:删除|Delete)$/);
 	await page.getByRole("dialog", { name: /删除条目|Delete Entry/i }).getByRole("button", { name: /确认删除|Confirm Delete/i }).click();
 	await expect(page.getByRole("row").filter({ hasText: marker })).toBeHidden();
 });

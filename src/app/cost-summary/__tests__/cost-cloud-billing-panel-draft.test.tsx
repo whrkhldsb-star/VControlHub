@@ -16,6 +16,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
+import { openRowMenuItem } from "@/test/row-actions";
 import { CostCloudBillingPanel, changedBillingFields } from "../cost-cloud-billing-panel";
 
 /** A success for account A must not wipe account B, typed while A was saving. */
@@ -27,7 +28,11 @@ describe("CostCloudBillingPanel drafts", () => {
 		mocks.post.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
 		render(<CostCloudBillingPanel initialAccounts={[]} canManage currencies={["USD"]} month="2026-10" />);
 
+		// The panel starts with its accounts: the form appears when it is asked for, ready to be typed in.
+		expect(screen.queryByLabelText("账户名称")).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "添加账单账户" }));
 		const name = screen.getByLabelText("账户名称");
+		expect(name).toHaveFocus();
 		await user.type(name, "A");
 		// A generic CSV account reads its bill from a CSV address or pasted CSV.
 		await user.type(screen.getByLabelText("账单 CSV 地址（可选）"), "https://bills.example.com/a.csv");
@@ -38,6 +43,22 @@ describe("CostCloudBillingPanel drafts", () => {
 
 		await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("success", expect.any(String)));
 		expect(name).toHaveValue("B");
+	});
+
+	it("closes the form once the account is added, and starts the next one empty", async () => {
+		const user = userEvent.setup();
+		mocks.get.mockResolvedValue({ accounts: [] });
+		mocks.post.mockResolvedValue({ id: "a" });
+		render(<CostCloudBillingPanel initialAccounts={[]} canManage currencies={["USD"]} month="2026-10" />);
+		await user.click(screen.getByRole("button", { name: "添加账单账户" }));
+		await user.type(screen.getByLabelText("账户名称"), "AWS");
+		await user.selectOptions(screen.getByLabelText("云厂商"), "aws");
+		await user.type(screen.getByLabelText("账单 CSV 地址（可选）"), "https://bills.example.com/a.csv");
+		await user.click(screen.getByRole("button", { name: "添加账单账户" }));
+		await waitFor(() => expect(screen.queryByLabelText("账户名称")).not.toBeInTheDocument());
+		await user.click(screen.getByRole("button", { name: "添加账单账户" }));
+		expect(screen.getByLabelText("账户名称")).toHaveValue("");
+		expect(screen.getByLabelText("云厂商")).toHaveValue("generic_csv");
 	});
 });
 
@@ -70,7 +91,7 @@ describe("CostCloudBillingPanel delete confirmation", () => {
 			lastSyncImported: 0, lastSyncSkipped: 0, createdById: null, createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-10T16:30:00.000Z",
 		};
 		render(<CostCloudBillingPanel initialAccounts={[account as never]} canManage currencies={["USD"]} month="2026-11" />);
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await openRowMenuItem(user, "删除"));
 		expect(screen.getByText("确认删除账单账户“AWS $& 主账户 $'”？凭证与导入配置将一并移除。")).toBeInTheDocument();
 	});
 });
@@ -98,11 +119,12 @@ describe("CostCloudBillingPanel changes", () => {
 		mocks.get.mockRejectedValueOnce(new Error("offline"));
 		mocks.toast.mockReset();
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD"]} month="2026-11" />);
-		await user.click(screen.getByRole("button", { name: "停用" }));
+		await user.click(await openRowMenuItem(user, "停用"));
 		await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith("warning", expect.stringContaining("刷新失败")));
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已停用“CSV bills”");
+		await user.click(screen.getByRole("button", { name: "添加账单账户" }));
 		await user.type(screen.getByLabelText("账户名称"), "Draft");
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
 		expect(screen.getByLabelText("账户名称")).toHaveValue("Draft");
 	});
@@ -114,7 +136,7 @@ describe("CostCloudBillingPanel changes", () => {
 		mocks.get.mockResolvedValue({ accounts: [account] });
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD", "CNY"]} month="2026-11" />);
 
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await openRowMenuItem(user, "编辑"));
 		expect(screen.getByRole("heading", { name: "编辑账单账户：CSV bills" })).toBeInTheDocument();
 		expect(screen.getByLabelText("账户名称")).toHaveValue("CSV bills");
 		expect(screen.getByLabelText("云厂商")).toBeDisabled();
@@ -136,7 +158,7 @@ describe("CostCloudBillingPanel changes", () => {
 		const user = userEvent.setup();
 		mocks.patch.mockReset();
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD"]} month="2026-11" />);
-		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.click(await openRowMenuItem(user, "编辑"));
 		await user.clear(screen.getByLabelText("账单 CSV 地址（可选）"));
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 		expect(screen.getByRole("alert")).toHaveTextContent("通用 CSV 账户需要填写账单 CSV 地址或粘贴 CSV 内容");
@@ -151,10 +173,10 @@ describe("CostCloudBillingPanel changes", () => {
 		mocks.get.mockResolvedValue({ accounts: [{ ...account, enabled: false }] });
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD"]} month="2026-11" />);
 
-		await user.click(screen.getByRole("button", { name: "停用" }));
+		await user.click(await openRowMenuItem(user, "停用"));
 		await waitFor(() => expect(mocks.patch).toHaveBeenCalledWith("/api/cost/billing-accounts/acc-1", { enabled: false }));
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已停用“CSV bills”");
-		expect(await screen.findByRole("button", { name: "启用" })).toBeInTheDocument();
-		expect(screen.getByText("已停用")).toBeInTheDocument();
+		expect(await screen.findByText("已停用")).toBeInTheDocument();
+		expect(await openRowMenuItem(user, "启用")).toBeInTheDocument();
 	});
 });

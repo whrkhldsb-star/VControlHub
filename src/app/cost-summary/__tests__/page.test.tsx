@@ -25,7 +25,6 @@ vi.mock("@/lib/auth/require-session", () => ({ requireSession: vi.fn() }));
 vi.mock("@/lib/cost/service", () => ({
 	summarizeMonth: async () => null,
 	listCostEntryPage: async () => ({ entries: [], total: 0 }),
-	listRecentSnapshots: async () => [],
 	listCostBudgets: budgetRows,
 }));
 vi.mock("@/lib/cost/cloud-billing/service", () => ({

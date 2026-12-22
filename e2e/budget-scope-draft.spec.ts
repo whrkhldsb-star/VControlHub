@@ -31,7 +31,7 @@ test("stale budget save conflicts and the correct customer's draft restores", as
 	for (const id of [a,b]) expect((await prisma.costBudget.findUniqueOrThrow({ where: { id } })).name).toBe(id);
 	const reload = page.getByTestId("customer-scope-stale").getByRole("button", { name: "Reload page" });
 	await reload.click();
-	await expect(name).toHaveValue("");
+	await expect(name).toBeHidden();
 	await expect(page.locator(`#budget-${b}`)).toBeVisible();
 	await switchCustomer(chooser, a);
 	await reload.click();
@@ -45,7 +45,7 @@ test("stale budget save conflicts and the correct customer's draft restores", as
 	// The form closes and the list follows by itself; a reload in the middle of that would be cut off.
 	await expect(page.locator(`#budget-${a}`)).toContainText(draft);
 	await page.reload();
-	await expect(name).toHaveValue("");
+	await expect(name).toBeHidden();
 	await expect(page.locator(`#budget-${a}`)).toContainText(draft);
 	expect(await prisma.costBudget.findUniqueOrThrow({ where: { id: a } })).toMatchObject({ name: draft, alertThresholdPercent: 73 });
 });
