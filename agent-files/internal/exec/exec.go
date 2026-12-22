@@ -18,6 +18,7 @@ const (
 	StderrLimit = 1 << 20
 	pipeGrace   = time.Second
 	reapGrace   = 2 * time.Second
+	heldNotice  = "[agent] output written after the command ended was not collected: a process it left in the background kept the output open"
 )
 
 var ErrStopping = errors.New("service stopping")
@@ -81,6 +82,14 @@ type exit struct {
 	err  error
 }
 
+// annotated ends what the command wrote with the Agent's own line, within the limit.
+func annotated(diagnostics, notice string) string {
+	if diagnostics == "" {
+		return notice
+	}
+	return strings.TrimSuffix(Prefix(diagnostics, StderrLimit-len(notice)-1), "\n") + "\n" + notice
+}
+
 func interrupted(cause error, diagnostics string) Output {
 	var result Output
 	switch {
@@ -91,10 +100,7 @@ func interrupted(cause error, diagnostics string) Output {
 	default:
 		result = Output{ExitCode: 130, Stderr: "Agent command cancelled"}
 	}
-	if diagnostics != "" {
-		prefix := Prefix(diagnostics, StderrLimit-len(result.Stderr)-1)
-		result.Stderr = strings.TrimSuffix(prefix, "\n") + "\n" + result.Stderr
-	}
+	result.Stderr = annotated(diagnostics, result.Stderr)
 	return result
 }
 
@@ -168,6 +174,7 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 	if cause != nil {
 		cancelled = nil
 	}
+	held := false
 	select {
 	case <-drained:
 	case <-cancelled:
@@ -176,6 +183,7 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 			return Output{}, errors.Join(ErrTerminationUnresolved, err)
 		}
 	case <-time.After(pipeGrace):
+		held = true
 	}
 	outR.Close()
 	errR.Close()
@@ -183,6 +191,11 @@ func Run(parent context.Context, command string, timeout time.Duration) (Output,
 	result := Output{Stderr: diagnostics.text(), ExitCode: max(-1, min(255, status.code))}
 	if cause != nil {
 		result = interrupted(cause, result.Stderr)
+	} else {
+		child.release()
+		if held {
+			result.Stderr = annotated(result.Stderr, heldNotice)
+		}
 	}
 	result.Stdout = out.text()
 	return result, nil

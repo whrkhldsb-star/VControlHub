@@ -141,6 +141,13 @@ func (p *process) terminate() error {
 	}
 }
 
+// Without its kill-on-close limit the job no longer takes along what the finished
+// command left running, such as a program started with Start-Process.
+func (p *process) release() {
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	windows.SetInformationJobObject(p.job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
+}
+
 func (p *process) close() {
 	windows.CloseHandle(p.job)
 }

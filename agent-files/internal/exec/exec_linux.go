@@ -83,4 +83,7 @@ func (p *process) terminate() error {
 	return nil
 }
 
+// A finished command's group is never signalled, so there is nothing to release.
+func (*process) release() {}
+
 func (*process) close() {}

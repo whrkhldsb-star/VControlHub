@@ -37,8 +37,15 @@ func TestChildProcess(t *testing.T) {
 		time.Sleep(30 * time.Second)
 		lock.Close()
 		os.Exit(0)
-	case "pipe":
-		time.Sleep(10 * time.Second)
+	case "leftover":
+		marker := os.Getenv("AGENT_TEST_MARKER")
+		for range 500 {
+			if _, err := os.Stat(marker + ".go"); err == nil {
+				os.WriteFile(marker, []byte("still running"), 0600)
+				os.Exit(0)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		os.Exit(0)
 	}
 }
@@ -143,17 +150,45 @@ func TestTerminationRequiresBoundedReap(t *testing.T) {
 	}
 }
 
-func TestInheritedPipeDeadline(t *testing.T) {
-	cmd := helper(t, "pipe")
+// A program that a command starts for good goes on when the command ends, whether
+// or not it kept the command's output, which holds up the result only briefly.
+func TestLeftoverProcessGoesOn(t *testing.T) {
+	redirect, quiet := " >/dev/null 2>&1", ""
 	if runtime.GOOS == "windows" {
-		cmd = `start "" /b ` + cmd
-	} else {
-		cmd += " &"
+		// What cmd.exe starts holds the command's own output as well, redirected or not.
+		redirect, quiet = " >nul 2>&1", heldNotice
 	}
-	start := time.Now()
-	result, err := Run(context.Background(), cmd, 10*time.Second)
-	if err != nil || result.ExitCode != 0 || time.Since(start) > 8*time.Second {
-		t.Fatal(result, err)
+	for _, test := range []struct{ name, redirect, stderr string }{
+		{"with its own output", redirect, quiet},
+		{"keeping the command's output", "", heldNotice},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "marker")
+			t.Setenv("AGENT_TEST_MARKER", marker)
+			cmd := helper(t, "leftover") + test.redirect
+			if runtime.GOOS == "windows" {
+				cmd = `start "" /b ` + cmd
+			} else {
+				cmd += " &"
+			}
+			start := time.Now()
+			result, err := Run(context.Background(), cmd, 10*time.Second)
+			if err != nil || result.ExitCode != 0 || result.Stderr != test.stderr || time.Since(start) > 8*time.Second {
+				t.Fatal(result, err)
+			}
+			// Only now is it told to write: a process that ended with the command cannot.
+			if err := os.WriteFile(marker+".go", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if data, err := os.ReadFile(marker); err == nil && string(data) == "still running" {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the process ended with the command that started it")
+				}
+			}
+		})
 	}
 }
 
