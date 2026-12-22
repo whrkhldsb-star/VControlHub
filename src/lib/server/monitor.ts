@@ -5,6 +5,8 @@ import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
+import { describeSshFailure } from "@/lib/ssh/failure-sentence";
+import { sshFailureKind } from "@/lib/ssh/host-key-error";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { HOST_FACTS_SCRIPT, parseHostFacts } from "./host-facts";
 
@@ -253,8 +255,9 @@ export async function collectServerMetrics(serverId: string, signal?: AbortSigna
 	} catch (err) {
 		if (signal?.aborted) throw err;
 		const message = err instanceof Error ? err.message : tr("backend.server.monitor.unknownError");
+		const known = sshFailureKind(message) !== null;
 		return {
-			error: tr("backend.server.monitor.connectionFailed", { message }),
+			error: known ? describeSshFailure(message) : tr("backend.server.monitor.connectionFailed", { message }),
 			serverId,
 		};
 	}

@@ -547,7 +547,7 @@ describe("server service", () => {
         password: "secret123",
         approvedHostKeySha256: "hk-prod-1 storage",
       }),
-    ).rejects.toThrow(/无法连接目标服务器 root@203\.0\.113\.44:61834.*connect ETIMEDOUT/);
+    ).rejects.toThrow(/无法连接目标服务器 root@203\.0\.113\.44:61834.*连接超时/);
 
     expect(execRemoteCommandMock).toHaveBeenCalledWith(
       expect.objectContaining({ command: "printf vcontrolhub-ssh-ready" }),
@@ -612,13 +612,13 @@ describe("server service", () => {
     });
 
     expect(result.enabled).toBe(false);
-    expect(result.draftReason).toContain("connect ECONNREFUSED");
+    expect(result.draftReason).toContain("连不上服务器的 SSH");
     expect(prisma.server.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           enabled: false,
           onboardingStatus: "DRAFT",
-          onboardingLastError: expect.stringContaining("connect ECONNREFUSED"),
+          onboardingLastError: expect.stringContaining("连不上服务器的 SSH"),
           directGatewayDesiredEnabled: false,
         }),
       }),
@@ -628,7 +628,7 @@ describe("server service", () => {
         data: expect.objectContaining({
           isDefault: false,
           healthStatus: "UNHEALTHY",
-          lastHealthError: expect.stringContaining("connect ECONNREFUSED"),
+          lastHealthError: expect.stringContaining("连不上服务器的 SSH"),
         }),
       }),
     );

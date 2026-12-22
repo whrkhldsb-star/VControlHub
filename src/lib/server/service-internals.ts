@@ -16,6 +16,7 @@ import {
 } from "@/lib/ssh/client";
 import { config } from "@/lib/config/env";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
+import { describeSshFailure } from "@/lib/ssh/failure-sentence";
 import { serverCommandCounts } from "./service-profile-includes";
 import { hasPublishedGateway } from "./storage-endpoint";
 import { gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
@@ -373,8 +374,6 @@ export async function verifyServerSshConnectivity(
   },
   options?: { failureMessage?: string },
 ) {
-  if (isLocalHostLiteral(normalized.host)) return;
-
   try {
     const ssh = await buildSshParamsFromServer(
       {
@@ -409,7 +408,7 @@ export async function verifyServerSshConnectivity(
       });
     throw new BusinessError(t("backend.server.connectionFailureDetails", {
       message: failureMessage,
-      details: getErrorMessage(error),
+      details: describeSshFailure(getErrorMessage(error)),
     }));
   }
 }

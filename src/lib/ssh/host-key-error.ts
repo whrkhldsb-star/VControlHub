@@ -31,6 +31,6 @@ export function sshFailureKind(message: string): SshFailureKind | null {
   if (/SSH handshake timed out|Timed out while waiting for handshake|\bETIMEDOUT\b/i.test(message)) return "timeout";
   if (HOST_KEY_REJECTION.test(message)) return "host_key";
   if (/all configured authentication methods failed|\bauthentication failed\b|no ssh key or password/i.test(message)) return "authentication";
-  if (/\b(?:ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ECONNRESET|ENOTFOUND|EAI_AGAIN)\b/.test(message)) return "unreachable";
+  if (/\b(?:ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ECONNRESET|ENOTFOUND|EAI_AGAIN)\b|(?:closed|lost) before handshake/.test(message)) return "unreachable";
   return null;
 }
