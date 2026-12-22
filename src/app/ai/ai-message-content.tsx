@@ -26,11 +26,13 @@ type MessageBodyProps = {
   copyLabels: AiCopyLabels;
   onRegenerate?: () => void;
   onRetry?: (messageId: string) => void;
+  /** Some of its calls failed before they had a card: lines under it say so. */
+  hasToolFailures?: boolean;
   children: ReactNode;
 };
 
 export function AiMessageBody({
-  msg, isLast, isErrorBubble, streaming, copyLabels, onRegenerate, onRetry, children,
+  msg, isLast, isErrorBubble, streaming, copyLabels, onRegenerate, onRetry, hasToolFailures = false, children,
 }: MessageBodyProps) {
   const { t } = useI18n();
   const label = useLabel();
@@ -42,7 +44,7 @@ export function AiMessageBody({
   }
   const hostedActions = msg.hostedActions ?? [];
   const hasToolOnlyContent =
-    hostedActions.length > 0 &&
+    (hostedActions.length > 0 || hasToolFailures) &&
     (!msg.content.trim() || EMPTY_TOOL_CONTENT.has(msg.content.trim()));
   // A reply the server withheld from this viewer: a notice says so and why. It has no text to copy.
   const withheld = msg.withheld === true;

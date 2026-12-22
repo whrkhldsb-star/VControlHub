@@ -51,6 +51,8 @@
   "aiPage.step.succeeded": "Done: {name}",
   "aiPage.step.failed": "Failed: {name}",
   "aiPage.step.failedUnnamed": "An action did not run",
+  "aiPage.toolFailure.unnamed": "An action",
+  "aiPage.toolFailure.reason": "failed: {reason}",
   "aiPage.step.listAria": "Actions taken for this answer",
   "aiPage.streamIncomplete": "The answer did not arrive in full: the connection ended early. What arrived is above; you can send again.",
   "aiPage.noResponse": "(no response)",

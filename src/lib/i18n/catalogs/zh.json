@@ -51,6 +51,8 @@
   "aiPage.step.succeeded": "已执行：{name}",
   "aiPage.step.failed": "执行失败：{name}",
   "aiPage.step.failedUnnamed": "有一个操作没有执行",
+  "aiPage.toolFailure.unnamed": "一个操作",
+  "aiPage.toolFailure.reason": "失败：{reason}",
   "aiPage.step.listAria": "这次回答执行的操作",
   "aiPage.streamIncomplete": "回答没有完整返回，连接提前结束了。上面是已经收到的部分，可以重新发送。",
   "aiPage.noResponse": "(无响应)",

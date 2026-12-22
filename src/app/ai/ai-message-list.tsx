@@ -39,7 +39,7 @@ import { AiApprovalSheet, useApprovalSheet } from "./ai-approval-sheet";
 import type { ApprovalDecisionOptions } from "./hooks/use-ai-chat-stream";
 import type { ContinuationView } from "./hooks/use-ai-continuation";
 import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
-import { AiMessageActions } from "./ai-message-actions";
+import { AiMessageActions, AiToolFailures, toolFailuresByMessage } from "./ai-message-actions";
 import { AiMessageBody, AiStreamingReply } from "./ai-message-content";
 import type { UnsentQuestion } from "./hooks/use-unsent-question";
 import { ActionButton } from "@/components/action-button";
@@ -127,6 +127,7 @@ export function AiMessageList({
     () => messages.filter((msg) => msg.role !== "tool"),
     [messages],
   );
+  const failuresByMessage = useMemo(() => toolFailuresByMessage(messages), [messages]);
   const lastIdx = visibleMsgs.length - 1;
   const copyLabels = useMemo<AiCopyLabels>(() => ({
     label: t("aiPage.copyCode"),
@@ -208,6 +209,7 @@ export function AiMessageList({
   // A token in the streaming tail changes none of the historical rows. Card, access and locale updates still do.
   const historyRows = useMemo(() => visibleMsgs.map((msg, idx) => {
     const hostedActions = msg.hostedActions ?? [];
+    const toolFailures = failuresByMessage.get(msg.id);
     const isErrorBubble = isStreamErrorMessage(msg);
     return (
       <div
@@ -249,10 +251,12 @@ export function AiMessageList({
             copyLabels={copyLabels}
             onRegenerate={onRegenerate}
             onRetry={onRetry}
+            hasToolFailures={Boolean(toolFailures)}
           >
             {msg.stoppedHere && !msg.withheld && (
               <p className="mt-2 text-xs font-medium text-[var(--warning)]">{t("aiPage.stoppedIncomplete")}</p>
             )}
+            {toolFailures ? <AiToolFailures failures={toolFailures} /> : null}
             {hostedActions.length > 0 && (
               <AiMessageActions
                 hostedActions={hostedActions}
@@ -273,7 +277,7 @@ export function AiMessageList({
         )}
       </div>
     );
-  }), [visibleMsgs, lastIdx, hasUnsent, streaming, onRegenerate, onRetry, copyLabels, trackedActions, canReviewOwn, canCancel, cancel, onRollbackAction, rollbackById, t]);
+  }), [visibleMsgs, failuresByMessage, lastIdx, hasUnsent, streaming, onRegenerate, onRetry, copyLabels, trackedActions, canReviewOwn, canCancel, cancel, onRollbackAction, rollbackById, t]);
 
   return (
     <div data-ai-transcript="" className="flex min-h-0 flex-1 flex-col">

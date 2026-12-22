@@ -10,7 +10,42 @@ import { cn } from "@/lib/ui/cn";
 import { AiConfigRollbackButton, AiLiveActionPanel } from "./ai-live-action-panel";
 import { useLabel } from "./ai-tool-approval-card";
 import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
-import type { HostedAction } from "./ai-types";
+import type { HostedAction, Message } from "./ai-types";
+
+type ToolFailure = NonNullable<Message["toolFailure"]>;
+
+/** The calls of each assistant message that failed before they had a card, from the tool rows that answer them. */
+export function toolFailuresByMessage(messages: readonly Message[]): Map<string, ToolFailure[]> {
+  const out = new Map<string, ToolFailure[]>();
+  messages.forEach((message, index) => {
+    if (message.role !== "assistant") return;
+    const failures: ToolFailure[] = [];
+    for (let j = index + 1; messages[j]?.role === "tool"; j += 1) {
+      const failure = messages[j]!.toolFailure;
+      if (failure) failures.push(failure);
+    }
+    if (failures.length > 0) out.set(message.id, failures);
+  });
+  return out;
+}
+
+/** One line per such call, as a failed card names it: the action, then why it did not run. */
+export function AiToolFailures({ failures }: { failures: readonly ToolFailure[] }) {
+  const { t } = useI18n();
+  const label = useLabel();
+  return (
+    <ul className="mt-1.5 space-y-1 first:mt-0">
+      {failures.map((failure, index) => (
+        <li key={index} data-tool-failure="" className="break-words border-l-2 border-[var(--danger-border)] pl-2.5 text-xs">
+          <span className="font-medium text-[var(--text-primary)]">
+            {failure.actionType ? label(`aiPage.actionType.${failure.actionType}`, failure.actionType) : t("aiPage.toolFailure.unnamed")}
+          </span>{" "}
+          <span className="text-[var(--danger)]">{t("aiPage.toolFailure.reason", { reason: failure.reason })}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function formatActionResult(raw: string): string {
   try {

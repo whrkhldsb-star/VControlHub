@@ -61,6 +61,8 @@ export interface Message {
   requiresLocalFiles?: boolean;
   toolCalls?: string;
   toolCallId?: string | null;
+  /** A tool reply whose call failed before it had a card: the action it asked for (unknown: null) and why. */
+  toolFailure?: { actionType: string | null; reason: string };
   model: string | null;
   inputTokens: number | null;
   outputTokens: number | null;

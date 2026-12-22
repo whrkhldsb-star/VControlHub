@@ -7,6 +7,7 @@ import {
 	legacyAssistantCouldQuote, listingFieldsStillVisible, reprojectStoredQueryResult, type DisclosureActionRow,
 } from "./hosted-disclosure";
 import { historyDisclosure } from "./conversation-history-sources";
+import { getToolByName } from "./hosted-tools";
 
 /** Why a reply is withheld from the transcript (the page says so instead of showing an empty bubble). */
 export type WithheldReason =
@@ -54,9 +55,10 @@ function withheldMessages(disclosure: Disclosure, session: TeamSession) {
 	let withheldInTurn = chronological.length === MESSAGE_TAKE;
 	let withheldCall = withheldInTurn;
 	// Tool results redacted in the transcript, and those among them that withhold what depends on them (a safe,
-	// non-disclosing error stays redacted but withholds nothing).
+	// non-disclosing error stays redacted but withholds nothing: the page is told only why that call failed).
 	const hiddenTools = new Set<string>();
 	const withheldTools = new Set<string>();
+	const safeErrors = new Set<string>();
 	const hiddenAssistants = new Map<string, WithheldReason>();
 	// Why the rest of the current turn is withheld, and the actions the turn has made so far.
 	let turnReason: WithheldReason = "history_window";
@@ -93,6 +95,7 @@ function withheldMessages(disclosure: Disclosure, session: TeamSession) {
 		const deletionOnly = Boolean(action && action.toolCallId === message.toolCallId && lostToDeletion(action));
 		if (action) turnActions.add(action.id);
 		if (hideTool) hiddenTools.add(message.id);
+		if (hideTool && safeError(unboundError)) safeErrors.add(message.id);
 		if (hideTool && !safeError(unboundError)) {
 			withheldTools.add(message.id);
 			if (!withheldInTurn) turnReason = deletionOnly ? "server_deleted" : "access_changed";
@@ -101,7 +104,35 @@ function withheldMessages(disclosure: Disclosure, session: TeamSession) {
 		if (accessHidden && !deletionOnly && !safeError(action ? undefined : unboundToolErrors.get(message.id))) withheldSource = true;
 		if (action && !listingFieldsStillVisible(action, session)) withheldSource = true;
 	}
-	return { hiddenTools, hiddenAssistants, withheldTools };
+	return { hiddenTools, hiddenAssistants, withheldTools, safeErrors };
+}
+
+type StoredMessage = { role: string; content: string; toolCalls: string; toolCallId: string | null };
+
+/**
+ * A call that failed before it had a card, from its safe error: the action it asked for and why, which the page
+ * shows in place of the card. The redacted content stays what the history replays to the provider.
+ */
+function toolFailureOf(messages: readonly StoredMessage[], index: number): { actionType: string | null; reason: string } | null {
+	const reply = messages[index]!;
+	let reason: unknown;
+	try {
+		reason = (JSON.parse(reply.content) as { error?: unknown }).error;
+	} catch {
+		return null;
+	}
+	if (typeof reason !== "string" || !reason) return null;
+	let callIndex = index - 1;
+	while (messages[callIndex]?.role === "tool") callIndex -= 1;
+	let calls: unknown = [];
+	try {
+		calls = JSON.parse(messages[callIndex]?.toolCalls || "[]");
+	} catch {
+		// The reason still says what went wrong; the action stays unnamed.
+	}
+	const call = Array.isArray(calls) ? calls.find((entry) => entry?.id === reply.toolCallId) : undefined;
+	const name = typeof call?.function?.name === "string" ? call.function.name : null;
+	return { actionType: name ? getToolByName(name)?.actionType ?? null : null, reason };
 }
 
 export async function getConversationById(id: string, session: TeamSession, before?: { createdAt: Date; id: string },
@@ -110,7 +141,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	const conv = await loadOwnedConversation(id, session, before);
 	const disclosure = await historyDisclosure(id, conv, session, Boolean(before), replaySources);
 	const { chronological, bindings, visibility } = disclosure;
-	const { hiddenTools, hiddenAssistants, withheldTools } = withheldMessages(disclosure, session);
+	const { hiddenTools, hiddenAssistants, withheldTools, safeErrors } = withheldMessages(disclosure, session);
 	// The pins the viewer may still see; the stored set keeps scoping execution.
 	const disclosedPinnedServerIds = await disclosablePinnedServerIds(conv.pinnedServerIds ?? [], session);
 	return {
@@ -137,10 +168,12 @@ export async function getConversationById(id: string, session: TeamSession, befo
 					return Boolean(replyId && withheldTools.has(replyId));
 				});
 			}
+			const toolFailure = safeErrors.has(message.id) ? toolFailureOf(chronological, index) : null;
 			return {
 				...message,
 				replayActionType: boundAction?.actionType,
 				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
+				...(toolFailure ? { toolFailure } : {}),
 				...(boundAction ? { content: reprojectStoredQueryResult(boundAction.actionType, message.content, session) ?? message.content } : {}),
 				// A withheld reply says that it is withheld, and why: an empty bubble with a Copy button explained nothing.
 				...(hideAssistant
