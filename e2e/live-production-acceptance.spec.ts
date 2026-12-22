@@ -1298,14 +1298,15 @@ test.describe("live production acceptance", () => {
       await page.locator("[data-ai-workspace] h3").first().textContent()
     )?.trim();
     if (activeTitle) {
+      // Deleting is in the conversation row's "More actions" menu.
+      const escapedTitle = activeTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       await page
         .getByRole("button", {
-          name: new RegExp(
-            `(?:删除对话|Delete conversation) ${activeTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-          ),
+          name: new RegExp(`^(?:${escapedTitle} 的更多操作|More actions for ${escapedTitle})$`),
         })
         .first()
         .click();
+      await page.getByRole("menuitem", { name: /^(?:删除对话|Delete conversation)$/ }).click();
       await page
         .getByRole("dialog", { name: /删除对话|Delete conversation/i })
         .getByRole("button", { name: /^(确认删除|Delete)$/i })

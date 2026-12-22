@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AiClient } from "../ai-client";
 import type { ConvItem, Message, Provider } from "../ai-types";
 import { api, apiRequest } from "@/lib/http/api-client";
+import { openRowMenuItem } from "@/test/row-actions";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }, apiRequest: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -119,7 +120,7 @@ describe("AiClient destructive actions", () => {
 
     await user.click(screen.getByText("生产排障助手"));
     await screen.findByText(/OpenAI · gpt-4o-mini/);
-    await user.click(screen.getByRole("button", { name: "删除对话 生产排障助手" }));
+    await user.click(await openRowMenuItem(user, "删除对话"));
 
     expect(confirmSpy).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "删除对话" });
@@ -130,7 +131,7 @@ describe("AiClient destructive actions", () => {
     expect(screen.queryByRole("dialog", { name: "删除对话" })).not.toBeInTheDocument();
     expect(api.delete).not.toHaveBeenCalledWith("/api/ai/conversations/conv-1");
 
-    await user.click(screen.getByRole("button", { name: "删除对话 生产排障助手" }));
+    await user.click(await openRowMenuItem(user, "删除对话"));
     await user.click(screen.getByRole("button", { name: "确认删除" }));
 
     await waitFor(() => {
@@ -191,7 +192,7 @@ describe("AiClient destructive actions", () => {
     const [create] = screen.getAllByRole("button", { name: "新对话" });
     if (!create) throw new Error("Missing new conversation button");
     await user.click(create);
-    expect(await screen.findByRole("button", { name: "删除对话 生产排障助手" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "生产排障助手 的更多操作" })).toBeInTheDocument();
     expect(addToastMock).toHaveBeenCalledWith("warning", expect.stringContaining("刷新失败"));
   });
 

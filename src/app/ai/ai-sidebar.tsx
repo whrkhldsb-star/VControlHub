@@ -7,6 +7,8 @@ import { EmptyState } from "@/components/page-shell";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { Plus } from "@/components/icons";
+import { RowActionsMenu } from "@/components/row-actions-menu";
+import { MenuItem } from "@/components/ui/menu";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
@@ -126,19 +128,13 @@ export function AiSidebar({
                 </svg>
                 <span className="flex-1 truncate text-sm font-medium">{conv.title}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteConv(conv.id);
-                  }}
-                  aria-label={t("aiPage.deleteConversationAria", { title: conv.title })}
-                  className="min-h-11 min-w-11 text-[var(--danger)]/60 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 hover:text-[var(--danger)]"
-                >
-                  <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
+                {/* Deleting is a step away, in the row's menu: a red cross beside every title sat under the thumb. On a
+                    pointer screen the button shows with the row's hover or focus, and stays while its menu is open. */}
+                <span className="shrink-0 sm:opacity-0 sm:transition sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:has-[[aria-expanded=true]]:opacity-100">
+                  <RowActionsMenu name={conv.title}>
+                    <MenuItem danger onSelect={() => onDeleteConv(conv.id)}>{t("aiPage.deleteConvTitle")}</MenuItem>
+                  </RowActionsMenu>
+                </span>
               </div>
             ))}
           </div>
