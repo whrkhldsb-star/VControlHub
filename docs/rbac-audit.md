@@ -1,6 +1,6 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-12-22T10:47:28.917Z | Permissions: 54 | Roles: 4 | API routes: 230 | Pages: 59 | Drift: 0
+> Generated: 2026-12-22T17:03:49.465Z | Permissions: 54 | Roles: 4 | API routes: 231 | Pages: 59 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map
@@ -78,7 +78,7 @@ This report cross-references four RBAC sources of truth:
 | `ticket:create` | admin, operator, viewer, storage_manager | 1 | 0 | 4 |
 | `ticket:manage` | admin, operator, storage_manager | 1 | 3 | 37 |
 | `ticket:read` | admin, operator, viewer, storage_manager | 0 | 1 | 10 |
-| `user:manage` | admin | 5 | 0 | 45 |
+| `user:manage` | admin | 5 | 0 | 47 |
 | `user:read` | admin, operator, viewer, storage_manager | 0 | 0 | 2 |
 
 ## ✅ No drift detected

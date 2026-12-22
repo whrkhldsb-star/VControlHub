@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-22T10:47:28.917Z",
+  "generatedAt": "2026-12-22T17:03:49.465Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
-    "apiRoutesAudited": 230,
+    "apiRoutesAudited": 231,
     "pagesAudited": 59,
-    "callSitesAudited": 1045,
+    "callSitesAudited": 1047,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
@@ -987,7 +987,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 54
+          "line": 55
         },
         {
           "path": "src/app/deployments/page.tsx",
@@ -1448,7 +1448,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 49
+          "line": 50
         },
         {
           "path": "src/app/deployments/page.tsx",
@@ -1605,7 +1605,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 144
+          "line": 142
         }
       ],
       "pages": [
@@ -1678,7 +1678,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 144
+          "line": 142
         }
       ],
       "pages": [],
@@ -2340,7 +2340,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 50
+          "line": 51
         },
         {
           "path": "src/app/playbooks/page.tsx",
@@ -2826,7 +2826,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 47
+          "line": 48
         },
         {
           "path": "src/app/deployments/page.tsx",
@@ -3980,7 +3980,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 48
+          "line": 49
         },
         {
           "path": "src/app/image-bed/page.tsx",
@@ -4294,7 +4294,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 53
+          "line": 54
         },
         {
           "path": "src/app/quick-services/page.tsx",
@@ -4929,6 +4929,14 @@
           "line": 31
         },
         {
+          "path": "src/app/api/settings/qq-binding/route.ts",
+          "line": 27
+        },
+        {
+          "path": "src/app/api/settings/qq-binding/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/settings/route.ts",
           "line": 228
         },
@@ -4946,11 +4954,11 @@
         },
         {
           "path": "src/app/api/settings/test-channel/route.ts",
-          "line": 26
+          "line": 27
         },
         {
           "path": "src/app/api/settings/test-channel/route.ts",
-          "line": 26
+          "line": 27
         },
         {
           "path": "src/app/api/system/export/route.ts",
@@ -5014,7 +5022,7 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 51
+          "line": 52
         },
         {
           "path": "src/app/settings/page.tsx",
