@@ -166,7 +166,7 @@ describe("CommandLaunchForm", () => {
 		await actor.type(screen.getByLabelText("命令内容"), "rm -rf /srv/app/old");
 		await actor.type(screen.getByLabelText("执行原因"), "磁盘空间不足");
 		await actor.click(screen.getByText("香港生产节点"));
-		expect(await screen.findByText("删除整个目录及其中的所有内容。")).toBeVisible();
+		expect(await screen.findByText("删除整个目录，或目录中的所有内容。")).toBeVisible();
 		await actor.click(screen.getByRole("button", { name: "确认并立即执行" }));
 		expect(submitCommand).not.toHaveBeenCalled();
 		const dialog = screen.getByRole("dialog", { name: "确认立即执行命令" });

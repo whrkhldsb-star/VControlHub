@@ -8,6 +8,7 @@ import { CRITICAL_DENYLIST_RULES, IRREVERSIBLE_RULES } from "../irreversible-rul
 import { classifyCommandRisk } from "../risk-classifier";
 import { riskReasonKey } from "../risk-level";
 import { EVERYDAY_LINUX, EVERYDAY_WINDOWS, powershell } from "./everyday-commands";
+import { SEVERE_LINUX, SEVERE_WINDOWS } from "./severe-commands";
 
 /** Only what cannot be undone, cuts off the way in, reads a secret or cannot be read beforehand asks a person. */
 describe("which commands ask a person", () => {
@@ -102,6 +103,14 @@ describe("which commands ask a person", () => {
       expect(assessment.reasons, command).toContain(`critical.${cause}`);
     }
   });
+
+  it.each([["LINUX", SEVERE_LINUX], ["WINDOWS", SEVERE_WINDOWS]].flatMap(([system, table]) =>
+    Object.entries(table!).flatMap(([reason, commands]) => (commands as string[]).map((command) => [system as string, reason, command] as const))))(
+    "on %s, %s asks before %j", (system, reason, command) => {
+      const { level, reasons, denylisted } = classifyCommandRisk(command, system);
+      expect(reasons).toContain(reason);
+      expect({ level, denylisted }).toEqual({ level: reason.split(".")[0], denylisted: reason.startsWith("critical.") });
+    });
 
   it("names the gravest reason first and keeps sudo from raising ordinary work", () => {
     expect(classifyCommandRisk("systemctl restart nginx; rm -rf /srv/x; reboot", "LINUX").reasons).toEqual([

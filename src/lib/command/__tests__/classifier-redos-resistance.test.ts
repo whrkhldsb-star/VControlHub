@@ -74,7 +74,7 @@ describe("command risk classifier & sensitive-path ReDoS resistance", () => {
       "tar ".repeat(2_000) + "-tf a.tar",
       "git ".repeat(2_000) + "status",
       "tail ".repeat(2_000) + "/var/log/syslog",
-      ...["\n", ";", "| sh ", "<<a\n", "[", "{", "{a,b}", "rm(", "rmSync(", "print ", "cd a;", "UPDATE a ", "$'\\x", "/proc/1/", "https://a ", "sudo -u ", "sh -x ", "cat ", "<<", "ls ", "if ", "ssh -i ", "--key ", "sudo -a ", " ", "\t", "'", "echo ", "find ", "grep -a ", "source ", "ls | grep "].map((unit) => unit.repeat(10_000 / unit.length)),
+      ...["\n", ";", "| sh ", "<<a\n", "[", "{", "{a,b}", "rm(", "rmSync(", "print ", "cd a;", "UPDATE a ", "$'\\x", "/proc/1/", "https://a ", "sudo -u ", "sh -x ", "cat ", "<<", "ls ", "if ", "ssh -i ", "--key ", "sudo -a ", " ", "\t", "'", "echo ", "find ", "grep -a ", "source ", "ls | grep ", "ufw delete ", " -A INPUT ", "add rule ", "DROP TABLE", "rm * ", "dir | rm x|", "wget x.sh;sh x.sh;", "kill -9 "].map((unit) => unit.repeat(10_000 / unit.length)),
     ];
     for (const payload of payloads) for (const system of ["LINUX", "WINDOWS"]) {
       const elapsed = timedMs(() => {

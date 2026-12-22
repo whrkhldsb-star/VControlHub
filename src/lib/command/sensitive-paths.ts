@@ -107,7 +107,6 @@ const CANONICAL_SENSITIVE_PROBE_PATHS = [
   "/windows/system32/config/sam",
   "/windows/ntds/ntds.dit",
   "/windows/system32/inetsrv/config/applicationhost.config",
-  "/inetpub/wwwroot/web.config",
   "/programdata/ssh/ssh_host_ed25519_key",
   "/programdata/vcontrolhub/agent.json",
   "/users/user/.ssh/id_rsa",
@@ -141,6 +140,8 @@ const CANONICAL_SENSITIVE_DIRECTORY_PROBES = [
 
 /** Glob segments that also match an ordinary directory name are too broad to single out a credential store. */
 const BENIGN_DIRECTORY_PROBE_NAMES = ["app", "log", "logs", "data"];
+/** The same for file names: `*.log`, `*.*`, `*.bak`. */
+const BENIGN_FILE_PROBE_NAMES = ["access.log", "app.txt", "site.bak", "site.backup"];
 
 const CANONICAL_SENSITIVE_PROBE_NAMES = [
   "shadow",
@@ -280,7 +281,8 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
     if (!/[*?[\]]/.test(segment)) continue;
     const segmentMatcher = parseSimpleGlob(segment);
     if (!segmentMatcher) return true;
-    if (BENIGN_DIRECTORY_PROBE_NAMES.some((name) => matchSimpleGlob(segmentMatcher, name))) continue;
+    const benign = index === segments.length - 1 ? [...BENIGN_DIRECTORY_PROBE_NAMES, ...BENIGN_FILE_PROBE_NAMES] : BENIGN_DIRECTORY_PROBE_NAMES;
+    if (benign.some((name) => matchSimpleGlob(segmentMatcher, name))) continue;
     const next = segments[index + 1];
     const previous = segments[index - 1];
     for (const store of SENSITIVE_PATH_SEGMENTS) {
@@ -300,11 +302,8 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
   const basePattern = segments.at(-1) ?? cleaned;
   const baseMatcher = parseSimpleGlob(basePattern);
   if (!baseMatcher) return true;
-  // Only flag filename globs that specifically match a sensitive filename
-  // without also matching a plain benign log filename like `access.log`.
-  if (matchSimpleGlob(baseMatcher, "access.log") || matchSimpleGlob(baseMatcher, "app.txt")) {
-    return false;
-  }
+  // Only flag filename globs that specifically match a sensitive filename.
+  if (BENIGN_FILE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))) return false;
   // A pattern ending in `*` (`report-*`, `server*`) takes ordinary names as well: only a hidden file and an SSH key
   // are told by how their name begins.
   const openEnded = baseMatcher.at(-1)?.kind === "star";

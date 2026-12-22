@@ -4,7 +4,7 @@ import { anyOf, inOrder, inStatement, program, word, type CommandTest, type Comm
 const FETCHES = /\b(?:curl|wget|fetch|irm|iwr|Invoke-RestMethod|Invoke-WebRequest|DownloadString|DownloadData)\b/i;
 /** Runs the program text it is fed: any shell, and an interpreter given neither a script nor `-c`. */
 const RUNS_INPUT =
-  /^\s*(?:sudo\s+(?:-\S+\s+)*(?:[\w.-]+\s+)?)?(?:\/(?:usr\/)?(?:local\/)?bin\/)?(?:(?:ba|da|z|k|a)?sh\b|(?:python[\d.]*|node|perl|ruby|php)\s*-?\s*$)/i;
+  /^\s*(?:sudo\s+(?:-\S+\s+)*(?:[\w.-]+\s+)?)?(?:\/(?:usr\/)?(?:local\/)?bin\/)?(?:(?:ba|da|z|k|a)?sh\b|(?:python[\d.]*|node|perl|ruby|php)\s*(?:$|-(?:\s|$)))/i;
 /** `sh -c "$(…)"`, `bash <(…)`, `. <(…)`: the output of what stands inside becomes the program. */
 const RUNS_SUBSTITUTION = /(?:^|[\s(!{=`/])(?:(?:ba|da|z|k|a)?sh|python[\d.]*|node|perl|ruby|php|source|\.)\s+(?:-\S+\s+)*(?:\$\(|`|<\()/;
 
@@ -40,11 +40,40 @@ function runsPowerShellText({ text, statements, windows }: CommandText): boolean
 /** `eval "$(ssh-agent -s)"` and its like only set the variables a known tool prints. */
 const SETS_NO_ENVIRONMENT = /^\s+(?!\$\((?:ssh-agent|keychain|brew|rbenv|pyenv|nodenv|fnm|direnv|minikube|docker-machine|dircolors)\s)/;
 
-/** A pipe into a shell, a substitution or PowerShell's `iex` runs what another host answers. */
-export const runsFetchedProgram: CommandTest =
-  anyOf(runsOutputOf((text) => FETCHES.test(text)), (command) => FETCHES.test(command.text) && runsPowerShellText(command));
+const FETCHES_FILE = /\b(?:curl|wget|iwr|Invoke-WebRequest|Start-BitsTransfer|DownloadFile|certutil)\b|\bcopy\(\s*https?:/i;
+/** What a statement starts: the file an interpreter is given, or the first word. */
+const STARTS =
+  /^\s*(?:sudo\s+(?:-\S+\s+)*)?((?:(?:ba|da|z|k|a)?sh|python[\d.]*|node|perl|ruby|php|source|\.|pwsh|powershell|call|cmd)(?:\.exe)?\s+(?:[-/][a-z]\S*\s+)*)?([^\s"']+)/i;
+const SCRIPT_NAME = /\.(?:sh|bash|py|pl|rb|js|ps1|bat|cmd|vbs)$/i;
+const baseName = (path: string) => path.replace(/[?#].*$/, "").replace(/^.*[\\/]/, "");
 
-export const runsDecodedProgram: CommandTest = runsOutputOf(decodes);
+/** A script that `source` puts into a file and the same command starts: nobody has read it in between. */
+function startsFileOf(source: (statement: string) => boolean): CommandTest {
+  return ({ statements }) => {
+    const written = new Set<string>();
+    return statements.some((statement) => {
+      if (source(statement)) {
+        for (const part of statement.split(/[\s(),>]+/)) written.add(baseName(part));
+        return false;
+      }
+      const [, interpreter, file] = STARTS.exec(statement) ?? [];
+      return file !== undefined && (interpreter !== undefined || SCRIPT_NAME.test(file)) && baseName(file) !== "" && written.has(baseName(file));
+    });
+  };
+}
+
+/** A pipe into a shell, a substitution, PowerShell's `iex` or a file in between: another host's answer is run. */
+export const runsFetchedProgram: CommandTest = anyOf(
+  runsOutputOf((text) => FETCHES.test(text)),
+  (command) => FETCHES.test(command.text) && runsPowerShellText(command),
+  startsFileOf((statement) => FETCHES_FILE.test(statement)),
+);
+
+export const runsDecodedProgram: CommandTest = anyOf(
+  runsOutputOf(decodes),
+  startsFileOf((statement) => decodes(statement) && statement.includes(">")),
+  ({ text }) => /\b(?:exec|eval)\([^\n]{0,200}?\bb64decode\b/.test(text),
+);
 
 export const evaluatesText: CommandTest = anyOf(inStatement(program("eval"), SETS_NO_ENVIRONMENT), runsPowerShellText);
 
