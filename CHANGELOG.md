@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-22
+
 - **Alerts reach WeChat and QQ.** Settings offer two more channels: WeChat through Server酱, PushPlus or the robot of a WeCom group, and QQ through an official QQ bot. "Link my QQ" finds the recipient: send the bot the number on the page. Alert rules, their test button, the dashboard's checklist and the health page know both. Mail, Telegram, WeChat and QQ messages now carry a link to the page they are about.
 - **What waits for you can reach your phone.** With "Also push what waits for you" on, a command that waits for approval and an AI card that nobody answered within a minute go to the outside channels, with a link. An AI card that waits is announced in the website too.
 - **An outside agent's high-risk commands wait for a person.** A token that may execute commands ran everything but critical commands at once, deleting a folder, removing an account or reading a key included. The owner such a request was filed for is told that it waits; as the requester they were left out.
