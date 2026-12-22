@@ -154,7 +154,7 @@ export default async function RootLayout({
 							{/* One gate for the whole shell: the topbar's notification bell and the pages read it too (outside any
 							    provider they saw an empty gate, which switched off opening another customer's notification). */}
 							<SessionGateProvider value={sessionGate}>
-							<div className="flex min-h-dvh min-w-0">
+							<div data-app-shell className="flex min-h-dvh min-w-0">
 								{sidebar && platformDefaults.name ? cloneElement(sidebar, { appName: platformDefaults.name }) : sidebar}
 								<div className="flex min-w-0 flex-1 flex-col">
 									{shouldRenderAuthenticatedChrome ? <AppTopbar appName={platformDefaults.name ?? getAppName()} /> : null}

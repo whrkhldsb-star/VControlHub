@@ -234,10 +234,11 @@ export function AiClient({
   return (
     <div
       data-ai-workspace
-      // Exactly the viewport under the shell's top bar; on phones also above the bottom navigation, whose height
-      // (4.25rem + the safe area) the shell's <main> already pads. Nothing outside it scrolls, so following the
-      // transcript can never pull the page up, and no minimum height pushes it past a phone's keyboard.
-      className="flex h-[calc(100dvh-var(--topbar-height)-4.25rem-env(safe-area-inset-bottom))] min-h-0 overflow-hidden bg-[var(--page-bg)] lg:h-[calc(100dvh-var(--topbar-height))]"
+      // Fills what the shell leaves under its top bar and banners and above the phone's tab bar. Nothing outside it
+      // scrolls, so following the transcript can never pull the page up, and no minimum height pushes it past a
+      // phone's keyboard.
+      data-fills-screen
+      className="flex min-h-0 overflow-hidden bg-[var(--page-bg)]"
     >
       <AiWorkspaceDialogs
         confirm={confirm}

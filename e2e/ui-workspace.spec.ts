@@ -48,6 +48,12 @@ test("AI conversation controls and drafts remain usable across layouts", async (
         view.on("pageerror", (error) => errors.push(error.message));
         // Exercise the local conversation UI without contacting an AI provider.
         await view.route("**/api/ai/models?**", (route) => route.fulfill({ json: { models: [] } }));
+        // An urgent announcement stands above every page until it is dismissed; this one exists for this page only,
+        // so the other tests running at the same time never see it.
+        const urgentTitle = "Maintenance tonight: the Frankfurt backup vault is almost full, tonight's full backup may fail";
+        await view.route("**/api/announcements?view=urgent", (route) => route.fulfill({ json: {
+          announcements: [{ id: "ui-workspace-urgent", title: urgentTitle, expiresAt: null }], now: Date.now(),
+        } }));
         await view.goto("/ai");
         if (width < 768) await view.getByRole("button", { name: /查看对话|View conversations/ }).click();
         const select = view.getByRole("button", { name: conversationTitle, exact: true });
@@ -61,7 +67,9 @@ test("AI conversation controls and drafts remain usable across layouts", async (
         await settingsBtn.click();
         await expect(view.locator("[data-ai-settings-panel]")).toBeHidden();
         await expect(input).toHaveValue("Unsaved incident review draft");
-        const diag = await input.evaluate((element) => {
+        // The composer stays in view whatever stands above the workspace: above the phone's tab bar, inside every
+        // edge, and the document itself never scrolls (only the transcript does).
+        const composerFits = () => input.evaluate((element) => {
           const rect = element.getBoundingClientRect();
           // The composer docks flush ABOVE the fixed bottom nav (z-30, hidden
           // on lg); flush adjacency is correct — only flag if it actually
@@ -70,11 +78,21 @@ test("AI conversation controls and drafts remain usable across layouts", async (
           const nav = Array.from(document.querySelectorAll<HTMLElement>("nav.fixed.bottom-0"))
             .find((n) => n.getBoundingClientRect().height > 0);
           const navTop = nav ? nav.getBoundingClientRect().top : innerHeight;
-          const ok = rect.x >= 0 && rect.right <= innerWidth && rect.y >= 64 && rect.bottom <= Math.min(innerHeight, navTop) + 1;
-          return ok ? null : { x: rect.x, right: rect.right, y: rect.y, bottom: rect.bottom, iw: innerWidth, ih: innerHeight, navTop };
+          const documentScroll = document.documentElement.scrollHeight - innerHeight;
+          const ok = rect.x >= 0 && rect.right <= innerWidth && rect.y >= 64 && rect.bottom <= Math.min(innerHeight, navTop) + 1
+            && documentScroll <= 1;
+          return ok ? null : { x: rect.x, right: rect.right, y: rect.y, bottom: rect.bottom, iw: innerWidth, ih: innerHeight, navTop, documentScroll };
         });
-        if (diag) console.log("RECT_FAIL " + JSON.stringify(diag));
-        expect(diag).toBeNull();
+        const urgentLink = view.getByRole("link", { name: urgentTitle });
+        await expect(urgentLink).toBeVisible();
+        const withBanner = await composerFits();
+        if (withBanner) console.log("RECT_FAIL with banner " + JSON.stringify(withBanner));
+        expect(withBanner).toBeNull();
+        await view.getByRole("button", { name: /关闭紧急公告|Dismiss urgent announcement/ }).click();
+        await expect(urgentLink).toBeHidden();
+        const withoutBanner = await composerFits();
+        if (withoutBanner) console.log("RECT_FAIL without banner " + JSON.stringify(withoutBanner));
+        expect(withoutBanner).toBeNull();
         await view.evaluate(axe.source);
         const violations = await view.evaluate(async () => (await (window as unknown as { axe: typeof axe }).axe.run(document, {
           runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },

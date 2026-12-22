@@ -25,19 +25,6 @@ describe("1A the AI workspace fits the viewport and scrolls only its transcript"
   const client = read("src/app/ai/ai-client.tsx");
   const list = read("src/app/ai/ai-message-list.tsx");
 
-  it("sizes the workspace to the shell chrome, with no bogus top padding or minimum height", () => {
-    const root = /data-ai-workspace[\s\S]*?className="([^"]+)"/.exec(client)?.[1] ?? "";
-    expect(root).toContain("h-[calc(100dvh-var(--topbar-height)-4.25rem-env(safe-area-inset-bottom))]");
-    expect(root).toContain("lg:h-[calc(100dvh-var(--topbar-height))]");
-    expect(root).toContain("min-h-0");
-    expect(root).toContain("overflow-hidden");
-    expect(root).not.toMatch(/(^|\s)pt-16(\s|$)/);
-    expect(root).not.toMatch(/min-h-80/);
-    // The shell pads <main> by the same 4.25rem (plus the safe area) for the phone navigation.
-    expect(read("src/app/layout.tsx")).toContain("pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0");
-    expect(read("src/app/styles/tokens.css")).toMatch(/--topbar-height: 3\.25rem;/);
-  });
-
   it("makes the chat column a min-h-0 flex column that cannot grow past the workspace", () => {
     expect(client).toMatch(/data-ai-chat-column="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"/);
     // The settings sheet and the transcript share a bounded box: the sheet lies over the transcript.

@@ -234,6 +234,12 @@ never add their own) →
 `Toolbar` (filters and commands) → content. Inside the application shell the
 breadcrumb names the area, so page eyebrows are hidden.
 
+A page that fills the screen and scrolls only inside its own panes (the AI
+workspace) marks its root `data-fills-screen`: the shell then gives it exactly
+the height the top bar, any announcement banners and the phone's tab bar
+leave. Never size a page as the viewport minus the chrome (`100dvh - …`): a
+banner is not in that sum, and it pushes the page's foot off the screen.
+
 ## Application shell
 
 - **Sidebar** — collapsible groups (state remembered per browser; the daily

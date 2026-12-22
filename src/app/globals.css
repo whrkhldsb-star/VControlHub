@@ -457,6 +457,12 @@
 	[data-app-sidebar] [data-nav-scroll] { scrollbar-width: none; }
 	[data-app-sidebar] [data-nav-scroll]:hover { scrollbar-width: thin; }
 	[data-ai-workspace] { background: var(--background); }
+	/* A page that fills the screen (the AI workspace) marks its root `data-fills-screen`. The shell is then exactly
+	   the viewport and <main> a column, so the page gets the height the top bar, any announcement banners and the
+	   phone's tab bar leave, whatever they measure: only the page's own panes scroll, never the document. */
+	[data-app-shell]:has([data-fills-screen]) { height: 100dvh; }
+	[data-app-shell]:has([data-fills-screen]) main { display: flex; flex-direction: column; min-height: 0; }
+	[data-fills-screen] { flex: 1 1 0%; min-height: 0; }
 
 	/* Keyboard hint chip (⌘K, Esc, ↵). */
 	.ui-kbd {
