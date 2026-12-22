@@ -132,8 +132,10 @@ export function ServerOverviewCard({
       className="group relative overflow-hidden !p-0 transition-colors"
     >
       <div className="flex h-full flex-col p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      {/* The status keeps the top-right corner of every card: the name, address and badges wrap beside it, and only
+          a long status ("Enabled · RDP connectivity not verified") wraps inside its own half. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span
               className={`h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-[var(--surface)] ${
@@ -168,7 +170,7 @@ export function ServerOverviewCard({
           role="status"
           aria-label={t("serverOverviewCard.realtimeStatusAria", { status: listHealthLabel })}
           title={listHealthDescription}
-          className={`max-w-full rounded-md border px-2 py-1 text-xs font-medium ${listHealthToneClass}`}
+          className={`max-w-[55%] shrink-0 rounded-md border px-2 py-1 text-xs font-medium ${listHealthToneClass}`}
         >
           {diagnosticRun.status === "loading" ? (
             <span className="inline-flex items-center gap-1.5">

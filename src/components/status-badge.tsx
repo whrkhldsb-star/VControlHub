@@ -34,7 +34,11 @@ type Props = Omit<ComponentPropsWithoutRef<"span">, "children"> & {
   size?: "sm" | "md";
 };
 
-/** Shared semantic status pill for list, card and table states. */
+/**
+ * Shared semantic status pill for list, card and table states. It keeps its words on one line and its own width
+ * wherever it stands: a squeezed title beside it gives way instead, and a column that stretches its children does
+ * not draw it across the whole row.
+ */
 export function StatusBadge({
   children,
   tone = "neutral",
@@ -47,7 +51,7 @@ export function StatusBadge({
       data-status-badge
       data-tone={STATUS_DATA_TONE[tone]}
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full border font-medium leading-4",
+        "inline-flex w-fit max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-medium leading-4",
         size === "sm" ? "px-2 py-0.5 text-xs" : "px-2.5 py-1 text-xs",
         STATUS_TONE_CLASS[tone],
         className,
