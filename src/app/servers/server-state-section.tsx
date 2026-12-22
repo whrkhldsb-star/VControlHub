@@ -5,7 +5,7 @@ import { ExecutionEvidence } from "@/components/execution-evidence";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { localizeRequestTitle } from "@/lib/i18n/request-title";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { dockerHref, folderHref } from "@/lib/ui/deep-links";
+import { dockerHref, folderHref, nodeStatusHref } from "@/lib/ui/deep-links";
 
 import { commandStatusLine, serverConnectionLabel, serverEnabledLabel } from "./server-labels";
 import { InfoRow } from "./server-overview-detail-sections";
@@ -46,7 +46,7 @@ export function ServerStateSection({ server, diagnosticRun, onRunRealtimeDiagnos
 				<Notice tone="danger" compact className="mt-3">{t("serverOverviewDetails.diagnosticFailure", { message: diagnosticRun.message, checkedAt: diagnosticRun.checkedAt })}</Notice>
 			) : null}
 			<nav aria-label={t("serverOverviewDetails.linksLabel", { name: server.name })} className="mt-3 flex flex-wrap gap-2">
-				<ButtonLink size="sm" variant="ghost" href="/vps-status">{t("serverOverviewDetails.link.metrics")}</ButtonLink>
+				<ButtonLink size="sm" variant="ghost" href={nodeStatusHref(server.id)}>{t("serverOverviewDetails.link.metrics")}</ButtonLink>
 				{drives.map((drive) => (
 					<ButtonLink key={drive.id} size="sm" variant="ghost" href={folderHref(drive.id)}>
 						{t("serverOverviewDetails.link.files")}{drives.length > 1 ? ` · ${drive.name}` : null}

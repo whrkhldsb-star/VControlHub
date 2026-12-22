@@ -32,6 +32,11 @@ export function folderHref(nodeId: string, folder?: string): string {
 	return `/files?nodeId=${encodeURIComponent(nodeId)}${folder ? `&path=${encodeURIComponent(folder)}` : ""}`;
 }
 
+/** The node status page with this server first and its last day drawn. */
+export function nodeStatusHref(serverId: string): string {
+	return `/vps-status?server=${encodeURIComponent(serverId)}`;
+}
+
 /** The containers page with this server chosen. */
 export function dockerHref(serverId: string): string {
 	return `/docker?server=${encodeURIComponent(serverId)}`;

@@ -118,6 +118,20 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect(screen.queryByText("警告")).not.toBeInTheDocument();
 	});
 
+	it("puts the server a link names first and draws its last day", async () => {
+		window.history.replaceState({}, "", "/vps-status?server=srv_1");
+		try {
+			renderVps();
+			const names = (await screen.findAllByRole("heading", { level: 3 })).map((heading) => heading.textContent);
+			// Without a link the server with a warning comes first.
+			expect(names.filter((name) => name === "HK Prod" || name === "US Edge")).toEqual(["HK Prod", "US Edge"]);
+			expect(api.get).toHaveBeenCalledWith("/api/health?historyFor=srv_1&hours=24");
+			expect(api.get).not.toHaveBeenCalledWith("/api/health?historyFor=srv_2&hours=24");
+		} finally {
+			window.history.replaceState({}, "", "/");
+		}
+	});
+
 	it("surfaces overview load failures instead of a blank board", async () => {
 		vi.mocked(api.get).mockRejectedValue(new Error("健康检查接口不可用"));
 		renderVps();
