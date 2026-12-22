@@ -22,6 +22,7 @@ import { classifySingleSegment } from "./posix-segment-risk";
 import { parseShellChain, withoutHereDocuments } from "./posix-shell";
 import { maxRiskLevel, type CommandRiskLevel } from "./risk-level";
 import { readsSecret } from "./secret-reads";
+import { readPosixTemplateCommand, readWindowsTemplateCommand } from "./template-command";
 import { isPowerShellReadProgram } from "./windows-powershell-read";
 import { hasWindowsChainOrPipe, isSafeWindowsReadOnlyCommand } from "./windows-read-only";
 
@@ -117,6 +118,18 @@ function levelOfReason(reason: string): CommandRiskLevel {
   return level === "elevated" ? "medium" : level as CommandRiskLevel;
 }
 
+/** What two readings of one request say together: the graver level, every reason, the gravest first. */
+function combine(a: CommandRiskAssessment, b: CommandRiskAssessment): CommandRiskAssessment {
+  const rank = (reason: string) => ["critical", "high", "medium", "low"].indexOf(levelOfReason(reason));
+  return {
+    level: maxRiskLevel(a.level, b.level),
+    reasons: Array.from(new Set([...a.reasons, ...b.reasons])).sort((x, y) => rank(x) - rank(y)),
+    denylisted: a.denylisted || b.denylisted,
+    sensitivePath: a.sensitivePath || b.sensitivePath,
+    version: COMMAND_RISK_CLASSIFIER_VERSION,
+  };
+}
+
 export function classifyCommandRisk(
   rawCommand: string,
   operatingSystem: string = "LINUX",
@@ -125,6 +138,21 @@ export function classifyCommandRisk(
   if (!command) {
     return { level: "high", reasons: ["high.empty_command"], denylisted: false, sensitivePath: false, version: COMMAND_RISK_CLASSIFIER_VERSION };
   }
+  // A command made from a template is judged as it reads with its values in place; the wrapper that keeps them data is
+  // the platform's own. A POSIX program can also use its parameters directly ("$@"), so there the text as sent counts too.
+  const windows = operatingSystem.toUpperCase() === "WINDOWS";
+  const typed = (windows ? readWindowsTemplateCommand(command) : readPosixTemplateCommand(command))?.trim();
+  if (!typed) return assess(command, operatingSystem);
+  if (windows) return assess(typed, operatingSystem);
+  return combine(assess(typed, operatingSystem), withoutReason(assess(command, operatingSystem), "medium.shell_or_interpreter_wrapper"));
+}
+
+function withoutReason(assessment: CommandRiskAssessment, reason: string): CommandRiskAssessment {
+  const reasons = assessment.reasons.filter((item) => item !== reason);
+  return { ...assessment, reasons, level: maxRiskLevel(...reasons.map(levelOfReason)) };
+}
+
+function assess(command: string, operatingSystem: string): CommandRiskAssessment {
   const work = operatingSystem.toUpperCase() === "WINDOWS" ? windowsWork(command) : posixWork(command);
   const text = commandText(work.acting, operatingSystem);
   const denied = CRITICAL_DENYLIST_RULES.filter((rule) => rule.test(text)).map((rule) => rule.reason);
@@ -162,17 +190,7 @@ export function classifyCommandRiskForTargets(
   let combined: CommandRiskAssessment | null = null;
   for (const os of uniqueOs) {
     const current = classifyCommandRisk(command, os);
-    if (!combined) {
-      combined = current;
-      continue;
-    }
-    combined = {
-      level: maxRiskLevel(combined.level, current.level),
-      reasons: Array.from(new Set([...combined.reasons, ...current.reasons])),
-      denylisted: combined.denylisted || current.denylisted,
-      sensitivePath: combined.sensitivePath || current.sensitivePath,
-      version: COMMAND_RISK_CLASSIFIER_VERSION,
-    };
+    combined = combined ? combine(combined, current) : current;
   }
   return combined ?? classifyCommandRisk(command, "LINUX");
 }

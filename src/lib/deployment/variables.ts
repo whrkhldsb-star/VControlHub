@@ -1,6 +1,6 @@
 import { ValidationError } from "@/lib/errors";
+import { posixTemplateCommand, posixValueName, windowsTemplateCommand, windowsValueReference } from "@/lib/command/template-command";
 import { t } from "@/lib/i18n/service-translations";
-import { shellQuote } from "@/lib/shell-quote";
 
 export type DeploymentShell = "posix" | "cmd" | "mixed";
 
@@ -32,8 +32,7 @@ export function renderDeploymentCommand(template: string, variables: Record<stri
   if (shell !== "posix") return renderCmdOrMixed(template, variables, shell);
   const values: string[] = [];
   const params = new Map<string, string>();
-  let prefix = "VCH_DEPLOY_VALUE_";
-  while (template.includes(prefix)) prefix += "_";
+  const prefix = posixValueName(template);
   function parameter(name: string) {
     if (!Object.hasOwn(variables, name)) refuse("missing", name);
     if (!params.has(name)) {
@@ -69,14 +68,13 @@ export function renderDeploymentCommand(template: string, variables: Record<stri
     }
     if (token !== "\\\n") wordStart = !quote && /^[ \t\n;&|()<>]$/.test(token);
   }
-  const bindings = values.map((_, i) => `readonly ${prefix}${i + 1}="\${${i + 1}}"`);
-  const command = ["sh", "-c", shellQuote([...bindings, body].join("\n")), "deploy", ...values.map(shellQuote)].join(" ");
+  const command = posixTemplateCommand(body, values, prefix);
   if (command.length > 10_000) tooLong();
   return command;
 }
 
 // Windows agents start cmd.exe. Delayed expansion inserts environment values after
-// cmd has parsed redirects and separators. Double-quote for native argv parsing.
+// cmd has parsed redirects and separators.
 function renderCmdOrMixed(template: string, variables: Record<string, string>, shell: "cmd" | "mixed") {
   let quoted = false;
   const args: string[] = [];
@@ -95,8 +93,8 @@ function renderCmdOrMixed(template: string, variables: Record<string, string>, s
       if (!/^[A-Za-z0-9 _/@.,:+-]+$/.test(value)) refuse("mixed", name);
       parameter = value;
     } else {
-      args.push(value.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, "$&$&"));
-      parameter = "!VCH_DEPLOY_ARG_" + args.length + "!";
+      args.push(value);
+      parameter = windowsValueReference(args.length);
     }
     return quoted ? parameter : '"' + parameter + '"';
   });
@@ -104,22 +102,7 @@ function renderCmdOrMixed(template: string, variables: Record<string, string>, s
     if (program.length > 8000) tooLong();
     return program;
   }
-  // The command crossing the outer cmd.exe contains only a fixed launcher
-  // and encoded data. Even multiline values travel separately from the script.
-  const data = Buffer.from(JSON.stringify({ program, args }), "utf8").toString("base64");
-  const launcher = [
-    "$ErrorActionPreference='Stop'",
-    "$d=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + data + "')) | ConvertFrom-Json",
-    "$p=New-Object Diagnostics.ProcessStartInfo",
-    "$p.FileName=$env:ComSpec",
-    "$p.UseShellExecute=$false",
-    "$p.Arguments='/d /s /v:on /c \"'+$d.program+'\"'",
-    "for($i=0;$i -lt $d.args.Count;$i++){$p.EnvironmentVariables['VCH_DEPLOY_ARG_'+($i+1)]=$d.args[$i]}",
-    "$c=[Diagnostics.Process]::Start($p)",
-    "$c.WaitForExit()",
-    "exit $c.ExitCode",
-  ].join("\n");
-  const command = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " + Buffer.from(launcher, "utf16le").toString("base64");
+  const command = windowsTemplateCommand(program, args);
   // cmd.exe has an 8191-character limit including the Agent's code-page prefix.
   if (command.length > 8000) tooLong();
   return command;
