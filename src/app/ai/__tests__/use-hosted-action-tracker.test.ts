@@ -110,6 +110,30 @@ describe("useHostedActionTracker", () => {
 		expect(result.current.tracked["act-1"]).toBeUndefined();
 	});
 
+	it("reads a followed card once more when the transcript settles it before a poll saw it end", async () => {
+		const target = (status: string, exitCode: number | null) => ({
+			id: "t-1", serverId: "srv-1", serverName: "web-1", status, exitCode, outcomeUnknown: false, stdout: exitCode === null ? null : "ok\n", stderr: null, finishedAt: null,
+		});
+		const midRun = liveAnswer("EXECUTING");
+		const final = liveAnswer("COMPLETED");
+		api.get
+			.mockResolvedValueOnce({ ...midRun, command: { ...midRun.command!, targets: [target("APPROVED", null)] } })
+			.mockResolvedValueOnce({ ...final, command: { ...final.command!, targets: [target("COMPLETED", 0)] } });
+		const { result, rerender, onSettled } = setup({ activeConvId: "conv-1", messages: [] });
+		act(() => { result.current.track({ actionId: "act-1", conversationId: "conv-1", mode: "run", commandRequestId: "cmd-1" }); });
+		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+		// The stream's last step is answered and the page reads the transcript before the next poll.
+		rerender({ activeConvId: "conv-1", messages: transcript("COMPLETED") });
+		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "settled", status: "COMPLETED" });
+
+		await act(async () => { await vi.advanceTimersByTimeAsync(RUN_POLL_INTERVAL_MS); });
+		expect(gets()).toHaveLength(2);
+		expect(result.current.tracked["act-1"]!.live!.command!.targets).toEqual([expect.objectContaining({ status: "COMPLETED", exitCode: 0 })]);
+		expect(onSettled).not.toHaveBeenCalled();
+		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+		expect(gets()).toHaveLength(2);
+	});
+
 	it("stops polling when the conversation changes", async () => {
 		api.get.mockResolvedValue(liveAnswer("EXECUTING"));
 		const { rerender } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });

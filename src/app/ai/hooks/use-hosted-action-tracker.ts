@@ -11,7 +11,8 @@
  *   - restored from the transcript: an action it shows as EXECUTING, or APPROVED with a command request.
  *
  * Polling is bounded: one loop for the open conversation, a 1.5 s interval that slows down for long runs,
- * failures and hidden tabs, and it stops when nothing is open, on a conversation switch and on unmount.
+ * failures and hidden tabs, and it stops when nothing is open, on a conversation switch and on unmount. An action
+ * the transcript settled before a poll saw it end is read once more, for its final targets.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -180,14 +181,24 @@ export function useHostedActionTracker({
     return out;
   }, [activeConvId, cancelById, liveById, registrations, transcript]);
 
+  // The transcript can settle a followed card before a poll saw it end: a stream's last step is answered at once,
+  // and the page then reads the transcript. The card would keep that poll's targets (approved, no exit code), so
+  // it is read once more.
+  const rereadIds = useMemo(() => new Set(Object.values(tracked)
+    .filter((action) => action.phase === "settled" && action.live !== null && !isTerminalActionStatus(action.live.action.status)
+      && !liveById[action.actionId]?.gone)
+    .map((action) => action.actionId)), [tracked, liveById]);
+
   const trackedRef = useRef(tracked);
+  const rereadRef = useRef(rereadIds);
   const onSettledRef = useRef(onSettled);
   const settledRef = useRef(new Set<string>());
   const pollNowRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     trackedRef.current = tracked;
+    rereadRef.current = rereadIds;
     onSettledRef.current = onSettled;
-  }, [tracked, onSettled]);
+  }, [tracked, rereadIds, onSettled]);
 
   const track = useCallback((input: TrackInput) => {
     setRegistrations((prev) => {
@@ -205,7 +216,7 @@ export function useHostedActionTracker({
     // Nothing else to do: an action never polled is due on the loop's next pass (at most TICK_MS away).
   }, []);
 
-  const hasOpen = Object.values(tracked).some((action) => action.phase !== "settled");
+  const hasOpen = rereadIds.size > 0 || Object.values(tracked).some((action) => action.phase !== "settled");
 
   useEffect(() => {
     if (!activeConvId || !hasOpen) return;
@@ -225,7 +236,8 @@ export function useHostedActionTracker({
         setLiveById((prev) => ({ ...prev, [action.actionId]: { live, failures: 0, gone: false } }));
         if (isTerminalActionStatus(live.action.status) && !settledRef.current.has(action.actionId)) {
           settledRef.current.add(action.actionId);
-          onSettledRef.current?.({ ...action, status: live.action.status, live, phase: "settled" });
+          // A card the transcript already shows final needs no second read of the transcript.
+          if (action.phase !== "settled") onSettledRef.current?.({ ...action, status: live.action.status, live, phase: "settled" });
         }
       } catch (error) {
         if (stopped || isAbortError(error)) return;
@@ -247,7 +259,7 @@ export function useHostedActionTracker({
         const now = Date.now();
         const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
         const due = Object.values(trackedRef.current).filter((action) => {
-          if (action.phase === "settled") return false;
+          if (action.phase === "settled" && !rereadRef.current.has(action.actionId)) return false;
           if (!startedAt.has(action.actionId)) startedAt.set(action.actionId, now);
           const interval = pollIntervalFor({
             phase: action.phase,
