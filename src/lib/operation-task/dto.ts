@@ -60,14 +60,18 @@ export type OperationTask = {
   actor?: string | null;
   progress?: string | null;
   logPreview?: string[];
+  /** The command's targets that say most, failed ones first; `targetSummary` counts all of them. */
   targetEvidence?: Array<{
     id: string;
     label: string;
-    executionChannel: string | null;
+    /** Raw `CommandTarget.status`. */
+    status: string;
+    exitCode: number | null;
     fallbackReason: string | null;
     outcomeUnknown: boolean;
-    succeededAt: string | null;
+    finishedAt: string | null;
   }>;
+  targetSummary?: { total: number; completed: number; failed: number; running: number; waiting: number; cancelled: number };
   /**
    * A queued or running playbook run behind a `playbook.run` job, when the viewer holds playbook:run: it can be
    * stopped from the task centre (`POST /api/playbooks/[playbookId]/runs/[id]/cancel`).

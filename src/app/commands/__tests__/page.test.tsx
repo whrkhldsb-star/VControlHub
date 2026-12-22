@@ -87,6 +87,18 @@ it.each(["requested", "unknown"])("keeps review selected and shows the previous 
 	expect(screen.getByRole("button", { name: "Request approval" })).toBeDisabled();
 });
 
+it("takes over only the servers where the command failed when asked for them", async () => {
+	mocks.perms.add("server:read"); mocks.perms.add("command:read"); mocks.perms.add("command:execute");
+	const server = (id: string, name: string) => ({ id, name, host: `${id}.local`, enabled: true, operatingSystem: "LINUX", connectionType: "SSH_KEY", sshKeyId: "key", hostKeySha256: "pinned" });
+	mocks.servers.mockResolvedValue([server("a", "Alpha"), server("b", "Beta")]);
+	mocks.detail.mockResolvedValue({ command: "uptime", title: "Check", status: "FAILED", canaryFirst: true, maxConcurrency: 2, stopOnFailure: false,
+		targets: [{ dispatchOrder: 0, status: "COMPLETED", server: { id: "a" } }, { dispatchOrder: 1, status: "FAILED", server: { id: "b" } }] });
+	renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original", targets: "failed" }) }), { locale: "en" });
+	expect(screen.getByLabelText(/Alpha/)).not.toBeChecked();
+	expect(screen.getByLabelText(/Beta/)).toBeChecked();
+	expect(screen.queryByText(/previous canary is unavailable/)).toBeNull();
+});
+
 it("explains missing server:read before querying inventory or history", async () => {
 	renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original" }) }), { locale: "en" });
 	expect(screen.getByText(/requires the server:read permission/)).toBeVisible();

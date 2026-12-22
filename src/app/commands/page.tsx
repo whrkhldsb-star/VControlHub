@@ -19,7 +19,7 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	const tr = (key: string) => t(key, locale);
 	const header = <PageHeader eyebrow={tr("commandsPage.eyebrow")} title={tr("commandsPage.title")} description={tr("commandsPage.desc")} />;
 	if (!sessionHasPermission(session, "server:read")) return <PageShell>{header}<Notice tone="warning">{tr("commandsPage.noServerRead")}</Notice></PageShell>;
-	const { serverId, snippetId, fromRequestId } = firstSearchParams(await searchParams);
+	const { serverId, snippetId, fromRequestId, targets } = firstSearchParams(await searchParams);
 	const canRead = sessionHasPermission(session, "command:read");
 	const canReadSnippets = sessionHasPermission(session, "snippet:manage");
 	const servers = await listCommandTargetOptions(session);
@@ -28,16 +28,20 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	if (fromRequestId) {
 		const detail = canRead ? await getCommandRequestDetailForViewer(session, fromRequestId) : null;
 		if (!detail || detail.commandHidden) notice = tr(detail?.commandHidden ? "commandsPage.hidden" : "commandsPage.noRequest");
-		else initial = {
+		else {
+			// "Run again on the servers where it failed": the canary stays what it was only when it is among them.
+			const again = targets === "failed" ? detail.targets.filter(target => target.status === "FAILED") : detail.targets;
+			initial = {
 			title: detail.title, command: detail.command, reason: detail.reason ?? "",
 			// Without a recorded reason, resubmitting a rejection should still start in review mode.
 			peerReview: detail.approvalReason === "requested" || (detail.status === "REJECTED" && detail.approvalReason === "unknown"),
 			reviewComment: detail.latestApproval?.comment ?? undefined,
 			// The service orders by dispatchOrder, id. A missing ordinal zero is not a replacement canary.
-			serverIds: detail.targets.flatMap(target => target.server ? [target.server.id] : []),
-			originalCanaryId: detail.canaryFirst ? detail.targets.find(target => target.dispatchOrder === 0)?.server?.id ?? null : undefined,
-			canaryFirst: detail.canaryFirst, maxConcurrency: detail.maxConcurrency, stopOnFailure: detail.stopOnFailure,
-		};
+			serverIds: again.flatMap(target => target.server ? [target.server.id] : []),
+			originalCanaryId: detail.canaryFirst && targets !== "failed" ? detail.targets.find(target => target.dispatchOrder === 0)?.server?.id ?? null : undefined,
+			canaryFirst: detail.canaryFirst && targets !== "failed", maxConcurrency: detail.maxConcurrency, stopOnFailure: detail.stopOnFailure,
+			};
+		}
 	} else if (snippetId) {
 		const starter = STARTER_SNIPPETS.find(s => s.id === snippetId);
 		if (starter) initial = { ...initial, fromSnippet: true, title: tr(starter.titleKey), command: starter.content };
@@ -50,7 +54,7 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 		}
 	}
 	return <PageShell>{header}{notice && <Notice tone="warning" className="mb-3">{notice}</Notice>}
-		<DirectCommandComposer key={JSON.stringify([session.userId, session.currentTeamId, serverId, snippetId, fromRequestId, notice])} servers={servers} initial={initial}
+		<DirectCommandComposer key={JSON.stringify([session.userId, session.currentTeamId, serverId, snippetId, fromRequestId, targets, notice])} servers={servers} initial={initial}
 			canAddServers={sessionHasPermission(session, "server:write")}
 			allowDirectExecution={sessionHasPermission(session, "command:execute")} canManagePolicy={isGlobalTeamManager(session)} canReadRequests={canRead} canReadSavedSnippets={canReadSnippets} canReadTasks={sessionHasPermission(session, "task:read")} />
 	</PageShell>;

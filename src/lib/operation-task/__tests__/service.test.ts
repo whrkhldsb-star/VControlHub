@@ -114,8 +114,10 @@ describe("operation task service", () => {
 
     expect(run).toMatchObject({ id: "scheduled:cmd-run", source: "scheduled", title: "Nightly backup", status: "running", href: "/scheduled-tasks" });
     expect(run?.targetEvidence).toMatchObject([
-      { label: "node A", executionChannel: "AGENT", succeededAt: "2026-01-04T00:00:00.000Z" },
+      { label: "node A", status: "COMPLETED", outcomeUnknown: false, finishedAt: "2026-01-04T00:00:00.000Z" },
     ]);
+    // The server that belongs to another customer by now is not counted either.
+    expect(run?.targetSummary).toMatchObject({ total: 1, completed: 1, failed: 0 });
     expect(mockPrisma.$queryRaw.mock.calls[0]?.[0].values).toContainEqual(["first"]);
     expect(mockPrisma.commandTarget.findMany.mock.calls[0]?.[0].where.OR).toEqual([
       { commandRequestId: "cmd-run", serverId: { in: ["moved-server"] }, server: { teamId: "current" } },
@@ -195,9 +197,11 @@ describe("operation task service", () => {
     };
     mockPrisma.commandRequest.findMany.mockResolvedValue([
       row, { ...row, id: "unbound", targets: [], executionLogs: [{ serverId: null, summary: "internal log" }] },
+      // Without any output the log says what happened.
+      { ...row, id: "quiet", targets: [{ id: "target-quiet", server: { name: "Quiet", teamId: "team-1" } }] },
     ]);
-    mockPrisma.commandTarget.findMany.mockResolvedValue([{ commandRequestId: "cmd", serverId: "other-visible" }]);
-    mockPrisma.executionLog.findMany.mockResolvedValueOnce([{ serverId: "other-visible", summary: "visible log outside target preview" }]);
+    mockPrisma.commandTarget.findMany.mockResolvedValue([{ commandRequestId: "cmd", serverId: "other-visible" }, { commandRequestId: "quiet", serverId: "other-visible" }]);
+    mockPrisma.executionLog.findMany.mockResolvedValue([{ serverId: "other-visible", summary: "visible log outside target preview" }]);
     mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "target-visible", stdout: "visible stdout", stderr: "visible stderr" }]);
 
     const { tasks } = await listOperationTaskResult({}, session);
@@ -206,13 +210,14 @@ describe("operation task service", () => {
     expect(mockPrisma.commandRequest.findMany.mock.calls[0]?.[0].include.executionLogs.take).toBe(3);
     expect(mockPrisma.commandTarget.findMany.mock.calls[0]?.[0].where).toEqual({
       server: serverScope,
-      OR: [{ commandRequestId: "cmd", server: { teamId: "team-1" } }],
+      OR: [{ commandRequestId: "cmd", server: { teamId: "team-1" } }, { commandRequestId: "quiet", server: { teamId: "team-1" } }],
     });
     const tailQuery = mockPrisma.$queryRaw.mock.calls[0]?.[0];
-    expect(tailQuery.values).toEqual(expect.arrayContaining([["target-visible"], "ops-1", "team-1"]));
+    expect(tailQuery.values).toEqual(expect.arrayContaining([["target-visible", "target-quiet"], "ops-1", "team-1"]));
     expect(tailQuery.sql).toContain('s."teamId" IS NOT DISTINCT FROM r."teamId"');
     expect(tailQuery.sql).toContain('a."canRead"');
-    expect(tasks.find(task => task.sourceId === "cmd")?.logPreview).toEqual(["visible log outside target preview", "visible stdout", "visible stderr"]);
+    expect(tasks.find(task => task.sourceId === "cmd")?.logPreview).toEqual(["visible stdout", "visible stderr"]);
+    expect(tasks.find(task => task.sourceId === "quiet")?.logPreview).toEqual(["visible log outside target preview"]);
     expect(tasks.find(task => task.sourceId === "unbound")?.logPreview).toEqual([]);
   });
 
@@ -370,8 +375,8 @@ describe("operation task service", () => {
 
     expect(tasks[0]).toMatchObject({
       id: "command:cmd_logs",
-      // Said in the reader's language (the default here: Chinese).
-      logPreview: ["line 2", "fatal: service unavailable", expect.stringMatching(/^后台执行器 worker-command · 心跳 /)],
+      // What the server printed, neither the platform's own log lines nor which executor held the command.
+      logPreview: ["line 1", "line 2", "fatal: service unavailable"],
     });
     // The preview must not drag the full output columns out of Postgres.
     const commandQuery = mockPrisma.commandRequest.findMany.mock.calls.at(-1)?.[0] as {
@@ -379,6 +384,30 @@ describe("operation task service", () => {
     };
     expect(commandQuery.include?.targets?.select).not.toHaveProperty("stdout");
     expect(commandQuery.include?.targets?.select).not.toHaveProperty("stderr");
+  });
+
+  it("names the servers where a command failed before those where it went well, and counts them all", async () => {
+    const target = (id: string, status: string, extra = {}) => ({ id, status, exitCode: status === "COMPLETED" ? 0 : null, outcomeUnknown: false, fallbackReason: null, finishedAt: null, server: { name: id, teamId: "team-1" }, ...extra });
+    mockPrisma.job.findMany.mockResolvedValue([]);
+    mockPrisma.commandRequest.findMany.mockResolvedValue([{
+      id: "cmd_many", title: "uptime", status: "FAILED", createdAt: new Date("2026-01-04T00:00:00Z"), updatedAt: new Date("2026-01-04T00:00:00Z"),
+      requester: { username: "ops", displayName: null }, teamId: "team-1", executionLogs: [],
+      targets: [target("web-1", "COMPLETED"), target("web-2", "COMPLETED"), target("web-3", "RUNNING", { outcomeUnknown: true }), target("db-1", "FAILED", { exitCode: 255 }), target("web-4", "COMPLETED")],
+    }]);
+    mockPrisma.downloadTask.findMany.mockResolvedValue([]);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "db-1", stdout: "", stderr: "SSH connection closed." }, { id: "web-1", stdout: "up 3 days", stderr: "" }]);
+
+    const [task] = await listTasks({ limit: 10 });
+
+    expect(task?.targetSummary).toEqual({ total: 5, completed: 3, failed: 1, running: 1, waiting: 0, cancelled: 0 });
+    expect(task?.targetEvidence?.map(({ label, status, outcomeUnknown }) => [label, status, outcomeUnknown])).toEqual([
+      ["db-1", "FAILED", false],
+      // Sent, still at it: its outcome is not unknown, it has none yet.
+      ["web-3", "RUNNING", false],
+      ["web-1", "COMPLETED", false],
+    ]);
+    // Quoted from where it failed, the platform's own sentence in the reader's language.
+    expect(task?.logPreview).toEqual(["SSH 连接被断开。"]);
   });
 
   it("maps active deployment command requests as running operation tasks", async () => {
@@ -411,7 +440,6 @@ describe("operation task service", () => {
         title: "Deploy app",
         status: "running",
         actor: "ops",
-        progress: "后台执行器 worker-1 · 心跳 2026-01-03T00:01:00.000Z",
         workerId: "worker-1",
         workerHeartbeatAt: "2026-01-03T00:01:00.000Z",
         href: "/deployments?deploymentId=dep_running",

@@ -33,13 +33,14 @@ export type JobTaskRow = Omit<Job, "status"> & {
 // to drag ~200 MB out of Postgres for a three-line preview. The bounded tails
 // are fetched separately by `fetchTargetOutputTails`.
 const commandTargetSelect = {
-  id: true, status: true, finishedAt: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true,
+  id: true, status: true, exitCode: true, finishedAt: true, fallbackReason: true, outcomeUnknown: true,
   server: { select: { name: true, teamId: true } },
 } satisfies Prisma.CommandTargetSelect;
 function commandTaskInclude(session: TeamSession) {
   return {
     requester: { select: { username: true, displayName: true } },
-    targets: { where: { server: serverTeamWhere(session) }, take: 2, orderBy: { finishedAt: "desc" }, select: commandTargetSelect },
+    // All of them, without their output: the row says how many succeeded and names the ones that did not.
+    targets: { where: { server: serverTeamWhere(session) }, orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }], select: commandTargetSelect },
     executionLogs: { take: RECENT_COMMAND_LOG_LIMIT, orderBy: { createdAt: "desc" }, select: { serverId: true, summary: true } },
     scheduledTaskRuns: { take: 1, select: { scheduledTask: { select: { name: true } } } },
   } satisfies Prisma.CommandRequestInclude;

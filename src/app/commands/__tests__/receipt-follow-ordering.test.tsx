@@ -83,3 +83,17 @@ it("abandons a read in flight when the receipt is left", async () => {
 	view.unmount();
 	expect(signal.aborted).toBe(true);
 });
+
+it("shows what each server answered as it arrives, without another click", async () => {
+	await dispatch();
+	const answer = (status: string, stdout: string | null, exitCode: number | null) => ({ command: { status, targets: [{ id: "t1", status, exitCode, stdout, stderr: null, executionChannel: "SSH", server: { id: "a", name: "Alpha" } }] } });
+	vi.mocked(api.get).mockResolvedValueOnce(answer("RUNNING", "tick 1\n", null)).mockResolvedValueOnce(answer("COMPLETED", "tick 1\ntick 2\n", 0));
+	expect(screen.queryByText(/1 server/)).toBeNull();
+	await act(async () => { vi.advanceTimersByTime(4_000); });
+	expect(screen.getByText("1 server: 1 running")).toBeVisible();
+	expect(screen.getByText("tick 1")).toBeVisible();
+	await act(async () => { vi.advanceTimersByTime(4_000); });
+	expect(screen.getByText("1 server: 1 succeeded")).toBeVisible();
+	expect(screen.getByText(/tick 2/)).toBeVisible();
+	expect(screen.queryByRole("button", { name: /output/i })).toBeNull();
+});

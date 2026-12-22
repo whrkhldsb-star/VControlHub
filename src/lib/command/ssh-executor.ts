@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 
 import { t } from "@/lib/i18n/service-translations";
 import { stripNul } from "@/lib/text/strip-nul";
+import { readLiveOutput, type OutputListener } from "./live-output";
+import { PLATFORM_NOTICE } from "./platform-notices";
 
 export type SshExecutionResult = {
   stdout: string;
@@ -26,6 +28,7 @@ export type SshCommandInput = {
   targetId?: string;
   signal?: AbortSignal;
   runtimeConfig: SshRuntimeConfig;
+  onOutput?: OutputListener;
 };
 
 const activeCommandChildren = new Map<string, ChildProcess>();
@@ -71,6 +74,21 @@ export class BoundedOutputCollector {
     this.chunks.push(buffer);
     this.bytes += buffer.length;
     if (this.bytes > this.limitBytes) this.truncated = true;
+  }
+
+  /**
+   * The last `limit` bytes so far, whole lines only: a secret in a line that is still arriving, or was cut at the
+   * start, would not be recognised when the text is masked.
+   */
+  recentLines(limit: number): string {
+    const whole = Buffer.concat(this.chunks);
+    const end = Math.max(whole.lastIndexOf(0x0a), whole.lastIndexOf(0x0d)) + 1;
+    let start = Math.max(0, end - limit);
+    if (start > 0) {
+      const line = whole.indexOf(0x0a, start - 1);
+      start = line === -1 || line + 1 >= end ? end : line + 1;
+    }
+    return stripNul(whole.subarray(start, end).toString("utf8"));
   }
 
   /** Concat + decode once; the collector is sealed afterwards. */
@@ -129,7 +147,7 @@ export function cancelRunningCommandChild(targetId: string): boolean {
 
 export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecutionResult> {
   const { command, args, env, targetId, runtimeConfig, signal } = input;
-  if (signal?.aborted) return Promise.resolve({ stdout: "", stderr: "Command cancelled before dispatch", exitCode: 130, cancelled: true });
+  if (signal?.aborted) return Promise.resolve({ stdout: "", stderr: PLATFORM_NOTICE.cancelledBeforeDispatch, exitCode: 130, cancelled: true });
   const timeoutMs = runtimeConfig.executionTimeoutMs;
   const outputLimitBytes = runtimeConfig.outputLimitBytes;
   // Grace window between SIGTERM and SIGKILL escalation on timeout.
@@ -182,16 +200,19 @@ export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecuti
     signal?.addEventListener("abort", cancelExecution, { once: true });
     const timeout = setTimeout(() => {
       timedOut = true;
-      stderrCollector.push(`\nCommand execution exceeded ${timeoutMs}ms, terminated.`);
+      stderrCollector.push(`\n${PLATFORM_NOTICE.timedOut(timeoutMs)}`);
       terminate();
     }, timeoutMs);
     if (signal?.aborted) cancelExecution();
 
+    const live = () => readLiveOutput(stdoutCollector, stderrCollector);
     child.stdout?.on("data", (chunk) => {
       stdoutCollector.push(chunk);
+      input.onOutput?.(live);
     });
     child.stderr?.on("data", (chunk) => {
       stderrCollector.push(chunk);
+      input.onOutput?.(live);
     });
 
     child.on("error", (error) => {
@@ -217,7 +238,7 @@ export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecuti
       const marked = targetId ? consumeCommandTargetCancellation(targetId) : false;
       const cancelled = aborted || marked;
       if (cancelled) {
-        stderrCollector.push("\nCommand has been cancelled; SSH subprocess terminated.");
+        stderrCollector.push(`\n${PLATFORM_NOTICE.cancelled}`);
       }
       // Ending the local ssh client does not stop the command on the server: without a terminal, sshd only closes the
       // pipes and the remote process runs on (measured: a `sleep` still alive, its follow-up still executed). A
@@ -227,7 +248,7 @@ export function runSshCommandProcess(input: SshCommandInput): Promise<SshExecuti
       resolve({
         stdout: stdoutCollector.finish(),
         // After the collector: its output limit must not cut the one sentence a person needs here.
-        stderr: stderrCollector.finish() + (stoppedLocallyOnly ? "\nThe local SSH connection was closed; the remote process may still be running — check it before running the command again." : ""),
+        stderr: stderrCollector.finish() + (stoppedLocallyOnly ? `\n${PLATFORM_NOTICE.mayStillRun}` : ""),
         exitCode: cancelled ? 130 : timedOut ? 124 : (code ?? 255),
         timedOut,
         cancelled,

@@ -11,7 +11,9 @@ import { executeCommandWithAgent } from "../agent-dispatch";
 import { approvalReceiptId } from "../approval-identity";
 import { CommandCancellationStateUnknownError, monitorCommandCancellation } from "../cancellation";
 import { commandLog } from "../execution-log-messages";
+import { followLiveOutput } from "../live-output";
 import { maskOutputAtRestFor } from "../output-masker-settings";
+import { PLATFORM_NOTICE } from "../platform-notices";
 import { executeCommandOverSsh, getCommandRuntimeConfigValues } from "../service-ssh";
 import type { SshExecutionResult } from "../ssh-executor";
 import {
@@ -178,8 +180,7 @@ export async function executeTarget(
     }
 
     if (!result && target.server.operatingSystem === "WINDOWS") {
-      const summary = `Agent unavailable on ${target.server.name}; Windows nodes have no SSH fallback channel.`;
-      return failTarget(commandRequestId, target, summary);
+      return failTarget(commandRequestId, target, PLATFORM_NOTICE.noAgent(target.server.name));
     }
 
     const connectionType = target.server.connectionType;
@@ -261,7 +262,12 @@ export async function executeTarget(
     };
     lease?.throwIfAborted();
     const usedSsh = !result;
+    const live = followLiveOutput(async (output) => {
+      const masked = await maskOutputAtRestFor({ stdout: output.stdout || null, stderr: output.stderr || null });
+      await writeReservation(commandRequestId, expectedEpoch, { where: { id: target.id, ...fence, status: "RUNNING" }, data: masked });
+    });
     result ??= await executeCommandOverSsh({
+      onOutput: live.onOutput,
       host: dialHost,
       beforeDispatch,
       port: target.server.port,
@@ -279,7 +285,7 @@ export async function executeTarget(
       exitCode: controller.signal.aborted ? 130 : 255,
       cancelled: controller.signal.aborted,
       outcomeUnknown: sshMarked,
-    }));
+    })).finally(live.stop);
 
     lease?.throwIfAborted();
     if (lostReservation) throw new LeaseLostError(commandRequestId);
@@ -288,9 +294,8 @@ export async function executeTarget(
     const cancelled = Boolean(result.cancelled) && !stoppedUnverified;
     const succeeded = !result.cancelled && !result.outcomeUnknown && result.exitCode === 0;
     const nextTargetStatus = cancelled ? "CANCELLED" : succeeded ? "COMPLETED" : "FAILED";
-    const unverifiedNotice = "Stopped by the platform, not by an operator: the cancellation state of this command could not be read from the database (the lookup failed or took over 5 seconds), and a command that cannot be cancelled is not left running.";
     const rawStderr = stoppedUnverified
-      ? [result.stderr.trim(), unverifiedNotice].filter(Boolean).join("\n")
+      ? [result.stderr.trim(), PLATFORM_NOTICE.stoppedUnverified].filter(Boolean).join("\n")
       : result.stderr || null;
     // Mask secrets at rest when `command.maskOutputAtRest` is true (default), without truncating.
     const maskedOutput = await maskOutputAtRestFor({

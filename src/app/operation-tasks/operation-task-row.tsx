@@ -2,13 +2,13 @@ import { memo } from "react";
 import { ListRow } from "@/components/page-shell";
 import { RowActions, type RowAction } from "@/components/row-actions-menu";
 import { Badge } from "@/components/ui-primitives";
-import { ExecutionEvidence } from "@/components/execution-evidence";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel, getJobTypeLabel, getOperationTaskTitle } from "@/lib/i18n/domain-labels";
 import type { OperationTask } from "@/lib/operation-task/dto";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
+import { TaskTargets } from "./task-targets";
 
 /**
  * globals.css only defines `--tone-bg` for the seven hue names
@@ -98,7 +98,13 @@ export const TaskRow = memo(function TaskRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{sourceLabels[task.source] ?? task.source}</Badge>
-          <StatusBadge tone={statusTone[task.status] ?? "neutral"}>{statusLabel}</StatusBadge>
+          {/* Which executor holds a running task is for whoever looks into a stuck one: when it last reported is in the tip. */}
+          <StatusBadge
+            tone={statusTone[task.status] ?? "neutral"}
+            title={task.status === "running" && task.workerHeartbeatAt ? t("operationTasksPage.worker.heartbeat", { time: formatDateTime(task.workerHeartbeatAt, locale) }) : undefined}
+          >
+            {statusLabel}
+          </StatusBadge>
           {task.riskLevel && riskTone[task.riskLevel] ? (
             <StatusBadge tone={riskTone[task.riskLevel]!}>
               {t("requestsPage.card.risk", { risk: t(`requestsPage.risk.${task.riskLevel}`) })}
@@ -106,30 +112,10 @@ export const TaskRow = memo(function TaskRow({
           ) : null}
           {task.taskType && !isBackup && <Badge>{getJobTypeLabel(t, task.taskType)}</Badge>}
           {task.foldedCount && task.foldedCount > 1 && <Badge tone="accent">{t("operationTasksPage.folded", { count: task.foldedCount })}</Badge>}
-          {task.workerId && (
-            <StatusBadge
-              tone="info"
-              title={
-                task.workerHeartbeatAt
-                  ? t("operationTasksPage.worker.heartbeat", { time: formatDateTime(task.workerHeartbeatAt, locale) })
-                  : t("operationTasksPage.worker.noHeartbeat")
-              }
-            >
-              {t("operationTasksPage.worker.label", { id: task.workerId })}
-            </StatusBadge>
-          )}
         </div>
         <h3 className="ui-title-group mt-2 truncate">{title}</h3>
         <p className="mt-1 text-xs text-[var(--text-muted)]">{meta}</p>
-        {task.targetEvidence?.map((target) => (
-          <div key={target.id} className="mt-2 text-xs text-[var(--text-muted)]">
-            <span className="break-all font-medium">{target.label}</span>
-            {!rejected && <ExecutionEvidence target={target} translate={t} />}
-            {target.succeededAt && (
-              <p>{t("serverOverviewDetails.success.command")} · {formatDateTime(target.succeededAt, locale)}</p>
-            )}
-          </div>
-        ))}
+        <TaskTargets task={task} t={t} />
         {logLines.length > 0 && (
           <div aria-label={t("operationTasksPage.recentLogsAria", { title })} data-inset className="mt-3 px-3 py-2">
             <div className="text-xs font-medium text-[var(--text-muted)]">{t("operationTasksPage.logs.recent")}</div>
@@ -150,7 +136,8 @@ export const TaskRow = memo(function TaskRow({
           showRerun ? { label: t("operationTasksPage.task.rerun"), href: directCommandHref({ fromRequestId: commandId! }) } : null,
           unlessPrimary(source),
           showCancel ? {
-            label: task.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel"),
+            label: t(task.playbookRun ? "operationTasksPage.task.stopPlaybookRun"
+              : task.rawStatus === "PENDING_APPROVAL" ? "operationTasksPage.task.withdraw" : "operationTasksPage.task.stopCommand"),
             onSelect: () => onRequestCancel(task),
             danger: true,
           } : null,

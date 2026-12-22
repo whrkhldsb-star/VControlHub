@@ -5,6 +5,7 @@ import { getCommandRuntimeConfig } from "@/lib/settings/runtime";
 import { MAX_COMMAND_HEARTBEAT_MS } from "@/lib/settings/runtime-definitions";
 import { IS_WINDOWS, NULL_DEVICE, runtimeTempRoot } from "@/lib/runtime/platform-paths";
 import { scanPinnedKnownHost } from "@/lib/ssh/known-hosts";
+import type { OutputListener } from "./live-output";
 import { runSshCommandProcess, type SshExecutionResult } from "./ssh-executor";
 import { runSsh2Command } from "./ssh2-executor";
 
@@ -118,6 +119,7 @@ async function executeCommandOverSshWithKey(input: {
   targetId?: string;
   signal?: AbortSignal;
   hostKeySha256?: string | null;
+  onOutput?: OutputListener;
 }): Promise<SshExecutionResult> {
   return withSshTempDir("app-ssh-", async (tempDir) => {
     const keyPath = join(tempDir, "id_key");
@@ -142,6 +144,7 @@ async function executeCommandOverSshWithKey(input: {
       targetId: input.targetId,
       signal: input.signal,
       runtimeConfig,
+      onOutput: input.onOutput,
     });
   });
 }
@@ -157,6 +160,7 @@ async function executeCommandOverSshWithPassword(input: {
   targetId?: string;
   signal?: AbortSignal;
   hostKeySha256?: string | null;
+  onOutput?: OutputListener;
 }): Promise<SshExecutionResult> {
   if (shouldUseSsh2PasswordExecutor()) {
     return runSsh2Command({
@@ -170,6 +174,7 @@ async function executeCommandOverSshWithPassword(input: {
       signal: input.signal,
       hostKeySha256: input.hostKeySha256 ?? null,
       runtimeConfig: await getCommandRuntimeConfigValues(input.reviewedTimeoutMs),
+      onOutput: input.onOutput,
     });
   }
   return withSshTempDir("app-ssh-known-hosts-", async (tempDir) => {
@@ -197,6 +202,7 @@ async function executeCommandOverSshWithPassword(input: {
       targetId: input.targetId,
       signal: input.signal,
       runtimeConfig,
+      onOutput: input.onOutput,
     });
   });
 }
@@ -213,6 +219,7 @@ export async function executeCommandOverSsh(input: {
   targetId?: string;
   signal?: AbortSignal;
   hostKeySha256?: string | null;
+  onOutput?: OutputListener;
 }): Promise<SshExecutionResult> {
   if (input.privateKey) {
     return executeCommandOverSshWithKey(input as Parameters<typeof executeCommandOverSshWithKey>[0]);

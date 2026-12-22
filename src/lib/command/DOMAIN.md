@@ -21,6 +21,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `posix-segment-risk.ts`, `posix-shell.ts`, `windows-read-only.ts`, `windows-powershell-read.ts`, `sensitive-paths.ts`, `glob-match.ts` | What counts as a read on each system, shell parsing and the sensitive-path matcher |
 | `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
 | `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
+| `live-output.ts`, `platform-notices.ts` | What a running SSH command has printed so far; the executors' own sentences in `stderr` and their translation on display |
 | `reissue.ts` | Whether a producer that retries on its own may issue a request's operation again (`readCommandReissue`, exported from `@/lib/command`) |
 | `service.ts` | Barrel of the request and recovery functions |
 
@@ -58,7 +59,7 @@ Running shell commands on managed servers under change control. A `CommandReques
    - Reservations carry the request's `executionEpoch` and worker id; an epoch mismatch throws `LeaseLostError`.
    - A worker that loses its lease touches neither the job nor the request.
 9. **An unknown outcome is sticky.**
-   - Before SSH opens, the target gets `outcomeUnknown: true` and `sshDispatchedAt`. Only a saved result clears them.
+   - Before SSH opens, the target gets `outcomeUnknown: true` and `sshDispatchedAt`. Only a saved result clears them. Show the marker through `isOutcomeUnknown`: on a target that still runs it only says that the command was sent.
    - A terminal target with an unknown outcome latches `OUTCOME_UNKNOWN` on the request.
    - Never treat it as a clean failure and never retry it automatically. Playbooks map it to the non-retryable `CommandOutcomeUnknownError` / `SideEffectAlreadyDispatchedError`.
 10. **Recovery never re-dispatches uncertain work.**
@@ -72,7 +73,8 @@ Running shell commands on managed servers under change control. A `CommandReques
 12. **Idempotency and origin.** `idempotencyKey` is unique. Public keys are rewritten to `api:sha256([teamId, requesterId, rawKey])`. Every request records its origin (the column is required); readers take it as stored and never infer one from the key. Public callers get only the `API` or `USER_UI` origin, so they cannot claim the playbook exemption. Replaying a key with a different command or target set raises a `ConflictError`. A manual scheduled-task run keys its request `scheduled-task:retry:<initiator>:` plus a random suffix, or plus `sha256([teamId, operation])` when the caller names the operation of one confirmation, so that confirmation sent again is the same request.
 13. **Policy reads fail closed.** A database error yields `FAIL_CLOSED_APPROVAL_POLICIES`. Create and review read policy with `fresh: true`.
 14. **Audit.**
-    - Command receipts and execution results store message codes and parameters in `ExecutionLog.summary`. Render the visible journal in the reader's locale before combining it with output. Never interpret a target's stdout or stderr as a system message.
+    - Command receipts and execution results store message codes and parameters in `ExecutionLog.summary`. Render the visible journal in the reader's locale before combining it with output. Never interpret a target's stdout or stderr as a system message. The executors add a few fixed sentences to `stderr` ("the connection was closed; the process may still be running"); `platform-notices.ts` lists them and translates exactly those lines on display. Nothing is decided by them.
+    - While an SSH command runs, its target's `stdout` and `stderr` hold the last whole lines printed so far (masked, at most every 2.5 s, only while the target is `RUNNING` under the same reservation). The result replaces them; after a crash they stay beside the unknown outcome.
     - The domain writes `command.execute.completed|cancelled|failed`, from the call that won the settle compare-and-swap.
     - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/api/commands/review/route.ts`.
     - Audit writes swallow errors. `AuditLog` is a plain table with no hash chain; `audit/chain-service.ts` correlates evidence at read time.

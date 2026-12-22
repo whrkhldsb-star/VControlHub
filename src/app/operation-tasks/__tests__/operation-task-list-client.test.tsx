@@ -23,7 +23,6 @@ const initialTasks: OperationTask[] = [
     href: "/requests",
     workerId: "worker-1",
     workerHeartbeatAt: "2026-01-01T00:01:00.000Z",
-    progress: "后台执行器 worker-1 · 心跳 2026/1/1 08:01:00",
     logPreview: ["systemctl restart app", "service restarted"],
   },
 ];
@@ -98,8 +97,8 @@ describe("OperationTaskListClient", () => {
     render(<OperationTaskListClient initialTasks={initialTasks} initialSourceSummary={initialSourceSummary} initialFailureSummary={initialFailureSummary} />);
 
     expect(screen.getByText("重启服务")).toBeInTheDocument();
-    expect(screen.getByText("执行器 worker-1")).toBeInTheDocument();
-    expect(screen.getByText(/后台执行器 worker-1/)).toBeInTheDocument();
+    // The executor's id is nobody's concern on the row.
+    expect(screen.queryByText(/worker-1/)).not.toBeInTheDocument();
     await actor.click(screen.getByRole("button", { name: "刷新" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("任务中心刷新失败");
@@ -254,21 +253,46 @@ describe("OperationTaskListClient", () => {
     expect(within(actions as HTMLElement).getAllByRole("button").map(button => button.textContent || button.getAttribute("aria-label")))
       .toEqual(["查看输出", "重启服务 的更多操作"]);
     await actor.click(screen.getByRole("button", { name: MORE_ACTIONS }));
-    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["证据链", "再次运行…", "查看来源", "取消"]);
-    expect(screen.getByRole("menuitem", { name: "取消" })).toHaveAttribute("data-danger");
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["证据链", "再次运行…", "查看来源", "中止命令"]);
+    expect(screen.getByRole("menuitem", { name: "中止命令" })).toHaveAttribute("data-danger");
     expect(screen.getByRole("menu").querySelector("[role=separator]")).not.toBeNull();
+  });
+
+  it("says how a command went on its servers, the failed one first", () => {
+    const at = (id: string, status: string, exitCode: number | null) => ({ id, label: id, status, exitCode, fallbackReason: null, outcomeUnknown: false, finishedAt: null });
+    const task: OperationTask = {
+      ...initialTasks[0]!, title: "uptime", status: "failed", rawStatus: "FAILED",
+      targetEvidence: [at("r2-down", "FAILED", 255), at("web-1", "COMPLETED", 0), at("web-2", "COMPLETED", 0)],
+      targetSummary: { total: 12, completed: 11, failed: 1, running: 0, waiting: 0, cancelled: 0 },
+    };
+    const { unmount } = render(<OperationTaskListClient initialTasks={[task]} />);
+    expect(screen.getByText("12 台服务器：1 台失败、11 台成功")).toBeInTheDocument();
+    expect(screen.getByText("r2-down").closest("li")).toHaveTextContent("r2-down失败退出码 255");
+    expect(screen.getByText("另有 9 台")).toBeInTheDocument();
+    unmount();
+    // One server: the row's own badge says how it went.
+    render(<OperationTaskListClient initialTasks={[{ ...task, targetEvidence: [at("web-1", "COMPLETED", 0)], targetSummary: { total: 1, completed: 1, failed: 0, running: 0, waiting: 0, cancelled: 0 } }]} />);
+    expect(screen.getByText("web-1").closest("li")).toHaveTextContent(/^web-1$/);
+  });
+
+  it("asks before stopping a running command with an answer that cannot be mistaken", async () => {
+    const actor = userEvent.setup();
+    render(<OperationTaskListClient initialTasks={[{ ...initialTasks[0]!, commandRequestId: "cmd_1", rawStatus: "RUNNING", status: "running", canCancelCommand: true }]} canReadCommands />);
+    await actor.click(await openRowMenuItem(actor, "中止命令"));
+    const question = screen.getByRole("dialog", { name: "中止这条命令？" });
+    expect(within(question).getAllByRole("button").map((button) => button.textContent).filter(Boolean)).toEqual(expect.arrayContaining(["返回", "中止命令"]));
+    expect(within(question).queryByRole("button", { name: "取消" })).not.toBeInTheDocument();
   });
 
   it("takes a rejected command to the review comment before offering a rerun", async () => {
     const actor = userEvent.setup();
     const rejected: OperationTask = {
       ...initialTasks[0]!, rawStatus: "REJECTED", status: "rejected", canInspectCommand: true, canRerunCommand: true,
-      targetEvidence: [{ id: "a", label: "Shanghai", executionChannel: null, fallbackReason: null, outcomeUnknown: false, succeededAt: null }],
+      targetEvidence: [{ id: "a", label: "Shanghai", status: "REJECTED", exitCode: null, fallbackReason: null, outcomeUnknown: false, finishedAt: null }],
     };
     render(<OperationTaskListClient initialTasks={[rejected]} initialSourceSummary={[]} initialFailureSummary={[]} canReadCommands canCreateCommands />);
     expect(screen.getByText("审批拒绝，未执行")).toBeInTheDocument();
     expect(screen.getByText("Shanghai")).toBeInTheDocument();
-    expect(screen.queryByText("尚无通道记录")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "查看输出" })).not.toBeInTheDocument();
     const review = screen.getByRole("link", { name: "查看意见" });
     expect(review).toHaveAttribute("href", "/requests?requestId=cmd_1#review-cmd_1");
@@ -378,10 +402,11 @@ describe("OperationTaskListClient", () => {
       );
     });
 
-    // Cancel opens confirmation and dispatches PATCH /api/commands.
-    await actor.click(await openRowMenuItem(actor, "取消"));
-    const confirmButtons = screen.getAllByRole("button", { name: "取消" });
-    await actor.click(confirmButtons.at(-1)!);
+    // A request that waits is withdrawn; the two buttons of the question do not read alike.
+    await actor.click(await openRowMenuItem(actor, "撤回申请"));
+    const question = screen.getByRole("dialog", { name: "撤回这条申请？" });
+    expect(within(question).getByRole("button", { name: "返回" })).toBeInTheDocument();
+    await actor.click(within(question).getByRole("button", { name: "撤回申请" }));
     await waitFor(() => {
       expect(api.patch).toHaveBeenCalledWith("/api/commands", { action: "cancel", commandRequestId: "cmd_1" });
     });

@@ -24,6 +24,17 @@ export type DispatchEvidence = {
   sshDispatchedAt: Date | null;
 };
 
+const FINISHED = new Set(["COMPLETED", "FAILED", "REJECTED", "CANCELLED"]);
+
+/**
+ * Whether nobody knows how the target ended. The marker is set when the command is sent and cleared when its result
+ * is stored, so while the target still runs it says nothing: a reader told "unknown, check before you retry" then
+ * would start a second copy of a command that is doing fine.
+ */
+export function isOutcomeUnknown(target: { status: string; outcomeUnknown?: unknown }): boolean {
+  return target.outcomeUnknown === true && FINISHED.has(target.status);
+}
+
 /**
  * True unless the target is known never to have been dispatched. A completed target ran; a dispatch marker or an
  * unconfirmed transport means it may have.

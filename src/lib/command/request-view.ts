@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { isRecord } from "@/lib/type-guards";
 import { manualRunInitiator } from "./approval-identity";
 import { isAiCommandOrigin } from "./approval-policy";
+import { isOutcomeUnknown } from "./dispatch-evidence";
 import { readCommandApiToken, sanitizePolicyEvidenceForViewer } from "./policy-evidence";
 import type { CommandConfigReviewPreview } from "./request-config-review";
 import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
@@ -55,7 +56,7 @@ export function mapCommandRequest(
       skipReason: (target.skipReason as CommandHaltReason | null) ?? null,
       executionChannel: (target.executionChannel as string | null) ?? null,
       fallbackReason: (target.fallbackReason as string | null) ?? null,
-      outcomeUnknown: target.outcomeUnknown === true,
+      outcomeUnknown: isOutcomeUnknown({ status: target.status as string, outcomeUnknown: target.outcomeUnknown }),
       server: visible ? { id: server.id, name: server.name, host: server.host, port: server.port } : null,
       finishedAt: target.finishedAt instanceof Date ? target.finishedAt.toISOString() : target.finishedAt as string | undefined,
       createdAt: target.createdAt instanceof Date ? target.createdAt.toISOString() : target.createdAt as string | undefined,

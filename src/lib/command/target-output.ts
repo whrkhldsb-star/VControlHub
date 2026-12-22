@@ -19,6 +19,7 @@ import { rawServerScope } from "@/lib/auth/team-scope";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/db";
 import { maskSecretsOnly } from "./output-masker";
+import { localizePlatformNotices } from "./platform-notices";
 
 export const COMMAND_OUTPUT_TAIL_CHARS = 1_024;
 export const COMMAND_DETAIL_OUTPUT_TAIL_CHARS = 8_000;
@@ -181,7 +182,7 @@ export async function fetchTargetOutputTails(
     for (const row of rows) {
       tails.set(row.id, {
         stdout: maskedTailFromWindow(row.stdout, row.stdout_cut === true, row.stdout_inside_key === true, maxChars),
-        stderr: maskedTailFromWindow(row.stderr, row.stderr_cut === true, row.stderr_inside_key === true, maxChars),
+        stderr: localizePlatformNotices(maskedTailFromWindow(row.stderr, row.stderr_cut === true, row.stderr_inside_key === true, maxChars)),
         // Cut in SQL, or an uncut window that still holds more than the tail.
         stdoutTruncated: row.stdout_cut === true || (row.stdout?.length ?? 0) > maxChars,
         stderrTruncated: row.stderr_cut === true || (row.stderr?.length ?? 0) > maxChars,

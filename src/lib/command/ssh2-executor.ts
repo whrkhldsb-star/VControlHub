@@ -14,6 +14,8 @@ import { createVerifiedSshConfig } from "@/lib/ssh/client";
 import { SshHostKeyChangedError } from "@/lib/ssh/host-key";
 import { isHostKeyRejection } from "@/lib/ssh/host-key-error";
 
+import { readLiveOutput, type OutputListener } from "./live-output";
+import { PLATFORM_NOTICE } from "./platform-notices";
 import {
   BoundedOutputCollector,
   consumeCommandTargetCancellation,
@@ -35,13 +37,14 @@ export type Ssh2ExecutionInput = {
   signal?: AbortSignal;
   hostKeySha256?: string | null;
   runtimeConfig: { executionTimeoutMs: number; outputLimitBytes: number };
+  onOutput?: OutputListener;
 };
 
 /**
  * Closing the SSH connection does not stop the command on the server (no terminal: sshd only closes the pipes), so a
  * cancelled or timed-out command is of unknown outcome; a playbook must not run it again beside the one still going.
  */
-const STOPPED_LOCALLY_NOTICE = "\nThe local SSH connection was closed; the remote process may still be running — check it before running the command again.";
+const STOPPED_LOCALLY_NOTICE = `\n${PLATFORM_NOTICE.mayStillRun}`;
 
 function mapConnectError(error: unknown): Error {
   if (isHostKeyRejection(error)) {
@@ -62,7 +65,7 @@ function isSinglePasswordPrompt(
 }
 
 export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionResult> {
-  if (input.signal?.aborted) return Promise.resolve({ stdout: "", stderr: "Command cancelled before dispatch", exitCode: 130, cancelled: true });
+  if (input.signal?.aborted) return Promise.resolve({ stdout: "", stderr: PLATFORM_NOTICE.cancelledBeforeDispatch, exitCode: 130, cancelled: true });
   const { host, port, username, password, command, targetId, hostKeySha256 } = input;
   const timeoutMs = input.runtimeConfig.executionTimeoutMs;
   const outputLimitBytes = input.runtimeConfig.outputLimitBytes;
@@ -117,7 +120,7 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
 
     const timer = setTimeout(() => {
       timedOut = true;
-      stderrCollector.push(`\nCommand execution exceeded ${timeoutMs}ms, terminated.`);
+      stderrCollector.push(`\n${PLATFORM_NOTICE.timedOut(timeoutMs)}`);
       cancelExecution();
     }, timeoutMs);
 
@@ -131,7 +134,7 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
       const marked = targetId ? consumeCommandTargetCancellation(targetId) : false;
       const cancelled = input.signal?.aborted || marked;
       if (cancelled) {
-        stderrCollector.push("\nCommand has been cancelled; SSH subprocess terminated.");
+        stderrCollector.push(`\n${PLATFORM_NOTICE.cancelled}`);
         if (dispatched) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
         finish({
           stdout: stdoutCollector.finish(),
@@ -196,17 +199,20 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
           connectionLost(error.message);
           return;
         }
+        const live = () => readLiveOutput(stdoutCollector, stderrCollector);
         stream.on("data", (chunk: Buffer) => {
           stdoutCollector.push(chunk);
+          input.onOutput?.(live);
         });
         stream.stderr.on("data", (chunk: Buffer) => {
           stderrCollector.push(chunk);
+          input.onOutput?.(live);
         });
         stream.on("exit", (code: number | null) => { if (typeof code === "number") reportedCode = code; });
         stream.on("close", (code: number | null) => {
           const cancelled = targetId ? consumeCommandTargetCancellation(targetId) : false;
           if (cancelled) {
-            stderrCollector.push("\nCommand has been cancelled; SSH subprocess terminated.");
+            stderrCollector.push(`\n${PLATFORM_NOTICE.cancelled}`);
           }
           const remoteCode = typeof code === "number" ? code : reportedCode;
           const unknown = cancelled || timedOut || remoteCode === undefined;
@@ -224,7 +230,7 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
         stream.on("error", (error: Error) => connectionLost(error.message));
       });
     });
-    client.on("close", () => connectionLost("SSH connection closed."));
+    client.on("close", () => connectionLost(PLATFORM_NOTICE.connectionClosed));
     client.on("error", (error) => {
       if (dispatched) return connectionLost(error.message);
       if (settled) return;

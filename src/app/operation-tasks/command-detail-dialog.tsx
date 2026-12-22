@@ -16,19 +16,7 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
-
-type CommandTargetDetail = {
-  id: string;
-  serverId?: string;
-  dispatchOrder?: number;
-  status: string;
-  skipReason?: string | null;
-  outcomeUnknown?: boolean;
-  exitCode: number | null;
-  stdout: string | null;
-  stderr: string | null;
-  server?: { id: string; name: string; host?: string | null } | null;
-};
+import { COMMAND_STATUS_TONE, CommandTargetResults, type CommandTargetDetail } from "./command-target-results";
 
 type CommandDetailPayload = {
   id: string;
@@ -48,17 +36,6 @@ type CommandDetailPayload = {
   /** The API token it was filed with: its name and the hint the token page shows. */
   apiToken?: { name: string; hint: string } | null;
   targets: CommandTargetDetail[];
-};
-
-const COMMAND_STATUS_TONE: Record<string, StatusTone> = {
-  PENDING_APPROVAL: "warning",
-  APPROVED: "accent",
-  RUNNING: "accent",
-  CANCELLING: "warning",
-  COMPLETED: "success",
-  FAILED: "danger",
-  REJECTED: "danger",
-  CANCELLED: "neutral",
 };
 
 const RISK_TONE: Record<string, StatusTone> = {
@@ -189,6 +166,9 @@ export function CommandDetailDialog({
   if (!open || !commandRequestId) return null;
 
   const canRerun = Boolean(canCreateCommands && detail && !detail.commandHidden && detail.command);
+  // Of several servers some failed: the obvious next step is to run it again there, not on the ones that went well.
+  const failed = detail?.targets.filter((target) => target.status === "FAILED").length ?? 0;
+  const failedTargets = !inFlight && detail && failed < detail.targets.length ? failed : 0;
   const showCancel = Boolean(canCancel && detail && CANCELLABLE_STATUSES.has(detail.status));
 
   return (
@@ -216,7 +196,7 @@ export function CommandDetailDialog({
               onClick={() => void handleCancel()}
               disabled={cancelling}
             >
-              {cancelling ? t("operationTasksPage.task.cancelling") : t("operationTasksPage.task.cancel")}
+              {cancelling ? t("operationTasksPage.task.cancelling") : t(detail?.status === "PENDING_APPROVAL" ? "operationTasksPage.task.withdraw" : "operationTasksPage.task.stopCommand")}
             </ActionButton>
           ) : null}
           {canReadAudit && onOpenAuditChain ? (
@@ -227,14 +207,19 @@ export function CommandDetailDialog({
               {t("operationTasksPage.task.auditChain")}
             </ActionButton>
           ) : null}
+          {showApprovalLink ? (
+            <ButtonLink href={commandRequestHref(commandRequestId)} variant="secondary">
+              {t("operationTasksPage.task.openApproval")}
+            </ButtonLink>
+          ) : null}
           {canRerun ? (
-            <ButtonLink href={directCommandHref({ fromRequestId: commandRequestId })} variant="secondary">
+            <ButtonLink href={directCommandHref({ fromRequestId: commandRequestId })} variant={inFlight || failedTargets ? "secondary" : "primary"}>
               {t("operationTasksPage.task.rerun")}
             </ButtonLink>
           ) : null}
-          {showApprovalLink ? (
-            <ButtonLink href={commandRequestHref(commandRequestId)} variant="primary">
-              {t("operationTasksPage.task.openApproval")}
+          {canRerun && failedTargets ? (
+            <ButtonLink href={directCommandHref({ fromRequestId: commandRequestId, onlyFailed: true })} variant="primary">
+              {t("operationTasksPage.task.rerunFailed", { count: failedTargets })}
             </ButtonLink>
           ) : null}
         </>
@@ -295,88 +280,7 @@ export function CommandDetailDialog({
                 </pre>
               )}
             </div>
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-muted)]">
-                <span>{t("operationTasksPage.commandDialog.targets")}</span>
-                <Badge>{detail.targets.length}</Badge>
-              </div>
-              {detail.targets.map((target, index) => {
-                const label = target.server?.name || t("requestsPage.card.targetNumber", { number: index + 1 });
-                const hasOutput = Boolean(target.stdout || target.stderr);
-                const order = typeof target.dispatchOrder === "number" ? target.dispatchOrder : index;
-                const isCanary = Boolean(detail.canaryFirst && order === 0);
-                const isSkipped = target.status === "CANCELLED" && Boolean(target.skipReason);
-                return (
-                  <div key={target.id} data-inset className="space-y-2 px-3 py-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-medium text-[var(--text-primary)]">{label}</span>
-                        {isCanary ? (
-                          <Badge tone="accent">{t("operationTasksPage.commandDialog.rolloutCanary")}</Badge>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {target.exitCode !== null && target.exitCode !== undefined ? (
-                          <Badge>{t("operationTasksPage.commandDialog.exitCode", { code: target.exitCode })}</Badge>
-                        ) : null}
-                        {isSkipped && target.skipReason ? (
-                          <StatusBadge tone="warning">
-                            {t("operationTasksPage.commandDialog.targetSkipped", { reason: t(`requestsPage.halt.${target.skipReason}`) })}
-                          </StatusBadge>
-                        ) : (
-                          <StatusBadge tone={COMMAND_STATUS_TONE[target.status] ?? "neutral"}>
-                            {getDomainStatusLabel(t, target.status)}
-                          </StatusBadge>
-                        )}
-                        {target.outcomeUnknown ? (
-                          <StatusBadge tone="danger">
-                            {t("operationTasksPage.commandDialog.targetOutcomeUnknown")}
-                          </StatusBadge>
-                        ) : null}
-                      </div>
-                    </div>
-                    {!detail.commandHidden ? (
-                      hasOutput ? (
-                        <div className="space-y-2">
-                          {target.stdout ? (
-                            <div>
-                              <div className="mb-1 text-[11px] font-medium text-[var(--text-muted)]">
-                                {t("operationTasksPage.commandDialog.stdout")}
-                              </div>
-                              <pre
-                                tabIndex={0}
-                                aria-label={`${label} ${t("operationTasksPage.commandDialog.stdout")}`}
-                                className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-2 font-mono text-xs text-[var(--text-secondary)]"
-                              >
-                                {target.stdout}
-                              </pre>
-                            </div>
-                          ) : null}
-                          {target.stderr ? (
-                            <div>
-                              <div className="mb-1 text-[11px] font-medium text-[var(--danger)]">
-                                {t("operationTasksPage.commandDialog.stderr")}
-                              </div>
-                              <pre
-                                tabIndex={0}
-                                aria-label={`${label} ${t("operationTasksPage.commandDialog.stderr")}`}
-                                className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-2 font-mono text-xs text-[var(--danger)]"
-                              >
-                                {target.stderr}
-                              </pre>
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {t("operationTasksPage.commandDialog.noOutput")}
-                        </p>
-                      )
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
+            <CommandTargetResults targets={detail.targets} canaryFirst={detail.canaryFirst} commandHidden={detail.commandHidden} />
             <CommandIdentifiers key={detail.id} detail={detail} />
           </>
         ) : null}

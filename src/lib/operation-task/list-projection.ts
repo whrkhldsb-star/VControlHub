@@ -7,6 +7,7 @@ import { mayCancelCommandRequest } from "@/lib/command/review-scope";
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { canReadCommandBody, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
+import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { actorName } from "@/lib/ticket/timeline";
@@ -58,16 +59,25 @@ function resolveDeploymentOperationStatus(item: DeploymentTaskRow): OperationTas
   return mapOperationStatus(commandStatus);
 }
 
-type Translate = (key: string, vars?: Record<string, string | number>) => string;
+/** How many of a command's targets its row names; the summary counts them all. */
+const SHOWN_TARGETS = 3;
+const TARGET_GROUP: Record<string, "completed" | "failed" | "running" | "waiting" | "cancelled"> = {
+  COMPLETED: "completed", FAILED: "failed", REJECTED: "cancelled", CANCELLED: "cancelled",
+  RUNNING: "running", CANCELLING: "running", APPROVED: "waiting", PENDING_APPROVAL: "waiting",
+};
+const GROUP_ORDER = ["failed", "running", "waiting", "cancelled", "completed"] as const;
 
-/** Which executor holds a command and when it last reported, in the reader's language. */
-function formatWorkerProgress(input: { workerId?: string | null; workerHeartbeatAt?: Date | string | null; updatedAt?: Date | string | null }, t: Translate) {
-  if (!input.workerId && !input.workerHeartbeatAt) return null;
-  const heartbeat = input.workerHeartbeatAt ?? input.updatedAt;
-  const worker = input.workerId ?? t("backend.operationTask.worker.unknown");
-  return heartbeat
-    ? t("backend.operationTask.worker.progress", { worker, heartbeat: new Date(heartbeat).toISOString() })
-    : t("backend.operationTask.worker.progressNoHeartbeat", { worker });
+type CommandTarget = CommandTaskRow["targets"][number];
+const targetGroup = (target: CommandTarget) => TARGET_GROUP[target.status] ?? "waiting";
+
+/** Failed targets first, then what still runs; the ones that went well last. */
+const shownTargets = (targets: CommandTarget[]) =>
+  [...targets].sort((a, b) => GROUP_ORDER.indexOf(targetGroup(a)) - GROUP_ORDER.indexOf(targetGroup(b))).slice(0, SHOWN_TARGETS);
+
+function summarizeTargets(targets: CommandTarget[]) {
+  const summary = { total: targets.length, completed: 0, failed: 0, running: 0, waiting: 0, cancelled: 0 };
+  for (const target of targets) summary[targetGroup(target)] += 1;
+  return summary;
 }
 
 export function shortenLogLine(line: string) {
@@ -86,9 +96,18 @@ function compactLogPreview(parts: Array<string | null | undefined>) {
   return previewLines(parts).map(shortenLogLine);
 }
 
+/** The output a row quotes: of the servers where the command failed when it did, else of the ones shown. */
+function quotedOutput(targets: CommandTarget[], tails: Map<string, OutputTail>) {
+  const failed = targets.filter((target) => targetGroup(target) === "failed");
+  return (failed.length ? failed : targets).flatMap((target) => {
+    const tail = tails.get(target.id);
+    return [maskCommandOutput(tail?.stdout ?? null, 1_000), maskCommandOutput(tail?.stderr ?? null, 1_000)];
+  }).filter((text) => text?.trim()).join("\n");
+}
+
 async function projectCommands(
   { commandRows, canReadCommands, canReadServers, canApproveCommands }: Sources,
-  session: TeamSession, t: Translate,
+  session: TeamSession,
 ): Promise<OperationTask[]> {
   const canCreateCommands = !session || sessionHasPermission(session, "command:create");
   const canReadBody = (requesterId: string | null | undefined) =>
@@ -102,9 +121,11 @@ async function projectCommands(
   // belongs outside the original customer's command view after the transfer.
   const scopedCommands = commandRows.map(item => {
     const allowDetails = canReadServers && canReadCommandText(item);
+    const targets = allowDetails ? (item.targets ?? []).filter(target => target.server.teamId === item.teamId) : [];
     return {
       ...item,
-      targets: allowDetails ? (item.targets ?? []).filter(target => target.server.teamId === item.teamId) : [],
+      targetSummary: summarizeTargets(targets),
+      targets: shownTargets(targets),
       executionLogs: allowDetails ? (item.executionLogs ?? []) : [],
     };
   });
@@ -115,7 +136,7 @@ async function projectCommands(
       : Promise.resolve(new Map<string, OutputTail>()),
   ]);
 
-  return commands.map((item: CommandTaskRow) => {
+  return commands.map((item) => {
     const bodyReadable = canReadCommands && canReadCommandText(item);
     const canCancel = !session
       ? ["PENDING_APPROVAL", "APPROVED", "RUNNING"].includes(item.status)
@@ -137,26 +158,15 @@ async function projectCommands(
       targetEvidence: item.targets.map((target) => ({
         id: target.id,
         label: target.server.name,
-        executionChannel: target.executionChannel,
+        status: target.status,
+        exitCode: target.exitCode,
         fallbackReason: target.fallbackReason,
-        outcomeUnknown: target.outcomeUnknown,
-        succeededAt: target.status === "COMPLETED" && !target.outcomeUnknown && target.finishedAt
-          ? toIso(target.finishedAt) : null,
+        outcomeUnknown: isOutcomeUnknown(target),
+        finishedAt: target.finishedAt ? toIso(target.finishedAt) : null,
       })),
-      progress: formatWorkerProgress(item, t),
-      logPreview: compactLogPreview([
-        item.executionLogs.slice(0, 2).map((log) => log.summary).join("\n"),
-        item.targets
-          .map((target) => {
-            const tail = targetOutputTails.get(target.id);
-            return [
-              maskCommandOutput(tail?.stdout ?? null, 1_000),
-              maskCommandOutput(tail?.stderr ?? null, 1_000),
-            ].filter(Boolean).join("\n");
-          })
-          .join("\n"),
-        formatWorkerProgress(item, t),
-      ]),
+      targetSummary: item.targetSummary,
+      logPreview: compactLogPreview([quotedOutput(item.targets, targetOutputTails)
+        || item.executionLogs.slice(0, 2).map((log) => log.summary).join("\n")]),
       workerId: item.workerId,
       workerHeartbeatAt: item.workerHeartbeatAt ? toIso(item.workerHeartbeatAt) : null,
     };
@@ -199,10 +209,10 @@ async function projectJobs({ jobs }: Sources, session: TeamSession): Promise<Ope
   }));
 }
 
-export async function projectOperationTasks(sources: Sources, session: TeamSession, t: Translate): Promise<OperationTask[]> {
+export async function projectOperationTasks(sources: Sources, session: TeamSession): Promise<OperationTask[]> {
   const { downloads, syncJobs, backups, deployments, canReadCommands } = sources;
   const canViewStorageConnection = !session || sessionHasPermission(session, "storage:manage-node");
-  const commands = await projectCommands(sources, session, t);
+  const commands = await projectCommands(sources, session);
   const jobs = await projectJobs(sources, session);
   return [
     ...jobs,
@@ -264,8 +274,6 @@ export async function projectOperationTasks(sources: Sources, session: TeamSessi
       createdAt: toIso(item.createdAt),
       updatedAt: toIso(item.updatedAt),
       actor: actorName(item.creator),
-      progress: item.commandRequest ? formatWorkerProgress(item.commandRequest, t) : null,
-      logPreview: compactLogPreview([item.commandRequest ? formatWorkerProgress(item.commandRequest, t) : null]),
       workerId: item.commandRequest?.workerId ?? null,
       workerHeartbeatAt: item.commandRequest?.workerHeartbeatAt ? toIso(item.commandRequest.workerHeartbeatAt) : null,
       href: deploymentRunHref(item.id),

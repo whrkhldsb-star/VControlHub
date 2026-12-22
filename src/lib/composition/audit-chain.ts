@@ -34,6 +34,7 @@ import {
   serverTeamWhere,
   teamWhere,
 } from "@/lib/auth/team-scope";
+import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { readCommandApiToken, sanitizePolicyEvidenceForViewer } from "@/lib/command/policy-evidence";
 import { clampRolloutConcurrency } from "@/lib/command/schema";
@@ -288,7 +289,7 @@ export async function getAuditEvidenceChain(
           skipReason: target.skipReason ?? null,
           executionChannel: target.executionChannel ?? null,
           fallbackReason: target.fallbackReason ?? null,
-          outcomeUnknown: target.outcomeUnknown === true,
+          outcomeUnknown: isOutcomeUnknown(target),
           exitCode: bodyReadable ? target.exitCode : null,
           stdout: bodyReadable
             ? maskCommandOutput(tail?.stdout ?? null, COMMAND_DETAIL_OUTPUT_TAIL_CHARS)

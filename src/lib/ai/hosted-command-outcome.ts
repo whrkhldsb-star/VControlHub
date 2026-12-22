@@ -13,6 +13,7 @@
 
 import type { AiHostedActionStatus, CommandRequestStatus, Prisma } from "@prisma/client";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
+import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -228,7 +229,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
         serverName: target.server.name,
         status: target.status,
         exitCode: target.exitCode,
-        outcomeUnknown: target.outcomeUnknown,
+        outcomeUnknown: isOutcomeUnknown(target),
         stdout: redactOutput ? null : maskCommandOutput(target.stdout, 5_000),
         stderr: redactOutput ? null : maskCommandOutput(target.stderr, 2_000),
         ...(multiTarget ? { dispatchOrder: target.dispatchOrder ?? 0, skipReason: target.skipReason ?? null } : {}),

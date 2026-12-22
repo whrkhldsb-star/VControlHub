@@ -43,6 +43,14 @@ function getSourceLabels(t: (k: string, vars?: Record<string, string | number>) 
   };
 }
 
+/** A waiting request is withdrawn, a command stopped, a playbook run ended: each question and its button say which. */
+function cancelCopyOf(task: OperationTask | null) {
+  if (task?.playbookRun) return { title: "operationTasksPage.task.stopPlaybookRunConfirmTitle", description: "operationTasksPage.task.stopPlaybookRunConfirmDesc", confirm: "operationTasksPage.task.stopPlaybookRun" };
+  return task?.rawStatus === "PENDING_APPROVAL"
+    ? { title: "operationTasksPage.task.withdrawTitle", description: "operationTasksPage.task.withdrawDesc", confirm: "operationTasksPage.task.withdraw" }
+    : { title: "operationTasksPage.task.stopCommandTitle", description: "operationTasksPage.task.stopCommandDesc", confirm: "operationTasksPage.task.stopCommand" };
+}
+
 export function OperationTaskListClient({
   canCreateCommands = false,
   canReadCommands = false,
@@ -106,6 +114,7 @@ export function OperationTaskListClient({
   const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
   const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
+  const cancelCopy = cancelCopyOf(cancelTarget);
   const { run: runCancel, busyKey: cancellingKey } = useAsyncAction();
   const cancelling = cancellingKey !== null;
 
@@ -379,14 +388,10 @@ export function OperationTaskListClient({
       />
       <ConfirmDialog
         open={cancelTarget !== null}
-        title={cancelTarget?.playbookRun ? t("operationTasksPage.task.stopPlaybookRunConfirmTitle") : t("operationTasksPage.task.cancelConfirmTitle")}
-        description={
-          cancelTarget
-            ? t(cancelTarget.playbookRun ? "operationTasksPage.task.stopPlaybookRunConfirmDesc" : "operationTasksPage.task.cancelConfirmDesc", { title: getOperationTaskTitle(t, cancelTarget) })
-            : undefined
-        }
-        cancelLabel={t("common.cancel")}
-        confirmLabel={cancelTarget?.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel")}
+        title={t(cancelCopy.title)}
+        description={cancelTarget ? t(cancelCopy.description, { title: getOperationTaskTitle(t, cancelTarget) }) : undefined}
+        cancelLabel={t("operationTasksPage.task.back")}
+        confirmLabel={t(cancelCopy.confirm)}
         confirmVariant="danger-solid"
         busy={cancelling}
         onCancel={() => setCancelTarget(null)}

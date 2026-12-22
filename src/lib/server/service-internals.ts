@@ -2,7 +2,6 @@ import { isIP } from "node:net";
 import { Prisma } from "@prisma/client";
 
 import { revalidatePath } from "next/cache";
-
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -16,6 +15,7 @@ import {
   execRemoteCommand,
 } from "@/lib/ssh/client";
 import { config } from "@/lib/config/env";
+import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { serverCommandCounts } from "./service-profile-includes";
 import { hasPublishedGateway } from "./storage-endpoint";
 import { gatewayPredatesVerifiedUninstall } from "./direct-gateway-key";
@@ -522,7 +522,7 @@ export function enrichServer(
       targetStatus: target.status,
       executionChannel: target.executionChannel ?? null,
       fallbackReason: target.fallbackReason ?? null,
-      outcomeUnknown: target.outcomeUnknown === true,
+      outcomeUnknown: isOutcomeUnknown(target),
       createdAt: serializeDate(target.commandRequest.createdAt),
     })),
     latestMetric: server.metricSnapshots?.[0]

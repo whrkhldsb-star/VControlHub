@@ -121,7 +121,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
   const locale = await getServerLocale();
   const t = await serviceT(locale);
   const sources = await readOperationTaskSources(options, session, limit);
-  const tasks = await projectOperationTasks(sources, session, t);
+  const tasks = await projectOperationTasks(sources, session);
   const { unfilteredCounts } = sources;
 
   const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options), options.sort)

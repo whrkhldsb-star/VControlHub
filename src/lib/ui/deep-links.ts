@@ -15,11 +15,14 @@ export function directCommandHref(options?: {
 	serverId?: string;
 	snippetId?: string;
 	fromRequestId?: string;
+	/** Of that request, only the servers where it failed. */
+	onlyFailed?: boolean;
 }): string {
 	const params = new URLSearchParams();
 	if (options?.serverId) params.set("serverId", options.serverId);
 	if (options?.snippetId) params.set("snippetId", options.snippetId);
 	if (options?.fromRequestId) params.set("fromRequestId", options.fromRequestId);
+	if (options?.onlyFailed) params.set("targets", "failed");
 	const query = params.toString();
 	return query ? `/commands?${query}` : "/commands";
 }
