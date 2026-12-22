@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
-import { failedStepLine, runSource, statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
+import { activeRunLabel, failedStepLine, runSource, statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
 import type { SerializedPlaybook } from "./playbook-types";
 import { ActionButton } from "@/components/action-button";
 import { RowActions } from "@/components/row-actions-menu";
@@ -32,6 +32,8 @@ type PlaybookRunHistoryProps = {
   onCancelRun?: (run: RunSummary) => void;
   /** A run this page just started: the history opens to show how it went. */
   openRunId?: string;
+  /** The run the card itself offers to stop. */
+  cardRunId?: string;
 };
 
 function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t" | "canReadCommands"> & { run: RunSummary }) {
@@ -77,7 +79,7 @@ function RunSteps({ run, t, canReadCommands }: Pick<PlaybookRunHistoryProps, "t"
   );
 }
 
-export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = false, cancellingRunId = null, onCancelRun, openRunId }: PlaybookRunHistoryProps) {
+export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = false, cancellingRunId = null, onCancelRun, openRunId, cardRunId }: PlaybookRunHistoryProps) {
   const { locale } = useI18n();
   return (
     // A run started here opens the history (a dry run changed nothing else on the card to say it had run).
@@ -101,7 +103,7 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
                   </span>
                   {failedAt ? <span className="text-[var(--danger)]">{failedAt}</span>
                     : r.errorMessage && <span className="truncate text-[var(--danger)]">{r.errorMessage}</span>}
-                  {canRun && onCancelRun && isActiveRunStatus(r.status) && (
+                  {canRun && onCancelRun && isActiveRunStatus(r.status) && r.id !== cardRunId && (
                     <ActionButton size="xs" variant="danger" onClick={() => onCancelRun(r)} disabled={cancellingRunId === r.id}>
                       {cancellingRunId === r.id ? t("playbooksPage.action.stopping") : t("playbooksPage.action.stopRun")}
                     </ActionButton>
@@ -160,6 +162,8 @@ export const PlaybookCard = memo(function PlaybookCard({
   const isClaiming = busyAction === `claim:${playbook.id}`;
   const isDeleting = busyAction === `delete:${playbook.id}`;
   const playbookRuns = runs ?? [];
+  // Whoever may run it may stop it: while a run is under way, that is what the card offers.
+  const activeRun = playbookRuns.find((run) => isActiveRunStatus(run.status));
   const cancellingRunId = busyAction?.startsWith("cancel-run:") ? busyAction.slice("cancel-run:".length) : null;
   // An enabled Cron playbook always has a next run once saved: none means its expression yields no date.
   const scheduleInvalid = playbook.triggerType === "cron" && playbook.enabled && !playbook.nextRunAt;
@@ -176,6 +180,7 @@ export const PlaybookCard = memo(function PlaybookCard({
             <StatusBadge tone="accent" size="sm">
               {playbook.triggerType === "cron" ? t("playbooksPage.triggerType.cron") : playbook.triggerType === "manual" ? t("playbooksPage.triggerType.manual") : t("playbooksPage.triggerType.metric")}
             </StatusBadge>
+            {activeRun && <StatusBadge tone="accent" size="sm" role="status">{activeRunLabel(t, activeRun)}{activeRun.dryRun ? ` · ${t("playbooksPage.runHistory.dryRun")}` : ""}</StatusBadge>}
             {scheduleInvalid && (
               <StatusBadge tone="danger" size="sm" title={t("playbooksPage.schedule.invalidHint")}>
                 {t("playbooksPage.schedule.invalid")}
@@ -216,18 +221,28 @@ export const PlaybookCard = memo(function PlaybookCard({
             cancellingRunId={cancellingRunId}
             onCancelRun={onCancelRun ? (run) => onCancelRun(playbook, run) : undefined}
             openRunId={openRunId}
+            cardRunId={activeRun?.id}
           />
         </div>
         {/* Running stands on the card; the dry run, changes, the owner claim and deleting are in its menu. */}
         <RowActions
           name={playbook.name}
           menuTriggerId={`playbook-actions-${playbook.id}`}
-          primary={canRun && {
+          primary={canRun && (activeRun && onCancelRun ? {
+            label: t(cancellingRunId === activeRun.id ? "playbooksPage.action.stopping" : "playbooksPage.action.stopRun"),
+            onSelect: () => onCancelRun(playbook, activeRun),
+            busy: cancellingRunId === activeRun.id,
+          } : {
             label: isRunning ? t("playbooksPage.action.running") : t("playbooksPage.action.run"),
             onSelect: () => onTrigger(playbook.id, "run"),
             disabled: !playbook.enabled || isRunning || isDryRunning,
-          }}
+          })}
           items={[
+            canRun && activeRun && onCancelRun && {
+              label: t("playbooksPage.action.runBeside"),
+              onSelect: () => onTrigger(playbook.id, "run"),
+              disabled: !playbook.enabled || isRunning || isDryRunning,
+            },
             canRun && {
               label: isDryRunning ? t("playbooksPage.action.dryRunRunning") : t("playbooksPage.action.dryRun"),
               onSelect: () => onTrigger(playbook.id, "dry-run"),

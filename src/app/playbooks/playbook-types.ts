@@ -74,6 +74,14 @@ export function isActiveRunStatus(status: string): boolean {
 	return status === "queued" || status === "running";
 }
 
+/** How far a run that has not ended is: queued, or the step it is at ("运行中 · 第 2/3 步"). */
+export function activeRunLabel(t: Translate, run: Pick<PlaybookRunDto, "status" | "stepPlan" | "stepResults">): string {
+	const total = run.stepPlan?.length ?? 0;
+	if (run.status === "queued" || total === 0) return statusLabelFor(t, run.status);
+	const ended = run.stepResults.filter((step) => step.status !== "running").length;
+	return t("playbooksPage.status.runningStep", { number: Math.min(ended + 1, total), total });
+}
+
 export function runSource(context: unknown) {
 	if (!context || typeof context !== "object") return;
 	const value = "type" in context ? context.type : "source" in context ? context.source : null;

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { EmptyState, ListPanel, PageHeader, SurfacePanel, Toolbar } from "@/components/page-shell";
 import { File as FileIcon, Plus } from "@/components/icons";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
-import type { SerializedPlaybook, ServerOption } from "./playbook-types";
+import { isActiveRunStatus, type SerializedPlaybook, type ServerOption } from "./playbook-types";
 import dynamic from "next/dynamic";
 import { PanelLoading, retryPanel } from "@/components/lazy-panel";
 import { PlaybookCard } from "./playbook-card";
@@ -117,6 +117,13 @@ export function PlaybookListClient({
   const { startRunPolling, clearRunPolling } = usePlaybookRunPolling(refreshRuns);
   const { busyAction, startedRuns, deleteError, setDeleteError, handleTrigger, handleCancelRun, handleClaim, handleToggle, handleDelete } =
     usePlaybookActions({ setRunsByPlaybook, startRunPolling, clearRunPolling, refreshRuns, refresh, setPendingDelete });
+
+  // Runs the page finds under way (a schedule, an alert or another tab started them) are followed like its own.
+  useEffect(() => {
+    for (const [playbookId, runs] of Object.entries(initialRuns)) {
+      for (const run of runs) if (isActiveRunStatus(run.status)) startRunPolling(playbookId, run.id, run.dryRun ? "dry-run" : "run");
+    }
+  }, [initialRuns, startRunPolling]);
 
   const requestCancelRun = useCallback((playbook: SerializedPlaybook, run: RunSummary) => {
     setPendingCancel({ playbook, run });
@@ -283,7 +290,10 @@ export function PlaybookListClient({
       <ConfirmDialog
         open={pendingRun !== null}
         title={t("playbooksPage.runConfirm.title", { name: pendingRun?.name ?? "" })}
-        description={pendingRun ? t("playbooksPage.runConfirm.desc", { name: pendingRun.name, count: pendingRun.steps.length }) : undefined}
+        description={pendingRun ? <>
+          {t("playbooksPage.runConfirm.desc", { name: pendingRun.name, count: pendingRun.steps.length })}
+          {runsByPlaybook[pendingRun.id]?.some((run) => isActiveRunStatus(run.status)) ? <strong className="mt-2 block">{t("playbooksPage.runConfirm.beside")}</strong> : null}
+        </> : undefined}
         cancelLabel={t("common.cancel")}
         confirmLabel={t("playbooksPage.action.run")}
         confirmVariant="primary"

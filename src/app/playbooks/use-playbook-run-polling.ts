@@ -7,11 +7,11 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import type { PlaybookRunDto as RunSummary } from "@/lib/playbook/run-dto";
 import { dryRunStepCounts, statusLabelFor } from "./playbook-types";
 
-const RUN_POLL_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000, 180_000, 240_000, 300_000] as const;
+/** Every few seconds for the first minute, then four times a minute for half an hour: the card says which step a run is at. */
+const RUN_POLL_DELAYS_MS: readonly number[] = [2_000, 3_000, ...Array<number>(11).fill(5_000), ...Array<number>(120).fill(15_000)];
 
 /**
- * Follows a queued run until it ends, reading the playbook's run history at widening intervals, and says how it
- * ended. A run whose window passes without an end is reported as still unknown.
+ * Follows a run until it ends, reading the playbook's run history again and again, and says how it ended. A run whose window passes without an end is reported as still unknown.
  */
 export function usePlaybookRunPolling(refreshRuns: (playbookId: string) => Promise<RunSummary[]>) {
   const { t } = useI18n();

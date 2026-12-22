@@ -426,6 +426,19 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		await waitFor(() => expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument());
 	});
 
+	it("[G-09] says on the card which step a run is at, and offers to stop it where one would start it", async () => {
+		const user = userEvent.setup();
+		const run = { ...liveRun({}), stepPlan: [{ stepId: "a", name: "确认节点", targets: [] }, { stepId: "b", name: "重启", targets: [] }],
+			stepResults: [{ stepId: "a", status: "ok", startedAt: "2026-01-01T00:00:00.000Z", completedAt: "2026-01-01T00:00:01.000Z", summary: "" }, { stepId: "b", status: "running", startedAt: "2026-01-01T00:00:01.000Z", completedAt: "", summary: "" }] } as RunSummary;
+		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [run] }} servers={testServers} canManage canRun />, { locale: "zh" });
+		expect(screen.getByText("运行中 · 第 2/2 步")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "立即运行" })).toBeNull();
+		expect(screen.getByRole("button", { name: "停止运行" })).toBeInTheDocument();
+		// Another run beside it is a choice of its own, and says so.
+		await user.click(await openRowMenuItem(user, "并排再运行一次"));
+		expect(screen.getByRole("dialog", { name: "立即运行“夜间维护”？" })).toHaveTextContent("它的上一次运行还没有结束");
+	});
+
 	it("S1-P2-12: offers no stop button without playbook:run, and no command link without command:read", async () => {
 		const user = userEvent.setup();
 		const running = liveRun({ summaryCode: "command_dispatched", commandRequestId: "cmd_1" });
