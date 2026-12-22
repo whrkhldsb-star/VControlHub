@@ -82,7 +82,10 @@ export function nativeAgentUpdateCommand(hub: string, release: NativeWindowsAgen
     "$next=Join-Path $dir 'vch-agent.next.exe'",
     `$p=if($env:PROCESSOR_ARCHITECTURE -eq 'ARM64'){${program("arm64")}}else{${program("amd64")}}`,
     "(New-Object Net.WebClient).DownloadFile($p[0],$next)",
-    "if((Get-Item -LiteralPath $next).Length -ne $p[1] -or (Get-FileHash -LiteralPath $next -Algorithm SHA256).Hash -ne $p[2]){Remove-Item -LiteralPath $next -Force;throw 'The download is not the build this hub pins.'}",
+    // Not Get-FileHash: Windows PowerShell does not find it where PowerShell 7 put its modules first.
+    "$bytes=[IO.File]::ReadAllBytes($next)",
+    "$hash=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','')",
+    "if($bytes.Length -ne $p[1] -or $hash -ne $p[2]){Remove-Item -LiteralPath $next -Force;throw 'The download is not the build this hub pins.'}",
     "$run=Join-Path $dir 'update.ps1'",
     `[IO.File]::WriteAllBytes($run,[Convert]::FromBase64String('${script}'))`,
     "$q=[string][char]34",
