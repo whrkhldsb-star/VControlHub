@@ -32,6 +32,7 @@ vi.mock("@/lib/ssh/agent-transport", () => ({
 }));
 
 import { closeSshPool } from "@/lib/ssh/client";
+import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { ValidationError } from "@/lib/errors";
 import { resolveStoragePathWithinBase } from "../path-utils";
 import { deleteBackingObject, readBackingObject, renameBackingObject, statBackingObject, writeBackingObject } from "../fs-backend";
@@ -72,6 +73,7 @@ afterAll(async () => {
   rmSync(sandbox, { recursive: true, force: true });
 });
 
+const SEALED_PASSWORD = encryptServerPassword("storage-pass");
 const directNode = (basePath = join(sandbox, "root")) => ({
   id: "node-direct",
   name: "direct",
@@ -82,8 +84,7 @@ const directNode = (basePath = join(sandbox, "root")) => ({
   port: server.port,
   username: "storage",
   hostKeySha256: server.fingerprint,
-  // A plain stored password passes through decryptServerPassword (legacy).
-  server: { teamId: null, id: "srv", host: "127.0.0.1", port: server.port, username: "storage", managementMode: "DIRECT", operatingSystem: "LINUX", connectionType: "PASSWORD", password: "storage-pass", sshKey: null },
+  server: { teamId: null, id: "srv", host: "127.0.0.1", port: server.port, username: "storage", managementMode: "DIRECT", operatingSystem: "LINUX", connectionType: "PASSWORD", password: SEALED_PASSWORD, sshKey: null },
 }) as never;
 
 const agentNode = (basePath = join(sandbox, "root")) => ({
