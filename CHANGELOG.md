@@ -4,6 +4,8 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **The native Windows Agent of 0.2.1 is pinned (2026-12-22).** Server pages of Windows servers offer it for a first install, and "Update to vch-agent/0.2.1" to servers whose native Agent is connected.
+
 ## [0.2.1] - 2026-12-22
 
 - **Programs a Windows command starts keep running.** The native Agent of 0.2.0 ended everything a command had left running, a program started with `Start-Process` included, while the command reported success. They now go on, as they do on Linux and with the script Agent; a timeout or a cancellation still ends the whole process tree. When such a program holds on to the command's output, the result says that later output was not collected.
