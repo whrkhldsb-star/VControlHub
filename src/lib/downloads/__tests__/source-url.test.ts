@@ -25,9 +25,9 @@ describe("validateDownloadSourceUrl", () => {
     expect(validateDownloadSourceUrl("not a url").ok).toBe(false);
   });
 
-  it("rejects URLs with userinfo, explicit ports or excessive length", () => {
+  it("rejects URLs with userinfo, another protocol's port or excessive length", () => {
     expect(validateDownloadSourceUrl("https://user:pass@example.com/file").ok).toBe(false);
-    expect(validateDownloadSourceUrl("https://example.com:8443/file").ok).toBe(false);
+    expect(validateDownloadSourceUrl("https://example.com:22/file").ok).toBe(false);
     expect(validateDownloadSourceUrl(`https://example.com/${"a".repeat(4097)}`).ok).toBe(false);
   });
 
@@ -74,7 +74,8 @@ describe("why a download link is refused", () => {
     ["not a url", "下载链接格式无效", "The download link is not a valid URL"],
     ["ftp://example.com/file", "仅支持 HTTP、HTTPS 或磁力链接", "Only HTTP, HTTPS and magnet links are supported"],
     ["https://user:pass@example.com/file", "下载链接不能包含用户名或密码", "The download link must not contain a username or password"],
-    ["https://example.com:8443/file", "下载链接不能指定端口", "The download link must not specify a port"],
+    ["https://example.com:25/file", "下载链接的端口 25 属于其他协议（如邮件、SSH、DNS），不能用来下载。请使用网页服务器的端口，例如 80、443、8080 或 8443。",
+      "Port 25 in the download link belongs to another protocol (such as mail, SSH or DNS) and cannot be used for downloads. Use a web server's port, such as 80, 443, 8080 or 8443."],
     ["http://localhost/admin", "不允许下载内网或本地域名的资源", "Downloading from an internal or local domain is not allowed"],
     ["http://10.0.0.5/file", "不允许下载内网、本机或链路本地地址的资源", "Downloading from a private, loopback or link-local address is not allowed"],
   ])("%s", (url, chinese, english) => {
@@ -157,5 +158,29 @@ describe("sanitizeMagnetLink", () => {
   it("leaves a link without trackers alone and reports what the safe form is", async () => {
     expect(sanitizeMagnetLink("magnet:?xt=urn:btih:abcdef&dn=x")).toEqual({ url: "magnet:?xt=urn:btih:abcdef&dn=x", droppedTrackers: 0 });
     await expect(assertDownloadSourceUrlSafe("magnet:?xt=urn:btih:abcdef&tr=http%3A%2F%2Flocalhost%2Fa")).resolves.toEqual({ ok: true, url: "magnet:?xt=urn:btih:abcdef" });
+  });
+});
+
+describe("a download link may name a port", () => {
+  it.each(["http://files.example.com:8080/a.iso", "https://files.example.com:8443/a.iso", "https://files.example.com:9000/a.iso"])(
+    "[P3-9] accepts a web server's port and pins it with the address: %s", async (url) => {
+      lookupMock.mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }]);
+      const result = await assertDownloadSourceUrlSafe(url);
+      expect(result).toMatchObject({ ok: true, resolution: { hostname: "files.example.com", address: "93.184.216.34", port: Number(new URL(url).port) } });
+    });
+
+  it("[P3-9] pins the scheme's port when the link names none", async () => {
+    lookupMock.mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }]);
+    await expect(assertDownloadSourceUrlSafe("https://files.example.com/a.iso")).resolves.toMatchObject({ resolution: { port: 443 } });
+  });
+
+  it.each(["http://files.example.com:22/", "https://files.example.com:25/", "http://files.example.com:6667/", "http://files.example.com:0/"])(
+    "[P3-9] refuses another protocol's port: %s", async (url) => {
+      await expect(assertDownloadSourceUrlSafe(url)).resolves.toMatchObject({ ok: false, reason: expect.stringContaining("属于其他协议") });
+      expect(lookupMock).not.toHaveBeenCalledWith("files.example.com", expect.anything());
+    });
+
+  it("[P3-9] still refuses a private address whatever its port", () => {
+    expect(validateDownloadSourceUrl("http://127.0.0.1:3202/file")).toMatchObject({ ok: false, reason: "不允许下载内网、本机或链路本地地址的资源" });
   });
 });

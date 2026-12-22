@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { isMagnetLink } from "@/lib/downloads/helpers";
 import { t } from "@/lib/i18n/service-translations";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
+import { downloadSourcePort, isBadDownloadPort } from "./source-port";
 
 const DEFAULT_BLOCKED_HOSTNAME_SUFFIXES = [
   ".local",
@@ -78,7 +79,8 @@ export function sanitizeMagnetLink(value: string, options: ValidateDownloadSourc
 export type DownloadSourceResolution = {
   hostname: string;
   address: string;
-  port: 80 | 443;
+  /** The port the link connects to, pinned with the address (curl `--resolve host:port:address`). */
+  port: number;
 };
 
 function hostnameMatchesBlockedSuffix(hostname: string, suffixes: string[]): boolean {
@@ -125,8 +127,10 @@ function validateDownloadSourceUrlSyntax(
     return { ok: false, reason: t("apiDownloads.source.noCredentials") };
   }
 
-  if (parsed.port) {
-    return { ok: false, reason: t("apiDownloads.source.noPort") };
+  // Private and reserved addresses are refused by address below and the resolved one is pinned; a port only has to be
+  // one an ordinary web server listens on, not another protocol's.
+  if (parsed.port && isBadDownloadPort(Number(parsed.port))) {
+    return { ok: false, reason: t("apiDownloads.source.badPort", { port: parsed.port }) };
   }
 
   const hostname = parsed.hostname.toLowerCase();
@@ -168,7 +172,7 @@ export async function assertDownloadSourceUrlSafe(
       resolution: {
         hostname,
         address: selected.address,
-        port: syntax.url.protocol === "https:" ? 443 : 80,
+        port: downloadSourcePort(syntax.url),
       },
     };
   } catch {

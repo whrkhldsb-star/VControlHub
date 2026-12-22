@@ -60,3 +60,13 @@ describe("download remote command helpers", () => {
     expect(buildDirectDownloadCommand({ ...base, maxSpeedKb: 0 })).toContain("limit_rate=\n");
   });
 });
+
+describe("a download link with a port", () => {
+  it("[P3-9] pins curl to the validated address on the link's own port", () => {
+    const command = buildDirectDownloadCommand({
+      taskId: "task-port", url: "https://files.example.com:8443/a.iso", basePath: "/srv/cloud", physicalTargetDir: "/srv/cloud",
+      targetPath: "/srv/cloud", fileName: null, sourceResolution: { hostname: "files.example.com", address: "93.184.216.34", port: 8443 },
+    });
+    expect(command).toContain(`resolve_entry=${shellQuote("files.example.com:8443:93.184.216.34")}`.replace(/'/g, "'\\''"));
+  });
+});

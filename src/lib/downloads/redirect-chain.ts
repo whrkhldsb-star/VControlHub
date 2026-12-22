@@ -77,7 +77,8 @@ export function pinHttpSourceForAria2(
 	}
 	if (parsed.protocol !== "http:") return { uri: url, options: {} };
 	parsed.hostname = resolution.address.includes(":") ? `[${resolution.address}]` : resolution.address;
-	return { uri: parsed.toString(), options: { header: `Host: ${resolution.hostname}` } };
+	// The Host header names the port the link names, as a browser's would.
+	return { uri: parsed.toString(), options: { header: `Host: ${resolution.hostname}${parsed.port ? `:${parsed.port}` : ""}` } };
 }
 
 export function pinnedDownloadAgent(resolution: Pick<DownloadSourceResolution, "hostname" | "address">) {

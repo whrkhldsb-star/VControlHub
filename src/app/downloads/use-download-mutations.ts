@@ -17,6 +17,8 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
 		fileName: "", category: "", maxSpeedKb: "", batchMode: false, batchText: "",
 	});
 	const [submitting, setSubmitting] = useState(false);
+	// Busy from the first click: a second click in the same frame still sees the old `submitting`.
+	const submittingRef = useRef(false);
 	// Why the form was not accepted — shown in the form, by its button; a toast is gone while the form is still being read.
 	const [formError, setFormError] = useState<string | null>(null);
 
@@ -59,6 +61,8 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
 			setFormError(t("downloadsPage.error.invalidFilename"));
 			return;
 		}
+		if (submittingRef.current) return;
+		submittingRef.current = true;
 		setSubmitting(true);
 		try {
 			const destination = servers.find(server => server.id === form.serverId);
@@ -88,7 +92,7 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
 				}
 			}
 		}
-		finally { setSubmitting(false); }
+		finally { submittingRef.current = false; setSubmitting(false); }
 	};
 
 	return {

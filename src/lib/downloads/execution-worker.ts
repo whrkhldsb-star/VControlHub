@@ -28,6 +28,7 @@ import {
   resolveBoundDownloadEndpoint,
   type DownloadServer,
 } from "./execution";
+import { isBadDownloadPort } from "./source-port";
 import type { DownloadSourceResolution } from "./source-url";
 import { getDownloadTargetRelativePath } from "./target-path";
 import { isRecord } from "@/lib/type-guards";
@@ -85,8 +86,7 @@ export function parseDownloadExecutionJobPayload(
     typeof payload.userId === "string" && payload.userId.trim()
       ? payload.userId.trim()
       : null;
-  const sourcePort: 80 | 443 | undefined =
-    payload.sourcePort === 80 ? 80 : payload.sourcePort === 443 ? 443 : undefined;
+  const sourcePort = typeof payload.sourcePort === "number" && !isBadDownloadPort(payload.sourcePort) ? payload.sourcePort : undefined;
   const sourceResolution =
     typeof payload.sourceHostname === "string" &&
     typeof payload.sourceAddress === "string" &&

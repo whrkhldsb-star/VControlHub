@@ -1978,6 +1978,7 @@
   "downloadsPage.form.linkLabel.batch": "Download links (one per line)",
   "downloadsPage.form.linkLabel.single": "Download link",
   "downloadsPage.form.linkPlaceholder": "https://example.com/file.zip or magnet:?xt=urn:btih:...",
+  "downloadsPage.form.linkPortRule": "A link may name a port (such as :8080 or :8443), but not one of another protocol such as mail, SSH or DNS; private, loopback and reserved addresses are never downloaded from.",
   "downloadsPage.form.targetVps": "Destination drive",
   "downloadsPage.form.savePath": "Save path",
   "downloadsPage.form.fileNamePlaceholder": "Leave empty for auto",

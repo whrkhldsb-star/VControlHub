@@ -86,3 +86,21 @@ describe("pinHttpSourceForAria2", () => {
 		expect(pinHttpSourceForAria2("magnet:?xt=urn:btih:abc", undefined)).toEqual({ uri: "magnet:?xt=urn:btih:abc", options: {} });
 	});
 });
+
+describe("a port in a download link", () => {
+	it("[P3-9] keeps the port on aria2's pinned address and in the Host header", () => {
+		expect(pinHttpSourceForAria2("http://downloads.example.com:8080/a.iso", { hostname: "downloads.example.com", address: "203.0.113.10", port: 8080 })).toEqual({
+			uri: "http://203.0.113.10:8080/a.iso",
+			options: { header: "Host: downloads.example.com:8080" },
+		});
+	});
+
+	it("[P3-9] refuses a redirect to another protocol's port, and pins a web port the redirect names", async () => {
+		const toSmtp = vi.fn(async () => "http://cdn.example.net:25/");
+		await expect(resolveDownloadRedirects("https://downloads.example.com/x", { probe: toSmtp })).resolves.toMatchObject({ ok: false, reason: expect.stringContaining("25") });
+		const toAltPort = vi.fn(async (url: string) => (url.includes("downloads.example.com") ? "https://cdn.example.net:8443/file.iso" : null));
+		await expect(resolveDownloadRedirects("https://downloads.example.com/x", { probe: toAltPort })).resolves.toMatchObject({
+			ok: true, resolution: { hostname: "cdn.example.net", port: 8443 },
+		});
+	});
+});

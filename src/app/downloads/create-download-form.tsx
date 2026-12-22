@@ -118,9 +118,11 @@ export function CreateDownloadForm({
 						value={form.url}
 						onChange={(e) => onFormChange({ ...form, url: e.target.value })}
 						placeholder={t("downloadsPage.form.linkPlaceholder")}
+						aria-describedby="download-url-rule"
 						className={UI_INPUT}
 					/>
 					{form.url && <p className="text-xs text-[var(--text-muted)]">{urlTypeLabel(form.url, t)}</p>}
+					<p id="download-url-rule" className="text-xs text-[var(--text-muted)]">{t("downloadsPage.form.linkPortRule")}</p>
 				</div>
 			)}
 

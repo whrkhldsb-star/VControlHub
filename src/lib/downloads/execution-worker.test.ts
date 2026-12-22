@@ -740,3 +740,15 @@ describe("download execution durable job worker", () => {
     });
   });
 });
+
+describe("the pinned source of a queued download", () => {
+  const payload = (sourcePort: number) => ({ mode: "direct", taskId: "t-1", sourceHostname: "files.example.com", sourceAddress: "93.184.216.34", sourcePort });
+
+  it("[P3-9] keeps a web server's port with the pinned address", () => {
+    expect(parseDownloadExecutionJobPayload(payload(8443)).sourceResolution).toEqual({ hostname: "files.example.com", address: "93.184.216.34", port: 8443 });
+  });
+
+  it("[P3-9] drops a pin naming another protocol's port, so the download is resolved and checked again", () => {
+    expect(parseDownloadExecutionJobPayload(payload(25)).sourceResolution).toBeUndefined();
+  });
+});

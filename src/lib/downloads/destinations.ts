@@ -28,6 +28,7 @@ export async function listDownloadDestinations(session: TeamSession, readable: R
 			teamId: true,
 			name: true,
 			host: true,
+			port: true,
 			storageNode: { select: { ...downloadDriveSelect, teamId: true } },
 			managementMode: true,
 			agentFileShares: { orderBy: { storageNodeId: "asc" }, select: { teamId: true, node: { select: { ...downloadDriveSelect, teamId: true } } } },
@@ -57,7 +58,8 @@ export async function listDownloadDestinations(session: TeamSession, readable: R
 		});
 		const isDirect = strategy.mode === "direct-url";
 		const host = s.storageNode.host ?? s.host;
-		const port = s.storageNode.port ?? 22;
+		// A node that names no port of its own is reached on its server's SSH port.
+		const port = s.storageNode.port ?? s.port ?? 22;
 		const accessStatusLabel = t(isDirect ? "downloadsPage.access.direct" : "downloadsPage.access.relay", locale);
 		const accessDescription = !viewConnection ? accessStatusLabel
 			: isFileShare ? strategy.description
