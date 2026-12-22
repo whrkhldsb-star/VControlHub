@@ -124,7 +124,7 @@ describe("sync-job routes", () => {
 		}
 		mocks.guardCalls.length = 0;
 		mocks.listSyncJobs.mockResolvedValue({ jobs: [jobRow], nextCursor: null });
-		mocks.claim.mockResolvedValue({ runId: "run-1", execute: mocks.executeSyncJob });
+		mocks.claim.mockResolvedValue({ runId: "run-1", execute: mocks.executeSyncJob, started: Promise.resolve() });
 		mocks.createSyncJob.mockResolvedValue(jobRow);
 		mocks.updateSyncJob.mockResolvedValue(jobRow);
 		mocks.deleteSyncJob.mockResolvedValue({ id: "job_1" });
@@ -175,6 +175,7 @@ describe("sync-job routes", () => {
 				compress: false,
 				lastSyncAt: "2026-08-30T02:00:00.000Z",
 				lastSyncResult: "SUCCESS",
+				lastSyncError: null,
 				cancelRequestedAt: null,
 				sourceServer: { id: "srv_a", name: "a", host: "10.0.0.1" },
 				targetServer: { id: "srv_b", name: "b", host: "10.0.0.2" },
@@ -345,7 +346,7 @@ describe("sync-job routes", () => {
 			expect(mocks.auditUserAction).not.toHaveBeenCalled();
 		});
 
-		it("acknowledges the durable run before starting the transfer", async () => {
+		it("acknowledges the durable run once its checks have passed", async () => {
 			mocks.getSyncJob
 				.mockResolvedValueOnce(jobRow)
 				.mockResolvedValueOnce({ ...jobRow, status: "IDLE", lastSyncResult: "SUCCESS" });
@@ -365,7 +366,21 @@ describe("sync-job routes", () => {
 				syncType: "MIRROR",
 			});
 			expect(mocks.claim).toHaveBeenCalledWith("job_1", expect.objectContaining({ actor: session }));
-			expect(mocks.executeSyncJob).not.toHaveBeenCalled();
+			// Claimed before anything runs: the run's own checks start in the request, the transfer goes on after it.
+			expect(mocks.claim.mock.invocationCallOrder[0]).toBeLessThan(mocks.executeSyncJob.mock.invocationCallOrder[0]!);
+		});
+
+		it("[P2-5] answers a run its checks refused with the reason, as a client error", async () => {
+			const { SyncEndpointError } = await import("@/lib/sync/endpoint-failure");
+			const failure = new SyncEndpointError({ side: "target", server: "backup-box", directory: "/srv/copy" }, "missingCommand", { command: "realpath" });
+			mocks.claim.mockResolvedValueOnce({ runId: "run-1", execute: mocks.executeSyncJob, started: new Promise(() => {}) });
+			mocks.executeSyncJob.mockResolvedValueOnce({ ok: false, status: "ERROR", lastSyncResult: `Failed: ${failure.english}`, failure });
+			const res = await run.POST(req("POST"), idParams);
+			expect(res.status).toBe(422);
+			expect((await res.json()).error).toBe(failure.message);
+			// The refused run is still a run: audited like any other.
+			await mocks.after.mock.lastCall![0]();
+			expect(mocks.auditUserAction).toHaveBeenCalledWith("u_1", "sync_job.run", expect.objectContaining({ ok: false, status: "ERROR" }), undefined, "team_1");
 		});
 
 		it("records the failed transfer against the accepted run", async () => {

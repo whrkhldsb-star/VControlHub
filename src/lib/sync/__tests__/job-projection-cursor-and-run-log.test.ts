@@ -11,14 +11,14 @@ const db = vi.hoisted(() => ({
   shareAccessLog: { findMany: vi.fn(), groupBy: vi.fn() }, user: { findUnique: vi.fn() },
   mediaUploadSession: { findFirst: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
   mediaItem: { upsert: vi.fn(), createMany: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
-  syncJob: { findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() }, syncLog: { create: vi.fn() },
+  syncJob: { findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() }, syncLog: { create: vi.fn(), update: vi.fn() },
   server: { findMany: vi.fn() }, downloadTask: { updateMany: vi.fn() },
 }));
 const m = vi.hoisted(() => ({
   actor: null as SessionPayload | null, token: vi.fn(), tokenOwner: vi.fn(), node: vi.fn(), lock: vi.fn(),
   free: vi.fn(), shaRead: vi.fn(), stat: vi.fn(), remoteStat: vi.fn(), rename: vi.fn(), unlink: vi.fn(),
   index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(), csrf: vi.fn(),
-  readable: vi.fn(), after: vi.fn(), release: vi.fn(),
+  readable: vi.fn(), after: vi.fn(), release: vi.fn(), legs: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: async () => m.actor }));
@@ -35,6 +35,7 @@ vi.mock("@/lib/ssh/client", async original => ({ ...await original<typeof import
 vi.mock("@/lib/i18n/translations", async original => ({ ...await original<typeof import("@/lib/i18n/translations")>(), getServerLocale: async () => "en" }));
 vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after: m.after }));
 vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/sync/runtime-legs", () => ({ runSyncLegs: m.legs }));
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
 import { serializeSyncJob } from "@/lib/sync/serialize-job";
 import { listSyncJobs } from "@/lib/sync/service-crud";
@@ -81,14 +82,23 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
     const second = await listSyncJobs(actor, { limit: 1, cursor: first.nextCursor! }); expect(second.jobs.map(j => j.id)).toEqual(["j202"]); expect(second.nextCursor).toBeNull();
   });
 
-  it("S4B-P2-11: the HTTP acknowledgement identifies a persisted SyncLog before transfer begins", async () => {
+  it("S4B-P2-11: the HTTP acknowledgement identifies the SyncLog committed before any remote step of the run", async () => {
     m.actor = { ...actor, permissions: [...actor.permissions!, "server:ssh"] };
+    db.syncJob.findFirst.mockResolvedValue(null);
     db.syncJob.findFirst.mockResolvedValueOnce(job).mockResolvedValueOnce(job).mockResolvedValueOnce(null);
     db.syncJob.updateMany.mockResolvedValue({ count: 1 });
-    const response = await runSync(new Request("http://local/api/sync-jobs/job/run", { method: "POST" }), { params: Promise.resolve({ id: job.id }) });
-    expect(response.status).toBe(202); const body = await response.json();
-    expect(body).toMatchObject({ success: true, jobId: job.id, job: { id: job.id, status: "RUNNING" } });
-    expect(db.syncLog.create.mock.lastCall![0].data).toMatchObject({ id: body.runId, status: "RUNNING", syncJobId: job.id });
-    expect(db.syncLog.create.mock.invocationCallOrder[0]).toBeLessThan(m.after.mock.invocationCallOrder[0]!); expect(m.remote).not.toHaveBeenCalled();
+    // The run's checks start in the request; one that takes long is answered once the request stops waiting.
+    m.legs.mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const pending = runSync(new Request("http://local/api/sync-jobs/job/run", { method: "POST" }), { params: Promise.resolve({ id: job.id }) });
+      await vi.advanceTimersByTimeAsync(30_000);
+      const response = await pending;
+      expect(response.status).toBe(202); const body = await response.json();
+      expect(body).toMatchObject({ success: true, jobId: job.id, job: { id: job.id, status: "RUNNING" } });
+      expect(db.syncLog.create.mock.lastCall![0].data).toMatchObject({ id: body.runId, status: "RUNNING", syncJobId: job.id });
+      expect(db.syncLog.create.mock.invocationCallOrder[0]).toBeLessThan(m.after.mock.invocationCallOrder[0]!);
+      expect(db.syncLog.create.mock.invocationCallOrder[0]).toBeLessThan(m.remote.mock.invocationCallOrder[0] ?? Infinity);
+    } finally { vi.useRealTimers(); }
   });
 });

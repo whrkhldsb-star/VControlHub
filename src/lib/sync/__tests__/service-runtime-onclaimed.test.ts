@@ -14,7 +14,7 @@ const order: string[] = [];
 
 const prismaMock = {
   $executeRaw: vi.fn(async () => 1),
-    syncJob: { findFirst: vi.fn(async () => null),
+    syncJob: { findFirst: vi.fn(async () => null), findUnique: vi.fn(async () => ({ status: "RUNNING" })),
     updateMany: vi.fn(async (args: { data: { status?: string } }) => {
       if (args.data.status === "RUNNING") order.push("cas");
       return { count: 1 };
@@ -66,6 +66,7 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 const { claimSyncJob, executeSyncJob, requestSyncJobCancel } = await import("../service-runtime");
+const { t } = await import("@/lib/i18n/service-translations");
 const { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS } = await import("../cancel");
 
 beforeEach(() => {
@@ -173,16 +174,16 @@ describe("executeSyncJob onClaimed ordering", () => {
     });
     const onClaimed = vi.fn();
 
-    await expect(executeSyncJob("job-1", { onClaimed })).rejects.toThrow(
-      /already running or paused/,
-    );
+    // A second start is refused with a sentence, as a conflict a client can tell from an internal error.
+    await expect(executeSyncJob("job-1", { onClaimed })).rejects.toMatchObject({ status: 409, message: t("backend.sync.alreadyRunning") });
     expect(onClaimed).not.toHaveBeenCalled();
   });
 
   it("claims only the version and occurrence confirmed by the scheduler", async () => {
     const expectedOccurrence = { schedule: "every:1h", lastSyncAt: new Date(0), updatedAt: new Date(12345) };
     prismaMock.syncJob.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(executeSyncJob("job-1", { expectedOccurrence })).rejects.toThrow(/already running or paused/);
+    prismaMock.syncJob.findUnique.mockResolvedValueOnce({ status: "IDLE" });
+    await expect(executeSyncJob("job-1", { expectedOccurrence })).rejects.toMatchObject({ status: 409, message: t("backend.sync.changedMeanwhile") });
     expect(prismaMock.syncJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining(expectedOccurrence),
     }));

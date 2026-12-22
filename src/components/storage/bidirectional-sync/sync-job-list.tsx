@@ -1,5 +1,5 @@
 import { UI_INPUT } from "@/lib/ui/classes";
-import { ActionButton } from "@/components/action-button";
+import { RowActions } from "@/components/row-actions-menu";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { formatDateTime } from "@/lib/datetime/format";
 import { EmptyState } from "@/components/page-shell";
@@ -31,6 +31,8 @@ type SyncJobListProps = {
   patchSchedule: (id: string, next: string) => Promise<void>;
   openReport: (id: string) => Promise<void>;
   requestRun: (job: SyncJobRow) => Promise<void>;
+  /** Rehearse a run: what it would copy and delete, nothing written. */
+  openPreview: (job: SyncJobRow) => Promise<void>;
   openEdit: (job: SyncJobRow) => void;
   onCancel: (job: SyncJobRow) => void;
   onDelete: (job: SyncJobRow) => void;
@@ -38,7 +40,7 @@ type SyncJobListProps = {
 
 export function SyncJobList({
   jobs, loading, canManage, busyId, reportJobId, report,
-  patchSchedule, openReport, requestRun, openEdit, onCancel, onDelete,
+  patchSchedule, openReport, requestRun, openPreview, openEdit, onCancel, onDelete,
 }: SyncJobListProps) {
   const { t, locale, endpoint } = useSyncJobLabels();
   return (
@@ -79,37 +81,28 @@ export function SyncJobList({
                     </option>
                   ))}
                 </select>}
-                <ActionButton size="sm" variant="secondary"
-                  disabled={busyId === `rep-${job.id}`}
-                  onClick={() => void openReport(job.id)}>
-                  {t("filesPage.syncJobs.report")}
-                </ActionButton>
-                {canManage && <>
-                {job.status === "RUNNING" ? (
-                  <ActionButton size="sm" variant="secondary"
-                    disabled={busyId === `cancel-${job.id}` || Boolean(job.cancelRequestedAt)}
-                    onClick={() => onCancel(job)}>
-                    {job.cancelRequestedAt ? t("filesPage.syncJobs.cancelling") : t("filesPage.syncJobs.cancel")}
-                  </ActionButton>
-                ) : (
-                  <ActionButton size="sm" variant="secondary"
-                    disabled={busyId === job.id}
-                    onClick={() => requestRun(job)}>
-                    {t("filesPage.syncJobs.run")}
-                  </ActionButton>
-                )}
-                <ActionButton size="sm" variant="secondary"
-                  disabled={job.status === "RUNNING" || busyId === `edit-${job.id}`}
-                  title={job.status === "RUNNING" ? t("filesPage.syncJobs.editWhileRunning") : undefined}
-                  onClick={() => openEdit(job)}>
-                  {t("filesPage.syncJobs.edit")}
-                </ActionButton>
-                <ActionButton size="sm" variant="secondary"
-                  disabled={job.status === "RUNNING" || busyId === job.id}
-                  onClick={() => onDelete(job)}>
-                  {t("filesPage.syncJobs.delete")}
-                </ActionButton>
-                </>}
+                <RowActions
+                  name={job.name}
+                  primary={canManage ? (job.status === "RUNNING" ? {
+                    label: job.cancelRequestedAt ? t("filesPage.syncJobs.cancelling") : t("filesPage.syncJobs.cancel"),
+                    onSelect: () => onCancel(job), disabled: Boolean(job.cancelRequestedAt), busy: busyId === `cancel-${job.id}`,
+                  } : { label: t("filesPage.syncJobs.run"), onSelect: () => void requestRun(job), busy: busyId === job.id }) : {
+                    label: t("filesPage.syncJobs.report"), onSelect: () => void openReport(job.id), busy: busyId === `rep-${job.id}`,
+                  }}
+                  items={[
+                    canManage && {
+                      label: t("filesPage.syncJobs.preview"), onSelect: () => void openPreview(job), busy: busyId === `pre-${job.id}`,
+                      disabled: job.syncType === "BIDIRECTIONAL" || job.status === "RUNNING",
+                      note: job.syncType === "BIDIRECTIONAL" ? t("filesPage.syncJobs.previewTwoWay") : job.status === "RUNNING" ? t("filesPage.syncJobs.previewWhileRunning") : undefined,
+                    },
+                    canManage && { label: t("filesPage.syncJobs.report"), onSelect: () => void openReport(job.id), busy: busyId === `rep-${job.id}` },
+                    canManage && {
+                      label: t("filesPage.syncJobs.edit"), onSelect: () => openEdit(job), busy: busyId === `edit-${job.id}`,
+                      disabled: job.status === "RUNNING", note: job.status === "RUNNING" ? t("filesPage.syncJobs.editWhileRunning") : undefined,
+                    },
+                    canManage && { label: t("filesPage.syncJobs.delete"), danger: true, onSelect: () => onDelete(job), disabled: job.status === "RUNNING" || busyId === job.id },
+                  ]}
+                />
               </div>
             </div>
             <p className="mt-1 text-[var(--text-muted)]">

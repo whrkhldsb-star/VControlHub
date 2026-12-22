@@ -23,6 +23,7 @@ type Transfer = {
 	cancelSignal: AbortSignal;
 	refresh: () => Promise<void>;
 	onCleanupPending: () => void;
+	onTransferStart?: () => void;
 };
 
 async function authorizeReturnLeg(input: Transfer, forwardPaths: Awaited<ReturnType<typeof authorizeLeg>>) {
@@ -49,7 +50,7 @@ async function authorizeReturnLeg(input: Transfer, forwardPaths: Awaited<ReturnT
 }
 
 export async function runSyncLegs(input: Transfer) {
-	const { job, runId, manualActor, mirrorConsent, signal, cancelSignal, refresh, onCleanupPending } = input;
+	const { job, runId, manualActor, mirrorConsent, signal, cancelSignal, refresh, onCleanupPending, onTransferStart } = input;
 	// Authorised when created is not authorised now: the runner (or the
 	// creator, for a scheduled run) must still reach both enabled servers.
 	const actor = manualActor ?? await loadExecutionActor(job.createdBy, job.teamId);
@@ -87,6 +88,7 @@ export async function runSyncLegs(input: Transfer) {
 		// Bidirectional legs never delete, and the reverse leg fills a newly
 		// created side; one-way jobs must point at a real source.
 		createMissingSource: bidirectional,
+		onTransferStart,
 	});
 
 	let reverse: { stats: OneWaySyncStats } | null = null;

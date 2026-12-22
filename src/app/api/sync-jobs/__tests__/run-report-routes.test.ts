@@ -36,7 +36,7 @@ describe("sync job run and report routes", () => {
 		vi.clearAllMocks();
 		routeSession.current = customerSession(["storage:write", "storage:read"]);
 		mocks.getSyncJob.mockResolvedValue(job);
-		mocks.claim.mockResolvedValue({ runId: "receipt", execute: mocks.executeSyncJob });
+		mocks.claim.mockResolvedValue({ runId: "receipt", execute: mocks.executeSyncJob, started: Promise.resolve() });
 		mocks.executeSyncJob.mockResolvedValue({ ok: true, status: "IDLE", lastSyncResult: "ok" });
 		mocks.buildSyncReportView.mockReturnValue({ summary: "fine" });
 	});
@@ -55,7 +55,6 @@ describe("sync job run and report routes", () => {
 		expect(mocks.getSyncJob).toHaveBeenCalledWith("sync_1", expect.objectContaining({ currentTeamId: "team_1" }), true);
 		// A manual run is authorised as the person running it, not the creator.
 		expect(mocks.claim).toHaveBeenCalledWith("sync_1", expect.objectContaining({ actor: expect.objectContaining({ userId: "u_cust" }) }));
-		expect(mocks.executeSyncJob).not.toHaveBeenCalled();
 		await mocks.after.mock.lastCall![0]();
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "sync_job.run", expect.objectContaining({ jobId: "sync_1", ok: true }), undefined, "team_1");
 

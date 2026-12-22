@@ -138,7 +138,7 @@ export async function assertSyncEndpointsWithinReach(
 	const nodes = await prisma.storageNode.findMany({
 		where: { driver: { in: sshBoundDrivers }, serverId: { in: Array.from(new Set(endpoints.map((endpoint) => endpoint.serverId))) }, ...storageNodeTeamWhere(session) },
 		select: { id: true, driver: true, serverId: true, basePath: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
-			server: { select: SSH_CONNECTION_SERVER_SELECT } },
+			server: { select: { ...SSH_CONNECTION_SERVER_SELECT, name: true } } },
 	});
 	const paths: Awaited<ReturnType<typeof resolveStorageRemotePath>>[] = [];
 	for (const endpoint of endpoints) {
@@ -175,7 +175,7 @@ export async function assertSyncEndpointsWithinReach(
 			}
 			if (node.server?.operatingSystem !== "LINUX") throw new ForbiddenError(t("backend.server.linuxOnly"));
 			const side = endpoint === endpoints[0] ? "source" : "target";
-			paths.push(await atSyncEndpoint(side, resolveStorageRemotePath({ ...node, basePath: root }, relativePath, { allowRoot: true, credentials })));
+			paths.push(await atSyncEndpoint({ side, server: node.server.name, directory: endpoint.path }, resolveStorageRemotePath({ ...node, basePath: root }, relativePath, { allowRoot: true, credentials })));
 		}
 	}
 	return confined && !options.authorizeOnly ? paths : undefined;
@@ -302,6 +302,7 @@ export async function filterSyncHistory<T extends HistoryRow>(jobs: T[], session
 		return {
 			...job,
 			lastSyncResult: readable[0] ? receipts[0]?.result ?? null : null,
+			lastSyncError: readable[0] ? receipts[0]?.error ?? null : null,
 			syncLogs: (job.syncLogs ?? []).flatMap((log, j) =>
 				receipts[j] && !readable[j] ? [] : [{ ...log, errorMessage: receipts[j]?.error ?? null }]),
 		};

@@ -72,7 +72,7 @@ vi.mock("@/lib/ssh/client", () => ({
   }),
 }));
 
-import { executeSyncJob, previewMirrorRun } from "../service-runtime";
+import { executeSyncJob, previewSyncRun } from "../service-runtime";
 
 let root: string;
 let source: string;
@@ -95,7 +95,7 @@ function useJob(syncType: string, deleteOrphans = false) {
 }
 
 const actor: SessionPayload = { userId: "test", roles: ["admin"], currentTeamId: null, username: "test", mustChangePassword: false };
-const preview = () => previewMirrorRun("job-1", actor, new Date("2020-01-01"));
+const preview = () => previewSyncRun("job-1", actor, new Date("2020-01-01"));
 
 it("rejects an incomplete mirror inventory", () => {
   expect(() => readMirrorRoster(Buffer.from("f:1:1:4 file.png\0").toString("base64"))).toThrow(/incomplete/i);

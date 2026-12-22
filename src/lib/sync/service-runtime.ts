@@ -19,7 +19,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { formatBytes } from "@/lib/format/bytes";
 import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
@@ -27,6 +27,7 @@ import { logError } from "@/lib/logging";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { formatBidirectionalResult, isBidirectionalSyncType, mergeSyncStats } from "./bidirectional";
 import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SyncCancelledError } from "./cancel";
+import { SyncEndpointError } from "./endpoint-failure";
 import { cleanupEndpoint, encodeSyncRun, type SyncRunReceipt } from "./run-receipt";
 import { endpointIdentity, type MirrorConsent } from "./runtime-preflight";
 import { CLEANUP_PREFIX, STALE_SYNC_RUNNING_MS } from "./runtime-recovery";
@@ -34,7 +35,7 @@ import { runSyncLegs } from "./runtime-legs";
 import { assertExistingSyncJobReach, getSyncJob, getSyncJobForExecution } from "./service-crud";
 
 export { assertSyncRemoteSucceeded, parseRsyncOutput } from "./remote-result";
-export { previewMirrorRun } from "./runtime-preflight";
+export { previewSyncRun } from "./runtime-preflight";
 export { reclaimStaleRunningSyncJobs } from "./runtime-recovery";
 
 const SYNC_HEARTBEAT_MS = 5 * 60 * 1000;
@@ -55,6 +56,8 @@ export type ExecuteSyncJobResult = {
 	status: "IDLE" | "ERROR" | "RUNNING";
 	lastSyncResult: string | null;
 	errorMessage?: string;
+	/** What ended a failed run, for a caller that answers a person with it. */
+	failure?: unknown;
 };
 
 /**
@@ -74,7 +77,7 @@ export async function claimSyncJob(
 	},
 ) {
 	const job = await getSyncJobForExecution(jobId);
-	if (!job) throw new Error("Sync job not found");
+	if (!job) throw new NotFoundError(t("backend.sync.syncJobNotFound"));
 
 	// A platform administrator viewing all customers runs a customer's job inside that customer:
 	// both servers must still belong to it (a server moved to another customer is refused).
@@ -101,13 +104,16 @@ export async function claimSyncJob(
 			] },
 			select: { id: true },
 		});
-		if (busy) throw new Error("Sync destination is already in use");
+		if (busy) throw new ConflictError(t("backend.sync.destinationBusy"));
 		const claimed = await tx.syncJob.updateMany({
 			where: { id: jobId, updatedAt: job.updatedAt, ...options?.expectedOccurrence, status: { in: ["IDLE", "ERROR"] } },
 			// A stop request is addressed to one run: none is carried into this one, however the last one ended.
 			data: { status: "RUNNING", activeRunId: leaseId, cancelRequestedAt: null },
 		});
-		if (!claimed.count) throw new Error("Sync job is already running or paused");
+		if (!claimed.count) {
+			const now = await tx.syncJob.findUnique({ where: { id: jobId }, select: { status: true } });
+			throw new ConflictError(t(now?.status === "RUNNING" ? "backend.sync.alreadyRunning" : "backend.sync.changedMeanwhile"));
+		}
 		await tx.syncLog.create({ data: { id: leaseId, syncJobId: jobId, status: "RUNNING", errorMessage: encodeSyncRun(receipt) } });
 	});
 	const emitSyncInvalidation = () => {
@@ -122,14 +128,20 @@ export async function claimSyncJob(
 		});
 	};
 	emitSyncInvalidation();
-	return { runId: leaseId, execute: () => executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, mirrorConsent: options?.mirrorConsent, emitSyncInvalidation, onClaimed: options?.onClaimed }) };
+	// Settles once the transfer itself starts: everything before it is the run's preparation.
+	const started = Promise.withResolvers<void>();
+	return {
+		runId: leaseId, started: started.promise,
+		execute: () => executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, mirrorConsent: options?.mirrorConsent,
+			emitSyncInvalidation, onClaimed: options?.onClaimed, onTransferStart: () => started.resolve() }),
+	};
 }
 
 type SyncRun = {
 	mirrorConsent?: MirrorConsent;
 	job: NonNullable<Awaited<ReturnType<typeof getSyncJobForExecution>>>; jobId: string; runId: string;
 	owner: { id: string; status: "RUNNING"; activeRunId: string }; receipt: SyncRunReceipt; manualActor?: SessionPayload;
-	emitSyncInvalidation: () => void; onClaimed?: () => void | Promise<void>;
+	emitSyncInvalidation: () => void; onClaimed?: () => void | Promise<void>; onTransferStart?: () => void;
 };
 
 function monitorRun({ jobId, owner }: SyncRun) {
@@ -267,11 +279,13 @@ async function executeClaimedSyncJob(run: SyncRun): Promise<ExecuteSyncJobResult
 			});
 			return { ok: false, status: "IDLE", lastSyncResult: SYNC_CANCELLED_RESULT };
 		}
-		const errMsg = error instanceof Error ? error.message : String(error);
+		// A refusal on one of the servers is kept as a structured sentence, said in the reader's language on the page,
+		// and in English where the result is shown as stored.
+		const errMsg = error instanceof SyncEndpointError ? error.english : error instanceof Error ? error.message : String(error);
 		const lastSyncResult = `Failed: ${errMsg.slice(0, 200)}`;
 
 		await finish("ERROR", lastSyncResult, {
-			status: "FAILED", errorMessage: errMsg.slice(0, 2000), durationMs: duration, completedAt: new Date(),
+			status: "FAILED", errorMessage: error instanceof SyncEndpointError ? error.stored : errMsg.slice(0, 2000), durationMs: duration, completedAt: new Date(),
 		});
 
 		logError(`[SyncService] Job ${jobId} failed:`, error);
@@ -280,6 +294,7 @@ async function executeClaimedSyncJob(run: SyncRun): Promise<ExecuteSyncJobResult
 			status: "ERROR",
 			lastSyncResult,
 			errorMessage: errMsg.slice(0, 2000),
+			failure: error,
 		};
 	} finally {
 		await stop();
@@ -306,6 +321,31 @@ export async function requestSyncJobCancel(id: string, session?: Parameters<type
 	if (!marked.count) throw new ValidationError(t("backend.storageHardening.sync.notRunning"));
 	activeSyncCancels.get(job.activeRunId)?.abort(new SyncCancelledError());
 	return { id, runId: job.activeRunId };
+}
+
+/**
+ * "Sync now" on a job that deletes on its target first inspects both servers. When a server refuses that
+ * inspection, the start failed as surely as a run that fails its own checks: it is recorded as a failed run,
+ * so that the job shows it and its report keeps it. A job that is running meanwhile keeps its own record.
+ */
+export async function recordRefusedSyncStart(jobId: string, error: SyncEndpointError, startedAt: Date) {
+	const job = await getSyncJobForExecution(jobId);
+	if (!job) return;
+	const completedAt = new Date();
+	const recorded = await prisma.$transaction(async (tx) => {
+		const changed = await tx.syncJob.updateMany({ where: { id: jobId, status: { in: ["IDLE", "ERROR"] } }, data: { status: "ERROR", lastSyncResult: "Failed" } });
+		if (!changed.count) return false;
+		await tx.syncLog.create({ data: {
+			syncJobId: jobId, status: "FAILED", startedAt, completedAt, durationMs: completedAt.getTime() - startedAt.getTime(),
+			errorMessage: encodeSyncRun({
+				scope: { sourceServerId: job.sourceServerId, sourcePath: job.sourcePath, targetServerId: job.targetServerId, targetPath: job.targetPath },
+				result: `Failed: ${error.english.slice(0, 200)}`, error: error.stored,
+			}),
+		} });
+		return true;
+	});
+	if (recorded) publishOperationTasksUpdated({ source: "sync", teamId: job.teamId ?? null, ownerUserId: job.createdBy ?? null,
+		sourceServerId: job.sourceServerId, targetServerId: job.targetServerId, sourcePath: job.sourcePath, targetPath: job.targetPath });
 }
 
 export async function executeSyncJob(...args: Parameters<typeof claimSyncJob>): Promise<ExecuteSyncJobResult> {

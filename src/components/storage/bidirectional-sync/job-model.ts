@@ -2,6 +2,11 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 export type MirrorPreview = { revision: string; targetCount: number; deletions: number; percent: number; highLoss: boolean; targetPath: string };
 
+/** What a run would change, as the preview of a one-way job found it on both servers. */
+export type SyncPreview = MirrorPreview & {
+  changes: { copyCount: number; bytes: number; copies: string[]; deleteCount: number; deletions: string[] };
+};
+
 export type ServerOption = { id: string; name: string; host: string | null };
 
 export type SyncJobRow = {
@@ -16,6 +21,8 @@ export type SyncJobRow = {
   compress?: boolean;
   lastSyncAt: string | null;
   lastSyncResult: string | null;
+  /** Why the last run failed, as its record keeps it (a structured sentence when a server refused the start). */
+  lastSyncError?: string | null;
   cancelRequestedAt: string | null;
   sourceServer: ServerOption | null;
   targetServer: ServerOption | null;

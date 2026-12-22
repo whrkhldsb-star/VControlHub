@@ -48,6 +48,8 @@ export function readMirrorRoster(encoded: string) {
 		throw new Error("Mirror inventory incomplete or larger than 1 MiB; narrow the sync directories before running.");
 	}
 	const entries = new Map<string, string>();
+	// Size and whole-second mtime, the two things rsync's quick check compares before it copies a file.
+	const stats = new Map<string, { size: number; mtime: number }>();
 	const manifest: string[] = [], displaced: string[] = [];
 	for (const record of records) {
 		const space = record.indexOf(" ");
@@ -55,13 +57,47 @@ export function readMirrorRoster(encoded: string) {
 		const key = record.slice(space + 1);
 		if (entries.has(key)) throw new Error("Mirror directory changed during inventory");
 		entries.set(key, record[0]!);
+		const [, , , size, mtime] = record.slice(0, space).split(":");
+		stats.set(key, { size: Number(size) || 0, mtime: Math.floor(Number(mtime) || 0) });
 		manifest.push(`${record[0]} ${key}`);
 		// Moving a top-level entry aside changes its ctime. Its inode, size and mtime
 		// still identify it there. Other runs' private directories are never moved.
 		if (!/^\.vch-sync-(stage|prev)-/.test(key)) displaced.push(`${record.slice(0, space).replace(/:[^:]*$/, "")} ${key}`);
 	}
 	const sortedDigest = (items: string[]) => digest(Buffer.from([...items, MIRROR_ROSTER_END].sort().join("\0") + "\0", "latin1"));
-	return { entries, digest: digest(data), manifest: sortedDigest(manifest), displaced: sortedDigest(displaced) };
+	return { entries, stats, digest: digest(data), manifest: sortedDigest(manifest), displaced: sortedDigest(displaced) };
+}
+
+/** How many paths a preview lists of each kind. */
+export const SYNC_PREVIEW_PATHS = 100;
+
+/**
+ * What a one-way run would change, from the two inventories: the files and links rsync would copy (absent on the
+ * target, or another type, size or mtime there) and, for a run that deletes, what it would remove. Directories are
+ * created as their files need them and are not counted. Paths are shown as UTF-8, as a person named them.
+ */
+export function syncChangePlan(source: ReturnType<typeof readMirrorRoster>, target: ReturnType<typeof readMirrorRoster> | undefined, deletes: boolean) {
+	const shown = (key: string) => Buffer.from(key, "latin1").toString("utf8");
+	// The inventory is sorted by whole record; a person reads the paths in order (bytewise, as `LC_ALL=C ls` would).
+	const byPath = (entries: Map<string, string>) => [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	const copies: string[] = [];
+	let copyCount = 0, bytes = 0;
+	for (const [key, type] of byPath(source.entries)) {
+		if (type === "d") continue;
+		const here = source.stats.get(key)!, there = target?.stats.get(key);
+		if (target?.entries.get(key) === type && there && there.size === here.size && there.mtime === here.mtime) continue;
+		copyCount++;
+		if (type === "f") bytes += here.size;
+		if (copies.length < SYNC_PREVIEW_PATHS) copies.push(shown(key));
+	}
+	const deletions: string[] = [];
+	let deleteCount = 0;
+	for (const [key, type] of deletes && target ? byPath(target.entries) : []) {
+		if (source.entries.get(key) === type) continue;
+		deleteCount++;
+		if (deletions.length < SYNC_PREVIEW_PATHS) deletions.push(shown(key));
+	}
+	return { copyCount, bytes, copies, deleteCount, deletions };
 }
 
 export function mirrorDeletionPlan(binding: string[], source: ReturnType<typeof readMirrorRoster>, target?: ReturnType<typeof readMirrorRoster>) {

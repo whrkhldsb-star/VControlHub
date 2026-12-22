@@ -13,10 +13,11 @@ import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 import {
   directionKey, useSyncJobLabels, type MirrorPreview, type ReportPayload,
-  type ServerOption, type SyncJobDraft, type SyncJobRow,
+  type ServerOption, type SyncJobDraft, type SyncJobRow, type SyncPreview,
 } from "./bidirectional-sync/job-model";
 import { SyncJobEditFields, SyncJobForm, useSyncJobDraft } from "./bidirectional-sync/sync-job-form";
 import { SyncJobList } from "./bidirectional-sync/sync-job-list";
+import { SyncPreviewDialog } from "./bidirectional-sync/sync-preview-dialog";
 
 export function BidirectionalSyncPanel({ servers, canManage }: { canManage: boolean; servers: ServerOption[] }) {
   const { t, endpoint } = useSyncJobLabels();
@@ -33,6 +34,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   // Poll while a run is in progress so its result appears without a reload.
   const [hasRunning, setHasRunning] = useState(false);
   const [report, setReport] = useState<{ job: SyncJobRow; data: ReportPayload["report"] } | null>(null);
+  const [preview, setPreview] = useState<{ job: SyncJobRow; data: SyncPreview } | null>(null);
 
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
@@ -93,13 +95,17 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     setPendingDestructive(null);
   };
 
+  // A refused start is recorded on the job, and another tab may have started it: the list is read again either way.
   const runJob = async (id: string, preview?: MirrorPreview) => {
     await run(id, async () => {
-      if (preview) await api.post(`/api/sync-jobs/${id}/run`, undefined, { headers: {
-        "x-mirror-revision": preview.revision, "x-mirror-high-loss": preview.highLoss ? "1" : "0",
-      } });
-      else await api.post(`/api/sync-jobs/${id}/run`);
-      await load();
+      try {
+        if (preview) await api.post(`/api/sync-jobs/${id}/run`, undefined, { headers: {
+          "x-mirror-revision": preview.revision, "x-mirror-high-loss": preview.highLoss ? "1" : "0",
+        } });
+        else await api.post(`/api/sync-jobs/${id}/run`);
+      } finally {
+        await load();
+      }
     }, { fallback: t("filesPage.syncJobs.runFailed") });
     setPendingDestructive(null);
   };
@@ -107,12 +113,25 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const requestRun = async (job: SyncJobRow) => {
     if (job.deleteOrphans) {
       await run(job.id, async () => {
-        const preview = await api.post<MirrorPreview>(`/api/sync-jobs/${job.id}/run?preview=1`);
-        setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, preview.targetPath), preview });
+        try {
+          const preview = await api.post<MirrorPreview>(`/api/sync-jobs/${job.id}/run?preview=1`);
+          setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, preview.targetPath), preview });
+        } catch (cause) {
+          await load();
+          throw cause;
+        }
       }, { fallback: t("filesPage.syncJobs.runFailed") });
       return;
     }
     void runJob(job.id);
+  };
+
+  /** What a run would copy and delete, read from both servers; nothing is written on either. */
+  const openPreview = async (job: SyncJobRow) => {
+    await run(`pre-${job.id}`, async () => {
+      const data = await api.post<SyncPreview>(`/api/sync-jobs/${job.id}/run?preview=1&rehearse=1`);
+      setPreview({ job, data });
+    }, { fallback: t("filesPage.syncJobs.previewFailed") });
   };
 
   /** Ask the run to stop. The runner ends the transfer and cleans up; the list shows it a few seconds later. */
@@ -238,6 +257,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
         patchSchedule={patchSchedule}
         openReport={openReport}
         requestRun={requestRun}
+        openPreview={openPreview}
         openEdit={openEdit}
         onCancel={(job) => setPendingCancel({ id: job.id, label: job.name?.trim() || job.id })}
         onDelete={(job) => setPendingDelete({ id: job.id, label: job.name?.trim() || job.id })}
@@ -268,6 +288,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
           if (pendingCancel) void cancelJob(pendingCancel.id);
         }}
       />
+      <SyncPreviewDialog job={preview?.job ?? null} preview={preview?.data ?? null} onClose={() => setPreview(null)} />
       {/* Hidden while the delete confirmation is up, so the two dialogs never stack. */}
       <Dialog
         open={Boolean(editing) && !pendingDestructive}

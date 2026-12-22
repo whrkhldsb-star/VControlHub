@@ -1,9 +1,11 @@
+import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { shellQuote } from "@/lib/shell-quote";
 import { buildSshParamsFromServer, execRemoteCommand, resolvePinnedCustomerSshHost, type SshConnectionParams } from "@/lib/ssh/client";
 import type { ResolvedStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
 import type { OneWaySyncStats } from "./bidirectional";
+import { remoteStep, SyncEndpointError, type SyncEndpointLabel } from "./endpoint-failure";
 import { assertSyncRemoteSucceeded, parseRsyncOutput } from "./remote-result";
 import {
 	grantOneTimeTargetAccess,
@@ -53,6 +55,8 @@ export async function runOneWayRsync(input: {
 	allowTarFallback: boolean;
 	/** Only a leg that never deletes may create its own missing source. */
 	createMissingSource: boolean;
+	/** Called once everything is checked and prepared, just before the transfer itself starts. */
+	onTransferStart?: () => void;
 }): Promise<{ output: string; stats: OneWaySyncStats }> {
 	await input.checkOwnership();
 	const sourceSsh = { ...(input.sourceConnection ?? await buildSshParamsFromServer(input.sourceServer, input.sourceServer.sshKey, input.sourceServer.teamId)), signal: input.signal };
@@ -64,15 +68,18 @@ export async function runOneWayRsync(input: {
 	const targetUser = input.targetServer.username || "root";
 	const hostKeySha256 = input.targetServer.hostKeySha256;
 	// Target setup can run entirely over the Agent, but the source still opens SSH to that target.
-	if (targetSsh.enforceHostKeyPin && !hostKeySha256?.trim()) throw new Error(t("backend.ssh.hostKeyNotPinned"));
+	if (targetSsh.enforceHostKeyPin && !hostKeySha256?.trim()) throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
 	const legJobId = legFileStem(input.jobId, input.leg);
+	// The reverse leg of a two-way job reads from the job's target: a refusal names the job's own side.
+	const source: SyncEndpointLabel = { side: input.leg === "rev" ? "target" : "source", server: input.sourceServer.name, directory: input.sourcePath };
+	const target: SyncEndpointLabel = { side: input.leg === "rev" ? "source" : "target", server: input.targetServer.name, directory: input.targetPath };
 	// Credential mode hands the target's own key or password to the source: without one there is nothing to run with.
 	if (input.auth === "credential" && input.targetConnection?.passphrase) {
-		throw new Error("The target SSH key cannot be unlocked for rsync");
+		throw new BusinessError(t("backend.sync.targetKeyLocked", { server: target.server }));
 	}
 	const targetCredentials = input.auth === "credential" ? (input.targetConnection ?? decryptSyncTargetCredentials(input.targetServer)) : null;
 	if (targetCredentials && !targetCredentials.privateKey && !targetCredentials.password) {
-		throw new Error("Target server has no SSH key or password configured");
+		throw new BusinessError(t("backend.sync.targetNoCredentials", { server: target.server }));
 	}
 	// Everything this leg leaves in the source host's /tmp, removed when it ends.
 	const sourceFiles: string[] = [];
@@ -85,6 +92,8 @@ export async function runOneWayRsync(input: {
 			mirrorConsent: input.mirrorConsent,
 			sourceSsh,
 			targetSsh,
+			sourceName: source.server,
+			targetName: target.server,
 			sourcePath: input.sourcePath,
 			targetPath: input.targetPath,
 			deleteOrphans: input.deleteOrphans,
@@ -100,14 +109,10 @@ export async function runOneWayRsync(input: {
 		});
 		// which may exit non-zero when missing; we still read stdout for MISSING
 		const useTar = whichResult.stdout.trim() === "MISSING";
-		if (useTar && !input.allowTarFallback) {
-			throw new Error(
-				"Bidirectional sync requires rsync on both VPS nodes; install rsync and retry. Tar fallback is disabled because it cannot preserve newer-wins semantics.",
-			);
-		}
+		// Two-way sync keeps the newer copy; the tar fallback cannot tell which one that is.
+		if (useTar && !input.allowTarFallback) throw new SyncEndpointError(source, "missingCommand", { command: "rsync" });
 		receiverLease = syncReceiverLeasePath(legJobId);
-		const prepared = await execRemoteCommand({ ...targetSsh, command: createSyncReceiverLease(receiverLease), timeout: 15000 });
-		assertSyncRemoteSucceeded(prepared, "creating receiver lease");
+		await remoteStep(target, execRemoteCommand({ ...targetSsh, command: createSyncReceiverLease(receiverLease), timeout: 15000 }));
 		await input.checkOwnership();
 		let command: string;
 		if (!targetCredentials) {
@@ -147,6 +152,7 @@ export async function runOneWayRsync(input: {
 			}
 		}
 		await input.checkOwnership();
+		input.onTransferStart?.();
 		const result = await execRemoteCommand({
 			...sourceSsh,
 			command,

@@ -64,6 +64,12 @@ export const zh: Record<string, string> = {
 	"backend.sync.unsafeSshPort": "不安全的 SSH 端口",
 	"backend.sync.pinnedSshSyncRequiresAKnownHostsPath": "固定主机密钥的 SSH 同步需要 known_hosts 路径",
 	"backend.sync.unsafeSshTransportPath": "不安全的 SSH 传输路径",
+	"backend.sync.alreadyRunning": "这个同步任务正在运行。请等它结束或先停止它，再重新开始。",
+	"backend.sync.previewTwoWay": "双向同步无法预览：哪一侧的文件保留，要在运行时逐个文件比较修改时间才能决定。",
+	"backend.sync.changedMeanwhile": "这个同步任务刚被修改或已运行过一次。请刷新页面，再决定是否运行。",
+	"backend.sync.destinationBusy": "另一个同步任务正在写入同一台目标服务器。请等它结束后再开始这个任务。",
+	"backend.sync.targetKeyLocked": "目标服务器 {server} 的 SSH 密钥带有口令，原方案无法把它交给 rsync 使用。请改用临时密钥登录，或重新导入不带口令的密钥。",
+	"backend.sync.targetNoCredentials": "目标服务器 {server} 没有配置 SSH 密钥或密码，原方案无法登录它。请在服务器设置中补上，或改用临时密钥登录。",
 };
 
 export const en: Record<string, string> = {
@@ -132,4 +138,10 @@ export const en: Record<string, string> = {
 	"backend.sync.unsafeSshPort": "Unsafe SSH port",
 	"backend.sync.pinnedSshSyncRequiresAKnownHostsPath": "Pinned SSH sync requires a known_hosts path",
 	"backend.sync.unsafeSshTransportPath": "Unsafe SSH transport path",
+	"backend.sync.alreadyRunning": "This sync is already running. Wait for it to finish, or stop it, before starting it again.",
+	"backend.sync.previewTwoWay": "A two-way sync cannot be previewed: which copy is kept is decided file by file, by modification time, while it runs.",
+	"backend.sync.changedMeanwhile": "This sync was changed or has just run. Reload the page, then decide whether to run it.",
+	"backend.sync.destinationBusy": "Another sync is writing to the same target server. Wait for it to finish, then start this one.",
+	"backend.sync.targetKeyLocked": "The SSH key of target server {server} has a passphrase, so the original method cannot hand it to rsync. Use the one-time key login, or import the key again without a passphrase.",
+	"backend.sync.targetNoCredentials": "Target server {server} has no SSH key or password, so the original method cannot log in to it. Add one in the server's settings, or use the one-time key login.",
 };

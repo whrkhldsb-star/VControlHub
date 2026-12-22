@@ -539,7 +539,7 @@ describe("credential mode (the original way)", () => {
     const result = await executeSyncJob("job-1");
 
     expect(result.ok).toBe(false);
-    expect(result.errorMessage).toBe("Target server has no SSH key or password configured");
+    expect(result.failure).toMatchObject({ status: 422, message: expect.stringContaining("backup") });
     expect(remote.calls).toEqual([]);
   });
 });

@@ -197,12 +197,17 @@ export function parseSyncSourceProbe(output: string): SyncSourceState | null {
 	return match ? (match[1] as SyncSourceState) : null;
 }
 
-/** Create the target and report whether it already holds entries. */
-export function buildSyncTargetPrepareCommand(targetPath: string, confined = false, mirror = false, inspectOnly = false): string {
+/**
+ * Create the target and report whether it already holds entries. A run that deletes there (`mirror`) refuses a
+ * system directory as it resolved; `describe` identifies the directory for its inventory (every deleting run, and
+ * a preview of any one-way job).
+ */
+export function buildSyncTargetPrepareCommand(targetPath: string, confined = false, mirror = false, inspectOnly = false, describe = mirror): string {
 	if (confined) return [
 		...(inspectOnly ? [`if [ ! -e ${shellQuote(targetPath)} ] && [ ! -L ${shellQuote(targetPath)} ]; then echo VCH_SYNC_TARGET=missing; exit 0; fi`, enterPhysicalDirectory(targetPath)] : [preparePhysicalDirectory(targetPath)]),
 		'if [ -z "$(ls -A . | head -n 1)" ]; then echo VCH_SYNC_TARGET=empty; else echo VCH_SYNC_TARGET=nonempty; fi',
-		...(mirror ? [checkPhysicalDeleteTarget("."), describeMirrorDirectory] : []),
+		...(mirror ? [checkPhysicalDeleteTarget(".")] : []),
+		...(describe ? [describeMirrorDirectory] : []),
 	].join("\n");
 	const target = shellQuote(targetPath);
 	return `mkdir -p -- ${target} && if [ -z "$(ls -A ${target} 2>/dev/null | head -n 1)" ]; then echo VCH_SYNC_TARGET=empty; else echo VCH_SYNC_TARGET=nonempty; fi`;

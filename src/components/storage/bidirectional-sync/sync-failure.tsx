@@ -1,11 +1,29 @@
+import { decodeStructuredMessage, localizeStructuredMessage } from "@/lib/i18n/structured-message";
 import { sshFailureKind } from "@/lib/ssh/host-key-error";
 import { SYNC_CANCELLED_RESULT } from "@/lib/sync/cancel";
 import { syncResultLabel } from "../sync-result-label";
 import { useSyncJobLabels, type SyncJobRow } from "./job-model";
 
 export function SyncFailure({ job, reason }: { job: SyncJobRow; reason: string }) {
-	const { t } = useSyncJobLabels();
+	const { t, locale } = useSyncJobLabels();
 	if (reason === SYNC_CANCELLED_RESULT) return <p>{syncResultLabel(reason, t)}</p>;
+	// A run refused by one of its servers stored the sentence that names the side, the server, the directory and why.
+	const structured = decodeStructuredMessage(reason);
+	const sentence = structured && localizeStructuredMessage(structured, locale);
+	if (structured && sentence) {
+		const detail = structured.params?.detail;
+		return (
+			<div className="mt-1 break-words text-[var(--text-secondary)]">
+				<p>{sentence}</p>
+				{detail && !structured.code.startsWith("backend.stored.sync.checkFailed.") ? (
+					<details className="mt-1">
+						<summary className="cursor-pointer">{t("storagePage.syncTechnicalDetails")}</summary>
+						<p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p>
+					</details>
+				) : null}
+			</div>
+		);
+	}
 	const match = /^\[(source|target)\] ([\s\S]+)/.exec(reason);
 	const detail = match?.[2] ?? reason;
 	const source = match?.[1] === "source";
@@ -32,7 +50,7 @@ export function SyncJobResult({ job, error }: { job: SyncJobRow; error?: string 
 	const result = job.lastSyncResult;
 	if (!result) return null;
 	if (result.startsWith("Failed: ") && !result.startsWith("Failed: reclaimed stale RUNNING")) {
-		return <SyncFailure job={job} reason={error ?? result.slice("Failed: ".length)} />;
+		return <SyncFailure job={job} reason={error ?? job.lastSyncError ?? result.slice("Failed: ".length)} />;
 	}
 	const partial = /^Partial: forward completed \((\d+) files, .+?\); reverse failed: ([\s\S]+?)\. Bidirectional sync is not transactional\.$/.exec(result);
 	if (partial) {

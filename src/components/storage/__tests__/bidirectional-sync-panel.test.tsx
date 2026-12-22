@@ -2,12 +2,19 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import { MORE_ACTIONS } from "@/test/row-actions";
 import { BidirectionalSyncPanel } from "../bidirectional-sync-panel";
 
 const servers = [
 	{ id: "server-a", name: "Source", host: "10.0.0.1" },
 	{ id: "server-b", name: "Target", host: "10.0.0.2" },
 ];
+
+/** A row shows one action; the others are in its "⋯" menu. */
+async function rowMenuItem(name: string | RegExp) {
+	fireEvent.click(await screen.findByRole("button", { name: MORE_ACTIONS }));
+	return screen.findByRole("menuitem", { name });
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -153,7 +160,8 @@ describe("BidirectionalSyncPanel", () => {
 		expect(await screen.findByRole("button", { name: "停止同步" })).toBeEnabled();
 		expect(screen.queryByRole("button", { name: "立即同步" })).not.toBeInTheDocument();
 		// It is not edited while it runs.
-		expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
+		expect(await rowMenuItem(/^编辑/)).toHaveAttribute("aria-disabled", "true");
+		fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 		fireEvent.click(screen.getByRole("button", { name: "停止同步" }));
 		expect(await screen.findByText("“nightly”正在运行。停止后已传输的文件会保留，下次同步从中断处继续。")).toBeVisible();
 		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
@@ -191,7 +199,7 @@ describe("BidirectionalSyncPanel", () => {
 			.mockResolvedValue(jsonResponse({ jobs: [{ ...job, name: "mirror v2" }] }));
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
-		fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+		fireEvent.click(await rowMenuItem("编辑"));
 		const dialog = await screen.findByRole("dialog", { name: "编辑同步任务" });
 		fireEvent.change(within(dialog).getByLabelText("任务名称"), { target: { value: "mirror v2" } });
 		fireEvent.change(within(dialog).getByLabelText("目标路径"), { target: { value: "/data/c" } });
@@ -221,7 +229,7 @@ describe("BidirectionalSyncPanel", () => {
 			.mockResolvedValue(jsonResponse({ jobs: [{ ...job, deleteOrphans: true }] }));
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
-		fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+		fireEvent.click(await rowMenuItem("编辑"));
 		const dialog = await screen.findByRole("dialog", { name: "编辑同步任务" });
 		fireEvent.click(within(dialog).getByLabelText("删除目标端多余文件（仅镜像）"));
 		fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
@@ -266,7 +274,7 @@ describe("BidirectionalSyncPanel", () => {
 			);
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
-		fireEvent.click(await screen.findByRole("button", { name: "报告" }));
+		fireEvent.click(await rowMenuItem("报告"));
 
 		expect(await screen.findByText("reverse leg failed: disk full")).toBeVisible();
 	});
@@ -276,5 +284,46 @@ describe("BidirectionalSyncPanel", () => {
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("同步服务不可用");
+	});
+});
+
+describe("BidirectionalSyncPanel preview", () => {
+	beforeEach(() => {
+		vi.stubGlobal("fetch", vi.fn());
+		document.cookie = "csrf_token=test-token";
+	});
+
+	it("[P3-7] shows what a run would copy and delete, from the row's menu", async () => {
+		const job = {
+			id: "job-p", name: "photos", syncType: "MIRROR", status: "IDLE", schedule: null, deleteOrphans: true,
+			sourcePath: "/srv/photos", targetPath: "/backup/photos", lastSyncAt: null, lastSyncResult: null, cancelRequestedAt: null,
+			sourceServer: servers[0], targetServer: servers[1],
+		};
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
+			.mockResolvedValueOnce(jsonResponse({ revision: "r", targetCount: 4, deletions: 1, percent: 25, highLoss: false, targetPath: "/backup/photos",
+				changes: { copyCount: 3, bytes: 3000, copies: ["latest", "photos/a.jpg", "photos/b.jpg"], deleteCount: 1, deletions: ["old.log"] } }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+
+		fireEvent.click(await rowMenuItem("预览"));
+		const dialog = await screen.findByRole("dialog", { name: "预览：photos" });
+		expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-p/run?preview=1&rehearse=1");
+		expect(within(dialog).getByText(/运行会复制 3 个文件/)).toBeVisible();
+		expect(within(dialog).getByText("运行会删除目标中的 1 项。")).toBeVisible();
+		expect(within(dialog).getByText("photos/a.jpg")).toBeVisible();
+		expect(within(dialog).getByText("old.log")).toBeVisible();
+		expect(within(dialog).getByText(/没有写入任何内容/)).toBeVisible();
+	});
+
+	it("[P3-7] says in the menu why a two-way job has no preview", async () => {
+		vi.mocked(globalThis.fetch).mockResolvedValueOnce(jsonResponse({ jobs: [{
+			id: "job-2", name: "both", syncType: "BIDIRECTIONAL", status: "IDLE", schedule: null, deleteOrphans: false,
+			sourcePath: "/a", targetPath: "/b", lastSyncAt: null, lastSyncResult: null, cancelRequestedAt: null,
+			sourceServer: servers[0], targetServer: servers[1],
+		}] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+		const item = await rowMenuItem(/^预览/);
+		expect(item).toHaveAttribute("aria-disabled", "true");
+		expect(item).toHaveTextContent("双向同步无法预览");
 	});
 });
