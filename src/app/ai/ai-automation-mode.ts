@@ -15,7 +15,7 @@
  * ceiling (`plan`) for older conversations and API clients; the page shows it as the Manual tier.
  */
 
-import { DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
+import { DEFAULT_FULL_AUTO_TTL_MINUTES, isAutomaticMode, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
 import type { CommandRiskAssessment } from "@/lib/command/risk-classifier";
 import { maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-level";
 import { parseParams } from "./ai-hosted-action-utils";
@@ -131,6 +131,17 @@ export function modeLockReason(mode: AutomationMode, caps: AiCapabilities): Mode
 /** The tiers this account may choose, in order (Manual always). */
 export function permittedModes(caps: AiCapabilities): AutomationMode[] {
 	return AUTOMATION_TIERS.filter((mode) => modeLockReason(mode, caps) === null);
+}
+
+/**
+ * The tier a new conversation starts in: that of the conversation used last, because the choice is about how someone
+ * works, not about one chat. Full auto asks for a duration each time, so Auto takes its place.
+ */
+export function startingTier(
+	caps: AiCapabilities,
+	last: { automationMode?: AutomationMode | null; hostingEnabled?: boolean } | undefined,
+): "ASSISTED" | "AUTO" {
+	return last?.hostingEnabled && isAutomaticMode(last.automationMode) && modeLockReason("AUTO", caps) === null ? "AUTO" : "ASSISTED";
 }
 
 export type EffectiveModeReason = "expired" | ModeLockReason | "target_policy_ceiling";

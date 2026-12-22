@@ -7,6 +7,7 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 ### Changed
 
 - **Auto mode finishes a job without stopping halfway.** It may make 20 changes per message, use 25 tool rounds per answer and continue by itself ten times in a row, as Full auto does; it stopped after 6, 10 and 3, often in the middle of an install, its configuration and the restart. A command for several servers no longer needs a confirmation from the sixth server on: the first server still runs alone and a failure stops the rest. High-risk commands still ask first.
+- **A new AI conversation keeps the tier of the last one.** It started in Manual every time, so somebody who works in Auto had to choose it again for each conversation. After Full auto, which asks for a duration each time, a new conversation starts in Auto.
 
 ## [0.2.0] - 2026-12-22
 

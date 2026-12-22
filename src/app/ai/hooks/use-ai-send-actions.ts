@@ -26,8 +26,8 @@ export type NewConversationOptions = {
   /** Servers to pin at creation (a `/ai?server=<id>` deep link, or the quick start). */
   pinnedServerIds?: string[];
   /**
-   * The tier to start in (the quick start): Manual or Auto. Full auto is never created directly — the conversation
-   * starts in Manual and its confirmation dialog opens, which asks for the duration.
+   * The tier to start in when it was chosen (the quick start): Manual or Auto. Full auto is never created directly —
+   * the conversation starts in Manual and its confirmation dialog opens, which asks for the duration.
    */
   automationMode?: "ASSISTED" | "AUTO";
 };
@@ -51,6 +51,7 @@ export function useAiSendActions({
   openProviderPanel,
   addToast,
   serverToolsByDefault = false,
+  startingTier = "ASSISTED",
 }: {
   activeConvId: string | null;
   owner: string | undefined;
@@ -69,8 +70,10 @@ export function useAiSendActions({
   setActiveConvId: (id: string | null) => void;
   openProviderPanel?: () => void;
   addToast: ToastFn;
-  /** The account may use the server tools (`server:ssh`): a new conversation starts with them on, in Manual mode. */
+  /** The account may use the server tools (`server:ssh`): a new conversation starts with them on. */
   serverToolsByDefault?: boolean;
+  /** The tier it starts in unless one is chosen (`startingTier` in ai-automation-mode). */
+  startingTier?: "ASSISTED" | "AUTO";
 }) {
   const { t } = useI18n();
   const { current, remember, clear, edit } = useUnsentQuestion(owner, activeConvId, setInput);
@@ -139,9 +142,8 @@ export function useAiSendActions({
 
   /**
    * Create a conversation with the default provider. For an account that may use them, the server tools are on
-   * from the start, in Manual mode: every change still waits for the user's confirmation, and the assistant no
-   * longer answers a first "check my server" with "I have no tools" until a switch in the settings is found. A
-   * server deep link (`/ai?server=<id>`) also passes the server to pin.
+   * from the start, so the assistant does not answer a first "check my server" with "I have no tools" until a switch
+   * in the settings is found. A server deep link (`/ai?server=<id>`) also passes the server to pin.
    */
   const handleNewConv = useCallback(async (options?: NewConversationOptions): Promise<string | null> => {
     const defaultProvider =
@@ -153,7 +155,7 @@ export function useAiSendActions({
       return null;
     }
     const pinnedServerIds = options?.pinnedServerIds?.filter(Boolean) ?? [];
-    const automationMode = options?.automationMode ?? "ASSISTED";
+    const automationMode = options?.automationMode ?? startingTier;
     try {
       const data = await api.post<{ conversation?: ConvItem }>("/api/ai/conversations", {
         providerId: defaultProvider.id,
@@ -185,6 +187,7 @@ export function useAiSendActions({
     openProviderPanel,
     addToast,
     serverToolsByDefault,
+    startingTier,
     t,
   ]);
 

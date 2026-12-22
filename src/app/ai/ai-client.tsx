@@ -7,7 +7,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { AiAttachmentsPreview } from "./ai-attachments-preview";
-import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
+import { type AiCapabilities, DEFAULT_AI_CAPABILITIES, startingTier } from "./ai-automation-mode";
 import { AiChatHeader } from "./ai-chat-header";
 import { AiComposerToolbar } from "./ai-composer-toolbar";
 import { AiEmptyState } from "./ai-empty-state";
@@ -114,6 +114,7 @@ export function AiClient({
     openProviderPanel: canManageProviders ? () => setShowProviders(true) : undefined,
     currentModelCaps,
     serverToolsByDefault: capabilities.canUseServerTools === true,
+    startingTier: startingTier(capabilities, conversations[0]),
     addToast,
   });
   const { composerDirty, handleNewConv, resetDraft, sendDraft } = composer;

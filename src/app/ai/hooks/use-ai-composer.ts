@@ -17,6 +17,7 @@ export function useAiComposer({
   openProviderPanel,
   currentModelCaps,
   serverToolsByDefault,
+  startingTier,
   addToast,
 }: {
   workspace: UseConversationsResult;
@@ -26,6 +27,7 @@ export function useAiComposer({
   openProviderPanel?: () => void;
   currentModelCaps: ModelCapabilities;
   serverToolsByDefault: boolean;
+  startingTier: "ASSISTED" | "AUTO";
   addToast: ToastFn;
 }) {
   const { t } = useI18n();
@@ -83,6 +85,7 @@ export function useAiComposer({
     openProviderPanel,
     addToast,
     serverToolsByDefault,
+    startingTier,
   });
 
   const composerDirty = Boolean(input.trim() || imageUrls.length > 0 || fileAttachments.length > 0);

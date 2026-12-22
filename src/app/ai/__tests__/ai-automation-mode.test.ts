@@ -11,6 +11,7 @@ import {
 	permittedModes,
 	predictInlineExecution,
 	resolveEffectiveMode,
+	startingTier,
 } from "../ai-automation-mode";
 
 const caps = (overrides: Partial<AiCapabilities> = {}): AiCapabilities => ({
@@ -48,6 +49,18 @@ describe("AI working mode rules (client mirror of lib/ai/execution-mode)", () =>
 		expect(modeLockReason("ASSISTED", caps({ aiMaxAutomationMode: "plan" }))).toBeNull();
 		expect(modeLockReason("AUTO", caps({ aiMaxAutomationMode: "plan" }))).toBe("platform_ceiling");
 		expect(modeLockReason("PLAN_ONLY", caps({ aiMaxAutomationMode: "plan" }))).toBeNull();
+	});
+
+	it("starts a new conversation in the tier used last, and never in Full auto by itself", () => {
+		expect(startingTier(caps(), undefined)).toBe("ASSISTED");
+		expect(startingTier(caps(), { automationMode: "ASSISTED", hostingEnabled: true })).toBe("ASSISTED");
+		expect(startingTier(caps(), { automationMode: "AUTO", hostingEnabled: true })).toBe("AUTO");
+		expect(startingTier(caps(), { automationMode: "FULL_AUTO", hostingEnabled: true })).toBe("AUTO");
+		// A conversation whose server tools are off says nothing about how to work on servers.
+		expect(startingTier(caps(), { automationMode: "AUTO", hostingEnabled: false })).toBe("ASSISTED");
+		// Only what the server would accept now.
+		expect(startingTier(caps({ canExecute: false }), { automationMode: "AUTO", hostingEnabled: true })).toBe("ASSISTED");
+		expect(startingTier(caps({ aiMaxAutomationMode: "confirm" }), { automationMode: "AUTO", hostingEnabled: true })).toBe("ASSISTED");
 	});
 
 	it("reports a downgrade and why: an ended Full auto window, the ceiling, the account", () => {
