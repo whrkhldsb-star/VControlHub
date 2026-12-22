@@ -2,7 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { operationTaskHref } from "@/lib/ui/deep-links";
 import { EmptyState, ListPanel } from "@/components/page-shell";
-import { Notice } from "@/components/ui-primitives";
+import { Badge, Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
 import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
 import { auditFieldLabel, describeAuditChanges, describeAuditDetailValue, formatAuditDetail } from "@/lib/audit/detail-format";
@@ -22,6 +22,8 @@ type AuditLog = {
   severity: string;
   detail: Record<string, unknown>;
   createdAt: string;
+  /** Null for a record of no customer. */
+  teamId?: string | null;
   actor: { username: string; displayName: string | null } | null;
 };
 
@@ -47,6 +49,8 @@ type AuditResultsProps = {
   sortDir: "asc" | "desc";
   toggleSort: (column: SortColumn) => void;
   onFilterByActor: (actorId: string, actorName: string) => void;
+  /** A platform administrator looking at one customer: the records of no customer among them are marked. */
+  markPlatformRecords?: boolean;
 };
 
 function SortArrow({ dir }: { dir: string }) {
@@ -73,6 +77,12 @@ function DetailCell({ log, label, onOpen }: { log: AuditLog; label: string; onOp
       {formatAuditDetail(log.detail, ", ", { action: log.action, t }) || label}
     </button>
   );
+}
+
+/** A record that belongs to no customer, shown to a platform administrator in a customer's view. */
+function PlatformRecordBadge() {
+  const { t } = useI18n();
+  return <Badge className="ml-1.5" title={t("audit.platformRecordHint")} data-platform-record>{t("audit.platformRecord")}</Badge>;
 }
 
 function severityTone(severity: string):"accent" |"warning" |"danger" {
@@ -120,7 +130,7 @@ function DetailValue({ action, name, value }: { action: string; name: string; va
 
 export function AuditResults({
   data, loading, error, fetchLogs, invalidWindow, hasFilters, clearFilters,
-  sortColumn, sortDir, toggleSort, onFilterByActor,
+  sortColumn, sortDir, toggleSort, onFilterByActor, markPlatformRecords = false,
 }: AuditResultsProps) {
   const { t, locale } = useI18n();
   // The record whose whole content is open in the dialog.
@@ -218,7 +228,7 @@ export function AuditResults({
                           {enumLabel(t, "audit.severity", log.severity)}
                         </StatusBadge>
                       </div>
-                      <div role="cell" className="text-[var(--text-primary)]">{formatAction(log.action, t)}</div>
+                      <div role="cell" className="text-[var(--text-primary)]">{formatAction(log.action, t)}{markPlatformRecords && log.teamId === null ? <PlatformRecordBadge /> : null}</div>
                       <div role="cell" className="text-[var(--text-secondary)] truncate">
                         {log.actor ? (log.actor.displayName ?? log.actor.username) : enumLabel(t, "audit.actorType", log.actorType)}
                       </div>
@@ -258,7 +268,7 @@ export function AuditResults({
                 data.logs.map((log) => (
                   <div key={log.id} className="px-4 py-3 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[var(--text-primary)] text-sm">{formatAction(log.action, t)}</span>
+                      <span className="text-[var(--text-primary)] text-sm">{formatAction(log.action, t)}{markPlatformRecords && log.teamId === null ? <PlatformRecordBadge /> : null}</span>
                       <StatusBadge tone={severityTone(log.severity)} size="sm">
                         {enumLabel(t, "audit.severity", log.severity)}
                       </StatusBadge>

@@ -105,7 +105,7 @@ function ActorScope({ scope }: { scope: CustomerScope }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-      {t("audit.filter.customerScope")}
+      {t(scope === "selected" ? "audit.filter.customerScopeWithPlatform" : "audit.filter.customerScope")}
       {scope === "selected" && (
         <ActionButton size="sm" variant="secondary" loading={switching} onClick={showAll}>
           {t("audit.filter.allCustomers")}
@@ -411,6 +411,7 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
         sortDir={sortDir}
         toggleSort={toggleSort}
         onFilterByActor={(actorId, actorName) => patchUrl({ actorId, actorName, page: "1" })}
+        markPlatformRecords={customerScope === "selected"}
       />
 
       {/* Pagination — server-side; keep hidden on single pages as before */}

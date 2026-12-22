@@ -47,6 +47,8 @@ export type AuditLogEntry = {
 	severity: string;
 	detail: Record<string, Prisma.JsonValue>;
 	createdAt: Date;
+	/** Null for a platform record: one that belongs to no customer. */
+	teamId: string | null;
 	actor: { username: string; displayName: string | null } | null;
 };
 
@@ -94,6 +96,13 @@ function reachesServer(hidden: (id: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
 }
 
 /**
+ * Account-security records that belong to no customer: a platform administrator's sign-ins, failed codes, password,
+ * two-factor and token changes are filed under no customer (accountSecurityAuditTeam), so that the customer they last
+ * selected does not read their addresses and times; a failed sign-in and a password change never name one.
+ */
+const PLATFORM_ACCOUNT_SECURITY = Prisma.sql`(l."teamId" IS NULL AND (starts_with(l.action, 'auth.') OR starts_with(l.action, 'api_token.')))`;
+
+/**
  * Hide a row that reaches a live server the account cannot read. A deleted server's history stays visible to
  * the customer's auditors: its access rows went with it, and who deleted it is part of that history. An account
  * without `server:read` sees no server's events. Lists, counts, searches, exports and the dashboard's audit
@@ -102,7 +111,9 @@ function reachesServer(hidden: (id: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
 export function auditScope(session?: SessionScope | null): Prisma.Sql {
 	if (!session) return Prisma.sql`TRUE`;
 	const customer = rawTeamScope(session, Prisma.sql`l."teamId"`);
-	if (isGlobalTeamManager(session)) return customer;
+	// A platform administrator looking at one customer still sees the platform's account-security records: someone
+	// guessing a password is news wherever they look. Nobody else sees a row of no customer.
+	if (isGlobalTeamManager(session)) return session.currentTeamId ? Prisma.sql`(${customer} OR ${PLATFORM_ACCOUNT_SECURITY})` : customer;
 	// Left as an expression (IS TRUE), the set of hidden servers is hashed once per query instead of being looked
 	// up in the servers index for every row of the customer's history.
 	const hidden = sessionHasPermission(session, "server:read")
