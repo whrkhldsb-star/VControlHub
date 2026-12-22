@@ -1,10 +1,11 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { TeamSession } from "@/lib/auth/team-scope";
+import { classifyCommandRiskForTargets } from "@/lib/command/risk-classifier";
 import type { Locale } from "@/lib/i18n/core";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { describeCron } from "./describe-cron";
 import { firstRunFailures } from "./run-failures";
-import { listRecentScheduledTaskRuns, listScheduledTasks } from "./task-queries";
+import { listRecentScheduledTaskRuns, listScheduledTasks, scheduledTargetSystems } from "./task-queries";
 import { canReadScheduledTaskBody, projectScheduledTask } from "./visibility";
 
 /** Tasks in one page of the list. One more is read to learn whether another page follows. */
@@ -22,17 +23,23 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
 	const page = rows.slice(0, SCHEDULED_TASK_PAGE_SIZE);
 	const canReadServers = sessionHasPermission(session, "server:read");
 	// Runs are listed only for a reader who may see what the task runs: their requests carry its output.
-	const recentRuns = await listRecentScheduledTaskRuns(
-		page.filter(task => canReadScheduledTaskBody(task, session)).map(task => task.id),
-		session,
-	);
+	const readable = page.filter(task => canReadScheduledTaskBody(task, session));
+	const recentRuns = await listRecentScheduledTaskRuns(readable.map(task => task.id), session);
 	const failures = await firstRunFailures(page.flatMap(task => {
 		const latest = recentRuns[task.id]?.[0];
 		// A newer, pre-dispatch failure may already have replaced the previous command's result.
 		return latest?.status === "FAILED" && latest.dispatchedAt.getTime() === task.lastRunAt?.getTime()
 			? [latest.commandRequestId] : [];
 	}), session);
-	const tasks = page.map(row => projectScheduledTask(row, session)).map(task => ({
+	const systems = await scheduledTargetSystems(readable);
+	// What "Run now" weighs before it asks: the command's risk on the servers it runs on. Left out where the
+	// reader may not see the command.
+	const riskOf = (task: (typeof page)[number]) => {
+		if (!readable.includes(task)) return null;
+		const known = task.serverIds.map(id => systems.get(id));
+		return classifyCommandRiskForTargets(task.command, known.length ? known : [task.expectedOperatingSystem]);
+	};
+	const tasks = page.map(row => ({ row: projectScheduledTask(row, session), risk: riskOf(row) })).map(({ row: task, risk }) => ({
 		id: task.id,
 		name: task.name,
 		cronExpression: task.cronExpression,
@@ -48,6 +55,9 @@ export async function listScheduledTaskPage(session: TeamSession, { locale, t }:
 		verificationCommand: task.verificationCommand,
 		rollbackCommand: task.rollbackCommand,
 		approvalRequired: task.approvalRequired,
+		riskLevel: risk?.level ?? null,
+		/** `<level>.<cause>`, the gravest first. */
+		riskReasons: risk?.reasons ?? [],
 		source: task.source,
 		templateId: task.templateId,
 		status: task.status,

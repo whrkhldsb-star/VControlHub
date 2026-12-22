@@ -246,7 +246,7 @@ describe("scheduled task service", () => {
     });
     mockCreateCommandRequest.mockImplementationOnce(async (_input, _session, _key, record) => {
       await record(mockPrisma, "cmd1");
-      return { id: "cmd1" };
+      return { id: "cmd1", status: "PENDING_APPROVAL" };
     });
     mockPrisma.scheduledTask.update.mockResolvedValue({ id: "task1", runCount: 4 });
     mockPrisma.scheduledTask.updateMany.mockResolvedValue({ count: 1 });
@@ -294,7 +294,12 @@ describe("scheduled task service", () => {
         dispatchedAt: expect.any(Date),
       },
     });
-    expect(result).toEqual({ task: { id: "task1", serverIds: ["srv1"], lastResult: expect.stringContaining("cmd1") }, replayed: false });
+    // The page says where the run went and links to it: this task asks before every run, so it waits.
+    expect(result).toEqual({
+      task: { id: "task1", serverIds: ["srv1"], lastResult: expect.stringContaining("cmd1") },
+      replayed: false,
+      run: { commandRequestId: "cmd1", awaitsApproval: true },
+    });
   });
 
   it("reconciles a completed command into the latest task result", async () => {

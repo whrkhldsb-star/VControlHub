@@ -33,6 +33,8 @@ const task: ScheduledTaskListRow = {
   verificationCommand: null,
   rollbackCommand: null,
   approvalRequired: true,
+  riskLevel: "medium",
+  riskReasons: ["medium.unrecognized_command"],
   source: "MANUAL",
   templateId: null,
   status: "ACTIVE",
@@ -47,6 +49,8 @@ const task: ScheduledTaskListRow = {
   createdAt: "2026-01-01T00:00:00Z",
   creator: { username: "admin", displayName: null },
 };
+// Unattended and not to be undone: the one kind of run that asks first.
+const risky: ScheduledTaskListRow = { ...task, approvalRequired: false, command: "rm -rf /var/log/archive", riskLevel: "high", riskReasons: ["high.recursive_deletion"] };
 
 describe("ScheduledTaskListClient", () => {
   beforeEach(() => {
@@ -82,6 +86,32 @@ describe("ScheduledTaskListClient", () => {
       approvalRequired: true,
       serverIds: ["srv_1"],
     }));
+  });
+
+  it("[F-15] starts a new task unattended for an account that may run commands unreviewed", async () => {
+    const actor = userEvent.setup();
+    vi.mocked(api.post).mockResolvedValueOnce({ task: { id: "task_2" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
+    render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage canApprove />);
+    await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
+    const approval = screen.getByRole("checkbox", { name: "每次运行前需要审批" });
+    expect(approval).not.toBeChecked();
+    expect(approval).toHaveAccessibleDescription("到点直接运行，不经审批。");
+    await actor.type(screen.getByRole("textbox", { name: "任务名称" }), "看负载");
+    await actor.type(screen.getByRole("textbox", { name: "命令内容" }), "uptime");
+    await actor.click(screen.getByRole("checkbox", { name: "主节点" }));
+    await actor.click(screen.getByRole("button", { name: "创建任务" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/scheduled-tasks", expect.objectContaining({ name: "看负载", approvalRequired: false })));
+  });
+
+  it("[F-15] keeps approval on for an account that may not run commands unreviewed, and says why", async () => {
+    const actor = userEvent.setup();
+    render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage />);
+    await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
+    const approval = screen.getByRole("checkbox", { name: "每次运行前需要审批" });
+    expect(approval).toBeChecked();
+    expect(approval).toBeDisabled();
+    expect(approval).toHaveAccessibleDescription(/每次运行都会先提交到审批中心，有人批准后才执行。.*关闭逐次审批需要命令审批和执行两项权限/);
   });
 
   it.each([false, true])("keeps the saved template snapshot on rename, detach=%s", async (detach) => {
@@ -201,23 +231,20 @@ describe("ScheduledTaskListClient", () => {
     expect(screen.getByText("没有匹配“no match”的定时任务或执行日志")).toBeInTheDocument();
   });
 
-  it("retries a scheduled task through the API and refreshes the list", async () => {
+  it("[F-15] files a run of a task that asks for approval at once, and leads from the toast to its request", async () => {
     const actor = userEvent.setup();
-    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" } });
+    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" }, run: { commandRequestId: "cmd_9", awaitsApproval: true } });
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [task] });
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
-    // Running a command on servers is confirmed first: nothing is sent until then.
-    expect(api.patch).not.toHaveBeenCalled();
-    await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
-
+    // The run waits for its approver: asking here too would ask twice.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/scheduled-tasks", { retryId: "task_1", idempotencyKey: expect.stringMatching(/^scheduled-task-ui:/) }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/scheduled-tasks"));
-    // The request only starts a run: the list looked the same afterwards, and nothing said it had been taken.
     const said = await screen.findByRole("status");
-    expect(said).toHaveTextContent("已提交运行申请，审批通过后执行");
-    expect(within(said).getByRole("link", { name: "审批中心" })).toHaveAttribute("href", "/requests");
+    expect(said).toHaveTextContent("“清理日志”的这次运行已提交，审批通过后执行");
+    expect(within(said).getByRole("link", { name: "打开命令请求" })).toHaveAttribute("href", "/requests?requestId=cmd_9");
   });
 
   it("explains a hidden command and disables direct execution without claiming the log is empty", () => {
@@ -236,22 +263,36 @@ describe("ScheduledTaskListClient", () => {
     expect(screen.getByRole("button", { name: "查看本次输出" })).toHaveAttribute("data-command-output", "cmd");
   });
 
-  it("says a run without approval has started", async () => {
+  it("[F-15] runs an ordinary unattended task at once and leads from the toast to its output", async () => {
     const actor = userEvent.setup();
-    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" } });
+    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" }, run: { commandRequestId: "cmd_7", awaitsApproval: false } });
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
     render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
-    // Running a command on servers is confirmed first: nothing is sent until then.
-    expect(api.patch).not.toHaveBeenCalled();
-    await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("已开始运行，结果稍后显示在最近日志中");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const said = await screen.findByRole("status");
+    expect(said).toHaveTextContent("“清理日志”已在 1 台服务器上开始运行");
+    expect(within(said).getByRole("link", { name: "查看输出" })).toHaveAttribute("href", "/requests?requestId=cmd_7");
+  });
+
+  it("[F-15] says the run waits when the approval policy held it, and why a run that did not ask was refused", async () => {
+    const actor = userEvent.setup();
+    vi.mocked(api.patch)
+      .mockResolvedValueOnce({ task: { id: "task_1" }, run: { commandRequestId: "cmd_8", awaitsApproval: true } })
+      .mockRejectedValueOnce(new Error("目标服务器已停用"));
+    vi.mocked(api.get).mockResolvedValue({ tasks: [{ ...task, approvalRequired: false }] });
+    render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
+    await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    expect(await screen.findByText("“清理日志”的这次运行已提交，审批通过后执行")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "立即运行" })).toBeEnabled());
+    await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    expect(await screen.findByText("目标服务器已停用")).toBeInTheDocument();
   });
 
   it("reports a row action that failed where it is seen, not at the top of the list", async () => {
     const actor = userEvent.setup();
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("重试无需逐次审批的任务需要命令执行权限"));
-    const { container } = render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
+    const { container } = render(<ScheduledTaskListClient tasks={[risky]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
     // Running a command on servers is confirmed first: nothing is sent until then.
     expect(api.patch).not.toHaveBeenCalled();
@@ -265,14 +306,14 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(api.patch).mockRejectedValueOnce(new Error(""));
     await actor.click(await openRowMenuItem(actor, "暂停"));
     expect(await screen.findByText("切换定时任务状态失败")).toBeInTheDocument();
-    expect(api.patch).toHaveBeenLastCalledWith("/api/scheduled-tasks", { id: task.id, status: "PAUSED" });
+    expect(api.patch).toHaveBeenLastCalledWith("/api/scheduled-tasks", { id: risky.id, status: "PAUSED" });
   });
 
   it("runs a confirmation once: pressing again repeats its operation, a new confirmation brings a new one", async () => {
     const actor = userEvent.setup();
     vi.mocked(api.patch).mockRejectedValueOnce(new Error("网络中断")).mockResolvedValue({ task: { id: "task_1" } });
-    vi.mocked(api.get).mockResolvedValue({ tasks: [task] });
-    render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
+    vi.mocked(api.get).mockResolvedValue({ tasks: [risky] });
+    render(<ScheduledTaskListClient tasks={[risky]} servers={servers} canCreate canManage />);
     const confirm = async () => {
       const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
       await actor.click(within(dialog).getByRole("button", { name: "立即运行" }));
@@ -441,7 +482,7 @@ describe("ScheduledTaskListClient", () => {
   });
 });
 
-describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable W2B)", () => {
+describe("ScheduledTaskListClient: runs, confirmation and approval floods", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/scheduled-tasks");
     vi.clearAllMocks();
@@ -481,17 +522,18 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
     expect(within(screen.getByText("最近执行日志").parentElement!).getByText("没有可用的目标节点")).toBeInTheDocument();
   });
 
-  it("S1-P2-11: asks before 'Run now', and sends nothing when the dialog is dismissed", async () => {
+  it("[F-15] asks before running a high-risk command unreviewed, says what will happen, and sends nothing when dismissed", async () => {
     const actor = userEvent.setup();
-    render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
+    render(<ScheduledTaskListClient tasks={[risky]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
     const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
-    // What will happen, on how many servers, and the command itself.
-    expect(dialog).toHaveTextContent("命令会立即在 1 台目标服务器上执行");
+    // What will happen, why it asks, on how many servers, and the command itself.
+    expect(dialog).toHaveTextContent("这是一条高风险命令：确认后会立即在 1 台服务器上执行，不经审批");
+    expect(dialog).toHaveTextContent("删除整个目录，或目录中的所有内容。");
     expect(dialog).toHaveTextContent("北京机房");
     expect(dialog).toHaveTextContent("192.0.2.4:2222");
     expect(screen.getByRole("article", { hidden: true })).toHaveTextContent("192.0.2.4:2222");
-    expect(dialog).toHaveTextContent("journalctl --vacuum-time=7d");
+    expect(dialog).toHaveTextContent("rm -rf /var/log/archive");
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.patch).not.toHaveBeenCalled();
@@ -511,8 +553,10 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
 
     render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage canApprove />);
     await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
-    expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();
     await actor.click(screen.getByRole("button", { name: "每5分钟" }));
+    // An approver's new task runs unattended: nothing to warn about until approval is ticked.
+    expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();
+    await actor.click(screen.getByRole("checkbox", { name: "每次运行前需要审批" }));
     expect(screen.getByText(/每 15 分钟或更短就会运行一次，且每次都需要审批/)).toBeInTheDocument();
     await actor.click(screen.getByRole("checkbox", { name: "每次运行前需要审批" }));
     expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();

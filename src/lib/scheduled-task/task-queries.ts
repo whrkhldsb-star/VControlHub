@@ -68,6 +68,13 @@ export async function listScheduledTasks(
 	return rows.map(({ task, serverIds, targets }) => ({ ...task, serverIds, targets }));
 }
 
+/** The operating system of every server these tasks run on: the system a command's risk is weighed on. */
+export async function scheduledTargetSystems(tasks: readonly { serverIds: readonly string[] }[]) {
+	const ids = [...new Set(tasks.flatMap(task => task.serverIds))];
+	const rows = ids.length ? await prisma.server.findMany({ where: { id: { in: ids } }, select: { id: true, operatingSystem: true } }) : [];
+	return new Map(rows.map(row => [row.id, row.operatingSystem]));
+}
+
 export type ScheduledTaskRunSummary = {
 	id: string;
 	commandRequestId: string;

@@ -130,7 +130,7 @@ export async function assertScheduledTaskEditAllowed(
 	if (needsUnattendedPolicyCheck) {
 		const servers = scopedServers ?? await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, true);
 		if (!await allowsUnattendedSchedule(session, input.command ?? existing.command, servers, teamId)) {
-			throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
+			throw new ForbiddenError(t("backend.scheduled-task.unattendedHeldByPolicy"));
 		}
 	}
 	if (input.teamId !== undefined && !isGlobalTeamManager(session) && input.teamId !== session.currentTeamId) {

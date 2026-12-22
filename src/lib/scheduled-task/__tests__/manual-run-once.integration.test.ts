@@ -45,6 +45,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("one manual 
     const again = await retryScheduledTask(id, operator, "confirmation-1");
     expect(again).toMatchObject({ replayed: true, task: { id, runCount: 1 } });
     expect(await runs(id)).toHaveLength(1);
+    // Both answers name the request the run filed and say it waits: this task asks before every run.
+    const [filed] = await runs(id);
+    expect(first.run).toEqual({ commandRequestId: filed!.commandRequestId, awaitsApproval: true });
+    expect(again.run).toEqual(first.run);
 
     const concurrent = await Promise.all([1, 2, 3].map(() => retryScheduledTask(id, operator, "confirmation-2")));
     expect(concurrent.filter(result => !result.replayed)).toHaveLength(1);

@@ -34,6 +34,7 @@ vi.mock("@/lib/scheduled-task/task-queries", () => ({
   listScheduledTasks: mocks.listScheduledTasks,
   // Run history per task; these tests are about the task rows themselves.
   listRecentScheduledTaskRuns: vi.fn(async () => ({})),
+  scheduledTargetSystems: vi.fn(async () => new Map()),
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 // Every case here sends its own requests; the write limit is not what these tests are about.

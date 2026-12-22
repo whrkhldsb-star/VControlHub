@@ -74,8 +74,9 @@ export async function createScheduledTask(
 	const servers = await assertScheduledTaskServersInScope(serverIds, session, teamId, ValidationError, checkPolicy);
 	const command = createCommandSchema.shape.command.parse(input.command);
 	await assertWholeOnWindows(command, serverIds);
+	// The account may run tasks unattended; this command on these servers is one the approval policy still holds.
 	if (checkPolicy && !await allowsUnattendedSchedule(session, command, servers, teamId)) {
-		throw new ValidationError(t("backend.scheduled-task.unattendedRequiresApprover"));
+		throw new ValidationError(t("backend.scheduled-task.unattendedHeldByPolicy"));
 	}
 	await assertTemplateInScope(input.templateId, teamId, session);
 	const reviewed = reviewedScheduleEndpoints({ ...input, serverIds });
@@ -285,11 +286,23 @@ export async function toggleScheduledTask(
 async function startedManualRun(idempotencyKey: string, task: { id: string; teamId: string | null }, session: SessionScope) {
 	const run = await prisma.scheduledTaskRun.findFirst({
 		where: { commandRequest: { is: { idempotencyKey, teamId: task.teamId } } },
-		select: { scheduledTaskId: true },
+		select: { scheduledTaskId: true, commandRequestId: true, commandRequest: { select: { status: true } } },
 	});
 	if (!run) return null;
 	if (run.scheduledTaskId !== task.id) throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
-	return { task: await getScheduledTask(task.id, session), replayed: true };
+	return {
+		task: await getScheduledTask(task.id, session),
+		replayed: true,
+		run: manualRunOutcome(run.commandRequestId, run.commandRequest?.status),
+	};
+}
+
+/**
+ * The request a manual run filed and whether it waits for a person: what the page says after "Run now" and links
+ * to. The task's approval setting decides that together with the policy at filing time, so it is read from the request.
+ */
+function manualRunOutcome(commandRequestId: string, status: string | undefined) {
+	return { commandRequestId, awaitsApproval: status === "PENDING_APPROVAL" };
 }
 
 /**
@@ -336,7 +349,7 @@ export async function retryScheduledTask(
 		? commandRequestTitle("Scheduled task retry: ", task.name)
 		: commandRequestTitle((await serviceT())("backend.scheduled-task.manualRunBy", { actor: session.username || session.userId, name: task.name }), "");
 	const dispatched: { task?: NonNullable<typeof task> } = {};
-	await createCommandRequest({
+	const filed = await createCommandRequest({
 		title,
 		command: task.command,
 		reason: task.reason ?? `Manually retry scheduled task ${task.name}`,
@@ -364,5 +377,9 @@ export async function retryScheduledTask(
 		if (!started) throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
 		return started;
 	}
-	return { task: (await visibleScheduledTargets([dispatched.task], session))[0]!, replayed: false };
+	return {
+		task: (await visibleScheduledTargets([dispatched.task], session))[0]!,
+		replayed: false,
+		run: manualRunOutcome(filed.id, filed.status),
+	};
 }

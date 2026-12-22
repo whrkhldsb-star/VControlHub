@@ -17,6 +17,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 vi.mock("@/lib/scheduled-task/task-queries", () => ({
 	listScheduledTasks: mocks.listScheduledTasks,
 	listRecentScheduledTaskRuns: mocks.listRecentScheduledTaskRuns,
+	scheduledTargetSystems: vi.fn(async () => new Map()),
 }));
 // The route's other methods write through the service; nothing here calls them.
 vi.mock("@/lib/scheduled-task/service", () => ({}));
@@ -134,8 +135,8 @@ describe("scheduled task rows of the first paint and of the API", () => {
 		// API tokens read this list too: a field leaves it, or joins it, on purpose.
 		expect(Object.keys(fetched.tasks[0]!).sort()).toEqual([
 			"approvalRequired", "canReadBody", "command", "createdAt", "creator", "cronDescription", "cronExpression", "id", "lastResult",
-			"lastRunAt", "latestFailure", "name", "nextRunAt", "plan", "reason", "recentRuns", "rollbackCommand", "runAt", "runCount",
-			"scheduleType", "serverIds", "source", "status", "targets", "templateId", "verificationCommand",
+			"lastRunAt", "latestFailure", "name", "nextRunAt", "plan", "reason", "recentRuns", "riskLevel", "riskReasons", "rollbackCommand",
+			"runAt", "runCount", "scheduleType", "serverIds", "source", "status", "targets", "templateId", "verificationCommand",
 		]);
 		expect(fetched.tasks[0]!.creator).toEqual({ username: "alice", displayName: "Alice" });
 	});

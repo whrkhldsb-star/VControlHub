@@ -204,7 +204,7 @@ export async function PATCH(request: Request) {
         return jsonResponse({ task: projectScheduledTask(result, session) });
       }
       if (intent.kind === "run") {
-        const { task, replayed } = await retryScheduledTask(intent.id, session, intent.operation);
+        const { task, replayed, run } = await retryScheduledTask(intent.id, session, intent.operation);
         // A repeated confirmation started nothing: the run it answers with was audited when it started.
         if (!replayed) {
           await auditUserAction(
@@ -212,7 +212,8 @@ export async function PATCH(request: Request) {
             "scheduled_task.retry",
             auditScheduledTaskDetail(task), undefined, session.currentTeamId);
         }
-        return jsonResponse({ task: projectScheduledTask(task, session) });
+        // The page says where the run went (running, or waiting for approval) and links to its request.
+        return jsonResponse({ task: projectScheduledTask(task, session), run });
       }
       const { id, changes: data } = intent;
     if (!id)

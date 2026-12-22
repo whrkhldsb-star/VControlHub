@@ -56,7 +56,9 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 	const [plan, setPlan] = useState(task?.plan ?? "");
 	const [verificationCommand, setVerificationCommand] = useState(task?.verificationCommand ?? "");
 	const [rollbackCommand, setRollbackCommand] = useState(task?.rollbackCommand ?? "");
-	const [approvalRequired, setApprovalRequired] = useState(task?.approvalRequired ?? true);
+	// Only the most severe operations ask: an account that may run commands unreviewed starts a schedule unattended.
+	// Ticked, every run waits for someone else's approval; an account that may not run them unreviewed cannot untick it.
+	const [approvalRequired, setApprovalRequired] = useState(task?.approvalRequired ?? !canApprove);
 	const [selectedServerIds, setSelectedServerIds] = useState<Set<string>>(() => new Set(task?.serverIds ?? []));
 	const { run, busyKey, error, setError } = useAsyncAction();
 	const submitting = busyKey !== null;
@@ -258,11 +260,15 @@ export function TaskForm({ task, servers, templates, canApprove, canReadServers 
 					checked={approvalRequired}
 					// Anyone may switch approval on; only an approver may switch it off.
 					disabled={!canApprove && approvalRequired}
+					aria-describedby="scheduled-task-approval-hint"
 					onChange={(e) => setApprovalRequired(e.target.checked)}
 					className="accent-[var(--color-action)]"
 				/>
 				<label htmlFor="scheduled-task-approval" className="ui-label">{t("scheduledTasks.approval.everyRun")}</label>
-				{!canApprove && <span className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.approval.permissionHint")}</span>}
+				<p id="scheduled-task-approval-hint" className="basis-full text-xs text-[var(--text-muted)]">
+					<span className="block">{t(approvalRequired ? "scheduledTasks.approval.everyRunHint" : "scheduledTasks.approval.unattendedHint")}</span>
+					{!canApprove && <span className="block">{t("scheduledTasks.approval.permissionHint")}</span>}
+				</p>
 			</div>
 			{isShortIntervalWithApproval({ scheduleType, cronExpression, approvalRequired }) && (
 				<Notice tone="warning" compact>
