@@ -10,6 +10,7 @@ import { ArrowDown, ArrowUp } from "@/components/icons";
 import { nodeErrorText } from "./node-error";
 import { NodeSampleTiming } from "./node-sample-timing";
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
+import { formatDuration } from "@/lib/public-status/format";
 
 import {
 	healthStatusBadgeTone,
@@ -38,18 +39,29 @@ export function formatKibPerSecond(kibPerSecond: number | undefined): string {
 	return `${Math.round(kibPerSecond)} KiB/s`;
 }
 
+/** "1.8 / 3.8 GB": a unit both sides share is said once. */
+function usedOfTotal(used: string, total: string): string {
+	const [amount, unit] = used.split(" ");
+	return unit && total.endsWith(` ${unit}`) ? `${amount} / ${total}` : `${used} / ${total}`;
+}
+
 export function formatMem(usedMb?: number, totalMb?: number): string {
 	if (usedMb === undefined || totalMb === undefined || totalMb <= 0) return "—";
 	const fmt = (mb: number) =>
 		mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10_240 ? 0 : 1)} GB` : `${Math.round(mb)} MB`;
-	return `${fmt(usedMb)} / ${fmt(totalMb)}`;
+	return usedOfTotal(fmt(usedMb), fmt(totalMb));
 }
 
+/** `df` writes "25G" and "7.3T"; the memory above it reads "3.8 GB". */
 export function formatDisk(used?: string, total?: string): string {
-	if (!used && !total) return "—";
-	if (used && total) return `${used} / ${total}`;
-	return used || total || "—";
+	const label = (value?: string) => value?.replace(/^([\d.]+)([KMGTP])i?B?$/i, (_, amount: string, unit: string) => `${amount} ${unit.toUpperCase()}B`);
+	const [a, b] = [label(used), label(total)];
+	return a && b ? usedOfTotal(a, b) : a || b || "—";
 }
+
+/** How long the host has been up: in the page's language where the host's own words could be read. */
+export const uptimeText = (server: ServerHealth, locale: "zh" | "en") =>
+	server.uptimeSeconds !== undefined ? formatDuration(server.uptimeSeconds, locale) : server.uptime ?? "—";
 
 function MetricBar({
 	label,
@@ -74,16 +86,27 @@ function MetricBar({
 	return (
 		<div className="space-y-1.5">
 			<div className="flex items-center justify-between gap-2 text-xs">
-				<span className="text-[var(--text-muted)]">{label}</span>
-				<span className={`shrink-0 font-mono tabular-nums ${usageColor(value)}`}>
-					{value.toFixed(1)}%
-					{detail ? (
-						<span className="ml-1.5 font-normal text-[var(--text-muted)]">{detail}</span>
-					) : null}
+				<span className="min-w-0 truncate text-[var(--text-muted)]">
+					{label}
+					{detail ? <span className="ml-2 tabular-nums">{detail}</span> : null}
 				</span>
+				<span className={`shrink-0 font-medium tabular-nums ${usageColor(value)}`}>{value.toFixed(1)}%</span>
 			</div>
 			<ProgressBar label={label} value={value} tone={usageBarTone(value)} />
 		</div>
+	);
+}
+
+/** A server somebody switched off: named, and not drawn as one that failed. */
+function DisabledNode({ server, t }: { server: ServerHealth; t: (key: string) => string }) {
+	return (
+		<article data-card="" className="flex items-start justify-between gap-3 self-start p-4 opacity-80">
+			<div className="min-w-0">
+				<h3 className="ui-title-group min-w-0 break-words sm:truncate">{server.serverName}</h3>
+				<p className="mt-1 truncate font-mono text-xs text-[var(--text-muted)]">{server.host}</p>
+			</div>
+			<StatusBadge tone="neutral" className="shrink-0">{t("vpsStatusPage.disabled")}</StatusBadge>
+		</article>
 	);
 }
 
@@ -104,6 +127,7 @@ export function VpsNodeCard({
 	locale: "zh" | "en";
 	t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
+	if (!server.enabled) return <DisabledNode server={server} t={t} />;
 	const sc = statusToneClasses[server.status] ?? unknownTone;
 	const isOffline = server.status === "offline";
 	const memDetail = formatMem(server.memUsedMb, server.memTotalMb);
@@ -171,7 +195,7 @@ export function VpsNodeCard({
 			<div className={`mt-auto grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)]/40 px-4 py-3 text-xs ${expanded ? "" : "max-sm:hidden"}`}>
 				<div className="flex justify-between gap-2">
 					<span className="text-[var(--text-muted)]">{t("healthPage.ui.uptime")}</span>
-					<span className="truncate font-medium text-[var(--text-secondary)]">{server.uptime ?? "—"}</span>
+					<span className="truncate font-medium text-[var(--text-secondary)]">{uptimeText(server, locale)}</span>
 				</div>
 				<div className="flex justify-between gap-2">
 					<span className="text-[var(--text-muted)]">{t("vpsStatusPage.metric.load")}</span>

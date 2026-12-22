@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -203,9 +203,23 @@ describe("VpsStatusClient (split fleet surface)", () => {
 			expect(screen.getByText(/连续失败样本始于 .*09:05:00/)).toBeInTheDocument();
 			expect(screen.getByText("从未上报")).toBeInTheDocument();
 			expect(screen.getByText(/本次检测失败：.*10:00:00/)).toBeInTheDocument();
-			expect(screen.getByText("Asia/Shanghai · 采样间隔 300 秒")).toBeInTheDocument();
+			expect(screen.getByTitle("Asia/Shanghai · 采样间隔 300 秒")).toHaveTextContent("最近成功：");
 			expect(screen.getByText(/页面刷新：/)).toBeInTheDocument();
 		}
+	});
+
+	it("shows a server somebody switched off as switched off, last and without figures", async () => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
+			if (String(input).includes("history")) return { history: [] };
+			return { ...overview, offline: 1, servers: [{ ...overview.servers[1], enabled: false, status: "offline" as const, cpu: undefined }, overview.servers[0]] };
+		});
+		renderVps();
+		const card = (await screen.findByText("US Edge")).closest("article")!;
+		expect(card).toHaveTextContent("已停用");
+		expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
+		expect(card.parentElement!.lastElementChild).toBe(card);
+		// It is no failure: the number of offline servers leaves it out.
+		expect(screen.getByText("离线").closest("article")).toHaveTextContent("0");
 	});
 
 	it("says in the table too why a node could not be sampled", async () => {

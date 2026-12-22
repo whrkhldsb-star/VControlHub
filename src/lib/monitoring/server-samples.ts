@@ -65,7 +65,9 @@ export type ServerHealth = {
 	/** ISO time of the first sample counted when that is well after the month started. */
 	monthlyTrafficSince?: string;
 	swapUsagePercent?: number;
+	/** The host's own words ("19 days, 4:12"), and the same in seconds where they could be read. */
 	uptime?: string;
+	uptimeSeconds?: number;
 	/** RTT of the lightweight TCP probe that ran before the SSH pull.
 	 *  Present whenever the probe succeeded (status !== "offline" due to
 	 *  network error). Absent for disabled servers and for the "host up

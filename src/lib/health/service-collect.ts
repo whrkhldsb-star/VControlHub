@@ -23,7 +23,7 @@ import { evaluateHealth } from "./service-types";
 import { liveCustomerRowsWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { persistServerTrafficFromMetrics } from "@/lib/monitoring/server-traffic-snapshot";
-import { fullestDisk } from "@/lib/public-status/normalize";
+import { fullestDisk, parseUptimeSeconds } from "@/lib/public-status/normalize";
 import { createLimiter } from "@/lib/concurrency/limiter";
 import { withSampleTiming } from "./fleet-sample-timing";
 
@@ -273,6 +273,7 @@ export async function collectAllHealth(
         networkTxBytes: metrics.network.length ? counterDto(totalNetTx) : undefined,
         swapUsagePercent: metrics.swapUsagePercent,
         uptime: metrics.uptime,
+        uptimeSeconds: parseUptimeSeconds(metrics.uptime) ?? undefined,
         lastCheck: metrics.timestamp,
         latencyMs: probe.latencyMs,
         probeStatus,

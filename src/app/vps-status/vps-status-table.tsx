@@ -19,7 +19,7 @@ import type { ServerHealth } from "@/app/health/health-types";
 import { StatusBadge } from "@/components/status-badge";
 import { formatShortDate, formatShortTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/core";
-import { formatDisk, formatKibPerSecond, formatMem } from "./vps-node-card";
+import { formatDisk, formatKibPerSecond, formatMem, uptimeText } from "./vps-node-card";
 
 export function VpsStatusTable({
 	servers,
@@ -75,8 +75,8 @@ export function VpsStatusTable({
 									</div>
 								</td>
 								<td className="px-3 py-2.5">
-									<StatusBadge tone={healthStatusBadgeTone(server.status)} size="sm">
-										{t(statusLabelKey(server.status))}
+									<StatusBadge tone={server.enabled ? healthStatusBadgeTone(server.status) : "neutral"} size="sm">
+										{t(server.enabled ? statusLabelKey(server.status) : "vpsStatusPage.disabled")}
 									</StatusBadge>
 								</td>
 								<td className={`px-3 py-2.5 font-mono tabular-nums ${usageColor(server.cpu)}`}>
@@ -115,7 +115,7 @@ export function VpsStatusTable({
 										</span>
 									) : null}
 								</td>
-								<td className="px-3 py-2.5 text-[var(--text-secondary)]">{server.uptime ?? "—"}</td>
+								<td className="px-3 py-2.5 text-[var(--text-secondary)]">{uptimeText(server, locale)}</td>
 								<td className="whitespace-nowrap px-3 py-2.5">
 									<NodeSampleTiming server={server} locale={locale} t={t} />
 								</td>

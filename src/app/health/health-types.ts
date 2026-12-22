@@ -37,6 +37,7 @@ export type ServerHealth = {
 	monthlyTrafficSince?: string;
 	swapUsagePercent?: number;
 	uptime?: string;
+	uptimeSeconds?: number;
 	lastCheck: string;
 	lastSampleAt?: string | null;
 	failedSince?: string;
