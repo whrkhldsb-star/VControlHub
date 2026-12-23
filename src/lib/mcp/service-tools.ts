@@ -48,7 +48,8 @@ const listServices = defineTool({
     "request, nothing waits for approval): systemd units on Linux, the Service Control Manager's services on Windows.",
     "Without `show` it returns what needs attention (failed, restarting over and over, or an automatic Windows service",
     "that ended with an error code) and the services the owner marked to be told about when they stop; `show` picks",
-    "attention, running, watched or all instead, and `query` keeps those whose name or description contains the text.",
+    "attention, running, watched or all instead, and `query` finds those whose name or description contains the text,",
+    "among all of them unless `show` says otherwise.",
     "Each service has its name (what read_service_log and change_service take), description, state, how it starts",
     "(startup, delayed), since when it runs, why it needs attention with its exitCode or result, `watched` (down, resting)",
     "when it is marked, the `actions` change_service may take on it, platformOwn when VControlHub itself runs on it",
@@ -60,7 +61,7 @@ const listServices = defineTool({
   input: z.object({
     server: serverInput,
     show: z.enum(SERVICE_GROUPS).optional()
-      .describe("Which of the page's lists: attention, running, watched or all (default: attention and watched together)."),
+      .describe("Which of the page's lists: attention, running, watched or all (default: attention and watched together, all with a query)."),
     query: z.string().trim().min(1).max(200).optional().describe("Only services whose name or description contains this text (any case)."),
     limit: z.number().int().min(1).max(MAX_SERVICES).optional().describe(`Services to return at most (1-${MAX_SERVICES}, default ${DEFAULT_SERVICES}).`),
   }).strict(),
@@ -78,7 +79,7 @@ const listServices = defineTool({
       transport: overview.transport,
       readAt: overview.readAt,
       counts: overview.counts,
-      show: input.show ?? "attention_and_watched",
+      show: overview.show,
       ...(input.query ? { query: input.query } : {}),
       matching: overview.matching,
       ...(overview.truncated ? { truncated: true, more: t("backend.mcp.servicesCut", { returned: limit, matching: overview.matching, max: MAX_SERVICES }) } : {}),

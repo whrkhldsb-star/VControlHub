@@ -47,7 +47,7 @@ export async function executeServiceRead(
 				serviceManager: overview.system,
 				readAt: overview.readAt,
 				counts: overview.counts,
-				show: show ?? "attention_and_watched",
+				show: overview.show,
 				...(query ? { query } : {}),
 				matching: overview.matching,
 				...(overview.truncated ? { truncated: true, more: t("backend.ai.servicesCut", locale, { returned: limit, matching: overview.matching, max: MAX_SERVICES }) } : {}),

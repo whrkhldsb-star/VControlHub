@@ -28,6 +28,8 @@ export type ServiceOverview = {
 	system: ServiceSystem;
 	transport: "agent" | "ssh";
 	readAt: string;
+	/** The list that was looked at. */
+	show: ServiceGroup | "attention_and_watched";
 	counts: Record<ServiceGroup, number>;
 	/** How many services the chosen list and the query hold; `services` are the first `limit` of them. */
 	matching: number;
@@ -57,7 +59,7 @@ function entry(service: ManagedService, mark: { down: boolean; resting: boolean 
 
 /**
  * `show` chooses one of the page's lists; without it, what needs attention and the marked ones, which is what a look
- * at a server is for. What needs attention comes first, then the marked ones, then the rest by name.
+ * at a server is for, or all of them when a name is searched for. What needs attention comes first, then the marked ones, then the rest by name.
  */
 export async function overviewServerServices(
 	session: TeamSession,
@@ -68,7 +70,8 @@ export async function overviewServerServices(
 	// Read after the list: it has just recorded on the marks what it saw.
 	const marks = new Map((await watchedServicesOf(serverId)).map((mark) => [mark.name, mark]));
 	const within = (group: ServiceGroup, service: ManagedService) => inServiceGroup(group, service, marks);
-	const chosen = (service: ManagedService) => (input.show ? within(input.show, service) : within("attention", service) || within("watched", service));
+	const show = input.show ?? (input.query?.trim() ? "all" : "attention_and_watched");
+	const chosen = (service: ManagedService) => (show === "attention_and_watched" ? within("attention", service) || within("watched", service) : within(show, service));
 	const rank = (service: ManagedService) => (within("attention", service) ? 0 : within("watched", service) ? 1 : 2);
 	const matching = list.services.filter((service) => chosen(service) && serviceMatchesQuery(service, input.query ?? ""))
 		.sort((a, b) => rank(a) - rank(b));
@@ -77,6 +80,7 @@ export async function overviewServerServices(
 		system: list.system,
 		transport: list.transport,
 		readAt: list.readAt,
+		show,
 		counts: countServiceGroups(list.services, marks),
 		matching: matching.length,
 		truncated: matching.length > input.limit,

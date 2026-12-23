@@ -160,7 +160,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
       properties: {
         serverId: { type: "string", description: "Server ID" },
         serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a server from natural language" },
-        show: { type: "string", enum: ["attention", "running", "watched", "all"], description: "Which list (default: what needs attention and the watched ones)" },
+        show: { type: "string", enum: ["attention", "running", "watched", "all"], description: "Which list (default: what needs attention and the watched ones; all with a query)" },
         query: { type: "string", description: "Only services whose name or description contains this text" },
         limit: { type: "integer", minimum: 1, maximum: 60, description: "Services to return at most (1-60, default 30)" },
       },
