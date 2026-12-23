@@ -2,6 +2,7 @@ import { AppError, ConflictError, NotFoundError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { insertKnowledgeContext, prepareChatContext } from "./chat-context";
 import { assertDependenciesVisible, currentHostedSession } from "./chat-disclosure";
+import { providerHttpErrorMessage } from "./chat-failure-text";
 import { finishChatGeneration } from "./chat-generation";
 import { buildAiChatMessagePayload, isInterruptedMarkerMessage } from "./chat-message-payload";
 import { createStreamingResponse, removeOrphanUserMessage } from "./chat-stream-response";
@@ -22,17 +23,6 @@ import { claimContinuationGeneration, createMessage, getConversationById, sendCh
 import { detectModelCapabilities } from "./service-runtime";
 
 export { buildModeSystemPrompt, insertKnowledgeContext } from "./chat-context";
-
-/**
- * What the page is told when the provider refused the request: a localized sentence for the kind of refusal, and
- * the provider's own reason when it gave one (sanitized and bounded in provider-errors.ts). The reason used to be
- * dropped, so "request rejected (400)" was all there was to go on for an unknown model or an oversized request.
- */
-export function providerHttpErrorMessage(error: AiProviderHttpError, locale: Locale): string {
-  // A fixable refusal (unknown model, oversized conversation, rejected key) says what to do; any other one its kind.
-  const message = t(`apiAiChat.providerError.${error.requestReason ?? error.failureKind}`, locale, { status: error.status });
-  return error.detail ? t("apiAiChat.providerError.withDetail", locale, { message, detail: error.detail }) : message;
-}
 
 function chatRequestError(error: unknown, locale: Locale) {
   if (error instanceof AppError) return error;

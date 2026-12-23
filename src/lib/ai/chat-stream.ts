@@ -1,17 +1,21 @@
 import { isAbortError } from "@/lib/errors/adapters";
 import type { AiToolCall } from "./chat-message-payload";
+import { sanitizeProviderErrorDetail } from "./provider-errors";
 
 type ProviderType = "ANTHROPIC" | string;
 
 /**
- * The provider's connection broke off while its answer was read: the body failed under the reader, or ended before
- * the answer was complete. Node names the failure by version and transport (`terminated`, `fetch failed`,
- * `ECONNRESET`, `other side closed`, `socket hang up`); it is kept as the cause. What was read stays.
+ * The provider's answer could not be read to its end. `closed`: the connection went; `stalled` and `timeout`: it was
+ * waited for in vain; `too_large`: it sent more than an answer can be; `failed`: it said so itself, `detail` with its reason.
  */
-export class ProviderStreamClosedError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+export class ProviderStreamError extends Error {
+  readonly detail: string | null;
+  readonly seconds: number;
+
+  constructor(readonly kind: "closed" | "stalled" | "timeout" | "too_large" | "failed", message: string, options: ErrorOptions & { detail?: string | null; seconds?: number } = {}) {
     super(message, options);
-    this.name = "ProviderStreamClosedError";
+    this.detail = options.detail ?? null;
+    this.seconds = options.seconds ?? 0;
   }
 }
 
@@ -68,7 +72,7 @@ function numberValue(value: unknown): number | undefined {
 function toolIndex(value: unknown, fallback: number): number {
   const index = numberValue(value);
   if ((index ?? fallback) > MAX_TOOL_INDEX) {
-    throw new Error("AI provider returned too many tool calls");
+    throw new ProviderStreamError("too_large", "AI provider returned too many tool calls");
   }
   return index !== undefined && Number.isInteger(index) && index >= 0
     ? index
@@ -196,7 +200,7 @@ function applyOpenAiEvent(
     const numbered = numberValue(toolCall.index);
     const providerIndex = numbered !== undefined && Number.isInteger(numbered) && numbered >= 0 ? numbered : undefined;
     if (providerIndex !== undefined && providerIndex > MAX_TOOL_INDEX) {
-      throw new Error("AI provider returned too many tool calls");
+      throw new ProviderStreamError("too_large", "AI provider returned too many tool calls");
     }
 
     if (id) {
@@ -212,7 +216,7 @@ function applyOpenAiEvent(
       const wanted = providerIndex ?? state.toolCalls.length;
       // The index already holds another call: keep both.
       const slot = state.toolCalls[wanted] ? state.toolCalls.length : wanted;
-      if (slot > MAX_TOOL_INDEX) throw new Error("AI provider returned too many tool calls");
+      if (slot > MAX_TOOL_INDEX) throw new ProviderStreamError("too_large", "AI provider returned too many tool calls");
       state.toolCalls[slot] = {
         id,
         type: "function",
@@ -313,7 +317,7 @@ export async function consumeProviderChatStream(input: {
 
   const consumeLine = (line: string) => {
     if (line.length > MAX_EVENT_CHARS) {
-      throw new Error("AI provider stream event is too large");
+      throw new ProviderStreamError("too_large", "AI provider stream event is too large");
     }
     const trimmed = line.trim();
     if (!trimmed.startsWith("data:")) return;
@@ -332,7 +336,7 @@ export async function consumeProviderChatStream(input: {
     }
     if (!event) return;
     if (event.error || event.type === "error") {
-      throw new Error("AI provider stream failed");
+      throw new ProviderStreamError("failed", "AI provider stream failed", { detail: sanitizeProviderErrorDetail(data) });
     }
     if (input.providerType === "ANTHROPIC") {
       if (event.type === "message_stop") finished = true;
@@ -353,7 +357,7 @@ export async function consumeProviderChatStream(input: {
       // Cancelling resolves a pending read: a read that fails is the connection breaking, unless the request was aborted.
       const { done, value } = await reader.read().catch((error: unknown) => {
         if (isAbortError(error) || input.signal?.aborted) throw error;
-        throw new ProviderStreamClosedError("AI provider connection closed while the answer was read", { cause: error });
+        throw new ProviderStreamError("closed", "AI provider connection closed while the answer was read", { cause: error });
       });
       if (cancelRequested) break;
       // Any read resolution is forward progress: re-arm the idle watchdog.
@@ -366,7 +370,7 @@ export async function consumeProviderChatStream(input: {
       }
       receivedBytes += value.byteLength;
       if (receivedBytes > MAX_STREAM_BYTES) {
-        throw new Error("AI provider stream is too large");
+        throw new ProviderStreamError("too_large", "AI provider stream is too large");
       }
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(/\r?\n/);
@@ -376,7 +380,7 @@ export async function consumeProviderChatStream(input: {
         if (finished || cancelRequested) break;
       }
       if (!finished && buffer.length > MAX_EVENT_CHARS) {
-        throw new Error("AI provider stream event is too large");
+        throw new ProviderStreamError("too_large", "AI provider stream event is too large");
       }
     }
   } catch (error) {
@@ -389,20 +393,16 @@ export async function consumeProviderChatStream(input: {
     reader.releaseLock();
   }
   if (stalled && !readError) {
-    readError = new Error(
-      `AI provider stream stalled for ${idleTimeoutMs / 1000} seconds without data`,
-    );
+    readError = new ProviderStreamError("stalled", `AI provider stream stalled for ${idleTimeoutMs / 1000} seconds without data`, { seconds: idleTimeoutMs / 1000 });
   }
   if (timedOut && !readError) {
-    readError = new Error(
-      `AI provider stream timed out after ${totalTimeoutMs / 1000} seconds`,
-    );
+    readError = new ProviderStreamError("timeout", `AI provider stream timed out after ${totalTimeoutMs / 1000} seconds`, { seconds: totalTimeoutMs / 1000 });
   }
   // A body that simply ends, with no [DONE], finish_reason or message_stop,
   // was cut off (a gateway closing early): the partial answer must not be
   // reported as a completed one.
   if (reachedEof && !finished && !sawFinishReason && !readError && !cancelRequested) {
-    readError = new ProviderStreamClosedError("AI provider stream ended before the response was complete");
+    readError = new ProviderStreamError("closed", "AI provider stream ended before the response was complete");
   }
   if (input.signal?.aborted && !readError) {
     readError = input.signal.reason ?? new DOMException("The operation was aborted", "AbortError");

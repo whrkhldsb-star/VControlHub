@@ -24,7 +24,8 @@ vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), cr
 
 import { DEFAULT_AI_CAPABILITIES, defaultFullAutoTtl, formatCountdown, formatTtlDuration, FULL_AUTO_TTL_CHOICES, fullAutoTtlOptions } from "@/app/ai/ai-automation-mode";
 import { maxConsecutiveAutoContinues } from "@/app/ai/hooks/use-ai-continuation";
-import { buildModeSystemPrompt, providerHttpErrorMessage } from "@/lib/ai/chat-orchestrator";
+import { providerHttpErrorMessage } from "@/lib/ai/chat-failure-text";
+import { buildModeSystemPrompt } from "@/lib/ai/chat-orchestrator";
 import {
   decideAiAutoExecution,
   DEFAULT_FULL_AUTO_TTL_MINUTES,

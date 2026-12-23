@@ -1,5 +1,6 @@
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { HostedStreamAccessError, type StreamDisclosure } from "./chat-disclosure";
+import { followUpFailureText, streamReadErrorText } from "./chat-failure-text";
 import { withChatGeneration } from "./chat-generation";
 import { sanitizeToolCallsForProvider, type AiToolCall } from "./chat-message-payload";
 import { consumeProviderChatStream, type ChatStreamState } from "./chat-stream";
@@ -21,7 +22,8 @@ import { sendChatRequest } from "./service";
 const MAX_ANSWER_TOOL_CALLS = 32;
 const TOOL_FOLLOW_UP_IDLE_TIMEOUT_MS = 60_000;
 
-function toolResultFallback(results: ToolResult[], locale: Locale): string {
+/** `failure`: why the model did not answer with them itself. It used to be in the log alone. */
+function toolResultFallback(results: ToolResult[], failure: string | null, locale: Locale): string {
   const summaries = results.map((item) => {
     const execution =
       item.result && typeof item.result === "object"
@@ -44,9 +46,8 @@ function toolResultFallback(results: ToolResult[], locale: Locale): string {
       JSON.stringify(execution?.data ?? item.result) ?? String(item.result);
     return `${item.toolName}: ${serialized.length > 1200 ? `${serialized.slice(0, 1200)}...` : serialized}`;
   });
-  const heading =
-    locale === "zh" ? "工具执行完成，结果如下：" : "Tool execution completed:";
-  return `${heading}\n\n${summaries.map((summary) => `- ${summary}`).join("\n")}`;
+  const text = `${t("apiAiChat.toolResults", locale)}\n\n${summaries.map((summary) => `- ${summary}`).join("\n")}`;
+  return failure ? `${t("apiAiChat.noAnswerAfterTools", locale, { reason: failure })}\n\n${text}` : text;
 }
 
 /** One budget spans the initial tool calls and every provider follow-up in this answer. */
@@ -131,6 +132,7 @@ export function createChatToolLoop(
       const lastRound = stalled || rounds >= maxRounds || remainingCalls === 0;
       let followUpPersisted = false;
       let interruptedFollowUp = false;
+      let failure: string | null = null;
       let nextCalls: typeof result.toolCalls = [];
       let nextResults: typeof toolResults = [];
       signal.throwIfAborted();
@@ -219,7 +221,7 @@ export function createChatToolLoop(
             }
           }
           if (interruptedFollowUp) {
-            send({ type: "error", error: t("apiAiChat.streamInterrupted", input.locale) });
+            send({ type: "error", error: streamReadErrorText(followUpResult.readError, Boolean(followUpResult.content), input.locale) });
             return;
           }
           finalInputTokens =
@@ -230,6 +232,7 @@ export function createChatToolLoop(
       } catch (error) {
         signal.throwIfAborted();
         if (interruptedFollowUp || error instanceof HostedStreamAccessError) throw error;
+        failure = followUpFailureText(error, input.locale);
         chatLogger.warn(
           "AI tool follow-up failed; keeping completed tool result",
           error,
@@ -240,7 +243,7 @@ export function createChatToolLoop(
         );
       }
       if (!followUpPersisted) {
-        const fallback = toolResultFallback(pendingResults, input.locale);
+        const fallback = toolResultFallback(pendingResults, failure, input.locale);
         await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
           await revalidateResults(tx);
           return tx.aiMessage.create({

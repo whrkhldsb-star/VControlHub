@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
-import { consumeProviderChatStream, ProviderStreamClosedError } from "../chat-stream";
-import { streamReadErrorText } from "../chat-stream-response";
+import { consumeProviderChatStream } from "../chat-stream";
+import { streamReadErrorText } from "../chat-failure-text";
 
 const encoder = new TextEncoder();
 const partial = 'data: {"choices":[{"delta":{"content":"收到，这是替"}}]}\n\n';
@@ -43,7 +43,7 @@ describe("a provider connection that closes while its answer is read", () => {
     const result = await consumeProviderChatStream({ body: response.body!, providerType: "OPENAI", onEvent: vi.fn(), idleTimeoutMs: 5_000 });
 
     expect(result.content).toBe("收到，这是替");
-    expect(result.readError).toBeInstanceOf(ProviderStreamClosedError);
+    expect(result.readError).toMatchObject({ kind: "closed" });
     expect(streamReadErrorText(result.readError, true, "zh")).toBe("AI 服务商在回答途中断开了连接。上面是已经收到的部分，可以点“重试”重新获取完整回答。");
     expect(streamReadErrorText(result.readError, true, "en")).toBe("The AI provider closed the connection midway through its answer. What arrived is above; choose Retry to get the whole answer.");
   });
@@ -57,7 +57,7 @@ describe("a provider connection that closes while its answer is read", () => {
   ])("reads Node's %s as the provider closing the connection", async (_name, failure) => {
     const result = await consumeProviderChatStream({ body: failingBody([partial], failure), providerType: "OPENAI", onEvent: vi.fn() });
     expect(result.content).toBe("收到，这是替");
-    expect(result.readError).toBeInstanceOf(ProviderStreamClosedError);
+    expect(result.readError).toMatchObject({ kind: "closed" });
     expect((result.readError as Error).cause).toBe(failure);
     expect(streamReadErrorText(result.readError, true, "zh")).toMatch(/^AI 服务商在回答途中断开了连接/);
   });
@@ -68,7 +68,7 @@ describe("a provider connection that closes while its answer is read", () => {
     const ended = await consumeProviderChatStream({
       body: new ReadableStream({ start(controller) { controller.enqueue(encoder.encode(partial)); controller.close(); } }), providerType: "OPENAI", onEvent: vi.fn(),
     });
-    expect(ended.readError).toBeInstanceOf(ProviderStreamClosedError);
+    expect(ended.readError).toMatchObject({ kind: "closed" });
   });
 
   it("leaves an abort and other failures as they are", async () => {
@@ -76,7 +76,8 @@ describe("a provider connection that closes while its answer is read", () => {
     const aborted = await consumeProviderChatStream({ body: failingBody([partial], abort), providerType: "OPENAI", onEvent: vi.fn() });
     expect(aborted.readError).toBe(abort);
     const refused = await consumeProviderChatStream({ body: failingBody(['data: {"error":{"message":"overloaded"}}\n\n'], abort), providerType: "OPENAI", onEvent: vi.fn() });
-    expect(refused.readError).not.toBeInstanceOf(ProviderStreamClosedError);
-    expect(streamReadErrorText(refused.readError, false, "en")).toBe("AI provider stream failed");
+    expect(refused.readError).toMatchObject({ kind: "failed" });
+    expect(streamReadErrorText(refused.readError, false, "en")).toBe("The AI provider reported an error during its answer. The provider said: overloaded");
+    expect(streamReadErrorText(refused.readError, false, "zh")).toMatch(/^AI 服务商在回答途中报错。.*overloaded$/);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { consumeProviderChatStream, ProviderStreamClosedError } from "../chat-stream";
+import { consumeProviderChatStream } from "../chat-stream";
 
 const encoder = new TextEncoder();
 
@@ -172,7 +172,7 @@ describe("consumeProviderChatStream", () => {
     });
 
     expect(result.content).toBe("partial");
-    expect(result.readError).toBeInstanceOf(ProviderStreamClosedError);
+    expect(result.readError).toMatchObject({ kind: "closed" });
     expect((result.readError as Error).cause).toBe(upstreamError);
   });
 
@@ -192,9 +192,7 @@ describe("consumeProviderChatStream", () => {
     });
 
     expect(cancelled).toBe(true);
-    expect(result.readError).toEqual(
-      new Error("AI provider stream timed out after 0.01 seconds"),
-    );
+    expect(result.readError).toMatchObject({ kind: "timeout", message: "AI provider stream timed out after 0.01 seconds" });
   });
 
   it("aborts a stalled stream via the idle watchdog even when the total cap is generous", async () => {
@@ -223,9 +221,7 @@ describe("consumeProviderChatStream", () => {
 
       expect(cancelled).toBe(true);
       expect(result.content).toBe("partial");
-      expect(result.readError).toEqual(
-        new Error("AI provider stream stalled for 0.5 seconds without data"),
-      );
+      expect(result.readError).toMatchObject({ kind: "stalled", message: "AI provider stream stalled for 0.5 seconds without data" });
     } finally {
       vi.useRealTimers();
     }

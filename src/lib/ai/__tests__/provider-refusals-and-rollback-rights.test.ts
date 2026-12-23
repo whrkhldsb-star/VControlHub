@@ -22,7 +22,7 @@ vi.mock("@/lib/command/service", () => ({ createCommandRequest: vi.fn(), cancelC
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn(), auditSystemAction: vi.fn() }));
 vi.mock("@/lib/playbook/service", () => ({ assertPlaybookCommandStepsInScope: vi.fn(), runPlaybook: vi.fn(), reconcileTerminalPlaybookJobs: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({ listScheduledTasks: vi.fn(), createScheduledTask: vi.fn(), computeNextRun: vi.fn() }));
-import { providerHttpErrorMessage } from "@/lib/ai/chat-orchestrator";
+import { providerHttpErrorMessage } from "@/lib/ai/chat-failure-text";
 import { mayRollbackOthersConfigChange } from "@/lib/ai/hosted-config-rollback";
 import { AiProviderHttpError, sanitizeProviderErrorDetail } from "@/lib/ai/provider-errors";
 import { en as aiEn, zh as aiZh } from "@/lib/i18n/dictionaries/ai";

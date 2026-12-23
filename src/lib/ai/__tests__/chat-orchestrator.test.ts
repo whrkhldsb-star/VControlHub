@@ -710,6 +710,7 @@ describe("createAiChatResponse", () => {
   });
 
   it("returns a readable tool summary when the model follow-up fails", async () => {
+    const { AiProviderHttpError } = await import("../provider-errors");
     mocks.getConversationById.mockResolvedValueOnce({
       ...conversation,
       hostingEnabled: true,
@@ -722,7 +723,7 @@ describe("createAiChatResponse", () => {
         providerType: "OPENAI",
         startTime: Date.now(),
       })
-      .mockRejectedValueOnce(new Error("provider unavailable"));
+      .mockRejectedValueOnce(new AiProviderHttpError("refused", 429, '{"error":{"message":"slow down"}}', null));
     mocks.parseToolCall.mockReturnValueOnce({
       toolCallId: "tool-1",
       args: {},
@@ -751,6 +752,7 @@ describe("createAiChatResponse", () => {
     });
     const body = await response.text();
 
+    expect(body).toContain("The tools have run, but the model did not go on: The AI provider is rate limiting (429)");
     expect(body).toContain("Tool execution completed");
     expect(body).toContain("Install SSH Public Key");
     expect(body).toContain('"type":"done"');

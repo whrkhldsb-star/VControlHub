@@ -87,7 +87,7 @@ describe("provider stream lifecycle", () => {
     } });
     const result = await consumeProviderChatStream({ body, providerType: "OPENAI", onEvent: vi.fn() });
     expect(result.content).toBe("partial");
-    expect(result.readError).toEqual(new Error("AI provider stream failed"));
+    expect(result.readError).toMatchObject({ kind: "failed", message: "AI provider stream failed" });
   });
 
   it("bounds an unterminated line and cancels its source", async () => {
@@ -96,7 +96,7 @@ describe("provider stream lifecycle", () => {
       start(c) { c.enqueue(encoder.encode("data: " + "x".repeat(1024 * 1024))); }, cancel,
     });
     const result = await consumeProviderChatStream({ body, providerType: "OPENAI", onEvent: vi.fn(), timeoutMs: 50 });
-    expect(result.readError).toEqual(new Error("AI provider stream event is too large"));
+    expect(result.readError).toMatchObject({ kind: "too_large", message: "AI provider stream event is too large" });
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
