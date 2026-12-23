@@ -2,15 +2,16 @@
 import type { ManagedService, ServiceAction, ServiceState } from "./types";
 
 /**
- * This platform's own services on a server: its Agent (`vch-agent`, `VControlHubAgent`) and the file helper. The
+ * This platform's own services on a server, by the names it installs them under: its Agent (`vch-agent`,
+ * `VControlHubAgent`), the file helper and the direct gateway, and its own units on the host it runs on. The
  * page's commands travel through them. On Windows the Agent ends the command's process tree when it stops, so a
  * restart sent through it stops the Agent and never starts it again; on Linux systemd completes the restart but the
  * command's result is lost with the old process. They are changed from the server's Agent settings, not here.
  */
-const PLATFORM_OWN = /^(?:vcontrolhub|vch-(?:agent|files))[\w@.:-]*$/i;
+const PLATFORM_OWN = /^(?:vcontrolhub(?:-(?:agent|direct(?:-(?:caddy|gateway))?|next|worker|ssh-ws|aria2|backup))?|vch-(?:agent|files)(?:-(?:update|recover))?|VControlHub(?:Agent|Direct)[a-z]*)$/i;
 
 export function isPlatformOwnService(name: string): boolean {
-	return PLATFORM_OWN.test(name.replace(/\.service$/, ""));
+	return PLATFORM_OWN.test(name.replace(/\.service$/, "").replace(/@.*$/, ""));
 }
 
 const RUNNING: ReadonlySet<ServiceState> = new Set(["running", "exited", "restarting", "starting", "stopping", "paused"]);

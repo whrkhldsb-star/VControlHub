@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markPlatformHost, sortServices } from "../availability";
+import { isPlatformOwnService, markPlatformHost, sortServices } from "../availability";
 import { NO_SYSTEMD_MARK, parseSystemdServices } from "../systemd";
 import type { ManagedService } from "../types";
 import { parseWindowsServices } from "../windows";
@@ -107,4 +107,13 @@ describe("the host the platform itself runs on", () => {
 		const list = marked(unit("shop-next.service"), unit("postgresql.service"), unit("nginx.service"));
 		expect([...list.values()].every((service) => !service.platformOwn && !service.platformNeeds)).toBe(true);
 	});
+});
+
+it("knows the platform's own services by the names it installs, and leaves a script somebody named after it alone", () => {
+	for (const name of ["vch-agent.service", "vch-agent-update.service", "vch-files.service", "vcontrolhub-agent.service", "vcontrolhub-direct.service", "vcontrolhub-ssh-ws.service", "VControlHubAgent", "VControlHubAgentLifecycle"]) {
+		expect(isPlatformOwnService(name), name).toBe(true);
+	}
+	for (const name of ["vcontrolhub-product-review-20261015.service", "vcontrolhub-sync.service", "vch-tools.service", "my-vch-agent.service"]) {
+		expect(isPlatformOwnService(name), name).toBe(false);
+	}
 });
