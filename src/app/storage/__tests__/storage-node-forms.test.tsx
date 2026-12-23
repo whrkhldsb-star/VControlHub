@@ -99,7 +99,26 @@ describe("storage node forms", () => {
 			webdavConfig: { url: "https://dav.example.com", authType: "basic", username: "alice", password: "secret" },
 		}), { expectedTeamId: "customer" });
 		expect(mocks.refresh).toHaveBeenCalledOnce();
+		expect(screen.getByText("Created")).toBeInTheDocument();
+		await press("再新增一个存储节点");
 		expect(screen.getByLabelText("存储节点名称")).toHaveValue("");
+		expect(screen.getByLabelText("驱动")).toHaveValue("LOCAL");
+	});
+
+	it("[r8 D2] after a success says only that, not the hints for the next node beside it", async () => {
+		// The one server was bound to the node just made: the SFTP fields said "没有可绑定的服务器" under the success.
+		mocks.post.mockResolvedValue({ success: "存储节点已创建。" });
+		const { rerender } = renderWithI18n(<StorageNodeCreateForm servers={servers} />);
+		fireEvent.change(screen.getByLabelText("驱动"), { target: { value: "SFTP" } });
+		fireEvent.change(screen.getByLabelText("存储节点名称"), { target: { value: "素材库" } });
+		fireEvent.change(screen.getByLabelText("根目录"), { target: { value: "/data" } });
+		fireEvent.change(screen.getByLabelText("绑定服务器"), { target: { value: servers[0]!.id } });
+		await press("创建存储节点");
+		rerender(<StorageNodeCreateForm servers={[]} />);
+		expect(screen.getByText("存储节点已创建。")).toBeInTheDocument();
+		expect(screen.queryByTestId("sftp-no-servers")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("存储节点名称")).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "创建存储节点" })).not.toBeInTheDocument();
 	});
 
 	it("keeps the unmount dialog on failure and closes it after a successful retry", async () => {
