@@ -40,6 +40,8 @@ export type CopyContext = {
   caseInsensitive: boolean;
   /** Path comparison key: case-folded on nodes whose paths ignore case. */
   keyOf: (p: string) => string;
+  /** A worker that takes the copy over goes on in folders its predecessor made and ended before indexing. */
+  adoptFolders?: boolean;
 };
 
 /** The destination side of a copy, under the lock: its root and how a path's existence is probed. */
@@ -127,7 +129,7 @@ async function copyDirectoryItem(
       });
       if (local) await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: destination });
     } else {
-      if (!occupant || context.policy !== "overwrite") throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
+      if ((!occupant && !context.adoptFolders) || context.policy !== "overwrite") throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
       await assertOverwriteType(context, destination, true);
     }
     const indexedDirPath = occupant?.relativePath ?? destination;

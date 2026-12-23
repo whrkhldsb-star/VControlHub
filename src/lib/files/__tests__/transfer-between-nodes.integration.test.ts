@@ -201,6 +201,24 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("copy and mo
     expect(await liveSource()).toBe(0);
   });
 
+  it("goes on with a folder and a file its predecessor had put there before it could index them, and leaves somebody's own file alone", async () => {
+    const resume = { root: "docs", since: new Date(Date.now() - 1_000) };
+    await mkdir(join(roots.target, "docs"));
+    await writeFile(join(roots.target, "docs/a.txt"), "alpha");
+    await expect(transfer({ move: true, resume })).resolves.toMatchObject({ path: "docs", skipped: false });
+    expect(await tree(roots.target)).toEqual(["docs", "docs/a.txt", "docs/sub", "docs/sub/b.txt"]);
+    expect(await prisma.fileEntry.findFirstOrThrow({ where: { storageNodeId: target, relativePath: "docs/a.txt" } })).toMatchObject({ size: BigInt(5), checksumSha256: sha("alpha") });
+    expect(await liveSource()).toBe(0);
+  });
+
+  it("does not replace a file that is not its own when it takes a job over, and keeps the moved source", async () => {
+    await mkdir(join(roots.target, "docs"));
+    await writeFile(join(roots.target, "docs/a.txt"), "mine!");
+    await expect(transfer({ move: true, resume: { root: "docs", since: new Date(Date.now() - 1_000) } })).rejects.toThrow(/docs\/a\.txt/);
+    expect(await readFile(join(roots.target, "docs/a.txt"), "utf8")).toBe("mine!");
+    expect(await liveSource()).toBe(4);
+  });
+
   it("clears what a crashed worker left half-written before it writes that file again", async () => {
     const requestId = randomUUID();
     await mkdir(join(roots.target, "docs"));

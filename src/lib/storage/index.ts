@@ -90,7 +90,7 @@ export {
 } from "./path-utils";
 export { assertRemotePathContained, openContainedSftpRead, resolveStorageRemotePath } from "./remote-containment";
 export { normalizeRemotePath, normalizeRemoteRelativePath, normalizeRemoteTargetPath, toClientStorageError } from "./remote-path";
-export { isStorageStagingPath, storageStagingPathRegex, storageStagingPatterns, WEBDAV_STAGE_PREFIX } from "./staging-paths";
+export { isStorageStagingPath, storageStagingPathRegex, storageStagingPatterns, TRANSFER_STAGING_PREFIX, WEBDAV_STAGE_PREFIX } from "./staging-paths";
 
 export { archiveErrorCopy, externalArchiveErrorCopy } from "./archive-error-copy";
 export { ExternalArchiveError, listExternalArchive } from "./archive-external-list";

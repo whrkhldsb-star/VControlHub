@@ -81,8 +81,10 @@ describe("what nobody comes back for in the upload staging directory", () => {
 		await stagedPut(`${WEBDAV_PUT_STAGING_PREFIX}dead.tmp`, 25 * HOUR);
 		await stagedPut(`${WEBDAV_PUT_STAGING_PREFIX}slow-but-alive.tmp`, 2 * HOUR);
 		await stagedPut("notes.txt", 90 * 24 * HOUR);
+		// What a copy to another storage node left when its worker died on the last attempt.
+		await stagedPut(".vch-transfers-0123456789abcdef0123456789abcdef", 25 * HOUR);
 
-		expect(await sweepOrphanedUploadStaging(now)).toEqual({ directories: 0, files: 1 });
+		expect(await sweepOrphanedUploadStaging(now)).toEqual({ directories: 0, files: 2 });
 		expect((await readdir(mocks.root)).sort()).toEqual(["notes.txt", `${WEBDAV_PUT_STAGING_PREFIX}slow-but-alive.tmp`]);
 	});
 

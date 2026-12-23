@@ -29,6 +29,7 @@ import {
   statBackingObject,
   storageAccessDeniedCopy,
   streamStorageFile,
+  TRANSFER_STAGING_PREFIX,
   UPLOAD_DISK_RESERVE_BYTES,
   writeStorageFileFromLocalPath,
   type StorageDriver,
@@ -73,7 +74,7 @@ async function stage(input: WriterInput, target: StorageFileNode, destination: s
   const directory = beside ?? uploadTmpDir();
   if (!beside) await mkdir(directory, { recursive: true, mode: 0o700 });
   const stageId = jobId ? createHash("sha256").update(`${jobId}\0${target.id}\0${destination}`).digest("hex").slice(0, 32) : randomUUID();
-  const file = path.join(directory, `.vch-transfers-${stageId}`);
+  const file = path.join(directory, TRANSFER_STAGING_PREFIX + stageId);
   if (jobId) await rm(file, { force: true });
   const freeBytes = await freeBytesOn(directory);
   const plan = transferStaging({
@@ -163,8 +164,12 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
     let publishAttempted = false;
     let written = -1;
     try {
-      staged = await stage(input, target, destination, sourceStat.size, context.claim?.id);
-      const read = await readSource(sourceNode, item.path, jobSignal, staged.file, input.bytes.add);
+      // A file without an index row where a taken-over job left off: put there whole by the worker before this one,
+      // which ended before it could index it, or somebody's own. Its bytes tell; only the first is taken for ours.
+      const found = input.resume && physical && !occupant ? await readSource(target, destination, jobSignal, null, () => undefined) : null;
+      if (!found) staged = await stage(input, target, destination, sourceStat.size, context.claim?.id);
+      const read = await readSource(sourceNode, item.path, jobSignal, staged?.file ?? null, input.bytes.add);
+      if (found && !transferMatches({ size: read.size, checksum: read.checksum }, found)) throw new Error(apiCopy("apiCopy.files.op.exists", { v0: destination }));
       written = read.size;
       access = await lockStorageWriteAccess(request);
       if (!access.allowed) throw new BusinessError(storageAccessDeniedCopy(access.reason));
@@ -191,17 +196,19 @@ export function transferFileWriter(input: WriterInput): CopyFileWriter {
         await snapshotFileVersionBeforeOverwrite({ fileEntryId: occupant.id, userId: context.session.userId, reason: "UPLOAD", assertHeld });
       }
       assertHeld();
-      publishAttempted = true;
-      await writeStorageFileFromLocalPath(target, destination, staged.file, {
-        guard: { signal, assertHeld },
-        checksum: read.checksum,
-        // A new name must still be free when it is published; a replacement uses the driver's own check.
-        expectedVersion: physical ? undefined : null,
-        beforePublish: async () => {
-          if (context.claim) await lockJobAttempt(prisma, context.claim);
-          assertHeld();
-        },
-      });
+      if (staged) {
+        publishAttempted = true;
+        await writeStorageFileFromLocalPath(target, destination, staged.file, {
+          guard: { signal, assertHeld },
+          checksum: read.checksum,
+          // A new name must still be free when it is published; a replacement uses the driver's own check.
+          expectedVersion: physical ? undefined : null,
+          beforePublish: async () => {
+            if (context.claim) await lockJobAttempt(prisma, context.claim);
+            assertHeld();
+          },
+        });
+      }
       const published = await statBackingObject({ storageNode: target, relativePath: destination });
       if (!published || published.isDirectory || published.size !== read.size) {
         throw new FileOperationUncertainError(apiCopy("apiCopy.files.transfer.unconfirmed", {

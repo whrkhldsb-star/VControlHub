@@ -180,7 +180,7 @@ async function transferUnderLocks(input: TransferInput, plans: Awaited<ReturnTyp
     ...(input.resume && { resume: { since: input.resume.since } }),
   });
   // A resumed attempt merges into the folders this job already made; its files are compared, not trusted.
-  const context = input.resume ? { ...targetPlan, policy: "overwrite" as const } : targetPlan;
+  const context = input.resume ? { ...targetPlan, policy: "overwrite" as const, adoptFolders: true } : targetPlan;
   const progress = { copied: 0 };
   const outcome = await moveAfterCopy(
     async arrival => {
