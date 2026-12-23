@@ -89,6 +89,7 @@ export function AppTopbar({ appName }: { appName: string }) {
 	const modifierKey = useModifierKey();
 	const crumbs = useCrumbs(pathname);
 	const leaf = crumbs.at(-1)?.label;
+	const subPage = crumbs.slice(0, -1).some((crumb) => crumb.href);
 	const canSeeCustomers = useGateRoute().can("team:read");
 	const scope = useActiveCustomerScope(canSeeCustomers);
 	const scopeName = scope ? (scope.all ? t("nav.allCustomers") : scope.name) : null;
@@ -189,7 +190,8 @@ export function AppTopbar({ appName }: { appName: string }) {
 					)}
 				>
 					<Globe size={13} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
-					<span className="min-w-0 truncate">{scopeName}</span>
+					{/* On a phone a sub-page needs the room for its own name beside the way back: the globe alone stands for the customer. */}
+					<span className={cn("min-w-0 truncate", subPage && "max-sm:hidden")}>{scopeName}</span>
 				</button>
 			) : null}
 
