@@ -152,6 +152,26 @@ jobs:
             done
           done
 
+  # A known security problem is published at any time: it fails the nightly run, not somebody's push.
+  known-vulnerabilities:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-go
+      - name: Production packages
+        run: npm audit --audit-level=moderate --omit=dev
+      - name: Native Agent on Linux and Windows
+        if: ${{ !cancelled() }}
+        working-directory: agent-files
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          for os in linux windows; do
+            GOOS="$os" "$(go env GOPATH)/bin/govulncheck" ./...
+          done
+
   pg-integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

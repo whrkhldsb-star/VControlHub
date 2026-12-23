@@ -126,7 +126,7 @@ An improvement also fails `arch:check` until it is recorded. Run `npm run arch:c
 ## CI & Local Verification (Mandatory for All Agents)
 
 - **GitHub Actions CI runs automatically** on pull requests, pushes to `main` and nightly at 02:23 UTC. The parallel merge gates are `static-gates`, `unit-tests` (two shards), `pg-integration` and `go-agent`; pull requests add `e2e-smoke` (`E2E smoke (Chromium)`), a production build with the public and authenticated smoke that fails on any page error.
-- Pushes to `main`, nightly and manual runs add coverage, Docker, Windows and cross-browser E2E. DAST runs on pushes to `main` and nightly. Nightly also runs the exhaustive Chromium matrix. Dispatch manually only when requested, using `run_full_ui_matrix` and `run_dast` as needed.
+- Pushes to `main`, nightly and manual runs add coverage, Docker, Windows and cross-browser E2E. DAST runs on pushes to `main` and nightly. Nightly also runs the exhaustive Chromium matrix and checks packages and the Go Agent for known vulnerabilities. Dispatch manually only when requested, using `run_full_ui_matrix` and `run_dast` as needed.
 - **Run all verification locally before committing/merging:**
   - Fast gate (typecheck + lint + architecture ratchet + RBAC/i18n/copy/docs audits + unit tests): `npm run ci:local`
   - Architecture ratchet alone (~10 s): `npm run arch:check`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).

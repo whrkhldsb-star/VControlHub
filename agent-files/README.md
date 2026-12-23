@@ -5,7 +5,7 @@
 1. 在“文件 → 存储节点”中创建 Agent 云盘，选择已启用 Agent 管理的服务器。已有 SFTP 云盘的服务器也可选择。
 2. 在新云盘卡片中选择“配对或更换文件 Agent”，生成配置。把 JSON 保存在节点上共享目录之外，仅允许运行文件 Agent 的账户读取。Linux 可使用权限 `0600`。Windows 可使用仅该账户和管理员可读的 NTFS ACL。
 3. 将 `root` 填为本机已有目录的绝对路径。Linux 示例为 `/srv/backups`，Windows 的 JSON 路径示例为 `D:\\Backups`。已有文件会出现在云盘内。默认只读，若需接收上传，将 `writable` 设为 `true` 并赋予运行账户相应的目录权限。
-4. 从包含本功能的 GitHub Release 选取匹配系统和 CPU 的 `vch-files-*`，按 `agent-files.sha256` 核对文件。运行时无需 Go。也可在此目录用 Go 1.25 或更高版本运行 `go build -trimpath -o vch-files .`，Windows 输出文件名用 `vch-files.exe`。
+4. 从包含本功能的 GitHub Release 选取匹配系统和 CPU 的 `vch-files-*`，按 `agent-files.sha256` 核对文件。运行时无需 Go。也可在此目录用 Go 1.26 或更高版本运行 `go build -trimpath -o vch-files .`，Windows 输出文件名用 `vch-files.exe`。
 5. 按网站生成的服务模板安装后，Linux 运行 `/usr/local/bin/vch-files -config /etc/vcontrolhub/file-agent.json`。Windows 在 PowerShell 中运行 `& "$env:ProgramFiles\VControlHub\vch-files.exe" -config "$env:ProgramFiles\VControlHub\file-agent.json"`。网站中的“立即检测”会探测共享目录。
 
 统一 Agent 的 Linux 服务命令为 `/usr/local/bin/vch-agent -config /etc/vcontrolhub/agent.json -state-dir /var/lib/vch-agent`。Windows 的 `vch-agent` 计划任务使用 `%ProgramFiles%\VControlHub\vch-agent.exe` 和同目录的 `agent.json`。启动时若某个共享目录暂时离线，该通道会单独重试，管理通道和其他可用共享可照常连接。目录恢复后会重新核对真实路径和目录身份。

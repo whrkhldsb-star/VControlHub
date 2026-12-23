@@ -27,6 +27,12 @@ product workflows on Chromium and the non-blocking Turbopack probe. DAST runs on
 matrix runs nightly and on dispatch with `run_full_ui_matrix`. Run local gates
 before pushing.
 
+`known-vulnerabilities` runs nightly and on dispatch: `npm audit` over the production
+packages and `govulncheck` over the native Agent, standard library included. The Agent is
+built with the Go release its `go.mod` names under `toolchain`, in CI and for a release:
+raise that line when the check names the standard library, publish a release and pin it
+(`scripts/pin-native-agent-release.mjs`), or installed Agents keep the old one.
+
 A run on `main` takes about half an hour, because no long job waits for another:
 the browser jobs and DAST wait for `static-gates` alone (a tree that does not build
 has no pages to look at), not for the unit and database suites. One run therefore
