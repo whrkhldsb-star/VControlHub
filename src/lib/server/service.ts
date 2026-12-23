@@ -1,22 +1,4 @@
-/**
- * Server service barrel.
- *
- * The 985-line god-file that lived here was decomposed into cohesive
- * sub-modules. The public API surface (functions + types) is
- * preserved verbatim through re-exports so call-sites in src/app/api/
- * and src/app/{servers,storage,files} keep working.
- *
- *   service-internals.ts       shared types + helpers (enrich, revalidate,
- *                              duplicate-check, ssh-preflight)
- *   ssh-keys.ts                SSH key management
- *   service-direct-gateway.ts  install / uninstall / load helpers
- *   service-profiles.ts        server-profile CRUD (create/update/list/
- *                              delete/toggle)
- *   service.ts                 barrel re-export (this file)
- */
-
-// Public re-exports (one source of truth — these are the call-sites'
-// `import { ... } from "@/lib/server/service"` symbols).
+/** What other domains and pages use of `server`: each function lives in the module it is exported from. */
 export {
   listSshKeys,
   createSshKey,
@@ -42,14 +24,3 @@ export {
   getBlockingServerDeletionImpact,
 } from "./service-deletion-impact";
 export type { ServerDeletionImpact } from "./service-deletion-impact";
-
-// Re-export shared types so call-sites that imported them from
-// "@/lib/server/service" (e.g. ServerWithRelations, ServerProfileRow) still
-// resolve through the same module path.
-export type {
-  ExistingServerForDuplicateCheck,
-  NormalizedServerInput,
-  ServerCommandTargetRow,
-  ServerProfileRow,
-  ServerWithRelations,
-} from "./service-internals";

@@ -93,7 +93,7 @@ afterEach(() => {
 
 describe("S2-P2-3 · two profiles are the same machine only on the same address, port and kind", () => {
   it("looks up host, port and operating system together", async () => {
-    const { assertNoDuplicateServerHost, duplicateServerEndpointWhere } = await import("@/lib/server/service-internals");
+    const { assertNoDuplicateServerHost, duplicateServerEndpointWhere } = await import("@/lib/server/duplicate-host");
     expect(duplicateServerEndpointWhere({ host: "198.51.100.7", port: 2222 })).toEqual({ host: "198.51.100.7", port: 2222, operatingSystem: "LINUX" });
     expect(duplicateServerEndpointWhere({ host: "198.51.100.7", port: 3389, operatingSystem: "WINDOWS" })).toEqual({ host: "198.51.100.7", port: 3389, operatingSystem: "WINDOWS" });
     db.server.findFirst.mockResolvedValueOnce(null);

@@ -1,11 +1,10 @@
 import { isIP } from "node:net";
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
 import { revalidatePath } from "next/cache";
 import type { SessionPayload } from "@/lib/auth/session";
-import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
-import { BusinessError, ConflictError, ForbiddenError } from "@/lib/errors";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { getErrorMessage as getErrorMessageShared } from "@/lib/http/error-message";
 import type { TFn } from "@/lib/i18n/core";
 import { expandIpv6Address, isBlockedIpAddress } from "@/lib/security/ip-blocklist";
@@ -24,6 +23,7 @@ import { getResolvedDirectGatewayProtocol } from "./direct-gateway";
 import { t } from "@/lib/i18n/service-translations";
 import { toServerBillingDto } from "./billing-form";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
+import type { NormalizedServerInput } from "./config";
 
 type ServerCommandTarget = {
   id: string;
@@ -128,64 +128,6 @@ export type ServerWithRelations = {
   directGatewayDesiredProtocol?: "HTTP" | "HTTPS" | "http" | "https";
   directGatewayDesiredDomain?: string | null;
 };
-
-export type ServerCommandTargetRow = ServerCommandTarget;
-
-export type NormalizedServerInput = ReturnType<
-  typeof import("./config").normalizeServerInput
->;
-
-export type ExistingServerForDuplicateCheck = {
-  id: string;
-  name: string;
-  host: string;
-  port: number;
-  username: string;
-  enabled: boolean;
-};
-
-export type ServerProfileRow = Prisma.ServerGetPayload<{
-  include: {
-    sshKey: {
-      select: {
-        id: true;
-        name: true;
-        fingerprint: true;
-        publicKey: true;
-        teamId: true;
-        privateKey: true;
-        passphrase: true;
-        createdAt: true;
-      };
-    };
-    storageNode: {
-      select: {
-        id: true;
-        name: true;
-        driver: true;
-        isDefault: true;
-        basePath: true;
-        directAccessMode: true;
-        publicBaseUrl: true;
-      };
-    };
-    commandTargets: {
-      select: {
-        id: true;
-        status: true;
-        commandRequest: {
-          select: {
-            id: true;
-            title: true;
-            initiatedByType: true;
-            status: true;
-            createdAt: true;
-          };
-        };
-      };
-    };
-  };
-}>;
 
 export function serializeDate(value: Date | string) {
   return value instanceof Date ? value.toISOString() : value;
@@ -300,65 +242,6 @@ export async function assertServerHostAllowedForSession(
   if (!addresses.length && sshPort) throw new ForbiddenError(translate("backend.server.probe.dns", { host, port: sshPort }), { field: "host" });
   if (!addresses.length || addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, false))) {
     throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
-  }
-}
-
-export function formatServerEndpoint(
-  server: Pick<ExistingServerForDuplicateCheck, "host" | "port" | "username">,
-) {
-  return `${server.username}@${server.host}:${server.port}`;
-}
-
-export function buildDuplicateServerError(existing: ExistingServerForDuplicateCheck) {
-  // Same address and port (and kind of node): another port of a shared address is another machine.
-  return t("backend.server.duplicateEndpoint", { name: existing.name, endpoint: formatServerEndpoint(existing) });
-}
-
-/**
- * What makes two profiles the same machine: the address, the port the platform connects to (SSH for Linux, RDP
- * for Windows) and the kind of node. The address alone refused hosts behind one NAT gateway, each forwarded on
- * its own port, and a Windows desktop beside a Linux server sharing a public IP.
- */
-export type DuplicateServerEndpoint = Pick<NormalizedServerInput, "host" | "port"> & { operatingSystem?: "LINUX" | "WINDOWS" | string };
-
-export function duplicateServerEndpointWhere(endpoint: DuplicateServerEndpoint) {
-  return { host: endpoint.host, port: Number(endpoint.port), operatingSystem: endpoint.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX" };
-}
-
-export async function assertNoDuplicateServerHost(
-  normalized: DuplicateServerEndpoint,
-  options: { excludeId?: string; session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null } = {},
-) {
-  // The duplicate report names the colliding node and its `user@host:port`, so
-  // the lookup has to stay inside the caller's tenant. Unscoped, adding a VPS
-  // whose IP another team already manages answered with that team's node name
-  // and SSH user — an unauthenticated-by-design probe: `server:write` is an
-  // ordinary operator permission, and the host is the only input needed.
-  //
-  // `serverTeamWhere` (not the loose `teamWhere`) is the right filter here for
-  // the same reason it is everywhere else on this model: a `teamId: null` row is
-  // quarantined legacy data, not a node shared with every tenant. A caller with
-  // no team therefore collides with nothing, which is the safe direction — the
-  // uniqueness of `host` is a UX guard against managing one box twice, never a
-  // platform-wide invariant (the column has no @@unique).
-  const teamScope = options.session ? serverTeamWhere(options.session) : {};
-  const duplicate = await prisma.server.findFirst({
-    where: {
-      ...duplicateServerEndpointWhere(normalized),
-      ...teamScope,
-      ...(options.excludeId ? { id: { not: options.excludeId } } : {}),
-    },
-    select: {
-      id: true,
-      name: true,
-      host: true,
-      port: true,
-      username: true,
-      enabled: true,
-    },
-  });
-  if (duplicate) {
-    throw new ConflictError(buildDuplicateServerError(duplicate));
   }
 }
 

@@ -18,13 +18,13 @@ import { assertRdpHostAllowed, rdpCertificatePinSupported, rdpProfileSchema } fr
 import { createServerSchema, type CreateServerInput } from "./schema";
 import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE } from "./service-profile-includes";
 import {
-  assertNoDuplicateServerHost,
   assertServerHostAllowedForSession,
   enrichServerForSession,
   safeRevalidatePath,
   sessionForTeamWhere,
   type ProfileSession,
 } from "./service-internals";
+import { assertNoDuplicateServerHost } from "./duplicate-host";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileCreate, type ProfileUpdate } from "./service-profile-input";
 import { serverProfileChanges, windowsSftpChanges } from "./profile-audit";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";

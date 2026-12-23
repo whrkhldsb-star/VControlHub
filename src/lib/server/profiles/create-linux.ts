@@ -11,7 +11,6 @@ import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { normalizeServerInput } from "../config";
 import { defaultStoragePath } from "../default-storage-path";
 import {
-  assertNoDuplicateServerHost,
   assertServerHostAllowedForSession,
   enrichServerForSession,
   getErrorMessage,
@@ -21,6 +20,7 @@ import {
   verifyServerSshConnectivity,
   type ProfileSession,
 } from "../service-internals";
+import { assertNoDuplicateServerHost } from "../duplicate-host";
 import { probeEndpointWhere, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "../service-profile-includes";
 import type { ProfileCreate } from "../service-profile-input";
 import { onboardingState, provisionNewServer, tryInstallLinuxAgent } from "./provisioning";

@@ -19,7 +19,6 @@ import { auditHostKeyRetrust, boundStorageNodeWhere } from "../host-key-reverify
 import { storagePathSchema } from "../schema";
 import { countActiveFileProxies } from "../service-deletion-impact";
 import {
-  assertNoDuplicateServerHost,
   assertServerHostAllowedForSession,
   enrichServerForSession,
   getErrorMessage,
@@ -28,6 +27,7 @@ import {
   verifyServerSshConnectivity,
   type ServerWithRelations,
 } from "../service-internals";
+import { assertNoDuplicateServerHost } from "../duplicate-host";
 import { serverProfileChanges, type ServerProfileChanges } from "../profile-audit";
 import { findServerProfileForSession, probeEndpointWhere, savedProfileBinding } from "../service-profile-includes";
 import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileUpdate } from "../service-profile-input";
