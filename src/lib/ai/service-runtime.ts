@@ -17,12 +17,7 @@ import { modelListRefusalMessage } from "./provider-errors";
 import { allowsKeylessProvider, resolveDefaultProviderBaseUrl, fetchProviderModels, postProviderChat, providerApiRoot, trimProviderBaseUrl } from "./provider-http";
 
 import { providerModelListSchema } from "./schema";
-import {
-	ACTIVE_GENERATION,
-	GENERATION_EXPIRY_MS,
-	makeGenerationLease,
-	parseGenerationStartedAt,
-} from "./chat-generation";
+import { claimGenerationLease } from "./chat-generation";
 import { safeDecryptApiKey } from "./service-crud";
 import { isInterruptedMarkerMessage } from "./chat-message-payload";
 import { t } from "@/lib/i18n/service-translations";
@@ -54,30 +49,7 @@ export async function createMessage(input: {
 			if (parent.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) {
 				throw new ConflictError(t("backend.concurrency.lockBusy"));
 			}
-			const now = Date.now();
-			const activeRows = await tx.aiMessage.findMany({
-				where: {
-					conversationId: input.conversationId,
-					role: "user",
-					toolCallId: { startsWith: ACTIVE_GENERATION },
-				},
-				select: { id: true, toolCallId: true, createdAt: true },
-			});
-			const expiredIds: string[] = [];
-			for (const row of activeRows) {
-				const startedAt = parseGenerationStartedAt(row.toolCallId, row.createdAt);
-				if (now - startedAt < GENERATION_EXPIRY_MS) {
-					throw new ConflictError(t("backend.concurrency.lockBusy"));
-				}
-				expiredIds.push(row.id);
-			}
-			if (expiredIds.length > 0) {
-				await tx.aiMessage.updateMany({
-					where: { id: { in: expiredIds } },
-					data: { toolCallId: null },
-				});
-			}
-			leaseToken = makeGenerationLease(now);
+			leaseToken = await claimGenerationLease(tx, input.conversationId);
 		}
 		await tx.aiConversation.update({ where: { id: input.conversationId }, data: { updatedAt: new Date(Math.max(Date.now(), parent.updatedAt.getTime() + 1)) } });
 		return tx.aiMessage.create({ data: {
@@ -112,29 +84,7 @@ export async function claimContinuationGeneration(input: {
 		if (parent.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) {
 			throw new ConflictError(t("backend.concurrency.lockBusy"));
 		}
-		const now = Date.now();
-		const activeRows = await tx.aiMessage.findMany({
-			where: {
-				conversationId: input.conversationId,
-				role: "user",
-				toolCallId: { startsWith: ACTIVE_GENERATION },
-			},
-			select: { id: true, toolCallId: true, createdAt: true },
-		});
-		const expiredIds: string[] = [];
-		for (const row of activeRows) {
-			const startedAt = parseGenerationStartedAt(row.toolCallId, row.createdAt);
-			if (now - startedAt < GENERATION_EXPIRY_MS) {
-				throw new ConflictError(t("backend.concurrency.lockBusy"));
-			}
-			expiredIds.push(row.id);
-		}
-		if (expiredIds.length > 0) {
-			await tx.aiMessage.updateMany({
-				where: { id: { in: expiredIds } },
-				data: { toolCallId: null },
-			});
-		}
+		const leaseToken = await claimGenerationLease(tx, input.conversationId);
 		if (input.expectedAssistantMessageId) {
 			// The markers an aborted stream left after the turn ("generation interrupted", written when the user
 			// switched conversation or closed the page) are not an answer: the turn before them is still the latest.
@@ -185,7 +135,6 @@ export async function claimContinuationGeneration(input: {
 			select: { id: true },
 		});
 		if (!latestUser) throw new ConflictError(t("backend.ai.conversationNotFound"));
-		const leaseToken = makeGenerationLease(now);
 		await tx.aiConversation.update({
 			where: { id: input.conversationId },
 			data: { updatedAt: new Date(Math.max(Date.now(), parent.updatedAt.getTime() + 1)) },

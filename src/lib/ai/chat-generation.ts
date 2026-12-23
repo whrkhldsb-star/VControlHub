@@ -5,27 +5,43 @@ import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { UNTITLED_CONVERSATION_TITLES } from "./conversation-title";
 
-// The active user message is the durable generation token. Clearing history deletes it.
-// A process crash leaves a bounded reservation. Each generation attempt receives its own
-// timestamped unique lease (`ai:generating:<epochMs>:<uuid>`) so delayed continuations
-// cannot age out under the original user message's createdAt or release each other's claim.
-export const ACTIVE_GENERATION = "ai:generating";
-export const ACTIVE_GENERATION_PREFIX = "ai:generating:";
-export const GENERATION_EXPIRY_MS = 90 * 60_000;
+/**
+ * The question being answered holds its conversation: `ai:generating:<epoch ms>:<uuid>` on the user's message. Each answer
+ * has a token of its own, so that a late one cannot release the next. Clearing the history deletes it.
+ */
+const ACTIVE_GENERATION = "ai:generating";
+const GENERATION_EXPIRY_MS = 90 * 60_000;
 
-export function makeGenerationLease(now = Date.now()): string {
-  return `${ACTIVE_GENERATION_PREFIX}${now}:${randomUUID()}`;
+function generationStartedAt(marker: string | null, fallbackCreatedAt: Date): number {
+  const started = Number(marker?.split(":")[2]);
+  return Number.isFinite(started) && started > 0 ? started : fallbackCreatedAt.getTime();
 }
 
-export function parseGenerationStartedAt(marker: string | null | undefined, fallbackCreatedAt: Date): number {
-  if (marker && marker.startsWith(ACTIVE_GENERATION_PREFIX)) {
-    const rest = marker.slice(ACTIVE_GENERATION_PREFIX.length);
-    const sep = rest.indexOf(":");
-    const rawTs = sep >= 0 ? rest.slice(0, sep) : rest;
-    const parsed = Number(rawTs);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+/** Takes the conversation for one answer. The caller holds the lock of its row. */
+export async function claimGenerationLease(tx: Prisma.TransactionClient, conversationId: string): Promise<string> {
+  const now = Date.now();
+  const active = await tx.aiMessage.findMany({
+    where: { conversationId, role: "user", toolCallId: { startsWith: ACTIVE_GENERATION } },
+    select: { id: true, toolCallId: true, createdAt: true },
+  });
+  if (active.some((row) => now - generationStartedAt(row.toolCallId, row.createdAt) < GENERATION_EXPIRY_MS)) {
+    throw new ConflictError(t("backend.concurrency.lockBusy"));
   }
-  return fallbackCreatedAt.getTime();
+  if (active.length > 0) {
+    await tx.aiMessage.updateMany({ where: { id: { in: active.map(({ id }) => id) } }, data: { toolCallId: null } });
+  }
+  return `${ACTIVE_GENERATION}:${now}:${randomUUID()}`;
+}
+
+/**
+ * For the start of the web process: an answer that was being written when the last one ended has ended with it. Its
+ * conversation refused every question until the token expired, an hour and a half later.
+ */
+export async function releaseAbandonedGenerations(): Promise<number> {
+  const { count } = await prisma.aiMessage.updateMany({
+    where: { role: "user", toolCallId: { startsWith: ACTIVE_GENERATION } }, data: { toolCallId: null },
+  });
+  return count;
 }
 
 export async function assertChatGeneration(

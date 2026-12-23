@@ -31,11 +31,6 @@ const prismaMock = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 
 import {
-  ACTIVE_GENERATION,
-  makeGenerationLease,
-  parseGenerationStartedAt,
-} from "../chat-generation";
-import {
   getHostedActionLiveStatus,
   projectCommandOutcomeToHostedAction,
 } from "../hosted-outcome";
@@ -44,16 +39,6 @@ describe("R19 Phase 4 review hardening", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof prismaMock) => unknown) => fn(prismaMock));
-  });
-
-  it("issues unique timestamped generation leases so delayed continuations never age out early (Astra P1-3)", () => {
-    const now = 1_795_000_000_000;
-    const leaseA = makeGenerationLease(now);
-    const leaseB = makeGenerationLease(now);
-    expect(leaseA).not.toBe(leaseB);
-    expect(leaseA.startsWith(ACTIVE_GENERATION)).toBe(true);
-    expect(parseGenerationStartedAt(leaseA, new Date(0))).toBe(now);
-    expect(parseGenerationStartedAt(ACTIVE_GENERATION, new Date(12345))).toBe(12345);
   });
 
   it("skips loading CommandTarget stdout/stderr when no unsettled AiHostedAction links to the command (Astra P2-8)", async () => {

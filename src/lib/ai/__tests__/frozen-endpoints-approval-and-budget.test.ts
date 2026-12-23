@@ -40,10 +40,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma, isUniqueViolation: () => false }));
 vi.mock("@/lib/ai/chat-generation", () => ({
-  ACTIVE_GENERATION: "ai:generating",
-  GENERATION_EXPIRY_MS: 90 * 60_000,
-  makeGenerationLease: () => "ai:generating:1:lease",
-  parseGenerationStartedAt: () => Date.now(),
+  claimGenerationLease: async () => "ai:generating:1:lease",
   assertChatGeneration: vi.fn(async () => undefined),
   finishChatGeneration: vi.fn(async () => undefined),
   withChatGeneration: (_c: string, _u: string, write: (tx: typeof mocks.prisma) => unknown) => write(mocks.prisma),
