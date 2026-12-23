@@ -121,8 +121,9 @@ export function parseSystemdServices(output: string): SystemdListing {
 		services.set(unit.Id!, serviceOf(unit, unit.UnitFileState || files.get(unit.Id!) || ""));
 	}
 	for (const [name, fileState] of files) {
-		// A template (`getty@.service`) runs only as an instance; its instances are listed when loaded.
-		if (services.has(name) || name.endsWith("@.service")) continue;
+		// A template (`getty@.service`) runs only as an instance; its instances are listed when loaded. An alias
+		// (`sshd.service` on Ubuntu) is another name of a service that is listed under its own.
+		if (services.has(name) || name.endsWith("@.service") || fileState === "alias") continue;
 		services.set(name, serviceOf({ Id: name, LoadState: "not-loaded", ActiveState: "inactive", SubState: "dead" }, fileState));
 	}
 	return { supported: true, services: [...services.values()] };

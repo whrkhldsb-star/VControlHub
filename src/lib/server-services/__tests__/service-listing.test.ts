@@ -46,6 +46,8 @@ describe("the systemd list", () => {
 		expect(systemd(ROCKY_9).get("sshd.service")).toMatchObject({ state: "running", actions: ["restart", "stop", "disable"] });
 		expect(systemd(UBUNTU_2404).get("ssh.service")).toMatchObject({ state: "running", startup: "manual", actions: ["restart", "stop", "enable"] });
 		expect(systemd(UBUNTU_2404).has("ssh.socket")).toBe(false);
+		// Another name of ssh.service, not a second service that has stopped.
+		expect(systemd(UBUNTU_2404).has("sshd.service")).toBe(false);
 	});
 
 	it("says when systemd is not the system's service manager", () => {
