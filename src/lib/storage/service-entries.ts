@@ -365,18 +365,14 @@ export async function restoreFileEntry(
     include: { storageNode: { select: restoreNodeSelect } },
   });
 
-  if (!current) {
-    const t = await serviceT();
-    throw new NotFoundError(t("backend.storage.fileEntryNotFound"));
-  }
-
-  if (!current.isDeleted) {
-    const t = await serviceT();
-    throw new BusinessError(t("backend.storage.fileEntryNotInRecycleBin"));
-  }
+  if (!current) throw new NotFoundError(t("backend.storage.fileEntryNotFound"));
+  if (!current.isDeleted) throw new BusinessError(t("backend.storage.fileEntryNotInRecycleBin"));
+  const caseInsensitive = isCaseInsensitiveStorageNode(current.storageNode);
+  // It stepped aside for a new object of its name since the caller looked: live under the hidden name, it would be in
+  // neither the folder nor the bin. A later step aside changes the path, and the update below then finds no row.
+  if (isStorageStagingPath(caseInsensitive ? current.relativePath.toLowerCase() : current.relativePath)) throw new ConflictError(t("backend.storage.recycleBatchChanged"));
 
   const actor: SessionPayload = { ...session, username: "", mustChangePassword: false };
-  const caseInsensitive = isCaseInsensitiveStorageNode(current.storageNode);
   const children = current.entryType === "DIRECTORY" && current.deleteBatchId ? await prisma.fileEntry.findMany({
     where: {
       storageNodeId: current.storageNodeId,

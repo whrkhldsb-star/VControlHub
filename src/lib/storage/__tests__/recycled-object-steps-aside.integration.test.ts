@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { uploadStorageFile } from "../single-upload";
 import { assertNotRecycled } from "../archive-access";
+import { restoreFileEntry } from "../service-entries";
 import { createStorageFolder } from "@/lib/files/create-folder";
 import { executeDeleteFile } from "@/lib/files/delete-operation";
 import { permanentlyDeleteEntry, restoreRecycledEntry } from "@/lib/files/recycle-operations";
@@ -143,6 +144,49 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a recycled 
     expect(await permanentlyDeleteEntry(actor, binForm(newerAside), t)).toMatchObject({ success: expect.any(String) });
     expect((await readdir(dir)).filter(name => name.startsWith(".vcontrolhub-recycled-"))).toEqual([]);
     expect(await readFile(join(dir, "pack", "a.txt"), "utf8")).toBe("in pack/a.txt");
+  });
+
+  it("[R4-1] does not make an object live under its hidden name when a write took its name since the restore began", async () => {
+    await upload("raced.txt", "old");
+    await remove("raced.txt");
+    const seen = await row("raced.txt");
+    // Between the restore's first look and its locks somebody writes the same name, and the old one steps aside.
+    expect((await upload("raced.txt", "new")).status).toBe(200);
+    await expect(restoreFileEntry({ fileEntryId: seen.id }, actor, { deleteBatchId: seen.deleteBatchId })).rejects.toMatchObject({ status: 409 });
+    expect(await prisma.fileEntry.findUniqueOrThrow({ where: { id: seen.id } })).toMatchObject({ isDeleted: true, recycledFromName: "raced.txt" });
+    // Asked again, the restore knows where it lies.
+    expect((await restoreRecycledEntry(actor, binForm(await prisma.fileEntry.findUniqueOrThrow({ where: { id: seen.id } })), t)).success).toContain("raced (2).txt");
+    expect(await readFile(join(dir, "raced (2).txt"), "utf8")).toBe("old");
+  });
+
+  it("[R4-7] restores what a folder took to the bin with that folder only, also after the folder stepped aside", async () => {
+    await makeFolder("", "season");
+    await upload("season/plan.txt", "plan");
+    await remove("season");
+    const child = await row("season/plan.txt");
+    expect(await makeFolder("", "season")).toMatchObject({ success: expect.any(String) });
+    const aside = await prisma.fileEntry.findUniqueOrThrow({ where: { id: child.id } });
+    expect(aside.relativePath).toMatch(/^\.vcontrolhub-recycled-.+\/plan\.txt$/);
+    expect((await restoreRecycledEntry(actor, binForm(aside), t)).error).toBeTruthy();
+    expect(await prisma.fileEntry.findUniqueOrThrow({ where: { id: child.id } })).toMatchObject({ isDeleted: true, relativePath: aside.relativePath });
+    expect(await readdir(join(dir, "season"))).toEqual([]);
+  });
+
+  it("[R4-3] keeps refusing the name while the storage's disk is away: an empty mount point says nothing about the object", async () => {
+    await upload("mounted.txt", "kept");
+    await remove("mounted.txt");
+    const before = await row("mounted.txt");
+    await rename(dir, `${dir}-away`);
+    await mkdir(dir);
+    try {
+      await expect(upload("mounted.txt", "beside")).rejects.toMatchObject({ status: 409 });
+      expect(await readdir(dir)).toEqual([]);
+      expect(await prisma.fileEntry.findUniqueOrThrow({ where: { id: before.id } })).toMatchObject({ relativePath: "mounted.txt", isDeleted: true, recycledFromName: null });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await rename(`${dir}-away`, dir);
+    }
+    expect((await upload("mounted.txt", "new")).status).toBe(200);
   });
 
   it("[P2-1] still refuses a name below a recycled folder, naming the entry the bin lists", async () => {

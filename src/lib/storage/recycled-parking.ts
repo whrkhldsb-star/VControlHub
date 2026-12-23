@@ -140,6 +140,9 @@ async function relocateRecycledTree(input: Relocation) {
   } else if (input.bytes === "recorded") {
     // The rename already set a new Agent version; only its own hidden name says it is this row's object.
     await checkRecycledObject(node, driver, root, to, false);
+  } else if (driver.capabilities.rootIdentity === "device-inode" && root.deletedAgentRoot && root.deletedAgentRoot !== await localRootIdentity(node.basePath)) {
+    // Found at neither name, but under another root (a disk that is not mounted): that says nothing about the object.
+    throw changed();
   }
   const ids = [root.id, ...below.map(row => row.id)];
   let moved = false;
@@ -258,6 +261,10 @@ export async function returnParkedEntry(input: {
   const [display] = await recycledDisplayPaths([{ storageNodeId: input.storageNodeId, relativePath: first.relativePath }]);
   const parent = path.posix.dirname(display!) === "." ? "" : path.posix.dirname(display!);
   const name = path.posix.basename(display!);
+  // Below a folder that stepped aside it belongs to that folder, wherever a new folder of the same name stands now.
+  if (path.posix.dirname(first.relativePath).split("/").some(segment => parkedRowId(segment) !== null)) {
+    throw new ConflictError(t("backend.storage.recycledParentGone", { path: `/${parent}` }));
+  }
   for (let attempt = 1; attempt <= 100; attempt++) {
     const candidateName = recycledCandidateName(name, attempt, first.entryType === "DIRECTORY");
     const target = parent ? `${parent}/${candidateName}` : candidateName;
