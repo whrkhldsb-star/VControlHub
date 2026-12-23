@@ -110,6 +110,17 @@ describe("useDockerPage", () => {
 			expect(result.current.projectStatus).toBeNull();
 		});
 
+		it("[F2] says a project action is done, and that it went container by container where the server has no compose", async () => {
+			const { result } = await setup();
+			await act(async () => {});
+			mocks.post.mockResolvedValueOnce({ ok: true, mode: "engine-fallback" });
+			await act(async () => { await result.current.handleProjectAction("stack", "start"); });
+			expect(mocks.addToast).toHaveBeenLastCalledWith("success", "dockerPage.project.doneByContainer");
+			mocks.post.mockResolvedValueOnce({ ok: true, mode: "compose-cli" });
+			await act(async () => { await result.current.handleProjectAction("stack", "start"); });
+			expect(mocks.addToast).toHaveBeenLastCalledWith("success", "dockerPage.project.done.start");
+		});
+
 		it("runs start project actions without a confirm step", async () => {
 			const { result } = await setup();
 			await act(async () => {});

@@ -9,6 +9,14 @@ import type { Container } from "./docker-helpers";
 export type ContainerAction = "start" | "stop" | "restart" | "remove";
 export type ProjectAction = "up" | "down" | "start" | "stop" | "restart" | "ps";
 
+const PROJECT_ACTION_DONE = {
+	up: "dockerPage.project.done.up",
+	down: "dockerPage.project.done.down",
+	start: "dockerPage.project.done.start",
+	stop: "dockerPage.project.done.stop",
+	restart: "dockerPage.project.done.restart",
+} as const satisfies Record<Exclude<ProjectAction, "ps">, string>;
+
 /**
  * An action that interrupts a running service and waits for the operator's confirmation. `typed` is set when
  * it concerns VControlHub's own containers on the hub host: the name has to be typed, and the request then
@@ -145,12 +153,6 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 				...(serverAtAction ? { serverId: serverAtAction } : {}),
 				...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}),
 			});
-			const modeLabel =
-				data.mode === "compose-cli"
-					? t("dockerPage.project.modeCli")
-					: t("dockerPage.project.modeFallback");
-			const actionLabelKey = `dockerPage.project.${action}` as const;
-			const actionLabel = t(actionLabelKey) !== actionLabelKey ? t(actionLabelKey) : action;
 			if (selectedServerIdRef.current !== serverAtAction) return;
 			if (data.ok === false) {
 				const reason = typeof data.error === "string" ? data.error : typeof data.message === "string" ? data.message : "";
@@ -162,8 +164,9 @@ function useProjectActions(context: ActionContext, grouped: ProjectGroup[]) {
 				setProjectStatus({ project, output: summary || data.stdout?.trim() || data.message || t("dockerPage.empty") });
 				return;
 			}
-			const msg = t("dockerPage.project.success", { project, message: actionLabel });
-			addToast("success", `${msg} (${modeLabel})`);
+			// What was done, said as done; without the compose command on the server the hub acted on each container.
+			const done = t(PROJECT_ACTION_DONE[action], { project });
+			addToast("success", data.mode === "compose-cli" ? done : t("dockerPage.project.doneByContainer", { done }));
 			if (action === "down") setPendingProjectDown(null);
 			setPendingDisruption(null);
 			// Same stale-closure guard as handleAction: never let an action that
