@@ -17,7 +17,7 @@ import {
   type HostedActionExecutionContext,
 } from "./hosted-helpers";
 import { executeServerlessQuery } from "./hosted-safe-queries";
-import { runHostedServerCommand } from "./hosted-transport";
+import { runDirectServerCommand } from "@/lib/command/direct-channel";
 
 // ── 执行安全操作（Agent 优先，SSH 回退） ───────────────────
 
@@ -130,7 +130,7 @@ export async function executeSafeAction(
     }
 
     // Agent first; Linux may fall back to SSH, Windows never does (hard stop in the transport).
-    const run = await runHostedServerCommand({
+    const run = await runDirectServerCommand({
       server, command, teamId: action.teamId, access,
       timeoutMs: 60_000, signal: context?.signal, revalidate: context?.revalidate, locale,
     });

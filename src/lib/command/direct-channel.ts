@@ -1,6 +1,6 @@
 /**
- * The direct execution channel of AI hosted read tools and the `modify_config` preview probe:
- * Agent first, SSH fallback for Linux only. Never creates a CommandRequest.
+ * The direct execution channel of reads that are no change: the assistant's read tools, the `modify_config` preview
+ * probe and the services page's list and log. Agent first, SSH fallback for Linux only. Never creates a CommandRequest.
  *
  * Windows targets are Agent-only: a Windows server that is not Agent-managed, or whose Agent did not take the
  * job, is refused here and never reaches SSH (hard termination before any fallback).
@@ -8,17 +8,17 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { executeCommandWithAgent } from "@/lib/command/agent-dispatch";
+import { executeCommandWithAgent } from "./agent-dispatch";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 
-export type HostedTransportServer = Prisma.ServerGetPayload<{ include: { sshKey: true } }>;
+export type DirectChannelServer = Prisma.ServerGetPayload<{ include: { sshKey: true } }>;
 
-export type HostedTransportResult =
+export type DirectChannelResult =
   | { ok: true; transport: "agent" | "ssh"; result: { stdout: string; stderr: string; exitCode: number | null } }
   | { ok: false; error: string };
 
-export async function runHostedServerCommand(input: {
-  server: HostedTransportServer;
+export async function runDirectServerCommand(input: {
+  server: DirectChannelServer;
   command: string;
   teamId: string | null;
   /** Team scope the server was loaded under; re-checked before an SSH fallback. */
@@ -29,7 +29,7 @@ export async function runHostedServerCommand(input: {
   locale?: Locale;
   /** Ephemerally clear ServerAgentJob.stdout right after reading (used by config probes). */
   scrubOutputAfterRead?: boolean;
-}): Promise<HostedTransportResult> {
+}): Promise<DirectChannelResult> {
   const { server, command, signal } = input;
   const timeoutMs = input.timeoutMs ?? 60_000;
   const windows = server.operatingSystem === "WINDOWS";

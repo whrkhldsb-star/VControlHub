@@ -27,7 +27,7 @@ import {
   type ConfigPatchEdit,
 } from "./hosted-command-builder";
 import { HostedNonDisclosingError, HostedServerDisclosureError } from "./hosted-helpers";
-import { runHostedServerCommand, type HostedTransportServer } from "./hosted-transport";
+import { runDirectServerCommand, type DirectChannelServer } from "@/lib/command/direct-channel";
 
 export const CONFIG_PREVIEW_MAX_DIFF_CHARS = 24_000;
 
@@ -355,7 +355,7 @@ function decodeUtf8(bytes: Buffer): string | null {
  */
 export async function prepareConfigChange(input: {
   args: Record<string, unknown>;
-  server: HostedTransportServer;
+  server: DirectChannelServer;
   teamId: string | null;
   access: Record<string, unknown>;
   signal?: AbortSignal;
@@ -422,7 +422,7 @@ export async function prepareConfigChange(input: {
   let answer: ProbeAnswer | null = null;
   if (probe) {
     try {
-      const run = await runHostedServerCommand({
+      const run = await runDirectServerCommand({
         server: input.server, command: probe, teamId: input.teamId, access: input.access,
         timeoutMs: 30_000, signal: input.signal, revalidate: input.revalidate, locale,
         scrubOutputAfterRead: true,

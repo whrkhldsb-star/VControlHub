@@ -23,6 +23,8 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
 | `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
 | `live-output.ts`, `platform-notices.ts` | What a running SSH command has printed so far; the executors' own sentences in `stderr` and their translation on display |
+| `direct-channel.ts` | The direct execution channel of reads that are no change (the assistant's read tools, the config preview probe, the services page): Agent first, SSH fallback for Linux, Windows by Agent only. Never creates a request |
+| `person-submission.ts` | A command a person files from a page (`POST /api/commands`, the services page): the `command:execute` check, `createCommandRequest` and the `command.submit` record |
 | `reissue.ts` | Whether a producer that retries on its own may issue a request's operation again (`readCommandReissue`, exported from `@/lib/command`) |
 | `run-failures.ts` | The first failed target of each command request a reader may see, its stderr masked and cut to a line (`firstRunFailures`, exported from `@/lib/command`): scheduled task and playbook run lists show it |
 | `service.ts` | Barrel of the request and recovery functions |

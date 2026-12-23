@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   assertPlaybookCommandStepsInScope: vi.fn(),
   createCommandRequest: vi.fn(),
   auditUserAction: vi.fn(),
-  runHostedServerCommand: vi.fn(),
+  runDirectServerCommand: vi.fn(),
   listScheduledTasks: vi.fn(),
   enqueueJob: vi.fn(),
   loadJobOwnerSession: vi.fn(),
@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma, isUniqueViolation: () => false }));
-vi.mock("@/lib/ai/hosted-transport", () => ({ runHostedServerCommand: mocks.runHostedServerCommand }));
+vi.mock("@/lib/command/direct-channel", () => ({ runDirectServerCommand: mocks.runDirectServerCommand }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
 vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadJobOwnerSession: mocks.loadJobOwnerSession }));
 import { buildCommand } from "@/lib/ai/hosted-command-builder";

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   assertPlaybookCommandStepsInScope: vi.fn(),
   createCommandRequest: vi.fn(),
   auditUserAction: vi.fn(),
-  runHostedServerCommand: vi.fn(),
+  runDirectServerCommand: vi.fn(),
   listScheduledTasks: vi.fn(),
   enqueueJob: vi.fn(),
   loadJobOwnerSession: vi.fn(),
@@ -49,7 +49,7 @@ vi.mock("@/lib/ai/chat-generation", () => ({
   withChatGeneration: (_c: string, _u: string, write: (tx: typeof mocks.prisma) => unknown) => write(mocks.prisma),
 }));
 vi.mock("@/lib/ai/knowledge", () => ({ buildKnowledgeContextForPrompt: mocks.buildKnowledgeContextForPrompt }));
-vi.mock("@/lib/ai/hosted-transport", () => ({ runHostedServerCommand: mocks.runHostedServerCommand }));
+vi.mock("@/lib/command/direct-channel", () => ({ runDirectServerCommand: mocks.runDirectServerCommand }));
 vi.mock("@/lib/playbook/service", () => ({
   assertPlaybookCommandStepsInScope: mocks.assertPlaybookCommandStepsInScope,
   runPlaybook: vi.fn(),

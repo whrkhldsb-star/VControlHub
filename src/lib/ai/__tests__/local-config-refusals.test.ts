@@ -5,7 +5,7 @@
  *   so subsequent approval cards stay visible after reload and `/continue`
  *   succeeds instead of returning 409.
  * - Remote probe refusals (`configPreviewRefused.*`) and transport errors from
- *   `runHostedServerCommand` remain unmarked (fail-closed).
+ *   `runDirectServerCommand` remain unmarked (fail-closed).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   buildKnowledgeContextForPrompt: vi.fn(),
   createMessage: vi.fn(),
   claimContinuationGeneration: vi.fn(),
-  runHostedServerCommand: vi.fn(),
+  runDirectServerCommand: vi.fn(),
   prisma: {
     aiConversation: { findFirst: vi.fn() },
     aiHostedAction: { findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -38,8 +38,8 @@ vi.mock("@/lib/ai/chat-generation", () => ({
 vi.mock("@/lib/ai/knowledge", () => ({
   buildKnowledgeContextForPrompt: mocks.buildKnowledgeContextForPrompt,
 }));
-vi.mock("@/lib/ai/hosted-transport", () => ({
-  runHostedServerCommand: mocks.runHostedServerCommand,
+vi.mock("@/lib/command/direct-channel", () => ({
+  runDirectServerCommand: mocks.runDirectServerCommand,
 }));
 vi.mock("@/lib/ai/service", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/service")>();
@@ -143,10 +143,10 @@ describe("Round 8 Opus max convergence fixes", () => {
         return true;
       });
     }
-    expect(mocks.runHostedServerCommand).not.toHaveBeenCalled();
+    expect(mocks.runDirectServerCommand).not.toHaveBeenCalled();
 
     // Remote probe refusal (e.g. symlink on target host) MUST remain unmarked.
-    mocks.runHostedServerCommand.mockResolvedValueOnce({
+    mocks.runDirectServerCommand.mockResolvedValueOnce({
       ok: true,
       transport: "ssh",
       result: {
@@ -170,7 +170,7 @@ describe("Round 8 Opus max convergence fixes", () => {
     });
 
     // Transport BusinessError MUST remain unmarked.
-    mocks.runHostedServerCommand.mockRejectedValueOnce(new BusinessError("SSH transport error on 10.0.0.11"));
+    mocks.runDirectServerCommand.mockRejectedValueOnce(new BusinessError("SSH transport error on 10.0.0.11"));
     await expect(
       prepareConfigChange({
         args: { configPath: "/etc/nginx/nginx.conf", content: "worker_processes 1;", reason: "update" },
@@ -258,7 +258,7 @@ describe("Round 8 Opus max convergence fixes", () => {
     mocks.prisma.server.findFirst.mockResolvedValue(sampleServer);
     mocks.prisma.server.count.mockResolvedValue(1);
     mocks.prisma.$queryRaw.mockResolvedValue([{ hostingEnabled: true, automationMode: "ASSISTED", automationModeExpiresAt: null }]);
-    mocks.runHostedServerCommand.mockResolvedValue({
+    mocks.runDirectServerCommand.mockResolvedValue({
       ok: true,
       transport: "ssh",
       result: {
