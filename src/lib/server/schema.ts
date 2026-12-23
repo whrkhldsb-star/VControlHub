@@ -79,7 +79,7 @@ const linuxServerSchema = z
       .optional()
       .transform((value) => value || undefined),
     tags: z.array(serverTagSchema).max(20, "At most 20 tags are allowed").default([]),
-    policyTags: z.array(serverPolicyTagSchema).max(MAX_SERVER_POLICY_TAGS, `At most ${MAX_SERVER_POLICY_TAGS} policy tags are allowed`).optional(),
+    policyTags: z.array(serverPolicyTagSchema).max(MAX_SERVER_POLICY_TAGS, "At most 10 policy tags are allowed").optional(),
     enableDirectGateway: z.boolean().optional().default(false),
     directGatewayProtocol: z.enum(["http", "https"]).optional().default("http"),
     directGatewayDomain: z.string().trim().max(253).optional(),

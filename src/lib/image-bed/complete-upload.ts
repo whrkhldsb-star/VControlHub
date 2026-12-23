@@ -25,6 +25,7 @@ import { MediaUploadError } from "@/lib/storage/upload-types";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { beginUploadFinalization, recordFinalizationFailure } from "@/lib/storage/upload-lease";
 import { UploadOutcomeUnknownError, ForbiddenError, ValidationError } from "@/lib/errors";
+import { formatBytes } from "@/lib/format/bytes";
 import { t } from "@/lib/i18n/service-translations";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
 import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
@@ -69,7 +70,7 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
   }
   if (existing.totalSize > BigInt(MAX_IMAGE_UPLOAD_BYTES)) {
     throw new ValidationError(
-      apiCopy("apiCopy.image.upload.exceeds.bytes.fdabc347", { v0: String(MAX_IMAGE_UPLOAD_BYTES) }),
+      apiCopy("apiCopy.image.upload.exceeds.bytes.fdabc347", { v0: formatBytes(MAX_IMAGE_UPLOAD_BYTES) }),
       { code: "total_size_too_large" },
     );
   }
@@ -99,7 +100,7 @@ export async function completeImageUpload(session: SessionPayload, sessionId: st
     }
     if (assembled.byteLength > MAX_IMAGE_UPLOAD_BYTES) {
       throw new ValidationError(
-        apiCopy("apiCopy.image.upload.exceeds.bytes.fdabc347", { v0: String(MAX_IMAGE_UPLOAD_BYTES) }),
+        apiCopy("apiCopy.image.upload.exceeds.bytes.fdabc347", { v0: formatBytes(MAX_IMAGE_UPLOAD_BYTES) }),
         { code: "total_size_too_large" },
       );
     }

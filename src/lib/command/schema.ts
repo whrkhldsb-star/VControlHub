@@ -35,8 +35,8 @@ export function clampRolloutConcurrency(
 export const rolloutConcurrencySchema = z.coerce
   .number()
   .int()
-  .min(MIN_ROLLOUT_CONCURRENCY, `maxConcurrency must be between ${MIN_ROLLOUT_CONCURRENCY} and ${MAX_ROLLOUT_CONCURRENCY}`)
-  .max(MAX_ROLLOUT_CONCURRENCY, `maxConcurrency must be between ${MIN_ROLLOUT_CONCURRENCY} and ${MAX_ROLLOUT_CONCURRENCY}`);
+  .min(MIN_ROLLOUT_CONCURRENCY, "maxConcurrency must be between 1 and 5")
+  .max(MAX_ROLLOUT_CONCURRENCY, "maxConcurrency must be between 1 and 5");
 
 /**
  * The title of a request filed on someone's behalf: a label and a name they chose ("Scheduled task: <name>").

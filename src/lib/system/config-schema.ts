@@ -120,7 +120,7 @@ const serverExportSchema = z.object({
         .toLowerCase()
         .regex(POLICY_TAG_REGEX, "Invalid policy tag format"),
     )
-    .max(MAX_SERVER_POLICY_TAGS, "At most 20 tags are allowed")
+    .max(MAX_SERVER_POLICY_TAGS, "At most 10 policy tags are allowed")
     .optional(),
   enabled: z.boolean(),
   connectionType: z.string(),

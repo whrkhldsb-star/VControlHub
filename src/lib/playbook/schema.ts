@@ -128,7 +128,7 @@ export const playbookStepsSchema = z
     const seen = new Set<string>();
     steps.forEach((step, index) => {
       if (seen.has(step.id)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, "id"], message: `Step id "${step.id}" is used by more than one step` });
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, "id"], message: "Step id is used by more than one step" });
       }
       seen.add(step.id);
     });

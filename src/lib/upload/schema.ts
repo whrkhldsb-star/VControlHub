@@ -6,6 +6,8 @@
  */
 import { z } from "zod";
 
+import { formatBytes } from "@/lib/format/bytes";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import {
 	normalizeStorageRelativePath,
 	normalizeStorageTargetDirectory,
@@ -87,23 +89,23 @@ const mediaFilenameSchema = filenameSchema.refine((f) => !/\.svgz?$/i.test(f), {
 const baseTotalSizeSchema = z
 	.number()
 	.int("totalSize must be an integer")
-	.min(1, "totalSize must be > 0");
+	.min(1, "totalSize must be at least 1");
 
 const mediaTotalSizeSchema = baseTotalSizeSchema.max(
 	MAX_IMAGE_UPLOAD_BYTES,
-	`totalSize cannot exceed ${MAX_IMAGE_UPLOAD_BYTES} bytes`,
+	"An image may be at most 20 MB",
 );
 
 const storageTotalSizeSchema = baseTotalSizeSchema.superRefine((value, ctx) => {
 	const max = getStorageUploadMaxBytes();
-	if (value > max) ctx.addIssue({ code: "custom", message: `totalSize cannot exceed ${max} bytes` });
+	if (value > max) ctx.addIssue({ code: "custom", message: apiCopy("apiCopy.upload.file.tooLarge", { v0: formatBytes(max) }) });
 });
 
 const chunkSizeSchema = z
 	.number()
 	.int("chunkSize must be an integer")
-	.min(MIN_CHUNK_SIZE, `chunkSize cannot be less than ${MIN_CHUNK_SIZE} bytes`)
-	.max(MAX_CHUNK_SIZE, `chunkSize cannot exceed ${MAX_CHUNK_SIZE} bytes`)
+	.min(MIN_CHUNK_SIZE, "chunkSize must be at least 64 KB")
+	.max(MAX_CHUNK_SIZE, "chunkSize must be at most 20 MB")
 	.optional();
 
 /** Body for POST /api/images/upload/init. */
@@ -142,7 +144,7 @@ export const appendMediaChunkSchema = z.object({
 	size: z.coerce
 		.number()
 		.int("chunk.size must be an integer")
-		.min(1, "chunk.size must be > 0")
-		.max(MAX_CHUNK_SIZE, `chunk.size cannot exceed ${MAX_CHUNK_SIZE} bytes`),
+		.min(1, "chunk.size must be at least 1")
+		.max(MAX_CHUNK_SIZE, "chunk.size must be at most 20 MB"),
 });
 

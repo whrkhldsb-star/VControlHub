@@ -16,6 +16,7 @@ import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions"
 import { storageResult } from "@/lib/storage/operation-result";
 import { sftpPathEquals } from "./sftp-index";
 import { serializeBigInt } from "@/lib/format/bigint-json";
+import { formatBytes } from "@/lib/format/bytes";
 
 type SftpConnection = Awaited<ReturnType<typeof getSftpNodeConnection>>;
 
@@ -124,7 +125,7 @@ export async function writeSftpFile(
   const writeBytes = Buffer.byteLength(body.content);
   if (writeBytes > MAX_EDITABLE_FILE_SIZE_BYTES) {
     return storageResult({
-      error: apiCopy("apiCopy.file.exceeds.bytes.online.editing.is.temporarily.unsupported.4686f955", { v0: String(MAX_EDITABLE_FILE_SIZE_BYTES) }),
+      error: apiCopy("apiCopy.file.exceeds.bytes.online.editing.is.temporarily.unsupported.4686f955", { v0: formatBytes(MAX_EDITABLE_FILE_SIZE_BYTES) }),
       maxInlineBytes: MAX_EDITABLE_FILE_SIZE_BYTES,
       size: writeBytes,
     }, 413);
