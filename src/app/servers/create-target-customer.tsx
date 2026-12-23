@@ -1,7 +1,9 @@
 "use client";
 
-import type { ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import { Notice } from "@/components/ui-primitives";
+import { writeLocalStorageValue } from "@/lib/browser-storage";
+import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 
@@ -16,6 +18,20 @@ export type CreateTargetCustomer = {
 	 */
 	options?: Array<{ id: string; name: string }>;
 };
+
+const LAST_CUSTOMER_KEY = "vch-last-server-customer";
+const readLastCustomer = (storage: Storage) => storage.getItem(LAST_CUSTOMER_KEY) ?? "";
+
+/** The customer picked in the all-customers view: the one of the last server added in this browser until another is. */
+export function useTargetCustomerChoice(target: CreateTargetCustomer | undefined) {
+	const [chosen, setChosen] = useState<string | null>(null);
+	const last = useBrowserStorageSnapshot(LAST_CUSTOMER_KEY, readLastCustomer, "");
+	return [chosen ?? (target?.options?.some(({ id }) => id === last) ? last : ""), setChosen] as const;
+}
+
+export function rememberCustomer(teamId: string) {
+	if (teamId) writeLocalStorageValue(LAST_CUSTOMER_KEY, teamId);
+}
 
 /**
  * Names the customer a new VPS or SSH key will belong to and sends the id the

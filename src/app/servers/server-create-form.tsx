@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
 import { SubmitButton } from "@/components/submit-button";
 import { useServerForm, type SshKeyOption } from "./use-server-form";
 import { SshKeyCreateForm } from "./ssh-key-create-form";
@@ -17,7 +18,10 @@ import { Notice } from "@/components/ui-primitives";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { cn } from "@/lib/ui/cn";
-import { CreateTargetCustomerField, type CreateTargetCustomer } from "./create-target-customer";
+import { CreateTargetCustomerField, rememberCustomer, useTargetCustomerChoice, type CreateTargetCustomer } from "./create-target-customer";
+/** What came of the last submit, while no other is on its way: "connecting…" stood beside the error of the attempt before. */
+const LastAnswer = ({ children }: { children: ReactNode }) => (useFormStatus().pending ? null : <Notice tone="danger">{children}</Notice>);
+
 export function ServerCreateForm({
   sshKeys,
   targetCustomer,
@@ -34,7 +38,7 @@ export function ServerCreateForm({
   const windows = operatingSystem === "WINDOWS";
   // All-customers view of a platform administrator: the customer is picked in this form.
   const choosesCustomer = Boolean(targetCustomer && !targetCustomer.teamId && targetCustomer.options?.length);
-  const [targetTeamId, setTargetTeamId] = useState("");
+  const [targetTeamId, setTargetTeamId] = useTargetCustomerChoice(targetCustomer);
   const [importingKey, setImportingKey] = useState(false);
   const [importedKey, setImportedKey] = useState<SshKeyOption>();
   // A server can only use a key of its own customer (the action refuses any other).
@@ -71,7 +75,10 @@ export function ServerCreateForm({
     if (state.success) {
       setDirty(false);
       setEnableDirectGateway(false);
+      if (choosesCustomer) rememberCustomer(targetTeamId);
     }
+    // Only for the answer itself: a customer chosen afterwards is the next server's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   function returnToServer(key?: SshKeyOption) {
     if (key) {
@@ -194,7 +201,6 @@ export function ServerCreateForm({
           />
         </div>
       </div>
-      <ServerCostFields />
       {windows ? <>
       <ServerManagementModeFields platform="WINDOWS" />
       <RdpCredentialFields idPrefix="create-rdp" />
@@ -360,6 +366,8 @@ export function ServerCreateForm({
         </span>
       </label>
       </>}
+      {/* After what it takes to reach the server: it stood between the address and the login. */}
+      <ServerCostFields />
       <div className="space-y-1.5">
         <label
           className="ui-label"
@@ -377,7 +385,7 @@ export function ServerCreateForm({
       </div>
       {/* Next to the button that sent it: under the heading it was a screen of fields away. */}
       {state.error && !hostError && !observedHostKeySha256 && (
-        <Notice tone="danger">{state.error}</Notice>
+        <LastAnswer>{state.error}</LastAnswer>
       )}
       {state.success && <ServerCreatedNotice key={state.serverId} state={state} canLaunchCommands={canLaunchCommands} />}
       <SubmitButton

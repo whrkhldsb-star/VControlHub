@@ -23,6 +23,21 @@ it("omits unavailable tabs, handles keyboard navigation and preserves router sta
   expect(window.history.state).toEqual({ marker: "router" });
 });
 
+it("brings the form into view when it is asked for from the top of the page", () => {
+  const scrolled: string[] = [];
+  Element.prototype.scrollIntoView = function () { scrolled.push(this.className); };
+  try {
+    renderWithI18n(<ServerTabLayout nodesPanel={<p>Inventory</p>} createPanel={<p>Create</p>} />);
+    expect(scrolled).toEqual([]);
+    window.history.replaceState(null, "", "#servers-create");
+    fireEvent(window, new HashChangeEvent("hashchange"));
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Create");
+    expect(scrolled).toHaveLength(1);
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
 it("opens authorized bookmarks", () => {
   window.history.replaceState(null, "", "#servers-create");
   renderWithI18n(<ServerTabLayout nodesPanel={<p>Inventory</p>} createPanel={<p>Create</p>} />);

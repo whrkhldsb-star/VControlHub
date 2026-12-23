@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ClipboardList, Plus, Server } from "@/components/icons";
 import { IconCode, IconKey } from "@/components/nav-items";
 import { SegmentedTabs } from "@/components/ui-primitives";
@@ -39,12 +39,16 @@ export function ServerTabLayout({
   const [visited, setVisited] = useState<PanelKey[]>([]);
   if (active && !visited.includes(active.key)) setVisited([...visited, active.key]);
 
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // A client-side link to a server changes the query without firing hashchange.
     const applyHash = () => {
       const key = window.location.hash.replace(/^#servers-/, "") as PanelKey;
-      if (availableKeys.split(",").includes(key)) setSelected(key);
-      else if (selectedServerId) setSelected("nodes");
+      if (availableKeys.split(",").includes(key)) {
+        setSelected(key);
+        // "Add server" at the top of the page: on a phone its form began below the screen.
+        if (key !== "nodes") root.current?.scrollIntoView?.({ block: "start" });
+      } else if (selectedServerId) setSelected("nodes");
     };
     applyHash();
     window.addEventListener("hashchange", applyHash);
@@ -53,7 +57,7 @@ export function ServerTabLayout({
 
   if (!active) return null;
   return (
-    <div className="space-y-5">
+    <div ref={root} className="scroll-mt-20 space-y-5">
       <SegmentedTabs
         ariaLabel={t("serversPage.quickActionsAria")}
         value={active.key}

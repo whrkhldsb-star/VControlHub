@@ -100,6 +100,35 @@ describe("ServerCreateForm", () => {
     expect(screen.getByText("云盘与高级设置（可选）").closest("details")).not.toHaveAttribute("open");
   });
 
+  it("asks for the login right after the address, and for costs after both", () => {
+    render(<ServerCreateForm sshKeys={[]} />);
+    const order = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const costs = document.querySelector('[name="costMonthlyAmount"]')!;
+    expect(order(screen.getByLabelText("IP / 主机名"), screen.getByLabelText("用户名"))).toBe(true);
+    expect(order(screen.getByLabelText("用户名"), costs)).toBe(true);
+    fireEvent.change(screen.getByLabelText("操作系统"), { target: { value: "WINDOWS" } });
+    expect(order(screen.getByLabelText("RDP 密码"), document.querySelector('[name="costMonthlyAmount"]')!)).toBe(true);
+  });
+
+  it("chooses the customer of the last server added here, while it is still among them", () => {
+    const options = [{ id: "team-a", name: "A" }, { id: "team-b", name: "B" }];
+    const page = (offered = options) => render(<ServerCreateForm sshKeys={[]} targetCustomer={{ teamId: null, name: null, options: offered }} />);
+    const first = page();
+    const select = () => document.querySelector<HTMLSelectElement>('[name="targetTeamId"]')!;
+    expect(select()).toHaveValue("");
+    fireEvent.change(select(), { target: { value: "team-b" } });
+    actionStateMock.current = { success: "saved", serverId: "srv-1" };
+    first.rerender(<ServerCreateForm sshKeys={[]} targetCustomer={{ teamId: null, name: null, options }} />);
+    first.unmount();
+    actionStateMock.current = {};
+    const next = page();
+    expect(select()).toHaveValue("team-b");
+    next.unmount();
+    page([options[0]!]);
+    expect(select()).toHaveValue("");
+    window.localStorage.clear();
+  });
+
   it("shows what came of the submit next to the button, not above a screen of fields", () => {
     // The button is at the end of the form and the answer takes seconds (an SSH connection): with the notice
     // under the heading, nothing changed where the user was looking.
