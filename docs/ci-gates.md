@@ -409,7 +409,9 @@ names the mechanism, what it protects against, and the runbook when it fires.
 ### Concurrent index rollout on large tables
 
 `deploy/check-upgrade-migrations.mjs` classifies every pending migration as
-additive (auto-approved) or destructive (blocks the upgrade). The preflight warns
+additive (auto-approved) or destructive (blocks the upgrade, unless somebody reviewed
+it: `npm run prisma:approve -- <migration>` writes the digest of its SQL beside it, and
+a later change of the SQL needs another review). The preflight warns
 for plain `CREATE INDEX` on `audit_logs`, `metric_snapshots`, `traffic_snapshots`,
 `jobs`, `job_events`, `ai_messages`, `notifications` and `share_access_logs`.
 It also checks tables in the target schema whose `pg_class.reltuples` estimate

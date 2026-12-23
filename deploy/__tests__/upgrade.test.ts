@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { isApprovedPendingMigration, isAutomaticMigration } from "../check-upgrade-migrations.mjs";
+import { isApprovedPendingMigration, isAutomaticMigration, reviewedDigest } from "../check-upgrade-migrations.mjs";
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -338,23 +338,25 @@ describeLinux("staged release recovery", () => {
 
 describe("ALTER TABLE migration classification", () => {
 	const migrationSql = (name: string) => readFile(path.resolve("prisma/migrations", name, "migration.sql"), "utf8");
+	const reviewOf = (name: string) => reviewedDigest(path.resolve("prisma/migrations", name));
 
 	it.each(["20261212090000_wave7_indexes_and_backup_kind", "20261212090500_job_detail_columns"])(
 		"automatically accepts additive migration %s", async name => {
 			const sql = await migrationSql(name);
 			expect(isAutomaticMigration(sql)).toBe(true);
-			expect(isApprovedPendingMigration(name, sql)).toBe(true);
+			expect(isApprovedPendingMigration(sql, await reviewOf(name))).toBe(true);
 		},
 	);
 
-	it.each(["20261212091000_job_detail_constraints", "20261214010000_vps_backup_job_link_and_retention_intent"])("pins %s to its exact name and LF-normalized bytes", async name => {
+	it.each(["20261212091000_job_detail_constraints", "20261214010000_vps_backup_job_link_and_retention_intent"])("pins %s to the bytes that were reviewed, with either line ending", async name => {
 		const sql = (await migrationSql(name)).replaceAll("\r\n", "\n");
 		expect(isAutomaticMigration(sql)).toBe(false);
-		expect(isApprovedPendingMigration(name, sql)).toBe(true);
-		expect(isApprovedPendingMigration(name, sql.replaceAll("\n", "\r\n"))).toBe(true);
-		expect(isApprovedPendingMigration(name + "_copy", sql)).toBe(false);
-		expect(isApprovedPendingMigration(name, sql.replace("_key", "_kex"))).toBe(false);
-		expect(isApprovedPendingMigration(name, sql + " ")).toBe(false);
+		const reviewed = await reviewOf(name);
+		expect(isApprovedPendingMigration(sql, reviewed)).toBe(true);
+		expect(isApprovedPendingMigration(sql.replaceAll("\n", "\r\n"), reviewed)).toBe(true);
+		expect(isApprovedPendingMigration(sql, null)).toBe(false);
+		expect(isApprovedPendingMigration(sql.replace("_key", "_kex"), reviewed)).toBe(false);
+		expect(isApprovedPendingMigration(sql + " ", reviewed)).toBe(false);
 	});
 
 	it("allows unique indexes only on tables definitely created by the same migration", () => {
@@ -484,7 +486,7 @@ it("approves every shipped migration after the oldest supported upgrade baseline
 	const unapproved: string[] = [];
 	for (const entry of entries) {
 		const sql = await readFile(path.join(dir, entry.name, "migration.sql"), "utf8");
-		if (!isApprovedPendingMigration(entry.name, sql)) unapproved.push(entry.name);
+		if (!isApprovedPendingMigration(sql, await reviewedDigest(path.join(dir, entry.name)))) unapproved.push(entry.name);
 	}
 	expect(unapproved).toEqual([]);
 });
