@@ -24,7 +24,7 @@ describe("stored sentences", () => {
 	});
 
 	it("[F-14] says how a command's run ended, as its audit record kept it in English, in the reader's language", () => {
-		expect(localizeStoredSentence("Background execution only completed 2/3 targets. Check the failed nodes’ logs.", "zh")).toBe("后台执行仅完成 2/3 台，请检查失败节点的日志。");
+		expect(localizeStoredSentence("Background execution only completed 2/3 targets. Check the failed nodes’ logs.", "zh")).toBe("后台执行仅完成 2/3 台，请检查失败服务器的日志。");
 		expect(localizeStoredSentence("Background execution completed 1/1 target.", "zh")).toBe("后台执行成功（1/1 台）。");
 		expect(localizeStoredSentence("Background execution failed. No targets completed out of 3.", "zh")).toBe("后台执行失败，3 台目标均未完成。");
 		expect(localizeStoredSentence("Rollout halted (Canary failed). Completed 0/4 targets and skipped 3.", "zh")).toMatch(/^滚动执行已中止（金丝雀执行失败），已完成 0\/4 台，跳过 3 台。$/);

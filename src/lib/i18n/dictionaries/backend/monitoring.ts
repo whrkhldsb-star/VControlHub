@@ -64,7 +64,7 @@ export const zh: Record<string, string> = {
 
 
 	"backend.cost.costEntryNotFound": "成本条目不存在",
-	"backend.cost.serverMonthlyNote": "自动采集：{server}（{host}）{month} VPS 月费",
+	"backend.cost.serverMonthlyNote": "自动采集：{server}（{host}）{month} 服务器月费",
 	"backend.cost.cloudBillingImportNote": "云账单导入：{account} {month}",
 	"backend.cost.invalidBillingDate": "账单行日期 {date} 不是有效日期，已跳过",
 	"backend.cost.duplicateBillingLine": "账单日期 {date} 的 external_id 重复（{id}），本批次未导入",
@@ -147,7 +147,7 @@ export const en: Record<string, string> = {
 
 
 	"backend.cost.costEntryNotFound": "Cost entry not found",
-	"backend.cost.serverMonthlyNote": "Auto-collected: {server} ({host}) {month} VPS monthly fee",
+	"backend.cost.serverMonthlyNote": "Auto-collected: {server} ({host}) {month} server monthly fee",
 	"backend.cost.cloudBillingImportNote": "Cloud billing import: {account} {month}",
 	"backend.cost.invalidBillingDate": "Billing line date {date} is not a real date and was skipped",
 	"backend.cost.duplicateBillingLine": "Duplicate external_id ({id}) on {date}. The batch was not imported.",

@@ -562,7 +562,7 @@ describe("syncServerMonthlyCosts", () => {
 		const created = syncedRows()[0];
 		expect(created?.sourceRef).toBe("srv_1");
 		// Shown in the cost entries list: it was a fixed English sentence.
-		expect(created?.notes).toBe("自动采集：hk-prod（203.0.113.10）2026-06 VPS 月费");
+		expect(created?.notes).toBe("自动采集：hk-prod（203.0.113.10）2026-06 服务器月费");
 		expect(created?.effectiveDate.toISOString()).toBe("2026-06-01T00:00:00.000Z");
 		expect(created?.tags).toEqual([
 			"source:server_monthly",
@@ -582,7 +582,7 @@ describe("syncServerMonthlyCosts", () => {
 		const updated = syncedRows()[0];
 		expect(updated?.id).toBe(created?.id);
 		expect(updated?.teamId).toBe("B");
-		expect(updated?.notes).toBe("Auto-collected: hk-prod (203.0.113.10) 2026-06 VPS monthly fee");
+		expect(updated?.notes).toBe("Auto-collected: hk-prod (203.0.113.10) 2026-06 server monthly fee");
 		expect(Number(String(updated?.amount))).toBe(99);
 		expect(syncedRows()).toHaveLength(1);
 		expect(store.servers.get("srv_1")?.costLastSyncedAt).toBeInstanceOf(Date);

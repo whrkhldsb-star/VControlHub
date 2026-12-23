@@ -18,13 +18,13 @@ const definitions = [
   { id: "sftp-sync", label: "SFTP sync", jobType: "storage.sftp-sync" },
   { id: "file-operations", label: "File operations", jobType: "storage.file-operation" },
   { id: "sftp-stale-inventory", label: "SFTP remote inventory periodic verification", jobType: "storage.sftp-stale-inventory" },
-  { id: "sync-schedule", label: "VPS path sync schedule dispatch", jobType: "sync.schedule.tick" },
+  { id: "sync-schedule", label: "Server path sync schedule dispatch", jobType: "sync.schedule.tick" },
   { id: "operation-task-retention", label: "Operation task cross-source retention policy", jobType: "operation-task.retention" },
   { id: "playbook-trigger", label: "Playbook Cron trigger dispatch", jobType: "playbook.trigger.tick" },
   { id: "playbook-run", label: "Durable playbook chain execution", jobType: "playbook.run" },
   { id: "ticket-sla", label: "Ticket SLA escalation", jobType: "ticket.sla-escalate" },
-  { id: "vps-backup", label: "VPS remote backup", jobType: "vps-backup.create" },
-  { id: "vps-backup-schedule", label: "VPS remote backup schedule dispatch", jobType: "vps-backup-schedule.tick" },
+  { id: "vps-backup", label: "Server remote backup", jobType: "vps-backup.create" },
+  { id: "vps-backup-schedule", label: "Server remote backup schedule dispatch", jobType: "vps-backup-schedule.tick" },
 ] as const;
 
 export type WorkerId = (typeof definitions)[number]["id"];

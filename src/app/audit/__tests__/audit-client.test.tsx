@@ -87,14 +87,14 @@ describe("AuditLogClient", () => {
 
     render(<AuditLogClient />);
 
-    expect(await screen.findByText("删除节点")).toBeInTheDocument();
+    expect(await screen.findByText("删除服务器")).toBeInTheDocument();
     expect(screen.getAllByText("警告").length).toBeGreaterThan(1);
     expect(screen.getAllByText("用户").length).toBeGreaterThan(1);
     expect(screen.queryByText("WARNING")).not.toBeInTheDocument();
     await actor.click(screen.getByRole("button", { name: "刷新" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("刷新审计日志失败");
-    expect(screen.getAllByText("删除节点").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("删除服务器").length).toBeGreaterThan(1);
     await waitFor(() => expect(screen.getByRole("button", { name: "刷新" })).toBeEnabled());
   });
 
@@ -167,7 +167,7 @@ describe("AuditLogClient", () => {
     const [open] = await screen.findAllByRole("button", { name: "查看完整记录" });
     await user.click(open!);
 
-    const dialog = screen.getByRole("dialog", { name: "删除节点" });
+    const dialog = screen.getByRole("dialog", { name: "删除服务器" });
     expect(within(dialog).getByText("管理员")).toBeInTheDocument();
     expect(within(dialog).getByText("警告")).toBeInTheDocument();
     // Every field of the detail, whole, nested values as JSON.
@@ -191,13 +191,13 @@ describe("AuditLogClient", () => {
     const [changed, legacy] = await screen.findAllByRole("button", { name: "查看完整记录" });
     expect(changed).toHaveTextContent("名称：生产节点、RDP 密码：已替换；描述：旧描述 → 新描述");
     await user.click(changed!);
-    let dialog = screen.getByRole("dialog", { name: "更新节点" });
+    let dialog = screen.getByRole("dialog", { name: "更新服务器" });
     expect(within(dialog).getByText("改动")).toHaveAttribute("title", "changes");
     expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["RDP 密码：已替换", "描述：旧描述 → 新描述"]);
     await user.click(within(dialog).getByRole("button", { name: "关闭" }));
 
     await user.click(legacy!);
-    dialog = screen.getByRole("dialog", { name: "更新节点" });
+    dialog = screen.getByRole("dialog", { name: "更新服务器" });
     expect(within(dialog).getByText("提交的字段")).toHaveAttribute("title", "fields");
     expect(within(dialog).getByText("当时只记录了表单提交的字段，未记录实际改动：描述、RDP 密码")).toBeInTheDocument();
   });
@@ -217,7 +217,7 @@ describe("AuditLogClient", () => {
     URL.revokeObjectURL = vi.fn();
     try {
       render(<AuditLogClient />);
-      await screen.findByText("删除节点");
+      await screen.findByText("删除服务器");
       await actor.click(screen.getByRole("button", { name: "清除" }));
       await actor.click(screen.getByRole("button", { name: "导出 CSV" }));
       await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
@@ -239,7 +239,7 @@ describe("AuditLogClient", () => {
     vi.mocked(api.get).mockResolvedValue(auditResponse);
     try {
       render(<AuditLogClient />);
-      await screen.findAllByText("删除节点");
+      await screen.findAllByText("删除服务器");
       await actor.selectOptions(screen.getByLabelText("排序字段"), "actor");
       await waitFor(() => expect(String(vi.mocked(api.get).mock.calls.at(-1)?.[0])).toContain("sort=actor"));
       expect(String(vi.mocked(api.get).mock.calls.at(-1)?.[0])).toContain("page=1");

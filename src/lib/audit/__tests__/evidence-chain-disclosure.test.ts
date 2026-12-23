@@ -265,7 +265,7 @@ describe("F4 — a blank command title never copies the command into the audit t
 		await screen.findByText("Will queue for approval");
 		fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
 		await waitFor(() => expect(posted).toHaveLength(1));
-		expect(posted[0]!.title).toBe("Run VPS command");
+		expect(posted[0]!.title).toBe("Run server command");
 		expect(String(posted[0]!.title)).not.toContain("s3cr3t");
 	});
 });

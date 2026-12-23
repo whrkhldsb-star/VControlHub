@@ -19,10 +19,10 @@ describe("background job titles", () => {
 		expect(getJobTitleLabel(en, "Drill FULL backup")).toBe("Full backup restore drill");
 		expect(getJobTitleLabel(zh, "Backup retention (30d)")).toBe("清理 30 天前的备份");
 		expect(getJobTitleLabel(en, "Backup retention (1d)")).toBe("Clean up backups older than 1 day");
-		expect(getJobTitleLabel(zh, "VPS backup: mysql (web-1)")).toBe("VPS 备份：MySQL 数据库（web-1）");
-		expect(getJobTitleLabel(zh, "VPS backup: 每晚")).toBe("VPS 备份计划：每晚");
+		expect(getJobTitleLabel(zh, "VPS backup: mysql (web-1)")).toBe("服务器备份：MySQL 数据库（web-1）");
+		expect(getJobTitleLabel(zh, "VPS backup: 每晚")).toBe("服务器备份计划：每晚");
 		expect(getJobTitleLabel(zh, "ITSM ticket.created: Disk full on web-1")).toBe("ITSM 推送（工单已创建）：Disk full on web-1");
-		expect(getJobTitleLabel(zh, "SFTP stale inventory: team scope (3)")).toBe("清点 SFTP 失效条目（当前客户的 3 个节点）");
+		expect(getJobTitleLabel(zh, "SFTP stale inventory: team scope (3)")).toBe("清点 SFTP 失效条目（当前客户的 3 个存储节点）");
 	});
 
 	it("keeps a title it does not know as stored", () => {
@@ -33,7 +33,7 @@ describe("background job titles", () => {
 	});
 
 	it("names a task by its source: jobs through their titles, backups by type, the rest as named", () => {
-		expect(getOperationTaskTitle(zh, { source: "job", title: "Sample fleet health" })).toBe("采集节点健康状态");
+		expect(getOperationTaskTitle(zh, { source: "job", title: "Sample fleet health" })).toBe("采集服务器健康状态");
 		expect(getOperationTaskTitle(zh, { source: "backup", taskType: "FILES", title: "FILES backup" })).toBe("文件备份");
 		expect(getOperationTaskTitle(zh, { source: "backup", title: "DATABASE backup" })).toBe("数据库备份");
 		// A command a person titled "Run playbook x" is theirs, not a job title.

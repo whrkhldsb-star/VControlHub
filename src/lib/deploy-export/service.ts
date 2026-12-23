@@ -64,7 +64,7 @@ export function buildPortableDeploymentPackage(options: { domain?: string; appNa
 		'ENCRYPTION_KEY=""',
 		'ADMIN_INITIAL_PASSWORD=""',
 		'STORAGE_DIRECT_ACCESS_SECRET=""',
-		`NEXT_PUBLIC_APP_PUBLIC_LABEL="VPS Management & Distributed Cloud Drive"`,
+		`NEXT_PUBLIC_APP_PUBLIC_LABEL="Server Management & Distributed Cloud Drive"`,
 		'SSH_WS_HOST="127.0.0.1"',
 		// Literal values: systemd's EnvironmentFile (and dotenv) do not expand
 		// shell defaults, so "${PORT:-3000}" reached the server as text and it

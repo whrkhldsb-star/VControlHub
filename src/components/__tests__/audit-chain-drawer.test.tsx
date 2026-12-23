@@ -169,7 +169,7 @@ describe("AuditChainDrawer (R20 Item 6)", () => {
     expect(screen.getByText("canary-node")).toBeInTheDocument();
     expect(screen.getByText("AUTH_TOKEN=[REDACTED]")).toBeInTheDocument();
     expect(screen.getByText("远端结果未知")).toBeInTheDocument();
-    expect(screen.getByText("未执行（金丝雀节点失败）")).toBeInTheDocument();
+    expect(screen.getByText("未执行（金丝雀服务器失败）")).toBeInTheDocument();
     expect(screen.getByText(/另有 1 个目标主机超出当前可见范围/)).toBeInTheDocument();
     expect(screen.getByText("TK-42 · TLS maintenance")).toBeInTheDocument();
   });
