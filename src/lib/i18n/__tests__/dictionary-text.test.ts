@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { en as apiCopyEn, zh as apiCopyZh } from "@/lib/i18n/dictionaries/api-copy";
+import { SCHEMA_COPY_ZH } from "@/lib/i18n/schema-copy";
 import { browserTranslations } from "@/lib/i18n/ui-catalogs.server";
 import { serviceTranslations } from "@/lib/i18n/service-translations";
 import { interpolate } from "@/lib/i18n/core";
@@ -196,6 +197,30 @@ describe("what the dictionaries say", () => {
 			.filter(([key, value]) => !commands.has(key) && /[（(]\{count\}[）)]$/.test(value))
 			.map(([key, value]) => `${key}: ${value}`);
 		expect(offenders).toEqual([]);
+	});
+
+	// A machine the platform manages was "VPS" in one sentence, "节点" in the next and "服务器" in a third ("VPS 管理 ·
+	// 节点总数 · 在服务器编辑里填写"), and "VPS", "node" or "server" in English. It is a server, Linux or Windows, also
+	// the owner's own desktop; a storage node (存储节点) is something else, the place files are kept.
+	it("calls a managed machine a server, never a VPS or a node", () => {
+		const meant = new Set([
+			// What people typed before the pages were renamed still finds them.
+			...Object.keys(all.zh).filter((key) => key.startsWith("search.keywords.")),
+			// A permission's id (storage:manage-node) and a command to type (node scripts/release-migrate.mjs).
+			"downloadsPage.stats.needPermission",
+			"backend.itsm.configHoldsSecrets",
+		]);
+		// An environment variable keeps its name (VPS_BACKUP_COMMAND_TIMEOUT_MINUTES), a placeholder its own ({node}).
+		const plain = (value: string) => value.replace(/\b[A-Z0-9_]*VPS_[A-Z0-9_]+\b/g, "").replace(/\{\w+\}/g, "");
+		const chinese = [...Object.entries(all.zh), ...Object.entries(SCHEMA_COPY_ZH)]
+			.filter(([key, value]) => !meant.has(key) && (/VPS/.test(plain(value)) || /(?<!存储)节点/.test(value)))
+			.map(([key, value]) => `${key}: ${value}`);
+		// A schema's own sentence is what an English page shows.
+		const english = [...Object.entries(all.en), ...Object.keys(SCHEMA_COPY_ZH).map((sentence): [string, string] => [sentence, sentence])]
+			.filter(([key, value]) => !meant.has(key) && /\bVPS\b|\bnodes?\b/i.test(plain(value).replace(/\bstorage[- ](?:nodes?\b|\{[^}]*\})|\bNode\.js\b/gi, "")))
+			.map(([key, value]) => `${key}: ${value}`);
+		expect(chinese).toEqual([]);
+		expect(english).toEqual([]);
 	});
 
 	it("has no empty sentence and no Chinese left in the English ones", () => {
