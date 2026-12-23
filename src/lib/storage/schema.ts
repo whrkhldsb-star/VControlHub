@@ -56,7 +56,7 @@ function validateWebdavBoundary(value: { driver?: StorageDriverName; serverId?: 
     ctx.addIssue({ code: "custom", path: ["directAccessMode"], message: t("backend.fileAgent.proxy") });
   }
   if (capabilities.rootIdentity === "endpoint-config") {
-    if (value.serverId) ctx.addIssue({ code: "custom", path: ["serverId"], message: "WebDAV cannot be bound to a VPS" });
+    if (value.serverId) ctx.addIssue({ code: "custom", path: ["serverId"], message: "WebDAV cannot be bound to a server" });
     if (value.directAccessMode && value.directAccessMode !== "PROXY") ctx.addIssue({ code: "custom", path: ["directAccessMode"], message: "WebDAV only supports proxy access" });
     if (value.publicBaseUrl) ctx.addIssue({ code: "custom", path: ["publicBaseUrl"], message: "WebDAV cannot expose a public base URL" });
   } else if (value.webdavConfig) {

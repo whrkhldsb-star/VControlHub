@@ -25,7 +25,7 @@ describe("command schema", () => {
         requesterId: "u_1",
         serverIds: [],
       }),
-    ).toThrow(/At least 1 target VPS must be selected/i);
+    ).toThrow(/At least 1 target server must be selected/i);
   });
 
   it("accepts approval reviews", () => {

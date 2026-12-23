@@ -39,7 +39,7 @@ describe("getErrorMessage", () => {
   it("shows what a schema refused, not the dump of its issues", () => {
     // What the server form showed for a host typed as a URL: `[\n  {\n    "code": "custom", …` (ZodError.message).
     const schema = z.object({
-      name: z.string().min(2, "Node name must be at least 2 characters"),
+      name: z.string().min(2, "Server name must be at least 2 characters"),
       host: z.string().refine((value) => !value.includes("/"), "Host contains invalid characters"),
     });
     let thrown: unknown;
@@ -48,11 +48,11 @@ describe("getErrorMessage", () => {
     } catch (error) {
       thrown = error;
     }
-    expect(getErrorMessage(thrown, "Could not save")).toBe("Node name must be at least 2 characters; Host contains invalid characters");
+    expect(getErrorMessage(thrown, "Could not save")).toBe("Server name must be at least 2 characters; Host contains invalid characters");
 
     // In a Server Action the language is the request's: the sentences come out in it, joined as that language does.
-    expect(withApiCopyLocale("zh", () => getErrorMessage(thrown, "保存失败"))).toBe("节点名称至少 2 个字符；主机地址包含无效字符");
-    expect(withApiCopyLocale("en", () => getErrorMessage(thrown, "Could not save"))).toBe("Node name must be at least 2 characters; Host contains invalid characters");
+    expect(withApiCopyLocale("zh", () => getErrorMessage(thrown, "保存失败"))).toBe("服务器名称至少 2 个字符；主机地址包含无效字符");
+    expect(withApiCopyLocale("en", () => getErrorMessage(thrown, "Could not save"))).toBe("Server name must be at least 2 characters; Host contains invalid characters");
 
     const repeated = z.array(z.string().min(1, "Tag cannot be empty")).safeParse(["", "", ""]).error;
     expect(getErrorMessage(repeated, "Could not save")).toBe("Tag cannot be empty");

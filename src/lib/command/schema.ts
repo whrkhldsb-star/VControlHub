@@ -12,7 +12,7 @@ const normalizedServerIdsSchema = z.array(z.string()).transform((serverIds) => {
   }
 
   return normalized;
-}).pipe(z.array(z.string().min(1)).min(1, "At least 1 target VPS must be selected"));
+}).pipe(z.array(z.string().min(1)).min(1, "At least 1 target server must be selected"));
 
 /** The longest title a command request takes. */
 export const COMMAND_TITLE_MAX_LENGTH = 120;

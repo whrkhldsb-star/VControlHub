@@ -588,7 +588,7 @@ describe("command service execution flow", () => {
       requesterId: "u_1",
       submissionMode: "assistant",
       serverIds: ["", "   "],
-    })).rejects.toThrow("At least 1 target VPS must be selected");
+    })).rejects.toThrow("At least 1 target server must be selected");
 
     expect(mockPrisma.commandRequest.create).not.toHaveBeenCalled();
   });

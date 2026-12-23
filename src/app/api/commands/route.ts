@@ -16,7 +16,7 @@ const submitCommandRequestBodySchema = createCommandSchema
     submissionMode: z.enum(["user", "assistant"]).optional(),
     serverIds: createCommandSchema.shape.serverIds.refine(
       (ids) => ids.length <= MAX_PUBLIC_COMMAND_TARGETS,
-      `At most ${MAX_PUBLIC_COMMAND_TARGETS} target VPS can be selected`,
+      `At most ${MAX_PUBLIC_COMMAND_TARGETS} target servers can be selected`,
     ),
   });
 

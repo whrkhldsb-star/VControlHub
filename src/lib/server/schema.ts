@@ -38,8 +38,8 @@ const linuxServerSchema = z
     name: z
       .string()
       .trim()
-      .min(2, "Node name must be at least 2 characters")
-      .max(64, "Node name must be at most 64 characters"),
+      .min(2, "Server name must be at least 2 characters")
+      .max(64, "Server name must be at most 64 characters"),
     host: z
       .string()
       .trim()
