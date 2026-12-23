@@ -20,7 +20,7 @@ import Link from "next/link";
 import { type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { folderHref } from "@/lib/ui/deep-links";
+import { folderHref, serverServicesHref } from "@/lib/ui/deep-links";
 import { ServerCardActions } from "./server-card-actions";
 import { VpsBackupSection } from "./vps-backup-section";
 import { getDirectGatewayRepairAdvice } from "./direct-gateway-advice";
@@ -225,7 +225,7 @@ export function ServerOverviewDetails({
 				<ServerSetupStatus server={server} canRepair={canEditProfile} />
 			)}
 			{/* What one comes for first: open it, run a command, change it (behind "⋯"). */}
-			{canManageServers || canUseSshTerminal || commandHref ? (
+			{canManageServers || canUseSshTerminal || commandHref || server.enabled ? (
 				<ServerCardActions
 					closeGuard={closeGuard}
 					onSshConnect={onConnect}
@@ -240,6 +240,7 @@ export function ServerOverviewDetails({
 					teamId={server.teamId}
 					canUseSshTerminal={canUseSshTerminal && server.hasSshCredential !== false}
 					commandHref={commandHref}
+					servicesHref={serverServicesHref(server.id)}
 					terminalSize="sm"
 					terminalBlock={false}
 					username={server.username}

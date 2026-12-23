@@ -9,6 +9,7 @@ import { ServerLatestCommands, ServerStateSection } from "./server-state-section
 import { WindowsAgentInstallPanel } from "./windows-agent-install-panel";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { serverServicesHref } from "@/lib/ui/deep-links";
 import { nativeWindowsAgentRelease } from "@/lib/server/agent/native-release";
 import { isAgentOutdated, isNativeAgentOutdated } from "@/lib/server/agent-version";
 
@@ -38,7 +39,7 @@ export function WindowsServerDetails({
 		<div id={detailsId} role="region" aria-label={t("serverOverviewDetails.detailsOf", { name: server.name })} className="space-y-3">
 			{/* Terminal-only users (server:ssh without server:manage) keep the remote desktop and the OpenSSH shell; the
 			    profile's changes gate themselves inside. */}
-			{canManageServers || canUseSshTerminal || commandHref ? (
+			{canManageServers || canUseSshTerminal || commandHref || server.enabled ? (
 				<ServerCardActions
 					closeGuard={closeGuard}
 					onSshConnect={onConnect}
@@ -77,6 +78,7 @@ export function WindowsServerDetails({
 					windowsSftpPort={server.storageNode?.port ?? undefined}
 					windowsSftpUsername={server.storageNode?.username ?? ""}
 					commandHref={commandHref}
+					servicesHref={serverServicesHref(server.id)}
 				/>
 			) : null}
 

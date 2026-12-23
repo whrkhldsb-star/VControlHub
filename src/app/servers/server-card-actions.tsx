@@ -72,6 +72,8 @@ type ServerCardActionsProps = {
 	directGateway?: ServerCardDirectGateway;
 	/** Where "Run a command" on this server leads; absent when the viewer may not start commands. */
 	commandHref?: string;
+	/** The services page of the server; like `commandHref` given by the details, not by the card in the list. */
+	servicesHref?: string;
 };
 
 function useProfileEditor(editState: ServerActionState) {
@@ -123,6 +125,7 @@ export function ServerCardActions({
 	closeGuard,
 	directGateway,
 	commandHref,
+	servicesHref,
 }: ServerCardActionsProps) {
 	const { t } = useI18n();
 	const [editState, editAction] = useServerForm("update");
@@ -174,6 +177,9 @@ export function ServerCardActions({
 				) : null}
 				{commandHref && enabled ? (
 					<ButtonLink size={terminalSize} variant="secondary" href={commandHref}>{t("serverCardActions.runCommand")}</ButtonLink>
+				) : null}
+				{servicesHref && enabled ? (
+					<ButtonLink size={terminalSize} variant="secondary" href={servicesHref}>{t("serverOverviewDetails.link.services")}</ButtonLink>
 				) : null}
 				<RowActions
 					name={serverName}

@@ -489,6 +489,14 @@ describe("a server's actions in its details", () => {
     expect(items).toEqual(["编辑节点", "重新验证主机指纹", "转移到其他客户", "停用节点", "删除节点"]);
   });
 
+  it("leads to the server's services from the same row, for a reader as well, and not for a disabled server", () => {
+    const props = { serverId: "srv_1", serverName: "prod", host: "203.0.113.10", port: 22, canManageServers: false, servicesHref: "/servers/srv_1/services" };
+    const { rerender } = render(<ServerCardActions {...props} enabled />);
+    expect(screen.getByRole("link", { name: "服务" })).toHaveAttribute("href", "/servers/srv_1/services");
+    rerender(<ServerCardActions {...props} enabled={false} />);
+    expect(screen.queryByRole("link", { name: "服务" })).toBeNull();
+  });
+
   it("[G-08] asks before it disables, and says what stops", async () => {
     const user = userEvent.setup();
     render(<ServerCardActions serverId="srv_1" serverName="prod" host="203.0.113.10" port={22} enabled canManageServers />);
