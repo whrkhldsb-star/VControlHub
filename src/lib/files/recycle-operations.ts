@@ -104,6 +104,8 @@ export async function restoreRecycledEntry(session: SessionPayload, formData: Fo
         ? t("storagePage.action.fileRestoredBeside", { name, newName: returned.name })
         : t("storagePage.action.fileRestored", { name: entry.name }),
       restored: { storageNodeId: entry.storageNodeId, relativePath: entry.relativePath },
+      // The name it came back under, when its own was taken: a restore of several says which.
+      renamedTo: returned?.renamed ? returned.name : undefined,
     };
   } catch (error) {
     return {

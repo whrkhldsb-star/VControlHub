@@ -181,6 +181,8 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     setBulk({ action, done: 0, total: targets.length });
     setErrors([]);
     const failures: string[] = [];
+    // Restored beside their old place, a file of their name being there: said by name, as one restore says it.
+    const renamed: string[] = [];
     const finished = new Set<string>();
     const covered = new Set<string>();
     for (const [index, { entry, ancestors }] of ordered.entries()) {
@@ -194,7 +196,8 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
       if (entry.deletedAt) formData.set("deletedAt", new Date(entry.deletedAt).toISOString());
       formData.set("deleteBatchId", entry.deleteBatchId ?? "");
       try {
-        await mutateRecycledEntry(action === "restore" ? "restore" : "delete", formData, currentTeamId);
+        const result = await mutateRecycledEntry(action === "restore" ? "restore" : "delete", formData, currentTeamId);
+        if (result.renamedTo) renamed.push(t("recycleBinSection.bulk.renamedPair", { name: entry.name, newName: result.renamedTo }));
         finished.add(entry.id);
       } catch (error) {
         const why = redirectForSession(error, router) ? "" : thrownActionMessage(error, t, t(action === "restore" ? "storagePage.action.fileRestoreFailed" : "storagePage.action.filePermanentlyDeleteFailed"));
@@ -212,7 +215,10 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     setErrors(failures);
     setBulk(null);
     if (finished.size) {
-      addToast(failures.length ? "warning" : "success", t(action === "restore" ? "recycleBinSection.bulk.restored" : "recycleBinSection.bulk.deleted", { count: finished.size }));
+      const done = t(action === "restore" ? "recycleBinSection.bulk.restored" : "recycleBinSection.bulk.deleted", { count: finished.size });
+      const tone = failures.length ? "warning" : "success";
+      if (!renamed.length) addToast(tone, done);
+      else addToast(tone, `${done}${t("common.sentenceSeparator")}${t("recycleBinSection.bulk.restoredRenamed", { list: renamed.join(t("common.listSeparator")) })}`, { duration: 12_000 });
       refresh();
     }
   }

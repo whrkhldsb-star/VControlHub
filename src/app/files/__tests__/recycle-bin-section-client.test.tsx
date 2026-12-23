@@ -153,6 +153,20 @@ describe("RecycleBinSectionClient", () => {
 		expect(mocks.toast).toHaveBeenCalledWith("warning", "已恢复 1 项");
 	});
 
+	it("says which of several restored entries came back under another name, as one restore does", async () => {
+		mocks.restore.mockImplementation(async (url: string) => url.endsWith("/entry-1")
+			? { success: "ok", renamedTo: "obsolete (2).txt" }
+			: { success: "ok" });
+		render(<RecycleBinSectionClient canDelete deletedEntries={entries} />);
+		const table = screen.getByRole("table");
+		fireEvent.click(within(table).getByRole("checkbox", { name: "选择 obsolete.txt" }));
+		fireEvent.click(within(table).getByRole("checkbox", { name: "选择 draft.md" }));
+		await act(async () => {
+			fireEvent.click(within(screen.getByRole("region", { name: "回收站批量操作" })).getByRole("button", { name: "恢复所选" }));
+		});
+		expect(mocks.toast).toHaveBeenCalledWith("success", "已恢复 2 项；原位置已有同名文件，这些恢复成了别的名字：obsolete.txt → obsolete (2).txt", { duration: 12_000 });
+	});
+
 	it("keeps the failures and their selection when the refreshed list arrives", async () => {
 		// The page keyed the list on its entries, so the refresh after a partly
 		// failed batch remounted it and the failure details were gone.

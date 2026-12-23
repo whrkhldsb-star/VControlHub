@@ -21,7 +21,7 @@ export type EmptyRecycleBinState = {
   cursor: string | null;
 };
 
-type EntryState = { success?: string; error?: string; restored?: { storageNodeId: string; relativePath: string } };
+type EntryState = { success?: string; error?: string; restored?: { storageNodeId: string; relativePath: string }; renamedTo?: string };
 
 export function mutateRecycledEntry(action: "restore" | "delete", form: FormData, expectedTeamId?: string | null) {
   const { fileEntryId, ...version } = Object.fromEntries(form);
