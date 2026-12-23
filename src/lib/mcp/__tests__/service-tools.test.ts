@@ -226,13 +226,41 @@ describe("change_service", () => {
 		expect(mocks.watchUpdateMany).not.toHaveBeenCalled();
 	});
 
-	it("[MCP-SVC] rests a watched service it stops, and answers a request that waits with its link", async () => {
-		mocks.createCommandRequest.mockResolvedValue({ id: "cmd1", title: "Stop service: nginx.service", command: "sudo -n systemctl stop nginx.service", status: "PENDING_APPROVAL", riskLevel: "medium", requiresApproval: true, teamId: "team_1" });
-		const { value } = await call("change_service", { server: "web-1", service: "nginx.service", action: "stop", waitSeconds: 0 });
-		expect(value).toMatchObject({ id: "cmd1", status: "PENDING_APPROVAL", waitingForApproval: true, url: `${HUB}/requests?requestId=cmd1` });
-		expect(mocks.watchUpdateMany).toHaveBeenCalledWith({
-			where: { serverId: "srv-1", name: "nginx.service" }, data: { resting: true, restCommandId: "cmd1", downCount: 0, downSince: null },
-		});
+	it("[MCP-SVC] rests a watched service it stops; a stop that waits for a person only notes itself, and is answered with its link", async () => {
+		const stop = { server: "web-1", service: "nginx.service", action: "stop", waitSeconds: 0 };
+		await call("change_service", stop);
+		const where = { serverId: "srv-1", name: "nginx.service" };
+		expect(mocks.watchUpdateMany).toHaveBeenLastCalledWith({ where, data: { resting: true, restCommandId: "cmd1", downCount: 0, downSince: null } });
+		mocks.createCommandRequest.mockResolvedValue({ id: "cmd2", title: "Stop service: nginx.service", command: "sudo -n systemctl stop nginx.service", status: "PENDING_APPROVAL", riskLevel: "medium", requiresApproval: true, teamId: "team_1" });
+		const { value } = await call("change_service", stop);
+		expect(value).toMatchObject({ status: "PENDING_APPROVAL", waitingForApproval: true });
+		expect(mocks.watchUpdateMany).toHaveBeenLastCalledWith({ where, data: { restCommandId: "cmd2" } });
+	});
+
+	it("[MCP-SVC] looks the name up before a stop: any case on Windows, no alias on Linux", async () => {
+		mocks.runDirectServerCommand.mockResolvedValue(read(windowsRows(3)));
+		await call("change_service", { server: "win-1", service: "svc001", action: "stop", waitSeconds: 0 });
+		expect(mocks.createCommandRequest.mock.calls[0]![0]).toMatchObject({ title: "Stop service: Svc001", command: buildServiceCommand(windowsServer, "stop", "Svc001").command });
+		expect(mocks.watchUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { serverId: "srv-2", name: "Svc001" } }));
+		mocks.createCommandRequest.mockClear();
+		mocks.runDirectServerCommand.mockResolvedValue(read(listing(["redis-server.service"])));
+		expect((await call("change_service", { server: "web-1", service: "redis.service", action: "stop" })).failure).toContain("No service named “redis.service”");
+		expect(mocks.createCommandRequest).not.toHaveBeenCalled();
+	});
+
+	it("[MCP-SVC] refuses the platform's own units under whatever prefix they were installed", async () => {
+		mocks.runDirectServerCommand.mockResolvedValue(read(listing(["console-next.service", "console-worker.service", "console-ssh-ws.service", "nginx.service"])));
+		for (const [service, action] of [["console-next.service", "stop"], ["console-worker.service", "restart"]]) {
+			expect((await call("change_service", { server: "web-1", service, action })).failure).toContain("VControlHub’s own services");
+		}
+		expect(mocks.createCommandRequest).not.toHaveBeenCalled();
+		// A program of that name on a server the platform does not run on is anybody's.
+		mocks.runDirectServerCommand.mockResolvedValue(read(listing(["shop-worker.service", "nginx.service"])));
+		await call("change_service", { server: "web-1", service: "shop-worker.service", action: "restart", waitSeconds: 0 });
+		expect(mocks.createCommandRequest.mock.calls[0]![0]).not.toHaveProperty("approvalRequired");
+		mocks.runDirectServerCommand.mockResolvedValue({ ok: false, error: "unreachable" });
+		await call("change_service", { server: "web-1", service: "shop-worker.service", action: "restart", waitSeconds: 0 });
+		expect(mocks.createCommandRequest.mock.calls[1]![0]).toMatchObject({ approvalRequired: true });
 	});
 
 	it("[MCP-SVC] sends stopping what the platform stands on, on its own host, to a person whatever the token holds", async () => {

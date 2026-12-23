@@ -136,9 +136,10 @@ const changeService = defineTool({
     "only when this token holds command:execute and the owner's approval policy lets it; otherwise it waits for a person,",
     "with the request's URL to send the owner to. A change classified high-risk or critical-risk (stopping the way in,",
     "such as sshd or TermService), and stopping or disabling what the hub itself stands on (platformNeeds in",
-    "list_services), always waits for a person. The hub's own services (platformOwn) are refused. With waitSeconds",
-    "(0-60, default 30) it waits for the result. A stop rests the service's watch: no alert until it runs again. It",
-    "counts against run_command's 20 commands a minute; pass the same idempotencyKey when retrying a call.",
+    "list_services), always waits for a person. The hub's own services (platformOwn) are refused, and so is stopping or",
+    "disabling a name list_services does not show (an alias is listed under the service it means). With waitSeconds",
+    "(0-60, default 30) it waits for the result. A stop rests the service's watch once it is approved: no alert until it",
+    "runs again. It counts against run_command's 20 commands a minute; pass the same idempotencyKey when retrying a call.",
   ].join(" "),
   input: z.object({
     server: serverInput,

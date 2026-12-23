@@ -9,9 +9,10 @@
  *   call this for it.
  * - A service that did not run when it was marked rests until it has: "tell me when it stops" is not news of what the
  *   person saw when they marked it.
- * - A mark rests from a stop filed on the services page until it is seen running again after that stop. While the
- *   stop waits for approval or runs, a running service keeps the rest; a stop that was rejected or cancelled never
- *   happened, and the rest ends at the next read.
+ * - A mark rests from a stop filed on the services page or by an agent until it is seen running again after that
+ *   stop; while the stop runs, a running service keeps the rest. A stop that waits for approval has stopped nothing: a
+ *   service that dies meanwhile is news like any other. The first read that finds the stop approved begins the rest.
+ *   A stop that was rejected or cancelled never happened, and what rests because of it ends at the next read.
  * - A state older than three check intervals is unknown, and a server with one unknown mark says nothing: no new
  *   alert, no recovery. A clock that jumps back makes a state look younger, never older; the next check replaces it.
  */
@@ -30,8 +31,8 @@ export type WatchMark = {
 	markedById: string | null;
 };
 
-/** Where the stop that rests a mark stands: still open (waiting, approved, running), ended, or one that never ran. */
-export type RestingStop = "open" | "ended" | "dropped";
+/** Where the stop filed for a marked service stands: waiting for approval, open (approved, running), ended, or one that never ran. */
+export type RestingStop = "waiting" | "open" | "ended" | "dropped";
 
 /** Two reads in a row make a service down. */
 export const DOWN_AFTER_READS = 2;
@@ -43,11 +44,13 @@ export function observeWatch(mark: WatchMark, seen: { state: WatchedState; exitC
 	const notRunning = isNotRunning(seen.state);
 	let { resting, restCommandId } = mark;
 	if (mark.seenAt === null && notRunning) resting = true;
-	if (resting && (stop === "dropped" || (!notRunning && stop !== "open"))) {
-		resting = false;
-		restCommandId = null;
-	} else if (resting && stop === "ended") {
-		restCommandId = null;
+	if (stop === "waiting") {
+		// Not running when it was marked still rests a mark; the stop does not.
+		if (!notRunning) resting = false;
+	} else {
+		if (stop === "open" || stop === "ended") resting = true;
+		if (stop === "dropped" || (!notRunning && stop !== "open")) resting = false;
+		if (stop !== "open") restCommandId = null;
 	}
 	const next = { ...mark, state: seen.state, exitCode: notRunning ? seen.exitCode : null, seenAt: at, resting, restCommandId };
 	if (!notRunning || resting) return { ...next, downSince: null, downCount: 0 };

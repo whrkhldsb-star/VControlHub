@@ -98,25 +98,29 @@ export async function unmarkServiceWatch(session: SessionPayload, serverId: stri
 	await prisma.serverServiceWatch.deleteMany({ where: { serverId: server.id, name } });
 }
 
-/** A stop filed from the services page: the mark rests until the service is seen running after it. */
-export async function restServiceWatch(serverId: string, name: string, commandId: string): Promise<void> {
+/**
+ * A stop filed from the services page or by an agent: the mark rests until the service is seen running after it. One
+ * that waits for approval is only noted: the read that finds it approved rests the mark.
+ */
+export async function restServiceWatch(serverId: string, name: string, stop: { id: string; waits: boolean }): Promise<void> {
 	await prisma.serverServiceWatch.updateMany({
 		where: { serverId, name },
-		data: { resting: true, restCommandId: commandId, downCount: 0, downSince: null },
+		data: stop.waits ? { restCommandId: stop.id } : { resting: true, restCommandId: stop.id, downCount: 0, downSince: null },
 	});
 }
 
-const OPEN_STOPS: ReadonlySet<string> = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
+const OPEN_STOPS: ReadonlySet<string> = new Set(["APPROVED", "RUNNING", "CANCELLING"]);
 const DROPPED_STOPS: ReadonlySet<string> = new Set(["REJECTED", "CANCELLED"]);
 
 /** A stop retention removed has long ended. */
 async function restingStops(tx: Prisma.TransactionClient, marks: MarkRow[]): Promise<Map<string, RestingStop>> {
-	const ids = marks.flatMap((mark) => (mark.resting && mark.restCommandId ? [mark.restCommandId] : []));
+	const ids = marks.flatMap((mark) => (mark.restCommandId ? [mark.restCommandId] : []));
 	if (!ids.length) return new Map();
 	const rows = await tx.commandRequest.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
 	const status = new Map(rows.map((row) => [row.id, row.status as string]));
 	return new Map(ids.map((id) => {
 		const current = status.get(id);
+		if (current === "PENDING_APPROVAL") return [id, "waiting"];
 		return [id, current && OPEN_STOPS.has(current) ? "open" : current && DROPPED_STOPS.has(current) ? "dropped" : "ended"];
 	}));
 }

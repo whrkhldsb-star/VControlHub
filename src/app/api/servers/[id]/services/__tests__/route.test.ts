@@ -75,6 +75,17 @@ describe("the services of a server", () => {
 		expect(mocks.runDirectServerCommand).not.toHaveBeenCalled();
 	});
 
+	it("refuses the platform's own units under the prefix they were installed with, though the page offers nothing on them", async () => {
+		signIn(operator);
+		const unit = (name: string) => listing.split("\n@@")[0]!.replaceAll("nginx", name);
+		const stdout = `${["console-next", "console-worker", "console-ssh-ws"].map(unit).join("\n\n")}\n@@vch-unit-files@@\n`;
+		mocks.runDirectServerCommand.mockResolvedValue({ ok: true, transport: "agent", result: { stdout, stderr: "", exitCode: 0 } });
+		const response = await post({ action: "stop", name: "console-next.service" });
+		expect(response.status).toBe(400);
+		expect((await response.json()).error).toMatch(/VControlHub/);
+		expect(mocks.submitPersonCommand).not.toHaveBeenCalled();
+	});
+
 	it("says a disabled server is disabled instead of reading it", async () => {
 		signIn(operator);
 		mocks.findFirst.mockResolvedValue({ ...linuxServer, enabled: false });

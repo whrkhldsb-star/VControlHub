@@ -10,7 +10,7 @@ when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `avail
 2. **Every change is a command** (`actions.ts`): `buildServiceCommand` makes the text on the server and `submitPersonCommand` (command domain) files it, the path of the command box. A person without `command:execute` files it for approval. There is no other way the page runs something.
 3. **One builder** (`commands.ts`): Linux `serviceCommand` (systemd only, `.service` units only, sudo unless the login is root, escaped names quoted); Windows one PowerShell line sent through `windowsPowerShellCommand`, which `readTemplateCommand` reads back, so reviewers and the classifier judge the line. A name that cannot be passed safely is a `ValidationError` with a sentence.
 4. **Windows restart keeps dependents running**: the dependents that ran before are started again after `Restart-Service -Force`. A stop has no `-Force` and is refused by Windows while a running service depends on it.
-5. **The platform's own Agent is not changed here** (`isPlatformOwnService`): on Windows the Agent ends the command's job object when it stops, so a restart through it leaves it stopped; on Linux the result is lost with the old process. Restarting `sshd` over SSH is safe: the distro units use `KillMode=process`.
+5. **The platform's own services are not changed here** (`isPlatformOwnService`; the units of an installation with a prefix of its own are told by the list, `markPlatformHost`, which `actions.ts` asks before it files a change to a unit that may be one): on Windows the Agent ends the command's job object when it stops, so a restart through it leaves it stopped; on Linux the result is lost with the old process. Restarting `sshd` over SSH is safe: the distro units use `KillMode=process`.
 6. **What needs attention**: Linux `failed`, and `auto-restart` (or activating after restarts); Windows automatic services stopped with an exit code other than 0 and 1077. Automatic and stopped alone is no fault.
 
 7. **Marks** (`watch-store.ts`, table `server_service_watches`, unique per server and name, deleted with its server by the
@@ -26,8 +26,9 @@ when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `avail
    with a service just seen down is read again a minute later in the same run, so an alert does not wait for the next.
 9. **The state machine** (`watch-state.ts`) is the one place that decides: failed, stopped, restarting and gone are not
    running; two reads in a row, at least 45 seconds apart, make a mark down; a service that did not run when it was marked
-   rests until it has; a stop from the page rests it until it is seen running after that stop (its command still open
-   keeps the rest, a rejected or cancelled one ends it). The alert never reads a server: it asks
+   rests until it has; a stop from the page or by an agent rests it until it is seen running after that stop (its command
+   still open keeps the rest, a rejected or cancelled one ends it). A stop that waits for approval is only noted: the
+   service is watched as before, and the first read after the approval begins the rest. The alert never reads a server: it asks
    `watchedServiceStatus`, which says unknown for a server with a mark never seen or older than three intervals.
    `alert` and `health` reach marks only through `index.ts`.
 10. **Who is told** (`health/service-watch-alerts.ts`, `alert/incident-channels.ts`): one alert per server. A further service
@@ -41,9 +42,12 @@ when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `avail
    caller's bound with the number that matched. `readServiceLogLines` is `readServiceLog` cut to its newest lines.
 12. **An agent's change is the page's command on the agent's path** (`fileAgentServiceAction`): the same builder and title,
    filed by the caller's command path (the MCP endpoint's, which holds high and critical risk for a person), and a stop
-   rests the mark as the page's does. Stopping or disabling what the platform stands on, on the host it runs on
-   (`platformNeeds`, which only the list tells), is filed for a person: the page asks its person first, an agent cannot
-   answer for one. A list that cannot be read to tell counts as that host.
+   rests the mark as the page's does. An agent gives a name where a person presses a row, so a stop, a disable and a
+   change to a unit that may be the platform's own look the name up in the list first: the platform's own is refused, a
+   name the list does not have (an alias) is refused with the way to the exact one, Windows takes a name in any case, and
+   stopping or disabling what the platform stands on, on the host it runs on (`platformNeeds`), is filed for a person: the
+   page asks its person first, an agent cannot answer for one. A list that cannot be read leaves to a person what it would
+   have told apart.
 
 ## Tests
 

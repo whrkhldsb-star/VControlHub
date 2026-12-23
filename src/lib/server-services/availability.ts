@@ -61,6 +61,11 @@ export function mayBePlatformNeed(name: string): boolean {
 	return PLATFORM_NEEDS.test(name);
 }
 
+/** A unit deploy/systemd installs under the prefix of an installation, whatever that is: only the list tells whether it is one. */
+export function mayBePlatformOwn(name: string): boolean {
+	return /^[\w.-]+-(?:next|worker|ssh-ws|aria2|backup)\.service$/.test(name);
+}
+
 /** The page's four lists of a server's services, in the order it offers them. */
 export const SERVICE_GROUPS = ["attention", "running", "watched", "all"] as const;
 export type ServiceGroup = (typeof SERVICE_GROUPS)[number];

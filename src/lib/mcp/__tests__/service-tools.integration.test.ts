@@ -131,9 +131,18 @@ describe.runIf(runIntegration)("MCP service tools against PostgreSQL", () => {
 		const listed = (await call(tokens.create.plaintext, "list_services", { server: serverA.name })).value;
 		expect(listed).toMatchObject({ counts: { watched: 1 }, services: [{ name: "nginx.service", watched: { down: false, resting: false } }] });
 		expect(await prisma.serverServiceWatch.findFirstOrThrow({ where: { serverId: serverA.id, name: "nginx.service" } })).toMatchObject({ state: "running" });
-		const stop = (await call(tokens.create.plaintext, "change_service", { server: serverA.id, service: "nginx.service", action: "stop", waitSeconds: 0 })).value;
-		expect(await prisma.serverServiceWatch.findFirstOrThrow({ where: { serverId: serverA.id, name: "nginx.service" } }))
-			.toMatchObject({ resting: true, restCommandId: stop.id });
+		const watched = () => prisma.serverServiceWatch.findFirstOrThrow({ where: { serverId: serverA.id, name: "nginx.service" } });
+		// It waits for a person: nothing has stopped, so the service is watched as before.
+		const asked = (await call(tokens.create.plaintext, "change_service", { server: serverA.id, service: "nginx.service", action: "stop", waitSeconds: 0 })).value;
+		expect(await watched()).toMatchObject({ resting: false, restCommandId: asked.id });
+		await call(tokens.create.plaintext, "list_services", { server: serverA.name });
+		expect(await watched()).toMatchObject({ resting: false, restCommandId: asked.id });
+		// Approved, it rests from the next look on.
+		await prisma.commandRequest.update({ where: { id: asked.id }, data: { status: "RUNNING" } });
+		await call(tokens.create.plaintext, "list_services", { server: serverA.name });
+		expect(await watched()).toMatchObject({ resting: true, restCommandId: asked.id });
+		const stop = (await call(tokens.execute.plaintext, "change_service", { server: serverA.id, service: "nginx.service", action: "stop", waitSeconds: 0 })).value;
+		expect(await watched()).toMatchObject({ resting: true, restCommandId: stop.id });
 	});
 
 	it("[MCP-SVC] answers a server of another customer like an unknown one, by name and by id", async () => {

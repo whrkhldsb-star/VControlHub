@@ -134,13 +134,29 @@ describe("a mark across reads", () => {
 
 	it("rests after a stop from the page until it is seen running after that stop", () => {
 		const stopped = { ...fresh, state: "running", seenAt: at(0), resting: true, restCommandId: "cmd-stop" };
-		// The stop waits for approval: the service still runs, the rest holds.
-		const waiting = observeWatch(stopped, { state: "running", exitCode: null }, at(3), "open");
-		expect(waiting).toMatchObject({ resting: true, restCommandId: "cmd-stop", downCount: 0 });
-		const down = observeWatch(observeWatch(waiting, { state: "stopped", exitCode: null }, at(6), "ended"), { state: "stopped", exitCode: null }, at(9), null);
+		// The stop was filed and has not taken effect: the service still runs, the rest holds.
+		const open = observeWatch(stopped, { state: "running", exitCode: null }, at(3), "open");
+		expect(open).toMatchObject({ resting: true, restCommandId: "cmd-stop", downCount: 0 });
+		const down = observeWatch(observeWatch(open, { state: "stopped", exitCode: null }, at(6), "ended"), { state: "stopped", exitCode: null }, at(9), null);
 		expect(down).toMatchObject({ resting: true, restCommandId: null, downCount: 0 });
 		expect(isDown(down)).toBe(false);
 		expect(observeWatch(down, { state: "running", exitCode: null }, at(12), null)).toMatchObject({ resting: false, downCount: 0 });
+	});
+
+	it("goes on watching while a stop waits for approval, and rests from the approval on", () => {
+		const [running, stopped, failed] = [{ state: "running", exitCode: null }, { state: "stopped", exitCode: null }, { state: "failed", exitCode: 1 }] as const;
+		const noted = { ...ran, restCommandId: "cmd-stop" };
+		expect(observeWatch(noted, running, at(3), "waiting")).toMatchObject({ resting: false, restCommandId: "cmd-stop" });
+		// It dies by itself before anybody has decided: news like any other.
+		const died = observeWatch(observeWatch(noted, failed, at(3), "waiting"), failed, at(6), "waiting");
+		expect(isDown(died)).toBe(true);
+		// Approved while it is down: whoever did meant it to stay down.
+		expect(observeWatch(died, failed, at(9), "ended")).toMatchObject({ resting: true, restCommandId: null, downCount: 0 });
+		// Approved and carried out between two reads.
+		const approved = observeWatch(noted, stopped, at(3), "ended");
+		expect(isDown(observeWatch(approved, stopped, at(6), null))).toBe(false);
+		expect(observeWatch(noted, running, at(3), "open")).toMatchObject({ resting: true, restCommandId: "cmd-stop" });
+		expect(observeWatch(noted, running, at(3), "dropped")).toMatchObject({ resting: false, restCommandId: null });
 	});
 
 	it("ends the rest of a stop that was rejected, so a later failure alerts", () => {
