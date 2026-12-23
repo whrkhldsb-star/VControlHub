@@ -21,12 +21,24 @@ function count(value: unknown, fallback: number, max: number): number {
 	return typeof value === "number" && Number.isInteger(value) && value >= 1 ? Math.min(value, max) : fallback;
 }
 
-/** The newest part of a log that fits, cut at a line: its end when the newest line is last, else its start. */
+/**
+ * The newest part of a log that fits, cut at a line: its end when the newest line is last. A Windows log is two parts,
+ * each with its newest line first: a long first one (the Service Control Manager's) must not push out the second, where
+ * a program's crash stands. The shorter part is given what it needs, the other the rest.
+ */
 function withinChars(text: string, order: "newest_last" | "newest_first"): { text: string; cut: boolean } {
 	if (text.length <= LOG_CHARS) return { text, cut: false };
-	return order === "newest_last"
-		? { text: text.slice(-LOG_CHARS).replace(/^[^\n]*\n/, ""), cut: true }
-		: { text: text.slice(0, LOG_CHARS).replace(/\n[^\n]*$/, ""), cut: true };
+	if (order === "newest_last") return { text: text.slice(-LOG_CHARS).replace(/^[^\n]*\n/, ""), cut: true };
+	const parts = text.split(/\n(?=== )/);
+	const room = new Map<number, number>();
+	let left = LOG_CHARS;
+	[...parts.keys()].sort((a, b) => parts[a]!.length - parts[b]!.length).forEach((part, done) => {
+		const share = Math.min(parts[part]!.length, Math.floor(left / (parts.length - done)));
+		room.set(part, share);
+		left -= share;
+	});
+	const fitting = (part: string, chars: number) => (part.length <= chars ? part : part.slice(0, chars).replace(/\n[^\n]*$/, ""));
+	return { text: parts.map((part, index) => fitting(part, room.get(index)!)).join("\n"), cut: true };
 }
 
 export async function executeServiceRead(

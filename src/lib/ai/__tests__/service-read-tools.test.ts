@@ -96,6 +96,14 @@ describe("the assistant's service reads", () => {
 		mocks.run.mockResolvedValue(read("== System / Service Control Manager ==\nnewest\nolder\n== Application / W3SVC ==\ncrash"));
 		const windowsLog = (await run("read_service_log", windows, { serviceName: "W3SVC", lines: 1 })).data as { text: string; order: string };
 		expect(windowsLog).toMatchObject({ order: "newest_first", text: "== System / Service Control Manager ==\nnewest\n== Application / W3SVC ==\ncrash" });
+		// Fifty long lines of the first part do not push out the crash in the second.
+		const manager = Array.from({ length: 50 }, (_, line) => `event ${line} ${"x".repeat(180)}`).join("\n");
+		mocks.run.mockResolvedValue(read(`== System / Service Control Manager ==\n${manager}\n== Application / W3SVC ==\nSystem.OutOfMemoryException\n${"y".repeat(300)}`));
+		const long = (await run("read_service_log", windows, { serviceName: "W3SVC" })).data as { text: string; truncated: boolean };
+		expect(long.truncated).toBe(true);
+		expect(long.text).toContain("event 0 ");
+		expect(long.text).toContain("System.OutOfMemoryException");
+		expect(long.text.length).toBeLessThanOrEqual(6_001);
 		expect(mocks.createCommandRequest).not.toHaveBeenCalled();
 	});
 
