@@ -3,7 +3,7 @@ import { z } from "zod";
 import { cancelCommandRequest, listCommandRequestPage, type CommandRequestListFilter, type CommandRequestListOptions } from "@/lib/command/service";
 import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
 import { withApiRoute } from "@/lib/auth/api-guard";
-import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
+import { REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { submitPersonCommand } from "@/lib/command/person-submission";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -60,7 +60,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return withApiRoute(
     request,
-    { permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: COMMAND_LIMIT, bodySchema: submitCommandRequestBodySchema },
+    { permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: REMOTE_ACTION_LIMIT, bodySchema: submitCommandRequestBodySchema },
     async ({ session, body }) => {
       const command = await submitPersonCommand(session, body);
       const {
@@ -98,7 +98,7 @@ export async function PATCH(request: Request) {
   return withApiRoute(
     request,
     // A submitter withdraws their own pending request; cancelCommandRequest decides what each may stop.
-    { permissions: ["command:execute", "command:create"], optionalTokenPermissions: ["command:approve"], rateLimit: COMMAND_LIMIT, bodySchema: cancelCommandRequestBodySchema },
+    { permissions: ["command:execute", "command:create"], optionalTokenPermissions: ["command:approve"], rateLimit: REMOTE_ACTION_LIMIT, bodySchema: cancelCommandRequestBodySchema },
     async ({ session, body }) => {
       const commandRequestId = body.commandRequestId ?? body.id!;
       const command = await cancelCommandRequest({

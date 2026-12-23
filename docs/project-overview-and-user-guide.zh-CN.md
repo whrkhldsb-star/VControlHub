@@ -1808,7 +1808,7 @@ claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --hea
 | `cancel_command` | `command:create` 或 `command:execute` | 按网页相同的规则取消命令：可撤回自己仍待审批的申请，停止已排队或运行中的命令需要 `command:execute` |
 | `list_recent_tasks` | `task:read` | 列出任务中心最新的任务及其状态、类型、服务器和时间 |
 
-Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 `cmd.exe` 执行，PowerShell 命令要写成 `powershell -NoProfile -Command "…"`。两种系统使用同一套风险分级（见 [11.1](#automation)）：重启服务、安装软件和修改配置等日常操作不需要额外确认，严重风险命令一律等待人工批准。代理提交的命令在审批中心显示来源“API”，申请人后面注明“经令牌 <名称>（<前缀>…<后缀>）”，命令详情和证据链同样如此，Token 之后改名或撤销也不变；审计日志中的 `command.submit` 和 `command.cancel` 记录带有所用 Token 的 ID、名称和前后缀；已撤销、已过期或所属账号已停用的 Token 仍被使用时，记一条“已失效的令牌仍在使用”（令牌名称、前后缀、拒绝原因和来源地址，每个 Token 每小时最多一条），请求照常返回 401；不属于任何 Token 的乱写字符串不记录。命令提交与网页的命令框共用同一频率限制（同一来源地址每分钟 5 条），`change_service` 也计入；`list_services` 和 `read_service_log` 每次都直接读取服务器，每个 Token 合计每分钟最多 30 次；网页上一按就执行的服务和容器操作另计，每分钟 20 次。被限流时会说明还要等多久。工具说明末尾会写明当前 Token 能不能直接执行命令。
+Linux 服务器用登录 shell 执行命令；Windows 服务器通过 Agent 用 `cmd.exe` 执行，PowerShell 命令要写成 `powershell -NoProfile -Command "…"`。两种系统使用同一套风险分级（见 [11.1](#automation)）：重启服务、安装软件和修改配置等日常操作不需要额外确认，严重风险命令一律等待人工批准。代理提交的命令在审批中心显示来源“API”，申请人后面注明“经令牌 <名称>（<前缀>…<后缀>）”，命令详情和证据链同样如此，Token 之后改名或撤销也不变；审计日志中的 `command.submit` 和 `command.cancel` 记录带有所用 Token 的 ID、名称和前后缀；已撤销、已过期或所属账号已停用的 Token 仍被使用时，记一条“已失效的令牌仍在使用”（令牌名称、前后缀、拒绝原因和来源地址，每个 Token 每小时最多一条），请求照常返回 401；不属于任何 Token 的乱写字符串不记录。命令提交与网页的命令框共用同一频率限制（同一来源地址每分钟 20 条），`change_service` 也计入；`list_services` 和 `read_service_log` 每次都直接读取服务器，每个 Token 合计每分钟最多 30 次；网页上一按就执行的服务和容器操作另计，每分钟 20 次。被限流时会说明还要等多久。工具说明末尾会写明当前 Token 能不能直接执行命令。
 
 **撤销**：在 `/api-tokens` 列表中撤销该 Token，代理立即失去访问。令牌所有者的权限被收回、账号被停用或不再属于绑定客户时，Token 同样随即失效。
 

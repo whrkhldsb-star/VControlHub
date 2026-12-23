@@ -37,7 +37,7 @@ const runCommand = defineTool({
     "default 30) it waits for the command to finish and includes per target the status, exit code and the newest",
     "16 KiB of stdout and 8 KiB of stderr (stdoutTruncated/stderrTruncated say when the start was cut). A request that",
     "waits for approval returns at once. Later, read it with get_command_result; stop it with cancel_command. At most",
-    "5 commands per minute; pass the same idempotencyKey when retrying a call so the command is never filed twice.",
+    "20 commands per minute; pass the same idempotencyKey when retrying a call so the command is never filed twice.",
   ].join(" "),
   input: z.object({
     servers: z.array(serverReference).min(1).max(MAX_TARGETS).describe("Target servers: ids or exact names from list_servers."),

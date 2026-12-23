@@ -137,7 +137,7 @@ const changeService = defineTool({
     "such as sshd or TermService), and stopping or disabling what the hub itself stands on (platformNeeds in",
     "list_services), always waits for a person. The hub's own services (platformOwn) are refused. With waitSeconds",
     "(0-60, default 30) it waits for the result. A stop rests the service's watch: no alert until it runs again. It",
-    "counts against run_command's 5 commands a minute; pass the same idempotencyKey when retrying a call.",
+    "counts against run_command's 20 commands a minute; pass the same idempotencyKey when retrying a call.",
   ].join(" "),
   input: z.object({
     server: serverInput,

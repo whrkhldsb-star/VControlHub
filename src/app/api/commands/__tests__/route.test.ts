@@ -34,7 +34,7 @@ vi.mock("@/lib/audit/command-record", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/audit/command-record")>()),
   auditTargetNames: vi.fn(async (ids: string[]) => ids.map((id) => `name-${id}`)),
 }));
-// Avoid cross-test 429 from shared COMMAND_LIMIT (5/min) when suite grows.
+// Avoid cross-test 429 from the limit of commands a minute when suite grows.
 vi.mock("@/lib/http/rate-limit-presets", async () => {
   const actual = await vi.importActual<typeof import("@/lib/http/rate-limit-presets")>(
     "@/lib/http/rate-limit-presets",

@@ -6,7 +6,7 @@
 // guardMode: bearer
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { config } from "@/lib/config/env";
-import { COMMAND_LIMIT, GENERAL_READ_LIMIT, withRateLimit } from "@/lib/http/rate-limit-presets";
+import { GENERAL_READ_LIMIT, REMOTE_ACTION_LIMIT, withRateLimit } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { handleMcpPost, mcpMethodNotAllowed } from "@/lib/mcp/endpoint";
 import { commandRequestHref } from "@/lib/ui/deep-links";
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
           page: (path) => `${origin}${path.startsWith("/") ? path : `/${path}`}`,
         },
         // The budget POST /api/commands spends, in the same bucket: an agent gets no second allowance.
-        spendCommandBudget: () => withRateLimit(request, { ...COMMAND_LIMIT, bucketKey: "/api/commands" }),
+        spendCommandBudget: () => withRateLimit(request, { ...REMOTE_ACTION_LIMIT, bucketKey: "/api/commands" }),
       });
     },
   );
