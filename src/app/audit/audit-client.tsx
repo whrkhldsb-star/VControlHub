@@ -8,7 +8,7 @@ import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { Pagination } from "@/components/pagination";
 import { APP_TIME_ZONE, wallClockInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
-import { AUDIT_EXPORT_MAX_ROWS } from "@/lib/audit/filters";
+import { AUDIT_ELEVATED_SEVERITY, AUDIT_EXPORT_MAX_ROWS, AUDIT_SEARCH_DEFAULT_DAYS } from "@/lib/audit/filters";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
@@ -271,6 +271,9 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
             </ActionButton>
           ) : null}
         </div>
+        {searchQuery.trim() && !fromFilter ? (
+          <p className="text-xs text-[var(--text-muted)]">{t("audit.search.window", { days: AUDIT_SEARCH_DEFAULT_DAYS })}</p>
+        ) : null}
         <div className="flex flex-wrap gap-3">
           <select
             value={severityFilter}
@@ -284,6 +287,7 @@ export function AuditLogClient({ customerScope }: { customerScope?: CustomerScop
             <option value="INFO">{enumLabel(t, "audit.severity", "INFO")}</option>
             <option value="WARNING">{enumLabel(t, "audit.severity", "WARNING")}</option>
             <option value="CRITICAL">{enumLabel(t, "audit.severity", "CRITICAL")}</option>
+            <option value={AUDIT_ELEVATED_SEVERITY}>{t("audit.severity.elevated")}</option>
           </select>
           <select
             aria-label={t("audit.source")}

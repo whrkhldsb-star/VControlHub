@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { paginationOffset } from "@/lib/http/parse-search-params";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { redactHiddenCommandTitles } from "./command-title";
-import { AUDIT_EXPORT_MAX_ROWS } from "./filters";
+import { AUDIT_ELEVATED_SEVERITY, AUDIT_EXPORT_MAX_ROWS, AUDIT_SEARCH_DEFAULT_DAYS } from "./filters";
 
 const ACTOR_TYPE_VALUES = new Set<ActorType>(["USER", "ASSISTANT", "SYSTEM"]);
 
@@ -66,14 +66,22 @@ const COMMAND_SUBMISSION = "command.submit";
 const SYSTEM_EXPORT = "system.export";
 /** Include outcome and autonomous dispatch variants in the corresponding action filter and export. */
 const ACTION_FAMILIES = new Set<string>([COMMAND_EXECUTION, SYSTEM_EXPORT, "ai.ops.recommendation.execute"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Detail fields the search box reads besides the action and the actor: an incident starts from an address, a
- * server or a file, and those were in no searchable column (only the action name and the actor were).
+ * Which of a record's detail fields a reader's search may match. The start of a command and a command request's
+ * title are matched only for a reader who may read that command (redactHiddenCommandTitles withholds them from
+ * everyone else): a reviewer, or its requester with `command:read`. Anything else the record shows, every reader of
+ * the record may find it by.
  */
-export const AUDIT_DETAIL_SEARCH_KEYS = [
-	"ip", "host", "serverId", "serverName", "name", "entryName", "fileName", "path", "relativePath",
-	"targetUsername", "username", "containerId", "containerName", "url",
-] as const;
+function searchableDetailField(session?: SessionScope | null): Prisma.Sql {
+	if (!session || (sessionHasPermission(session, "command:read") && sessionHasPermission(session, "command:approve"))) return Prisma.sql`TRUE`;
+	const ownCommand = sessionHasPermission(session, "command:read")
+		? Prisma.sql`COALESCE((SELECT r."requesterId" FROM command_requests r WHERE r.id = l.detail->>'commandRequestId'),
+			l.detail->>'requesterId', l."actorId") = ${session.userId}`
+		: Prisma.sql`FALSE`;
+	return Prisma.sql`(field.key NOT IN ('command', 'title') OR COALESCE(l.detail->>'commandRequestId', '') = '' OR ${ownCommand})`;
+}
 
 /**
  * True when the row reaches a server for which `hidden` holds: one it names (either half of a sync, each target of
@@ -149,10 +157,13 @@ function buildAuditWhere(input: ListAuditLogsInput) {
 			? Prisma.sql`(l.action = ${action} OR l.action LIKE ${action + ".%"})`
 			: Prisma.sql`l.action = ${action}`);
 	}
-	if (input.severity) clauses.push(Prisma.sql`l.severity = ${input.severity}::"AuditSeverity"`);
+	if (input.severity === AUDIT_ELEVATED_SEVERITY) clauses.push(Prisma.sql`l.severity <> 'INFO'::"AuditSeverity"`);
+	else if (input.severity) clauses.push(Prisma.sql`l.severity = ${input.severity}::"AuditSeverity"`);
 	if (input.actorId) clauses.push(Prisma.sql`l."actorId" = ${input.actorId}`);
 	if (input.actorType) clauses.push(Prisma.sql`l."actorType" = ${input.actorType}::"ActorType"`);
-	if (input.from) clauses.push(Prisma.sql`l."createdAt" >= ${input.from}`);
+	// A search without a start reaches back a bounded time, so the createdAt indexes bound what it reads.
+	const from = input.from ?? (input.search ? new Date(Date.now() - AUDIT_SEARCH_DEFAULT_DAYS * DAY_MS) : undefined);
+	if (from) clauses.push(Prisma.sql`l."createdAt" >= ${from}`);
 	if (input.to) clauses.push(Prisma.sql`l."createdAt" <= ${input.to}`);
 	if (input.search) {
 		const pattern = `%${escapeLikeLiteral(input.search)}%`;
@@ -160,7 +171,12 @@ function buildAuditWhere(input: ListAuditLogsInput) {
 			Prisma.sql`l.action ILIKE ${pattern}`,
 			Prisma.sql`EXISTS (SELECT 1 FROM "User" u WHERE u.id = l."actorId"
 				AND (u.username ILIKE ${pattern} OR u."displayName" ILIKE ${pattern}))`,
-			...AUDIT_DETAIL_SEARCH_KEYS.map(key => Prisma.sql`(l.detail->>${key}::text) ILIKE ${pattern}`),
+			// Every field the record shows: an address, a server's name, a file, the start of a command. One ILIKE over
+			// the whole detail text first rules out nearly every row before its fields are read (a tenth of the time on
+			// a month of records); it reads a term the same only when JSON writes it unchanged.
+			Prisma.sql`(${/["\\\u0000-\u001f]/.test(input.search) ? Prisma.empty : Prisma.sql`l.detail::text ILIKE ${pattern} AND`}
+				EXISTS (SELECT 1 FROM jsonb_each_text(CASE jsonb_typeof(l.detail) WHEN 'object' THEN l.detail ELSE '{}'::jsonb END)
+				AS field(key, value) WHERE field.value ILIKE ${pattern} AND ${searchableDetailField(input.session)}))`,
 		];
 		const type = normalizeActorTypeSearch(input.search);
 		if (type) matches.push(Prisma.sql`l."actorType" = ${type}::"ActorType"`);

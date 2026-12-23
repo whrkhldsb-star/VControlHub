@@ -3,6 +3,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { getAuditStats, HIGH_RISK_AUDIT_ACTIONS } from "@/lib/audit/service";
+import { AUDIT_ELEVATED_SEVERITY } from "@/lib/audit/filters";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { AuditLogClient } from "./audit-client";
 import { Card, PageShell, PageHeader, StatCard, StatGrid } from "@/components/page-shell";
@@ -90,7 +91,8 @@ export default async function AuditPage() {
 												key={`quick-${action}`}
 												variant="secondary"
 												size="sm"
-												href={`/audit?action=${encodeURIComponent(action)}`}
+												// A submitted command counts when it was of high or critical risk: the link opens those.
+												href={`/audit?action=${encodeURIComponent(action)}${action === "command.submit" ? `&severity=${AUDIT_ELEVATED_SEVERITY}` : ""}`}
 											>
 												{copy.highRiskFilterPrefix} {formatAuditAction(action, locale)}
 											</ButtonLink>

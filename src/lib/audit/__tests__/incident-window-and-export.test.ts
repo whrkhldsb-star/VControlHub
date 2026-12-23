@@ -34,8 +34,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.prisma.$transaction.mockImplementation(async (run: (tx: typeof mocks.prisma) => unknown) => run(mocks.prisma));
 });
-import { AUDIT_DETAIL_SEARCH_KEYS, AUDIT_EXPORT_MAX_ROWS, HIGH_RISK_AUDIT_ACTIONS, listAuditLogs, prepareAuditExport } from "@/lib/audit/service";
-import { AUDIT_EXPORT_MAX_ROWS as AUDIT_EXPORT_CAP_FOR_PAGES, auditFilterQuerySchema } from "@/lib/audit/filters";
+import { AUDIT_EXPORT_MAX_ROWS, HIGH_RISK_AUDIT_ACTIONS, listAuditLogs, prepareAuditExport } from "@/lib/audit/service";
+import { AUDIT_EXPORT_MAX_ROWS as AUDIT_EXPORT_CAP_FOR_PAGES, AUDIT_SEARCH_DEFAULT_DAYS, auditFilterQuerySchema } from "@/lib/audit/filters";
 
 const auditRow = (id: string) => ({
 	id, actorType: "USER", actorId: "user_1", action: "server.delete", severity: "WARNING",
@@ -43,17 +43,23 @@ const auditRow = (id: string) => ({
 });
 
 describe("S5-P2-4: the audit log narrows to an incident and exports it without holding it all", () => {
-	it("bounds the list by time and actor, and searches the details an incident starts from", async () => {
+	it("bounds the list by time and actor, and searches every detail field a record shows", async () => {
 		mocks.prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ total: 0 }]);
 		const from = new Date("2026-12-01T00:00:00Z");
 		const to = new Date("2026-12-02T00:00:00Z");
 		await listAuditLogs({ from, to, actorId: "user_9", search: "203.0.113.7" });
 		const { values } = mocks.prisma.$queryRaw.mock.calls[0]![0];
 		expect(values).toEqual(expect.arrayContaining(["user_9", from, to, "%203.0.113.7%"]));
-		for (const key of ["ip", "serverName", "fileName", "relativePath", "containerName"]) {
-			expect(AUDIT_DETAIL_SEARCH_KEYS).toContain(key);
-			expect(values).toContain(key);
-		}
+	});
+
+	it("bounds a search without a start to the last days, so the time index bounds what it reads", async () => {
+		mocks.prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ total: 0 }]);
+		const before = Date.now();
+		await listAuditLogs({ search: "web-1" });
+		const { values } = mocks.prisma.$queryRaw.mock.calls.at(-2)![0];
+		const start = values.find((value: unknown) => value instanceof Date) as Date;
+		expect(before - start.getTime()).toBeGreaterThanOrEqual(AUDIT_SEARCH_DEFAULT_DAYS * 24 * 60 * 60 * 1000);
+		expect(before - start.getTime()).toBeLessThan((AUDIT_SEARCH_DEFAULT_DAYS + 1) * 24 * 60 * 60 * 1000);
 	});
 
 	it("reads the window from the query string as instants, and rejects a date it cannot read", () => {
