@@ -125,6 +125,14 @@ describe("what each channel gets", () => {
 		expect(state).toMatchObject({ pendingNotifyChannels: [], nextNotifyAt: null, lastNotifyError: null });
 	});
 
+	it("holds nothing back for a rule that has no channel outside the site", async () => {
+		prismaMock.alertIncident.findUnique.mockResolvedValue(resolved(hoursAgo(20, 10, 3)));
+		reopened();
+		await openOrRefreshAlertIncident({ ...fire, notifyChannels: ["in_app", "webhook"] });
+		expect(written()).toMatchObject({ pushesHeld: false, pendingNotifyChannels: ["in_app", "webhook"] });
+		expect(written().recentOpenings).toHaveLength(4);
+	});
+
 	it("pushes again once fewer openings than the limit lie within the last 24 hours, and always without a limit", async () => {
 		prismaMock.alertIncident.findUnique.mockResolvedValue(resolved(hoursAgo(30, 26, 25, 2)));
 		reopened();

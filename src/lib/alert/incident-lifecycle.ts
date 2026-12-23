@@ -143,6 +143,8 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
   const recentOpenings = rememberOpening(existing?.recentOpenings ?? [], now);
   const pushes = openingPushes(recentOpenings.length, await repeatPushLimit());
   const channels = channelsOfOpening(input.notifyChannels, pushes.held);
+  // A rule without a channel outside the site has nothing to hold back.
+  const pushesHeld = channels.length < input.notifyChannels.length;
   const reopenData = {
     status: "OPEN" as const,
     createdAt: now,
@@ -160,7 +162,7 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
     resolvedAt: null,
     lastNotifiedAt: now,
     recentOpenings,
-    pushesHeld: pushes.held,
+    pushesHeld,
     ...initialDeliveryState(now, channels),
   };
   const reopen = (previous: AlertIncident) => saveOpening(input, now, async (tx) => {
@@ -194,7 +196,7 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
           message: input.message,
           lastNotifiedAt: now,
           recentOpenings,
-          pushesHeld: pushes.held,
+          pushesHeld,
           ...initialDeliveryState(now, channels),
         },
       }));
